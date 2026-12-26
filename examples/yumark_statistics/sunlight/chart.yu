@@ -1,5 +1,5 @@
 // Scales and spacing for four pairs of 0–10 g plants and one pair of means.
-pub weights plants {keep, means} = drawing 35000 16200:
+my bars labels plants {keep, means} = drawing 35000 16200:
     my teal = ink 0 113 110
     my orange = ink 188 72 34
     my navy = ink 30 56 77
@@ -9,13 +9,13 @@ pub weights plants {keep, means} = drawing 35000 16200:
     my top weight = base - 1000.0*weight
 
     fill ink(237, 246, 245): rect(pt 27300 350, pt 34900 15900)
-    text_at(align="start", ink=navy, size=1080, pt 500 1370, "重さ（g）")
+    text_at(align="start", ink=navy, size=1080, pt 500 1370, labels.mass)
     my key x color name =
         fill color: rect(pt(x, 900), pt(x+850, 1750))
         text_at(align="start", ink=navy, pt(x+1200, 1340), name)
-    key 8000 teal "肥料 A"
-    key 14300 orange "肥料 B"
-    key 20600 muted "対象外"
+    key 8000 teal labels.a
+    key 14300 orange labels.b
+    key 20600 muted labels.excluded
 
     for y in [0, 2, 4, 6, 8, 10]:
         my level = top y
@@ -34,9 +34,19 @@ pub weights plants {keep, means} = drawing 35000 16200:
 
     for i in 0..<builtin::length plants.hours:
         my x = 5300+6100*i
-        pair x "%{plants.hours[i]} 時間" plants.a[i] plants.b[i] keep[i]
+        pair x "%{plants.hours[i]}%{labels.hours}" plants.a[i] plants.b[i] keep[i]
     case means:
-        ok (_, a, b) -> pair 31100 "平均" a b true
+        ok (_, a, b) -> pair 31100 labels.mean a b true
         err _ ->
-            text_at(ink=navy, pt 31100 1330, "平均")
-            text_at(ink=navy, pt 31100 8730, "該当なし")
+            text_at(ink=navy, pt 31100 1330, labels.mean)
+            text_at(ink=navy, pt 31100 8730, labels.empty)
+
+pub weights = bars {
+    mass: "重さ（g）", a: "肥料 A", b: "肥料 B", excluded: "対象外",
+    hours: " 時間", mean: "平均", empty: "該当なし"
+}
+
+pub weights_en = bars {
+    mass: "Mass (g)", a: "Group A", b: "Group B", excluded: "Excluded",
+    hours: " h", mean: "Mean", empty: "No data"
+}

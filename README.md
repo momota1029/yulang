@@ -1,8 +1,84 @@
 # Yulang
 
-A functional core with algebraic effects, shaped by lightweight scripting syntax.
+Yulang is a functional scripting language with type inference and algebraic effects.
+Use one calculation to draw a chart and write the sentence that explains it.
+The same [drawing library](lib/std/mark/drawing.yu) can animate a musical score or draw the screen of a desktop game.
 
-**[Try Yulang](https://yulang.momota.pw/)** · **[Try Yumark](https://yulang.momota.pw/yumark/)** · [Guide](https://yulang.momota.pw/guide/) · Japanese: [README.ja.md](README.ja.md)
+**[Try the sunlight experiment](https://yulang.momota.pw/sunlight/)** · [Try Yulang](https://yulang.momota.pw/) · [Try Yumark](https://yulang.momota.pw/yumark/) · [Guide](https://yulang.momota.pw/guide/) · [Install](#installing) · [日本語](README.ja.md)
+
+## Which group has heavier plants?
+
+Of eight fictional plants, four get fertilizer A and four get B.
+On average, the plants in group A weigh 0.5 g more. [Open the paper](https://yulang.momota.pw/sunlight/) and choose **1 h**, then **2 h**, as the minimum sunlight.
+
+[<img src="examples/yumark_statistics/sunlight/plants-0.png" width="411" alt="For all eight plants, the mean is 0.5 g higher in A.">](https://yulang.momota.pw/sunlight/)
+[<img src="examples/yumark_statistics/sunlight/plants-2.png" width="411" alt="With at least two hours of sunlight, the mean is 0.5 g higher in B.">](https://yulang.momota.pw/sunlight/)
+
+Watch the sentence above the chart. The groups draw even, then B pulls ahead by 0.5 g.
+
+Yumark is Yulang's markup notation. In this excerpt, two functions share the same result, `data`.
+`summary` turns it into prose and `weights` draws the bars.
+
+```yulang
+\my data = sample cutoff;
+\my label = cutoff.show;
+Sunlight ≥ \label; h. \summary(data).
+
+\weights(plants, data)
+```
+
+One [manuscript](examples/yumark_statistics/sunlight/main_en.yu) produces a [printable PDF](https://yulang.momota.pw/sunlight/paper.pdf) and an HTML page with all five choices typeset in advance.
+
+[Analysis and tests](examples/yumark_statistics/sunlight/plants.yu) · [Chart](examples/yumark_statistics/sunlight/chart.yu) · [Build the paper](#building)
+
+## Group 60,000 sales records by store
+
+The [sales script](notes/verification/register-throughput/groups/mixed/table.yu) opens a CSV file, groups the rows by store and formats counts, quantities and revenue for 1,000 stores.
+In [one benchmark](notes/verification/register-throughput/groups/mixed/plain.md), that took a median of **4.91 ms** over 63 runs after warm-up, excluding startup and compilation.
+
+See the [statistics library](examples/stats/README.md) in use in papers on [regression with a confidence band](examples/yumark_statistics/main.yu) and [principal component analysis](examples/yumark_statistics/pcatools.yu).
+
+## See a melody and play a game
+
+[<img src="examples/yumark_movie/previews/paperbeat.jpg" width="420" alt="PAPER BEAT, a film about composing music in a typesetting language.">](examples/yumark_movie/previews/paperbeat.mp4?raw=true)
+[<img src="examples/window/chimes.png" width="360" alt="CHIMES. Drop a marble to light up five pins.">](examples/window/README.md)
+
+- [Watch PAPER BEAT](examples/yumark_movie/previews/paperbeat.mp4?raw=true) (44 seconds, Japanese narration). Four seconds in, follow the yellow dot.
+  Change one number in the [script](examples/yumark_movie/paperbeat.yu) and the dot moves up or down with the pitch.
+  [Video tools and voice credits](examples/yumark_movie/README.md)
+- [Play CHIMES](examples/window/README.md). Drop a marble to light all five pins.
+  Hit a pin on the left and you hear it on the left. A softer impact makes a quieter sound.
+  The [game](examples/window/chimes.yu) needs a desktop build with the `window` feature.
+
+## How can one click go both ways?
+
+In [this program](examples/window/replay.yu), `aim` calls `click()` once.
+
+```yulang
+use std::window::*
+use std::mark::drawing::*
+
+my aim() =
+    my p = click()
+    if p.x < 320: "left" else: "right"
+
+my try_both(body: [pointer] _) = catch body:
+    pointer::read _, k -> [k (120,180), k (520,180)]
+    result -> [result]
+
+say: try_both: aim()
+```
+
+```text
+[left, right]
+```
+
+No window opens. The handler in `catch` intercepts the input request and runs the rest of the computation, `k`, twice.
+It supplies coordinates on the left, then on the right.
+The `pointer` effect also appears in the type of the computation that `try_both` accepts.
+
+<details>
+<summary>Explore every branch and inspect the inferred types</summary>
 
 In Yulang, early return, loops, mutable variables, exceptions, and even
 nondeterministic search are ordinary effects. Types are inferred, and a
@@ -55,6 +131,8 @@ that may raise `flip`, and leaves only the remaining effects `'r`:
 all_paths: 'a [flip, 'r] -> ['r] list 'a
 ```
 
+</details>
+
 What can a type checker infer from two calls to the same function?
 [Three research notes in Japanese](papers/type-theory/) explore
 [type inference in Yulang and Koka](papers/type-theory/yulang-inference-ja.pdf),
@@ -64,7 +142,7 @@ Each note includes runnable examples.
 
 ## Typeset a paper with Yumark
 
-Yumark is Yulang's markup notation. You can write the text of a paper, its
+You can write the text of a paper, its
 equations and the code that draws its figures in a single `.yu` file.
 Here a `for` loop draws a rose for each value of `k`. The roses on either
 side have `k` petals each. The one in the middle has eight.
@@ -113,8 +191,7 @@ Change `samples 360 0 360` to `samples 24 0 360` and watch the petals turn angul
 ## Status
 
 This is **Yulang 0.2.0-preview**, a rewrite of the type inference and runtime.
-It is a preview: the examples in the guide and the playground run, but parts of
-the language do not work yet, and syntax and type display may still change.
+The examples and commands here target `main`. Some features may be missing from published releases, and syntax and type display may still change.
 
 - The language specification is [`spec/`](spec/) (in Japanese). It is the
   authority on the language's meaning; the Rust implementation follows it.
@@ -154,13 +231,24 @@ To build the command-line tool from source:
 ```sh
 cargo build --release --locked -p yu-core -p yumark-app --features yu-core/syntax,yu-core/pdf \
     --bin yulang --bin yumark-app --example math_pdf
-./target/release/yulang run examples/01_struct_with.yu
+./target/release/yulang run examples/window/replay.yu
+```
+
+The click example prints `[left, right]`. With the [typesetting fonts](#typeset-a-yumark-manuscript) installed, you can also build the paper above.
+
+```sh
+src=examples/yumark_statistics/sunlight/main_en.yu
+./target/release/yulang test "$src"
+./target/release/yulang paper --strip-source "$src" sunlight.html \
+    "0 h" "1 h" "2 h" "3 h" "4 h"
+./target/release/yulang -o sunlight.pdf "$src"
 ```
 
 ```text
 yulang [run] [-o PATH] [--print-roots] FILE   run a program
 yulang check [--types] FILE                   type-check, and print the types of pub bindings
 yulang test FILE                              run the tests in a file
+yulang movie [OPTIONS] FILE                   render a movie from a Yumark manuscript
 yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] PAGE.html]
 yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o] PAGE.html [CHOICE ...]]
 yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] PAGE.html]

@@ -1,0 +1,52 @@
+use std::stats::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::drawing::*
+mod plants;
+mod chart;
+use plants::*
+use chart::weights_en as weights
+
+// yumark-app paper supplies the button label. A plain PDF uses all eight plants.
+my choice_file = std::text::path::of_bytes: std::text::str::to_bytes "yumark-choice.txt"
+my choice =
+    if std::io::file::is_file choice_file: std::io::file::read_text choice_file
+    else: "0 h"
+my invalid_choice() =
+    builtin::abort "Expected a minimum number of hours such as 2 h, got %{choice}"
+my hours = case choice:
+    ~":digits h" -> case digits.to_int:
+        just n if not (n < 0) -> n
+        _ -> invalid_choice()
+    _ -> invalid_choice()
+
+my summary data = case data.means:
+    ok (n, a, b) ->
+        my lead =
+            if a > b: "Plants in A are %{a-b} g heavier on average"
+            else if b > a: "Plants in B are %{b-a} g heavier on average"
+            else: "The means are equal"
+        "Among these %{n} plants, the mean mass is %{a} g for A and %{b} g for B. %{lead}"
+    err _ ->
+        my longest = plants.hours.fold 0: \x y -> if x > y: x else: y
+        "No plants qualify. Try a minimum of %{longest} h or less"
+
+write_article manuscript::get()
+
+...
+
+\title: Which group has heavier plants?
+
+At each of four levels of sunlight, one plant gets fertilizer A and another gets B. In this fictional sample of eight plants, which group is heavier on average? What happens if we keep only the sunniest pairs?
+
+\my compare cutoff:
+    \my data = sample cutoff;
+    \my label = cutoff.show;
+    Sunlight ≥ \label; h. \summary(data).
+
+    \weights(plants, data)
+
+\compare(hours)
+
+At two hours of sunlight, both plants weigh 7 g. Below that, the plant in A is heavier in each pair. Above it, the plant in B is heavier. The answer depends on which pairs we keep.

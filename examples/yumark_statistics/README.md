@@ -23,6 +23,9 @@
 全体では A が平均で 0.5 g 重い。日照 1 時間以上に絞ると両群の平均は等しくなり、2 時間以上では B が 0.5 g 重くなる。
 4 時間以上の株はない。灰色の棒は日照条件に合わず集計に含めなかった株、右端の「該当なし」は平均を計算できなかったことを示す。
 
+[日本語の紙面](https://yulang.momota.pw/sunlight/ja/)と[英語の紙面](https://yulang.momota.pw/sunlight/)で
+日照時間の下限を選べる。[英語の原稿](sunlight/main_en.yu)も同じ[集計](sunlight/plants.yu)と[作図](sunlight/chart.yu)を使う。
+
 [標準書体](../yumark_graphics/README.md)を用意し、リポジトリのルートで実行する。
 
 ```sh
@@ -31,10 +34,18 @@ cargo build --locked -p yu-core -p yumark-app --features yu-core/syntax,yu-core/
 out=${CARGO_TARGET_DIR:-target}/debug
 src=examples/yumark_statistics/sunlight/main.yu
 "$out/yulang" test "$src"
-"$out/yumark-app" paper "$src" "$out/sunlight.html" \
+"$out/yulang" paper --strip-source "$src" "$out/sunlight.html" \
     "0 時間以上" "1 時間以上" "2 時間以上" "3 時間以上" "4 時間以上"
 "$out/yulang" -o "$out/sunlight.pdf" "$src"
 ```
+
+英語版では `src` を `examples/yumark_statistics/sunlight/main_en.yu` に、
+選択肢を `"0 h" "1 h" "2 h" "3 h" "4 h"` に替える。
+README から開く見本の更新時は、英語版を [web/sunlight/](../../web/sunlight/)、
+日本語版をその下の `ja/` に、それぞれ `index.html` と `paper.pdf` の名前で置く。
+HTML の `title` は原稿の表題に合わせ、英語版では `lang="en"` と選択欄の
+`aria-label="Minimum hours of sunlight"` を指定する。
+README の比較画像は日照 0 時間以上と 2 時間以上を選んだときのボタン、集計文、図を写したもの。
 
 [ボタン付きの HTML](../../apps/yumark-app/web/README.md) は五つの条件をあらかじめ組版しておく。
 PDF では、作業ディレクトリに `yumark-choice.txt` がなければ 8 株すべてを使う。

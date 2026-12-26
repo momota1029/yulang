@@ -1,8 +1,86 @@
 # Yulang
 
-Algebraic Effects を備えた関数型の核に、LL らしい軽い構文を。
+Yulang は型推論と代数的エフェクトを備えた関数型スクリプト言語です。
+一度の集計から、論文のグラフとその結果を説明する一文を作れます。
+グラフを描くのと同じ[作図ライブラリ](lib/std/mark/drawing.yu)で、動画の一コマもゲームの画面も描けます。
 
-**[Yulang を試す](https://yulang.momota.pw/)** · **[Yumark を試す](https://yulang.momota.pw/yumark/)** · [ガイド](https://yulang.momota.pw/ja/guide/) · English: [README.md](README.md)
+**[紙面で日照時間を選ぶ](https://yulang.momota.pw/sunlight/ja/)** · [Yulang を試す](https://yulang.momota.pw/) · [Yumark を試す](https://yulang.momota.pw/yumark/) · [ガイド](https://yulang.momota.pw/ja/guide/) · [インストール](#インストール) · [English](README.md)
+
+## どちらの株が重い？
+
+肥料 A と B で育てた架空の 8 株を比べます。4 株ずつの平均では、A のほうが 0.5 g 重いという結果です。
+[紙面を開いて](https://yulang.momota.pw/sunlight/ja/)「1 時間以上」、次に「2 時間以上」を選んでみてください。
+
+[<img src="examples/yumark_statistics/sunlight/plants-0.ja.png" width="411" alt="全 8 株では A が平均で 0.5 g 重い。">](https://yulang.momota.pw/sunlight/ja/)
+[<img src="examples/yumark_statistics/sunlight/plants-2.ja.png" width="411" alt="日照 2 時間以上の 4 株では B が平均で 0.5 g 重い。">](https://yulang.momota.pw/sunlight/ja/)
+
+日照が 1 時間以上の株では両群の平均が等しくなり、2 時間以上に絞ると逆転します。
+棒グラフの上の一文も「A が 0.5 g 重い」から「B が 0.5 g 重い」に変わります。
+
+Yumark は Yulang で文書を書くためのマークアップ記法です。
+次の抜粋では、`summary` と `weights` が同じ集計結果 `data` を受け取り、それぞれ文章とグラフを作ります。
+
+```yulang
+\my data = sample cutoff;
+\my label = cutoff.show;
+日照 \label; 時間以上。\summary(data)。
+
+\weights(plants, data)
+```
+
+同じ[原稿](examples/yumark_statistics/sunlight/main.yu)から、[印刷用の PDF](https://yulang.momota.pw/sunlight/ja/paper.pdf) も作れます。
+ブラウザで開く HTML には、5 通りの条件であらかじめ組版した結果が入っています。
+
+[集計とテスト](examples/yumark_statistics/sunlight/plants.yu) · [作図](examples/yumark_statistics/sunlight/chart.yu) · [出力手順](#ビルド)
+
+## 6 万行の CSV から店舗別の売上を求める
+
+[売上の集計例](notes/verification/register-throughput/groups/mixed/table.yu)で、CSV を開いてから 1,000 店舗分の件数、数量、売上を集計し、出力を整えるまでの時間を測りました。
+[計測記録](notes/verification/register-throughput/groups/mixed/plain.md)では、予熱後 63 回の中央値が **4.91 ms** でした。起動とコンパイルの時間は含みません。
+
+[統計ライブラリ](examples/stats/README.md)を使うと、[回帰直線と信頼帯](examples/yumark_statistics/main.yu)や[主成分分析の結果](examples/yumark_statistics/pcatools.yu)も紙面に描けます。
+
+## 数列から作った動画と、音で遊ぶゲーム
+
+[<img src="examples/yumark_movie/previews/paperbeat.jpg" width="420" alt="PAPER BEAT の動画。組版言語で、作曲。">](examples/yumark_movie/previews/paperbeat.mp4?raw=true)
+[<img src="examples/window/chimes.png" width="360" alt="CHIMES のゲーム画面。球を落として五つのピンを光らせる。">](examples/window/README.md)
+
+- [PAPER BEAT を見る（44 秒）](examples/yumark_movie/previews/paperbeat.mp4?raw=true)。4 秒目から、音が鳴るたびに黄色い丸が次の点へ移ります。
+  [原稿](examples/yumark_movie/paperbeat.yu)の数を一つ変えると、点の高さと音の高さが一緒に変わります。
+  [動画出力に必要なツールと音声のクレジット](examples/yumark_movie/README.md)
+- [CHIMES を遊ぶ](examples/window/README.md)。球を落として五つのピンを光らせます。
+  左のピンに当たると左から音が聞こえ、弱く当たると音も小さくなります。
+  [ゲーム](examples/window/chimes.yu)の起動には `window` 機能を有効にしたデスクトップ版が必要です。
+
+## クリックを待つコードで、左右の両方を試すには？
+
+[この例](examples/window/replay.yu)では、`aim` が `click()` を呼ぶのは一度だけです。
+
+```yulang
+use std::window::*
+use std::mark::drawing::*
+
+my aim() =
+    my p = click()
+    if p.x < 320: "left" else: "right"
+
+my try_both(body: [pointer] _) = catch body:
+    pointer::read _, k -> [k (120,180), k (520,180)]
+    result -> [result]
+
+say: try_both: aim()
+```
+
+```text
+[left, right]
+```
+
+窓は開きません。`catch` で定義したハンドラが入力の要求を受け取り、
+クリックの後に続く計算 `k` を左の座標と右の座標で 1 回ずつ再開します。
+入力を求めるエフェクト `pointer` は、`try_both` が受け取る計算の型にも現れます。
+
+<details>
+<summary>探索を組み立て、推論された型を読む</summary>
 
 Yulang では、早期 return、ループ、可変な変数、例外、非決定的な探索までが、普通のエフェクトとして書かれています。
 型は推論され、関数の型には、その関数が起こしうるエフェクトが現れます。
@@ -51,6 +129,8 @@ say paths
 all_paths: 'a [flip, 'r] -> ['r] list 'a
 ```
 
+</details>
+
 なぜ同じ関数を二度呼ぶだけで、型推論の差が見えるのでしょうか。
 [研究ノート三冊](papers/type-theory/)では、[Koka と比較する型推論](papers/type-theory/yulang-inference-ja.pdf)、
 [計算の木から導くハンドラー](papers/type-theory/yulang-effects-ja.pdf)、
@@ -58,7 +138,7 @@ all_paths: 'a [flip, 'r] -> ['r] list 'a
 
 ## Yumark で論文を書く
 
-Yumark は Yulang で文書を書くためのマークアップ記法です。論文の本文も数式も、図を描くコードも一つの `.yu` ファイルに書けます。
+論文の本文も数式も、図を描くコードも一つの `.yu` ファイルに書けます。
 下のバラ曲線は、`for` ループで `k` を 3、4、5 と変えながら描きました。花びらの数は、両端では `k` と同じですが、真ん中では 8 枚になります。
 
 <img src="examples/yumark_graphics/roses.png" width="555" alt="式 r = cos(kθ) の下に、花びらが左から 3 枚、8 枚、5 枚のバラ曲線が並ぶ。">
@@ -103,7 +183,8 @@ $$ r = cos(k theta) quad (k = 3, 4, 5) $$
 ## 現状
 
 これは **Yulang 0.2.0-preview** で、型推論と実行系を作り直したものです。
-プレビュー版です。ガイドと playground の例は動きますが、言語の一部はまだ動かず、構文や型の表示も変わることがあります。
+この README の作例とコマンドは `main` のソースを対象にしています。配布版でまだ使えない機能があります。
+構文や型の表示は今後変わることがあります。
 
 - 言語仕様は [`spec/`](spec/) にあります。言語の意味はこれが正本で、Rust の実装はそれに従います。
 - 型推論の核は Lean で形式化しています（[`lean/`](lean/)）。核の一部についての健全性定理は証明済みです。言語全体を一つの定理で覆う証明はまだありません。
@@ -137,13 +218,25 @@ Linux（x86_64）、macOS（Intel と Apple Silicon）、Windows 向けのアー
 ```sh
 cargo build --release --locked -p yu-core -p yumark-app --features yu-core/syntax,yu-core/pdf \
     --bin yulang --bin yumark-app --example math_pdf
-./target/release/yulang run examples/01_struct_with.yu
+./target/release/yulang run examples/window/replay.yu
+```
+
+クリックの例を実行すると、`[left, right]` と表示されます。
+[組版用の書体](#yumark-原稿を-pdf-に組む)を用意すると、冒頭の紙面も作れます。
+
+```sh
+src=examples/yumark_statistics/sunlight/main.yu
+./target/release/yulang test "$src"
+./target/release/yulang paper --strip-source "$src" sunlight.html \
+    "0 時間以上" "1 時間以上" "2 時間以上" "3 時間以上" "4 時間以上"
+./target/release/yulang -o sunlight.pdf "$src"
 ```
 
 ```text
 yulang [run] [-o PATH] [--print-roots] FILE   プログラムを実行する
 yulang check [--types] FILE                   型検査し、pub な束縛の型を表示する
 yulang test FILE                              ファイル内のテストを実行する
+yulang movie [OPTIONS] FILE                   Yumark 原稿から動画を作る
 yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] PAGE.html]
 yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o] PAGE.html [CHOICE ...]]
 yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] PAGE.html]
@@ -251,6 +344,18 @@ TeX を入れずに PDF やスライドを出力するには、[リリース](ht
 `HaranoAjiGothic-Medium.otf` のあるディレクトリを `YUMARK_FONTS` に指定できます。
 未指定時は `bin/yulang` と同じインストール先の `share/yulang/fonts` を探し、
 見つからない書体を `kpsewhich` で探します。[検証手順](notes/verification/yumark-latin-modern.md)も参照してください。
+
+2 段組みの本文に全幅の図表を入れるには、[学術誌の作例](examples/yumark_journal/README.md)を参照してください。
+[LaTeX の作例](examples/yumark_latex/main.yu)では、編集できる原稿を書き出します。
+
+```sh
+yulang examples/yumark_latex/main.yu -o paper.tex
+pdflatex -no-shell-escape paper.tex
+pdflatex -no-shell-escape paper.tex
+```
+
+生成された原稿の先頭行に使うエンジンが記されています。日本語の作例では XeLaTeX を使います。
+[対応する要素と制限](examples/yumark_latex/README.md)も参照してください。
 
 サイト（playground とガイド）のビルドは [`web/docs/README.md`](web/docs/README.md) を見てください。
 
