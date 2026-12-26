@@ -53,6 +53,15 @@ impl Method {
     }
 }
 
+fn version_error(path: &Path, err: Error) -> Error {
+    match err {
+        Error::InvalidVersion(v) => {
+            Error::invalid(path, format!("invalid remote realm version {v:?}"))
+        }
+        e => e,
+    }
+}
+
 fn github(library: &str) -> bool {
     matches!(library.split(['/', ':']).next(), Some("github.com"))
 }

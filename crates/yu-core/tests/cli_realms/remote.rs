@@ -61,6 +61,21 @@ fn pack_appends_utf8_releases_and_never_replaces_a_version() {
 }
 
 #[test]
+fn invalid_remote_versions_identify_the_provider_before_any_download() {
+    let p = Project::new();
+    p.write(
+        "paper.yu",
+        "use packages.example.org/nested/theme/colors::palette v1.01\nsay palette\n",
+    );
+    p.fails(
+        &["check", "paper.yu"],
+        "packages.example.org/nested/theme: invalid remote realm version",
+    );
+    assert!(!p.root().join("lib").exists());
+    assert!(!p.root().join("yulang.lock").exists());
+}
+
+#[test]
 fn a_broken_index_or_invalid_source_cannot_be_published() {
     let p = Project::new();
     theme(&p, "1.0.0");

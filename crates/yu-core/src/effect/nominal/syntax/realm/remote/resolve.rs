@@ -69,7 +69,8 @@ impl Library {
         band: &str,
         qualifier: Option<&str>,
     ) -> Result<Selection, Error> {
-        let request = Request::parse(qualifier)?;
+        // Validate the spelling before looking in the cache or contacting a server.
+        Request::parse(qualifier).map_err(|e| super::version_error(Path::new(library), e))?;
         let session = lock.downloads.get_or_init(|| Session {
             registry: manifest::registry(),
             agent: Default::default(),
@@ -84,7 +85,7 @@ impl Library {
                 loaded: HashMap::new(),
             }),
         };
-        let (selected, expected) = shelf.resolve(lock, session, library, qualifier, request)?;
+        let (selected, expected) = shelf.resolve(lock, session, library, qualifier)?;
         let version = selected.to_string();
         let root = dir.join(&version);
         if !shelf.loaded.contains_key(&selected) {
@@ -152,29 +153,34 @@ impl Shelf {
         session: &Session,
         library: &str,
         qualifier: Option<&str>,
-        request: Request,
     ) -> Result<(Version, Option<Method>), Error> {
         let address = LibraryName::Remote(library);
         let fixed = lock.pinned_source(library, qualifier);
-        let cached = match fixed {
-            Some((v, _)) => self.installed.contains(&version::release(v)?),
-            None => request.best(&self.installed).is_some(),
-        };
-        if cached && lock.access != Access::Refresh {
-            return Ok((lock.choose(address, qualifier, &self.installed)?, None));
-        }
         let label = || match qualifier {
             Some(q) => format!("{library} {q}"),
             None => library.into(),
         };
-        if lock.access == Access::Offline {
-            return Err(Error::Unavailable(label()));
-        }
-        // Restoring a pinned release uses its known transport and identity.
-        if let Some((v, method)) = fixed
-            && lock.access == Access::Missing
-        {
-            return Ok((version::release(v)?, Some(method.clone())));
+        if lock.access != Access::Refresh {
+            // An offline update can move to a newer installed release even
+            // when the previous pin is absent. A normal run must restore it.
+            match lock.choose(address, qualifier, &self.installed) {
+                Ok(v) => return Ok((v, None)),
+                Err(Error::MissingPin { version, .. }) => {
+                    if lock.access == Access::Missing
+                        && let Some((v, method)) = fixed
+                    {
+                        return Ok((version::release(v)?, Some(method.clone())));
+                    }
+                    return Err(Error::Unavailable(format!(
+                        "{library} {version} (yulang.lock)"
+                    )));
+                }
+                Err(Error::NoRelease { .. }) if lock.access == Access::Offline => {
+                    return Err(Error::Unavailable(label()));
+                }
+                Err(Error::NoRelease { .. }) => (),
+                Err(e) => return Err(e),
+            }
         }
         if self.index.is_none() {
             let index = Index::discover(&session.client(library)?, library, fixed.map(|(_, s)| s))?;

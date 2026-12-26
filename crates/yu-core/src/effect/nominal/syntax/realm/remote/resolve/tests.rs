@@ -81,6 +81,42 @@ fn static_release_restore_refresh_and_explicit_update_are_distinct() {
 }
 
 #[test]
+fn offline_update_can_replace_a_missing_pin_but_cannot_downgrade() {
+    let s = Server::new();
+    let name = format!("{}/demo", s.host);
+    let source = format!("use {name}/colors::x v1\nsay x\n");
+    s.publish("demo", "1.9.12", "pub x=12\n");
+    assert_eq!(check(&s, &source, Access::Missing, true), "12\n");
+    let path = s.dir.path().join("yulang.lock");
+    let old = fs::read(&path).unwrap();
+    let resolve = |plan: &mut Lock| Library::default().remote(plan, &name, "colors", Some("v1"));
+    for (version, n) in [("1.9.11", 11), ("1.9.13", 13)] {
+        s.evict();
+        s.publish("demo", version, &format!("pub x={n}\n"));
+        let explicit = source.replace(" v1\n", &format!(" v{version}\n"));
+        assert_eq!(
+            check(&s, &explicit, Access::Missing, false),
+            format!("{n}\n")
+        );
+        s.take();
+        assert!(matches!(
+            resolve(&mut s.plan(Access::Offline)),
+            Err(Error::Unavailable(v)) if v.contains("1.9.12")
+        ));
+        let mut plan = s.plan(Access::Refresh);
+        plan.access = Access::Offline;
+        let result = resolve(&mut plan);
+        if n == 11 {
+            assert!(matches!(result, Err(Error::Downgrade { .. })));
+        } else {
+            assert_eq!(result.unwrap().label, format!("{name}@1.9.13"));
+        }
+        assert!(s.take().is_empty());
+        assert_eq!(fs::read(&path).unwrap(), old);
+    }
+}
+
+#[test]
 fn a_failed_or_invalid_index_is_never_retried_as_git() {
     let s = Server::new();
     s.publish("bad", "1.0.0", "pub answer=42\n");
@@ -94,6 +130,15 @@ fn a_failed_or_invalid_index_is_never_retried_as_git() {
         );
         assert_eq!(s.take(), [format!("/{name}/yulang.json")]);
     }
+    s.publish("demo", "1.2.3", "pub x=42\n");
+    let name = format!("{}/demo", s.host);
+    let resolve =
+        |version| Library::default().remote(&mut s.plan(Access::Missing), &name, "colors", version);
+    assert!(resolve(Some("v2")).is_err());
+    assert_eq!(s.take(), ["/demo/yulang.json"]);
+    fs::remove_file(s.root.join("demo/1.2.3.json")).unwrap();
+    assert!(resolve(None).is_err());
+    assert_eq!(s.take(), ["/demo/yulang.json", "/demo/1.2.3.json"]);
     assert!(!s.dir.path().join("installed").exists());
 }
 

@@ -148,7 +148,7 @@ pub(super) fn catalogue(path: &Path, data: &[u8]) -> Result<BTreeMap<Version, St
     }
     let mut entries = BTreeMap::new();
     for entry in index.versions {
-        let v = version::release(&entry.version)?;
+        let v = version::release(&entry.version).map_err(|e| super::version_error(path, e))?;
         if entry.sha256.len() != 64
             || !entry
                 .sha256
