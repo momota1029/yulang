@@ -7,6 +7,7 @@ use std::{
     env,
     io::{self, BufRead, Write},
     path::PathBuf,
+    sync::mpsc,
 };
 use yu_core::yumark::{Draft, Item, Problem, Reveal, Session};
 use yumark_editor::protocol::{FEATURES, Header, Hello, Request, Tagged};
@@ -17,14 +18,44 @@ struct Connection {
     last_draft: Option<Header>,
 }
 
+type Completion = mpsc::Sender<Result<(), String>>;
+
 fn main() -> Result<(), String> {
+    let (finish, finished) = mpsc::channel();
     std::thread::Builder::new()
         .name("yumark-canvas".into())
         .stack_size(32 * 1024 * 1024)
-        .spawn(serve)
-        .map_err(|e| e.to_string())?
-        .join()
-        .map_err(|_| "typesetter aborted".to_string())?
+        .spawn(move || {
+            let result = std::panic::catch_unwind(|| serve(&finish))
+                .unwrap_or_else(|_| Err("typesetter aborted".to_string()));
+            let _ = finish.send(result);
+        })
+        .map_err(|e| e.to_string())?;
+    finished.recv().map_err(|e| e.to_string())?
+}
+
+// A supervising editor keeps stdin open for the entire request, with
+// exactly one outstanding call. EOF there means the owner was cancelled
+// or died. Let main return even if a large book is still being composed.
+// Ordinary one-shot CLI pipes close stdin before receiving their reply.
+fn requests(finish: &Completion) -> Result<Box<dyn Iterator<Item = io::Result<String>>>, String> {
+    if env::var_os("YUMARK_EXIT_ON_STDIN_CLOSE").as_deref() != Some("1".as_ref()) {
+        return Ok(Box::new(io::stdin().lock().lines()));
+    }
+    let done = finish.clone();
+    let (send, lines) = mpsc::sync_channel(0);
+    std::thread::Builder::new()
+        .name("yumark-input".into())
+        .spawn(move || {
+            for line in io::stdin().lock().lines() {
+                if send.send(line).is_err() {
+                    return;
+                }
+            }
+            let _ = done.send(Ok(()));
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(Box::new(lines.into_iter()))
 }
 
 // Produce comparable LaTeX from the two closed editor buffers. Use the
@@ -65,7 +96,7 @@ fn latex_pair(line: &str) -> Result<Value, String> {
     Ok(json!({"sources":rendered}))
 }
 
-fn serve() -> Result<(), String> {
+fn serve(finish: &Completion) -> Result<(), String> {
     let mut args = env::args().skip(1);
     let name = args.next().ok_or("missing entry file")?;
     // Isolate decoding from the long-lived typesetter. The host provides
@@ -103,11 +134,11 @@ fn serve() -> Result<(), String> {
         "--tex-draft" | "--tex-document" | "--check-map" | "--latex-source"
     ) && args.len() == 0
     {
-        let mut line = String::new();
-        io::stdin()
-            .lock()
-            .read_line(&mut line)
-            .map_err(|e| e.to_string())?;
+        let line = requests(finish)?
+            .next()
+            .transpose()
+            .map_err(|e| e.to_string())?
+            .unwrap_or_default();
         use yu_core::yumark::tex_map;
         let result = if name == "--latex-source" {
             latex_pair(&line)
@@ -146,8 +177,7 @@ fn serve() -> Result<(), String> {
     let mut session =
         Session::from_font_directory(&name, &dir, &symbols).map_err(|e| e.to_string())?;
     let mut connection = Connection::default();
-    let mut out = io::stdout().lock();
-    for line in io::stdin().lock().lines() {
+    for line in requests(finish)? {
         let line = line.map_err(|e| e.to_string())?;
         let mut bytes = Vec::new();
         let response = if measure || references {
@@ -169,6 +199,7 @@ fn serve() -> Result<(), String> {
             connection.reply(&mut session, &line, &mut bytes)
         };
         // Only an explicit export has a binary payload after the JSON line.
+        let mut out = io::stdout().lock();
         writeln!(out, "{response}")
             .and_then(|_| out.write_all(&bytes))
             .and_then(|_| out.flush())
