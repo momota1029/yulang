@@ -1,0 +1,18 @@
+// Features occupy rows. Export one row per original sample, in input order.
+use std::bioc::files::*
+use std::bioc::pcatools_file::*
+use std::bioc::umap::*
+use std::bioc::delayed::*
+use std::bioc::exchange::*
+
+my name = case args::get():
+    [] -> "examples/bioc/files/channels.csv"
+    [input] -> input
+    _ -> builtin::abort "expected one CSV path"
+my path = std::text::path::of_bytes: std::text::str::to_bytes name
+my p = pca_feature_file(rank=just 2,csv_matrix(path))
+my map = p.rotated.umap 25 3 2 80
+
+my value i j = if j < 2: p.rotated[i][j] else: map.coordinates[i][j-2]
+my output = delayed (builtin::length p.yvars) 4 value
+print_csv(p.yvars,["PC1","PC2","UMAP1","UMAP2"],output)
