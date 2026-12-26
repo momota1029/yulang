@@ -62,4 +62,35 @@ theorem worst_loss (n k : Nat) (h : 2*k < n) :
   have h₃ := congrArg (k * ·) h₂
   grind
 
+-- A queue minimum is final if every competing path must pass a
+-- frontier vertex with at least that cost and a nonnegative suffix.
+theorem settled {P V : Type} (cost : P → Nat) (best : Nat)
+    (dist : V → Nat) (frontier : List V)
+    (minimum : ∀ v ∈ frontier, best ≤ dist v)
+    (crossing : ∀ p, ∃ v ∈ frontier, ∃ tail, dist v + tail ≤ cost p) :
+    ∀ p, best ≤ cost p := by
+  intro p
+  obtain ⟨v, h, t, ht⟩ := crossing p
+  exact Nat.le_trans (minimum v h) (Nat.le_trans (Nat.le_add_right _ t) ht)
+
+theorem relax (old cost edge bound : Nat) :
+    min old (cost + edge) ≤ bound ↔ old ≤ bound ∨ cost + edge ≤ bound := by
+  omega
+
+-- Including a zero-length link can strictly improve a route.
+theorem coincident_link (old cost : Nat) (h : cost < old) :
+    min old (cost + 0) = cost := by omega
+
+-- For a held-out point, the least cost over outgoing links is
+-- attained by a link whose prefix plus stored distance is minimal.
+theorem attach {A : Type} (edges : List A) (link route : A → Nat)
+    (start : A) (mem : start ∈ edges)
+    (best : ∀ a ∈ edges, link start + route start ≤ link a + route a)
+    (bound : Nat) :
+    link start + route start ≤ bound ↔ ∃ a ∈ edges, link a + route a ≤ bound := by
+  constructor
+  · exact fun h => ⟨start, mem, h⟩
+  · rintro ⟨a, ha, h⟩
+    exact Nat.le_trans (best a ha) h
+
 end Yulang.BiocManifold

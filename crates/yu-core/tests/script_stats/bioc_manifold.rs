@@ -77,10 +77,18 @@ fits[0].intrusions
 fits[0].omissions
 fits[1].shared
 fits[1].subjects
+(d.find_knn_distances 0).index
 (d.embedding_quality_distances_at 3 [0] d).local_continuity"#;
     assert_eq!(
         roots(&format!("{DATA}{body}")),
-        ["[2]", "[3]", "[1]", "7", "[1.0]"]
+        [
+            "[2]",
+            "[3]",
+            "[1]",
+            "7",
+            "[[], [], [], [], [], [], []]",
+            "[1.0]"
+        ]
     );
 }
 

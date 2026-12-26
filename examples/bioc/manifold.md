@@ -75,6 +75,8 @@ say results[0].subjects
 q 行について s 通りの k を指定しても、距離を読む回数は各表で q(n−1) 回。
 1 行の順位を一度求め、近傍を広げながら損失を更新する。
 作業用の順位と出力に必要な領域は合わせて O(n + qs)。
+`find_knn_distances k space` は同じ距離の読み手から近い順に k 点を選び、
+`find_knn` と同じ `neighbor_result` を返す。距離表を [Isomap](isomap.md) に渡すときにも使える。
 
 ## 近傍表が手元にあるとき
 

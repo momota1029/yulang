@@ -34,6 +34,8 @@ mod bioc_ensemble;
 mod bioc_exchange;
 #[path = "script_stats/bioc_graphs.rs"]
 mod bioc_graphs;
+#[path = "script_stats/bioc_isomap.rs"]
+mod bioc_isomap;
 #[path = "script_stats/bioc_manifold.rs"]
 mod bioc_manifold;
 #[path = "script_stats/bioc_minibatch.rs"]

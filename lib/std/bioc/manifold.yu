@@ -19,6 +19,7 @@ pub role EmbeddingDiagnostics 'm:
     pub m.trustworthiness k display = trustworthiness k display m
     pub m.continuity k display = continuity k display m
     pub m.neighbor_overlap display = neighbor_overlap display m
+    pub m.find_knn_distances k = find_knn_distances k m
 impl EmbeddingDiagnostics 'm
 
 pub struct embedding_report {
@@ -90,10 +91,77 @@ pub neighbor_overlap (display:neighbor_result) (original:neighbor_result) =
     {shared:shared,recall:recall,precision:precision,jaccard:jaccard,
         mean_recall:mean recall,mean_precision:mean precision,mean_jaccard:mean jaccard}
 
-my rank_row n read i =
+// Transpose the neighbor slots once and join directions in each row.
+// A missing link never has a numeric weight, including zero. Input
+// rows have been checked for self links and repeated subjects.
+our symmetric_links single mutual size (table:neighbor_result) =
+    my n = table.nsubjects
+    my $starts:array int = [..(0..<(n+1)).map: \_ -> 0]
+    for row in table.index:
+        for j in row: &starts[j+1] += 1
+    for j in 0..<n: &starts[j+1] += $starts[j]
+    my $cursor = $starts
+    my $from:array int = [..(0..<size)]
+    my $slot:array int = [..(0..<size)]
+    for i in 0..<n:
+        my row = table.index[i]
+        for h in 0..<builtin::length row:
+            my j = row[h]
+            &from[$cursor[j]] = i
+            &slot[$cursor[j]] = h
+            &cursor[j] += 1
+    my $ptr:array int = [..(0..<(n+1))]
+    my $position:array int = [..(0..<n).map: \_ -> -1]
+    my $index:array int = [..(0..<(2*size))]
+    my $values:array float = [..(0..<(2*size)).map: \_ -> 0.0]
+    my $used = 0
+    for i in 0..<n:
+        my row = table.index[i]
+        my weight = table.distance[i]
+        my start = $used
+        for h in 0..<builtin::length row:
+            my j = row[h]
+            &position[j] = $used
+            &index[$used] = j
+            &values[$used] = single weight[h]
+            &used += 1
+        for h in $starts[i]..<$starts[i+1]:
+            my j = $from[h]
+            my opposite = table.distance[j][$slot[h]]
+            my pos = $position[j]
+            if pos < start:
+                &index[$used] = j
+                &values[$used] = single opposite
+                &used += 1
+            else: &values[pos] = mutual weight[pos-start] opposite
+        &ptr[i+1] = $used
+    {n:n,ptr:$ptr,index:$index,values:$values,size:$used}
+
+my ordered_row n read i =
     my d j = if i == j: -1.0 else: read i j
     my ds:array float = [..(0..<n).map d]
-    my order = stable_order ds
+    (stable_order ds,ds)
+
+// Adapt any distance source, including a precomputed table. As in
+// find_knn, cap the width at the number of non-self observations.
+pub find_knn_distances (k:int) space =
+    my n = space.point_count
+    if n < 1: builtin::abort "bioc: empty distance space"
+    if k < 0: builtin::abort "bioc: negative neighbor count"
+    my width = if k < n: k else: n-1
+    my read = distance_reader space
+    my row i =
+        if width == 0: ([],[])
+        else:
+            my (order,ds) = ordered_row n read i
+            my ids:array int = [..(0..<width).map: \j -> order[j+1]]
+            my values:array float = [..ids.map: \j -> ds[j]]
+            (ids,values)
+    my rows = (0..<n).map row
+    neighbor_result {index:[..rows.map: \(x,y) -> x],distance:[..rows.map: \(x,y) -> y],nsubjects:n}
+
+my rank_row n read i =
+    my (order,_) = ordered_row n read i
     my $inverse:array int = [..(0..<n)]
     for j in 0..<n: &inverse[order[j]] = j
     {order:order,rank:$inverse}

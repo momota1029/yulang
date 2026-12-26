@@ -541,6 +541,7 @@ my fit = g.louvain
         ("d.embedding_sweep_distances_at ks ids e", "[1].lcmc"),
         ("x.trustworthiness 1 y", ""), ("x.continuity 1 y", ""),
         ("a.neighbor_overlap b", ".jaccard"),
+        ("d.find_knn_distances 2", ".index"),
     ]:
         check("manifold", call, suffix=suffix)
     yield "manifold", """
@@ -555,6 +556,33 @@ my a = x.find_knn 1
 my b = y.find_knn 2
 my ids = [0,4,1,0]
 my ks = [2,1]
+""", checks
+
+    checks = []
+    for call, suffix in [
+        ("t.geodesic_components", ".membership"), ("t.geodesic_path 3 0", ""),
+        ("t.geodesic_distances", ""), ("t.geodesic_distances_at [3,0]", ""),
+        ("x.isomap 2 2", ".coordinates"), ("d.isomap_distances 2 2", ".cover.landmarks"),
+        ("t.isomap_neighbors 2", ".axes.eigenvalues"), ("x.landmark_isomap 2 ids 2", ".geodesics"),
+        ("t.landmark_isomap_neighbors ids 2", ".coordinates"),
+        ("x.farthest_isomap 2 0 4 2", ".cover.radii"),
+        ("t.farthest_isomap_neighbors 0 4 2", ".cover.landmarks"),
+        ("f.isomap_distances_to links", ""), ("f.project_isomap_neighbors links", ""),
+        ("f.project_isomap 2 query x", ""),
+    ]:
+        check("isomap", call, suffix=suffix)
+    check("isomap", "f.show", '"isomap_fit(points=5, landmarks=3, axes=2)"')
+    yield "isomap", """
+use std::bioc::isomap::*
+use std::bioc::neighbors::*
+use std::stats::distance::*
+my x = [[0.0,1.0],[0.4,1.2],[1.0,1.0],[2.0,1.0],[2.0,0.0]]
+my d = with_metric euclidean x
+my t = x.find_knn 2
+my ids = [0,1,2]
+my query = [[0.0,1.0],[2.0,0.5]]
+my links = x.query_knn 2 query
+my f = t.landmark_isomap_neighbors ids 2
 """, checks
 
     checks = []

@@ -3600,6 +3600,10 @@ run_cmd do
 #print axioms Yulang.BiocManifold.identical_loss
 #print axioms Yulang.BiocManifold.advance_shared
 #print axioms Yulang.BiocManifold.worst_loss
+#print axioms Yulang.BiocManifold.settled
+#print axioms Yulang.BiocManifold.relax
+#print axioms Yulang.BiocManifold.coincident_link
+#print axioms Yulang.BiocManifold.attach
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact
