@@ -1,0 +1,21 @@
+// The file has columns shop, price and units. Report sales by first appearance.
+use std::stats::table::*
+use std::stats::group::*
+
+my name = case args::get():
+    [path] -> path
+    _ -> builtin::abort "expected one input file"
+my path = std::text::path::of_bytes:std::text::str::to_bytes name
+my sales = delimited ",": std::io::file::read_text path
+my shops = factor: column "shop" sales
+my price = required_column "price" sales
+my units = required_column "units" sales
+my size = builtin::length shops.levels
+my $bins = (0..<size).map: \_ -> (0, 0.0, 0.0)
+for i in 0..<builtin::length shops.codes:
+    my code = shops.codes[i]
+    my (n, qty, revenue) = $bins[code]
+    &bins[code] = (n+1, qty+units[i], revenue+price[i]*units[i])
+for k in 0..<size:
+    my (n, qty, revenue) = $bins[k]
+    say (shops.levels[k], n, qty, revenue)
