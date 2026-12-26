@@ -24,9 +24,12 @@ pub inverse_transform step (rows: list (list float)) =
     rows.map apply
 
 pub chain_steps first second =
-    if not (first.outputs == second.inputs): builtin::abort "stats: incompatible feature steps"
-    my forward row = second.forward: checked first.outputs: first.forward row
-    my backward row = first.backward: checked first.outputs: second.backward row
+    // The intermediate width belongs to neither end of the resulting
+    // feature map. Resolve its integer equality before fitting via a role.
+    my width:int = first.outputs
+    if not (width == second.inputs): builtin::abort "stats: incompatible feature steps"
+    my forward row = second.forward: checked width: first.forward row
+    my backward row = first.backward: checked width: second.backward row
     feature_map first.inputs second.outputs forward backward
 
 pub fit_pipeline first second rows =
