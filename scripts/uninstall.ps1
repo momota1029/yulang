@@ -124,7 +124,7 @@ if ($All) {
     Remove-YulangPath $Prefix
 } else {
     $binDir = Join-Path $Prefix "bin"
-    foreach ($name in @("yulang", "yulang-lsp", "yumark-app", "math_pdf")) {
+    foreach ($name in @("yulang", "yulang-lsp", "yulang-dap", "yumark-app", "math_pdf")) {
         Remove-YulangPath (Join-Path $binDir $name)
         Remove-YulangPath (Join-Path $binDir "$name.exe")
     }

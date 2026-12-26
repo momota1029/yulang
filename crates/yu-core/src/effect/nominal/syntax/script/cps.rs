@@ -12,7 +12,7 @@ use std::{collections::HashMap, sync::Arc};
 mod expression;
 mod handlers;
 mod program;
-pub use program::{Report, RuntimeError};
+pub use program::{DebugFrame, DebugProgram, DebugStop, Report, RuntimeError};
 
 /// An immutable checked program. Only the compiler and its private
 /// local cache can construct the inner instruction tables.
@@ -85,6 +85,19 @@ impl Prelude {
             .expect("register selection")
             .map_err(Error::OutsideSubset)?;
         Ok((script.expect("comparison image"), program))
+    }
+
+    /// Compile a fresh image with statement locations and live variable names.
+    pub fn compile_debug_at(
+        &self,
+        text: Arc<str>,
+        file: &std::path::Path,
+    ) -> Result<DebugProgram, Error> {
+        let mut result = None;
+        self.cps_root(text, Some(file), Some(Target::Debug(&mut result)))?;
+        result
+            .expect("debug image selection")
+            .map_err(Error::OutsideSubset)
     }
 
     /// Run all source checks, then lower directly. No need to prepare
@@ -181,6 +194,7 @@ pub(super) enum Target<'a> {
     Compare(&'a mut Option<Check<Program>>),
     Execute(&'a mut Option<Check<Program>>),
     Prefer(&'a mut Option<Program>),
+    Debug(&'a mut Option<Check<DebugProgram>>),
 }
 
 // Only source identity is available to the lowerer. A read of a
@@ -272,6 +286,16 @@ impl Target<'_> {
                 };
                 *out = Some(Program::compile(lib, root, strict, &facts, None));
                 compare
+            }
+            Self::Debug(out) => {
+                *out = Some(DebugProgram::compile(
+                    lib,
+                    root,
+                    source,
+                    &facts,
+                    catalog.host_catalog(),
+                ));
+                false
             }
             Self::Prefer(out) => {
                 *out = Program::compile(lib, root, source, &facts, catalog.host_catalog()).ok();

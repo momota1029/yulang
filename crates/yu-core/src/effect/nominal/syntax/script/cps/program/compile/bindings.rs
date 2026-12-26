@@ -285,6 +285,9 @@ enum Item {
 impl<'a> Compiler<'a> {
     fn declared_function(&mut self, def: &Definition) -> u32 {
         let id = self.reserve(&def.params);
+        if let Some(debug) = &mut self.debug {
+            debug.function(id, &def.name);
+        }
         if let Some(&mask) = self.facts.erased.get(&def.body) {
             self.p.functions[id as usize].erased = mask;
         }
@@ -431,6 +434,13 @@ impl<'a> Compiler<'a> {
                     }
                     let mut def = Definition::read(self, &n)?;
                     if let Some(link) = linked {
+                        if let Some(debug) = &mut self.debug
+                            && n.parent().as_ref() == Some(self.root)
+                        {
+                            debug
+                                .spellings
+                                .insert(link.at(i).binding_key(&def.name), def.name.clone());
+                        }
                         def.link(link, i, &n)?;
                     }
                     if let Some(p) = def.pattern {
@@ -590,6 +600,7 @@ impl<'a> Compiler<'a> {
             match item {
                 Item::Inactive | Item::Unopened(_) => (),
                 Item::State(slot, name, body, ty) => {
+                    self.initializer(&body);
                     let x = self.expr(&body, 0)?;
                     let x = self.cast(x, ty);
                     self.emit(Instr::Open(fixed, x));
@@ -601,6 +612,7 @@ impl<'a> Compiler<'a> {
                     self.top = fixed;
                 }
                 Item::Pattern(pattern, body) => {
+                    self.initializer(&body);
                     let x = self.expr(&body, 0)?;
                     let old = self.bound.len();
                     self.bind_result(&pattern, x, fixed, 0)?;
@@ -630,6 +642,9 @@ impl<'a> Compiler<'a> {
                     debug_assert_eq!(f, Src::Function(id));
                 }
                 Item::Value(slot, def) => {
+                    // Literal globals can be read before their declaration (§2.1).
+                    // Mark the declaration even when there is no Publish.
+                    self.initializer(&def.body);
                     let unique = counts[&def.name] == 1;
                     if unique
                         && let Some(&binding) = self.names.get(&def.name).and_then(|xs| xs.last())
@@ -652,6 +667,7 @@ impl<'a> Compiler<'a> {
                     }
                 }
                 Item::Expr(n) => {
+                    self.statement(&n);
                     self.expr(&n, 0)?;
                     self.top = fixed;
                 }
@@ -801,6 +817,9 @@ impl<'a> Compiler<'a> {
         } else {
             self.function_code(id, params, local_name, ty, d, |c| {
                 c.numbers(body)?;
+                if c.debug.is_some() && body.kind() != K::IndentedStatementBlock {
+                    c.statement(body);
+                }
                 c.lifted_body(body, d + 1)
             })
         }
@@ -838,6 +857,9 @@ impl<'a> Compiler<'a> {
             ..Scope::default()
         });
         if let Some(name) = local_name {
+            if let Some(debug) = &mut self.debug {
+                debug.function(id, name);
+            }
             self.bind(name, Src::Local(0));
         }
         for (i, param) in params.iter().enumerate() {
@@ -865,6 +887,14 @@ impl<'a> Compiler<'a> {
         self.patch(skip);
         self.close(old);
         let scope = self.scopes.pop().unwrap();
+        if let Some(debug) = &mut self.debug
+            && !scope.up.is_empty()
+        {
+            let parent = self.scopes.last().unwrap().function;
+            debug
+                .environments
+                .insert(id as usize, (parent, scope.up.clone()));
+        }
         self.p.functions[id as usize].single_force = scope.forces == 1;
         self.top = dest;
         // Even a nested function with no free value slots may share
@@ -994,6 +1024,7 @@ impl<'a> Compiler<'a> {
         let old = self.bound.len();
         let dest = self.top;
         let mut value = Src::Unit;
+        let enclosing = self.scopes.last().unwrap().point;
         let mut opened = 0;
         let mut fixed = self.top;
         while let Some(statement) = remaining.next() {
@@ -1004,6 +1035,9 @@ impl<'a> Compiler<'a> {
                 Some(step) => (step.clone(), true),
                 None => (LocalStep::read(&statement)?, false),
             };
+            if !matches!(step, LocalStep::Functions(_)) {
+                self.statement(&statement);
+            }
             let item = match step {
                 LocalStep::Continue(pattern, rhs, marker) => {
                     if d >= 96 {
@@ -1079,6 +1113,7 @@ impl<'a> Compiler<'a> {
             }
         }
         self.close(old);
+        self.scopes.last_mut().unwrap().point = enclosing;
         if opened > 0 {
             self.emit(Instr::Close(opened));
         }

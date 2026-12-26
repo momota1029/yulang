@@ -9,6 +9,8 @@ use value::{Partial, Transport, V};
 mod batch;
 mod bounds;
 mod calls;
+mod debug;
+pub use debug::{DebugFrame, DebugStop};
 mod direct;
 mod evidence;
 mod lanes;
@@ -83,6 +85,7 @@ pub(super) struct Packet {
 }
 
 struct Machine<'a, const TRACE: bool> {
+    debugging: bool,
     invocation: Option<&'a mut dyn terminal::Provider>,
     p: &'a Program,
     report: &'a mut Report,
@@ -117,10 +120,22 @@ pub(super) fn execute<'a, const TRACE: bool>(
     report: &'a mut Report,
     invocation: Option<&'a mut dyn terminal::Provider>,
 ) -> Run<Vec<u8>> {
+    execute_with::<TRACE>(p, depth, report, invocation, false, |_| true)
+}
+
+fn execute_with<'a, const TRACE: bool>(
+    p: &'a Program,
+    depth: usize,
+    report: &'a mut Report,
+    invocation: Option<&'a mut dyn terminal::Provider>,
+    debugging: bool,
+    visit: impl FnMut(&Machine<'a, TRACE>) -> bool,
+) -> Run<Vec<u8>> {
     if depth == 0 {
         return Err(RuntimeError::Depth);
     }
     let mut m = Machine::<TRACE> {
+        debugging,
         p,
         report,
         globals: vec![None; p.globals],
@@ -146,11 +161,11 @@ pub(super) fn execute<'a, const TRACE: bool>(
         activation: 0,
         boundaries: 0,
     };
-    m.run()?;
+    m.run(visit)?;
     Ok(m.output.into_bytes())
 }
 
-impl<const TRACE: bool> Machine<'_, TRACE> {
+impl<'a, const TRACE: bool> Machine<'a, TRACE> {
     #[inline(always)]
     fn read(&self, src: Src) -> Run<V> {
         self.read_at(self.base, src)
@@ -259,9 +274,12 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         Ok(())
     }
 
-    fn run(&mut self) -> Run<()> {
+    fn run(&mut self, mut visit: impl FnMut(&Self) -> bool) -> Run<()> {
         use Instr::*;
         loop {
+            if !visit(self) {
+                return Ok(());
+            }
             if TRACE {
                 self.report.max_marks = self.report.max_marks.max(self.marks.len());
                 self.report.max_registers = self.report.max_registers.max(self.regs.len());

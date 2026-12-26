@@ -160,7 +160,7 @@ try {
 
     $binDir = Join-Path $Prefix "bin"
     New-Item -ItemType Directory -Path $binDir -Force | Out-Null
-    foreach ($name in @("yulang.exe", "yulang-lsp.exe", "yumark-app.exe", "math_pdf.exe")) {
+    foreach ($name in @("yulang.exe", "yulang-lsp.exe", "yulang-dap.exe", "yumark-app.exe", "math_pdf.exe")) {
         $source = Join-Path $packageRoot.FullName "bin/$name"
         # Older releases did not include all companion binaries.
         if ($name -ne "yulang.exe" -and -not (Test-Path -LiteralPath $source)) { continue }

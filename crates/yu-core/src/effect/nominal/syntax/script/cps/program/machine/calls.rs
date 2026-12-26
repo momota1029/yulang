@@ -390,7 +390,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 usize::from(guard.is_some()),
             );
         }
-        if fun.charged && fun.delayed == 0 {
+        if fun.charged && fun.delayed == 0 && !self.debugging {
             self.direct()?;
         }
         Ok(())

@@ -218,6 +218,7 @@ This installs `yulang` in `~/.yulang/bin` and adds the directory to `PATH`.
 Starting with 0.2.0-preview.2 the same archive also installs
 [`yulang-lsp`](apps/yulang-lsp/README.md) for [Zed](https://github.com/momota1029/yulang-zed)
 and other LSP clients. Restart the editor after upgrading.
+Build the [`yulang-dap` debug adapter](apps/yulang-dap/README.md) from source to set breakpoints, step through calls and inspect variables.
 For [VS Code](apps/vscode/README.md), install the VSIX for the extension host
 from the release assets. It includes live Yumark typesetting, fonts and PDF export.
 Archives for Linux (x86_64), macOS (Intel and Apple Silicon), and Windows are

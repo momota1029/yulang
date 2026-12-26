@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Package one release archive for a target:
-#   yulang-<version>-<target>/bin/{yulang,yulang-lsp,yumark-app,math_pdf}[.exe],
+#   yulang-<version>-<target>/bin/{yulang,yulang-lsp,yulang-dap,yumark-app,math_pdf}[.exe],
 #   share/yulang/examples, README.md, README.ja.md,
 #   LICENSE-APACHE, LICENSE-MIT
 # as dist/yulang-<target>.tar.gz (or .zip for Windows).
@@ -8,17 +8,18 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/package-release.sh --version <version> --target <target> --binary <path> [--lsp <path>] [--app <path>] [--typesetter <path>] [--fonts <dir>] [--out <dir>]" >&2
+  echo "usage: scripts/package-release.sh --version <version> --target <target> --binary <path> [--lsp <path>] [--dap <path>] [--app <path>] [--typesetter <path>] [--fonts <dir>] [--out <dir>]" >&2
 }
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-version="" target="" binary="" lsp="" app="" typesetter="" fonts="" out_dir="$repo_root/dist"
+version="" target="" binary="" lsp="" dap="" app="" typesetter="" fonts="" out_dir="$repo_root/dist"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --version) version="${2:-}"; shift 2 ;;
     --target) target="${2:-}"; shift 2 ;;
     --binary) binary="${2:-}"; shift 2 ;;
     --lsp) lsp="$2"; shift 2 ;;
+    --dap) dap="$2"; shift 2 ;;
     --app) app="$2"; shift 2 ;;
     --typesetter) typesetter="$2"; shift 2 ;;
     --fonts) fonts="$2"; shift 2 ;;
@@ -57,8 +58,8 @@ fi
 
 ext="${bin_name#yulang}"
 bin_dir="$(dirname "$binary")"
-names=(yulang yulang-lsp yumark-app math_pdf)
-sources=("$binary" "${lsp:-$bin_dir/yulang-lsp$ext}" "${app:-$bin_dir/yumark-app$ext}" "${typesetter:-$bin_dir/examples/math_pdf$ext}")
+names=(yulang yulang-lsp yulang-dap yumark-app math_pdf)
+sources=("$binary" "${lsp:-$bin_dir/yulang-lsp$ext}" "${dap:-$bin_dir/yulang-dap$ext}" "${app:-$bin_dir/yumark-app$ext}" "${typesetter:-$bin_dir/examples/math_pdf$ext}")
 for path in "${sources[@]}"; do
   if [[ ! -s "$path" ]]; then echo "package-release: missing executable: $path" >&2; exit 1; fi
 done

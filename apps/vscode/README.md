@@ -253,6 +253,20 @@ of columns in `census.yu` or the bibliography in `refs.bib`. Export a PDF from
 the preview to include unsaved edits. To upgrade or roll back a manually installed
 preview, install the matching VSIX from the desired release and reload the window.
 
+## Debug a Yulang script
+
+The extension built from this source includes `yulang-dap`. In a trusted folder,
+save a `.yu` script, set a breakpoint next to an executable statement and press
+F5. Choose **Yulang** if prompted. Use F11 to step into a call, F10 to step
+over it and Shift+F11 to return to the caller. Inspect variables in the
+Variables pane or enter a variable name in the Debug Console.
+
+This preview runs saved scripts supported by the register machine. Breakpoints
+apply to the entry file. The preview host provides arguments and console output.
+Runtime file, network and clock operations are unavailable. See the
+[debug adapter guide](https://github.com/momota1029/yulang/blob/main/apps/yulang-dap/README.md)
+for a walkthrough and launch settings.
+
 ## Development
 
 From the repository root, use a stable Rust toolchain, Node.js 22 and npm.

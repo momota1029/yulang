@@ -32,7 +32,7 @@ YULANG
 expected='[(3, 4, 5), (5, 12, 13), (6, 8, 10), (9, 12, 15)]'
 
 check_binary() {
-  local bin="$1" out lsp
+  local bin="$1" out lsp dap
   out="$("$bin" run "$main" | tr -d '\r')"
   if [[ "$out" != "$expected" ]]; then
     echo "release smoke: unexpected output from $bin" >&2
@@ -41,7 +41,9 @@ check_binary() {
   fi
   "$bin" check "$main" >/dev/null
   lsp="$(dirname "$bin")/yulang-lsp"
-  if [[ "$bin" == *.exe ]]; then lsp="$lsp.exe"; fi
+  dap="$(dirname "$bin")/yulang-dap"
+  if [[ "$bin" == *.exe ]]; then lsp="$lsp.exe"; dap="$dap.exe"; fi
+  "$python_bin" -B "$repo_root/scripts/dap-smoke.py" "$dap"
   (cd "$repo_root" && "$python_bin" -B scripts/lsp-smoke.py "$lsp" "$bin")
 }
 
@@ -119,11 +121,11 @@ YULANG_RELEASE_BASE_URL="http://127.0.0.1:$(cat "$port_file")" \
   || { cat "$tmp/install.log" >&2; exit 1; }
 check_binary "$prefix/bin/yulang"
 "$repo_root/scripts/release/web-smoke.sh" "$prefix/bin/yulang" "$examples"
-env -i HOME="$HOME" PATH=/usr/bin:/bin sh -c '. "$HOME/.profile"; command -v yulang && command -v yulang-lsp' >/dev/null \
+env -i HOME="$HOME" PATH=/usr/bin:/bin sh -c '. "$HOME/.profile"; command -v yulang && command -v yulang-lsp && command -v yulang-dap' >/dev/null \
   || { echo "release smoke: yulang is not on PATH after loading the profile" >&2; exit 1; }
 
 "$repo_root/scripts/uninstall.sh" --prefix "$prefix" >/dev/null
-for name in yulang yulang-lsp yumark-app math_pdf; do
+for name in yulang yulang-lsp yulang-dap yumark-app math_pdf; do
   [[ ! -e "$prefix/bin/$name" ]] || { echo "release smoke: uninstall left $name" >&2; exit 1; }
 done
 if grep -qF "$prefix/bin" "$HOME/.profile" 2>/dev/null; then

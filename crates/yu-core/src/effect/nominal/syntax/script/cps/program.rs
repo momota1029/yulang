@@ -13,6 +13,9 @@ mod builtin;
 use builtin::Builtin;
 mod columns;
 mod compile;
+mod debug;
+pub use debug::DebugProgram;
+pub use machine::{DebugFrame, DebugStop};
 #[cfg(not(target_family = "wasm"))]
 mod image;
 mod linear;
@@ -81,7 +84,7 @@ impl super::Program {
         facts: &Facts,
         catalog: Option<&Catalog>,
     ) -> Check<Self> {
-        compile::script(lib, root, source, facts, catalog).map(Self)
+        compile::script(lib, root, source, facts, catalog, None).map(Self)
     }
 
     /// Execute from a fresh root without evaluating a reference Script.

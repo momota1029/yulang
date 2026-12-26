@@ -17,7 +17,7 @@ def digest(stream):
 
 bundle = Path(sys.argv[1])
 exe = ".exe" if "win32-" in bundle.name else ""
-binaries = {"yulang-lsp" + exe, "yumark_canvas" + exe}
+binaries = {"yulang-lsp" + exe, "yulang-dap" + exe, "yumark_canvas" + exe}
 required = binaries | {"extension.cjs", "panel.js", "panel.css", "fonts/HaranoAji-LICENSE.txt",
                        "fonts/LatinModernMath-LICENSE.txt", "fonts/latinmodern-math.otf",
                        "fonts/HaranoAjiMincho-Regular.otf", "fonts/HaranoAjiGothic-Medium.otf"}
@@ -49,6 +49,10 @@ with zipfile.ZipFile(bundle) as archive:
         sys.exit("missing Yulang and Yumark language registration for .yu")
     if f"[{name}]" not in contributions["configurationDefaults"]:
         sys.exit("missing language-specific defaults")
+    debugger, = [d for d in contributions["debuggers"] if d["type"] == name]
+    target = debugger["windows"] if exe else debugger
+    if target["program"] != "./dist/yulang-dap" + exe or {"language": name} not in contributions["breakpoints"]:
+        sys.exit("unexpected Yulang debug adapter registration")
     for name in sorted(required):
         info = archive.getinfo("extension/dist/" + name)
         if name in binaries and not exe and not (info.external_attr >> 16) & 0o111:

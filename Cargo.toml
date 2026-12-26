@@ -4,6 +4,7 @@ exclude = ["tools/bioc/yu-hdf5"]
 members = [
     "apps/yu-playground",
     "apps/yumark-app",
+    "apps/yulang-dap",
     "apps/yulang-lsp",
     "apps/yumark-editor-wasm",
     "crates/yumark-editor",

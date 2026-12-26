@@ -67,7 +67,7 @@ def check(archive, root):
                    TRIAL_URL=f"https://github.com/{repo}/releases/download/{selected}",
                    TRIAL_NAME=archive.name, TRIAL_ARCHIVE=str(archive), TRIAL_SUMS=str(sums))
         subprocess.run(command, cwd=root, env=env, check=True, stdout=subprocess.PIPE, timeout=120)
-        for name in ("yulang", "yulang-lsp"):
+        for name in ("yulang", "yulang-lsp", "yulang-dap"):
             binary = prefix / "bin" / (name + ".exe" if windows else name)
             if not binary.is_file():
                 raise RuntimeError(f"missing {name} after default installation")

@@ -219,7 +219,7 @@ impl Capture {
         capture.facts.control_names = control_names;
         // Keep the comparison tool and explicit experiment on their
         // own import surface, even when the checker can certify more.
-        if matches!(target, super::Target::Prefer(_)) {
+        if matches!(target, super::Target::Prefer(_) | super::Target::Debug(_)) {
             capture.facts.reference_imports = Some(Default::default());
             capture.local_reads = Some(Default::default());
         }

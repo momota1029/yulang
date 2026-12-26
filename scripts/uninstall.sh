@@ -162,7 +162,7 @@ remove_path_entries() {
 if [ "$remove_all" -eq 1 ]; then
   remove_path "$prefix"
 else
-  for name in yulang yulang-lsp yumark-app math_pdf; do
+  for name in yulang yulang-lsp yulang-dap yumark-app math_pdf; do
     remove_path "$prefix/bin/$name"
     remove_path "$prefix/bin/$name.exe"
   done

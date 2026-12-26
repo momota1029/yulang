@@ -8092,6 +8092,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "yulang-dap"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "yu-core",
+]
+
+[[package]]
 name = "yulang-lsp"
 version = "0.1.0"
 dependencies = [
