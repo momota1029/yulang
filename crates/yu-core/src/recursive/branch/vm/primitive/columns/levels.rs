@@ -1,7 +1,11 @@
 //! BiocFiles.encodeNames and level_codes. Assign codes on insertion so
 //! the order of the dictionary's buckets never affects the result.
 use super::{List, Value};
-use std::collections::{HashMap, hash_map::Entry};
+use rustc_hash::FxBuildHasher;
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    hash::BuildHasher,
+};
 
 pub(super) fn levels(items: &[Value]) -> Option<(List, List)> {
     let (names, codes) = encode(items.iter(), |v| match v {
@@ -33,20 +37,45 @@ fn encode_items<'a, T: Copy, U>(
     key: impl Fn(T) -> Option<&'a str>,
     keep: impl Fn(T) -> U,
 ) -> Option<(Vec<U>, Vec<i64>)> {
+    // One write-once slot per hash bucket for short names. A slot
+    // never changes owners, so all other keys in that bucket always
+    // use the randomized dictionary. Even hostile collisions require
+    // only one extra short comparison. Bound storage by the code array.
+    const SLOTS: usize = 4096;
+    let mut slots = if items.len() >= 3 * SLOTS {
+        vec![None; SLOTS]
+    } else {
+        Vec::new()
+    };
     let mut index = HashMap::new();
     let mut names = Vec::new();
     let mut codes = Vec::with_capacity(items.len());
     for item in items {
-        let code = match index.entry(key(item)?) {
-            Entry::Occupied(entry) => *entry.get(),
-            Entry::Vacant(entry) => {
-                let code = i64::try_from(names.len()).ok()?;
-                names.push(keep(item));
-                entry.insert(code);
-                code
-            }
+        let name = key(item)?;
+        let mut insert = || {
+            let code = i64::try_from(names.len()).ok()?;
+            names.push(keep(item));
+            Some(code)
         };
-        codes.push(code);
+        if !slots.is_empty() && name.len() <= 16 {
+            let i = FxBuildHasher.hash_one(name) as usize % SLOTS;
+            let (stored, code) = match slots[i] {
+                Some(entry) => entry,
+                None => {
+                    let entry = (name, insert()?);
+                    slots[i] = Some(entry);
+                    entry
+                }
+            };
+            if stored == name {
+                codes.push(code);
+                continue;
+            }
+        }
+        codes.push(match index.entry(name) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => *entry.insert(insert()?),
+        });
     }
     Some((names, codes))
 }
@@ -74,6 +103,23 @@ mod tests {
         assert_eq!(
             codes.slice(),
             [0, 1, 2, 3, 1, 0, 2, 4].map(|n| Value::Num(n.into()))
+        );
+    }
+
+    #[test]
+    fn collisions_and_long_names_keep_their_first_codes() {
+        // More distinct short names than slots forces collisions.
+        let mut keys: Vec<_> = (0..5000).map(|i| format!("x{i}")).collect();
+        keys.extend(["", "長い名前の列の値", "猫", "a\0"].map(String::from));
+        let rows = keys.iter().chain(keys.iter().rev()).chain(keys.iter());
+        let data: Vec<_> = rows.map(|s| s.as_str()).collect();
+        let (names, codes) = encode_items(data.into_iter(), Some, |s| s).unwrap();
+        assert_eq!(names, keys);
+        let ids = 0..keys.len() as i64;
+        assert!(
+            codes
+                .into_iter()
+                .eq(ids.clone().chain(ids.clone().rev()).chain(ids))
         );
     }
 
