@@ -1,6 +1,49 @@
 use super::{RunError, close, execute, roots};
 
 #[test]
+fn rectangular_products_keep_each_row_distinct_and_sum_in_column_order() {
+    let values = roots(
+        r#"use std::stats::matrix::*
+my a = [[1,2,3],[4,5,6]]
+my b = [[1,2],[0,0],[2,-1]]
+matmul a b
+matvec a [1,0,1]
+tcrossprod a
+crossprod a
+matvec [[1.0e16,1.0,-1.0e16]] [1.0,1.0,1.0]
+a
+b"#,
+    );
+    assert_eq!(
+        values,
+        [
+            "[[7.0, -1.0], [16.0, 2.0]]",
+            "[4.0, 10.0]",
+            "[[14.0, 32.0], [32.0, 77.0]]",
+            "[[17.0, 22.0, 27.0], [22.0, 29.0, 36.0], [27.0, 36.0, 45.0]]",
+            "[0.0]",
+            "[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]",
+            "[[1.0, 2.0], [0.0, 0.0], [2.0, -1.0]]",
+        ]
+    );
+}
+
+#[test]
+fn matrix_products_reject_overflow_after_a_finite_first_result() {
+    for call in [
+        "matmul [[1.0e308]] [[1.0,2.0]]",
+        "matvec [[1.0],[1.0e308]] [2.0]",
+    ] {
+        let source = format!("use std::stats::matrix::*\n{call}");
+        let result = execute(&source, &mut Vec::new());
+        assert!(
+            matches!(&result, Err(RunError::Abort(msg)) if msg.as_ref() == "stats: dot product overflow"),
+            "{call}: {result:?}"
+        );
+    }
+}
+
+#[test]
 fn the_same_factor_drives_solves_distance_and_inverse() {
     close(
         r#"use std::stats::methods::*
