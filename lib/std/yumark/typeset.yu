@@ -1110,7 +1110,8 @@ my finish_annotation(f: metrics, p: frame, size, a: box, b: box) = {
     if stacked p: overprint p size a b
     else if p.mark == "brace-note" and is_annotation p:
         if b.id < 0 or p.c.id > (-1): builtin::abort "expected one annotation"
-        if p.tag == "mover": limits f size 0 a empty b else: limits f size 0 a b empty
+        my (lower,upper) = if p.tag == "mover": (empty,b) else: (b,empty)
+        limits f size 0 a lower upper
     else if p.mark == "note" and is_annotation p:
         if b.id < 0 or p.c.id > (-1): builtin::abort "expected one annotation"
         annotated(a, b, scaled size 100, p.tag == "mover")
@@ -1286,10 +1287,15 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
             else if f.tex and p.tag == "mrow" and p.atom == "paired": "paired"
             else if p.tag == "mo" or (f.tex and p.tag == "mi") or p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup": p.atom
             else: "ord"
+        // Finish the inner brace with the same code as an ordinary atom.
+        // Its parent still needs the mark to place the note as a limit.
+        my brace = f.tex and parent.mark == "note" and parent.a.id < 0 and parent.tag == p.tag and (p.mark == "⏟" or p.mark == "⏞")
+        my child = if p.tag == "mpadded" and not brace: padded f p else: finish f p
+        if brace:
+            frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"brace-note",cols:0,rows:0}
         // A binomial consumes the same finished fraction as an ordinary
         // atom. Keep its mark until the closing parenthesis arrives.
-        my child = if p.tag == "mpadded": padded f p else: finish f p
-        if parent.mark == "(" and parent.a.id < 0 and p.tag == "mfrac" and p.mark == "stack":
+        else if parent.mark == "(" and parent.a.id < 0 and p.tag == "mfrac" and p.mark == "stack":
             frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"binom",cols:0,rows:0}
         // A script nucleus still has no left context. Keep its binary
         // class until the complete scripted atom joins the outer row.
@@ -1316,9 +1322,7 @@ my add_child(f: metrics, parent: frame, p: frame) =
         push(f, start parent.tag parent.level parent.tight, body, kind)
     else: add_script_or_atom f parent p
 my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int) = {
-    if f.tex and parent.mark == "note" and parent.a.id < 0 and parent.tag == p.tag and (p.mark == "⏟" or p.mark == "⏞"):
-        frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:finish f p,b:empty,c:empty,atom:"ord",mark:"brace-note",cols:0,rows:0}
-    else if parent.mark == "note" and parent.a.id < 0 and parent.tag == "mover" and p.tag == "mo" and p.a.id < 0:
+    if parent.mark == "note" and parent.a.id < 0 and parent.tag == "mover" and p.tag == "mo" and p.a.id < 0:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
     else if parent.tag == "munder" and parent.mark == "note" and parent.a.id < 0 and is_arrow p:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:p.a,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
@@ -1462,6 +1466,7 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             "menclose notation='box'" -> 0
             _ -> next_level p
         my prefix = raw == "mo form='prefix' movablelimits='true'" or raw == "mo form='prefix' movablelimits='false'"
+        my integral = raw == "mo form='prefix' movablelimits='true'" and text == "∫"
         my fixed = delimiter_size raw
         my q = if raw == "mo stretchy='false'":
             frame {tag:"mo",level:level,tight:cramped p,a:empty,b:empty,c:empty,atom:"plain-fence",mark:text,cols:0,rows:0}
@@ -1472,16 +1477,16 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
         else if raw == "mi mathvariant='script'":
             my b = script_capital f level text
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
-        else if raw == "mo form='prefix' movablelimits='true'" and text == "∫":
-            my integral = open_tag f level cramped(p) tag value
-            frame {tag:tag,level:level,tight:cramped p,a:integral.a,b:empty,c:empty,atom:"limits",mark:text,cols:0,rows:0}
-        else if prefix:
+        else if prefix and not integral:
             my b = operator_box f level text
             my atom = if raw == "mo form='prefix' movablelimits='true'": "limits" else: "op"
             frame {tag:tag,level:level,tight:cramped p,a:b,b:empty,c:empty,atom:atom,mark:"",cols:0,rows:0}
         else if tag == "mpadded" or tag == "overprint": highlight_frame p raw text
         else: open_tag f level cramped(p) tag value
-        if raw == "menclose notation='box'":
+        // A limits integral uses the ordinary glyph. Change only its atom class.
+        if integral:
+            frame {tag:tag,level:level,tight:q.tight,a:q.a,b:empty,c:empty,atom:"limits",mark:text,cols:0,rows:0}
+        else if raw == "menclose notation='box'":
             frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"box",cols:0,rows:0}
         else if raw == "mfrac linethickness='0'":
             frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"stack",cols:0,rows:0}
