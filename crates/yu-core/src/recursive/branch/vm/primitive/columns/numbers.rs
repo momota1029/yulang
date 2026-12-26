@@ -47,7 +47,7 @@ fn required_with<T>(
 
 pub(in super::super) fn required_list(list: &List) -> Option<List> {
     let values = if let Some((text, spans)) = list.field_spans() {
-        required_with(spans.map(Some), |span| {
+        let parse = |span: std::ops::Range<usize>| {
             let n = span.len();
             if (2..=8).contains(&n) && span.end >= 8 {
                 // One full read ending at the field boundary, even for
@@ -60,7 +60,13 @@ pub(in super::super) fn required_list(list: &List) -> Option<List> {
             } else {
                 number(&text[span])
             }
-        })?
+        };
+        #[cfg(target_arch = "x86_64")]
+        if spans.len() >= 4 && std::is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 support was checked for this column.
+            return Some(List::floats(unsafe { batch::convert(text, spans, parse) }));
+        }
+        required_with(spans.map(Some), parse)?
     } else {
         required(list.slice().iter().map(|item| match item {
             Value::Text(s) => Some(s.as_ref()),
@@ -99,6 +105,8 @@ pub(crate) fn number(s: &str) -> Option<(f64, bool)> {
     extended(s)
 }
 
+#[cfg(target_arch = "x86_64")]
+mod batch;
 mod short;
 
 #[inline(never)]

@@ -69,6 +69,21 @@ def cases():
 
     numeric = 'my col = numeric_column "x" t\nsay col.values\nsay col.present'
     required = 'say: required_column "x" t'
+    # Exercise entire groups of four short fields, then each possible
+    # tail. The first field ends before byte eight on the first row.
+    batch = ["-0", ".1", "+.125", "12345678", "2.", "-42.50", "0007", ".0000001"] * 64
+    for n in range(4):
+        fields = batch + ["3", "1e-3", "123456789"][:n]
+        source = table("x,k\n" + "\n".join(f"{s},9+.99" for s in fields))
+        yield f"projected-batch-{n}", source + required, show(map(number, fields)), ""
+
+    for lane in range(4):
+        fields = batch + ["2.5"] * lane + ["1..5"] + ["2.5"] * (3 - lane) + ["NA", "bad"]
+        source = table("k,x\n" + "\n".join(f"9+.99,{s}" for s in fields))
+        yield f"invalid-lane-{lane}", source + required, "", (
+            f"stats: invalid number in x at row {len(batch) + lane + 1}\n"
+        )
+
     prefix = ["0.125", "3", "-6.25", "012.5"] * 16
     for name, fields in [
         ("header-only", []),
