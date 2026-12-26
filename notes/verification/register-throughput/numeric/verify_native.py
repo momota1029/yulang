@@ -37,6 +37,33 @@ def check_product(binary):
     print(binary, n * n, "product cells agree with the scaled integer result", flush=True)
 
 
+def check_blocks(binary):
+    # Width 257 crosses a packed panel. With 256 right rows the finite
+    # check splits the 257 output rows into groups of 252 and 5.
+    source = r"""my run(x: list (list float), y: list (list float)) =
+    x.map: \a ->
+        my u = vec a
+        y.map: \b -> dot u: vec b
+my x = (0..<257).map: \i -> (0..<257).map: \k -> (i-k)*1.0
+my y = (0..<256).map: \j -> (0..<257).map: \k -> (j+k)*1.0
+say: run x y
+"""
+    status, out, err = run(binary, source)
+    if status:
+        raise ValueError((status, err))
+    rows = ast.literal_eval(out.decode())
+    if len(rows) != 257 or any(len(row) != 256 for row in rows):
+        raise ValueError("unexpected block shape")
+    s1 = sum(range(257))
+    s2 = sum(k*k for k in range(257))
+    for i, row in enumerate(rows):
+        for j, value in enumerate(row):
+            want = 257*i*j + (i-j)*s1 - s2
+            if value != want:
+                raise ValueError((i, j, value, want))
+    print(binary, 257*256, "nested map cells agree across block boundaries", flush=True)
+
+
 def branches(a, b, direction):
     join = "-" if a > b else "+"
     compare, step = ("<", "-") if direction == 1 else (">", "+")
@@ -78,6 +105,7 @@ def main(binaries):
         raise ValueError("pass the baseline and at least one candidate CLI")
     for binary in binaries:
         check_product(binary)
+        check_blocks(binary)
     cases = [(*branches(a, b, sign), (131072, 3, 6))
              for a, b, sign in product((1, 2, 3), (1, 2, 4), (1, -1))]
     cases.extend((*swaps(d), (131072, 1)) for d in (-17, -2, 1, 7))
