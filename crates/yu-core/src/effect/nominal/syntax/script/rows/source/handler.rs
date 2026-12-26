@@ -1332,7 +1332,11 @@ pub(super) fn solve_body(
         #[cfg(test)]
         roles::tests::probe(&dots);
         let mut solved = g.probe();
+        let mut formats = false;
         for dot in &dots {
+            if let Field::Name(name) = &dot.key {
+                formats |= Formatting::method(name).is_some();
+            }
             if matches!(dot.key, Field::Index(_)) {
                 solved.tuple_reads.push(dot.value);
                 solved.position_input(dot.result);
@@ -1438,7 +1442,17 @@ pub(super) fn solve_body(
                 g.pending_infix.push(call);
             }
         }
-        let may_reveal_receiver = projected || dots.len() > 1 || !g.pending_infix.is_empty();
+        // An unresolved collection operation can still bind the element
+        // of its callback or index. Other dots and infix operations can
+        // instead be consumers of the string produced by .show.
+        let wait_for_element = !settled
+            && formats
+            && dots.len() > 1
+            && dots.iter().any(|dot| {
+                dot.index.is_some()
+                    || matches!(&dot.key, Field::Name(name)
+                        if d.attached.fold_method(name) || d.fold_default(name).is_some())
+            });
         for mut dot in dots {
             g.enter_module(&dot.node);
             if let Some((method, h)) = schedule.frozen.get(&dot.site) {
@@ -1683,11 +1697,7 @@ pub(super) fn solve_body(
                     return None;
                 }
                 if let Some(role) = formatting_role(d, name) {
-                    // A pending collection method can still supply an
-                    // opaque receiver with its own companion method.
-                    // Resolve formatting constraints in source order.
-                    if !settled
-                        && may_reveal_receiver
+                    if wait_for_element
                         && solved.declared_owner(dot.value).is_none()
                         && solved.receiver_bound(dot.value) == Bound::default()
                     {

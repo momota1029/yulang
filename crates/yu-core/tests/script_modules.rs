@@ -1127,6 +1127,23 @@ fn integer_division_truncates_towards_zero_and_checks_divisor() {
 }
 
 #[test]
+fn waiting_for_a_path_element_keeps_the_clock_display_in_the_same_function() {
+    let source = r#"pub observe () =
+    my v = std::time::clock::now()
+    my paths = ["abc"].map: \s -> std::text::path::of_bytes: std::text::str::to_bytes s
+    (v.show, paths.map: \p -> p.show)
+say: catch observe ():
+    std::time::clock::now(), k -> k (std::time::instant {epoch_nanos:1})
+    x -> x"#;
+    let mut out = Vec::new();
+    compile(source)
+        .unwrap()
+        .run_with_host(&mut out, 100, Host::Preview)
+        .unwrap();
+    assert_eq!(out, b"(1970-01-01T00:00:00.000000001Z, [abc])\n");
+}
+
+#[test]
 fn clock_dispatch_uses_the_declared_reply_and_the_runtime_host() {
     let src = r#"our now() = std::time::clock::now()
 our stamp() = (now()).show
