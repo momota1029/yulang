@@ -199,3 +199,32 @@ say ys
 Rust の単一化、後続の使用箇所の抽出、型推論、生成した命令全体が
 この核と一致することは未証明。再帰的に相互参照する既定本体や任意個の引数を持つ
 既定メソッドの一般的な推論、すべての型構成子の組み合わせもこの検証には含めていない。
+
+## 追試　公開リファレンスと検査済みコードの再利用
+
+`d9ef6bc31a` の [Pages の検査](https://github.com/momota1029/yulang/actions/runs/52024864274)
+で `ref` の説明が空になっていた。`char` の追加で、元の文書コメントの直後に続く宣言が変わったためである。
+`ref` の直前に説明を戻し、`char`、`char` の `to_string`、`index_raw` に
+日英の説明を付けた。生成後の両言語で4項目を検査する。
+
+```sh
+cargo test --locked -p yu-syntax --example reference_index
+cargo test --locked -j2 -p yu-core --features syntax --no-fail-fast \
+  --test script_text --test script_rule --test index_library -- --test-threads=1
+npm ci --no-audit --no-fund --prefer-offline --prefix web/docs
+npm --prefix web run build:docs
+```
+
+抽出器のテスト3件、文字列、パーサと添字のテスト91件が成功した。
+日英とも30ページ、検索対象181節、5,742宣言の生成と照合が成功した。
+`e` と結合文字 U+0301 に続いて `x` が来る文字列で、`index_raw` の0番を
+`to_string` で戻した結果のバイト列は `65 cc 81` だった。
+
+別の追試では上の `pub xs=[1]` の例に `use std::stats::*` と
+`say: mean [1.0,3.0]` を加え、専用の `XDG_CACHE_HOME` で同じファイルを繰り返し実行した。
+`ys` の注釈を `list user_id`、`list int`、`list bool`、`list user_id` の順に編集した。
+成功時の先頭の出力は順に `11`、`1`、`11` で、平均は各回 `2.0` だった。
+`list bool` は出力前に拒否された。各版で保存を無効にした場合と通常の初回・再実行の
+終了状態、標準出力、標準エラーが一致した。
+初回の後で保存ファイルの更新時刻を過去に設定し、再実行でもその時刻が保たれることを確認した。
+枝ごとに異なる変換を選ぶ `[7, 1]` の例ではファイルは作られなかった。

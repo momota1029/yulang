@@ -1,9 +1,11 @@
 // Text operations and public result types from Yulang2 std::text::str.
--- 文字列を行に分ける、部分文字列を置き換えるなどの操作を提供する。
+-- 書記素1個を表す。例えば、eにアクセント記号を重ねた「é」も1個の書記素である。
 pub type char with:
     struct self { text: str }
+    -- 書記素を文字列として返す。
     pub c.to_string = c.text
 
+-- 文字列を行に分ける、部分文字列を置き換えるなどの操作を提供する。
 pub type ref with:
     pub r.lines = std::text::str::line_view r
     pub r.replace_once pattern replacement =
@@ -63,7 +65,7 @@ pub concat(s: str, t: str) = s + t
 pub eq(s: str, t: str) = s == t
 -- 文字列の長さを書記素の数で返す。
 pub len s = builtin::str_len s
--- 0 から数えた位置の書記素を一個取り出す。
+-- 先頭を0として、指定した位置の書記素を返す。添字が範囲外ならエラーになる。
 pub index_raw(s:str, i:int) = char {text:builtin::str_index_range_raw s i (i + 1),}
 pub index_range_raw s start end = builtin::str_index_range_raw s start end
 pub word_prefix_at source start = builtin::str_word_prefix_at source start

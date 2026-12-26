@@ -68,6 +68,7 @@ function checkEdition(lang, base) {
   for (const [file, name, owner] of [
     ["io/net.yu", "accept", "server"], ["text/bytes.yu", "bytes"], ["text/config.yu", "section"],
     ["text/parse.yu", "parse"], ["text/str.yu", "ref"],
+    ["text/str.yu", "char"], ["text/str.yu", "to_string", "char"], ["text/str.yu", "index_raw"],
   ]) {
     const entry = index.declarations.find(row => row.file === file && row.name === name && row.owner === owner);
     assert.ok(entry?.doc, file);
