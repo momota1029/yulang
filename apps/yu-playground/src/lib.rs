@@ -546,6 +546,27 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn a_private_import_stays_out_of_types_across_visibility_edits() {
+        let mut p = Playground::new();
+        let src = "use std::stats::numeric::square as sq\nmy calc x=sq x\nsay: calc 3.0";
+        let start = src.find("my calc").unwrap();
+        let initial: serde_json::Value = serde_json::from_str(&p.run(src)).unwrap();
+        assert_eq!(initial["stdout"], "9.0\n");
+        assert_eq!(initial["types"], serde_json::json!([]));
+        let edited: serde_json::Value =
+            serde_json::from_str(&p.run_edit(start, start + 2, "our")).unwrap();
+        assert_eq!(edited["stdout"], initial["stdout"]);
+        assert_eq!(
+            edited["types"],
+            serde_json::json!([["calc", "float -> float"]])
+        );
+        let restored: serde_json::Value =
+            serde_json::from_str(&p.run_edit(start, start + 3, "my")).unwrap();
+        assert_eq!(restored["stdout"], initial["stdout"]);
+        assert_eq!(restored["types"], initial["types"]);
+    }
+
+    #[test]
     fn types_are_projections_of_the_checked_image() {
         let mut p = Playground::new();
         let src = include_str!("../../../examples/playground/types.yu");

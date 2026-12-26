@@ -135,6 +135,24 @@ fn private_origins_survive_reexport_chains() {
 }
 
 #[test]
+fn bundled_declarations_only_appear_under_explicit_reexports() {
+    let src = "use std::stats::mean\nour use mean as average\npub use mean as public_mean\n(average [2.0,4.0],public_mean [4.0,6.0])";
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("average".into(), Some("list float -> float".into())),
+            ("public_mean".into(), Some("list float -> float".into())),
+        ]
+    );
+    assert_eq!(external(&script), ["public_mean"]);
+    assert_eq!(script.run(&mut vec![], 100).unwrap(), ["(3.0, 5.0)"]);
+}
+
+#[test]
 fn library_aliases_retain_the_qualified_scheme_and_calling_convention() {
     let src = "use std::data::list::map\nour use std::data::list::map\npub use std::data::list::map\npub mod ops:\n    pub use std::data::list::map as apply\n    pub use std::control::junction::any as choose\nif ops::choose [false,true]: ops::apply [41] (\\x -> x+1) else: []";
     let script = check(src);

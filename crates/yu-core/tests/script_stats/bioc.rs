@@ -7,9 +7,17 @@ fn assay_construction_exposes_its_array_input_before_any_call() {
     let types = std::thread::Builder::new()
         .stack_size(8 << 20)
         .spawn(|| {
+            // Inspect the original schemes without calling the functions.
+            // A plain use only makes the names available inside this script.
+            let source = r#"use std::bioc::{annotation_ids, check_assay, experiment_assays}
+use std::stats::table::column_at
+our use column_at
+our use annotation_ids
+our use check_assay
+our use experiment_assays"#;
             let (_, types) = super::Prelude::standard()
                 .unwrap()
-                .inspect_script("use std::bioc::*".into())
+                .inspect_script(source.into())
                 .unwrap();
             types
         })

@@ -1279,10 +1279,13 @@ impl Link {
             }
             current = parent;
         }
+        // §2.4. Only paths rooted at the entry belong to its public types.
+        // Bundled programs, like other bands, have independent roots.
+        // An explicit re-export is named from the importing scope.
+        if public && current != 0 {
+            return None;
+        }
         if let Some(label) = &self.scopes[current].band_name {
-            if public {
-                return None;
-            }
             path.push(label);
         }
         path.reverse();

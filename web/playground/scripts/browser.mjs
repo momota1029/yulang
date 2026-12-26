@@ -85,6 +85,7 @@ try {
         "[E, F, G]",
         "[[5.0, 3.0], [0.0, 1.0], [-1.0, 0.0]]",
     ].join("\n"));
+    assert.equal(await page.locator("#types").textContent(), "(表示できる公開型なし)");
     await page.locator("#example-search").fill("名前付き");
     assert.equal(await examples.count(), 1);
     await examples.first().click();
