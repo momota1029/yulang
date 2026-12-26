@@ -610,6 +610,26 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn an_undeclared_enum_payload_type_blocks_the_edited_image() {
+        let mut engine = Playground::new();
+        let source = "// 編集 🦋\nenum e:\n    c list int\nsay 1";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "1\n");
+        let invalid = source.replace("list int", "list missing");
+        let out = engine.evaluate(&invalid);
+        assert!(out.stdout.is_empty() && out.roots.is_empty());
+        let issue = out.error.unwrap();
+        assert_eq!(issue.message, "Unknown(\"missing\")");
+        let start = invalid.find("missing").unwrap();
+        assert_eq!(issue.start, Some(start));
+        assert_eq!(issue.end, Some(start + 7));
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "1\n");
+    }
+
+    #[test]
     fn invalid_edits_cannot_execute_a_previous_image() {
         let mut engine = Playground::new();
         assert_eq!(engine.evaluate("say 42").stdout, "42\n");

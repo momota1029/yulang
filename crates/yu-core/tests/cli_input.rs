@@ -123,6 +123,79 @@ fn unknown_compound_arrow_endpoint_names_are_checked_before_output() {
 }
 
 #[test]
+fn enum_payload_type_names_are_checked_at_declaration() {
+    for source in [
+        "enum e:\n    c missing\nsay 1",
+        "enum e:\n    c list missing\nsay 1",
+        "enum e:\n    c {x:missing}\nsay 1",
+        "enum e:\n    c int missing\nsay 1",
+        "my missing=7\nenum e:\n    c missing\nsay 1",
+        "mod o:\n    my missing=7\n    our enum e:\n        c missing\nsay 1",
+        "mod o:\n    my struct missing {n:int}\nmod p:\n    our enum e:\n        c missing\nsay 1",
+    ] {
+        let start = source.rfind("missing").unwrap();
+        let diagnostic = format!("<eval>.yu:{start}..{}: Unknown(\"missing\")", start + 7);
+        let out = cli(&["run", "-e", source]);
+        assert!(!out.status.success(), "{source}: {out:?}");
+        assert!(out.stdout.is_empty(), "{source}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&diagnostic),
+            "{out:?}"
+        );
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("direct.yu");
+        std::fs::write(&path, source).unwrap();
+        let out = cli(&["check", "--types-full", path.to_str().unwrap()]);
+        assert!(!out.status.success(), "{source}: {out:?}");
+        assert!(out.stdout.is_empty(), "{source}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .contains(&diagnostic.replace("<eval>.yu", "direct.yu")),
+            "{out:?}"
+        );
+    }
+
+    for (source, expected) in [
+        ("enum e:\n    c t\nstruct t {n:int}\nsay 1", "1\n"),
+        ("enum e:\n    c e\n    z\nsay 1", "1\n"),
+        (
+            "mod o:\n    my struct t {n:int}\n    our enum e:\n        c t\nsay 1",
+            "1\n",
+        ),
+        (
+            "type t=int\nenum e:\n    c t\nsay: case e::c 7:\n    e::c n -> n",
+            "7\n",
+        ),
+        ("enum e:\n    c {x:int}\nsay 1", "1\n"),
+        ("enum e:\n    c int bool\nsay 1", "1\n"),
+        ("enum e 'a:\n    c 'a\nsay 1", "1\n"),
+    ] {
+        let out = cli(&["run", "-e", source]);
+        assert!(out.status.success(), "{source}: {out:?}");
+        assert_eq!(out.stdout, expected.as_bytes(), "{source}");
+    }
+}
+
+#[test]
+fn enum_cast_source_requires_a_declared_type() {
+    let source = "enum app_err:\n    path from path_err\n    parse from parse_err";
+    let start = source.find("path_err").unwrap();
+    let diagnostic = format!("<eval>.yu:{start}..{}: Unknown(\"path_err\")", start + 8);
+    let out = cli(&["run", "-e", source]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains(&diagnostic),
+        "{out:?}"
+    );
+    let valid =
+        format!("enum path_err:\n    missing\nenum parse_err:\n    invalid\n{source}\nsay 1");
+    let out = cli(&["run", "-e", &valid]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"1\n");
+}
+
+#[test]
 fn positional_pattern_type_names_are_checked_before_output() {
     let good = cli(&[
         "run",

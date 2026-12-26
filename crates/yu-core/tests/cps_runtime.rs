@@ -63,6 +63,33 @@ fn compound_arrow_names_are_checked_by_both_machines() {
 }
 
 #[test]
+fn enum_payload_type_names_precede_cps_translation() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let library = Prelude::standard().unwrap();
+    for source in [
+        "enum e:\n    c missing\nsay 1",
+        "enum e:\n    c list missing\nsay 1",
+        "enum e:\n    c {x:missing}\nsay 1",
+        "enum e:\n    c int missing\nsay 1",
+        "mod o:\n    my missing=7\n    our enum e:\n        c missing\nsay 1",
+    ] {
+        let issue = library.compile_script(source.into()).err().expect(source);
+        let start = source.rfind("missing").unwrap();
+        assert_eq!(issue.cause, Cause::Unknown("missing".into()), "{source}");
+        assert_eq!(issue.range, start..start + 7, "{source}");
+        let Err(Error::Script(cps)) = library.compile_cps_program_at(source.into(), None) else {
+            panic!("expected a source diagnostic for {source}");
+        };
+        assert_eq!(cps.cause, issue.cause, "{source}");
+        assert_eq!(cps.range, issue.range, "{source}");
+    }
+    check(
+        "type t=int\nenum e:\n    c t\nsay: case e::c 7:\n    e::c n -> n",
+        "7\n",
+    );
+}
+
+#[test]
 fn positional_pattern_type_names_are_checked_by_both_machines() {
     check(
         include_str!("fixtures/positional-type-names.yu"),
