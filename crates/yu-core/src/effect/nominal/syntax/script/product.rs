@@ -382,7 +382,7 @@ pub(super) fn projection_entries(tail: &Node) -> Check<Vec<ProjectionEntry>> {
             if site.kind() != K::IdentifierExpression {
                 return Err(unsupported(tail));
             }
-            if !tokens(&site).map(|t| t.kind()).eq([K::Identifier]) {
+            if !has_tokens(&site, [K::Identifier]) {
                 return Err(unsupported(tail));
             }
             let member = identifier(&site)?;
@@ -397,9 +397,8 @@ pub(super) fn projection_entries(tail: &Node) -> Check<Vec<ProjectionEntry>> {
 }
 
 pub(super) fn index(field: &Node) -> Option<usize> {
-    tokens(field)
-        .find(|t| t.kind() == K::Integer)?
-        .text()
+    spellings(&field.green())
+        .find_map(|(kind, word)| (kind == K::Integer).then_some(word))?
         .parse()
         .ok()
 }

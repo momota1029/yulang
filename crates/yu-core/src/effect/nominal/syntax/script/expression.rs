@@ -613,7 +613,7 @@ impl Driver<'_> {
             let value = self.group(env, arg, site)?;
             return self.supply(env, f, value, op);
         }
-        let method = self.lib.projections[word.text()].clone();
+        let method = &self.lib.projections[word.text()];
         let value = if let Tree::Operand(nodes) = arg
             && let Some(v) = self.error_operand(env, nodes.as_ref(), site)?
         {
@@ -1254,7 +1254,10 @@ impl Driver<'_> {
             .cloned()
             .ok_or_else(|| mismatch(t));
         }
-        let key = identifier(t)?;
+        // Borrow the spelling through lookup. Keep the original tail for
+        // method evidence and for diagnostics that need token offsets.
+        let green = t.green();
+        let key = identifier_token(&green, K::FieldTail).ok_or_else(|| unsupported(t))?;
         self.project(env, v, key, rest, t, receiver)
     }
 
@@ -1285,9 +1288,10 @@ impl Driver<'_> {
     ) -> Check<(Data, &'a [Node])> {
         let v = if !self.attached.sums.is_empty()
             && let Some(dot) = nodes.iter().position(|n| n.kind() == K::FieldTail)
-            && let Some((tag, args)) =
-                self.derived_error(&nodes[..dot], &identifier(&nodes[dot]).unwrap_or_default())
-        {
+            && let Some((tag, args)) = self.derived_error(
+                &nodes[..dot],
+                identifier_token(&nodes[dot].green(), K::FieldTail).unwrap_or_default(),
+            ) {
             if let Some(c) = &mut self.cps {
                 c.error_value(&nodes[..dot], cps::ErrorValue::Fields);
             }
@@ -1390,7 +1394,7 @@ impl Driver<'_> {
             let mut value = self.project(
                 env,
                 receiver.clone(),
-                entry.member,
+                &entry.member,
                 &mut suffix,
                 &entry.site,
                 None,
@@ -1418,7 +1422,7 @@ impl Driver<'_> {
         &mut self,
         env: &mut Env,
         mut v: Data,
-        key: String,
+        key: &str,
         rest: &mut &[Node],
         t: &Node,
         receiver: Option<effects::Receiver>,
@@ -1431,7 +1435,7 @@ impl Driver<'_> {
         {
             v = self.dispatch_variant(i, origin.clone(), t, |_, record| Ok(record))?;
         }
-        if v.is_reference() && matches!(key.as_str(), "run" | "update") {
+        if v.is_reference() && matches!(key, "run" | "update") {
             if let Some(c) = &mut self.cps {
                 c.select(t, cps::Selection::RunReference);
             }
@@ -1467,12 +1471,12 @@ impl Driver<'_> {
         let display = self.decisions.display_plans.contains(t);
         let unary = self
             .attached
-            .signature(&key)
+            .signature(key)
             .filter(|(s, _)| s.unary.is_some())
             .map(|(_, c)| (c.ordinary.is_some(), c.projected_pair));
         let standard_debug = |d: &Self| d.lib.standard_entry && d.has_debug(&v);
         let member = if self.decisions.keyed_plans.contains(t) {
-            if self.attached.has(&key) {
+            if self.attached.has(key) {
                 Some(Member::Attached)
             } else {
                 Some(Member::Index)
@@ -1482,7 +1486,7 @@ impl Driver<'_> {
         } else if display && key == "debug" {
             standard_debug(self).then_some(Member::Debug)
         } else if display {
-            self.methods.get("", &key).cloned().map(Member::Function)
+            self.methods.get("", key).cloned().map(Member::Function)
         } else if let Data::Label(label) = &v {
             Some(Member::Label(label.clone()))
         } else if let Data::Record(owner, fields) = &v
@@ -1492,7 +1496,7 @@ impl Driver<'_> {
             && !owner
                 .as_ref()
                 .is_some_and(|name| self.shapes.get(name).is_some_and(|s| s.positional))
-            && let Some(x) = fields.get(&key)
+            && let Some(x) = fields.get(key)
         {
             if matches!(x, Data::Optional(_)) {
                 return Err(mismatch(t));
@@ -1504,11 +1508,11 @@ impl Driver<'_> {
         {
             return Err(error(t, Cause::Ambiguous("Fold".into())));
         } else if let Some(ty) = self.companion(&v)?
-            && let Some(f) = self.methods.get(ty, &key)
+            && let Some(f) = self.methods.get(ty, key)
             && f.visible_at(t)
         {
             Some(Member::Function(f.clone()))
-        } else if let Some(path) = self.fold_default(&key) {
+        } else if let Some(path) = self.fold_default(key) {
             let (module, _) = path.rsplit_once("::").ok_or_else(|| unsupported(t))?;
             self.load_library(module)?;
             Some(Member::Default(
@@ -1517,14 +1521,14 @@ impl Driver<'_> {
                     .ok_or_else(|| unsupported(t))?
                     .clone(),
             ))
-        } else if self.attached.fold_method(&key) {
+        } else if self.attached.fold_method(key) {
             Some(Member::Fold)
-        } else if self.attached.index_method(&key) {
+        } else if self.attached.index_method(key) {
             Some(Member::Index)
-        } else if let Some(op) = self.attached.arithmetic(&key) {
+        } else if let Some(op) = self.attached.arithmetic(key) {
             Some(Member::Arithmetic(op))
         } else if unary.is_some()
-            || self.attached.has(&key) && matches!(&v, Data::Record(Some(_), _))
+            || self.attached.has(key) && matches!(&v, Data::Record(Some(_), _))
         {
             Some(Member::Attached)
         } else if key == "throw"
@@ -1538,10 +1542,10 @@ impl Driver<'_> {
             Some(Member::Debug)
         } else if key == "show" {
             Some(Member::Show)
-        } else if let Some(f) = self.methods.get("", &key) {
+        } else if let Some(f) = self.methods.get("", key) {
             Some(Member::Function(f.clone()))
         } else {
-            self.string_method(&v, &key)?.map(Member::Function)
+            self.string_method(&v, key)?.map(Member::Function)
         };
         if let Some(r) = receiver {
             if self.decisions.method_plans.contains_key(t) {
@@ -1564,7 +1568,7 @@ impl Driver<'_> {
                         facts.dynamic_traversal(t);
                     }
                     self.lib
-                        .fold_default(&key)
+                        .fold_default(key)
                         .map(|key| cps::Selection::Default(key.to_owned()))
                 }
                 // A polymorphic site can visit a list and another Fold.
@@ -1573,10 +1577,10 @@ impl Driver<'_> {
                     if key == "map"
                         && f.body.ancestors().last().as_ref()
                             == self.bundled.loaded.get(text::LIST)
-                        && self.lib.fold_default(&key).is_some() =>
+                        && self.lib.fold_default(key).is_some() =>
                 {
                     self.lib
-                        .fold_default(&key)
+                        .fold_default(key)
                         .map(|path| cps::Selection::Default(path.to_owned()))
                 }
                 Some(Member::Function(f)) => Some(cps::Selection::Method(f.body.clone())),
@@ -1592,16 +1596,16 @@ impl Driver<'_> {
                 Data::Scalar(base, _) => Some(*base),
                 _ => None,
             };
-            missing_projection(t, &key, scalar)
+            missing_projection(t, key, scalar)
         })? {
             Member::Label(labels::Label::Return { mark, id }) => {
-                if self.lib.escapes.operations.get(&key) != Some(&mark) {
-                    return Err(error(t, Cause::Unknown(key)));
+                if self.lib.escapes.operations.get(key) != Some(&mark) {
+                    return Err(error(t, Cause::Unknown(key.into())));
                 }
                 let value = self.argument(env, rest, t)?;
                 self.return_to(id, &mark, value, t)
             }
-            Member::Label(labels::Label::Loop(targets)) => self.transfer(targets, &key, t),
+            Member::Label(labels::Label::Loop(targets)) => self.transfer(targets, key, t),
             Member::Label(labels::Label::Retry(_) | labels::Label::Iteration(_)) => {
                 Err(unsupported(t))
             }
@@ -1647,7 +1651,7 @@ impl Driver<'_> {
                         return self.call_unary(
                             apply::CallScope::direct(env),
                             v,
-                            &key,
+                            key,
                             attached::UnaryArgs::None,
                             t,
                             t,
@@ -1664,7 +1668,7 @@ impl Driver<'_> {
                 let label = tokens(t)
                     .find(|x| x.kind() == K::Identifier)
                     .ok_or_else(|| unsupported(t))?;
-                let mut issue = error(t, Cause::UnresolvedMethod(key));
+                let mut issue = error(t, Cause::UnresolvedMethod(key.into()));
                 issue.range =
                     usize::from(label.text_range().start())..usize::from(label.text_range().end());
                 Err(issue)
