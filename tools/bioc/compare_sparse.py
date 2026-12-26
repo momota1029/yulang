@@ -3,6 +3,7 @@
 
 import argparse
 import json
+from itertools import product
 from pathlib import Path
 import subprocess
 import tempfile
@@ -91,6 +92,58 @@ def compare_files(args, directory):
     print("Matrix Market files matched in R, including the two finite binary64 extremes")
 
 
+def small_scans(args):
+    # Every pair of 2-by-3 support patterns. An overlap doubles in the
+    # middle column and cancels on either side. Check the representation
+    # itself, including repeated pointers around empty columns.
+    masks = [[bits[:3], bits[3:]] for bits in product((0.0, 1.0), repeat=6)]
+    src = rf"""use std::bioc::sparse::*
+my masks = {literal(masks)}
+my left = masks.map sparsify
+my right = masks.map: \m -> sparsify: m.map: \r -> [-r[0],r[1],-r[2]]
+for a in left:
+    for b in right:
+        my c = a.sparse_add b
+        say c.col_ptr
+        say c.row_index
+        say c.values
+"""
+    expected = []
+    for a, b in product(masks, repeat=2):
+        ptr, rows, values = [0], [], []
+        for j, sign in enumerate((-1, 1, -1)):
+            for i in range(2):
+                x = a[i][j] + sign*b[i][j]
+                if x:
+                    rows.append(i)
+                    values.append(x)
+            ptr.append(len(rows))
+        expected.extend([ptr, rows, values])
+    close("merged columns", run(args, "sparse_pairs", src), expected)
+
+    # Include zero extents, starts at the end, and a column with no entries.
+    data = [[1, 0, -1], [0, 0, 3], [0, 0, -2], [2, 0, 0]]
+
+    def spans(n):
+        return [(i, k) for i in range(n+1) for k in range(n+1-i)]
+
+    windows = [(i, j, h, w) for (i, h), (j, w) in product(spans(len(data)), spans(len(data[0])))]
+    src = f"""use std::bioc::sparse::*
+use std::bioc::delayed::*
+my dense = {literal(data)}
+my a = sparsify dense
+my b = a.delayed_sparse
+my c = delayed_rows dense
+for w in {literal(windows)}:
+    say: a.matrix_region w[0] w[1] w[2] w[3]
+    say: b.matrix_region w[0] w[1] w[2] w[3]
+    say: c.matrix_region w[0] w[1] w[2] w[3]
+"""
+    expected = [[row[j:j+w] for row in data[i:i+h]] for i, j, h, w in windows for _ in range(3)]
+    close("rectangular reads", run(args, "sparse_windows", src), expected)
+    print(f"{len(masks)**2} additions and {len(windows)} rectangles on three readers matched")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
@@ -105,6 +158,7 @@ def main():
         print(", ".join(f"{k} {v[0]}" for k, v in refs["versions"].items()))
         compare_sparse(args, refs)
         compare_files(args, directory)
+    small_scans(args)
 
 
 if __name__ == "__main__":

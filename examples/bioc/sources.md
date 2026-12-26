@@ -18,7 +18,9 @@ use std::bioc::delayed::*
 use std::bioc::sparse::*
 my m = sparse_matrix 50000 3 [40000,40001] [1,2] [7.0,3.0]
 say: m.matrix_region 40000 1 2 2
-// [[7.0,0.0],[0.0,3.0]]
+```
+```text
+[[7.0, 0.0], [0.0, 3.0]]
 ```
 
 読み出しと `delayed_map`、`delayed_zip` の変換には、同じ位置なら何度でも同じ値を返す純粋な関数を使う。
