@@ -453,3 +453,32 @@ say: run x y"#;
     assert_eq!(first, b"5\n");
     assert_eq!(first, next);
 }
+
+#[test]
+fn symmetric_row_products_keep_the_first_error_in_row_order() {
+    // The first failing cell is above the diagonal. A later diagonal
+    // square also overflows, but has the opposite sign.
+    let src = r#"my run(x: list (list float)) =
+    x.map: \a ->
+        my u = vec a
+        x.map: \b ->
+            my s = dot u: vec b
+            if not (s-s == 0.0):
+                if s > 0.0: builtin::abort "diagonal"
+                builtin::abort "off diagonal"
+            s
+my x = (0..<19).map: \i -> (0..<17).map: \j ->
+    if i==13: -1e200 else: 1e120
+say 7
+say: run x"#;
+    let program = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let mut out = Vec::new();
+    assert!(matches!(
+        program.run_to(&mut out, 65536),
+        Err(RunError::Abort(m)) if m.as_ref() == "off diagonal"
+    ));
+    assert_eq!(out, b"7\n");
+}
