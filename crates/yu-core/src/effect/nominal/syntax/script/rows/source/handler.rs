@@ -1521,7 +1521,8 @@ pub(super) fn solve_body(
         for mut dot in dots {
             g.enter_module(&dot.node);
             if let Some((method, h)) = schedule.frozen.get(&dot.site) {
-                g.methods.push((dot.node.clone(), *method));
+                g.methods
+                    .push((dot.node.clone(), MethodPlan::Effect(*method)));
                 selected.push((dot, h.clone()));
                 continue;
             }
@@ -1644,11 +1645,17 @@ pub(super) fn solve_body(
                 && matches!(name.as_str(), "get" | "run" | "update")
                 && solved.is_reference(dot.value)
             {
-                let method = if name == "get" {
-                    g.reference_get(dot.value)
+                let (plan, method) = if name == "get" {
+                    (MethodPlan::ReadReference, g.reference_get(dot.value))
                 } else {
-                    g.reference_update(dot.value)
+                    (MethodPlan::RunReference, g.reference_update(dot.value))
                 };
+                // Even an uncalled body must lower as a reference
+                // operation, not a record projection. Publish only the
+                // selection of a solved graph, as for effect methods.
+                if d.cps.is_some() {
+                    g.methods.push((dot.node.clone(), plan));
+                }
                 g.flow(method, dot.result);
                 g.include(dot.action, dot.now);
                 projected = true;
@@ -1829,7 +1836,8 @@ pub(super) fn solve_body(
                         Some(d.locate(&dot.node, error(&dot.node, Cause::Ambiguous(name.clone()))));
                     return None;
                 }
-                g.methods.push((dot.node.clone(), method));
+                g.methods
+                    .push((dot.node.clone(), MethodPlan::Effect(method)));
                 schedule.frozen.insert(dot.site, (method, h.clone()));
                 selected.push((dot, h));
             } else {

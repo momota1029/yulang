@@ -5,6 +5,7 @@ use super::super::super::{
     operators::Infix,
 };
 use super::*;
+use graph::MethodPlan;
 #[cfg(test)]
 use graph::source_probe::events;
 mod calls;
@@ -340,7 +341,19 @@ impl Driver<'_> {
             .extend(g.binding_arrows.drain(..));
         self.decisions.local_groups.extend(g.local_groups.drain(..));
         self.decisions.call_plans.extend(g.plans.drain(..));
-        self.decisions.method_plans.extend(g.methods.drain(..));
+        for (site, method) in g.methods.drain(..) {
+            let selection = match method {
+                MethodPlan::Effect(op) => {
+                    self.decisions.method_plans.insert(site, op);
+                    continue;
+                }
+                MethodPlan::ReadReference => cps::Selection::ReadReference,
+                MethodPlan::RunReference => cps::Selection::RunReference,
+            };
+            if let Some(c) = &mut self.cps {
+                c.select(&site, selection);
+            }
+        }
         self.decisions
             .display_plans
             .extend(g.display_sites.drain(..));

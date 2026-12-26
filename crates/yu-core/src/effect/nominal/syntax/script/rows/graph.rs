@@ -110,6 +110,13 @@ impl Port {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum MethodPlan {
+    Effect(usize),
+    ReadReference,
+    RunReference,
+}
+
 #[derive(Clone)]
 pub(super) enum ShapeWitness {
     Callee(Node),
@@ -369,7 +376,7 @@ pub(super) struct Graph {
     // determines which of them can run only after packing the record.
     pub buffered: Vec<(Node, Id)>,
     pub settled_buffers: Vec<(Node, bool)>,
-    pub methods: Vec<(Node, usize)>,
+    pub methods: Vec<(Node, MethodPlan)>,
     required: PortMap<width::Required>,
     value_roots: Vec<Id>,
     row_roots: Vec<Id>,
