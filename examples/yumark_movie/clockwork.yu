@@ -1,0 +1,215 @@
+use std::mark::score::*
+use std::mark::movie::*
+use std::mark::drawing::*
+
+// Eight notes. At two cells per beat we can halve the theme exactly.
+my motif = [0, 7, 3, 10, 7, 14, 12, 7]
+// The dial has eight pins. The roll in this example spans 14 semitones.
+if not (builtin::length motif == 8): builtin::abort "clockwork: expected eight notes"
+for x in motif:
+    if x < 0 or x > 14: builtin::abort "clockwork: use offsets from 0 to 14"
+my numbers = "motif = [" + motif.map(\x -> x.show).join(", ") + "]"
+my theme = augment 2: melody(root=62,motif)
+my back = retrograde theme
+my solo part = [part]
+my slow = augment 2 theme
+my fast = diminish 2 theme
+my trio = canon 3 4 theme
+my finale = canon 3 4: retrograde fast
+
+// Finish a lap together. The shorter voice enters halfway through.
+my catch_up(a:score, b:score) = [a,canon(2,a.cells-b.cells,b)[1]]
+
+// A small rhythm section underneath the eight-note voices.
+my kit level pattern =
+    drum(gain=level,"kick",pattern)
+    drum(gain=level,pan=-9,"snare",".... X... .... X... | .... X... ...x X..x")
+    drum(gain=level,pan=25,"hat","..X. ..x. ..X. .xx. | ..X. ..x. .xX. ..Xx")
+my bass line = play(root=38,sound = "bass",gain=47,line)
+my bed line = play(root=50,sound = "pad",gain=30,pan=-8,division=1,line)
+my backing n =
+    if n == 1:
+        bed "0,7 - - - 5,12 - - -"
+    else if n == 2:
+        bass "0 - . 7 . . 0 . | 5 - . 12 . . 5 -"
+        drum(gain=26,"hat","..X. ..x. ..X. ..x. | ..X. ..x. ..X. x.xx")
+    else if n == 3:
+        bed "0,7,10 - - - 5,12,15 - - - | 8,15,19 - - - 10,17,22 - - -"
+        bass "0 - . 7 . 0 12 . | 5 - . 12 5 . 5 7 | 8 - . 3 . 8 15 . | 10 - 17 . 10 . 7 -"
+        drum(gain=37,"kick","X... ..x. .... X... | X... .... ..x. .... | X... ..x. .... X... | X... .... ..x. ....")
+        drum(gain=33,pan=-9,"snare",".... .... X... .... | .... .... X... ..x. | .... .... X... .... | .... .... X... x.xx")
+    else if n == 4:
+        kit 36 "X... ..x. ...X .... | X... ..x. ..X. ...."
+        bass "0 - . 7 0 . 12 . | 3 - . 10 . 3 7 -"
+    else if n == 5:
+        bed "0,7 - - - 0,7,10 - - - 5,12 - - -"
+        bass "0 - - . . 7 . . | 0 . 12 . . 7 10 . | 5 - . 12 5 . 7 -"
+        drum(gain=31,"hat",".... .... ..x. ..X. | ..X. ..x. ..X. ..x. | ..X. ..x. ..X. x.xx")
+    else:
+        kit 41 "X... ..x. ...X ..x. | X..x ..X. ..X. ...."
+        bass "8 - . 3 . 8 15 . | 10 - . 5 . 10 7 ."
+
+my midnight = ink 12 29 43
+my disk = ink 21 44 57
+my rule = ink 46 71 82
+my faint = ink 141 173 180
+my paper = ink 252 244 219
+my orange = ink 255 146 86
+my mint = ink 99 239 201
+my yellow = ink 255 218 103
+my lights = [orange,mint,yellow]
+my center = pt 14100 16900
+my around_dial radius angle =
+    my p = polar radius angle
+    offset center p.x p.y
+my ring i = 7180-1480*i
+// Twelve segments per note. The reverse tour starts at pin 8.
+my sweep i backwards =
+    (0..96).map: \j ->
+        my angle = if backwards: -135-3.75*j else: -90+3.75*j
+        around_dial ring(i) angle
+my dial count =
+    fill disk: circle center 10050
+    paint pen(width=80,rule): circle center 10050
+    for i in 0..<48:
+        my a = 7.5*i
+        my long = builtin::int_mod(i,6) == 0
+        paint pen(width=if long: 137 else: 73,if long: paper else: faint):
+            line(around_dial(9740,a),around_dial(if long: 9220 else: 9500,a))
+    for i in 0..<count:
+        paint pen(width=176,rule): circle center ring(i)
+    for i in 0..<8:
+        my a = 45*i-90
+        text_at(ink=paper,size=1380,around_dial(8410,a),(i+1).show)
+        for j in 0..<count:
+            fill lights[j]: circle(around_dial(ring(j),a),193)
+    fill midnight: circle center 3170
+    paint pen(width=64,faint): circle center 2910
+    for i in 0..<8:
+        my a = 45*i-90
+        paint pen(width=350,lights[builtin::int_mod(i,3)]):
+            line(around_dial(990,a),around_dial(1350+motif[i]*71,a))
+    fill paper: circle center 420
+
+// The key and its illuminated trail share the same coordinates.
+my x_at t length = 26800+31100.0*t/length
+my row_height n = 17000.0/n
+my key i n step = 8400 + row_height(n)*(i+0.81-0.044*step)
+my trail(i:int,n:int,length:int,part:score) =
+    my steps = part.events
+    my path = nondet::list:
+        my e = each steps
+        my j = each 0..4
+        pt(x_at(e.start+(e.stop-e.start)*j/5.0,length),key(i,n,e.tones[0].step))
+    my last_note = steps[builtin::length(steps)-1]
+    path+[pt(x_at(part.cells,length),key(i,n,last_note.tones[0].step))]
+my duration (parts:list score) = parts.fold 0: \t part ->
+    if t > part.cells: t else: part.cells
+my roll (parts:list score) =
+    my n = builtin::length parts
+    my total = duration parts
+    for i in 0..builtin::int_div(total,2):
+        my x = x_at(2*i,total)
+        my major = builtin::int_mod(i,4) == 0
+        paint pen(width=if major: 90 else: 42,rule): line(pt(x,8420),pt(x,25380))
+    for i in 0..<n:
+        my lane = parts[i]
+        my color = lights[i]
+        my y = 8400+row_height(n)*i
+        paint pen(width=76,rule): line(pt(26800,y),pt(57900,y))
+        paint pen(width=125,faint): polyline: trail i n total lane
+        for e in lane.events:
+            my start = x_at e.start total
+            my stop = x_at e.stop total
+            my p = key i n e.tones[0].step
+            fill color: rect(pt(start,p-290),pt(start+0.8*(stop-start),p+290))
+            if n == 1:
+                text_at(ink=paper,size=1420,pt(start+0.4*(stop-start),p-1350),e.tones[0].step.show)
+    paint pen(width=76,rule): line(pt(26800,25400),pt(57900,25400))
+
+my face page title code hint parts = drawing 62000 34000:
+    fill midnight: rect(pt(0,0),pt(62000,34000))
+    text_at(align="start",ink=orange,size=1480,pt(4050,4220),"0%{page}")
+    text_at(align="start",ink=paper,size=2930,pt(7370,4120),title)
+    text_at(align="end",ink=mint,size=1720,pt(58000,4240),code)
+    dial: builtin::length parts
+    roll parts
+    text_at(align="start",ink=faint,size=1340,pt(4200,30300),"CLOCKWORK   /   120 BPM")
+    text_at(align="end",ink=paper,size=1790,pt(58000,30200),hint)
+
+my play_all(page:int,parts:list score) =
+    my n = builtin::length parts
+    my total = duration parts
+    backing page
+    for i in 0..<n:
+        my part = parts[i]
+        my enter = part.events[0].start
+        my wait = builtin::int_div(enter,2)
+        my span = builtin::int_div(part.cells-enter,2)
+        my color = lights[i]
+        my sound = if i == 0 and page == 3: "reed" else: ["pluck","keys","pluck"][i]
+        my pan = if n == 1: 0 else: [-50,46,2][i]
+        my gain = if n == 1: 95 else if page == 3 and i == 0: 45 else: [70,68,57][i]
+        perform(sound=sound,pan=pan,gain=gain,part)
+        trace(ink=color,width=3,at=wait,beats=span,sweep(i,page == 2 or page == 6))
+        trace(ink=paper,width=3,at=wait,beats=span,trail(i,n,total,part))
+    hold: builtin::int_div(total,2)
+
+my end_point r angle =
+    my p = polar r angle
+    pt(31000+p.x,17000+p.y)
+my rim i = 12200-i*1050
+my label() = drawing 62000 34000:
+    fill midnight: rect(pt(0,0),pt(62000,34000))
+    for i in 0..<64:
+        my angle = i*360.0/64-90
+        my j = builtin::int_mod(i,8)
+        paint pen(width=250,lights[builtin::int_mod(j,3)]):
+            line(end_point(13100,angle),end_point(13600+motif[j]*125,angle))
+    for i in 0..<3:
+        paint pen(width=150,rule): circle(pt(31000,17000),rim i)
+    fill disk: circle(pt(31000,17000),9230)
+    text_at(ink=paper,size=2400,pt(31000,15600),"8音のからくり")
+    text_at(ink=mint,size=1500,pt(31000,19300),"Yulang × Yumark")
+my finish() =
+    for i in 0..<3:
+        my points = (0..96).map: \j ->
+            end_point(rim(i),120*i-90+(if i == 1: -3.75 else: 3.75)*j)
+        trace(ink=lights[i],width=3,beats=3,points)
+    play(root=38,sound = "bass",gain=49,"0 - - - - - . .")
+    play(root=62,sound = "keys",gain=56,"0,3,7,12,14 - - - - - - .")
+
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\my variation page title code hint parts:
+    \scene:
+        \face(page,title,code,hint,parts)
+
+    \chapter[\title]
+
+    \cover()
+
+    \play_all(page,parts)
+
+\variation(1,"8音のからくり",numbers,"1拍に1音。8拍でひと回り。",solo theme)
+
+\variation(2,"逆行","retrograde theme","8番目の音から、反時計回りに。",solo back)
+
+\variation(3,"拡大","augment 2 theme","橙は1音を2拍に。緑が途中から追いつく。",catch_up slow theme)
+
+\variation(4,"縮小","diminish 2 theme","緑は1音を半拍に。4拍でひと回り。",catch_up theme fast)
+
+\variation(5,"輪唱","canon 3 4 theme","4マスは2拍。2拍ずつずらして3声に。",trio)
+
+\variation(6,"逆行と縮小の輪唱","canon 3 4: retrograde fast","半分の長さで、後ろから追いかける。",finale)
+
+\scene:
+    \label()
+
+\cover()
+
+\finish()
+
+\hold(4)

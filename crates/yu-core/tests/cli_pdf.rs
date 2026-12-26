@@ -218,7 +218,7 @@ fn movie_score_is_a_yulang_value_without_python_or_pdf() {
         .args(["test", "src/main.yu"])
         .output()
         .unwrap();
-    assert_eq!(stdout(run), "test result: 14 passed; 0 failed\n");
+    assert_eq!(stdout(run), "test result: 27 passed; 0 failed\n");
 }
 
 #[test]
@@ -232,6 +232,28 @@ fn movie_score_rejects_invalid_cells_before_export() {
         (r#"read_drums("X..b")"#, "rhythm needs"),
         ("tune(edo=0,4)", "edo 1..1200"),
         ("tune(root=0,0)", "Note outside 16..16000 Hz"),
+        (r#"augment 0: read_score("0")"#, "augment needs a positive"),
+        (
+            r#"diminish 0: read_score("0")"#,
+            "diminish needs a positive",
+        ),
+        (
+            r#"diminish 2: read_score(". . .")"#,
+            "cell 3 is not divisible by 2",
+        ),
+        (
+            r#"diminish 2: read_score(". 0")"#,
+            "cell 1 is not divisible by 2",
+        ),
+        (
+            r#"diminish 2: read_score("0 .")"#,
+            "cell 1 is not divisible by 2",
+        ),
+        (
+            r#"canon 0 1: read_score("0")"#,
+            "canon needs at least one voice",
+        ),
+        (r#"canon(2,-1,read_score("0"))"#, "nonnegative gap"),
     ] {
         book.source(&format!("use std::mark::score::*\nmy part = {part}\n"));
         let run = book.cli().args(["run", "src/main.yu"]).output().unwrap();

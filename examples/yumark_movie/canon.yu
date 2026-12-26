@@ -1,0 +1,26 @@
+use std::mark::score::*
+use std::mark::movie::*
+use std::mark::drawing::*
+
+my theme = melody(root=62,[0,7,3,10,7,14,12,7])
+my voices = canon 3 2 theme
+my colors = [ink(255,146,86),ink(99,239,201),ink(255,218,103)]
+
+// One cell per beat. Each dot reaches the next note on its attack.
+my ensemble() =
+    my beats = voices[2].cells
+    for i in 0..<3:
+        my part = voices[i]
+        my path = part.events.map: \e ->
+            pt(5500+51000.0*e.start/(beats-1),12500+9500*i-510*e.tones[0].step)
+        perform(division=1,pan=50*i-50,part)
+        trace(ink=colors[i],width=4,at=part.events[0].start,beats=theme.cells-1,path)
+    hold beats
+
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\stage(ink 12 29 43)
+
+\ensemble()

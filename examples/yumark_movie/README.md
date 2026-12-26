@@ -8,6 +8,8 @@
 |---|---:|---|
 | [Yulang と Yumark の解説動画](previews/paperbeat.mp4?raw=true) | 44 秒 | [paperbeat.yu](paperbeat.yu) |
 | [音のかがみ](previews/mirror.mp4?raw=true) | 13 秒 | [mirror.yu](mirror.yu) |
+| [8音のからくり](previews/clockwork.mp4?raw=true) | 32 秒 | [clockwork.yu](clockwork.yu) |
+| [3 声の輪唱](previews/canon.mp4?raw=true) | 6 秒 | [canon.yu](canon.yu) |
 | [PAPER BEAT インスト版](previews/single.m4a?raw=true) | 34 秒 | [single.yu](single.yu) |
 | [12 平均律と 53 平均律の聴き比べ](previews/third.mp4?raw=true) | 6 秒 | [third.yu](third.yu) |
 | [透過 PNG で口と目を動かす](previews/portraits.mp4?raw=true) | 6 秒 | [portraits.yu](portraits.yu) と [立ち絵](poses/) |
@@ -35,6 +37,8 @@ write_movie(bpm=120, manuscript::get())
 [音に合わせて文字と図を動かす](beats.md)には、2 秒の最小例と 16 秒の作例がある。音声合成は使わない。
 
 [音のかがみ](mirror.yu)では、8 音の旋律を上下反転し、元の旋律と重ねて聴く。
+[8音のからくり](clockwork.yu)では、同じ旋律を逆から弾き、音の長さを変え、最後に 3 声の輪唱を作る。
+[輪唱だけの短い原稿](canon.yu)で `canon 3 2 theme` の 2 を 1 にすると、各声部が 1 拍ずつ遅れて入る。
 [音符を並べ、絵を動かす](score.md)では、Yulang で譜面を作り、調律した音を図にも使う。曲だけの WAV 出力、話者の立ち絵の差し替えも扱う。
 
 ## 最初の書き出し
@@ -58,7 +62,7 @@ target/debug/yulang movie examples/yumark_movie/paperbeat.yu --score -o paperbea
 target/debug/yulang movie examples/yumark_movie/portraits.yu -o portraits.mp4
 ~~~
 
-音のかがみ、聴き比べ、インスト版には VOICEVOX が不要。上記の専用環境を使わない場合は、次のように動画用の Python だけを用意できる。Cairo、Poppler、FFmpeg と書体は別途用意する。
+台詞のない作例には VOICEVOX が不要。上記の専用環境を使わない場合は、次のように動画用の Python だけを用意できる。Cairo、Poppler、FFmpeg と書体は別途用意する。
 
 ~~~sh
 python3 -m venv "$HOME/.local/share/yumark-instrumental"
@@ -66,6 +70,8 @@ export YUMARK_MOVIE_PYTHON="$HOME/.local/share/yumark-instrumental/bin/python"
 "$YUMARK_MOVIE_PYTHON" -m pip install 'numpy>=2,<3' 'pillow>=11,<14' 'cairocffi==1.7.1'
 target/debug/yulang movie examples/yumark_movie/third.yu -o third.mp4
 target/debug/yulang movie examples/yumark_movie/mirror.yu --score -o mirror.mp4
+target/debug/yulang movie examples/yumark_movie/canon.yu --score -o canon.mp4
+target/debug/yulang movie examples/yumark_movie/clockwork.yu --score -o clockwork.mp4
 target/debug/yulang movie examples/yumark_movie/single.yu --plan --score -o single.mp4
 ~~~
 

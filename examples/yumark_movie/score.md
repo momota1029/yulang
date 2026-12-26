@@ -53,6 +53,54 @@ say chord[1].hz
 `perform` の既定値は `play` と同じ。`read_drums` の結果を演奏するときは
 `\perform(sound = "kick",division=4,read_drums "X.x.")` のように打楽器を選ぶ。
 
+## 8 音から輪唱を作る
+
+[6 秒の輪唱](canon.yu)では、三つの声部が左、中央、右から順に入る。
+原稿の冒頭で `canon 3 2 theme` を `canon 3 1 theme` にすると、追いかける間隔が半分になる。
+この原稿では `division=1` なので 1 マスが 1 拍。開始位置と全体の長さは譜面から求める。
+
+~~~text
+use std::mark::score::*
+
+my theme = melody(root=62,[0,7,3,10,7,14,12,7])
+my voices = canon 3 2 theme
+say: voices.map: \v -> v.events[0].start
+say: voices.map: \v -> v.cells
+~~~
+
+開始位置は `[0, 2, 4]`、先頭の休符を含む全マス数は `[8, 10, 12]`。
+`canon` は声部ごとに譜面を返すので、`perform` で個別に音色や左右の定位を選べる。
+
+### 速さと向きを変える
+
+[8音のからくり](clockwork.yu)は同じ旋律を 2 マスで 1 拍の譜面にしてから変換する。
+左の時計の数字は元の旋律での順番、右の図の縦位置は音の高さを表す。
+最初の 2 場面で音の上に表示する数字は、基準音から数えた半音数。
+
+~~~text
+my theme = augment 2: melody(root=62,[0,7,3,10,7,14,12,7])
+my back = retrograde theme
+my slow = augment 2 theme
+my fast = diminish 2 theme
+my trio = canon 3 4 theme
+my finale = canon 3 4: retrograde fast
+~~~
+
+| 開始 | 聴きどころ |
+|---|---|
+| 0 秒 | 1 拍に 1 音。8 拍で時計を 1 周する。 |
+| 4 秒 | 逆行。8 番目の音から反時計回りに弾く。 |
+| 8 秒 | 拡大。1 音を 2 拍に伸ばす。12 秒から元の速さの声部が追いつく。 |
+| 16 秒 | 縮小。18 秒から半拍ずつ弾く声部が入り、両方が同時に終わる。 |
+| 20 秒 | 輪唱。4 マスごと、つまり 2 拍ごとに同じ旋律が入る。 |
+| 26 秒 | 縮小した旋律を逆行させて輪唱し、30 秒で和音に着地する。 |
+
+和音、タイ、休符、打楽器の強弱も変換できる。`retrograde` は末尾の休符も先頭に移す。
+`augment` と `diminish` の倍率は正の整数。`diminish` では全マス数と各発音の開始・終了位置が
+倍率で割り切れる必要がある。たとえば 1 マスの音を半分の時間で鳴らすには、
+演奏時の `division` を 2 倍にする方法もある。
+`canon` の声部数は 1 以上、間隔は 0 マス以上。間隔を 0 にすると全員が同時に始める。
+
 ## まず二秒
 
 ~~~text

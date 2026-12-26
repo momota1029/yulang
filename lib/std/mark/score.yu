@@ -102,3 +102,35 @@ pub read_drums(line:str) =
             builtin::abort "rhythm needs x, X or . cells, optionally separated by spaces or |"
         &events += [attack {start:i, stop:i+1, tones:[], accent:c == "X"}]
     score {cells:n, events:$events}
+
+// Reflect the half-open intervals, including the silence at either end.
+pub retrograde(part:score) =
+    my n = builtin::length part.events
+    my events = (0..<n).map: \i ->
+        my e = part.events[n-1-i]
+        attack {start:part.cells-e.stop, stop:part.cells-e.start, tones:e.tones, accent:e.accent}
+    score {cells:part.cells, events}
+
+// Each voice has its own clock. The transform also moves the final boundary.
+my retime(part:score, at) =
+    my cells = at part.cells
+    my events = part.events.map: \e ->
+        attack {start:at e.start, stop:at e.stop, tones:e.tones, accent:e.accent}
+    score {cells, events}
+
+pub augment(factor:int, part:score) =
+    if factor < 1: builtin::abort "augment needs a positive factor"
+    retime part: \i -> i*factor
+
+pub diminish(factor:int, part:score) =
+    if factor < 1: builtin::abort "diminish needs a positive factor"
+    retime part: \i ->
+        if not (builtin::int_mod(i,factor) == 0):
+            builtin::abort "diminish: cell %{i} is not divisible by %{factor}. Use a finer grid or increase division in perform"
+        builtin::int_div(i,factor)
+
+// Keep the voices separate for independent timbres, panning and drawing.
+pub canon(voices:int, gap:int, part:score) =
+    if voices < 1 or gap < 0: builtin::abort "canon needs at least one voice and a nonnegative gap in cells"
+    (0..<voices).map: \v ->
+        retime part: \i -> i+v*gap

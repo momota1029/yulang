@@ -27,3 +27,30 @@ mod test grid:
     my from_list =
         my tune = melody(edo=53,[-5,0,4,7,12])
         [-22,0,17,31,53] assert_eq (tune.events.map: \e -> e.tones[0].step)
+
+mod test transforms:
+    my starts (s:score) = s.events.map: \e -> e.start
+    my stops (s:score) = s.events.map: \e -> e.stop
+    my same(a:score, b:score) =
+        a.cells assert_eq b.cells
+        starts(a) assert_eq starts(b)
+        stops(a) assert_eq stops(b)
+        for i in 0..<builtin::length(a.events):
+            my x = a.events[i]
+            my y = b.events[i]
+            x.accent assert_eq y.accent
+            (x.tones.map: \t -> t.step) assert_eq (y.tones.map: \t -> t.step)
+            (x.tones.map: \t -> t.hz) assert_eq (y.tones.map: \t -> t.hz)
+    my reverse_silence = [1,3,6] assert_eq starts(retrograde part)
+    my reverse_holds = [2,6,7] assert_eq stops(retrograde part)
+    my double_reverse = same part: retrograde: retrograde part
+    my reverse_accents = [false,false,true] assert_eq (retrograde(drums).events.map: \e -> e.accent)
+    my long_grid = 21 assert_eq augment(3,part).cells
+    my long_releases = [3,12,18] assert_eq stops(augment 3 part)
+    my short_grid = same part: diminish 3: augment 3 part
+    my short_rests = 2 assert_eq diminish(2,read_score(". . . .")).cells
+    my staggered = [7,9,11] assert_eq (canon(3,2,part).map: \s -> s.cells)
+    my shifted_hold = [3,6,8] assert_eq stops(canon(2,2,part)[1])
+    my overlap = [2,3,7] assert_eq starts(canon(3,2,part)[1])
+    my together = same drums canon(2,0,drums)[1]
+    my combined = [5,9,15] assert_eq starts(canon(2,3,augment 2: retrograde part)[1])
