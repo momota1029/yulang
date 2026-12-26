@@ -67,7 +67,7 @@ fn encode_items<'a, T: Copy, U>(
                     entry
                 }
             };
-            if stored == name {
+            if short_eq(stored.as_bytes(), name.as_bytes()) {
                 codes.push(code);
                 continue;
             }
@@ -80,12 +80,40 @@ fn encode_items<'a, T: Copy, U>(
     Some((names, codes))
 }
 
+// For 8..=16 bytes the two ends cover every byte, even when they
+// overlap. Fixed-size comparisons can reuse the loads for the hash.
+#[inline]
+fn short_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    if (8..=16).contains(&a.len()) {
+        return a.first_chunk::<8>() == b.first_chunk::<8>()
+            && a.last_chunk::<8>() == b.last_chunk::<8>();
+    }
+    a == b
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn text(s: &str) -> Value {
         Value::Text(s.into())
+    }
+
+    #[test]
+    fn short_name_comparisons_cover_each_byte() {
+        for n in 0..=17 {
+            let bytes = vec![0; n];
+            assert!(short_eq(&bytes, &bytes));
+            assert!(!short_eq(&bytes, &vec![0; n + 1]));
+            for i in 0..n {
+                let mut changed = bytes.clone();
+                changed[i] = 1;
+                assert!(!short_eq(&bytes, &changed));
+            }
+        }
     }
 
     #[test]

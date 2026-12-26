@@ -6,12 +6,56 @@ use std::ops::Range;
 
 pub(super) fn read(text: &str, sep: u8) -> Option<Rectangle> {
     let bytes = text.as_bytes();
-    let mut cells = Vec::new();
-    let mut width = 0;
-    let mut row = 0;
-    let mut start = 0;
-    let mut emit = |cells: &mut Vec<Range<u32>>, end: usize, last: bool| {
-        let (mut a, mut b) = (start, end);
+    let mut scan = Scan::default();
+    let (blocks, rest) = bytes.as_chunks::<16>();
+    for (i, block) in blocks.iter().enumerate() {
+        // Estimate from emitted fields, excluding skipped lines.
+        // Cap the extra space if later fields are much larger.
+        if i == 256 {
+            let estimate = scan.cells.len().saturating_mul(blocks.len() / i);
+            let extra = estimate.saturating_add(estimate / 16).min(1 << 20);
+            scan.cells.reserve(extra);
+        }
+        let mut hits = delimiters(block, sep);
+        while hits != 0 {
+            let at = hits.trailing_zeros() as usize;
+            scan.emit(text, i * 16 + at, block[at] == b'\n')?;
+            hits &= hits - 1;
+        }
+    }
+    for (j, &byte) in rest.iter().enumerate() {
+        if byte == sep || byte == b'\n' {
+            scan.emit(text, blocks.len() * 16 + j, byte == b'\n')?;
+        }
+    }
+    if !text.ends_with('\n') {
+        scan.emit(text, bytes.len(), true)?;
+    }
+    let Scan {
+        mut cells, width, ..
+    } = scan;
+    if cells.capacity() / 2 > cells.len() {
+        cells.shrink_to_fit();
+    }
+    (width > 0).then_some(Rectangle {
+        width,
+        cells: FieldRanges::Compact(cells),
+    })
+}
+
+#[derive(Default)]
+struct Scan {
+    cells: Vec<Range<u32>>,
+    width: usize,
+    start: usize,
+    row: usize,
+}
+
+impl Scan {
+    #[inline(always)]
+    fn emit(&mut self, text: &str, end: usize, last: bool) -> Option<()> {
+        let bytes = text.as_bytes();
+        let (mut a, mut b) = (self.start, end);
         if a < b && (bytes[a] <= b' ' || bytes[b - 1] <= b' ') {
             let trimmed = text[a..b].trim();
             a = if trimmed.is_empty() {
@@ -21,53 +65,22 @@ pub(super) fn read(text: &str, sep: u8) -> Option<Rectangle> {
             };
             b = a + trimmed.len();
         }
-        start = end.saturating_add(1);
-        if last && row == cells.len() && a == b {
+        self.start = end.saturating_add(1);
+        if last && self.row == self.cells.len() && a == b {
             return Some(());
         }
-        cells.push(a as u32..b as u32);
+        self.cells.push(a as u32..b as u32);
         if last {
-            let count = cells.len() - row;
-            if width == 0 {
-                width = count;
-            } else if width != count {
+            let count = self.cells.len() - self.row;
+            if self.width == 0 {
+                self.width = count;
+            } else if self.width != count {
                 return None;
             }
-            row = cells.len();
+            self.row = self.cells.len();
         }
         Some(())
-    };
-    let (blocks, rest) = bytes.as_chunks::<16>();
-    for (i, block) in blocks.iter().enumerate() {
-        // Estimate from emitted fields, excluding skipped lines.
-        // Cap the extra space if later fields are much larger.
-        if i == 256 {
-            let estimate = cells.len().saturating_mul(blocks.len() / i);
-            let extra = estimate.saturating_add(estimate / 16).min(1 << 20);
-            cells.reserve(extra);
-        }
-        let mut hits = delimiters(block, sep);
-        while hits != 0 {
-            let at = hits.trailing_zeros() as usize;
-            emit(&mut cells, i * 16 + at, block[at] == b'\n')?;
-            hits &= hits - 1;
-        }
     }
-    for (j, &byte) in rest.iter().enumerate() {
-        if byte == sep || byte == b'\n' {
-            emit(&mut cells, blocks.len() * 16 + j, byte == b'\n')?;
-        }
-    }
-    if !text.ends_with('\n') {
-        emit(&mut cells, bytes.len(), true)?;
-    }
-    if cells.capacity() / 2 > cells.len() {
-        cells.shrink_to_fit();
-    }
-    (width > 0).then_some(Rectangle {
-        width,
-        cells: FieldRanges::Compact(cells),
-    })
 }
 
 #[cfg(target_arch = "x86_64")]

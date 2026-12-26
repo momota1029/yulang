@@ -30,6 +30,9 @@ impl FieldRanges {
 pub(super) struct Fields {
     text: Arc<str>,
     cells: Rc<FieldRanges>,
+    // Only the original widths are known uniform. A weak reference
+    // preserves their identity without keeping the data alive.
+    widths: std::rc::Weak<Node>,
     start: usize,
     stride: usize,
     pub(super) len: usize,
@@ -60,6 +63,7 @@ impl Fields {
         List(Some(Rc::new(Node::Fields(Box::new(Self {
             text: self.text.clone(),
             cells: self.cells.clone(),
+            widths: std::rc::Weak::new(),
             start: self.start + first * self.stride,
             stride: if len == 1 { 1 } else { self.stride * step },
             len,
@@ -77,6 +81,7 @@ impl List {
         let cells = Fields {
             text: text.clone(),
             cells: Rc::new(data.cells),
+            widths: Rc::downgrade(widths.0.as_ref()?),
             start: 0,
             stride: 1,
             len,
@@ -91,14 +96,15 @@ impl List {
         let Node::Fields(fields) = self.0.as_deref()? else {
             return None;
         };
-        let Some(Node::Ints(super::Words::Stored(rows))) = sizes.0.as_deref() else {
+        let sizes = sizes.0.as_ref()?;
+        let Node::Ints(super::Words::Stored(rows)) = sizes.as_ref() else {
             return None;
         };
         let width = usize::try_from(*rows.first()?).ok()?;
         if rows.len() < 2
             || pos >= width
             || rows.len().checked_mul(width)? != fields.len
-            || rows.iter().any(|n| *n != rows[0])
+            || (fields.widths.as_ptr() != Rc::as_ptr(sizes) && rows.iter().any(|n| *n != rows[0]))
         {
             return None;
         }
@@ -171,7 +177,14 @@ mod tests {
     #[test]
     fn only_the_current_visible_widths_authorize_strided_reads() {
         let (sizes, cells) = List::table(&"a,b\nx,y\n0,1\n2,3\n4,5".into(), ",").unwrap();
+        assert_eq!(
+            lazy(&cells).widths.as_ptr(),
+            Rc::as_ptr(sizes.0.as_ref().unwrap())
+        );
+        let other = List::ints(vec![2, 2, 2, 1, 3]);
+        assert!(cells.project(&other, 1).is_none());
         let body = cells.trim(2, 2).unwrap();
+        assert!(lazy(&body).widths.upgrade().is_none());
         let widths = sizes.trim(1, 1).unwrap();
         assert!(body.project(&sizes, 0).is_none());
         assert!(body.project(&widths, 2).is_none());
