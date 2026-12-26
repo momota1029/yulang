@@ -63,7 +63,7 @@ impl Argument {
                 Data::Variant(slot, None)
             }
             Self::Unit => Data::unit(),
-            Self::Leaf | Self::List(_) => {
+            Self::Leaf | Self::List(_) | Self::Bytes | Self::Path => {
                 let mut allocate = || {
                     if let Some(first) = source {
                         let slot = d.pending_transfer(*first, lists::center(&[]));
@@ -74,6 +74,17 @@ impl Argument {
                         d.pending(lists::center(&[]))
                     }
                 };
+                if matches!(self, Self::Bytes | Self::Path) {
+                    // A single reconstructed value owns one octet list.
+                    // Only rows of such values need the length column.
+                    let slot = allocate();
+                    d.list_input(Data::Pending(slot));
+                    return if *self == Self::Path {
+                        effects::path(slot)
+                    } else {
+                        effects::bytes(slot)
+                    };
+                }
                 let Self::List(row) = self else {
                     return Data::Pending(allocate());
                 };

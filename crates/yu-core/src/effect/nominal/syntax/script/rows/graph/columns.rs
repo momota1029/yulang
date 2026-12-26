@@ -2,6 +2,7 @@
 //! survive the graph that solved them. Only real value flow from the
 //! item or a captured binding can specialize a free leaf.
 use super::super::super::super::binders;
+use super::super::super::lists::opaque_shape;
 use super::*;
 
 #[derive(Clone)]
@@ -532,6 +533,12 @@ fn projected_value(
             left,
             allow_leaf,
         )?)),
+        Ty::Enum(head, _) => {
+            let Nominal::Opaque(name) = head.owner else {
+                return None;
+            };
+            opaque_shape(name)?
+        }
         Ty::Product(fields, layout) if product::tuple(fields) && !layout.open => {
             let rows = fields
                 .values()
@@ -637,6 +644,9 @@ impl Layout<'_, '_> {
         if let Some((head, child)) = g.variants.get(&id) {
             if head.is_option(self.d) {
                 return Some(Opt(Rc::new(self.plan(g, *child, depth + 1)?)));
+            }
+            if let Nominal::Opaque(name) = head.owner {
+                return opaque_shape(name).map(Fixed);
             }
             let Nominal::Projected(key) = head.owner else {
                 return None;

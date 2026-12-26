@@ -722,7 +722,8 @@ impl Driver<'_> {
             Data::Symbol(..) | Data::ListView(_) => {
                 self.show_constructor(value, site, mode, &mut Vec::new())
             }
-            Data::Columns(cols) => Ok(self.show_columns(cols, mode)),
+            Data::Columns(cols) if cols.shape.renderable(mode) => Ok(self.show_columns(cols, mode)),
+            Data::Columns(_) => Err(unsupported(site)),
             Data::Dense(value) => Ok(self.show_dense(*value, mode)),
             Data::Sequence(i) => Ok(self.list_show(*i, quoted)),
             Data::Pending(i) => {

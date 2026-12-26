@@ -1438,6 +1438,7 @@ pub(super) fn solve_body(
                 g.pending_infix.push(call);
             }
         }
+        let may_reveal_receiver = projected || dots.len() > 1 || !g.pending_infix.is_empty();
         for mut dot in dots {
             g.enter_module(&dot.node);
             if let Some((method, h)) = schedule.frozen.get(&dot.site) {
@@ -1682,6 +1683,18 @@ pub(super) fn solve_body(
                     return None;
                 }
                 if let Some(role) = formatting_role(d, name) {
+                    // A pending collection method can still supply an
+                    // opaque receiver with its own companion method.
+                    // Resolve formatting constraints in source order.
+                    if !settled
+                        && may_reveal_receiver
+                        && solved.declared_owner(dot.value).is_none()
+                        && solved.receiver_bound(dot.value) == Bound::default()
+                    {
+                        pending.push(dot);
+                        waiting = true;
+                        continue;
+                    }
                     g.display_sites.push(dot.node);
                     g.displays.push((dot.value, role));
                     g.supply(dot.result, Bound::scalar(Base::Str));

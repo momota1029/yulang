@@ -57,6 +57,18 @@ theorem segment (xs ys zs : List (List α)) :
   rw [boundaries, List.flatten_append, List.flatten_append]
   exact middle _ _ _
 
+/-- Nominal octet sequences share the nested-list layout. Reconstruction
+must use the constructor for the same abstraction that was packed. -/
+theorem opaque_row {A : Type} (pack : A → List UInt8) (wrap : List UInt8 → A)
+    (inverse : ∀ a, wrap (pack a) = a) (xs ys : List A) (a : A) :
+    let rows := xs.map pack ++ [pack a] ++ ys.map pack
+    let span := descend (sizes rows) xs.length 1
+    wrap (window span.1 span.2 rows.flatten) = a := by
+  have h := segment (xs.map pack) [pack a] (ys.map pack)
+  simp only [List.length_map, List.length_singleton, List.flatten_singleton] at h
+  dsimp only
+  rw [h, inverse]
+
 theorem nested (xs ys zs : List (List (List α))) :
     let all := xs ++ ys ++ zs
     let outer := descend (sizes all) xs.length ys.length

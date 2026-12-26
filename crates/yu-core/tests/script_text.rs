@@ -1013,3 +1013,39 @@ my second = " 犬や猫 ".trim.starts_with
 (first "猫", second "猫", first "犬", second "犬")"#;
     assert_eq!(run(source).0, ["(true, false, false, true)"]);
 }
+
+#[test]
+fn mapped_byte_pairs_use_octet_lengths_and_keep_duplicate_names() {
+    let source = r#"my pairs = ["", "天", "ab"].map: \s -> ("x", std::text::str::to_bytes s)
+say: pairs.map: \(k,v) -> (k, v.len, v.to_utf8_lossy)
+say: pairs.fold 0: \n (_,v) -> n + v.len
+my empty = (0..<0).map(\i -> ("y", std::text::str::to_bytes "empty"))
+say: builtin::length empty
+say: pairs.map: \(_,v) -> (v.concat v).len"#;
+    assert_eq!(
+        run(source).1,
+        "[(x, 0, ), (x, 3, 天), (x, 2, ab)]\n5\n0\n[0, 6, 4]\n"
+    );
+}
+
+#[test]
+fn a_path_read_from_a_column_keeps_its_companion_and_its_privacy() {
+    let source = r#"my paths = ["", "天", "ab"].map: \s -> std::text::path::of_bytes: std::text::str::to_bytes s
+say: paths[1].show
+say: paths.map: \p -> (p.show, p.to_bytes.len)
+say: paths.fold "": \s p -> s + p.show
+say: result::ok paths"#;
+    assert_eq!(
+        run(source).1,
+        "天\n[(, 0), (天, 3), (ab, 2)]\n天ab\nok [\"\", \"天\", \"ab\"]\n"
+    );
+    for expr in [
+        r#"say: paths[1].raw"#,
+        r#"say: paths.map: \p -> p.raw"#,
+        r#"say: paths.map: \p -> p.to_bytes.data"#,
+        r#"say: paths.map: \p -> p.to_bytes"#,
+    ] {
+        let prefix = source.lines().next().unwrap();
+        assert!(compile(&format!("{prefix}\n{expr}")).is_err(), "{expr}");
+    }
+}

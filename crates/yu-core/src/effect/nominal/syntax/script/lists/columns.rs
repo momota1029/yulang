@@ -49,6 +49,9 @@ pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data, site: &Node) ->
         Data::Columns(cols) => Some(RowShape::List(Rc::new(cols.shape.clone()))),
         Data::Symbol(..) | Data::Variant(..) => optional::shape(driver, value, site),
         Data::Record(Some(owner), fields) => {
+            if let Some(shape) = opaque_shape(owner) {
+                return Some(shape);
+            }
             let decl = driver.column_record(owner)?;
             let columns = decl
                 .ordered
@@ -72,6 +75,32 @@ pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data, site: &Node) ->
     }
 }
 
+pub(in super::super) fn opaque_shape(name: &str) -> Option<RowShape> {
+    match name {
+        text::BYTES => Some(RowShape::Bytes),
+        text::PATH => Some(RowShape::Path),
+        _ => None,
+    }
+}
+
+fn octets<'a>(shape: &RowShape, value: &'a Data) -> Option<&'a Data> {
+    let mut bytes = value;
+    if *shape == RowShape::Path {
+        let Data::Record(Some(name), fields) = value else {
+            return None;
+        };
+        if name != text::PATH {
+            return None;
+        }
+        bytes = fields.get("raw")?;
+    }
+    let Data::Record(Some(name), fields) = bytes else {
+        return None;
+    };
+    let data = fields.get("data")?;
+    (name == text::BYTES && matches!(data, Data::Sequence(_))).then_some(data)
+}
+
 fn visit(tree: &RowShape, value: &Data, f: &mut impl FnMut(Data)) -> Option<()> {
     match (tree, value) {
         (
@@ -81,6 +110,7 @@ fn visit(tree: &RowShape, value: &Data, f: &mut impl FnMut(Data)) -> Option<()> 
         (RowShape::Unit, Data::Tuple(xs)) if xs.is_empty() => {
             f(Data::Scalar(Base::Bool, Expr::Literal(Value::Bit(false))))
         }
+        (ty @ (RowShape::Bytes | RowShape::Path), value) => f(octets(ty, value)?.clone()),
         (RowShape::Tuple(fields), Data::Tuple(xs)) if fields.len() == xs.len() => {
             for (field, item) in fields.iter().zip(xs.iter()) {
                 visit(field, item, f)?;
@@ -129,10 +159,14 @@ fn visit_slots(
                 visit_slots(field, slots, path, f);
             }
         }
-        RowShape::List(inner) | RowShape::Opt(inner) => {
+        RowShape::Bytes | RowShape::Path | RowShape::List(_) | RowShape::Opt(_) => {
             let lengths = slots.next().expect("one length per list");
             f(path, lengths);
             path.push(lengths);
+            let inner = match tree {
+                RowShape::List(inner) | RowShape::Opt(inner) => inner.as_ref(),
+                _ => &RowShape::Leaf,
+            };
             visit_slots(inner, slots, path, f);
             path.pop();
         }
@@ -273,6 +307,15 @@ impl Columns {
                             .collect::<Check<_>>()?,
                     ),
                 ),
+                RowShape::Bytes | RowShape::Path => {
+                    let path = LengthPath::from_slice(&[slot(slots)]);
+                    let source = project(driver, &path, RowWindow::Item(key), slot(slots));
+                    if *tree == RowShape::Path {
+                        effects::path(source)
+                    } else {
+                        effects::bytes(source)
+                    }
+                }
                 RowShape::List(inner) | RowShape::Opt(inner) => {
                     let mut path = LengthPath::from_slice(&[slot(slots)]);
                     let window = RowWindow::Item(key);
@@ -608,6 +651,11 @@ fn annotation(
     } else {
         d.bundled.annotation(&label, ty).to_owned()
     };
+    if let Some(shape) = opaque_shape(&name) {
+        fields.push(None);
+        fields.push(None);
+        return Ok(shape);
+    }
     if d.column_record(&name).is_some() {
         return record_shape(d, ty, fields, seen, name);
     }

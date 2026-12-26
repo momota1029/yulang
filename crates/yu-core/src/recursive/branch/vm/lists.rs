@@ -83,6 +83,10 @@ pub(crate) enum RowShape {
     Unit,
     Tuple(Rc<[RowShape]>),
     Record(Option<String>, Rc<[(String, RowShape)]>),
+    // Both have a length and a private octet column. Keep their nominal
+    // identities distinct from each other and from a list of integers.
+    Bytes,
+    Path,
     // One length per outer row followed by concatenated child columns.
     List(Rc<RowShape>),
     // The same offsets as a list, but the length is the tag (0 or 1).
@@ -93,6 +97,7 @@ impl RowShape {
     pub(crate) fn width(&self) -> usize {
         match self {
             Self::Leaf | Self::Unit => 1,
+            Self::Bytes | Self::Path => 2,
             Self::Tuple(xs) => xs.iter().map(Self::width).sum(),
             Self::Record(_, xs) => xs.iter().map(|(_, x)| x.width()).sum(),
             Self::List(inner) | Self::Opt(inner) => 1 + inner.width(),
@@ -104,7 +109,19 @@ impl RowShape {
             Self::Leaf | Self::Unit => true,
             Self::Tuple(xs) => xs.iter().all(Self::flat),
             Self::Record(_, xs) => xs.iter().all(|(_, x)| x.flat()),
-            Self::List(_) | Self::Opt(_) => false,
+            Self::List(_) | Self::Opt(_) | Self::Bytes | Self::Path => false,
+        }
+    }
+
+    pub(crate) fn renderable(&self, mode: Rendering) -> bool {
+        match self {
+            Self::Bytes => false,
+            Self::Path => mode != Rendering::Display,
+            Self::Leaf | Self::Unit => true,
+            Self::List(item) => item.renderable(mode),
+            Self::Opt(item) => item.renderable(mode.argument()),
+            Self::Tuple(items) => items.iter().all(|x| x.renderable(mode)),
+            Self::Record(_, fields) => fields.iter().all(|(_, x)| x.renderable(mode)),
         }
     }
 
@@ -119,6 +136,26 @@ impl RowShape {
     ) -> Option<bool> {
         let mut row = columns;
         match self {
+            Self::Bytes => None,
+            Self::Path => {
+                let (lengths, items) = row.split_first_mut()?;
+                let size = lengths.next()?;
+                let Value::Num(n) = size.as_ref() else {
+                    return None;
+                };
+                let data = items.first_mut()?;
+                let mut raw = Vec::new();
+                for _ in 0..usize::try_from(n).ok()? {
+                    let byte = data.next()?;
+                    let Value::Num(b) = byte.as_ref() else {
+                        return None;
+                    };
+                    raw.push(u8::try_from(b).ok()?);
+                }
+                let text = Value::Text(String::from_utf8_lossy(&raw).as_ref().into());
+                show(out, &text, true)?;
+                Some(false)
+            }
             Self::Unit => {
                 row.first_mut()?.next()?;
                 out.push_str("()");
@@ -371,8 +408,9 @@ impl Instruction {
                     && int.subset(out)
                     && [*lo, *hi, *key].into_iter().all(|i| input(i, int))
             }
-            Op::ShowRows(columns, shape, _) => {
+            Op::ShowRows(columns, shape, mode) => {
                 !list(self.to)
+                    && shape.renderable(*mode)
                     && !columns.is_empty()
                     && columns.len() == shape.width()
                     && columns.iter().copied().all(sequence)

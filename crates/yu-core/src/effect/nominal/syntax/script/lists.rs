@@ -122,7 +122,7 @@ mod packed;
 pub(super) use items::{Entry, Items};
 pub(super) use packed::Packed;
 pub(super) mod pattern;
-pub(super) use columns::{Columns, shape as row_shape};
+pub(super) use columns::{Columns, opaque_shape, shape as row_shape};
 
 // A monomorphic operation has already fixed the element representation.
 // A builder can instead select it once, before its first use (§6.5).
