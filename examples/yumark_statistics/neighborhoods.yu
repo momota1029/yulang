@@ -1,0 +1,38 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::manifold::*
+use std::bioc::manifold::*
+
+// In units of 100 m, from the same bridge on two parallel roads.
+// The bridge is at x=0, its length is 1.5.
+my north = [5.0,3.8,6.6,2.4,8.4,0.7,9.4]
+my south = [5.5,4.1,7.3,2.9,8.7,0.9,9.7]
+my shops = ["Station","A","B","C","D","E","F","G","H","I","J","K","L","M"]
+my banks = (north.map: \x -> [x,0.0])+(south.map: \x -> [x,1.5])
+my walk = (north.map: \x -> [x,0.0])+(south.map: \x -> [-x-1.5,0.0])
+my delta = walk.neighborhood_changes 4 0 banks
+my maps = walk.neighborhood_map_at shops "Walking distance" "Straight line" delta banks
+my table = delta.rank_plot_at shops
+
+my orders (items:array neighbor_shift) = items.map: \p -> p.id
+if not (orders delta.kept == [1,2] and orders delta.lost == [3,4] and orders delta.gained == [7,8]):
+    builtin::abort "unexpected neighbors by the bridge"
+my across = delta.gained[0]
+if not (across.original_rank == 10 and across.display_rank == 2 and across.original_distance == 12.0):
+    builtin::abort "unexpected walking distance to shop G"
+
+write_japanese(running="二通りの距離で比べる近所", lines=44, manuscript::get())
+
+...
+
+\title: 川向こうの店へは歩いて何メートルか
+\abstract: 川に沿って 2 本の道が平行に走り、西の端に長さ 150 m の橋が一本ある。駅から近い 4 店を選ぶとき、地図に定規を当てて選んだ店と、実際に道を歩いて近い店はどれだけ重なるだろうか。
+
+\figure:road[左は 2 本の道と橋を一直線に伸ばした図。右は真上から見た地図。二重丸は駅]{\maps;}
+
+左図では、駅がある岸を右、対岸を左に置いた。丸の 2 店はどちらの図でも近い。四角の 2 店は道のりなら近いのに、右図で上位から外れた。代わりに入った三角の 2 店は、どちらも対岸にある。
+
+\figure:order[駅から近い順に、道のりの順位を白丸、直線距離の順位を小さい塗り丸で示す]{\table;}
+
+\order;で最も順位が変わったのは G 店だった。直線距離では約 158 m で 2 位。歩くと駅から橋まで 500 m、橋を渡ってさらに 550 m の道が続く。橋の長さも入れて 1,200 m、道のりでは 13 店のうち 10 位になる。

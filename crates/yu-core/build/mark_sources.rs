@@ -91,6 +91,7 @@ scripts! {
     BiocSingleCell => "bioc/single_cell.yu",
     PcaFigures => "mark/pcatools.yu",
     ClusterFigures => "mark/clusters.yu",
+    ManifoldFigures => "mark/manifold.yu",
     BiocVectors => "bioc/vectors.yu",
     BiocRanges => "bioc/ranges.yu",
     Stats => "stats.yu",

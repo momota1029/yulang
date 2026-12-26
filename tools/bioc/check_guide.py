@@ -10,7 +10,7 @@ GUIDE = Path("examples/bioc")
 MARK = Path("examples/yumark_statistics/pcatools.yu")
 STD = Path("lib/std")
 MODULES = [STD / "bioc.yu", *sorted((STD / "bioc").glob("*.yu")),
-           STD / "mark/pcatools.yu", STD / "mark/clusters.yu"]
+           STD / "mark/pcatools.yu", STD / "mark/clusters.yu", STD / "mark/manifold.yu"]
 
 
 def programs(guide, expected_by_name):
@@ -52,6 +52,9 @@ def programs(guide, expected_by_name):
         ("ordination_figures", MARK.with_name("ordination.yu"), ["map", "comparison"], ""),
         ("landmark_figures", MARK.with_name("landmarks.yu"), ["map", "errors"], ""),
         ("gap_figures", MARK.with_name("gap.yu"), ["reference", "original_plot", "rotated_plot"], ""),
+        ("neighborhood_figures", MARK.with_name("neighborhoods.yu"), ["maps", "table"], ""),
+        ("isomap_figures", MARK.with_name("isomap.yu"), ["profiles", "detail"], ""),
+        ("embedding_figures", MARK.with_name("embeddings.yu"), ["maps", "scores"], ""),
     ]:
         setup, writer, _ = article.read_text(encoding="utf-8").partition("write_japanese(")
         if not writer:

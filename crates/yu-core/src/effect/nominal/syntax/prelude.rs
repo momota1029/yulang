@@ -220,6 +220,7 @@ impl ScriptModule {
         ("std::bioc::single_cell", Self::BiocSingleCell),
         ("std::mark::pcatools", Self::PcaFigures),
         ("std::mark::clusters", Self::ClusterFigures),
+        ("std::mark::manifold", Self::ManifoldFigures),
         ("std::bioc::vectors", Self::BiocVectors),
         ("std::bioc::ranges", Self::BiocRanges),
         ("std::stats", Self::Stats),

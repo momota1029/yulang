@@ -14,6 +14,9 @@
 [図書館の距離](ordination.yu)では、施設の違いが図にどれだけ残るかを調べる。
 [展示室の高さ](landmarks.yu)では、代表点だけで決めた軸にほかの点を投影し、距離を確かめる。
 [週末の利用者数](gap.yu)では、二通りの比較用の標本で選ぶ群数が変わる様子を描く。
+[川向こうの店](neighborhoods.yu)では、道のりと直線距離でどの店が駅から近いかを比べる。
+[丸めた紙](isomap.yu)では、近くの点をたどる距離から元の並びを再現する。
+[駅の混み方](embeddings.yu)では、t-SNE と UMAP の図で近所に残った駅を数える。
 [新しい地点の射影](pcatools_files.yu)では CSV で学習し、列数も行の順番も違う TSV の地点を加える。
 
 <img src="stopping.png" width="540" alt="停止距離の回帰結果。速度とともに停止距離が伸び、残差の正規 Q–Q 図では右端の 2 点が基準線の上方に離れている。">
@@ -89,7 +92,8 @@ PDF では、作業ディレクトリに `yumark-choice.txt` がなければ 8 �
 ```sh
 cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
 out=${CARGO_TARGET_DIR:-target}
-for file in main groups series pcatools pcatools_groups pcatools_profile pcatools_clusters clustered_matrix som ordination landmarks gap pcatools_files; do
+for file in main groups series pcatools pcatools_groups pcatools_profile pcatools_clusters \
+  clustered_matrix som ordination landmarks gap neighborhoods isomap embeddings pcatools_files; do
   src="examples/yumark_statistics/$file.yu"
   "$out/release/yulang" -o "$out/$file.pdf" "$src"
   "$out/release/examples/math_pdf" --html "$src" "$out/$file.html"
@@ -200,6 +204,25 @@ G 館と H 館は図の上では近いが、立地も週末の開館日も違う
 
 <img src="gap.png" width="540" alt="元の2列の範囲を使うと参照点は四角形全体に散らばり、2群を選ぶ。主成分方向では参照点が対角線付近に集まり、1群を選ぶ。">
 
+## 地図で近い点は元の表でも近いか
+
+[店までの距離](neighborhoods.yu)では、川の両岸にある 13 店のうち駅から近い 4 店を調べる。
+[地図と順位の図](../bioc/maps.md)に同じ店名を置き、入れ替わった相手を一つずつ確かめる。
+
+<img src="neighborhoods.png" width="540" alt="駅から歩いて近い A、B、C、D の 4 店。直線距離では C と D が外れて川向こうの G と H が入る。">
+
+[丸めた紙の原稿](isomap.yu)では、4 列に並んだ 48 点を円筒に巻き付け、
+立体座標から [Isomap](../bioc/isomap.md) で 2 軸を求める。
+列をたどる線は、元の順序に戻せたかを確かめるために後から引く。
+
+<img src="isomap.png" width="540" alt="手前から見ると折り返していた 4 列が Isomap で伸びる。元の近い 4 点との一致率は約 49% から約 82% に上がる。">
+
+[駅の混み方の原稿](embeddings.yu)では、同じ 24 駅の記録から [t-SNE](../bioc/tsne.md)
+と [UMAP](../bioc/umap.md) で地図を作る。
+近い順に何駅まで含めるかを変えながら、元の 6 項目から求めた近傍と比べる。
+
+<img src="embeddings.png" width="540" alt="朝、昼、夕方に混む 3 群が両方の図で見える。最寄りの 1 駅が一致したのは t-SNE で 20 駅、UMAP で 11 駅。">
+
 ## 別のファイルの地点を同じ軸に置く
 
 [原稿](pcatools_files.yu)は [4 地点の CSV](../bioc/files/channels.csv) を読み、
@@ -265,4 +288,7 @@ pdftoppm -singlefile -scale-to 1360 -png "$out/som.pdf" examples/yumark_statisti
 pdftoppm -singlefile -scale-to 1360 -png "$out/ordination.pdf" examples/yumark_statistics/ordination
 pdftoppm -singlefile -scale-to 1360 -png "$out/landmarks.pdf" examples/yumark_statistics/landmarks
 pdftoppm -singlefile -scale-to 1360 -png "$out/gap.pdf" examples/yumark_statistics/gap
+for file in neighborhoods isomap embeddings; do
+    pdftoppm -singlefile -scale-to 1360 -png "$out/$file.pdf" "examples/yumark_statistics/$file"
+done
 ```

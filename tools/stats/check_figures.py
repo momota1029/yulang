@@ -173,6 +173,30 @@ ORDINATION_CASES = {
 }
 
 
+MANIFOLD_SETUP = """
+use std::bioc::manifold::*
+use std::mark::manifold::*
+my x = [[0.0,0],[1.0,0],[2.0,0.5],[4.0,1],[9.0,1],[10.0,1.5],[11.0,2]]
+my y = [[0.0,0],[1.0,0],[10.0,1.5],[4.0,1],[2.0,0.5],[9.0,1],[11.0,2]]
+my labels = ["A","A","B","A","C","B","C"]
+my ids = ["a","b","c","d","e","f","g"]
+my pairs = [(0,1),(1,2),(3,4)]
+my delta = x.neighborhood_changes 2 0 y
+my scores = x.embedding_sweep [2,1,3] y
+my strict = x.embedding_sweep [3,1,2] x
+"""
+MANIFOLD_CASES = {
+    "map_comparison": ("x", '"X" "Y" labels y', ""),
+    "map_tracks": ("x", '"X" "Y" labels pairs y', ""),
+    "neighborhood_map": ("x", '"X" "Y" delta y', ""),
+    "neighborhood_map_at": ("x", 'ids "X" "Y" delta y', ""),
+    "rank_plot": ("delta", '', ""),
+    "rank_plot_at": ("delta", 'ids', ""),
+    "preservation_plot": ("scores", '', ""),
+    "retention_comparison": ("scores", '"X" "Y" strict', ""),
+}
+
+
 def methods(binary):
     src = LIBRARY.read_text()
     actual = set(re.findall(r"^pub (?!role )(\w+)", src, re.MULTILINE))
@@ -185,12 +209,17 @@ def methods(binary):
     cluster_methods = set(re.findall(r"^    pub m\.(\w+)", clusters, re.MULTILINE))
     checked = set(CLUSTER_CASES) | set(MATRIX_CASES) | set(SOM_CASES) | set(ORDINATION_CASES)
     assert cluster_methods == checked, cluster_methods ^ checked
+    maps = LIBRARY.with_name("manifold.yu").read_text()
+    functions = set(re.findall(r"^pub (?!role )(\w+)", maps, re.MULTILINE))
+    wrappers = set(re.findall(r"^    pub m\.(\w+)", maps, re.MULTILINE))
+    assert set(MANIFOLD_CASES) == functions == wrappers, (functions ^ set(MANIFOLD_CASES), wrappers ^ functions)
     check_methods(binary, SETUP, CASES)
     check_methods(binary, PCA_SETUP, PCA_CASES)
     check_methods(binary, CLUSTER_SETUP, CLUSTER_CASES)
     check_methods(binary, MATRIX_SETUP, MATRIX_CASES)
     check_methods(binary, SOM_SETUP, SOM_CASES)
     check_methods(binary, ORDINATION_SETUP, ORDINATION_CASES)
+    check_methods(binary, MANIFOLD_SETUP, MANIFOLD_CASES)
 
 
 def check_methods(binary, setup, cases):
@@ -567,6 +596,101 @@ def gap_panels(panels):
             assert math.isclose((y1-y0)/(2*slope),error,abs_tol=0.000051)
 
 
+def map_comparison_panels(panels, paper):
+    pair, curve = panels
+    sheet = paper == "isomap"
+    n, last = (48, 10) if sheet else (24, 11)
+    titles = ["Front view", "Isomap"] if sheet else ["t-SNE", "UMAP"]
+    labels = [t.text for t in pair.findall("text")]
+    assert labels[:2] == titles
+    assert labels[2:] == (["1 to 4", "5 to 8", "9 to 12"] if sheet else ["Morning", "Midday", "Evening"])
+    radius = 282 if sheet else 360
+    points = []
+    for fill, dx, dy in [("#026b70", -1, 0), ("#535faa", .92, .92), ("#ab507a", 0, 1.36)]:
+        markers = pair.findall(f"path[@fill='{fill}']")
+        assert len(markers) == 2*(n//3)+1
+        centers = []
+        for dot in markers[:-1]:
+            x, y = path_numbers(dot)[:2]
+            site = x+dx*radius, y+dy*radius
+            panel = len(centers)//(n//3)
+            assert abs(site[0] - (9420 + panel*19160)) <= 8150.0001
+            assert abs(site[1] - 8500) <= 5900.0001
+            centers.append(site)
+        points.append(centers)
+
+    links = pair.findall("path[@stroke='#8ea6b0']")
+    if sheet:
+        assert len(links) == 2*4*11
+        # No links from the end of one track to the start of another.
+        for index, edge in enumerate(links):
+            track, column = divmod(index, 11)
+            row = [pt for group in points for pt in group[4*track:4*track+4]]
+            xy = path_numbers(edge)
+            assert math.dist(xy[:2], row[column]) < 1e-6
+            assert math.dist(xy[2:], row[column+1]) < 1e-6
+    else:
+        assert not links
+
+    labels = [t.text for t in curve.findall("text")]
+    assert labels[6:6+last] == [str(i+1) for i in range(last)]
+    assert labels[-5:] == ["%", "Neighbors  (k)", "Chance", *titles]
+    traces = []
+    for stroke in ["#516677", "#026b70", "#b7451b"]:
+        key, graph = curve.findall(f"path[@stroke='{stroke}']")
+        assert len(path_numbers(key)) == 4
+        assert bool(graph.get("stroke-dasharray")) == (stroke == "#516677")
+        series = path_numbers(graph)
+        xs, ys = series[::2], series[1::2]
+        assert len(xs) == len(ys) == last
+        assert all(x < t for x, t in zip(xs, xs[1:]))
+        assert all(2240 <= y <= 12700 for y in ys)
+        traces.append([(12700-y)/(12700-2240) for y in ys])
+    chance, first, second = traces
+    for k, p in enumerate(chance, 1):
+        assert math.isclose(p, k/(n-1))
+    totals = [(4, 95, 158)] if sheet else [(1, 20, 11), (7, 162, 162)]
+    for k, a, b in totals:
+        assert math.isclose(first[k-1], a/(n*k))
+        assert math.isclose(second[k-1], b/(n*k))
+
+
+def neighborhood_panels(panels):
+    maps, ranks = panels
+    labels = [t.text for t in maps.findall("text")]
+    assert labels[:2] == ["Walking distance", "Straight line"]
+    assert labels[-4:] == ["Kept  2", "Lost  2", "Gained  2", "Station"]
+    centers = maps.findall("path[@stroke='#1e364d']")
+    assert len(centers) == 3
+    callouts = maps.findall("path[@stroke='#7b96a4']")
+    assert len(callouts) == 12
+    for i in range(2):
+        names = labels[2+6*i:8+6*i]
+        assert set(names) == set("ABCDGH")
+        dots = {key: path_numbers(edge)[2:] for key, edge in zip(names, callouts[6*i:6*i+6])}
+        origin = circle_center(centers[i], 502)
+        # Leaders end on the same points as the links from the station.
+        for stroke, keys in [("#026b70", "AB"), ("#b7451b", "CD"), ("#4b57a6", "GH")]:
+            links = [path_numbers(p) for p in maps.findall(f"path[@stroke='{stroke}']")]
+            local = [xy for xy in links if math.dist(xy[:2], origin) < 1e-6]
+            expected = keys if keys == "AB" or keys == ("CD", "GH")[i] else ""
+            assert len(local) == len(expected)
+            for key in expected:
+                assert any(math.dist(xy[2:], dots[key]) < 1e-6 for xy in local)
+    labels = [t.text for t in ranks.findall("text")]
+    assert labels[5:29] == [
+        "A", "1", "1", "Kept", "B", "2", "3", "Kept", "C", "3", "6", "Lost",
+        "D", "4", "8", "Lost", "G", "10", "2", "Gained", "H", "9", "4", "Gained"
+    ]
+    assert labels[-10:] == [str(i) for i in range(1, 11)]
+    for color, changes in [("#026b70", [1]), ("#b7451b", [3, 4]), ("#4b57a6", [-8, -5])]:
+        lines = ranks.findall(f"path[@stroke='{color}'][@fill='none']")
+        assert len(lines) == len(changes)
+        for edge, diff in zip(lines, changes):
+            x, y, u, v = path_numbers(edge)
+            assert y == v and math.isclose((u-x)/1978, diff)
+
+
 def rendered(binary, renderer, folder):
     from pypdf import PdfReader
 
@@ -583,6 +707,9 @@ def rendered(binary, renderer, folder):
         ("ordination", "図で近い二館は本当に似ているか"),
         ("landmarks", "床の点だけで高さは分かるか"),
         ("gap", "比べる相手で群数はどう変わるか"),
+        ("isomap", "丸めた紙を点の位置から広げる"),
+        ("embeddings", "同じ三つの群でも、隣の駅は同じか"),
+        ("neighborhoods", "川向こうの店へは歩いて何メートルか"),
         ("pcatools_files", "第 3 主成分で見分ける二つの地点"),
     ]:
         src = EXAMPLES / f"{name}.yu"
@@ -593,6 +720,7 @@ def rendered(binary, renderer, folder):
             "pcatools": (2, 5), "pcatools_groups": (2, 4), "pcatools_profile": (2, 4),
             "pcatools_clusters": (2, 4), "clustered_matrix": (1, 2), "som": (1, 2),
             "ordination": (1, 2), "landmarks": (1, 2),
+            "isomap": (1, 2), "embeddings": (1, 2), "neighborhoods": (1, 2),
         }.get(name, (1, 3))
         assert len(pages) == npages, (name, len(pages))
         text = "\n".join(page.extract_text() for page in pages)
@@ -606,7 +734,7 @@ def rendered(binary, renderer, folder):
             for label in graph.findall("text"):
                 assert 0 <= float(label.get("x")) <= w
                 assert 0 <= float(label.get("y")) <= h
-                if not name.startswith("pcatools") and name not in ("som", "ordination", "landmarks"):
+                if name in ("main", "groups", "series", "clustered_matrix", "gap"):
                     assert len(label.text) <= 8, label.text
         if name == "main":
             for panel in panels:
@@ -643,6 +771,10 @@ def rendered(binary, renderer, folder):
             landmark_panels(panels)
         if name == "gap":
             gap_panels(panels)
+        if name in ("isomap", "embeddings"):
+            map_comparison_panels(panels, name)
+        if name == "neighborhoods":
+            neighborhood_panels(panels)
         if name == "pcatools":
             labels = [[t.text for t in g.findall("text")] for g in panels]
             assert "Cumulative  (%)" in labels[0] and "44.7%" in labels[0]

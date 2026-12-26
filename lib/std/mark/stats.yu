@@ -105,7 +105,7 @@ my panel(left: float, h: float, (x0,x1), (y0,y1)) =
 
 my frame x y = panel 3400 height x y
 
-my tick_labels(g: plane, (values,labels)) =
+our tick_labels(g: plane, (values,labels)) =
     paint baseline: line(g.origin,pt(g.corner.x,g.origin.y))
     for i in 0..<builtin::length values:
         my p = at_data g values[i] g.low.y
@@ -117,7 +117,7 @@ my tick_labels(g: plane, (values,labels)) =
 
 my x_axis(g: plane) = tick_labels g (ticks g.low.x g.high.x 6)
 
-my y_grid(g: plane) =
+our y_grid(g: plane) =
     my (values,labels) = ticks g.low.y g.high.y 5
     for i in 0..<builtin::length values:
         my p = at_data g g.low.x values[i]

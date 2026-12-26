@@ -809,6 +809,31 @@ my gap = gap_summary [1.0,0.0] [[1.1,0.6],[1.3,0.7]]
 """, checks
 
     checks = []
+    for call in (
+        'x.map_comparison "X" "Y" labels y',
+        'x.map_tracks "X" "Y" labels pairs y',
+        'x.neighborhood_map "X" "Y" delta y',
+        'x.neighborhood_map_at ids "X" "Y" delta y',
+        'delta.rank_plot',
+        'delta.rank_plot_at ids',
+        'scores.preservation_plot',
+        'scores.retention_comparison "X" "Y" strict',
+    ):
+        check("graphics", call)
+    yield "manifold_pictures", """
+use std::bioc::manifold::*
+use std::mark::manifold::*
+my x = [[0.0,0],[1.0,0],[2.0,0.5],[4.0,1],[9.0,1],[10.0,1.5],[11.0,2]]
+my y = [[0.0,0],[1.0,0],[10.0,1.5],[4.0,1],[2.0,0.5],[9.0,1],[11.0,2]]
+my labels = ["A","A","B","A","C","B","C"]
+my ids = ["a","b","c","d","e","f","g"]
+my pairs = [(0,1),(1,2),(3,4)]
+my delta = x.neighborhood_changes 2 0 y
+my scores = x.embedding_sweep [2,1,3] y
+my strict = x.embedding_sweep [3,1,2] x
+""", checks
+
+    checks = []
     for call in ("tree.dendrogram", "tree.named_dendrogram ids", "tree.cut_dendrogram 2 ids",
                  "m.clustered_heatmap", "m.clustered_heatmap_at 2.0", "m.heatmap_values",
                  "m.heatmap_values_at 3.0"):

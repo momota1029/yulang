@@ -40,6 +40,8 @@ mod bioc_graphs;
 mod bioc_isomap;
 #[path = "script_stats/bioc_manifold.rs"]
 mod bioc_manifold;
+#[path = "script_stats/bioc_manifold_graphics.rs"]
+mod bioc_manifold_graphics;
 #[path = "script_stats/bioc_minibatch.rs"]
 mod bioc_minibatch;
 #[path = "script_stats/bioc_missing.rs"]
