@@ -1,0 +1,59 @@
+// The amplitudes start at the fundamental. Attack and release use seconds,
+// decay is an exponential rate per second, and voices counts unison layers.
+use std::mark::drawing::{sin_deg}
+use std::stats::numeric::{finite}
+
+pub struct timbre {partials:list float, attack:float, release:float, decay:float, voices:int}
+
+my between(x:float, limit:float) = finite x and not (x < 0.0 or x > limit)
+
+our validate_timbre(sound:timbre) =
+    my n = builtin::length sound.partials
+    if n < 1 or n > 64: builtin::abort "harmonics needs 1..64 amplitudes"
+    my $audible = false
+    for level in sound.partials:
+        if not between level 1.0: builtin::abort "harmonics needs amplitudes in 0..1"
+        if level > 0.0: &audible = true
+    if not $audible: builtin::abort "harmonics needs at least one positive amplitude"
+    if not between sound.attack 5.0 or not between sound.release 5.0:
+        builtin::abort "envelope needs attack and release in 0..5 seconds"
+    if not between sound.decay 100.0: builtin::abort "decay needs a rate in 0..100"
+    if sound.voices < 1 or sound.voices > 9: builtin::abort "chorus needs 1..9 voices"
+
+my checked(sound:timbre) =
+    validate_timbre sound
+    sound
+
+pub harmonics(partials:list float) =
+    checked: timbre {partials,attack:0.01,release:0.15,decay:0.65,voices:1}
+
+pub envelope(attack:float, release:float, sound:timbre) =
+    checked: timbre {partials:sound.partials,attack,release,decay:sound.decay,voices:sound.voices}
+
+pub decay(rate:float, sound:timbre) =
+    checked: timbre {partials:sound.partials,attack:sound.attack,release:sound.release,decay:rate,voices:sound.voices}
+
+pub chorus(voices:int, sound:timbre) =
+    checked: timbre {partials:sound.partials,attack:sound.attack,release:sound.release,decay:sound.decay,voices}
+
+// One period before the envelope, pitch-dependent filtering and chorus.
+pub wave_cycle(sound:timbre) =
+    validate_timbre sound
+    // Mirror the first quarter of a sine cycle into the other quadrants.
+    my quarter = (0..64).map: \i -> sin_deg(90.0*i/64)
+    my table = (0..<256).map: \i ->
+        my j = builtin::int_mod(i,128)
+        my v = if j > 64: quarter[128-j] else: quarter[j]
+        if i > 127: -v else: v
+    my phase = [..table]
+    my levels = [..sound.partials]
+    my n = builtin::length sound.partials
+    my samples = (0..256).map: \i ->
+        my $sum = 0.0
+        for k in 0..<n:
+            &sum += levels[k]*phase[builtin::int_mod((k+1)*i,256)]
+        $sum
+    my peak = samples.fold 0.0: \m x ->
+        my a = if x < 0.0: -x else: x
+        if a > m: a else: m
+    samples.map: \x -> x/peak

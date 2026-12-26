@@ -112,6 +112,71 @@ say chord[1].hz
 [音列とリズムを組み合わせる](compose.md)には `std::mark::compose` を使う。
 `pattern` や `chain` が返す譜面にも、以下の調律や時間の変換を適用できる。
 
+## 音色を作って描く
+
+[15 秒の聴き比べ](previews/timbre.mp4?raw=true) ・ [原稿](timbre.yu) ・ [音色の関数](../../lib/std/mark/timbre.yu) ・ [波形のテスト](../../crates/yu-core/tests/fixtures/movie-timbre.yu)
+
+同じドと和音を 3 秒ずつ鳴らす。最初は基音だけ。3 秒で倍音を加え、6 秒で音の出だしを
+柔らかくし、9 秒で同じ音を少しずつずらして重ねる。最後は倍音を増やして減衰を速める。
+
+~~~text
+use std::mark::movie::*
+use std::mark::score::*
+
+my part = read_score("0 - . 0,7,16 - - - .")
+my flute = harmonics [1.0,0.12,0.04]
+my soft = envelope 0.08 0.3 flute
+my dreamy = chorus 3 soft
+
+write_movie(bpm=80,hosts=false,manuscript::get())
+
+...
+
+\scene:
+    \timbre_view(title = "三つの音を重ねる",dreamy)
+
+\perform(sound=dreamy,gain=28,part)
+~~~
+
+`flute` の 0.12 を 0.6 にすると、2 番目の棒が伸びて波の形と音が一緒に変わる。
+最初の 1.0 が基音の振幅、次の値が 2 倍の周波数、その次が 3 倍の周波数の成分を表す。
+途中の倍音を抜くにはその位置を 0.0 にする。
+
+| 式 | 働き |
+|---|---|
+| `harmonics [1.0,0.12,0.04]` | `timbre` 型の音色を作る。振幅は 1〜64 個、各 0〜1 で、少なくとも一つは正。 |
+| `envelope 0.08 0.3 flute` | 立ち上がりを 0.08 秒、離鍵後の余韻を 0.3 秒にする。各 0〜5 秒、初期値は 0.01 秒と 0.15 秒。 |
+| `decay 2.5 flute` | 鳴っている間の減衰率を設定する。毎秒 0〜100、初期値は 0.65。0 なら持続し、正の値なら高い倍音ほど速く減衰する。 |
+| `chorus 3 soft` | 1 音に重ねる声の数を 1〜9 で指定する。初期値は 1。2 声以上では −6〜+6 セントに等間隔で並べ、平均する。3 声なら中央の音も残る。 |
+| `wave_cycle flute` | 1 周期の原波形を、始点と終点を含む 257 個の数値で返す。最大絶対値は 1。 |
+| `timbre_view(dreamy)` | 原波形と倍音の振幅、時間設定、声数を一つの図にする。 |
+
+`envelope`、`decay`、`chorus` は設定を替えた新しい音色を返す。`soft` を作った後も `flute` は元のまま。
+`my gentle = envelope 0.08 0.3` と置くと、好きな音色に `gentle` をかけられる。
+数値を計算するだけなら `use std::mark::timbre::*` と書ける。動画では `std::mark::movie` からも使える。
+
+原波形は時間変化や声の重なりを加える前の波形。`soft` と `dreamy` は同じ原波形を持ち、
+実際の音では揺れ方が変わる。書き出しでは各声の高さに合わせて 23,040 Hz 以上の倍音を除く。
+`chorus` は譜面の音符を増やさないので、`retune 53` や `adaptive` の結果と発音位置をそのまま使える。
+
+### 名前で選べる 16 音色
+
+[40 秒の試聴](previews/palette.mp3?raw=true) ・ [16 音色の原稿](palette.yu)
+
+`perform`、`perform_all`、`play` の `sound` には音色の値と名前のどちらも指定できる。
+例えば `\perform(sound = "glass",part)` でガラスの鐘を鳴らす。音色を省くと `keys`。
+打楽器は `read_drums` の譜面を `perform` に渡すか、`drum` の第 1 引数に名前を置く。
+
+| 試聴位置 | 順に鳴る音色 |
+|---|---|
+| 0 秒 | `keys` 鍵盤、`pluck` 撥弦、`bass` ベース、`pad` 柔らかな持続音、`reed` リード |
+| 12.5 秒 | `kick` キック、`snare` スネア、`hat` ハイハット |
+| 20 秒 | `pure` 正弦波、`pipe` 木管風、`organ` オルガン風、`pulse` 矩形波風 |
+| 30 秒 | `tines` エレピ風、`glass` ガラスの鐘、`wood` 木琴風、`strings` 弦合奏風 |
+
+試聴は 1 音色 2.5 秒。楽器名は合成した音のイメージを示す。
+`timbre_view` と音色の変換関数は `harmonics` から作る値に使う。文字列の名前は書き出し時に検査する。
+
 ## 同じラを弾き直すか、伸ばすか
 
 [16 秒の聴き比べ](previews/retune.mp4?raw=true)では、ファ・ラ・ドからレ・ファ・ラへ移る。
@@ -244,7 +309,7 @@ play では空白でマスを区切る。一マスに数を一つ書けば単音
 
 | 引数 | 既定値と指定方法 |
 |---|---|
-| sound | play は "keys"。ほかに "pluck"、"reed"、"bass"、"pad"。drum は第一引数に "kick"、"snare"、"hat" のいずれかを指定する。 |
+| sound | [16 音色の名前](#名前で選べる-16-音色)か自作した音色を指定する。drum には打楽器の名前を渡す。 |
 | division | 一拍あたりのマス数。play は 2、drum は 4。一マスに 1 フレーム以上必要。 |
 | gain と pan | 音量は 50、範囲は 0～200。左右は 0 が中央、−100 が左端、100 が右端。打鍵の短い反射音は反対側にも入る。 |
 | sync | 既定は false。true のパートは発音ごとに pop や hop を動かす。同時発音は一回にまとめ、強打を優先する。同じ区間の rhythm や listen とは併用しない。 |

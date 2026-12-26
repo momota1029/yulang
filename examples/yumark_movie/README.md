@@ -12,6 +12,8 @@
 | [3 声の輪唱](previews/canon.mp4?raw=true) | 6 秒 | [canon.yu](canon.yu) |
 | [ピアノロールと音の時計](previews/score_view.mp4?raw=true) | 5 秒 | [score_view.yu](score_view.yu) |
 | [3 音 × 5 打](previews/compose.mp4?raw=true) | 24 秒 | [compose.yu](compose.yu) |
+| [倍音から作る音色](previews/timbre.mp4?raw=true) | 15 秒 | [timbre.yu](timbre.yu) |
+| [16 音色の試聴](previews/palette.mp3?raw=true) | 40 秒 | [palette.yu](palette.yu) |
 | [関数で書くコード進行](previews/harmony.mp4?raw=true) | 16 秒 | [harmony.yu](harmony.yu) |
 | [同じラを弾き直すか、伸ばすか](previews/retune.mp4?raw=true) | 16 秒 | [retune.yu](retune.yu) |
 | [PAPER BEAT インスト版](previews/single.m4a?raw=true) | 34 秒 | [single.yu](single.yu) |
@@ -34,6 +36,9 @@
 
 [関数を並べてコード進行を作る](compose.md#関数を並べてコード進行を作る)では、
 `[m7 2, dom7 7, maj7 0]` を C と F で弾き、最後の和音を自分で書いた関数に替える。
+
+[音色を作って描く](score.md#音色を作って描く)では、倍音の強さから音色の値を作る。
+同じ値を `timbre_view` に渡すと原波形と倍音の図になり、`perform` に渡すと演奏になる。
 
 ## 短い会話を書く
 
@@ -91,6 +96,8 @@ target/debug/yulang movie examples/yumark_movie/third.yu -o third.mp4
 target/debug/yulang movie examples/yumark_movie/score_view.yu --score -o score_view.mp4
 target/debug/yulang movie examples/yumark_movie/retune.yu --score -o retune.mp4
 target/debug/yulang movie examples/yumark_movie/compose.yu --score -o compose.mp4
+target/debug/yulang movie examples/yumark_movie/timbre.yu --score -o timbre.mp4
+target/debug/yulang movie examples/yumark_movie/palette.yu --score -o palette.mp4
 target/debug/yulang movie examples/yumark_movie/harmony.yu --score -o harmony.mp4
 target/debug/yulang movie examples/yumark_movie/mirror.yu --score -o mirror.mp4
 target/debug/yulang movie examples/yumark_movie/canon.yu --score -o canon.mp4

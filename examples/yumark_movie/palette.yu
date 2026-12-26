@@ -1,0 +1,47 @@
+use std::mark::movie::*
+use std::mark::score::*
+
+my tones = read_score(root=48,"0 - . 0,7,16 - - - .")
+my hits = read_drums "X..xx.X."
+
+write_movie(bpm=96,hosts=false,manuscript::get())
+
+...
+
+\my audition name part:
+    \scene:
+        \piano_roll(title=name,part)
+
+    \perform(sound=name,part)
+
+\audition("keys",tones)
+
+\audition("pluck",tones)
+
+\audition("bass",tones)
+
+\audition("pad",tones)
+
+\audition("reed",tones)
+
+\audition("kick",hits)
+
+\audition("snare",hits)
+
+\audition("hat",hits)
+
+\audition("pure",tones)
+
+\audition("pipe",tones)
+
+\audition("organ",tones)
+
+\audition("pulse",tones)
+
+\audition("tines",tones)
+
+\audition("glass",tones)
+
+\audition("wood",tones)
+
+\audition("strings",tones)

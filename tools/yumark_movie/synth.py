@@ -5,6 +5,8 @@ import math
 import numpy as np
 from voices import RATE
 
+CUTOFF = RATE * 0.48
+
 
 def render_score(movie, length):
     track = np.zeros((length, 2), np.float32)
@@ -51,21 +53,128 @@ PATCHES = {
     "bass": ((0.43, 0.17, 0.06, 0.028), 0.006, 0.06, 1.3),
     "pad": ((0.15, 0.062, 0.036, 0.014, 0.008), 0.093, 0.36, 0.34),
     "reed": ((0.21, 0.072, 0.044, 0.086, 0.086, 0.02), 0.024, 0.11, 0.08),
+    "pure": ((0.36,), 0.016, 0.15, 0.65),
+    "pipe": ((0.25, 0.008, 0.135, 0.002, 0.045, 0.0, 0.015), 0.045, 0.16, 0.31),
+    "organ": ((0.22, 0.21, 0.035, 0.125, 0.006, 0.032, 0.0, 0.056), 0.009, 0.04, 0.10),
+    "pulse": (
+        (0.19, 0.14, 0.064, 0, 0.045, 0.052, 0.019, 0, 0.022, 0.031, 0.015, 0, 0.013, 0.016),
+        0.002, 0.025, 0.80,
+    ),
 }
 
 
-def instrument(sound, hz, duration):
-    partials, attack, release, decay = PATCHES[sound]
-    t = np.arange(duration + round(release * RATE)) / RATE
+def validate_harmonics(sound):
+    """Check even silent parts before they reach the sample renderer."""
+    def bounded(value, limit):
+        # Reject JSON booleans, nonfinite floats and out-of-range integers.
+        return type(value) in (int, float) and 0 <= value <= limit
+
+    match sound:
+        case ["harmonics", list(levels), attack, release, decay, voices]:
+            if not (1 <= len(levels) <= 64 and all(bounded(x, 1) for x in levels) and any(levels)):
+                raise ValueError("harmonics needs 1..64 levels in 0..1, at least one positive")
+            if not (bounded(attack, 5) and bounded(release, 5)):
+                raise ValueError("harmonics attack and release must be in 0..5 seconds")
+            if not bounded(decay, 100):
+                raise ValueError("harmonics decay must be in 0..100")
+            if type(voices) is not int or not 1 <= voices <= 9:
+                raise ValueError("harmonics voices must be an integer in 1..9")
+        case _:
+            raise ValueError("Invalid harmonics sound")
+
+
+def harmonics(t, hz, partials, decay):
     wave = np.zeros_like(t)
     phase = math.tau * hz * t
     for k, amp in enumerate(partials, start=1):
-        if not amp or k * hz >= RATE * 0.48:
+        if not amp or k * hz >= CUTOFF:
             continue
         damping = decay * (1 + 0.36 * (k - 1))
         wave += amp * np.sin(k * phase) * np.exp(-t * damping)
+    return wave
+
+
+def tines(t, hz):
+    phase = math.tau * hz * t
+    # Fade the modulation with rising pitch, reaching a sine before the
+    # first upper sideband (1 + 2.002) would cross the cutoff.
+    depth = 1.85 * min(1, max(0, (CUTOFF / hz - 3.002) / 10)) ** 2
+    wave = np.sin(phase + depth * np.exp(-7 * t) * np.sin(2.002 * phase))
+    if 4.001 * hz < CUTOFF:
+        wave += 0.13 * np.sin(4.001 * phase) * np.exp(-8 * t)
+    return 0.25 * wave * np.exp(-1.65 * t)
+
+
+def resonances(t, hz, modes):
+    phase = math.tau * hz * t
+    wave = np.zeros_like(t)
+    for ratio, level, decay in modes:
+        if ratio * hz < CUTOFF:
+            wave += level * np.exp(-decay * t) * np.sin(ratio * phase)
+    return wave
+
+
+def glass(t, hz):
+    return 0.19 * resonances(t, hz, (
+        (1, 1, 0.92), (2.013, 0.34, 1.8), (2.71, 0.32, 2.1),
+        (4.08, 0.22, 2.4), (5.49, 0.16, 3.6), (7.2, 0.08, 5.9),
+    ))
+
+
+def wood(t, hz):
+    return 0.36 * resonances(t, hz, ((1, 1, 6.4), (3.91, 0.6, 20), (9.7, 0.34, 46)))
+
+
+def strings(t, hz):
+    wave = np.zeros_like(t)
+    for j, cents in enumerate((-6, -2, 1, 5)):
+        ratio = 2 ** (cents / 1200)
+        rate = 5 + j * 0.2
+        vibrato = 0.0019 * hz / rate * np.sin(math.tau * rate * t + j)
+        phase = math.tau * hz * ratio * t + j * 0.42 + vibrato
+        for k, amp in enumerate((1, 0.5, 0.28, 0.21, 0.12, 0.095, 0.04, 0.02), 1):
+            if k * hz * (ratio + 0.0019) >= CUTOFF:
+                break
+            wave += amp * np.sin(k * phase)
+    return 0.08 * wave
+
+
+MODELS = {
+    "tines": (tines, 0.003, 0.32),
+    "glass": (glass, 0.0015, 0.63),
+    "wood": (wood, 0.001, 0.11),
+    "strings": (strings, 0.098, 0.33),
+}
+PITCHED = PATCHES.keys() | MODELS.keys()
+
+
+def instrument(sound, hz, duration):
+    if isinstance(sound, list):
+        validate_harmonics(sound)
+        _, partials, attack, release, decay, voices = sound
+    elif sound in MODELS:
+        model, attack, release = MODELS[sound]
+        t = np.arange(duration + round(release * RATE)) / RATE
+        wave = model(t, hz)
+        wave *= np.minimum(1, t / attack) ** 1.35
+        wave[duration:] *= np.cos(np.linspace(0, math.pi / 2, len(t) - duration)) ** 2
+        return wave
+    else:
+        partials, attack, release, decay = PATCHES[sound]
+        voices = 1
+    t = np.arange(duration + round(release * RATE)) / RATE
+    if voices == 1:
+        wave = harmonics(t, hz, partials, decay)
+    else:
+        # Chorus changes the samples only. The score keeps one pitch and
+        # one onset per tone, even in a synchronized score view.
+        wave = np.zeros_like(t)
+        for cents in np.linspace(-6, 6, voices):
+            wave += harmonics(t, hz * 2 ** (cents / 1200), partials, decay)
+        wave /= voices
     attack = min(attack, duration / RATE)
-    wave *= np.sin(0.5 * math.pi * np.minimum(1, t / attack)) ** 2
+    if attack:
+        wave *= np.sin(0.5 * math.pi * (np.minimum(t, attack) / attack)) ** 2
     wave[duration:] *= np.cos(np.linspace(0, math.pi / 2, len(t) - duration)) ** 4
     return wave
 

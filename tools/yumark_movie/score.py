@@ -5,7 +5,7 @@ import re
 from fractions import Fraction
 
 import rhythm
-from synth import DRUM_SECONDS, PATCHES
+from synth import DRUM_SECONDS, PITCHED, validate_harmonics
 from voices import RATE
 
 
@@ -104,15 +104,17 @@ def unpack(part, bpm, fps):
         case _:
             raise ValueError(f"Invalid score part: {part}")
     match source:
-        case ["play", str(sound), _, _, _, division, gain, pan, bool(sync), _]:
+        case ["play", str() | list() as sound, _, _, _, division, gain, pan, bool(sync), _]:
             pitched = True
         case ["drum", str(sound), division, gain, pan, bool(sync), _]:
             pitched = False
-        case ["perform", str(sound), division, gain, pan, bool(sync)]:
-            pitched = sound in PATCHES
+        case ["perform", str() | list() as sound, division, gain, pan, bool(sync)]:
+            pitched = isinstance(sound, list) or sound in PITCHED
         case _:
             raise ValueError(f"Invalid score source: {source}")
-    if sound not in (PATCHES if pitched else DRUM_SECONDS):
+    if isinstance(sound, list):
+        validate_harmonics(sound)
+    elif sound not in (PITCHED if pitched else DRUM_SECONDS):
         raise ValueError(f"Unknown {source[0]} sound: {sound}")
     if any(type(n) is not int for n in (division, gain, pan)):
         raise ValueError(f"Invalid score source: {source}")

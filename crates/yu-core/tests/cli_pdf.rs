@@ -248,6 +248,117 @@ fn movie_composes_patterns_and_sections_without_python_or_pdf() {
 }
 
 #[test]
+fn movie_timbre_is_a_yulang_value_without_python_or_pdf() {
+    let book = Book::new("movie-timbre-values");
+    book.source(include_str!("fixtures/movie-timbre.yu"));
+    let run = book
+        .cli()
+        .env("YUMARK_MOVIE_PYTHON", book.0.join("missing-python"))
+        .args(["test", "src/main.yu"])
+        .output()
+        .unwrap();
+    assert_eq!(stdout(run), "test result: 10 passed; 0 failed\n");
+}
+
+#[test]
+fn movie_timbre_rejects_a_number_as_an_instrument_at_check_time() {
+    let book = Book::new("movie-timbre-check");
+    book.source(
+        r#"use std::mark::movie::*
+use std::mark::score::*
+my part = read_score("0")
+write_movie(hosts=false,manuscript::get())
+
+...
+
+\scene:
+    Sound
+
+\perform(sound=42,part)
+"#,
+    );
+    let out = book.cli().args(["check", "src/main.yu"]).output().unwrap();
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && error.contains("sound_source") && error.contains("int"),
+        "{error}"
+    );
+}
+
+#[test]
+fn movie_timbre_rejects_invalid_parameters_before_synthesis() {
+    let book = Book::new("movie-timbre-errors");
+    for (expr, message) in [
+        ("harmonics []", "1..64 amplitudes"),
+        ("harmonics [0.0,0.0]", "positive amplitude"),
+        ("harmonics [1.01]", "amplitudes in 0..1"),
+        ("envelope 0.1 5.1: harmonics [1.0]", "0..5 seconds"),
+        ("decay 101.0: harmonics [1.0]", "rate in 0..100"),
+        ("chorus 0: harmonics [1.0]", "1..9 voices"),
+    ] {
+        book.source(&format!("use std::mark::timbre::*\nmy patch = {expr}\n"));
+        let run = book.cli().args(["run", "src/main.yu"]).output().unwrap();
+        let error = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            !run.status.success() && error.contains(message),
+            "{expr}: {error}"
+        );
+    }
+}
+
+#[cfg(feature = "pdf")]
+#[test]
+#[ignore = "requires movie Python packages and Yumark fonts"]
+fn movie_timbre_is_shared_by_the_drawing_and_all_playback_forms() {
+    let book = Book::new("movie-timbre");
+    book.source(
+        r#"use std::mark::movie::*
+use std::mark::score::*
+my flute = harmonics [1.0,0.125]
+my soft = envelope 0.0625 0.25 flute
+my patch = chorus 3: decay 1.5 soft
+my part = retune 53: read_score("4 -")
+my pair = [part,part]
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\scene:
+    \timbre_view(patch)
+
+\perform(sound=patch,part)
+
+\perform_all(sound=patch,pair)
+
+\play(sound=patch,edo=53,"4 -")
+
+\perform(part)
+"#,
+    );
+    let out = book
+        .cli()
+        .args(["movie", "src/main.yu", "--plan", "-o", "sound.mp4"])
+        .output()
+        .unwrap();
+    stdout(out);
+    let timing: serde_json::Value =
+        serde_json::from_slice(&fs::read(book.0.join("sound.movie/timing.json")).unwrap()).unwrap();
+    let notes = timing["cues"][0]["notes"].as_array().unwrap();
+    assert_eq!(timing["frames"], 15);
+    assert_eq!(notes.len(), 5);
+    for note in &notes[..4] {
+        assert_eq!(
+            note["sound"],
+            serde_json::json!(["harmonics", [1.0, 0.125], 0.0625, 0.25, 1.5, 3])
+        );
+        assert_eq!(note["step"], 17);
+        assert_eq!(note["hz"], notes[4]["hz"]);
+        assert_eq!(note["end"], 24000);
+    }
+    assert_eq!(notes[4]["sound"], "keys");
+}
+
+#[test]
 fn movie_chord_functions_and_voice_leading_without_python_or_pdf() {
     let book = Book::new("movie-harmony");
     book.source(include_str!("fixtures/movie-harmony.yu"));

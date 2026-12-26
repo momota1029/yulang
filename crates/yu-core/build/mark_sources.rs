@@ -19,6 +19,8 @@ scripts! {
     MarkHarmony => "mark/harmony.yu",
     MarkCompose => "mark/compose.yu",
     ScoreView => "mark/score_view.yu",
+    MarkTimbre => "mark/timbre.yu",
+    TimbreView => "mark/timbre_view.yu",
     Movie => "mark/movie.yu",
     Window => "window.yu",
     Physics => "physics.yu",
