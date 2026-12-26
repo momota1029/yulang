@@ -35,6 +35,14 @@ fn check(src: &str, expected: &str) -> Report {
 }
 
 #[test]
+fn ordinary_list_alternative_bindings_skip_all_failed_projections_on_both_machines() {
+    check(
+        include_str!("fixtures/ordinary-list-alternative-bindings.yu"),
+        "[3]\n[3]\n[]\n[]\n[4, 5]\n7\n7\n(3, [4])\n(3, [4])\n(3, [4])\n(9, [])\n(9, [])\n",
+    );
+}
+
+#[test]
 fn directly_tagged_nested_positional_payloads() {
     check(
         include_str!("fixtures/tagged-nested-tuple.yu"),
