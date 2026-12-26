@@ -1,0 +1,122 @@
+# release yu-syntax 252467c993 roots
+# real 0m0.450s
+methods fresh bytes=56048 blocks=545 shared=0
+methods fresh 0 0 rowan 13954452
+methods fresh 0 1 blocks 9986868
+methods fresh 1 0 blocks 8906709
+methods fresh 1 1 rowan 11342683
+methods fresh 2 0 rowan 10563770
+methods fresh 2 1 blocks 7436383
+methods fresh 3 0 blocks 5554426
+methods fresh 3 1 rowan 11573531
+methods edit bytes=56064 blocks=547 shared=200
+methods edit 0 0 rowan 7899304
+methods edit 0 1 blocks 6084485
+methods edit 1 0 blocks 8376211
+methods edit 1 1 rowan 8662983
+methods edit 2 0 rowan 10952987
+methods edit 2 1 blocks 8437447
+methods edit 3 0 blocks 8112363
+methods edit 3 1 rowan 8640126
+functions fresh bytes=20401 blocks=2049 shared=0
+functions fresh 0 0 rowan 5472479
+functions fresh 0 1 blocks 5143215
+functions fresh 1 0 blocks 3729116
+functions fresh 1 1 rowan 7957152
+functions fresh 2 0 rowan 6964018
+functions fresh 2 1 blocks 6024539
+functions fresh 3 0 blocks 6186636
+functions fresh 3 1 rowan 8190690
+functions edit bytes=20421 blocks=2051 shared=1025
+functions edit 0 0 rowan 8594860
+functions edit 0 1 blocks 5709246
+functions edit 1 0 blocks 6252803
+functions edit 1 1 rowan 8399441
+functions edit 2 0 rowan 8834378
+functions edit 2 1 blocks 5603307
+functions edit 3 0 blocks 8187736
+functions edit 3 1 rowan 8387613
+
+# test yu-core 196ab60293 counts
+# real 0m9.164s
+first 0 0 reuse=true 170625128
+first 0 1 reuse=false 356274057
+first 1 0 reuse=false 276523172
+first 1 1 reuse=true 131115267
+first 2 0 reuse=true 134427691
+first 2 1 reuse=false 302816810
+first 3 0 reuse=false 276355355
+first 3 1 reuse=true 141281660
+last 0 0 reuse=true 159566249
+last 0 1 reuse=false 329383188
+last 1 0 reuse=false 340539363
+last 1 1 reuse=true 123981355
+last 2 0 reuse=true 118351893
+last 2 1 reuse=false 315895756
+last 3 0 reuse=false 304047149
+last 3 1 reuse=true 119224727
+
+# release yu-core bf1b6e2239 release-insert
+# real 0m2.340s
+first 0 0 reuse=true 58027287
+first 0 1 reuse=false 71505579
+first 1 0 reuse=false 78387026
+first 1 1 reuse=true 39761893
+first 2 0 reuse=true 90747338
+first 2 1 reuse=false 65493668
+first 3 0 reuse=false 52403209
+first 3 1 reuse=true 42374460
+last 0 0 reuse=true 47441034
+last 0 1 reuse=false 63661520
+last 1 0 reuse=false 65935531
+last 1 1 reuse=true 32349337
+last 2 0 reuse=true 39013381
+last 2 1 reuse=false 53453520
+last 3 0 reuse=false 64215328
+last 3 1 reuse=true 68183916
+
+# release yu-core bf1b6e2239 release-leaves
+# real 0m0.176s
+doc 0 solve_ns=25698109 patch_ns=6155559
+doc 1 solve_ns=25076849 patch_ns=5946247
+doc 2 solve_ns=14120623 patch_ns=5043513
+doc 3 solve_ns=11533418 patch_ns=1661355
+
+# release yu-syntax b82b505d70 late-roots
+# real 0m0.617s
+methods fresh bytes=56048 blocks=545 shared=0
+methods fresh 0 0 rowan 13670045
+methods fresh 0 1 blocks 10859398
+methods fresh 1 0 blocks 8877165
+methods fresh 1 1 rowan 11869505
+methods fresh 2 0 rowan 18388560
+methods fresh 2 1 blocks 9783854
+methods fresh 3 0 blocks 14240568
+methods fresh 3 1 rowan 14204837
+methods edit bytes=56064 blocks=547 shared=200
+methods edit 0 0 rowan 15633570
+methods edit 0 1 blocks 8751543
+methods edit 1 0 blocks 8369095
+methods edit 1 1 rowan 11714457
+methods edit 2 0 rowan 31748552
+methods edit 2 1 blocks 10666786
+methods edit 3 0 blocks 9058534
+methods edit 3 1 rowan 15977533
+functions fresh bytes=20401 blocks=2049 shared=0
+functions fresh 0 0 rowan 8895990
+functions fresh 0 1 blocks 6861065
+functions fresh 1 0 blocks 10713329
+functions fresh 1 1 rowan 9862045
+functions fresh 2 0 rowan 8592281
+functions fresh 2 1 blocks 6496710
+functions fresh 3 0 blocks 9058923
+functions fresh 3 1 rowan 9241450
+functions edit bytes=20421 blocks=2051 shared=1025
+functions edit 0 0 rowan 8872779
+functions edit 0 1 blocks 5743722
+functions edit 1 0 blocks 7349276
+functions edit 1 1 rowan 10752823
+functions edit 2 0 rowan 11601812
+functions edit 2 1 blocks 8268553
+functions edit 3 0 blocks 8900650
+functions edit 3 1 rowan 11878882
