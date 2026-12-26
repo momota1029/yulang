@@ -81,6 +81,23 @@ act query:
 }
 
 #[test]
+fn a_nullfix_header_binds_the_operator_without_splitting_longer_names() {
+    // §1.5. Keep the operator in the header. The two names are
+    // ordinary literal bindings, which §2.1 allows below their uses.
+    let src = "nullfix (if) = n\nmy x = if?\nmy n = 2\nmy if? = 3\nx";
+    assert_eq!(run(src), ["3"]);
+    assert_eq!(
+        run("nullfix (猫) = 2\nmy 猫? = 8\nmy 猫! = 4\nmy 猫子 = 3\n(猫, 猫?, 猫!, 猫子)"),
+        ["(2, 8, 4, 3)"]
+    );
+    assert_eq!(run("nullfix (%%) = 41\n%% + 1"), ["42"]);
+    let src = "nullfix (once) = not_found\n7";
+    let err = compile(src).err().unwrap();
+    assert_eq!(err.cause, Cause::Unknown("not_found".into()));
+    assert_eq!(src[err.range].trim(), "not_found");
+}
+
+#[test]
 fn local_infix_is_an_ordinary_curried_binding() {
     let src = r#"pub infix (plus) 4.0.0 4.0.1 = \a -> \b -> a + b
 my unused x = x

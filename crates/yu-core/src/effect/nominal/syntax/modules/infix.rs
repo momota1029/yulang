@@ -533,7 +533,7 @@ pub(in super::super) fn project(
 ) -> Result<surface::Surface, Diagnostic> {
     let mut result = surface::project(file)?;
     if !file.header().operators().is_empty() {
-        result.root = surface::infix_bindings(&result.root, file.header())?;
+        result.root = surface::operator_bindings(&result.root, file.header())?;
     }
     result.sites.infixes = infixes;
     Ok(result)

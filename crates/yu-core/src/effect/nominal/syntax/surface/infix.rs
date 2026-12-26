@@ -1,4 +1,4 @@
-//! §1.5. An infix declaration supplies an ordinary binding in its own
+//! §1.5. Infix and nullfix declarations supply a binding in their own
 //! module. Fold the operator header and its following RHS together for
 //! semantic consumers only. Keep every source byte and the original CST.
 use super::*;
@@ -12,7 +12,7 @@ fn green(part: NodeOrToken<Node, yu_syntax::SyntaxToken>) -> NodeOrToken<GreenNo
     }
 }
 
-pub(in super::super) fn infix_bindings(
+pub(in super::super) fn operator_bindings(
     root: &Node,
     header: &HeaderInfo,
 ) -> Result<Node, Diagnostic> {
@@ -28,7 +28,7 @@ pub(in super::super) fn infix_bindings(
         let op = declarations
             .next()
             .filter(|op| {
-                op.fixity() == OperatorFixity::Infix
+                matches!(op.fixity(), OperatorFixity::Infix | OperatorFixity::Nullfix)
                     && op.range().start == usize::from(head.text_range().start())
             })
             .ok_or_else(|| unsupported(&head))?;

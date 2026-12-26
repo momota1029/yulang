@@ -7,7 +7,7 @@ use rowan::{Children, GreenNode, GreenNodeData, GreenToken, NodeOrToken};
 mod edit;
 mod infix;
 pub(super) mod reference;
-pub(super) use infix::infix_bindings;
+pub(super) use infix::operator_bindings;
 mod sparse;
 pub(super) use edit::{Change, Update};
 pub(super) use sparse::visit_selected;
