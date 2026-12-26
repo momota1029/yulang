@@ -155,4 +155,17 @@ theorem fill_positions (c : Column I A) (fill pad : A) (ids : J → I) (j : J) :
     filled (gather c (fun k => some (ids k)) pad) fill j = filled c fill (ids j) := by
   simp [filled, cell_gather]
 
+/-- Text export uses a reserved marker only for absent cells. The
+hypothesis on the codec is required only for the observed payloads. -/
+def exportCell (c : Column I A) (encode : A → String) (i : I) : String :=
+  if c.present i then encode (c.values i) else ""
+
+theorem read_exported (c : Column I A) (encode : A → String)
+    (decode : String → Option A) (blank : decode "" = none)
+    (ok : ∀ i, c.present i = true → decode (encode (c.values i)) = some (c.values i))
+    (i : I) : decode (exportCell c encode i) = cell c i := by
+  cases h : c.present i with
+  | false => simp [exportCell, cell, h, blank]
+  | true => simp [exportCell, cell, h, ok i h]
+
 end Yulang.Statistics.DataFrame
