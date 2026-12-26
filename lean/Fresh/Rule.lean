@@ -181,6 +181,17 @@ theorem exact (s ps cs) : whole s ps = some cs ↔
       have h := all q (by simp)
       simpa [whole,first,h] using ih (fun x m => all x (by simp [m]))
 
+/-- A matching constructor alone does not bind a parser pattern.
+An unselected payload, a failed rule and an unconsumed suffix all miss. -/
+def payload (tag expected : Nat) (s : Text) (ps : List (List Item)) :=
+  if tag = expected then whole s ps else none
+
+theorem payload_match (tag expected : Nat) (s ps cs) :
+    payload tag expected s ps = some cs ↔
+      tag = expected ∧ ∃ before p after, ps = before ++ p::after ∧
+        (∀ q ∈ before, seq q s = none) ∧ Parses p s [] cs := by
+  by_cases h : tag = expected <;> simp [payload, h, Fresh.Rule.exact]
+
 def checks : List Item → Text → Nat
   | [],_ => 0
   | op::ops,s => match op.take s with

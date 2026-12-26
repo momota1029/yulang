@@ -628,7 +628,7 @@ impl Driver<'_> {
         for arm in block.children().filter(|a| a.kind() == K::CaseArm) {
             let (pat, guard, _) = control::case_arm(&arm)?;
             if let Some(other) = self.nested_constructor(&ungroup(&pat))? {
-                self.same_constructor(&tag, &other.tag, &pat)?;
+                self.same_constructor(&other.tag, &tag, &pat)?;
             }
             candidates.add(&pat, vec![], guard.is_some());
         }
@@ -1318,6 +1318,22 @@ impl Driver<'_> {
         }
         Ok(result)
     }
+}
+
+// A string or parser inside a payload can refute after a successful
+// tag test. It cannot discharge coverage for the whole constructor.
+pub(super) fn text_in_payload(arms: &Node) -> bool {
+    arms.children()
+        .filter(|arm| arm.kind() == K::CaseArm)
+        .filter_map(|arm| arm.first_child())
+        .any(|pat| {
+            pat.descendants().any(|n| {
+                matches!(
+                    n.kind(),
+                    K::RuleLiteral | K::RuleExpression | K::StringLiteral
+                ) && n.parent().is_some_and(|parent| parent.kind() == K::Pattern)
+            })
+        })
 }
 
 pub(super) fn nested_arms(driver: &Driver<'_>, arms: &Node) -> bool {

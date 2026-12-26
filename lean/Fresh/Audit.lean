@@ -45,6 +45,7 @@ open Fresh
 #print axioms Fresh.Rule.firstRest_eq
 #print axioms Fresh.Rule.seq_exact
 #print axioms Fresh.Rule.exact
+#print axioms Fresh.Rule.payload_match
 #print axioms Fresh.Rule.suffix
 #print axioms Fresh.Rule.committed
 #print axioms Fresh.Rule.cost

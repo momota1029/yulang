@@ -360,6 +360,9 @@ impl Driver<'_> {
         // A structural tag without a payload denotes a tagged Unit. Keep
         // the constructor representation intact until this elimination site.
         let payload = payload.unwrap_or_else(|| Rc::new(Data::unit()));
+        let test_payload = !matches!(&*payload, Data::Tuple(xs) if xs.is_empty())
+            && patterns::text_in_payload(arms);
+        let mut projected = Vec::new();
         let mut guarded = Vec::new();
         for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
             let (pat, guard, body) = case_arm(&arm)?;
@@ -393,13 +396,26 @@ impl Driver<'_> {
             if fields.next().is_some() {
                 return Err(unsupported(&arm));
             }
-            if let Some(test) = guard {
+            if test_payload {
+                // For a non-unit payload the only matching arm with
+                // no argument is the wildcard. A matching tag alone
+                // cannot commit an arm with a refutable argument.
+                projected.push((arg.unwrap_or(pat), guard, body));
+            } else if let Some(test) = guard {
                 guarded.push((arg, test, body));
             } else {
                 return self.tag_arms(env, Some(payload), guarded, (arg, body), site);
             }
         }
-        if guarded.is_empty() {
+        if !projected.is_empty() {
+            self.caller_rows(
+                env,
+                Rc::unwrap_or_clone(payload),
+                arms,
+                false,
+                projected.into_iter().map(Ok),
+            )
+        } else if guarded.is_empty() {
             // No arm admits this tag in the inferred symbol type.
             Err(mismatch(site))
         } else {

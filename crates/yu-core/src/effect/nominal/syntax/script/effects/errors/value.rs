@@ -373,6 +373,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         if matches!(tag, Tag::Enum(key) if self.types.product_patterns(key.owner) || self.attached.variants.contains_key(&tag))
+            || super::super::super::patterns::text_in_payload(arms)
         {
             return self.product_case(env, tag, payload, arms, site);
         }

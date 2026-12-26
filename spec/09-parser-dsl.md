@@ -25,6 +25,15 @@ case req:
 - parser pattern は文字列だけを入力に取る。parse に成功し、**入力が残らず**、guard があれば真のときに、その arm が選ばれる。失敗すれば次の arm へ進む。
 - `(request "GET users")` は `users`、`(request "GET users now")` は ` now` が残るので `no match`。
 
+〔確定、2026-12-26 のユーザー決定〕`case` と `catch` の腕では、
+短い名前を使った構成子の引数にも `~"..."` と `rule { ... }` を直接書ける。
+`just ~"GET :item"`、`opt::just ~"GET :item"`、`just (~"GET :item")` は
+同じ構成子が解決されたとき同じ値に合う。外側の構成子が合っても内側の照合が
+失敗すれば、捕捉を渡さず後続の腕を試す。名前の解決、改行の境界、
+失敗しないパターンを要求する場所は [§3b](03b-patterns.md) に従う。
+核では [Fresh.Rule](../lean/Fresh/Rule.lean) の `payload_match` が、
+外側のタグの一致と内側の全体一致をともに要求する部分を扱う。
+
 ## 9.2 短い形 `~"..."`　〔記法を仕様に載せると確定〕
 
 | 形式 | 意味 |

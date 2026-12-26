@@ -543,3 +543,83 @@ fn parse_rejects_inconsistent_slots_even_in_unused_functions() {
         assert!(compile(&src).is_err(), "{src}");
     }
 }
+
+#[test]
+fn parser_arguments_test_the_payload_before_selecting_a_constructor_arm() {
+    let src = r#"our get x = case x:
+    just ~"GET :item" if item == "first" -> "guard"
+    opt::just (~"GET :item") -> item
+    just t -> "fallback=" + t
+    nil -> "empty"
+our post x = case x:
+    just rule { "POST " item = word } -> item
+    _ -> "miss"
+say: get (just "GET first")
+say: get (just "GET second")
+say: get (just "GET second!")
+say: get nil
+say: post (if true: just "POST hi" else: nil)
+say: post (just "POST hi!")
+case result::ok "GET path":
+    result::ok ~"GET :k" -> say k
+    result::ok _ -> say "invalid"
+    result::err _ -> say "err"
+my ready = :ready "GET now"
+case ready:
+    :ready ~"GET :item" -> say item
+    _ -> say "miss""#;
+    assert_eq!(
+        run(src).1,
+        "guard\nsecond\nfallback=GET second!\nempty\nhi\nmiss\npath\nnow\n"
+    );
+}
+
+#[test]
+fn catch_value_and_operation_arms_try_the_next_pattern_on_a_prefix() {
+    let src = r#"act task:
+    our post: str -> str
+my fetch arg = catch arg:
+    just ~"GET :item" -> item
+    just (rule { "POST " item = word }) -> item
+    _ -> "miss"
+my route path = catch task::post path:
+    task::post ~"GET :name", k -> k name
+    task::post _, _ -> "miss"
+    x -> x
+say: fetch (just "GET a")
+say: fetch (just "POST b")
+say: fetch (just "GET a!")
+say: fetch nil
+say: route "GET c"
+say: route "GET c!""#;
+    assert_eq!(run(src).1, "a\nb\nmiss\nmiss\nc\nmiss\n");
+}
+
+#[test]
+fn nested_parser_arguments_are_refutable_and_constrain_their_bindings() {
+    let incomplete = r#"case just "a": just ~"b" -> 1, nil -> 2"#;
+    assert_eq!(
+        compile(incomplete).err().unwrap().cause,
+        Cause::NonExhaustiveCase
+    );
+    for src in [
+        r#"our bad x = case x: just ~"GET :k" -> if k: 1 else: 2, _ -> 0"#,
+        r#"case just 42: just ~"GET :k" -> k, _ -> """#,
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+    for src in [
+        r#"my (a, ~"GET :k") = (1, "GET a")"#,
+        r#"my just (~"GET :k") = just "GET a""#,
+        r#"my unused (rule { "GET " k = word }) = k"#,
+        r#"my unused = \(~"GET :k") -> k"#,
+        r#"my f = \(~"GET :k") -> k
+f "GET a""#,
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::RefutableParameter,
+            "{src}"
+        );
+    }
+}

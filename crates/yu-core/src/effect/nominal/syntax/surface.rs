@@ -138,6 +138,23 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 math |= node.kind() == K::InlineMathExpression.into()
                     || node.kind() == K::BlockMathExpression.into();
                 handlers |= node.kind() == K::CatchArm.into();
+                // §9.1. Rule syntax used as a value is valid even in a
+                // binding default. Only an actual pattern on the binding
+                // path is refutable, including in an unused function.
+                if (node.kind() == K::RuleLiteral.into() || node.kind() == K::RuleExpression.into())
+                    && frame.node.kind() == K::Pattern.into()
+                    && binding_pattern(&stack)
+                {
+                    return Err(Diagnostic {
+                        range: offset..offset + usize::from(node.text_len()),
+                        cause: Cause::RefutableParameter,
+                        source: None,
+                        constructor: None,
+                        operation: None,
+                        shape: None,
+                        origins: None,
+                    });
+                }
                 stack.push(Frame::new(node, offset));
             }
             Some(NodeOrToken::Token(t)) => {
@@ -341,6 +358,22 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
         math,
         math_type,
     })
+}
+
+fn binding_pattern(stack: &[Frame<'_>]) -> bool {
+    for frame in stack.iter().rev() {
+        let kind = frame.node.kind();
+        if kind == K::BindingHeader.into() || kind == K::LambdaExpression.into() {
+            return true;
+        }
+        if kind == K::CaseArm.into()
+            || kind == K::CatchArm.into()
+            || kind == K::OperatorChain.into()
+        {
+            return false;
+        }
+    }
+    false
 }
 
 // §3b.1 / Fresh.Binders.exact_scan: a product binding introduces a set of

@@ -3727,6 +3727,46 @@ fn wp9_arm_application_keeps_non_arguments_pending() {
 }
 
 #[test]
+fn arm_arguments_accept_short_and_long_parser_patterns() {
+    for (source, kind) in [
+        ("case source:\n    x ~\"a\" -> 1", SyntaxKind::RuleLiteral),
+        (
+            r#"case x: just ~"GET :name" -> name, _ -> """#,
+            SyntaxKind::RuleLiteral,
+        ),
+        (
+            r#"case x: just rule { k = word } -> k, _ -> """#,
+            SyntaxKind::RuleExpression,
+        ),
+        (
+            r#"catch x: get ~"GET :name", k -> k name"#,
+            SyntaxKind::RuleLiteral,
+        ),
+        (
+            r#"catch x: get rule { a = word }, k -> k a"#,
+            SyntaxKind::RuleExpression,
+        ),
+    ] {
+        let text: std::sync::Arc<crate::SourceText> = std::sync::Arc::from(source);
+        let parsed = crate::parse_file(
+            text.clone(),
+            std::sync::Arc::new(crate::scan_header(text)),
+            std::sync::Arc::new(crate::SyntaxEnvironment::empty()),
+        );
+        assert_eq!(parsed.green().to_string(), source);
+        assert!(parsed.syntax_diagnostics().unwrap().is_empty(), "{source}");
+        assert!(structural_facts(parsed.green()).is_empty(), "{source}");
+        let root = SyntaxNode::new_root(parsed.green().clone());
+        let rule = root.descendants().find(|n| n.kind() == kind).expect(source);
+        assert!(
+            rule.ancestors()
+                .any(|n| n.kind() == SyntaxKind::PatternMlApplicationTail),
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn wp9_arm_capability_does_not_change_nested_non_arm_pattern_items() {
     for (source, applications) in [("(just x)", 1), ("[just x]", 1), ("{just x}", 0)] {
         let (green, _) = run_pattern(source);
