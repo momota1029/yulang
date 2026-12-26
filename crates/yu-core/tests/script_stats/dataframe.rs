@@ -1,5 +1,7 @@
 use super::{RunError, close, execute, roots};
 
+#[path = "dataframe/missing.rs"]
+mod missing;
 #[path = "dataframe/reshape.rs"]
 mod reshape;
 #[path = "dataframe/responses.rs"]

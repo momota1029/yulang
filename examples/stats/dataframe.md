@@ -79,6 +79,37 @@ say: (d.bools 1).filled true
 | `a.bind_rows b` | `bind_frame_rows a b` | 列名で右を並べ替えて縦に連結。列名の集合と対応する型が同じ場合に使う |
 | `a.bind_columns b` | `bind_frame_columns a b` | 行数が同じで列名が重ならない表を横に連結 |
 
+### 数値行列と欠損補完
+
+整数と浮動小数点数の列を選んで、[相関・補完](preparation.md)やモデルに渡す。
+ここで作る数値行列には浮動小数点数を使う。識別子の照合には元の整数列を使う。
+
+```yulang
+use std::stats::*
+use std::stats::dataframe::*
+use std::stats::methods::*
+
+my train = delimited_frame "," [int_type,float_type] "x,y\n1,2\n3,NA\nNA,6\n8,8"
+my pairs = (train.numeric_columns_at [0,1]).pairwise_pearson
+my fit = train.fit_imputer_at median [0,1]
+my test = delimited_frame "," [float_type,int_type,str_type] "y,x,area\nNA,1,南\n41,NA,北"
+my out = test.imputed fit
+say: pairs.n
+say: (train.complete_rows_at [0,1]).indices
+say: test.imputed_rows fit
+say: (out.floats 0).required
+```
+
+- `d.numeric_columns_at js` と `frame_numeric_columns js d` は、列ごとに値とマスクを保つ。
+  例えば `pairwise_pearson` は各組に両方の値がある行だけを使う。上の例の件数は対角が 3、ほかは 2 になる。
+- `d.complete_rows_at js` と `frame_complete_rows js d` は指定した全列に値のある行の番号 `indices` と数値行列 `rows` を返す。
+- `train.fit_imputer_at stat js` と `frame_imputer stat js train` は、学習表の列ごとに観測値を集め、`stat` で補完値を決める。
+  観測値がない列があれば中止する。結果は `names` と `fill` を持ち、従来の表の `fit_imputer_at` と共用できる。
+- `test.imputed_rows fit` と `frame_imputed_rows fit test` は、列名を照合して学習時の列順で補完済みの行列を返す。
+  上の例の結果は `[[1.0,6.0],[3.0,41.0]]`。予測表の値で補完値を計算し直すことはない。
+- `test.imputed fit` と `impute_frame fit test` は予測表の列順とほかの列を保つ。
+  対象列は、補完前が整数でも浮動小数点数になる。例では最初の列が `y` で、その値は `[6.0,41.0]` になる。
+
 ## 並べ替えとグループ集計　`std::stats::frame_groups`
 
 `FrameGrouping` を読み込むと、型付きの表に `grouped`、`distinct_on`、`order_by`、`arrange` が使える。

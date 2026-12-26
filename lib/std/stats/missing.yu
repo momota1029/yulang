@@ -66,23 +66,27 @@ pub complete_rows names table =
 pub fit_imputer(stat: list float -> float, names: list str, table: list (list str)) =
     check_table table
     check_table [names]
-    my estimate name =
-        my xs = observed: numeric_column name table
-        if builtin::length xs == 0: builtin::abort "stats: no observations in %{name}"
-        stat xs
+    my estimate name = estimate_fill stat name: observed: numeric_column name table
     my fill = names.map estimate
     check_values fill
     {names:names, fill:fill}
 
+our estimate_fill(stat: list float -> float, name: str, xs: list float) =
+    if builtin::length xs == 0: builtin::abort "stats: no observations in %{name}"
+    stat xs
+
 pub impute_rows fit table =
     my block = numeric_block fit.names table
-    my p = same_length fit.names fit.fill
-    check_values fit.fill
-    my add a j = a+[fill_missing fit.fill[j] block.masks[j] block.columns[j]]
-    my columns = (0..<p).fold empty_matrix add
+    my columns = imputed_columns fit block
     my n = builtin::length table - 1
     my ids = [..(0..<n)]
     assemble ids columns
+
+our imputed_columns fit block =
+    my p = same_length fit.names fit.fill
+    check_values fit.fill
+    my add a j = a+[fill_missing fit.fill[j] block.masks[j] block.columns[j]]
+    (0..<p).fold empty_matrix add
 
 my empty_matrix: list (list float) = []
 
@@ -97,7 +101,7 @@ my numeric_block(names: list str, table: list (list str)) =
         &masks = $masks+[col.present]
     {columns:$columns, masks:$masks}
 
-my assemble(ids: list int, columns: list (list float)) =
+our assemble(ids: list int, columns: list (list float)) =
     my row i = columns.map: \xs -> xs[i]
     ids.map row
 

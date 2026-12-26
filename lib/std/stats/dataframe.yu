@@ -1,7 +1,7 @@
 // A rectangular, column-major table. Each column has one dense array
 // of its declared type and a separate presence bit for every row.
 use std::stats::frame::*
-use std::stats::missing::*
+use std::stats::missing::{*, assemble, estimate_fill, imputed_columns}
 use std::stats::table::{*, check_table, is_missing, parse_integer, parse_number}
 use std::stats::numeric::*
 
@@ -32,6 +32,11 @@ pub struct data_frame {nrows:int, columns:array frame_column} with:
     pub d.select_columns_at ids = select_frame_columns ids d
     pub d.complete_mask ids = frame_complete_mask ids d
     pub d.drop_missing ids = drop_frame_missing ids d
+    pub d.numeric_columns_at ids = frame_numeric_columns ids d
+    pub d.complete_rows_at ids = frame_complete_rows ids d
+    pub d.fit_imputer_at stat ids = frame_imputer stat ids d
+    pub d.imputed_rows fit = frame_imputed_rows fit d
+    pub d.imputed fit = impute_frame fit d
     pub d.with_column col = with_frame_column col d
     pub d.rename_column j name = rename_frame_column j name d
     pub d.bind_rows other = bind_frame_rows d other
@@ -333,6 +338,47 @@ pub frame_complete_mask(ids: list int, d: data_frame) =
     $keep
 
 pub drop_frame_missing ids d = filter_frame_rows (frame_complete_mask ids d) d
+
+// The block has the same interface as numeric_columns_at in missing.yu.
+// Each pair may use a different mask. Do not discard incomplete rows here.
+pub frame_numeric_columns ids d =
+    my fields = (select_frame_columns ids d).columns
+    {columns:fields.map frame_numbers,masks:fields.map(\c -> c.present)}
+
+pub frame_complete_rows ids d =
+    my rows = true_positions: frame_complete_mask ids d
+    my columns = ids.map: \j -> frame_numbers d.columns[j]
+    {indices:rows,rows:assemble rows columns}
+
+// Train on each column's own observations. The resulting constants
+// can also be applied to a raw table using impute_rows, and conversely.
+pub frame_imputer stat ids d =
+    my train = select_frame_columns ids d
+    my estimate c =
+        my xs = observed {values:frame_numbers c,present:c.present}
+        estimate_fill stat c.name xs
+    my fill = train.columns.map estimate
+    check_values fill
+    {names:train.names,fill:fill}
+
+my apply_imputer fit d =
+    my ids = frame_positions fit.names d
+    my columns = imputed_columns fit: frame_numeric_columns ids d
+    {ids:ids,columns:columns}
+
+pub frame_imputed_rows fit d =
+    my result = apply_imputer fit d
+    assemble [..(0..<d.nrows)] result.columns
+
+// Keep the test frame's order and all untouched columns. The imputed
+// fields are floats even when a training or test field held integers.
+pub impute_frame fit (d: data_frame) =
+    my result = apply_imputer fit d
+    my $columns = d.columns
+    for k in 0..<builtin::length result.ids:
+        my j = result.ids[k]
+        &columns[j] = float_column d.columns[j].name result.columns[k]
+    data_frame {nrows:d.nrows,columns:$columns}
 
 // Replacing a column keeps its position. Adding a new name appends.
 pub with_frame_column(c: frame_column, d: data_frame) =
