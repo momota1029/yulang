@@ -242,8 +242,10 @@ say: [a,c].compare_clusterings_by rand_score
 ## R との対応
 
 [bluster の手引き](https://www.bioconductor.org/packages/release/bioc/manuals/bluster/man/bluster.pdf)
-の `approxSilhouette`、`clusterRMSD`、`neighborPurity`、`linkClusters`、`nestedClusters`、
+の `approxSilhouette`、`clusterRMSD`、`neighborPurity`、`linkClustersMatrix`、`nestedClusters`、
 `pairwiseRand`、`pairwiseModularity`、`compareClusterings` に対応する計算を
 [合成データで照合する](../../tools/bioc/compare_clusters.py)。
+`linkClusters` に対応するグラフと `TwoStepParam` の例は
+[複数の分け方から共通の群を探す](ensemble.md)を参照。
 ラベルの順、未定義の値、半径の境界、`mergeCommunities` の停止条件には差がある。
 [検査記録](../../notes/verification/2026-12-27-bioc-clusters.md)に対象と違いをまとめた。

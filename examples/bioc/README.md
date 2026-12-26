@@ -61,6 +61,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 近傍グラフ・共有近傍グラフの疎な隣接行列 | `std::bioc::graphs` | [手引き](neighbors.md#近傍をグラフにする) |
 | グラフの分割、群の境目と対応の比較、群別集計 | `std::bioc::communities`、`std::bioc::bluster` | [手引き](clusters.md)、[6 地点の集計](clusters.yu) |
 | 条件を変えた分割と、行を引き直したときの安定性 | `std::bioc::stability` | [手引き](stability.md)、[Ward 法での比較](stability.yu) |
+| 複数の分割に共通する群、投票と重心の再分割 | `std::bioc::ensemble` | [手引き](ensemble.md)、[8 地点の比較](ensemble.yu) |
 | 主成分上のグラフ、シルエット幅と近傍純度、異なる分割の対応を示す帯 | `std::mark::clusters` | [通行量から地点を分ける](../yumark_statistics/README.md#通行量から地点を分ける) |
 | 寄与率、得点と負荷量、相関の作図 | `std::mark::pcatools` | [YuMark 原稿](../yumark_statistics/pcatools.yu) |
 | 群の囲み線、複数の主成分で比べる負荷量とその二乗の内訳 | `std::mark::pcatools` | [手引き](pcatools.md#同じ項目を複数の軸で比べる)、[部屋の響き](../yumark_statistics/pcatools_profile.yu) |

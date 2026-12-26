@@ -3518,6 +3518,10 @@ run_cmd do
 #print axioms Yulang.BiocClusters.packed_swap
 #print axioms Yulang.BiocClusters.packed_bound
 #print axioms Yulang.BiocClusters.packed_unique
+#print axioms Yulang.BiocClusters.offset_order
+#print axioms Yulang.BiocClusters.mirror_shared
+#print axioms Yulang.BiocClusters.vote_at
+#print axioms Yulang.BiocClusters.two_step
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

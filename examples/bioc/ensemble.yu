@@ -1,0 +1,21 @@
+use std::bioc::ensemble::*
+use std::stats::cluster::*
+use std::stats::medoids::*
+
+// Eight stations, in the same order in each partition.
+my x = [[0.0],[0.8],[1.2],[3.5],[4.2],[6.4],[6.9],[8.0]]
+my fine rows = (hclust_ward rows).cut 4
+my coarse rows = (pam 2 rows).labels
+my parts = [coarse x,(hclust_ward x).cut 3,fine x]
+say parts
+my links = parts.link_clusterings
+say links.offsets
+my vote = links.cluster_consensus
+say vote.labels
+say vote.counts
+
+// A different question: divide four centroids, keeping each group intact.
+my fit = x.two_step_clusters fine coarse
+say fit.sizes
+say fit.second
+say fit.labels

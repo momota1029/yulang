@@ -24,6 +24,8 @@ mod bioc_cluster_graphics;
 mod bioc_communities;
 #[path = "script_stats/bioc_compact.rs"]
 mod bioc_compact;
+#[path = "script_stats/bioc_ensemble.rs"]
+mod bioc_ensemble;
 #[path = "script_stats/bioc_exchange.rs"]
 mod bioc_exchange;
 #[path = "script_stats/bioc_graphs.rs"]

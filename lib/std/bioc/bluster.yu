@@ -31,7 +31,7 @@ pub mean_width(s: cluster_silhouette) = mean s.width
 // A common offset such as a clock origin can hide differences smaller
 // than one ulp of the centroid. Keep the shift separate for distances.
 // When the column straddles zero, direct compensated summation is safe.
-my location(xs: array float) =
+our location(xs: array float) =
     my low = minimum xs
     my high = maximum xs
     my base = if low > 0.0: low else if high < 0.0: high else: 0.0
@@ -272,14 +272,16 @@ impl ClusterComparisons 'm
 
 // Store only occupied intersections. One column for each alternative
 // group, with the reference groups in first-occurrence order.
+our overlap_counts n a b =
+    my rows = builtin::length a.sizes
+    my cols = builtin::length b.sizes
+    sparse_matrix rows cols a.codes b.codes: (0..<n).map: \_ -> 1.0
+
 our intersections(reference: list int, alternative: list int) =
     my n = same_length reference alternative
     my a = cluster_groups reference
     my b = cluster_groups alternative
-    my rows = builtin::length a.sizes
-    my cols = builtin::length b.sizes
-    my counts = sparse_matrix rows cols a.codes b.codes: (0..<n).map: \_ -> 1.0
-    {reference:a,alternative:b,counts:counts,n:n}
+    {reference:a,alternative:b,counts:overlap_counts n a b,n:n}
 
 pub link_jaccard common a b = common/(a+b-common)
 pub link_smaller common a b = common/(if a < b: a else: b)
@@ -290,17 +292,19 @@ pub link_clusters reference alternative = link_clusters_by link_jaccard referenc
 
 pub link_clusters_by weight reference alternative =
     my t = intersections reference alternative
-    my m = t.counts
+    my links = overlap_weights weight t.reference t.alternative t.counts
+    {reference:t.reference.levels,alternative:t.alternative.levels,counts:t.counts,weights:links}
+
+our overlap_weights weight a b (m:compressed_matrix) =
     my $values:array float = [..m.values]
     for j in 0..<m.cols:
         for k in m.col_ptr[j]..<m.col_ptr[j+1]:
             my i = m.row_index[k]
-            my x = weight m.values[k] t.reference.sizes[i] t.alternative.sizes[j]
+            my x = weight m.values[k] a.sizes[i] b.sizes[j]
             if not (finite x and x > 0.0): builtin::abort "bioc: invalid cluster link"
             &values[k] = x
-    my links = compressed_matrix {rows:m.rows,cols:m.cols,col_ptr:m.col_ptr,
+    compressed_matrix {rows:m.rows,cols:m.cols,col_ptr:m.col_ptr,
         row_index:m.row_index,values:$values}
-    {reference:t.reference.levels,alternative:t.alternative.levels,counts:m,weights:links}
 
 -- 新しい各群のうち、元のどの群が最大の割合を占めるかを調べる。
 pub nested_clusters reference alternative =
@@ -487,11 +491,16 @@ pub compare_clusterings partitions = compare_clusterings_by adjusted_rand_score 
 // on the diagonal, so a constant partition also has unit agreement.
 pub compare_clusterings_by score (partitions:list (list int)) =
     my k = builtin::length partitions
+    partition_width partitions
+    my upper j = (0..j).map: \i -> checked_value: score partitions[i] partitions[j]
+    my columns:array (array float) = [..(0..<k).map: \j -> [..upper j]]
+    grid k: \i j -> if i > j: columns[i][j] else: columns[j][i]
+
+our partition_width(partitions:list (list int)) =
+    my k = builtin::length partitions
     if k < 1: builtin::abort "bioc: no clusterings"
     my n = builtin::length partitions[0]
     if n == 0: builtin::abort "bioc: empty clustering"
     for labels in partitions:
         if not (builtin::length labels == n): builtin::abort "bioc: wrong number of cluster labels"
-    my upper j = (0..j).map: \i -> checked_value: score partitions[i] partitions[j]
-    my columns:array (array float) = [..(0..<k).map: \j -> [..upper j]]
-    grid k: \i j -> if i > j: columns[i][j] else: columns[j][i]
+    n

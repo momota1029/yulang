@@ -160,3 +160,23 @@ python3 -B tools/stats/check_guide.py "$cli"
 python3 -B tools/stats/check_methods.py "$cli"
 "$cli" run examples/stats/medoids.yu
 ```
+
+## 複数の分割と重心の再分割
+
+[`std::bioc::ensemble`](../../lib/std/bioc/ensemble.yu) の比較に用いたのは
+[bluster](https://www.bioconductor.org/packages/release/bioc/manuals/bluster/man/bluster.pdf) 1.16.0。
+`python3 -B tools/bioc/compare_ensemble.py "$cli"` で [R の入力](../../tools/bioc/reference_ensemble.R)を作って
+[比較](../../tools/bioc/compare_ensemble.py)する。
+
+- `linkClustersMatrix` に対する 2 分割の照合に加え、1～5 通りの分割から `linkClusters` で作った
+  グラフ 5 個の 207 辺について、和集合、小さい群、大きい群を分母にした 3 種類の重みを照合した。
+  R の頂点名に対応する分割番号と元の群番号を使い、順序をそろえた。重複した分割と負の群番号も含む。
+- 投票は Yulang で加えた操作である。指定したラベルと Louvain 法の所属の両方について、
+  観測ごとに各分割を走査して最多票数と単独の勝者の有無を Python で計算し直した。
+  同票、1 分割だけの場合、512 個の単独群を 3 通りに符号化した場合を[回帰テスト](../../crates/yu-core/tests/script_stats/bioc_ensemble.rs)に含めた。
+- `TwoStepParam` の照合では 17、32、23 行の合成座標を Ward 法で分け、重心を最長距離法で分けた。
+  両段階の所属、重心、元の行順に戻した結果を比較した。1 段目のラベルを渡した疎行列でも重心と
+  最終結果を比べた。`two_step_clusters` は 2 個の関数を受け取り、R の既定の手法や設定は自動で選ばない。
+- [Lean](../../lean/Yulang/BiocClusters.lean) の `offset_order`、`mirror_shared` は頂点のブロックの順と
+  共有する観測の対称性を表す。`vote_at`、`two_step` は行の参照と、最初に同じ群なら 2 段目でも
+  同じ群になることを扱う。多数決やグラフ分割全体の正しさはこれらの補題の範囲外である。

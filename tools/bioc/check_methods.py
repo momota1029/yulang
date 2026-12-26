@@ -590,6 +590,23 @@ my draws = [[0,0,2,3,4,5],[5,3,2,1],[2,1,0]]
 """, checks
 
     checks = []
+    check("ensemble", "runs.link_clusterings", suffix=".counts.realize")
+    check("ensemble", "runs.link_clusterings_by link_smaller", suffix=".weights.realize")
+    check("ensemble", "links.cluster_votes labels")
+    check("ensemble", "links.cluster_consensus", suffix=".labels")
+    check("ensemble", "links.cluster_consensus_at 0.3", suffix=".counts")
+    check("ensemble", "m.recluster_centers b split")
+    check("ensemble", "x.two_step_clusters initial split")
+    yield "ensemble", clusters + r"""
+use std::bioc::ensemble::*
+my runs = [a,b,a]
+my links = runs.link_clusterings
+my labels = [-2,1,-2,-2,1,-2,1]
+my initial rows = b
+my split centers = centers.map: \x -> if x[0] < 2.0: -2 else: 1
+""", checks
+
+    checks = []
     for call in ("g.graph_plot x a", "fit.cluster_map 0 1 g a", "fit.cluster_map_at [0,3] 0 1 g a",
                  "s.silhouette_plot", "s.named_silhouette_plot ids", "s.separation_plot p",
                  "s.named_separation_plot ids p"):

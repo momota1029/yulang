@@ -174,4 +174,29 @@ theorem packed_unique {a b c d : Nat} (h : packed a b = packed c d) :
   rw [same] at h
   omega
 
+-- Consecutive partitions occupy disjoint blocks in the link graph.
+-- This is also the strict row order needed for appending CSC columns.
+theorem offset_order (p q k i j : Nat) (h : p+k ≤ q) (hi : i < k) :
+    p+i < q+j := by omega
+
+def shared (left right : Nat → Nat) (a b : Nat) (rows : List Nat) :=
+  rows.filter (fun i => left i == a && right i == b)
+
+theorem mirror_shared (left right : Nat → Nat) (a b : Nat) (rows : List Nat) :
+    shared left right a b rows = shared right left b a rows := by
+  unfold shared
+  simp only [Bool.and_comm]
+
+-- Each input partition has one vote per row. Translating all of its
+-- vertex indices by its offset commutes with looking up the row.
+theorem vote_at (label : Nat → Int) (offset : Nat) (codes : List Nat)
+    (i : Nat) (h : i < codes.length) :
+    ((codes.map (offset + ·)).map label)[i]'(by simpa using h) = label (offset + codes[i]) := by
+  simp
+
+theorem two_step (label : Nat → Int) (codes : List Nat) (i j : Nat)
+    (hi : i < codes.length) (hj : j < codes.length) (same : codes[i] = codes[j]) :
+    (codes.map label)[i]'(by simpa using hi) = (codes.map label)[j]'(by simpa using hj) := by
+  simp [same]
+
 end Yulang.BiocClusters

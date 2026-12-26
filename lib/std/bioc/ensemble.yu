@@ -1,0 +1,159 @@
+// The label of a vertex is meaningful within one partition. Keep both
+// coordinates, so a label reused across partitions never aliases a vertex.
+use std::bioc::{*, check_index}
+use std::bioc::bluster::{*, location, overlap_counts, overlap_weights, partition_width}
+use std::bioc::communities::{*, groups_for}
+use std::bioc::delayed::{*, checked_value}
+use std::bioc::sparse::*
+use std::bioc::stability::{*, assignments, coordinates}
+use std::stats::group::{*, grouped_codes}
+
+pub role ClusterEnsemble 'm:
+    pub m.link_clusterings = link_clusterings m
+    pub m.link_clusterings_by weight = link_clusterings_by weight m
+    pub m.recluster_centers labels fit = recluster_centers labels fit m
+    pub m.two_step_clusters first second = two_step_clusters first second m
+impl ClusterEnsemble 'm
+
+pub struct cluster_links {
+    partition:array int, levels:array int, sizes:array int, offsets:array int,
+    vertices:array (array int), counts:compressed_matrix, weights:compressed_matrix
+} with:
+    pub s.cluster_votes labels = cluster_votes labels s
+    pub s.cluster_consensus = cluster_consensus s
+    pub s.cluster_consensus_at resolution = cluster_consensus_at resolution s
+
+my zeros(size:int):array int = [..(0..<size).map: \_ -> 0]
+my empty_values(size:int):array float = [..(0..<size).map: \_ -> 0.0]
+
+struct overlap_block {left:int, right:int, counts:compressed_matrix, values:array float}
+
+// Each off-diagonal block is already in CSC order. Visit the earlier
+// partitions first, then the later ones. This writes both orientations
+// directly into ordered columns (BiocClusters.offset_order).
+my assemble(size:int, blocks:list (list overlap_block)) =
+    my $pointer = zeros (size+1)
+    for row in blocks:
+        for b in row:
+            my m = b.counts
+            for j in 0..<m.cols:
+                &pointer[b.right+j+1] += m.col_ptr[j+1]-m.col_ptr[j]
+            for i in m.row_index:
+                &pointer[b.left+i+1] += 1
+    for j in 0..<size: &pointer[j+1] += $pointer[j]
+    my nnz = $pointer[size]
+    my $cursor = $pointer
+    my $index = zeros nnz
+    my $counts = empty_values nnz
+    my $weights = empty_values nnz
+    for row in blocks:
+        for b in row:
+            my m = b.counts
+            for j in 0..<m.cols:
+                for t in m.col_ptr[j]..<m.col_ptr[j+1]:
+                    my u = b.left+m.row_index[t]
+                    my v = b.right+j
+                    my l = $cursor[u]
+                    my r = $cursor[v]
+                    &index[l] = v
+                    &index[r] = u
+                    &counts[l] = m.values[t]
+                    &counts[r] = m.values[t]
+                    &weights[l] = b.values[t]
+                    &weights[r] = b.values[t]
+                    &cursor[u] += 1
+                    &cursor[v] += 1
+    my matrix(values:array float) = compressed_matrix {rows:size,cols:size,col_ptr:$pointer,
+        row_index:$index,values:values}
+    {counts:matrix $counts,weights:matrix $weights}
+
+-- 複数の分割に現れる群を頂点にして、共通の観測を持つ群を結ぶ。
+pub link_clusterings partitions = link_clusterings_by link_jaccard partitions
+
+pub link_clusterings_by weight (partitions:list (list int)) =
+    my n = partition_width partitions
+    my p = builtin::length partitions
+    my groups = partitions.map cluster_groups
+    my $starts = zeros (p+1)
+    for a in 0..<p:
+        &starts[a+1] = $starts[a]+builtin::length groups[a].levels
+    my offsets = $starts
+    my total = offsets[p]
+    my $partition = zeros total
+    my $levels = zeros total
+    my $sizes = zeros total
+    for a in 0..<p:
+        for j in offsets[a]..<offsets[a+1]:
+            &partition[j] = a
+            &levels[j] = groups[a].levels[j-offsets[a]]
+            &sizes[j] = groups[a].sizes[j-offsets[a]]
+    my codes a = groups[a].codes.map: \c -> offsets[a]+c
+    my vertices:array (array int) = [..(0..<p).map: \a -> [..codes a]]
+    my block a b =
+        my counts = overlap_counts n groups[a] groups[b]
+        my w = overlap_weights weight groups[a] groups[b] counts
+        overlap_block {left:offsets[a],right:offsets[b],counts:counts,values:w.values}
+    my above a = ((a+1)..<p).map (block a)
+    my graph = assemble total: (0..<p).map above
+    cluster_links {partition:$partition,levels:$levels,sizes:$sizes,offsets:offsets,
+        vertices:vertices,counts:graph.counts,weights:graph.weights}
+
+-- 各分割の頂点に付けたラベルを観測へ戻す。最多票のラベルが複数なら nil とする。
+pub cluster_votes labels (links:cluster_links) =
+    my n = partition_width links.vertices
+    my p = builtin::length links.vertices
+    my k = builtin::length links.levels
+    my groups = groups_for k labels
+    my $votes = zeros (builtin::length groups.levels)
+    my $counts = zeros n
+    my winner i =
+        my $best = 0
+        my $label = -1
+        for vs in links.vertices:
+            my j = vs[i]
+            check_index j k
+            my c = groups.codes[j]
+            &votes[c] += 1
+            if $votes[c] > $best:
+                &best = $votes[c]
+                &label = c
+            else if $votes[c] == $best: &label = -1
+        // Reset only bins used by this row, even for all-singleton partitions.
+        for vs in links.vertices:
+            &votes[groups.codes[vs[i]]] = 0
+        &counts[i] = $best
+        if $label < 0: nil else: just groups.levels[$label]
+    my calls = (0..<n).map winner
+    my support:array float = [..($counts.map: \count -> 1.0*count/p)]
+    {labels:calls,counts:$counts,support:support}
+
+-- 群の対応グラフを Louvain 法で分割し、各観測の投票結果とともに返す。
+pub cluster_consensus links = cluster_consensus_at 1.0 links
+
+pub cluster_consensus_at resolution (links:cluster_links) =
+    my groups = louvain_at resolution links.weights
+    my votes = cluster_votes groups.membership links
+    {groups:groups,labels:votes.labels,counts:votes.counts,support:votes.support}
+
+-- 各群の重心だけを再分割し、得られたラベルを元の行順に戻す。
+pub recluster_centers labels fit data =
+    my m = data.numeric_view
+    if m.rows == 0 or m.cols == 0: builtin::abort "bioc: empty cluster data"
+    my g = groups_for m.rows labels
+    my k = builtin::length g.levels
+    my members = grouped_codes k g.codes
+    my center ids j =
+        my xs:array float = [..ids.map: \i -> checked_value: m.read i j]
+        my c = location xs
+        checked_value: c.base+c.delta
+    my centers:array (array float) = [..members.map: \ids -> [..(0..<m.cols).map (center ids)]]
+    my second = assignments k: fit centers
+    my final:array int = [..g.codes.map: \c -> second[c]]
+    {levels:g.levels,sizes:g.sizes,centers:centers,second:second,labels:final}
+
+-- 最初の分割も関数で与える。元の行列から全座標を一度だけ取り出す。
+pub two_step_clusters first second data =
+    my x = coordinates data.numeric_view
+    my labels = assignments (builtin::length x): first x
+    my fit = recluster_centers labels second x
+    {first:labels,levels:fit.levels,sizes:fit.sizes,centers:fit.centers,second:fit.second,labels:fit.labels}
