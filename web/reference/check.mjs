@@ -65,11 +65,11 @@ function checkEdition(lang, base) {
     assert.ok(entry?.doc, lang + " " + symbol);
     assert.equal(/[ぁ-んァ-ヶ一-龯]/u.test(entry.doc), ja, lang + " " + symbol);
   }
-  for (const [file, name] of [
-    ["io/net.yu", "accept"], ["text/bytes.yu", "bytes"], ["text/config.yu", "section"],
+  for (const [file, name, owner] of [
+    ["io/net.yu", "accept", "server"], ["text/bytes.yu", "bytes"], ["text/config.yu", "section"],
     ["text/parse.yu", "parse"], ["text/str.yu", "ref"],
   ]) {
-    const entry = index.declarations.find(row => row.file === file && row.name === name);
+    const entry = index.declarations.find(row => row.file === file && row.name === name && row.owner === owner);
     assert.ok(entry?.doc, file);
     assert.equal(/[ぁ-んァ-ヶ一-龯]/u.test(entry.doc), ja, lang + " " + file);
   }
