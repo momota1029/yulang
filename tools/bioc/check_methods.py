@@ -540,6 +540,8 @@ my fit = g.louvain
         ("d.embedding_sweep_distances ks e", "[0].intrusions"),
         ("d.embedding_sweep_distances_at ks ids e", "[1].lcmc"),
         ("x.trustworthiness 1 y", ""), ("x.continuity 1 y", ""),
+        ("x.neighborhood_changes 2 1 y", ".kept[0].id"),
+        ("d.neighborhood_changes_distances 3 1 e", ".center"),
         ("a.neighbor_overlap b", ".jaccard"),
         ("d.find_knn_distances 2", ".index"),
     ]:

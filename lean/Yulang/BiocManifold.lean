@@ -27,6 +27,30 @@ theorem identical_loss (k : Nat) (r : List Nat) (h : ∀ i ∈ r, i ≤ k) :
     simp at h
     simpa [loss, Nat.sub_eq_zero_of_le h.1] using ih h.2
 
+-- Only neighbors outside the second prefix contribute to the loss.
+-- Keeping their actual ranks therefore recovers the local penalty.
+theorem outside_loss (k : Nat) (r : List Nat) :
+    loss k (r.filter (fun i => k < i)) = loss k r := by
+  induction r with
+  | nil => rfl
+  | cons i xs ih =>
+    by_cases h : k < i
+    · simp [loss, h] at ih ⊢
+      exact ih
+    · simp [loss, h, Nat.sub_eq_zero_of_le (Nat.le_of_not_lt h)] at ih ⊢
+      exact ih
+
+theorem partition_ranks (k : Nat) (r : List Nat) :
+    (r.filter (fun i => i ≤ k)).length + outside k r = r.length := by
+  induction r with
+  | nil => rfl
+  | cons i xs ih =>
+    by_cases h : k < i
+    · simp [outside, h, Nat.not_le_of_gt h] at ih ⊢
+      omega
+    · simp [outside, h, Nat.le_of_not_lt h] at ih ⊢
+      omega
+
 -- The old prefix contains the new input neighbor exactly when its
 -- rank in the output is at most k. The newcomer can also be shared.
 theorem advance_shared (k j : Nat) (r : List Nat) :

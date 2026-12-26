@@ -47,6 +47,43 @@ true
 | `local_continuity` | 同じ式で `omissions` を使う |
 | `trustworthiness`、`continuity` | 上の 2 指標の行平均。どちらも 1 に近いと近傍をよく保っている |
 
+## 入れ替わった相手の順位と距離を取り出す
+
+`neighborhood_changes k id map original` で、調べたい 1 行を指定する。
+`neighborhood_delta` の `kept` は近所に残った点、`lost` は離れた点、
+`gained` は新しく入った点。それぞれに行番号と前後の順位、距離を持つ
+`neighbor_shift` が並ぶ。行番号は 0 始まり、順位は 1 始まり。
+
+```yulang
+use std::bioc::manifold::*
+use std::stats::distance::*
+my original = [[0.0],[1.0],[2.0],[4.0],[9.0],[10.0],[11.0]]
+my map = [[0.0],[1.0],[10.0],[4.0],[2.0],[9.0],[11.0]]
+my delta = original.neighborhood_changes 2 0 map
+say: delta.kept.map: \p -> p.id
+say: delta.lost.map: \p -> (p.id,p.original_rank,p.display_rank)
+say: delta.gained.map: \p -> (p.id,p.original_rank,p.display_rank)
+say [delta.lost[0].original_distance,delta.lost[0].display_distance]
+my d = with_metric manhattan original
+my e = with_metric euclidean map
+say: (d.neighborhood_changes_distances 6 2 e).kept.map: \p -> p.id
+```
+
+```text
+[1]
+[(2, 2, 5)]
+[(4, 4, 2)]
+[2.0, 10.0]
+[1, 0, 3, 4, 5, 6]
+```
+
+`kept` と `lost` は元の順位順、`gained` は地図での順位順になる。
+`lost` の `display_rank - k` を合計すれば `omissions`、
+`gained` の `original_rank - k` を合計すれば `intrusions` が分かる。
+`neighborhood_changes_distances` には距離の読み手を渡せる。
+入れ替わりだけを見る場合は k を n−1 まで広げられる。
+このとき地図に全点が残り、全員の順位と距離を一覧にできる。
+
 ## 距離を替え、複数の k を一度に見る
 
 生の座標を渡す `embedding_sweep`、`embedding_sweep_at` の距離はユークリッド距離。

@@ -48,6 +48,13 @@ say: scores.map: \\s -> [s.trustworthiness,s.continuity,s.retention,s.lcmc]
 my same = graph.neighbor_overlap: full.coordinates.find_knn {k}
 say same.shared
 say same.jaccard
+my shifts (rows:array neighbor_shift) =
+    rows.map: \\p -> [1.0*p.id,p.original_rank,p.display_rank,p.original_distance,p.display_distance]
+for id in 0..<{len(x)}:
+    my delta = x.neighborhood_changes {k} id full.coordinates
+    say: shifts delta.kept
+    say: shifts delta.lost
+    say: shifts delta.gained
 """
 
 
@@ -78,8 +85,17 @@ def check_scores(label, x, y, levels, k, outputs):
         recall = shared.mean()/width
         means.append([trustworthiness(x, y, n_neighbors=width),
                       trustworthiness(y, x, n_neighbors=width), recall, recall - width/(n-1)])
-    close(label + " ranks", outputs,
+    close(label + " ranks", outputs[:6],
           [keep[:-1], intrude[:-1], omit[:-1], means[:-1], keep[-1], (shared/(2*k - shared)).tolist()])
+    dx, dy = cdist(x, x), cdist(y, y)
+    for i in range(n):
+        ids = np.arange(n)
+        rows = np.column_stack((ids, a[i], b[i], dx[i], dy[i]))
+        groups = (first[i] & second[i], first[i] & ~second[i], second[i] & ~first[i])
+        for h, mask in enumerate(groups):
+            chosen = rows[mask]
+            ordered = chosen[np.argsort(chosen[:, 2 if h == 2 else 1])]
+            close(f"{label} neighborhood {i}/{h}", outputs[6+3*i+h], ordered.tolist())
 
 
 def cover(paths, count):
@@ -111,7 +127,7 @@ def check_case(args, label, case):
     count = len(x)//2
     levels, rows = [3, 1, count, 2, 1], [1, len(x)-1, 0, 1]
     out = run(args, label, program(x, query, k, d, levels, count, rows))
-    if len(out) != 21:
+    if len(out) != 21+3*len(x):
         raise AssertionError(f"{label} incomplete output")
     indices = np.argsort(ranks(x))[:, 1:k+1].tolist()
     close(label + " neighbors", out[:2], [indices, indices])
@@ -154,6 +170,7 @@ def main():
     print(f"{n} Isomap kernels and paths matched vegan {data['vegan'][0]} and scikit-learn {sklearn.__version__}")
     print(f"{n} landmark maps and {6*n} held-out positions matched NumPy/SciPy")
     print(f"{5*n} neighborhood sweeps matched direct ranks and scikit-learn trustworthiness")
+    print(f"{sum(len(c['x']) for c in data['cases'])} local changes matched rank and distance pairs")
 
 
 if __name__ == "__main__":

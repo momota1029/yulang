@@ -93,6 +93,38 @@ fits[1].subjects
 }
 
 #[test]
+fn shifts_keep_both_ranks_for_ties_and_ask_only_for_the_focal_row() {
+    let body = r#"my value i j =
+    if i == 0 and j > 0: 1.0*j
+    else: builtin::abort "unexpected pair"
+my d = indexed_distances 7 value
+my delta = d.neighborhood_changes_distances 2 0 (with_metric manhattan b)
+delta.kept.map: \p -> p.id
+delta.lost.map: \p -> (p.id,p.original_rank,p.display_rank)
+delta.gained.map: \p -> (p.id,p.original_rank,p.display_rank)
+[delta.gained[0].original_distance,delta.gained[0].display_distance]
+my ties = [[0.0],[0.0],[0.0],[0.0],[0.0]]
+my moved = ties.neighborhood_changes 3 1 [[2.0],[0.0],[4.0],[3.0],[1.0]]
+moved.kept.map: \p -> (p.id,p.display_rank)
+moved.lost.map: \p -> p.id
+moved.gained.map: \p -> p.id
+builtin::length (a.neighborhood_changes 6 0 b).lost"#;
+    assert_eq!(
+        roots(&format!("{DATA}{body}")),
+        [
+            "[1]",
+            "[(2, 2, 5)]",
+            "[(4, 4, 2)]",
+            "[4.0, 2.0]",
+            "[(0, 2), (3, 3)]",
+            "[2]",
+            "[4]",
+            "0"
+        ]
+    );
+}
+
+#[test]
 fn overlap_handles_two_empty_sets_and_asymmetric_query_sizes() {
     let body = r#"my left = neighbor_result {index:[[3,1],[],[],[1]],distance:[[1,1],[],[],[2]],nsubjects:4}
 my right = neighbor_result {index:[[3,1,0],[],[2],[]],distance:[[1,1,2],[],[1],[]],nsubjects:4}
@@ -117,6 +149,9 @@ fn invalid_diagnostics_fail_before_comparison() {
         ("a.embedding_sweep_at [2] [] b", "empty embedding"),
         ("a.embedding_sweep_at [2] [7] b", "out of bounds"),
         ("a.embedding_sweep [] b", "empty embedding"),
+        ("a.neighborhood_changes 2 (-1) b", "out of bounds"),
+        ("a.neighborhood_changes 7 0 b", "0 < k < n"),
+        ("a.neighborhood_changes 2 0 [[1.0]]", "unmatched embedding"),
         ("x.neighbor_overlap x", "repeated neighbor"),
         ("y.neighbor_overlap y", "unmatched neighbor distances"),
         ("z.neighbor_overlap z", "nonnegative distance"),

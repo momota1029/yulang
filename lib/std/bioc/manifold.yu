@@ -20,6 +20,8 @@ pub role EmbeddingDiagnostics 'm:
     pub m.embedding_sweep_distances_at ks ids display = embedding_sweep_distances_at ks ids display m
     pub m.trustworthiness k display = trustworthiness k display m
     pub m.continuity k display = continuity k display m
+    pub m.neighborhood_changes k id display = neighborhood_changes k id display m
+    pub m.neighborhood_changes_distances k id display = neighborhood_changes_distances k id display m
     pub m.neighbor_overlap display = neighbor_overlap display m
     pub m.find_knn_distances k = find_knn_distances k m
 impl EmbeddingDiagnostics 'm
@@ -209,10 +211,54 @@ pub find_knn_distances (k:int) space =
     neighbor_result {index:[..rows.map: \(x,y) -> x],distance:[..rows.map: \(x,y) -> y],nsubjects:n}
 
 my rank_row n read i =
-    my (order,_) = ordered_row n read i
+    my (order,ds) = ordered_row n read i
     my $inverse:array int = [..(0..<n)]
     for j in 0..<n: &inverse[order[j]] = j
-    {order:order,rank:$inverse}
+    {order:order,rank:$inverse,distance:ds}
+
+pub struct neighbor_shift {
+    id:int, original_rank:int, display_rank:int,
+    original_distance:float, display_distance:float
+}
+
+pub struct neighborhood_delta {
+    center:int, k:int, subjects:int,
+    kept:array neighbor_shift, lost:array neighbor_shift, gained:array neighbor_shift
+}
+
+// One sort per space. Retain the union of the two top-k sets, in
+// original order for kept/lost neighbors and display order for gains.
+pub neighborhood_changes_distances (k:int) id display original =
+    my n = original.point_count
+    if not (n == display.point_count): builtin::abort "bioc: unmatched embedding rows"
+    check_index id n
+    if k < 1 or not (k < n): builtin::abort "bioc: need 0 < k < n"
+    my a = rank_row n (distance_reader original) id
+    my b = rank_row n (distance_reader display) id
+    my $kept:array int = [..(0..<k)]
+    my $lost:array int = [..(0..<k)]
+    my $gained:array int = [..(0..<k)]
+    my $count = 0
+    my $added = 0
+    for h in 0..<k:
+        my i = a.order[h+1]
+        my j = b.order[h+1]
+        if b.rank[i] > k: &lost[h-$count] = i
+        else:
+            &kept[$count] = i
+            &count += 1
+        if a.rank[j] > k:
+            &gained[$added] = j
+            &added += 1
+    my change i = neighbor_shift {id:i,original_rank:a.rank[i],display_rank:b.rank[i],
+        original_distance:a.distance[i],display_distance:b.distance[i]}
+    my shifts size (ids:array int):array neighbor_shift =
+        [..(0..<size).map: \t -> change ids[t]]
+    neighborhood_delta {center:id,k:k,subjects:n,kept:shifts $count $kept,
+        lost:shifts (k-$count) $lost,gained:shifts $added $gained}
+
+pub neighborhood_changes k id display original =
+    neighborhood_changes_distances k id (points display) (points original)
 
 struct prefix {shared:int, intrusions:int, omissions:int}
 my empty = prefix {shared:0,intrusions:0,omissions:0}

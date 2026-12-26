@@ -3598,6 +3598,8 @@ run_cmd do
 #print axioms Yulang.BiocWalktrap.root_minimum
 #print axioms Yulang.BiocManifold.advance_loss
 #print axioms Yulang.BiocManifold.identical_loss
+#print axioms Yulang.BiocManifold.outside_loss
+#print axioms Yulang.BiocManifold.partition_ranks
 #print axioms Yulang.BiocManifold.advance_shared
 #print axioms Yulang.BiocManifold.worst_loss
 #print axioms Yulang.BiocManifold.settled
