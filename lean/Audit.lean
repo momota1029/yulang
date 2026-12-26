@@ -3530,6 +3530,10 @@ run_cmd do
 #print axioms Yulang.BiocClusters.two_step
 #print axioms Yulang.BiocClusters.original_cell
 #print axioms Yulang.BiocClusters.transpose_cell
+#print axioms Yulang.BiocPrototypes.mean_step
+#print axioms Yulang.BiocPrototypes.opposite_sign_step
+#print axioms Yulang.BiocPrototypes.collect_append
+#print axioms Yulang.BiocPrototypes.rescaled_weights
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

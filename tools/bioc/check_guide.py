@@ -13,8 +13,7 @@ MODULES = [STD / "bioc.yu", *sorted((STD / "bioc").glob("*.yu")),
            STD / "mark/pcatools.yu", STD / "mark/clusters.yu"]
 
 
-def programs():
-    guide = "\n".join(f.read_text(encoding="utf-8") for f in sorted(GUIDE.glob("*.md")))
+def programs(guide, expected_by_name):
     imports, values, types = [], [], []
     for source in MODULES:
         path = source.relative_to(STD).with_suffix("")
@@ -33,17 +32,9 @@ def programs():
     examples = r"```yulang\n(.*?)```(?:\s*```text\n(.*?)```)?"
     for i, (src, expected) in enumerate(re.findall(examples, guide, re.DOTALL)):
         yield f"guide_{i:02}", src, expected or None
-    # A linked example can put its expected output in the guide without
-    # repeating the source file in a second code block.
-    outputs = r"\[実行結果\]\(([\w-]+\.yu)\)\n\n```text\n(.*?)```"
-    expected_by_name = dict(re.findall(outputs, guide, re.DOTALL))
-    if len(expected_by_name) != guide.count("[実行結果]("):
-        raise AssertionError("missing or duplicate example output")
     for path in sorted(GUIDE.glob("*.yu")):
         source = path.read_text(encoding="utf-8")
         yield "example_" + path.stem, source, expected_by_name.pop(path.name, None)
-    if expected_by_name:
-        raise AssertionError(f"missing example files: {list(expected_by_name)}")
 
     # Playground runs the same Yulang drawing code as the CLI. The host
     # PDF and HTML writers are exercised separately by check_figures.py.
@@ -68,14 +59,24 @@ def programs():
 
 
 def checks():
-    for name, src, expected in programs():
+    # A linked example can put its expected output in the guide without
+    # repeating the source file in a second code block.
+    guide = "\n".join(f.read_text(encoding="utf-8") for f in sorted(GUIDE.glob("*.md")))
+    outputs = r"\[実行結果\]\(((?:files/)?[\w-]+\.yu)\)\n\n```text\n(.*?)```"
+    expected_by_name = dict(re.findall(outputs, guide, re.DOTALL))
+    if len(expected_by_name) != guide.count("[実行結果]("):
+        raise AssertionError("missing or duplicate example output")
+    for name, src, expected in programs(guide, expected_by_name):
         yield name, src, expected, True
     # Local paths require the native CLI. Keep them out of Wasm replay.
     files = (GUIDE / "files.md").read_text(encoding="utf-8")
     for i, src in enumerate(re.findall(r"```yu\n(.*?)```", files, re.DOTALL)):
         yield f"native_guide_{i:02}", src, None, False
     for path in sorted((GUIDE / "files").glob("*.yu")):
-        yield "native_" + path.stem, path.read_text(encoding="utf-8"), None, False
+        expected = expected_by_name.pop(path.relative_to(GUIDE).as_posix(), None)
+        yield "native_" + path.stem, path.read_text(encoding="utf-8"), expected, False
+    if expected_by_name:
+        raise AssertionError(f"missing example files: {list(expected_by_name)}")
 
 
 def main():

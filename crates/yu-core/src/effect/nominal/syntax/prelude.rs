@@ -205,6 +205,7 @@ impl ScriptModule {
         ("std::bioc::bluster", Self::BiocBluster),
         ("std::bioc::stability", Self::BiocStability),
         ("std::bioc::ensemble", Self::BiocEnsemble),
+        ("std::bioc::minibatch", Self::BiocMinibatch),
         ("std::bioc::multi_assay", Self::BiocMultiAssay),
         ("std::bioc::single_cell", Self::BiocSingleCell),
         ("std::mark::pcatools", Self::PcaFigures),

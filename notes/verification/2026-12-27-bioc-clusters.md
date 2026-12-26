@@ -228,3 +228,26 @@ python3 -B tools/bioc/check_hierarchy.py "$cli"
 - [Lean](../../lean/Yulang/BiocClusters.lean)の `original_cell` は、元の位置に戻す写像が
   行と列でそれぞれ右逆になっていれば、対応する元の ID と値を取り出せることを示す。
   `transpose_cell` は転置時の軸と ID の対応を記述する。描画器や Yulang 実装全体の検証は含まない。
+
+## ミニバッチ k-means
+
+- [比較器](../../tools/bioc/compare_minibatch.py)は NumPy 2.3.5 で全距離を取り直して
+  k-means++ の選択を調べる。初期中心と各回の行番号をそろえて scikit-learn 1.10.0 の
+  [MiniBatchKMeans.partial_fit](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.MiniBatchKMeans.html)
+  に渡した。再配置は無効とした。全行が等しい例を含む初期化 7 件、
+  復元抽出と順次読み出しで計 53 バッチの学習、最終的な中心・所属と平方和を照合した。
+  [bluster](https://bioconductor.org/packages/release/bioc/manuals/bluster/man/bluster.pdf) の
+  `MbkmeansParam` が呼ぶ R の `mbkmeans` との直接比較は行っていない。
+- [回帰テスト](../../crates/yu-core/tests/script_stats/bioc_minibatch.rs)で 10 億行 2 列を
+  宣言する遅延行列を作った。初期中心を与え、1 回 7 行の抽出を 3 回で 42 マス、追加 2 回で
+  累計 70 マスを読んだ。5 回をまとめた場合と結果が一致した。これは読み手を呼ぶ回数の検査であり、
+  10 億行の走査時間を測ったものではない。全行の採点や複数中心の初期化には別途走査が要る。
+- [Lean](../../lean/Yulang/BiocPrototypes.lean) では `mean_step` が件数に応じた
+  中心更新と合計の関係、`opposite_sign_step` が補間の二つの式、`collect_append` が割り当て固定時の
+  件数と合計の加法性、`rescaled_weights` が同じ尺度で距離を割るときの二乗の比例を扱う。
+  実数を有限値に丸めた後の距離の順序や学習結果の最適性を保証するものではない。
+
+```sh
+python3 -B tools/bioc/compare_minibatch.py "$cli"
+"$cli" run examples/bioc/files/minibatch.yu
+```

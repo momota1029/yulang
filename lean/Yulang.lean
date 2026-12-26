@@ -319,6 +319,7 @@ import Yulang.BiocSeries
 import Yulang.BiocMissing
 import Yulang.BiocNeighbors
 import Yulang.BiocClusters
+import Yulang.BiocPrototypes
 import Yulang.ClosedInitializers
 import Yulang.ShapeQueue
 import Yulang.ShapeProducts

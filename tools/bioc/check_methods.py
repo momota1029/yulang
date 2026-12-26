@@ -647,6 +647,22 @@ my m = x.order_rows_by_tree tree ids ["M","E"]
 """, checks
 
     checks = []
+    for call in ("x.kmeans_pp 418 2", "initial.start_minibatch", "x.update_minibatch state",
+                 "m.minibatch_pass 3 state", "m.train_minibatches 17 3 2 state",
+                 "x.minibatch_kmeans 582 3 2 2", "x.minibatch_kmeans_from 582 3 2 initial",
+                 "x.predict_centers initial", "m.assign_centers initial"):
+        check("minibatch", call)
+    check("minibatch", "state.show", '"minibatch_state(2 centers, 0 steps)"')
+    yield "minibatch", """
+use std::bioc::minibatch::*
+use std::bioc::sparse::*
+my x = [[-2.0,1.0],[3.0,2.0],[0.0,-2.0],[4.0,1.0]]
+my m = sparsify x
+my initial = [x[0],x[1]]
+my state = initial.start_minibatch
+""", checks
+
+    checks = []
     check("files", "train.fold_file_rows [] row")
     check("files", "train.fold_file_blocks 3 [] block")
     check("files", "keyed.fold_feature_rows 0 [] feature")

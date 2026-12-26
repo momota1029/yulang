@@ -30,6 +30,8 @@ mod bioc_ensemble;
 mod bioc_exchange;
 #[path = "script_stats/bioc_graphs.rs"]
 mod bioc_graphs;
+#[path = "script_stats/bioc_minibatch.rs"]
+mod bioc_minibatch;
 #[path = "script_stats/bioc_missing.rs"]
 mod bioc_missing;
 #[path = "script_stats/bioc_neighbors.rs"]

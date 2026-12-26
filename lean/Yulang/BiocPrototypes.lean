@@ -1,0 +1,50 @@
+import Std
+
+/-! Local calculations for prototype-based clustering. These statements
+    concern one coordinate and exact arithmetic, with the assignments at
+    the beginning of a batch or epoch held fixed. -/
+namespace Yulang.BiocPrototypes
+
+variable {K : Type} [Lean.Grind.CommRing K]
+
+-- A minibatch keeps a snapshot for classification. Updating the running
+-- mean of a selected unit must preserve its count-weighted sum.
+def blend (x y t : K) := x + t * (y - x)
+
+theorem mean_step (n x y t : K) (rate : (n + 1) * t = 1) :
+    (n + 1) * blend x y t = n * x + y := by
+  unfold blend
+  grind
+
+theorem opposite_sign_step (x y t : K) :
+    (1 - t) * x + t * y = blend x y t := by
+  unfold blend
+  grind
+
+def collect (c : Nat) (assign : I → Nat) (coordinate : I → K) :
+    List I → Nat × K
+  | [] => (0, 0)
+  | i :: is =>
+    let rest := collect c assign coordinate is
+    if assign i = c then (rest.1 + 1, rest.2 + coordinate i) else rest
+
+-- Splitting within the same batch does not affect the two totals when
+-- both parts use the same assignments. A new batch can change them.
+theorem collect_append (c : Nat) (assign : I → Nat) (coordinate : I → K)
+    (xs ys : List I) :
+    collect c assign coordinate (xs ++ ys) =
+      ((collect c assign coordinate xs).1 + (collect c assign coordinate ys).1,
+       (collect c assign coordinate xs).2 + (collect c assign coordinate ys).2) := by
+  induction xs with
+  | nil => apply Prod.ext <;> simp [collect] <;> grind
+  | cons x xs ih =>
+    by_cases h : assign x = c <;> simp [collect, h, ih] <;> grind
+
+-- K-means++ scales all minimum distances by a common maximum before
+-- squaring. The relative sampling weights are unchanged.
+theorem rescaled_weights (x y inv : K) :
+    (x * inv) * (x * inv) * (y * y) =
+    (y * inv) * (y * inv) * (x * x) := by
+  grind
+
+end Yulang.BiocPrototypes

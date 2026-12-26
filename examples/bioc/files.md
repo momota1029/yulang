@@ -64,6 +64,22 @@ say: (scores.names,scores.state)
 この例に限り、端末のファイルを開かずに CLI と Playground の両方で実行できる。
 大きなファイルや数値行の一時保存を使う例は CLI で実行する。
 
+## 読みながら群の中心を求める
+
+[ミニバッチ k-means](minibatch.md)では `fold_file_blocks` の初期値に
+`minibatch_state` を渡せる。[CSV](files/readings.csv) の 2 列を 2 行ずつ読み、
+中心とそこに割り当てた件数だけを引き継ぐ。学習後、同じ表を 3 行ずつ読み直す。
+最初の出力はバッチ数と学習中の件数、次の 2 行は先頭行の位置と最終的な群番号、最後は全行数である。
+
+[実行結果](files/minibatch.yu)
+
+```text
+(2, [3, 1])
+(0, [0, 0, 0])
+(3, [1])
+4
+```
+
 ## 読み出し
 
 `std::bioc::files` の `csv_matrix` と `tsv_matrix` は
