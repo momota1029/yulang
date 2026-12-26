@@ -81,6 +81,7 @@ impl SoundInput transition:
 
 our as_sound input = input.sound_source
 
+-- 譜面に音色と音量、左右の定位、1拍の分割数を指定し、一つの声部を持つ演奏を作る。
 pub track({division=2,gain=50,pan=0}, sound, part:score) =
     if division < 1: builtin::abort "track needs a positive division"
     if part.cells < 1: builtin::abort "track needs a nonempty score"
@@ -93,8 +94,11 @@ pub keys part = track("keys",part)
 pub bass part = track("bass",part)
 pub drums part = track("kick",part)
 
+-- 複数の演奏を同時に始める。全体の長さは最も長い演奏に合わせる。
 pub parallel pieces = combine false pieces
+-- 演奏を順番につなぎ、一つの演奏にまとめる。
 pub sequence pieces = combine true pieces
+-- 演奏の長さを拍数で返す。1拍に満たない端数も含む。
 pub beats(song:performance) = 1.0*song.cells/song.division
 
 // Durations stay integral on the least common subdivision. Only the next

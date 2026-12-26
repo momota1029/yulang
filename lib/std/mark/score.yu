@@ -79,6 +79,7 @@ my offset(cell:str, token:str) =
         just n -> n
         nil -> invalid()
 
+-- 半音の番号や和音を並べた文字列を譜面に変換する。ピリオドは休符、直前の音を伸ばすにはハイフンを使う。
 pub read_score({root=60, edo=12, steps=false}, line:str) =
     my note = resolve root edo steps
     score_grid line: \_ cell ->
@@ -100,6 +101,7 @@ our score_grid(line:str, tones_at) =
         &events += [attack {start:i, stop:$stop, tones, accent:false}]
     score {cells:n, events:$events}
 
+-- 打楽器の譜面を読む。x は通常の打音、X は強い打音、ピリオドは休符を表す。
 pub read_drums(line:str) =
     my cells = tokens line true
     my n = builtin::length cells
@@ -259,6 +261,7 @@ my adjusted(p:pitch, delta:float) =
         pitch {step:p.step,hz}
 
 // Keep the actual tuned pitch. A rest or drum part has no highest note.
+-- 譜面の最高音の周波数を just で包む。音高のある音がなければ nil を返す。
 pub highest_hz(part:score) =
     my higher best (p:pitch) = case best:
         nil -> just p.hz

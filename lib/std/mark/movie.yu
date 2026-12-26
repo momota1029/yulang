@@ -23,9 +23,11 @@ pub use wave_cycle
 pub use timbre_view
 
 // Begin an instrumental score without a manuscript or a page clock.
+-- 毎分の拍数を指定して器楽曲を始める。yulang wav でWAVに書き出せる。
 pub write_audio bpm = emit [string "audio", integer bpm]
 
 // A scene is a PDF page. The same evaluation emits the editing instructions.
+-- 動画の原稿から各場面の紙面と編集指示を出力する。動画への変換には yulang movie を使う。
 pub write_movie {bpm=120, hosts=true} manuscript =
     emit [string "movie", integer bpm, boolean hosts]
     my base = change standard {size:10, fonts:faces(heavy=1, 0)}
@@ -57,6 +59,7 @@ my sheet_rows(kind:str, body:rows) =
 
 // A figure may be built well before this scene. Keep its guide next to the
 // drawing until the page is assigned, then send only the picture to the PDF.
+-- 組版した内容を動画の一場面として配置する。
 pub scene(d: _ -> [typography] rows) =
     my body = fragment d
     my $guide = ""
@@ -99,6 +102,7 @@ pub clip({beats=1,actor=0}, file:str, d: _ -> [typography] phrase) =
     emit [string "clip",integer actor,integer beats,string file,string (words d)]
 pub subtitle(beats:int, d: _ -> [typography] phrase) =
     emit [string "hold",integer beats,string (words d)]
+-- 指定した拍数だけ台詞のない区間を置く。
 pub hold beats = emit [string "hold",integer beats,string ""]
 
 // Music starts at the beginning of the film. Other directions apply to the next cue.
@@ -193,6 +197,7 @@ my control(base:int, moving:opt movement) = case moving:
     just m -> array [string "curve",integer m.start,integer m.path.duration,levels m.path]
 
 // Keep each clock's origin even when the first note follows a rest.
+-- 演奏の各声部を開始時刻と音色に合わせて出力する。
 pub conduct(song:performance) =
     if builtin::length song.marks > 0:
         emit [string "marks",integer song.division,integer song.cells,array (song.marks.map mark_value)]

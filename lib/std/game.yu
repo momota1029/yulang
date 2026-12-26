@@ -51,8 +51,11 @@ pub struct game_frame {
 my includes(names:list str, key:str) = case names:
     [] -> false
     [name,..rest] -> name == key or includes rest key
+-- 入力を読み取った時点でキーを押し続けているかを調べる。
 pub held(f:game_frame, key:str) = includes f.keys.held key
+-- 前回の読み取りから今回までにキーが押されたかを調べる。
 pub pressed(f:game_frame, key:str) = includes f.keys.pressed key
+-- 前回の読み取りから今回までにキーが離されたかを調べる。
 pub released(f:game_frame, key:str) = includes f.keys.released key
 
 pub background(f:game_frame, color) =
@@ -63,6 +66,7 @@ pub background(f:game_frame, color) =
 my tick_ms = 10
 pub step_seconds = tick_ms/1000.0
 pub struct timing {dt:float, steps:int, carry_ms:int}
+-- 経過時間を0～50ミリ秒に収め、前回の端数を足して10ミリ秒の更新回数と次の端数を返す。
 pub frame_timing(elapsed_ms:int, carry_ms:int) =
     if carry_ms < 0 or not (carry_ms < tick_ms):
         builtin::abort "game: expected a carry of 0 to 9 milliseconds"
@@ -74,6 +78,7 @@ pub advance_frame(f:game_frame, room:bounds, disks:list body) =
     advance_steps room step_seconds f.steps disks
 
 // The same test works for a cursor sample and a queued button press.
+-- 点が円の内側にあるかを調べる。円周上の点には false を返す。
 pub inside_disk(p:point, disk:body) =
     my dx = p.x-disk.center.x
     my dy = p.y-disk.center.y
@@ -81,6 +86,7 @@ pub inside_disk(p:point, disk:body) =
 
 // Advance the clock before entering the user's drawing so that next
 // skips this picture without charging the same time to another frame.
+-- 指定した大きさの窓を開き、フレームごとに入力と時刻を render に渡してゲーム画面を描く。
 pub game(width:int, height:int, render:game_frame -> [canvas,speaker,loop] _) =
     window width height:
         my $previous = -1
@@ -121,6 +127,7 @@ pub with_camera(c:camera, body:[canvas] _) = scope projection(c) body
 
 // The returned scene is passed to the next frame. Use an ordinary enum
 // to give the title, the level and the result different state.
+-- 初期状態からゲームを始め、render が返した状態を次のフレームに渡す。
 pub scenes(width:int, height:int, initial, render:_ -> [canvas,speaker,loop] _) =
     my $scene = initial
     game width height: \f ->
