@@ -228,3 +228,52 @@ npm --prefix web run build:docs
 終了状態、標準出力、標準エラーが一致した。
 初回の後で保存ファイルの更新時刻を過去に設定し、再実行でもその時刻が保たれることを確認した。
 枝ごとに異なる変換を選ぶ `[7, 1]` の例ではファイルは作られなかった。
+
+## 追試　連結の別の入力から決まる要素型
+
+```yulang
+struct user_id {raw:int}
+cast(x:int): user_id = user_id {raw:x+10}
+cast(x:user_id): int = x.raw
+my a=[1]
+my b=[2]
+my c=[3]
+my ab=a+b
+my bc=b+c
+my refx=c
+my expected:list user_id=refx
+say (a[0].raw,b[0].raw,c[0].raw,ab[1].raw,bc[1].raw)
+```
+
+[§6.5](../../spec/06-roles.md) により `a+b` と `b+c` はそれぞれ左右と結果の
+要素型を共有する。`a`、`b`、`c` の宣言順を入れ替えた 6 通りで、
+`refx` の右辺を `a`、`b`、`c`、`ab`、`bc` の 5 通りに替えた。
+通常の `run` で `(11, 12, 13, 12, 13)` を出力したのは
+修正前の `797361545b` で 14 件、修正後で全 30 件。
+修正後は `run --experimental-cps` でも全 30 件が一致した。
+
+最初の索引は `a` の読み手 `ab` から別の入力 `b` を得ても、
+`b` の読み手 `bc` をそこから探さなかった。後の入力の使用へもたどるようにした。
+候補の探索は一回の照会で到達する各宣言を一度だけ処理し、各宣言の入出力の辺を調べる。
+到達した宣言をソース順に並べて仮の検査に渡す。
+一つの式で多くの宣言を一緒に読むと、別の照会でも同じ範囲を検査することがある。
+
+[増分検査](../../crates/yu-core/tests/script_incremental.rs) では `a+b` だけを
+`(a,b)` に替え、`b` への要求が `a` に伝わらなくなることも調べた。
+編集前、編集後、復元後に `a[0]` を `int` で読むと順に `11`、`1`、`11` が得られ、
+公開型と出力はそのつど一括検査に一致した。
+上記の章別と全章の検査も再実行し、一時ディレクトリ名をそろえると修正前と判定、
+出力、診断が一致した。
+
+```sh
+cargo test --locked -j2 -p yu-core --features syntax --no-fail-fast \
+  --test script_casts --test script_incremental --test script_modules --test script_arrays \
+  --test script_nested_columns -- --test-threads=1
+cargo test --locked -j2 -p yu-core --features syntax --no-fail-fast \
+  --test script_rows --test script_lists --test script_list_ports --test script_list_view \
+  --test script_order --test script_shape_diagnostics --test editor --test editor_members \
+  -- --test-threads=1
+```
+
+順に 324 件、1,188 件成功。既定で無効な計測 1 件を除いた。`cargo fmt --check`、
+`cargo xtask check-graph`、`cargo check --locked --workspace -j2` も成功した。

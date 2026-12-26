@@ -720,6 +720,28 @@ say n"#;
 }
 
 #[test]
+fn changing_a_shared_use_rechecks_which_inputs_need_a_conversion() {
+    let concat = r#"struct user_id {raw:int}
+cast(x:int): user_id = user_id {raw:x+10}
+cast(x:user_id): int = x.raw
+pub a=[1]
+my b=[2]
+my both=a+b
+my fixed:list user_id=b
+my n:int=a[0]
+say n"#;
+    let mut session = Incremental::default();
+    let (shared, out) = compare(&mut session, concat);
+    assert_eq!(out, "11\n");
+    // Reading two inputs in a tuple keeps their element types independent.
+    let pair = concat.replace("a+b", "(a,b)");
+    let (independent, out) = compare(&mut session, &pair);
+    assert_eq!(out, "1\n");
+    assert_ne!(shared, independent);
+    assert_eq!(compare(&mut session, concat), (shared, "11\n".into()));
+}
+
+#[test]
 fn changing_a_role_default_rechecks_the_dictionary_that_inherits_it() {
     let source = r#"role Eq 'a:
     our a.eq: 'a -> bool

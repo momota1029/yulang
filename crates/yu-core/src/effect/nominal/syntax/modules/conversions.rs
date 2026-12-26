@@ -124,24 +124,22 @@ impl Readers {
     }
 
     fn subsequent(&self, initial: usize) -> Vec<usize> {
-        // Follow readers through intermediate values and aliases. Add the
-        // other pending inputs of those readers, without following their
-        // unrelated consumers. Earlier declarations are already available.
+        // Invariant arguments can be shared by several inputs of a reader.
+        // A later use of any such input may constrain the original one.
+        // Close in both directions, stopping at already checked bindings.
         let mut selected = HashSet::new();
         let mut order: Vec<_> = self.readers[initial]
             .iter()
             .copied()
             .filter(|&i| i > initial && selected.insert(i))
             .collect();
-        for edges in [&self.readers, &self.inputs] {
-            let mut cursor = 0;
-            while cursor < order.len() {
-                let current = order[cursor];
-                cursor += 1;
-                for &next in &edges[current] {
-                    if next > initial && selected.insert(next) {
-                        order.push(next);
-                    }
+        let mut cursor = 0;
+        while cursor < order.len() {
+            let current = order[cursor];
+            cursor += 1;
+            for &next in self.readers[current].iter().chain(&self.inputs[current]) {
+                if next > initial && selected.insert(next) {
+                    order.push(next);
                 }
             }
         }
