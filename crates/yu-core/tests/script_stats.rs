@@ -26,6 +26,8 @@ mod bioc_cluster_graphics;
 mod bioc_communities;
 #[path = "script_stats/bioc_compact.rs"]
 mod bioc_compact;
+#[path = "script_stats/bioc_dmm.rs"]
+mod bioc_dmm;
 #[path = "script_stats/bioc_ensemble.rs"]
 mod bioc_ensemble;
 #[path = "script_stats/bioc_exchange.rs"]
@@ -50,10 +52,6 @@ mod bioc_series;
 mod bioc_singular;
 #[path = "script_stats/bioc_som.rs"]
 mod bioc_som;
-#[path = "script_stats/bioc_dmm.rs"]
-mod bioc_dmm;
-#[path = "script_stats/bioc_walktrap.rs"]
-mod bioc_walktrap;
 #[path = "script_stats/bioc_sources.rs"]
 mod bioc_sources;
 #[path = "script_stats/bioc_sparse.rs"]
@@ -68,6 +66,8 @@ mod bioc_summaries;
 mod bioc_vectors;
 #[path = "script_stats/bioc_views.rs"]
 mod bioc_views;
+#[path = "script_stats/bioc_walktrap.rs"]
+mod bioc_walktrap;
 #[path = "script_stats/categorical.rs"]
 mod categorical;
 #[path = "script_stats/causal.rs"]
