@@ -401,14 +401,12 @@ impl syntax::modules::ChildParser for Chapter {
         _: usize,
         file: &syntax::SourceFile,
         sources: Option<&syntax::modules::Sources>,
-        prepared: Option<syntax::modules::infix::Prepared>,
+        input: syntax::modules::infix::ChildInput<'_, '_>,
     ) -> Result<syntax::surface::Surface, Diagnostic> {
         if **file == self.path {
             Ok(self.surface.clone())
-        } else if let Some(parsed) = prepared {
-            Prelude::prepared_surface(parsed)
         } else {
-            lib.surface_at(file.0.1.clone(), Some(file), sources)
+            input.surface(lib, file, sources)
         }
     }
 }

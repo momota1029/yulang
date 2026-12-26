@@ -13,7 +13,7 @@ impl imports::Request {
     // §2.4. The path determines the dependency. The import pass then
     // selects individual names, aliases or a (possibly filtered) glob.
     pub(super) fn program(&self) -> Option<ScriptModule> {
-        if self.names.first()?.as_str() != "std" {
+        if self.route.is_some() || self.names.first()?.as_str() != "std" {
             return None;
         }
         ScriptModule::resolve(&self.names.join("::"))

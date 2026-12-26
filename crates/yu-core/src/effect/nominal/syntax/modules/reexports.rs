@@ -96,6 +96,7 @@ impl Link {
             let node = site.node.clone();
             let owner = site.owner;
             if !keys.is_empty()
+                && !self.band_targets.contains_key(&node)
                 && visibility(&node).is_none()
                 && let Ok(request) = imports::Request::parse(&node)
                 && let [name] = request.names.as_slice()
@@ -147,7 +148,7 @@ impl Link {
             .map(|u| conversions::Import {
                 owner: u.site.owner,
                 from: u.from,
-                again: u.wide.is_some(),
+                again: u.wide,
                 site: u.site.node.clone(),
             })
             .collect();
@@ -227,7 +228,9 @@ impl Link {
         // §2.3–4. Select the lexical root before trying a bundled path,
         // just as for a qualified reference. An invisible or missing
         // descendant of that root does not cause a fallback to the library.
-        let allow_library = file_import(node).is_none()
+        let target = self.band_targets.get(node).copied();
+        let allow_library = target.is_none()
+            && file_import(node).is_none()
             && request
                 .names
                 .first()
@@ -245,7 +248,9 @@ impl Link {
         {
             return Ok(None);
         }
-        let from = if preamble
+        let from = if let Some(root) = target {
+            self.band_namespace(site.owner, root, &request.names, node)?
+        } else if preamble
             && let Some(module) = request.program()
             && let Some(&id) = self.programs.get(&module)
         {
@@ -310,6 +315,7 @@ impl Link {
                     break *lexical.entry(site.owner).or_insert_with(|| {
                         let i = self.scopes.len();
                         self.scopes.push(Scope {
+                            band: self.scopes[site.owner].band,
                             parent: Some(site.owner),
                             ..Scope::default()
                         });
@@ -348,6 +354,7 @@ impl Link {
             && request.glob.is_none()
             && let Some(name) = &request.single
             && let Some(&(child, true)) = self.scopes[from].children.get(name)
+            && (!self.crosses_band(from, site.owner) || self.scopes[child].external)
             && self.scopes[child].manuscript.is_some()
         {
             let alias = imports::alias_name(name.clone(), request.end)?;
@@ -414,6 +421,15 @@ impl Link {
         frame.exported.keys().chain(frame.aliases.0.keys())
     }
 
+    fn wide_declaration(&self, i: usize) -> bool {
+        let item = &self.items[i];
+        let head = match item.kind() {
+            K::BindingStatement | K::ActDeclaration | K::ErrorDeclaration => item.first_child(),
+            _ => None,
+        };
+        visibility(head.as_ref().unwrap_or(item)) == Some(true)
+    }
+
     pub(super) fn origins(
         &self,
         scope: usize,
@@ -421,11 +437,16 @@ impl Link {
         reader: usize,
     ) -> impl Iterator<Item = Origin> + '_ {
         let frame = &self.scopes[scope];
-        let direct = frame.exported.get(name).map(|&i| Origin {
-            key: self.at(i).key(),
-            position: Some(i),
-            private: None,
-        });
+        let external = self.crosses_band(scope, reader);
+        let direct = frame
+            .exported
+            .get(name)
+            .filter(|&&i| !external || self.wide_declaration(i) || self.widened.contains(&i))
+            .map(|&i| Origin {
+                key: self.at(i).key(),
+                position: Some(i),
+                private: None,
+            });
         direct.into_iter().chain(
             frame
                 .aliases
@@ -433,7 +454,7 @@ impl Link {
                 .get(name)
                 .into_iter()
                 .flat_map(|m| m.values())
-                .filter(move |a| self.visible_origin(&a.origin, reader))
+                .filter(move |a| (!external || a.wide) && self.visible_origin(&a.origin, reader))
                 .map(|a| a.origin.clone()),
         )
     }
@@ -550,8 +571,8 @@ impl Link {
     }
 
     // Index the listeners by source and name. Only the first arrival
-    // of a (scope, name, origin) propagates. A later widening affects
-    // this name alone: the next use has its own visibility.
+    // of a (scope, name, origin) propagates within a band. A widening
+    // to pub must also reach consumers in other bands.
     fn forward(&mut self, uses: &[Import]) {
         let mut glob = HashMap::<usize, Vec<usize>>::new();
         let mut named = HashMap::<usize, HashMap<&str, Vec<(usize, usize, &str)>>>::new();
@@ -588,6 +609,7 @@ impl Link {
                     queue.push_back((
                         from,
                         name.clone(),
+                        self.wide_declaration(i),
                         Origin {
                             key: self.at(i).key(),
                             position: Some(i),
@@ -596,22 +618,35 @@ impl Link {
                     ));
                 } else {
                     for alias in frame.aliases.0[name].values() {
-                        queue.push_back((from, name.clone(), alias.origin.clone()));
+                        queue.push_back((from, name.clone(), alias.wide, alias.origin.clone()));
                     }
                 }
             }
         }
-        while let Some((from, name, origin)) = queue.pop_front() {
+        while let Some((from, name, public, origin)) = queue.pop_front() {
             let mut send = |i: usize, j: usize, alias: &str| {
                 let u = &uses[i];
                 let owner = u.site.owner;
                 let (written, effect) = effects::spelling(alias);
                 let frame = &self.scopes[owner];
-                if !self.visible_origin(&origin, owner)
-                    || !effect
-                        && (frame.local.contains_key(alias)
-                            || frame.enums.contains_key(alias)
-                            || frame.types.contains(alias))
+                if !public && self.crosses_band(from, owner) || !self.visible_origin(&origin, owner)
+                {
+                    return;
+                }
+                // `our x; pub use x` widens the declaration itself. A
+                // downstream re-export must learn this before install().
+                if u.wide == Some(true)
+                    && origin.private.is_none()
+                    && let Some(&slot) = frame.exported.get(alias)
+                    && Some(slot) == origin.position
+                    && self.widened.insert(slot)
+                {
+                    queue.push_back((owner, alias.to_owned(), true, origin.clone()));
+                }
+                if !effect
+                    && (frame.local.contains_key(alias)
+                        || frame.enums.contains_key(alias)
+                        || frame.types.contains(alias))
                     || effect && frame.effects.contains_key(written)
                 {
                     return;
@@ -624,6 +659,9 @@ impl Link {
                     .entry(alias.into())
                     .or_default();
                 if let Some(existing) = targets.get_mut(&origin.key) {
+                    if wide && !existing.wide {
+                        queue.push_back((owner, alias.to_owned(), true, origin.clone()));
+                    }
                     existing.wide |= wide;
                     existing.first = existing.first.min(first);
                 } else {
@@ -635,7 +673,7 @@ impl Link {
                             origin: origin.clone(),
                         },
                     );
-                    queue.push_back((owner, alias.to_owned(), origin.clone()));
+                    queue.push_back((owner, alias.to_owned(), wide, origin.clone()));
                 }
             };
             if let Some(routes) = named.get(&from).and_then(|m| m.get(name.as_str())) {

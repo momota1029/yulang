@@ -29,6 +29,8 @@ pub(in super::super) struct Infixes {
     pub(super) names: HashMap<String, HeaderOperator>,
     // Link the very same bytes that supplied the selected operators.
     pub(super) children: HashMap<PathBuf, Child>,
+    #[cfg(not(target_family = "wasm"))]
+    pub(super) resolution: Option<Rc<bands::Resolution>>,
 }
 
 impl Infixes {
@@ -38,6 +40,44 @@ impl Infixes {
 
     pub(in super::super) fn active(&self) -> bool {
         !self.names.is_empty()
+    }
+}
+
+/// A child must use the original entry's lock, even for imports in its
+/// own header. Delay parsing until after the editor checks for reuse.
+pub(in super::super) struct ChildInput<'a, 'b> {
+    pub(super) prepared: Option<Prepared>,
+    pub(super) bands: &'a mut bands::Bands<'b>,
+}
+
+impl ChildInput<'_, '_> {
+    pub(in super::super) fn parse(
+        self,
+        lib: &Prelude,
+        file: &super::super::SourceFile,
+        sources: Option<&Sources>,
+        mut observe: impl FnMut(&Path),
+    ) -> Result<Prepared, Diagnostic> {
+        if let Some(parsed) = self.prepared {
+            return Ok(parsed);
+        }
+        let source = file.0.1.clone();
+        Discovery {
+            lib,
+            sources,
+            bands: self.bands,
+            disk_candidate: &mut observe,
+            active: HashSet::new(),
+        }
+        .parse(source.clone(), Arc::new(scan_header(source)), Some(file))
+    }
+    pub(in super::super) fn surface(
+        self,
+        lib: &Prelude,
+        file: &super::super::SourceFile,
+        sources: Option<&Sources>,
+    ) -> Result<surface::Surface, Diagnostic> {
+        Prelude::prepared_surface(self.parse(lib, file, sources, |_| {})?)
     }
 }
 
@@ -66,26 +106,74 @@ impl Prelude {
         text: Arc<str>,
         path: Option<&Path>,
         sources: Option<&Sources>,
-        mut disk_candidate: impl FnMut(&Path),
+        disk_candidate: impl FnMut(&Path),
     ) -> Result<Prepared, Diagnostic> {
-        Discovery {
+        self.entry_syntax(
+            text,
+            path,
+            sources,
+            disk_candidate,
+            #[cfg(not(target_family = "wasm"))]
+            None,
+        )
+    }
+
+    pub(in super::super) fn surface_for_lock(
+        &self,
+        text: Arc<str>,
+        path: Option<&Path>,
+        #[cfg(not(target_family = "wasm"))] lock: Option<&mut super::super::realm::Lock>,
+    ) -> Result<surface::Surface, Diagnostic> {
+        Self::prepared_surface(self.entry_syntax(
+            text,
+            path,
+            None,
+            |_| {},
+            #[cfg(not(target_family = "wasm"))]
+            lock,
+        )?)
+    }
+
+    fn entry_syntax(
+        &self,
+        text: Arc<str>,
+        path: Option<&Path>,
+        sources: Option<&Sources>,
+        mut disk_candidate: impl FnMut(&Path),
+        #[cfg(not(target_family = "wasm"))] lock: Option<&mut super::super::realm::Lock>,
+    ) -> Result<Prepared, Diagnostic> {
+        let mut bands = bands::Bands {
+            entry: path,
+            #[cfg(not(target_family = "wasm"))]
+            lock,
+            ..Default::default()
+        };
+        let (parsed, infixes) = Discovery {
             lib: self,
             sources,
+            bands: &mut bands,
             disk_candidate: &mut disk_candidate,
             active: HashSet::new(),
         }
-        .parse(text.clone(), Arc::new(scan_header(text)), path)
+        .parse(text.clone(), Arc::new(scan_header(text)), path)?;
+        #[cfg(not(target_family = "wasm"))]
+        let infixes = Infixes {
+            resolution: bands.resolution,
+            ..infixes
+        };
+        Ok((parsed, infixes))
     }
 }
 
-struct Discovery<'a> {
+struct Discovery<'a, 'b> {
+    bands: &'a mut bands::Bands<'b>,
     lib: &'a Prelude,
     sources: Option<&'a Sources>,
     disk_candidate: &'a mut dyn FnMut(&Path),
     active: HashSet<PathBuf>,
 }
 
-impl Discovery<'_> {
+impl Discovery<'_, '_> {
     fn parse(
         &mut self,
         text: Arc<str>,
@@ -109,10 +197,11 @@ impl Discovery<'_> {
                 let failure = |reason| error(&selection.site, Cause::ModuleLoad(Box::new(reason)));
                 // Unrelated loads stay in linker order. A missing source of
                 // binding powers would otherwise be reported as a bad 'like'.
-                let (file, source) = match self.load(&dir, &name) {
+                let (file, source, location) = match self.load(&dir, &name) {
                     Ok(child) => child,
                     Err(reason) => {
-                        if matches!(reason, ModuleError::Cycle(_))
+                        if matches!(name, Target::Band(_))
+                            || matches!(reason, ModuleError::Cycle(_))
                             || header
                                 .operators()
                                 .iter()
@@ -126,7 +215,10 @@ impl Discovery<'_> {
                 };
                 let dependency = Arc::new(scan_header(source.clone()));
                 let exported = |op: &&HeaderOperator| {
-                    op.visibility() != Visibility::Private && op.fixity() == OperatorFixity::Infix
+                    op.visibility() != Visibility::Private
+                        && (!matches!(name, Target::Band(_))
+                            || op.visibility() == Visibility::Public)
+                        && op.fixity() == OperatorFixity::Infix
                 };
                 // Resolve before aliasing. The defining file can see private
                 // declarations and its own imports, the consumer cannot.
@@ -140,6 +232,7 @@ impl Discovery<'_> {
                         source.clone(),
                         dependency.clone(),
                         &selection.site,
+                        location,
                     )?))
                 } else {
                     None
@@ -226,20 +319,63 @@ impl Discovery<'_> {
         Ok((file, infixes))
     }
 
-    fn load(&mut self, dir: &Directories, name: &str) -> Result<(PathBuf, Arc<str>), ModuleError> {
-        let file = dir.select(name, self.sources, &mut *self.disk_candidate)?;
+    fn files(&self) -> Option<&Sources> {
+        self.bands
+            .current
+            .as_ref()
+            .and_then(|here| here.files.as_deref())
+            .or(self.sources)
+    }
+
+    fn load(
+        &mut self,
+        dir: &Directories,
+        target: &Target,
+    ) -> Result<(PathBuf, Arc<str>, Option<bands::Location>), ModuleError> {
+        let (file, location) = match target {
+            Target::Module(name) => {
+                let sources = self
+                    .bands
+                    .current
+                    .as_ref()
+                    .and_then(|here| here.files.as_deref())
+                    .or(self.sources);
+                (dir.select(name, sources, &mut *self.disk_candidate)?, None)
+            }
+            Target::Band(route) => {
+                let (location, path) = self.bands.select(route.clone(), self.sources)?;
+                let file = location.root.join(path);
+                if self.sources.is_none() {
+                    (self.disk_candidate)(&file);
+                }
+                (file, Some(location))
+            }
+        };
+        let sources = match &location {
+            Some(location) => location.files.as_deref().or(self.sources),
+            None => self.files(),
+        };
         if !self.active.is_empty()
-            && files::identity(&file, self.sources).is_ok_and(|key| self.active.contains(&key))
+            && files::identity(&file, sources).is_ok_and(|key| self.active.contains(&key))
         {
             return Err(ModuleError::Cycle(file));
         }
-        let source = match self.sources {
-            Some(files) => files[&file].clone(),
+        let source = match sources {
+            Some(files) => files
+                .get(&file)
+                .ok_or_else(|| ModuleError::MissingBand(file.clone()))?
+                .clone(),
             None => fs::read_to_string(&file)
-                .map_err(|e| ModuleError::Io(file.clone(), e.kind()))?
+                .map_err(|e| {
+                    if location.is_some() && e.kind() == std::io::ErrorKind::NotFound {
+                        ModuleError::MissingBand(file.clone())
+                    } else {
+                        ModuleError::Io(file.clone(), e.kind())
+                    }
+                })?
                 .into(),
         };
-        Ok((file, source))
+        Ok((file, source, location))
     }
 
     fn prepare_child(
@@ -249,21 +385,30 @@ impl Discovery<'_> {
         source: Arc<str>,
         header: Arc<HeaderInfo>,
         site: &Node,
+        location: Option<bands::Location>,
     ) -> Result<Prepared, Diagnostic> {
         // No disk identity is needed until a selected operator requires
         // discovery in its own file. Include the entry on the first descent.
         if self.active.is_empty()
-            && let Some(root) = parent.and_then(|p| files::identity(p, self.sources).ok())
+            && let Some(root) = parent.and_then(|p| files::identity(p, self.files()).ok())
         {
             self.active.insert(root);
         }
         let failure = |reason| error(site, Cause::ModuleLoad(Box::new(reason)));
-        let key = files::identity(file, self.sources)
+        let sources = match &location {
+            Some(location) => location.files.as_deref().or(self.sources),
+            None => self.files(),
+        };
+        let key = files::identity(file, sources)
             .map_err(|e| failure(ModuleError::Io(file.into(), e.kind())))?;
         if !self.active.insert(key.clone()) {
             return Err(failure(ModuleError::Cycle(file.into())));
         }
+        let before = location.map(|loc| self.bands.current.replace(loc));
         let child = self.parse(source.clone(), header, Some(file));
+        if let Some(old) = before {
+            self.bands.current = old;
+        }
         self.active.remove(&key);
         let locate = |mut issue: Diagnostic| {
             issue
@@ -279,6 +424,12 @@ impl Discovery<'_> {
         }
         Ok(child)
     }
+}
+
+#[derive(PartialEq, Eq)]
+enum Target {
+    Module(String),
+    Band(bands::Route),
 }
 
 struct Selection {
@@ -312,7 +463,7 @@ impl Selection {
 
 // A standalone 'mod name;' ends scan_header's preamble. Both it and
 // 'use mod name::...' must select the same file and the same operators.
-fn requests(root: &Node) -> Result<Vec<(String, Selection)>, Diagnostic> {
+fn requests(root: &Node) -> Result<Vec<(Target, Selection)>, Diagnostic> {
     let mut modules = HashSet::new();
     let mut uses = Vec::new();
     for node in root.children() {
@@ -330,25 +481,30 @@ fn requests(root: &Node) -> Result<Vec<(String, Selection)>, Diagnostic> {
                 let Ok(request) = Request::parse(&node) else {
                     continue;
                 };
-                if let [name] = request.names.as_slice() {
+                if let Some(route) = request.route.clone() {
+                    if request.names.is_empty() {
+                        uses.push((Target::Band(route), node, request));
+                    }
+                } else if let [name] = request.names.as_slice() {
                     if file_import(&node).is_some() {
                         modules.insert(name.clone());
                     }
-                    uses.push((node, request));
+                    uses.push((Target::Module(name.clone()), node, request));
                 }
             }
             _ => {}
         }
     }
-    let mut out: Vec<(String, Selection)> = Vec::new();
-    for (node, request) in uses {
-        let name = &request.names[0];
-        if !modules.contains(name) {
+    let mut out: Vec<(Target, Selection)> = Vec::new();
+    for (name, node, request) in uses {
+        if let Target::Module(child) = &name
+            && !modules.contains(child)
+        {
             continue;
         }
-        let index = out.iter().position(|(n, _)| n == name).unwrap_or_else(|| {
+        let index = out.iter().position(|(n, _)| n == &name).unwrap_or_else(|| {
             out.push((
-                name.clone(),
+                name,
                 Selection {
                     site: node.clone(),
                     names: Vec::new(),

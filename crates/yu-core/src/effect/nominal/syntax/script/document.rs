@@ -227,7 +227,9 @@ impl ManuscriptSession {
         render::math_literals(&surface.root, link.as_ref(), literal);
         let mut inputs = Inputs::default();
         let mut key = Key::extract(&surface, &text, link.as_ref(), &mut inputs);
-        let project = if link.is_some() && key.is_some() {
+        // Rebinding a closed set replays ordinary child files in isolation.
+        // A realm/ route also depends on the original entry's root.
+        let project = if link.as_ref().is_some_and(|l| !l.uses_band_routes()) && key.is_some() {
             sources.and_then(|files| Project::remember(files, &surface, &self.parsed))
         } else {
             None

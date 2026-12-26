@@ -120,6 +120,7 @@ impl Imports {
             glob,
             single,
             end,
+            ..
         } = Request::parse(node)?;
         let [owner] = names.as_slice() else {
             return Ok(false);
@@ -186,6 +187,7 @@ fn import_name(n: &Node) -> Result<String, Diagnostic> {
 }
 
 pub(super) struct Request {
+    pub route: Option<bands::Route>,
     pub names: Vec<String>,
     pub glob: Option<Node>,
     pub single: Option<String>,
@@ -207,10 +209,22 @@ impl Request {
         if path.first_child().is_some() {
             names.push(operator_name(&path)?);
         }
-        let end = parts.next();
+        let mut parts = parts.peekable();
+        let end = parts.next_if(|n| n.kind() != K::UseQualifiers);
+        let version = parts
+            .next()
+            .map(|qualifiers| {
+                let version = one(&qualifiers, K::UseVersion)?;
+                let token = tokens(&version)
+                    .next()
+                    .ok_or_else(|| unsupported(&version))?;
+                Ok::<_, Diagnostic>(token.text().to_owned())
+            })
+            .transpose()?;
         if parts.next().is_some() {
             return Err(unsupported(node));
         }
+        let route = bands::Route::parse(&tree, &path, &mut names, version)?;
         // Inspect only immediate group entries. A nested path has its
         // own terminal and must never make the enclosing module a glob.
         let glob = end.as_ref().and_then(|n| match n.kind() {
@@ -224,6 +238,7 @@ impl Request {
             Some(names.pop().ok_or_else(|| unsupported(node))?)
         };
         Ok(Self {
+            route,
             names,
             glob,
             single,
@@ -235,7 +250,7 @@ impl Request {
     // This catalogue entry handles named references; leave glob loading to
     // the existing path until the full bundled export surface is available.
     pub fn reference_names(&self, site: &Node) -> Option<String> {
-        if self.glob.is_some() {
+        if self.route.is_some() || self.glob.is_some() {
             return None;
         }
         let path = self.names.join("::");
@@ -252,6 +267,9 @@ impl Request {
     }
 
     pub fn library(&self) -> Option<(&'static str, Module)> {
+        if self.route.is_some() {
+            return None;
+        }
         Module::values(&self.names.join("::"))
     }
 }

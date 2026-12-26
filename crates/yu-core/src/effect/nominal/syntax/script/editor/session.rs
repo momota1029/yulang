@@ -96,7 +96,7 @@ impl syntax::modules::ChildParser for Reader {
         id: usize,
         file: &syntax::SourceFile,
         sources: Option<&syntax::modules::Sources>,
-        prepared: Option<syntax::modules::infix::Prepared>,
+        prepared: syntax::modules::infix::ChildInput<'_, '_>,
     ) -> Result<Surface, Diagnostic> {
         let Some(files) = &mut self.files else {
             return self.index.child(lib, id, file, sources, prepared);

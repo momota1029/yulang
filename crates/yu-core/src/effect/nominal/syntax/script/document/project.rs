@@ -4,7 +4,6 @@
 //! the usual key before changing any executable inputs.
 use super::super::super::SourceFile;
 use super::*;
-use modules::ChildParser;
 use std::collections::HashSet;
 
 pub(super) struct Project {
@@ -90,7 +89,11 @@ impl Project {
             let file = SourceFile(Arc::new((path.clone(), source.clone())));
             // A miss, including a parse error, always goes back through the
             // loader so it can report errors in the original traversal order.
-            let current = parsed.child(lib, i, &file, Some(sources), None).ok()?;
+            let current = parsed
+                .read(i, &file, || {
+                    lib.surface_at(source.clone(), Some(path), Some(sources))
+                })
+                .ok()?;
             if self.children[i] != Imports::read(&current)?
                 || *plan != FilePlan::read(&current.root, source, i + 1, &mut inputs)?
             {

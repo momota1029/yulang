@@ -254,10 +254,10 @@ impl syntax::modules::ChildParser for Analysis {
         id: usize,
         file: &syntax::SourceFile,
         sources: Option<&syntax::modules::Sources>,
-        prepared: Option<syntax::modules::infix::Prepared>,
+        input: syntax::modules::infix::ChildInput<'_, '_>,
     ) -> Result<syntax::surface::Surface, Diagnostic> {
         debug_assert_eq!(self.files.len(), id + 1);
-        let surface = self.parse(lib, file, file.0.1.clone(), sources, prepared)?;
+        let surface = self.parse(lib, file, file.0.1.clone(), sources, Some((input, file)))?;
         syntax::binders::exports(&surface.root)?;
         Ok(surface)
     }
@@ -281,14 +281,18 @@ impl Analysis {
         path: &Path,
         text: Arc<str>,
         sources: Option<&syntax::modules::Sources>,
-        prepared: Option<syntax::modules::infix::Prepared>,
+        prepared: Option<(
+            syntax::modules::infix::ChildInput<'_, '_>,
+            &syntax::SourceFile,
+        )>,
     ) -> Result<syntax::surface::Surface, Diagnostic> {
         // Even a failed import has a file, tokens, and a place for a diagnostic.
+        let observe = |p: &Path| {
+            self.disk_candidates.insert(p.to_owned());
+        };
         let discovered = match prepared {
-            Some(child) => Ok(child),
-            None => lib.script_syntax(text.clone(), Some(path), sources, |p| {
-                self.disk_candidates.insert(p.to_owned());
-            }),
+            Some((input, file)) => input.parse(lib, file, sources, observe),
+            None => lib.script_syntax(text.clone(), Some(path), sources, observe),
         };
         let (parsed, infixes) = match discovered {
             Ok((file, ops)) => (file, Ok(ops)),

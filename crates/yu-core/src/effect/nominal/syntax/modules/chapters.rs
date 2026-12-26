@@ -9,6 +9,11 @@ pub(super) struct Chapters {
     pub(super) children: bool,
 }
 
+enum Source {
+    Child(String),
+    Band(bands::Route),
+}
+
 impl Loader<'_> {
     pub(super) fn collect_chapters(
         &mut self,
@@ -32,8 +37,10 @@ impl Loader<'_> {
             request
                 .names
                 .push(request.single.ok_or_else(|| unsupported(&tree))?);
-            if tokens(&tree).any(|t| t.kind() == K::ModKw) {
-                files.push((request.names[0].clone(), site.clone()));
+            if let Some(route) = request.route {
+                files.push((Source::Band(route), site.clone()));
+            } else if tokens(&tree).any(|t| t.kind() == K::ModKw) {
+                files.push((Source::Child(request.names[0].clone()), site.clone()));
             }
             self.link
                 .chapters
@@ -42,14 +49,24 @@ impl Loader<'_> {
         }
         // Initializers from the preamble precede chapter initializers.
         // A chapter named std still shadows the bundled namespace.
-        if self.link.scopes[owner].parent.is_none() && !files.iter().any(|(name, _)| name == "std")
+        if self.link.scopes[owner].parent.is_none()
+            && !files
+                .iter()
+                .any(|(source, _)| matches!(source, Source::Child(name) if name == "std"))
         {
             self.load_programs(root)?;
         }
-        for (name, site) in files {
-            if !self.link.scopes[owner].children.contains_key(&name) {
-                let child = self.file(owner, folder, &name, &site)?;
-                self.mount(owner, name, child, &site)?;
+        for (source, site) in files {
+            match source {
+                Source::Band(route) => {
+                    let target = self.band(owner, route, &site)?;
+                    self.link.band_targets.insert(site, target);
+                }
+                Source::Child(name) if !self.link.scopes[owner].children.contains_key(&name) => {
+                    let child = self.file(owner, folder, &name, &site)?;
+                    self.mount(owner, name, child, &site)?;
+                }
+                Source::Child(_) => (),
             }
         }
         Ok(())
@@ -59,9 +76,11 @@ impl Loader<'_> {
 impl Link {
     pub(super) fn resolve_chapters(&mut self) -> Result<(), Diagnostic> {
         for (owner, site, path) in std::mem::take(&mut self.chapters.pending) {
-            let module = self
-                .namespace(self.import_start(owner, &site), &path, &site)
-                .map_err(|e| self.locate(&site, e))?;
+            let module = match self.band_targets.get(&site) {
+                Some(&root) => self.band_namespace(owner, root, &path, &site),
+                None => self.namespace(self.import_start(owner, &site), &path, &site),
+            }
+            .map_err(|e| self.locate(&site, e))?;
             let position = self.scopes[module].manuscript.ok_or_else(|| {
                 self.locate(&site, error(&site, Cause::Unknown("manuscript".into())))
             })?;

@@ -7,8 +7,8 @@ use super::*;
 pub(super) struct Import {
     pub owner: usize,
     pub from: usize,
-    /// The import is itself public.
-    pub again: bool,
+    /// None for lexical use, false for our use, true for pub use.
+    pub again: Option<bool>,
     pub site: Node,
 }
 
@@ -33,21 +33,32 @@ impl Link {
     /// One entry for each module, after the module around it.
     pub(in super::super) fn conversions(&self) -> Vec<Conversions> {
         let mut own = vec![Vec::new(); self.scopes.len()];
-        let mut public = vec![std::collections::BTreeSet::new(); self.scopes.len()];
+        let mut public = vec![std::collections::BTreeMap::new(); self.scopes.len()];
         for (i, item) in self.items.iter().enumerate() {
             if item.kind() == K::CastDeclaration {
                 own[self.owners[i]].push((i, None));
-                if reexports::visibility(item).is_some() {
-                    public[self.owners[i]].insert(i);
+                if let Some(wide) = reexports::visibility(item) {
+                    public[self.owners[i]].insert(i, wide);
                 }
             }
         }
         // Imports can form a cycle, so follow them until nothing is new.
         loop {
             let mut changed = false;
-            for import in self.cast_imports.iter().filter(|import| import.again) {
-                for i in public[import.from].clone() {
-                    changed |= public[import.owner].insert(i);
+            for import in &self.cast_imports {
+                let Some(wide) = import.again else {
+                    continue;
+                };
+                let external = self.crosses_band(import.from, import.owner);
+                for (i, visible) in public[import.from].clone() {
+                    if external && !visible {
+                        continue;
+                    }
+                    let target = &mut public[import.owner];
+                    if target.get(&i).is_none_or(|old| wide && !*old) {
+                        target.insert(i, wide);
+                        changed = true;
+                    }
                 }
             }
             if !changed {
@@ -55,8 +66,11 @@ impl Link {
             }
         }
         for import in &self.cast_imports {
-            let found = public[import.from].iter();
-            own[import.owner].extend(found.map(|&i| (i, Some(import.site.clone()))));
+            let external = self.crosses_band(import.from, import.owner);
+            let found = public[import.from]
+                .iter()
+                .filter(|&(_, wide)| !external || *wide);
+            own[import.owner].extend(found.map(|(&i, _)| (i, Some(import.site.clone()))));
         }
         self.scopes
             .iter()

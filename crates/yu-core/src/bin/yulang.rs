@@ -10,6 +10,9 @@ mod movie;
 #[cfg(feature = "pdf")]
 #[path = "../../examples/math_pdf/cli.rs"]
 mod pdf;
+#[cfg(not(target_family = "wasm"))]
+#[path = "yulang/realm.rs"]
+mod realm;
 use std::{
     env, fs,
     io::{self, IsTerminal},
@@ -175,14 +178,20 @@ fn run() -> Result<ExitCode, String> {
         println!("{count} items, source and draft match, review pending");
         return Ok(ExitCode::SUCCESS);
     }
+    #[cfg(not(target_family = "wasm"))]
+    if args.as_slice().first().is_some_and(|s| s == "realm") {
+        return realm::command(args.as_slice());
+    }
+    let mut start_lock = false;
+    let mut update = false;
     let mut experimental_cps = false;
     let mut script_args = Vec::new();
     let mode = match args.as_slice().first().map(String::as_str) {
-        Some("check" | "test" | "run") => args.next(),
+        Some("check" | "test" | "run" | "lock") => args.next(),
         _ => Some("run".to_owned()),
     };
     let mut output = None;
-    let usage = "usage: yulang [run] [-o PATH] [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE | yulang movie [OPTIONS] FILE";
+    let usage = "usage: yulang [run] [--lock] [-o PATH] [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE | yulang lock [--update] FILE | yulang realm install PATH [--version VERSION] | yulang movie [OPTIONS] FILE";
     let mut types = false;
     let mut full = false;
     let mut print = false;
@@ -198,6 +207,7 @@ fn run() -> Result<ExitCode, String> {
                         script_args.extend(args);
                         break;
                     }
+                    "--lock" if !start_lock => start_lock = true,
                     "--experimental-cps" if !experimental_cps => experimental_cps = true,
                     "--print-roots" if !print => print = true,
                     "-o" if output.is_none() => {
@@ -245,6 +255,20 @@ fn run() -> Result<ExitCode, String> {
                 path = Some("-".into());
             }
         }
+        Some("lock") if cfg!(not(target_family = "wasm")) => {
+            if args.as_slice().first().is_some_and(|s| s == "--update") {
+                args.next();
+                update = true;
+            }
+            path = args.next();
+            if path
+                .as_deref()
+                .is_none_or(|p| p == "-" || p.starts_with("--"))
+                || args.next().is_some()
+            {
+                return Err(usage.into());
+            }
+        }
         Some("check" | "test") => {
             path = args.next();
             if mode.as_deref() == Some("check")
@@ -259,6 +283,13 @@ fn run() -> Result<ExitCode, String> {
             }
         }
         _ => return Err(usage.into()),
+    }
+    if start_lock
+        && (cfg!(target_family = "wasm")
+            || inline.is_some()
+            || path.as_deref().is_none_or(|p| p == "-"))
+    {
+        return Err("--lock requires a source file".into());
     }
     if experimental_cps {
         if !cfg!(feature = "cps-experiment") {
@@ -346,6 +377,17 @@ fn run() -> Result<ExitCode, String> {
             warning.message
         );
     };
+    #[cfg(not(target_family = "wasm"))]
+    if mode.as_deref() == Some("lock") {
+        let file = file.ok_or(usage)?;
+        let mut plan = realm::prepare(file, update)?;
+        let script = prelude()?
+            .check_for_lock(text.clone(), file, &mut plan)
+            .map_err(diagnostic)?;
+        script.warnings().iter().for_each(&mut warn);
+        plan.save(true).map_err(|e| e.to_string())?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if mode.as_deref() == Some("test") {
         let suite = prelude()?
             .compile_tests_at(text.clone(), file)
@@ -382,13 +424,24 @@ fn run() -> Result<ExitCode, String> {
         }
         return Ok(ExitCode::SUCCESS);
     }
+    #[cfg(not(target_family = "wasm"))]
+    let mut plan = file
+        .map(|file| realm::prepare(file, false))
+        .transpose()?
+        .filter(|plan| start_lock || plan.is_tracked());
     let depth = depth.unwrap_or(131_072);
     #[cfg(feature = "cps-experiment")]
     if experimental_cps {
         use std::io::Write;
         use yu_core::effect::nominal::syntax::script::cps::Error;
 
-        let program = prelude()?.compile_cps_program_at(text.clone(), file).map_err(|e| match e {
+        let checked = prelude()?.compile_cps_with_lock(
+            text.clone(),
+            file,
+            #[cfg(not(target_family = "wasm"))]
+            plan.as_mut(),
+        );
+        let program = checked.map_err(|e| match e {
             Error::Script(d) => diagnostic(d),
             Error::OutsideSubset(d) => format!(
                 "{}:{:?}: outside the experimental CPS subset ({:?})\nhint: run without --experimental-cps",
@@ -404,13 +457,22 @@ fn run() -> Result<ExitCode, String> {
             .lock()
             .write_all(&bytes)
             .map_err(|e| format!("stdout: {e}"))?;
+        #[cfg(not(target_family = "wasm"))]
+        realm::after_run(plan, start_lock)?;
         return Ok(ExitCode::SUCCESS);
     }
     let native_file = host == Host::Native && file.is_some();
     let registers = host == Host::Native && !print && output.is_none();
-    let result = RunInput::standard(&text, file, native_file, registers)
-        .map_err(prelude_error)?
-        .warn(&mut warn)
+    let input = RunInput::standard_with_lock(
+        &text,
+        file,
+        native_file,
+        registers,
+        #[cfg(not(target_family = "wasm"))]
+        plan.as_mut(),
+    )
+    .map_err(prelude_error)?;
+    let result = input.warn(&mut warn)
         .execute(|target| {
             let mut out = io::stdout().lock();
             let (script, literals) = match target {
@@ -458,6 +520,8 @@ fn run() -> Result<ExitCode, String> {
                 format!("{}\n{}", runtime_error(run), diagnostic(check))
             }
         })?;
+    #[cfg(not(target_family = "wasm"))]
+    realm::after_run(plan, start_lock)?;
     if print {
         println!("run roots [{}]", result.join(", "));
     }

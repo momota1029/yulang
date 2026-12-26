@@ -54,8 +54,10 @@ impl Directories {
     pub(super) fn search(&self, name: &str, resolved: &Path) -> Search {
         Search {
             source: self.source,
-            within: self.within.clone(),
-            name: name.to_owned(),
+            step: Step::Module {
+                within: self.within.clone(),
+                name: name.to_owned(),
+            },
             resolved: resolved.to_owned(),
         }
     }
@@ -114,27 +116,111 @@ impl Directories {
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(in super::super) struct Search {
     source: usize,
-    within: PathBuf,
-    name: String,
+    step: Step,
     resolved: PathBuf,
 }
 
 #[cfg(not(target_family = "wasm"))]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+enum Step {
+    Module {
+        within: PathBuf,
+        name: String,
+    },
+    Band {
+        route: super::bands::Route,
+        digest: Option<String>,
+        opened: bool,
+    },
+}
+
+#[cfg(not(target_family = "wasm"))]
 impl Search {
-    pub(in super::super) fn repeat(&self, files: &[PathBuf]) -> Option<PathBuf> {
+    pub(super) fn band(
+        source: usize,
+        route: super::bands::Route,
+        resolved: &Path,
+        digest: Option<String>,
+        opened: bool,
+    ) -> Self {
+        Self {
+            source,
+            resolved: resolved.to_owned(),
+            step: Step::Band {
+                route,
+                digest,
+                opened,
+            },
+        }
+    }
+
+    /// Replay aliases too. They may pin distinct version ranges even when
+    /// the first import already supplied their one shared source file.
+    pub(in super::super) fn replay(
+        searches: &[Self],
+        entry: &Path,
+        lock: Option<&mut super::super::realm::Lock>,
+        mut check: impl FnMut(&Path, Option<&str>) -> Option<()>,
+    ) -> Option<()> {
+        use super::bands::{Bands, Location};
         use std::path::Component;
-        let mut folder = Directories::for_file(files.get(self.source)?, self.source)?;
-        for part in self.within.components() {
-            let Component::Normal(name) = part else {
-                return None;
+        if searches.is_empty() {
+            return Some(());
+        }
+        let mut files: Vec<(PathBuf, Option<Location>)> = vec![(entry.to_owned(), None)];
+        let mut bands = Bands {
+            entry: Some(entry),
+            lock,
+            ..Default::default()
+        };
+        for search in searches {
+            let (parent, scope) = files.get(search.source)?;
+            let (path, location, opened) = match &search.step {
+                Step::Module { within, name } => {
+                    let mut folder = Directories::for_file(parent, search.source)?;
+                    for part in within.components() {
+                        let Component::Normal(name) = part else {
+                            return None;
+                        };
+                        folder = folder.inline(name.to_str()?);
+                    }
+                    if !super::super::realm::segment(name) {
+                        return None;
+                    }
+                    let sources = scope.as_ref().and_then(|s| s.files.as_deref());
+                    let file = folder.select(name, sources, |_| {}).ok()?;
+                    (file, scope.clone(), true)
+                }
+                Step::Band {
+                    route,
+                    digest,
+                    opened,
+                } => {
+                    if !route.valid() {
+                        return None;
+                    }
+                    bands.current = scope.clone();
+                    let (location, band) = bands.select(route.clone(), None).ok()?;
+                    if location.digest != *digest {
+                        return None;
+                    }
+                    (location.root.join(band), Some(location), *opened)
+                }
             };
-            folder = folder.inline(name.to_str()?);
+            let sources = location.as_ref().and_then(|s| s.files.as_deref());
+            if identity(&path, sources).ok()? != search.resolved {
+                return None;
+            }
+            if opened {
+                let text = match sources {
+                    Some(files) => Some(files.get(&path)?.as_ref()),
+                    None => None,
+                };
+                check(&path, text)?;
+                files.push((path, location));
+            }
         }
-        if !matches!(Path::new(&self.name).file_name(), Some(name) if name == self.name.as_str()) {
-            return None;
-        }
-        let path = folder.select(&self.name, None, |_| {}).ok()?;
-        (path.canonicalize().ok()? == self.resolved).then_some(path)
+        Some(())
     }
 }
 
@@ -160,7 +246,7 @@ impl ParsedFiles {
             .collect()
     }
 
-    pub(super) fn read(
+    pub(in super::super) fn read(
         &mut self,
         i: usize,
         file: &SourceFile,

@@ -574,12 +574,65 @@ impl Prelude {
         sources: Option<&super::modules::Sources>,
         parsed: Option<&mut (dyn super::modules::ChildParser + 'static)>,
     ) -> Check<Option<super::modules::Link>> {
+        self.link_with_lock(
+            surface,
+            file,
+            test,
+            sources,
+            parsed,
+            #[cfg(not(target_family = "wasm"))]
+            None,
+        )
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[doc(hidden)]
+    pub fn check_for_lock(
+        &self,
+        text: Arc<str>,
+        file: &std::path::Path,
+        lock: &mut super::realm::Lock,
+    ) -> Result<Script, Diagnostic> {
+        let surface = self.surface_for_lock(text.clone(), Some(file), Some(lock))?;
+        let link = self.link_with_lock(&surface, Some(file), false, None, None, Some(lock))?;
+        self.compile_linked(
+            surface,
+            &link,
+            Entry::new(Some(file), Some(&text)),
+            false,
+            None,
+            None,
+            None,
+        )
+    }
+
+    fn link_with_lock(
+        &self,
+        surface: &super::surface::Surface,
+        file: Option<&std::path::Path>,
+        test: bool,
+        sources: Option<&super::modules::Sources>,
+        parsed: Option<&mut (dyn super::modules::ChildParser + 'static)>,
+        #[cfg(not(target_family = "wasm"))] lock: Option<&mut super::realm::Lock>,
+    ) -> Check<Option<super::modules::Link>> {
         let root = &surface.root;
         let sites = &surface.sites;
         (sites.infixes.active()
             || !sites.embeds.is_empty()
             || root.children().any(super::modules::needs_link))
-        .then(|| super::modules::Link::collect(self, root, file, test, sites, sources, parsed))
+        .then(|| {
+            super::modules::Link::collect(
+                self,
+                root,
+                file,
+                test,
+                sites,
+                sources,
+                parsed,
+                #[cfg(not(target_family = "wasm"))]
+                lock,
+            )
+        })
         .transpose()
     }
 

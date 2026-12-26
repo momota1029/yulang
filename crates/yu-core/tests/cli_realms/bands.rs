@@ -1,0 +1,261 @@
+use super::*;
+
+#[test]
+fn different_releases_define_distinct_nominal_types() {
+    let p = Project::new();
+    let source = "pub struct color { value:int }\npub make n = color {value:n}\npub rgb (c:color) = c.value\n";
+    p.install("theme", "1.9.0", source);
+    p.install("theme", "1.10.0", source);
+    let mixed = "use local/theme/colors::make as build_color v1.9.0\nuse local/theme/colors::rgb as read_rgb v1.10.0\nsay: read_rgb (build_color 42)\n";
+    p.write("main.yu", mixed);
+    p.fails(&["run", "main.yu"], "type shape `local/theme@1.9.0/colors::color` is not compatible with required shape `local/theme@1.10.0/colors::color`");
+    p.write("main.yu", &mixed.replace("v1.9.0", "v1.10.0"));
+    assert_eq!(p.ok(&["run", "main.yu"]), "42\n");
+}
+
+#[test]
+fn current_realm_uses_its_own_root_and_pub_surface_once() {
+    let p = Project::new();
+    p.write("realm.toml", "[realm]\nname = \"work\"\n");
+    p.write(
+        "tools/helper.yu",
+        "say \"init\"\nour private_value = 7\npub answer = 42\npub other = 3\n",
+    );
+    p.write("bridge.yu", "pub use realm/tools/helper::answer as again\n");
+    p.write(
+        "docs/paper.yu",
+        r#"mod helper:
+    pub answer = 1
+use realm/tools/helper::{answer, other as extra}
+use realm/bridge::again
+say (answer, extra, again, helper::answer)
+"#,
+    );
+    assert_eq!(p.ok(&["run", "docs/paper.yu"]), "init\n(42, 3, 42, 1)\n");
+    p.write(
+        "docs/paper.yu",
+        "use realm/tools/helper::private_value\nsay private_value\n",
+    );
+    p.fails(&["run", "docs/paper.yu"], "private_value");
+    p.write("bridge.yu", "our use realm/tools/helper::answer as again\n");
+    p.write("docs/paper.yu", "use realm/bridge::again\nsay again\n");
+    p.fails(&["run", "docs/paper.yu"], "again");
+    p.write(
+        "docs/paper.yu",
+        "use realm/tools/helper::*\nsay private_value\n",
+    );
+    p.fails(&["run", "docs/paper.yu"], "private_value");
+}
+
+#[test]
+fn an_explicit_realm_path_does_not_capture_a_lexical_module() {
+    let p = Project::new();
+    p.write(
+        "main.yu",
+        "mod helper:\n    pub answer = 1\nuse realm/helper::answer\nsay answer\n",
+    );
+    p.fails(&["run", "main.yu"], "helper.yu");
+    p.write("helper.yu", "pub answer = 42\n");
+    assert_eq!(p.ok(&["run", "main.yu"]), "42\n");
+    p.write("helper.yu", "pub answer = secret\n");
+    p.write(
+        "main.yu",
+        "my secret = 7\nuse realm/helper::answer\nsay answer\n",
+    );
+    p.fails(&["check", "main.yu"], "secret");
+}
+
+#[test]
+fn self_alias_is_not_a_cross_band_cycle_and_mod_is_not_a_band() {
+    let p = Project::new();
+    p.write("main.yu","pub x = 12\nmod child:\n    use realm/main::x as y\n    pub result = y\nsay child::result\n");
+    assert_eq!(p.ok(&["run", "main.yu"]), "12\n");
+    p.write(
+        "main.yu",
+        "use realm/helper::answer\npub x = 1\nsay answer\n",
+    );
+    p.write("helper.yu", "use realm/main::x\npub answer = x\n");
+    p.fails(&["run", "main.yu"], "Cycle");
+    p.write("helper.yu", "pub answer = 12\n");
+    for src in [
+        "mod helper;\nuse realm/helper::answer",
+        "use realm/helper::answer\nmod helper;",
+    ] {
+        p.write("main.yu", src);
+        p.fails(&["check", "main.yu"], "child module");
+    }
+}
+
+#[test]
+fn local_and_current_routes_do_not_mix_roots() {
+    let p = Project::new();
+    p.write(
+        "libsrc/realm.toml",
+        "[realm]\nname = \"group/theme\"\nversion = \"1.2.3\"\n",
+    );
+    p.write("libsrc/inner.yu", "pub x = 20\n");
+    p.write("libsrc/shared.yu", "pub y = 22\n");
+    p.write(
+        "libsrc/tools/colors.yu",
+        "use realm/inner::x\nuse realm/shared::y\npub answer = x + y\n",
+    );
+    p.ok(&["realm", "install", "libsrc"]);
+    p.write("inner.yu", "pub x = 1\n");
+    p.write(
+        "main.yu",
+        "use local/group/theme/tools/colors::answer v1\nsay answer\n",
+    );
+    assert_eq!(p.ok(&["run", "main.yu"]), "42\n");
+}
+
+#[test]
+fn selecting_an_enum_glob_starts_in_its_band() {
+    let p = Project::new();
+    let colors = "pub enum color:\n    c int\n    z\n";
+    p.install("theme", "1.9.12", colors);
+    p.write("colors.yu", colors);
+    for header in [
+        "use realm/colors::color::*",
+        "use local/theme/colors::color::* v1.9",
+        "use local/theme/colors::color as shade v1\nuse shade::*",
+    ] {
+        p.write(
+            "paper.yu",
+            &format!("{header}\nsay: case c 3:\n    c n -> n\n    z -> 0\n"),
+        );
+        assert_eq!(p.ok(&["run", "paper.yu"]), "3\n");
+    }
+}
+
+#[test]
+fn binding_power_and_implementation_follow_the_same_selected_release() {
+    let p = Project::new();
+    let weak = r#"pub infix (pairing) 2.0.0 2.0.1 = \a -> \b -> a * 10 + b
+pub infix (attach) 3.0.0 3.0.1 = \a -> \b -> a + b
+"#;
+    let strong = weak
+        .replace("2.0.0 2.0.1", "4.0.0 4.0.1")
+        .replace("10", "100");
+    let main =
+        "use local/theme/colors::{pairing as connect, attach} v1\nsay: 1 connect 2 attach 3\n";
+    p.install("theme", "1.0.0", weak);
+    p.write("paper.yu", main);
+    assert_eq!(p.ok(&["run", "--lock", "paper.yu"]), "15\n");
+    p.install("theme", "1.0.1", &strong);
+    p.ok(&["check", "paper.yu"]);
+    assert_eq!(p.ok(&["run", "paper.yu"]), "15\n");
+    p.ok(&["lock", "--update", "paper.yu"]);
+    assert_eq!(p.ok(&["run", "paper.yu"]), "105\n");
+    p.write("ops.yu", weak);
+    p.write(
+        "paper.yu",
+        &main
+            .replace("local/theme/colors", "realm/ops")
+            .replace(" v1", ""),
+    );
+    assert_eq!(p.ok(&["run", "paper.yu"]), "15\n");
+}
+
+#[test]
+fn a_header_in_an_imported_file_uses_the_entrys_lock() {
+    let p = Project::new();
+    let ops = r#"pub infix (pairing) 2.0.0 2.0.1 = \a -> \b -> a * 10 + b
+pub infix (attach) 3.0.0 3.0.1 = \a -> \b -> a + b
+"#;
+    p.install("theme", "1.0.0", ops);
+    p.write(
+        "shared.yu",
+        "use local/theme/colors::* v1\npub value = 3 attach 2 pairing 1\n",
+    );
+    p.write("paper.yu", "use realm/shared::value\nsay value\n");
+    p.write("trial.yu", "mod shared;\nsay shared::value\n");
+    p.ok(&["lock", "paper.yu"]);
+    p.install("theme", "1.0.1", &ops.replace("2.0.0 2.0.1", "4.0.0 4.0.1"));
+    assert_eq!(p.ok(&["run", "paper.yu"]), "51\n");
+    assert_eq!(p.ok(&["run", "trial.yu"]), "24\n");
+    p.ok(&["lock", "--update", "paper.yu"]);
+    assert_eq!(p.ok(&["run", "paper.yu"]), "24\n");
+}
+
+#[test]
+fn widening_is_transitive_but_does_not_leak_a_private_origin() {
+    let p = Project::new();
+    p.write("impls.yu", "our value = 42\npub use value\n");
+    p.write("bridge.yu", "pub use realm/impls::value\n");
+    p.write("paper.yu", "use realm/bridge::value\nsay value\n");
+    assert_eq!(p.ok(&["run", "paper.yu"]), "42\n");
+    p.write("impls.yu", "my value = 42\npub use value\n");
+    p.fails(&["run", "paper.yu"], "value");
+    p.write(
+        "impls.yu",
+        "our mod hidden:\n    pub value = 42\npub use hidden::value\n",
+    );
+    assert_eq!(p.ok(&["run", "paper.yu"]), "42\n");
+    p.write("paper.yu", "use realm/impls::hidden::value\nsay value\n");
+    p.fails(&["run", "paper.yu"], "hidden");
+}
+
+#[test]
+fn an_installed_band_can_use_the_shared_standard_library() {
+    let p = Project::new();
+    p.install(
+        "theme",
+        "1.9.2",
+        "use std::stats::*\npub palette = mean [1,2]\n",
+    );
+    p.write("paper.yu", PAPER);
+    assert_eq!(p.ok(&["run", "--lock", "paper.yu"]), "1.5\n");
+}
+
+#[test]
+fn only_public_conversions_cross_bands_including_reexports() {
+    let p = Project::new();
+    let rule = "my mark = \"n\"\nour cast (n: int): str = mark + n.show\n";
+    let main = "use realm/rules::*\nmy s: str = 4\nsay s\n";
+    p.write("rules.yu", rule);
+    p.write("main.yu", main);
+    p.fails(&["run", "main.yu"], "type mismatch");
+    p.write("rules.yu", &rule.replace("our cast", "pub cast"));
+    assert_eq!(p.ok(&["run", "main.yu"]), "n4\n");
+    p.write("main.yu", &main.replace("rules", "bridge"));
+    p.write("bridge.yu", "our use realm/rules::*\n");
+    p.fails(&["run", "main.yu"], "type mismatch");
+    p.write("bridge.yu", "pub use realm/rules::*\n");
+    assert_eq!(p.ok(&["run", "main.yu"]), "n4\n");
+}
+
+#[test]
+fn an_embedded_chapter_and_its_import_share_the_public_route_and_pin() {
+    let p = Project::new();
+    let chapter = "build/theme/colors/intro.yu";
+    let book = |import: &str, path: &str| {
+        format!(
+            "use std::yumark::format::*\nuse std::yumark::html::*\n{import}\
+             say ((html {{tag:0,}}).render (manuscript::get()))\n...\n\\embed {path}\n"
+        )
+    };
+    p.write(chapter, "emit (manuscript::get())\n...\nfirst\n");
+    p.install("theme", "1.9.12", "pub mod intro;\n");
+    p.write("paper.yu", &book("", "local/theme/colors::intro v1.9"));
+    assert_eq!(p.ok(&["run", "--lock", "paper.yu"]), "<p>first</p>\n");
+    let saved = p.lock();
+    p.write(chapter, "emit (manuscript::get())\n...\nsecond\n");
+    p.install("theme", "1.9.13", "pub mod intro;\n");
+    p.write(
+        "paper.yu",
+        &book("use local/theme/colors::intro as part v1.9\n", "part"),
+    );
+    assert_eq!(p.ok(&["run", "paper.yu"]), "<p>first</p>\n");
+    assert_eq!(p.lock(), saved);
+    p.write("trial.yu", &book("", "realm/build/theme/colors::intro"));
+    assert_eq!(p.ok(&["run", "trial.yu"]), "<p>second</p>\n");
+    p.install("theme", "2.0.0", "our mod intro;\n");
+    for text in [
+        book("", "local/theme/colors::intro v2"),
+        book("use local/theme/colors::intro v2\n", "intro"),
+    ] {
+        p.write("paper.yu", &text);
+        p.fails(&["run", "paper.yu"], "intro");
+        assert_eq!(p.lock(), saved);
+    }
+}

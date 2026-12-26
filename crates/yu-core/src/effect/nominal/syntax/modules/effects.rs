@@ -85,7 +85,8 @@ impl Link {
     pub(super) fn declare_effect(&mut self, position: usize) -> Result<(), Diagnostic> {
         let item = &self.items[position];
         let at = self.at(position);
-        let child = self.scopes[self.owners[position]].parent.is_some();
+        let child = self.scopes[self.owners[position]].parent.is_some()
+            || self.scopes[self.owners[position]].band_name.is_some();
         let path = if child {
             at.qualified_name(&identifier(&head(item)?)?, false)
         } else {

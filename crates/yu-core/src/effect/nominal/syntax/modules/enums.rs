@@ -55,9 +55,18 @@ impl Link {
     }
 
     pub(super) fn can_open_enum(&self, site: &Node) -> bool {
-        file_import(site).is_none()
-            && reexports::visibility(site).is_none()
-            && declarations::glob(site).is_ok()
+        if file_import(site).is_some() || reexports::visibility(site).is_some() {
+            return false;
+        }
+        if self.band_targets.contains_key(site) {
+            return imports::Request::parse(site).is_ok_and(|request| {
+                !request.names.is_empty()
+                    && request
+                        .end
+                        .is_some_and(|n| n.kind() == K::UseGlob && n.first_child().is_none())
+            });
+        }
+        declarations::glob(site).is_ok()
     }
 
     // Resolve the path of an enum that this program declares, or that one
@@ -67,15 +76,25 @@ impl Link {
         owner: usize,
         site: &Node,
     ) -> Result<bool, Diagnostic> {
-        let path = declarations::glob(site)?;
-        let start = self.import_start(owner, site);
-        let key = match path.rsplit_once("::") {
-            None => self.enum_key(start, &path, site)?,
-            Some((module, name)) => {
-                let module: Vec<_> = module.split("::").map(str::to_owned).collect();
-                self.namespace(start, &module, site)
-                    .and_then(|scope| self.export_key(scope, owner, name, site))
-                    .ok()
+        let key = if let Some(&root) = self.band_targets.get(site) {
+            let request = imports::Request::parse(site)?;
+            let Some((name, modules)) = request.names.split_last() else {
+                return Ok(false);
+            };
+            self.band_namespace(owner, root, modules, site)
+                .and_then(|scope| self.export_key(scope, owner, name, site))
+                .ok()
+        } else {
+            let path = declarations::glob(site)?;
+            let start = self.import_start(owner, site);
+            match path.rsplit_once("::") {
+                None => self.enum_key(start, &path, site)?,
+                Some((module, name)) => {
+                    let module: Vec<_> = module.split("::").map(str::to_owned).collect();
+                    self.namespace(start, &module, site)
+                        .and_then(|scope| self.export_key(scope, owner, name, site))
+                        .ok()
+                }
             }
         };
         let Some(key) = key.filter(|key| self.enums.contains_key(key)) else {
@@ -93,6 +112,9 @@ impl Link {
     ) -> Result<bool, Diagnostic> {
         if self.open_linked_enum(owner, site)? {
             return Ok(true);
+        }
+        if self.band_targets.contains_key(site) {
+            return Ok(false);
         }
         let path = declarations::glob(site)?;
         // Give actual modules precedence. A bare enum alias may only be

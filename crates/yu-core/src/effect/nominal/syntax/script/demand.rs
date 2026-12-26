@@ -35,6 +35,8 @@ pub struct RunInput<'a> {
     warn: Option<&'a mut dyn FnMut(&Warning)>,
     #[cfg(not(target_family = "wasm"))]
     request: Option<cache::Request<'a>>,
+    #[cfg(not(target_family = "wasm"))]
+    lock: Option<&'a mut super::super::realm::Lock>,
 }
 
 enum Input<'a> {
@@ -116,6 +118,8 @@ impl Prelude {
             warn: None,
             #[cfg(not(target_family = "wasm"))]
             request: None,
+            #[cfg(not(target_family = "wasm"))]
+            lock: None,
         }
         .execute(execute)
     }
@@ -128,12 +132,33 @@ impl<'a> RunInput<'a> {
         render: bool,
         prefer_registers: bool,
     ) -> Result<Self, Diagnostic> {
+        Self::standard_with_lock(
+            text,
+            file,
+            render,
+            prefer_registers,
+            #[cfg(not(target_family = "wasm"))]
+            None,
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn standard_with_lock(
+        text: &'a Arc<str>,
+        file: Option<&'a Path>,
+        render: bool,
+        prefer_registers: bool,
+        #[cfg(not(target_family = "wasm"))] mut lock: Option<&'a mut super::super::realm::Lock>,
+    ) -> Result<Self, Diagnostic> {
         #[cfg(not(target_family = "wasm"))]
         let request = file
             .filter(|_| prefer_registers)
             .and_then(|path| cache::Request::new(path, text));
         #[cfg(not(target_family = "wasm"))]
-        let input = match request.as_ref().and_then(cache::Request::load) {
+        let input = match request
+            .as_ref()
+            .and_then(|request| request.load(lock.as_deref_mut()))
+        {
             Some(image) => Input::Ready(Box::new(image)),
             None => Input::Check(Prelude::standard()?),
         };
@@ -148,6 +173,8 @@ impl<'a> RunInput<'a> {
             warn: None,
             #[cfg(not(target_family = "wasm"))]
             request,
+            #[cfg(not(target_family = "wasm"))]
+            lock,
         })
     }
 
@@ -171,6 +198,8 @@ impl<'a> RunInput<'a> {
             warn,
             #[cfg(not(target_family = "wasm"))]
             request,
+            #[cfg(not(target_family = "wasm"))]
+            mut lock,
         } = self;
         let lib = match input {
             #[cfg(not(target_family = "wasm"))]
@@ -179,11 +208,29 @@ impl<'a> RunInput<'a> {
             }
             Input::Check(lib) => lib,
         };
+        // A locking run must finish checking before any initialization.
+        #[cfg(not(target_family = "wasm"))]
+        let locking = lock.is_some();
+        #[cfg(target_family = "wasm")]
+        let locking = false;
         let surface = lib
-            .surface_at(text.clone(), file, None)
+            .surface_for_lock(
+                text.clone(),
+                file,
+                #[cfg(not(target_family = "wasm"))]
+                lock.as_deref_mut(),
+            )
             .map_err(ScriptError::Compile)?;
         let link = lib
-            .link_script(&surface, file, false, None, None)
+            .link_with_lock(
+                &surface,
+                file,
+                false,
+                None,
+                None,
+                #[cfg(not(target_family = "wasm"))]
+                lock,
+            )
             .map_err(ScriptError::Compile)?;
         let mut renderer;
         let mut literals = None;
@@ -200,7 +247,7 @@ impl<'a> RunInput<'a> {
             lib
         };
         // The partitioner has no edges for a file's infix bindings.
-        let split = if surface.sites.infixes.active() {
+        let split = if locking || surface.sites.infixes.active() {
             None
         } else {
             Partition::read(&surface.root)

@@ -26,6 +26,8 @@ mod modules;
 mod operators;
 mod patterns;
 mod prelude;
+#[cfg(not(target_family = "wasm"))]
+pub mod realm;
 mod roles;
 mod scalar;
 pub mod script;

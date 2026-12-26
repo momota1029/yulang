@@ -43,6 +43,18 @@ impl Diagnostic {
     /// its numbers mean nothing outside the compiler.
     pub fn summary(&self) -> String {
         match (&self.cause, &self.operation) {
+            (Cause::ModuleLoad(problem), _) => match problem.as_ref() {
+                #[cfg(not(target_family = "wasm"))]
+                super::ModuleError::Realm(why) => why.to_string(),
+                super::ModuleError::MissingBand(path) => {
+                    format!("band source not found: {}", path.display())
+                }
+                super::ModuleError::BandConflict(path) => format!(
+                    "{} cannot be both a child module and a band root",
+                    path.display()
+                ),
+                _ => format!("{:?}", self.cause),
+            },
             (Cause::UnknownInfix(name), _) => {
                 format!("no visible infix operator named `{name}` for `like`")
             }

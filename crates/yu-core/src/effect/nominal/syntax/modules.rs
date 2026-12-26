@@ -10,6 +10,7 @@ use std::{
     rc::Rc,
 };
 
+mod bands;
 mod bundled;
 mod chapters;
 mod conversions;
@@ -34,7 +35,7 @@ pub(super) trait ChildParser {
         id: usize,
         file: &super::SourceFile,
         sources: Option<&Sources>,
-        prepared: Option<infix::Prepared>,
+        input: infix::ChildInput<'_, '_>,
     ) -> Result<super::surface::Surface, Diagnostic>;
     fn finish(&mut self, _count: usize) {}
 }
@@ -46,12 +47,9 @@ impl ChildParser for ParsedFiles {
         id: usize,
         file: &super::SourceFile,
         sources: Option<&Sources>,
-        prepared: Option<infix::Prepared>,
+        input: infix::ChildInput<'_, '_>,
     ) -> Result<super::surface::Surface, Diagnostic> {
-        self.read(id, file, || match prepared {
-            Some(parsed) => Prelude::prepared_surface(parsed),
-            None => lib.surface_at(file.0.1.clone(), Some(file), sources),
-        })
+        self.read(id, file, || input.surface(lib, file, sources))
     }
     fn finish(&mut self, count: usize) {
         self.truncate(count);
@@ -71,6 +69,7 @@ use reexports::{Aliases, Origin, Pending};
 #[derive(Default)]
 pub(super) struct Link {
     entry: Option<Node>,
+    band_targets: HashMap<Node, usize>,
     infixes: HashMap<Node, infix::Infixes>,
     programs: HashMap<ScriptModule, usize>,
     program_roots: HashMap<Node, usize>,
@@ -199,6 +198,10 @@ struct TestReads {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ModuleError {
+    #[cfg(not(target_family = "wasm"))]
+    Realm(super::realm::Error),
+    MissingBand(PathBuf),
+    BandConflict(PathBuf),
     NoDirectory(String),
     Missing(PathBuf, PathBuf),
     Conflict(PathBuf, PathBuf),
@@ -238,6 +241,11 @@ type Locals = HashMap<String, Vec<Local>>;
 
 #[derive(Default)]
 struct Scope {
+    // Only a user source band introduces an external visibility boundary.
+    // The bundled modules and synthetic import tables share their existing
+    // export surface across every importing file.
+    band: Option<usize>,
+    band_name: Option<String>,
     type_scope_root: Option<Node>,
     // The first position that this module or one inside it can hold.
     start: usize,
@@ -277,6 +285,7 @@ fn file_import(node: &Node) -> Option<Node> {
 
 pub(super) fn needs_link(node: Node) -> bool {
     node.kind() == K::ModDeclaration
+        || bands::qualified(&node)
         || file_import(&node).is_some()
         || bundled::request(&node).is_some()
         || (node.kind() == K::UseDeclaration
@@ -305,6 +314,10 @@ impl Link {
             .get(&site.ancestors().last()?)?
             .names
             .get(symbol)
+    }
+
+    pub(super) fn uses_band_routes(&self) -> bool {
+        !self.band_targets.is_empty()
     }
 
     pub(super) fn uses_typeset(&self) -> bool {
@@ -395,6 +408,7 @@ impl Link {
         sites: &Sites,
         sources: Option<&Sources>,
         parsed: Option<&mut (dyn ChildParser + 'static)>,
+        #[cfg(not(target_family = "wasm"))] lock: Option<&mut super::realm::Lock>,
     ) -> Result<Self, Diagnostic> {
         let mut link = Link {
             entry: Some(root.clone()),
@@ -402,15 +416,25 @@ impl Link {
         };
         let mut pending = Vec::new();
         let mut active = HashSet::new();
+        let mut bands = bands::Bands {
+            entry: path,
+            #[cfg(not(target_family = "wasm"))]
+            lock,
+            #[cfg(not(target_family = "wasm"))]
+            resolution: sites.infixes.resolution.clone(),
+            ..Default::default()
+        };
         let folder = path.and_then(|p| Directories::for_file(p, 0));
         if let Some(file) = path.and_then(|p| files::identity(p, sources).ok()) {
             #[cfg(not(target_family = "wasm"))]
             if sources.is_none() {
                 link.disk_entry = Some(file.clone());
             }
+            bands.roots.insert(file.clone(), 0);
             active.insert(file);
         }
         let mut loader = Loader {
+            bands,
             lib,
             test,
             link: &mut link,
@@ -427,6 +451,10 @@ impl Link {
         // metadata needed for grouping, including the fast path for none.
         link.infixes.retain(|_, ops| {
             ops.children.clear();
+            #[cfg(not(target_family = "wasm"))]
+            {
+                ops.resolution = None;
+            }
             ops.active()
         });
         // Module segments are installed by mount after each child is
@@ -1248,6 +1276,12 @@ impl Link {
             }
             current = parent;
         }
+        if let Some(label) = &self.scopes[current].band_name {
+            if public {
+                return None;
+            }
+            path.push(label);
+        }
         path.reverse();
         Some(path.join("::"))
     }
@@ -1437,6 +1471,7 @@ pub(super) fn function(item: &Node) -> bool {
 }
 
 struct Loader<'a> {
+    bands: bands::Bands<'a>,
     lib: &'a Prelude,
     test: bool,
     link: &'a mut Link,
@@ -1456,6 +1491,11 @@ impl Loader<'_> {
     ) -> Result<usize, Diagnostic> {
         let id = self.link.scopes.len();
         self.link.scopes.push(Scope {
+            band: match parent {
+                Some(p) => self.link.scopes[p].band,
+                None if self.link.program_roots.contains_key(root) => None,
+                None => Some(id),
+            },
             parent,
             type_scope_root: Some(root.clone()),
             start: self.link.items.len(),
@@ -1532,7 +1572,13 @@ impl Loader<'_> {
                     continue;
                 }
                 K::UseDeclaration => {
-                    if let Some(tree) = file_import(&node) {
+                    if bands::qualified(&node) {
+                        let route = imports::Request::parse(&node)?
+                            .route
+                            .ok_or_else(|| unsupported(&node))?;
+                        let target = self.band(id, route, &node)?;
+                        self.link.band_targets.insert(node.clone(), target);
+                    } else if let Some(tree) = file_import(&node) {
                         let path = tree
                             .first_child()
                             .filter(|p| p.kind() == K::UsePath)
@@ -1694,15 +1740,47 @@ impl Loader<'_> {
     ) -> Result<usize, Diagnostic> {
         let failure = |e| error(node, Cause::ModuleLoad(Box::new(e)));
         let dir = folder.ok_or_else(|| failure(ModuleError::NoDirectory(name.into())))?;
+        let sources = self
+            .bands
+            .current
+            .as_ref()
+            .and_then(|r| r.files.as_deref())
+            .or(self.sources);
         let file = dir
-            .select(name, self.sources, |path| {
+            .select(name, sources, |path| {
                 if let Some(parser) = &mut self.parsed {
                     parser.disk_candidate(path);
                 }
             })
             .map_err(failure)?;
+        let path = files::identity(&file, sources)
+            .map_err(|e| failure(ModuleError::Io(file.clone(), e.kind())))?;
+        if self.bands.roots.contains_key(&path) && !self.active.contains(&path) {
+            return Err(failure(ModuleError::BandConflict(file)));
+        }
+        self.bands.members.insert(path.clone());
+        #[cfg(not(target_family = "wasm"))]
+        if self.sources.is_none() {
+            self.link.searches.push(dir.search(name, &path));
+        }
+        self.read_file(Some(id), file, path, node)
+    }
+
+    fn read_file(
+        &mut self,
+        parent: Option<usize>,
+        file: PathBuf,
+        path: PathBuf,
+        node: &Node,
+    ) -> Result<usize, Diagnostic> {
+        let failure = |e| error(node, Cause::ModuleLoad(Box::new(e)));
+        let sources = self
+            .bands
+            .current
+            .as_ref()
+            .and_then(|r| r.files.as_deref())
+            .or(self.sources);
         let io = |e: std::io::Error| failure(ModuleError::Io(file.clone(), e.kind()));
-        let path = files::identity(&file, self.sources).map_err(io)?;
         if !self.active.insert(path.clone()) {
             return Err(failure(ModuleError::Cycle(file)));
         }
@@ -1711,7 +1789,7 @@ impl Loader<'_> {
         let prepared = preloaded
             .and_then(|child| child.prepared.as_deref())
             .cloned();
-        let text = match (preloaded, self.sources) {
+        let text = match (preloaded, sources) {
             (Some(child), _) => child.source.clone(),
             (_, Some(files)) => files[&path].clone(),
             _ => fs::read_to_string(&path).map_err(io)?.into(),
@@ -1725,16 +1803,19 @@ impl Loader<'_> {
         };
         // Selection, cycle detection, linking and name resolution are run
         // for every revision. Only parsing of identical bytes is shared.
-        let source = match (&mut self.parsed, prepared) {
-            (Some(parser), prepared) => parser.child(
+        let input = infix::ChildInput {
+            prepared,
+            bands: &mut self.bands,
+        };
+        let source = match &mut self.parsed {
+            Some(parser) => parser.child(
                 self.lib,
                 self.link.sources.len(),
                 &original,
                 self.sources,
-                prepared,
+                input,
             ),
-            (None, Some(parsed)) => Prelude::prepared_surface(parsed),
-            (None, None) => self.lib.surface_at(text, Some(&file), self.sources),
+            None => input.surface(self.lib, &original, self.sources),
         }
         .map_err(locate)?;
         self.link
@@ -1762,13 +1843,9 @@ impl Loader<'_> {
             .source_indices
             .insert(root.clone(), self.link.sources.len());
         self.link.sources.push((root.clone(), original.clone()));
-        #[cfg(not(target_family = "wasm"))]
-        if self.sources.is_none() {
-            self.link.searches.push(dir.search(name, &path));
-        }
         let dirs = Directories::for_file(&file, self.link.sources.len());
         let child = self
-            .collect(Some(id), &root, dirs.as_ref(), &source.sites)
+            .collect(parent, &root, dirs.as_ref(), &source.sites)
             .map_err(locate)?;
         self.active.remove(&path);
         Ok(child)

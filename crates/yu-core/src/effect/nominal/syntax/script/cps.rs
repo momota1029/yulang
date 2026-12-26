@@ -94,11 +94,12 @@ impl Prelude {
         text: Arc<str>,
         file: Option<&std::path::Path>,
     ) -> Result<Program, Error> {
-        let mut result = None;
-        self.cps_root(text, file, Some(Target::Execute(&mut result)))?;
-        result
-            .expect("register selection")
-            .map_err(Error::OutsideSubset)
+        self.compile_cps_with_lock(
+            text,
+            file,
+            #[cfg(not(target_family = "wasm"))]
+            None,
+        )
     }
 
     fn cps_root(
@@ -107,12 +108,63 @@ impl Prelude {
         file: Option<&std::path::Path>,
         target: Option<Target<'_>>,
     ) -> Result<(Option<Script>, Node), Error> {
+        self.cps_root_with_lock(
+            text,
+            file,
+            target,
+            #[cfg(not(target_family = "wasm"))]
+            None,
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn compile_cps_with_lock(
+        &self,
+        text: Arc<str>,
+        file: Option<&std::path::Path>,
+        #[cfg(not(target_family = "wasm"))] lock: Option<&mut super::super::realm::Lock>,
+    ) -> Result<Program, Error> {
+        let mut result = None;
+        self.cps_root_with_lock(
+            text,
+            file,
+            Some(Target::Execute(&mut result)),
+            #[cfg(not(target_family = "wasm"))]
+            lock,
+        )?;
+        result
+            .expect("register selection")
+            .map_err(Error::OutsideSubset)
+    }
+
+    fn cps_root_with_lock(
+        &self,
+        text: Arc<str>,
+        file: Option<&std::path::Path>,
+        target: Option<Target<'_>>,
+        #[cfg(not(target_family = "wasm"))] lock: Option<&mut super::super::realm::Lock>,
+    ) -> Result<(Option<Script>, Node), Error> {
+        #[cfg(not(target_family = "wasm"))]
+        let mut lock = lock;
         let surface = self
-            .surface_at(text.clone(), file, None)
+            .surface_for_lock(
+                text.clone(),
+                file,
+                #[cfg(not(target_family = "wasm"))]
+                lock.as_deref_mut(),
+            )
             .map_err(Error::Script)?;
         let root = surface.root.clone();
         let link = self
-            .link_script(&surface, file, false, None, None)
+            .link_with_lock(
+                &surface,
+                file,
+                false,
+                None,
+                None,
+                #[cfg(not(target_family = "wasm"))]
+                lock,
+            )
             .map_err(Error::Script)?;
         let entry = Entry::new(file, Some(&text));
         let inspection = target.map(super::Inspection::Cps);
