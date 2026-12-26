@@ -95,10 +95,7 @@ impl Objects {
             }
         }
         next.closed = compiled.clone();
-        #[cfg(test)]
-        {
-            next.extended = true;
-        }
+        next.extended = true;
         let objects = next
             .slots
             .iter()

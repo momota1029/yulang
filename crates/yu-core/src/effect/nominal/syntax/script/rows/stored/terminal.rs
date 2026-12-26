@@ -127,9 +127,7 @@ impl Inspection {
             .iter()
             .filter_map(|(_, key)| {
                 match key {
-                    exports::Export::Global(k) => {
-                        d.linked_value(k).and_then(|v| d.stored.original(k, v))
-                    }
+                    exports::Export::Global(k) => d.global_scheme(k),
                     exports::Export::Method(f) => f.inferred.get(),
                 }
                 .map(Arc::as_ptr)

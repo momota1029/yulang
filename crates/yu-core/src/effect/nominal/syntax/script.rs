@@ -1356,12 +1356,12 @@ impl Prelude {
             let position = Some(i);
             if let Some((labels, value)) = headers.get_mut(i).and_then(Option::take) {
                 if has_initializers
-                    && let Some(f) = value.row_definition()
+                    && let Some(f) = value.as_ref().and_then(Data::row_definition)
                     && f.inferred.get().is_none()
                 {
                     deferred.push(f.clone());
                 }
-                if let Data::Function(f) = &value
+                if let Some(Data::Function(f)) = &value
                     && f.erased().is_some()
                 {
                     group.push(f.clone());
@@ -1488,15 +1488,13 @@ impl Prelude {
             .filter_map(Data::row_definition)
             .filter(|f| f.inferred.get().is_some())
             .map(|f| &f.body);
-        d.library.complete(checked)?;
+        let retained = d.deferred.iter().flat_map(|slots| slots.checked());
+        d.library.complete(checked.chain(retained))?;
         let public: exports::Public = public
             .into_iter()
             .map(|(label, key)| {
                 let scheme = match key {
-                    exports::Export::Global(key) => d
-                        .linked_value(&key)
-                        .and_then(|value| d.stored.original(&key, value))
-                        .cloned(),
+                    exports::Export::Global(key) => d.global_scheme(&key).cloned(),
                     exports::Export::Method(f) => f.inferred.get().cloned(),
                 };
                 (label, scheme)
@@ -1765,6 +1763,7 @@ struct Driver<'a> {
     render_code: Option<render::Cache>,
     publish: Vec<Event>,
     globals: Env,
+    deferred: Option<Box<rows::Deferred<'a>>>,
     // Reset at the start of one inference attempt. Even an optional
     // lookup can change its answer after a computed initializer.
     missed_slot: std::cell::Cell<bool>,
@@ -1899,9 +1898,22 @@ impl Driver<'_> {
         Ok(self.global_entry(position, name, site)?.map(|(v, _)| v))
     }
 
+    // A deferred function already has a portable scheme. Publishing
+    // its type alone must not instantiate a definition.
+    fn global_scheme(&self, key: &str) -> Option<&Arc<Scheme>> {
+        self.deferred
+            .as_ref()
+            .and_then(|s| s.scheme(key))
+            .or_else(|| self.stored.original(key, self.linked_value(key)?))
+    }
+
     // Linked reexports keep the canonical key even across library boundaries.
     fn linked_value(&self, key: &str) -> Option<&Data> {
-        let value = self.globals.get(key).or_else(|| self.bundled.imported(key));
+        let value = self
+            .globals
+            .get(key)
+            .or_else(|| self.deferred.as_ref()?.get(key))
+            .or_else(|| self.bundled.imported(key));
         if value.is_none() {
             self.missed_slot.set(true);
         }

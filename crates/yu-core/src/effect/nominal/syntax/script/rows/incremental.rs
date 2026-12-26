@@ -15,6 +15,8 @@ use smallvec::SmallVec;
 #[cfg(test)]
 mod code_tests;
 mod declarations;
+mod deferred;
+pub(in super::super) use deferred::Deferred;
 mod edit;
 #[cfg(test)]
 mod edit_tests;

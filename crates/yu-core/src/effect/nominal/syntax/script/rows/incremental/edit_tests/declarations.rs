@@ -250,6 +250,7 @@ fn paired_declaration_parse() {
                     s.previous.flat.set(None).unwrap();
                 }
                 Declaration::take_opened_lists();
+                Deferred::take_counts();
                 let start = Instant::now();
                 let (script, types) = s.inspect_edit(at..at, insert).unwrap();
                 let elapsed = start.elapsed().as_nanos();
@@ -264,6 +265,7 @@ fn paired_declaration_parse() {
                     assert!(s.previous.objects.extended);
                     assert_eq!(stats.reused_components, 1024);
                     assert_eq!(Declaration::take_opened_lists(), (2, 0));
+                    assert_eq!(Deferred::take_counts(), (1024, 2));
                     assert_eq!(
                         (stats.generated_objects, stats.reindexed_objects),
                         (1, 1024)

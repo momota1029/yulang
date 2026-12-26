@@ -7,7 +7,8 @@ use super::*;
 
 type Names = smallvec::SmallVec<[String; 1]>;
 type Published<'a> = smallvec::SmallVec<[(String, std::borrow::Cow<'a, str>); 1]>;
-pub(super) type Headers<'a> = Vec<Option<(Published<'a>, Data)>>;
+// A deferred function publishes its labels without opening a runtime value.
+pub(super) type Headers<'a> = Vec<Option<(Published<'a>, Option<Data>)>>;
 
 // Expression and operation patterns use distinct path-tail nodes.
 // Split both at the final member, preserving the full companion path.
@@ -63,7 +64,7 @@ pub(super) fn standard_type_path(
         .is_none_or(|part| applied && part.kind() != K::TypePathTail.into())
 }
 
-impl Driver<'_> {
+impl<'link> Driver<'link> {
     pub(super) fn closed_enum_annotation(&self, ty: &Node) -> Option<usize> {
         if ty.children().any(|tail| tail.kind() != K::TypePathTail) {
             return None;
@@ -398,23 +399,52 @@ impl Driver<'_> {
         standard_type_path(self.lib, self.link, ty, path, applied)
     }
 
-    pub(super) fn linked_headers<'a>(
+    fn open_methods(&self) -> impl Iterator<Item = &Rc<bindings::Definition>> {
+        self.methods
+            .iter()
+            .filter(|((owner, _), f)| {
+                (owner.is_empty() && f.inferred.get().is_none())
+                    || (self.shapes.contains_key(*owner) && !self.bundled.has_structure(owner))
+            })
+            .map(|(_, f)| f)
+    }
+
+    pub(super) fn linked_headers(
         &mut self,
-        link: &'a modules::Link,
+        link: &'link modules::Link,
         linked_waits: Option<&mut rows::LinkedWaits>,
         items: &[Node],
         mut revision: Option<(&mut rows::Revision<'_>, &Node)>,
         mut editor: Option<&mut rows::CheckedHeaders>,
-    ) -> Check<(Headers<'a>, bool)> {
+    ) -> Check<(Headers<'link>, bool)> {
         let mut headers = Vec::with_capacity(items.len());
         let mut entry_literals = Vec::new();
         let mut has_initializers = false;
-        let hint = revision.as_ref().map_or(0, |(rev, _)| {
-            rev.previous_components().min(link.file_binding_count())
-        });
+        if let Some((rev, _)) = &revision
+            && editor.is_none()
+            && let Some(slots) = rev.deferred(self, items)
+            && self.open_methods().next().is_none()
+        {
+            self.deferred = Some(slots);
+        }
+        let hint = if self.deferred.is_some() {
+            1
+        } else {
+            revision.as_ref().map_or(0, |(rev, _)| {
+                rev.previous_components().min(link.file_binding_count())
+            })
+        };
         self.globals.names.reserve(hint);
         let mut open = Vec::with_capacity(hint);
         for (i, item) in items.iter().enumerate() {
+            if let Some((name, key)) = self.deferred.as_ref().and_then(|f| f.header(i)) {
+                let mut published = Published::new();
+                if exports::public(item) {
+                    published.push((name.to_owned(), key.into()));
+                }
+                headers.push(Some((published, None)));
+                continue;
+            }
             if let Some(name) = super::super::yumark::anchor_name(item) {
                 let at = link.at(i);
                 let key = at.declaration_key(&name);
@@ -427,7 +457,7 @@ impl Driver<'_> {
                     item,
                 )?;
                 self.globals.insert(key.into_owned(), value.clone());
-                headers.push(Some((label.into_iter().collect(), value)));
+                headers.push(Some((label.into_iter().collect(), Some(value))));
                 continue;
             }
             if item.kind() != K::BindingStatement {
@@ -469,24 +499,20 @@ impl Driver<'_> {
                 }
                 self.globals.insert(key.into_owned(), value.clone());
             }
-            headers.push(Some((published, value)));
+            headers.push(Some((published, Some(value))));
         }
         // Local methods can call these functions and vice versa. The
         // receiver decides the method edge during the ordinary SCC solve.
-        let mut methods: Vec<_> = self
-            .methods
-            .iter()
-            .filter(|((owner, _), f)| {
-                (owner.is_empty() && f.inferred.get().is_none())
-                    || (self.shapes.contains_key(*owner) && !self.bundled.has_structure(owner))
-            })
-            .map(|(_, f)| f.clone())
-            .collect();
+        let mut methods: Vec<_> = self.open_methods().cloned().collect();
         methods.sort_by_key(|f| f.body.text_range().start());
         open.extend(methods);
         self.infer_impl_premises()?;
         let linked_waits = linked_waits.filter(|_| has_initializers);
-        if let Some((rev, root)) = revision
+        if let Some((rev, _)) = revision.as_mut()
+            && self.deferred.is_some()
+        {
+            rev.infer_added(self, &open)?;
+        } else if let Some((rev, root)) = revision
             && rev.prepare(self, root, items, &open)
         {
             self.infer_revision(&open, rev)?;

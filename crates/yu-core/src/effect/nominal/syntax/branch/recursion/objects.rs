@@ -15,8 +15,13 @@ pub(in super::super::super) struct Objects {
     pub generated: usize,
     pub reused: usize,
     pub reindexed: usize,
-    #[cfg(test)]
     pub extended: bool,
+}
+
+impl Objects {
+    pub(in super::super::super) fn acyclic_extension(&self) -> bool {
+        self.extended && !self.closed.iter().any(|&compiled| compiled)
+    }
 }
 
 pub(in super::super::super) struct Cache<'a> {

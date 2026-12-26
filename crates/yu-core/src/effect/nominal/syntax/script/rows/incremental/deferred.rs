@@ -1,0 +1,233 @@
+//! Reopen retained definitions only on a lexical read. The ordinary
+//! solver checks the inserted function even when nothing calls it.
+use super::super::super::bindings::Declaration;
+use super::*;
+use std::{borrow::Cow, cell::OnceCell};
+
+pub(in super::super::super) struct Deferred<'a> {
+    // Statement positions include expressions. The solver's indices do not.
+    slots: Vec<Option<Slot<'a>>>,
+    positions: HashMap<&'a str, usize>,
+    gap: insertion::Insertion,
+    header: GreenNode,
+}
+
+struct Slot<'a> {
+    key: &'a str,
+    declaration: Rc<Declaration>,
+    scheme: Arc<Scheme>,
+    item: Node,
+    body: Node,
+    value: OnceCell<Box<Data>>,
+}
+
+impl Revision<'_> {
+    // Nothing is published by this probe. A miss anywhere, even at the
+    // last dependency, leaves the normal header pass entirely intact.
+    pub(in super::super::super) fn deferred<'a>(
+        &self,
+        d: &Driver<'a>,
+        items: &[Node],
+    ) -> Option<Box<Deferred<'a>>> {
+        let inserted = &self.name_insertion.as_ref()?.statements;
+        let position = inserted.end - 1;
+        let old = &self.old;
+        let edges = old.edges.as_ref()?;
+        let n = edges.len();
+        let link = d.link?;
+        if n == 0
+            || !self.next.objects.acyclic_extension()
+            || old.environment.len() != n
+            || old.entries.len() != n
+            || old.order.as_ref()?.len() != n
+            || link.file_binding_count() != n + 1
+        {
+            return None;
+        }
+        // The new spelling was absent from the whole old file. Require
+        // independence in the other direction too: no lexical occurrence
+        // of any file binding (even a shadowed one) in the new body.
+        let added = items.get(position)?.green();
+        let header = modules::binding_header(&added)?;
+        let rhs = added
+            .children()
+            .filter_map(rowan::NodeOrToken::into_node)
+            .last()?;
+        let mut isolated = true;
+        if !modules::function_header(header)
+            || rhs.kind() != K::BindingBody.into()
+            || !insertion::lexical_tokens(
+                rhs,
+                None,
+                |_| true,
+                |word| {
+                    isolated &= !link.file_binding(word.text());
+                },
+            )
+            || !isolated
+        {
+            return None;
+        }
+
+        let mut slots = Vec::with_capacity(items.len());
+        let mut positions = HashMap::with_capacity(n);
+        let mut at = None;
+        let mut index = 0;
+        for (i, item) in items.iter().enumerate() {
+            if i == position {
+                at = Some(index);
+                slots.push(None);
+                continue;
+            }
+            if item.kind() != K::BindingStatement {
+                slots.push(None);
+                continue;
+            }
+            let prev = if i < inserted.start {
+                i
+            } else {
+                i.checked_sub(inserted.len())?
+            };
+            let declaration = old.declarations.get(prev)?;
+            if !declaration.matches(item) {
+                return None;
+            }
+            let scheme = old.checked_singleton(index, item, edges.get(index)?)?;
+            let name = declaration.name();
+            let Cow::Borrowed(key) = link.at(i).declaration_key(name) else {
+                return None;
+            };
+            let (body, entry) = d.library.declaration_body(name, item)?;
+            if entry.is_some() || positions.insert(key, i).is_some() {
+                return None;
+            }
+            slots.push(Some(Slot {
+                key,
+                declaration: declaration.clone(),
+                scheme: scheme.clone(),
+                item: item.clone(),
+                body,
+                value: OnceCell::new(),
+            }));
+            index += 1;
+        }
+        if index != n {
+            return None;
+        }
+        #[cfg(test)]
+        COUNTS.with(|c| c.set((c.get().0 + n, c.get().1)));
+        Some(Box::new(Deferred {
+            slots,
+            positions,
+            gap: insertion::Insertion { at: at? },
+            header: header.to_owned(),
+        }))
+    }
+
+    pub(in super::super::super) fn infer_added(
+        &mut self,
+        d: &mut Driver<'_>,
+        group: &[Rc<Definition>],
+    ) -> Check<()> {
+        // Keep normal diagnostics, plan tracking and scheme interning.
+        // The independent row has no file targets, so its only temporary
+        // ordinal is zero. Install the full graph only after it succeeds.
+        debug_assert_eq!(group.len(), 1);
+        d.infer_revision(group, self)?;
+        let saved = d.deferred.as_ref().expect("verified insertion");
+        let gap = saved.gap;
+        let edges = self.old.edges.as_ref().unwrap();
+        let order = self.old.order.as_ref().unwrap();
+        debug_assert!(self.next.edges.as_ref().unwrap()[0].is_empty());
+        if let Some(mut c) = self.next.entries.remove(&0) {
+            debug_assert!(c.inputs.dependencies.is_empty());
+            c.inputs.members[0].0 = gap.at;
+            self.next.entries.insert(gap.at, c);
+        }
+        self.insertion = Some(gap);
+        self.added_header = Some(saved.header.clone());
+        self.next.edges = Some(Rc::new(gap.reindex(
+            edges,
+            |_| Candidates::new(),
+            &mut self.stats.reindexed_edges,
+        )));
+        self.next.order = gap.extend_order(order, &[]).map(Rc::new);
+        if gap.at < edges.len() {
+            self.next.entries.reserve(edges.len());
+        }
+        self.retained.extend(0..edges.len());
+        self.stats.reused_components = order.len();
+        self.stats.reused = edges.len();
+        self.stats.shared_declarations = edges.len();
+        Ok(())
+    }
+}
+
+impl Snapshot {
+    // A complete set of portable singleton outputs and an acyclic graph
+    // allow the same ordered input check in the old numbering. No target
+    // is unresolved, and the insertion preserves every old lexical edge.
+    fn checked_singleton(&self, i: usize, item: &Node, edges: &[usize]) -> Option<&Arc<Scheme>> {
+        let c = self.entries.get(&i)?;
+        let ([(j, syntax)], [scheme]) = (&c.inputs.members[..], &c.output[..]) else {
+            return None;
+        };
+        if i != *j
+            || !std::ptr::eq(&**syntax, item.green().as_ref())
+            || edges.len() != c.inputs.dependencies.len()
+        {
+            return None;
+        }
+        for (&target, (saved, interface)) in edges.iter().zip(&c.inputs.dependencies) {
+            if target == i
+                || target != *saved
+                || !Arc::ptr_eq(self.entries.get(&target)?.output.first()?, &interface.0)
+            {
+                return None;
+            }
+        }
+        Some(scheme)
+    }
+}
+
+impl<'a> Deferred<'a> {
+    pub(in super::super::super) fn header(&self, i: usize) -> Option<(&str, &'a str)> {
+        let slot = self.slots[i].as_ref()?;
+        Some((slot.declaration.name(), slot.key))
+    }
+
+    pub(in super::super::super) fn get(&self, key: &str) -> Option<&Data> {
+        let &i = self.positions.get(key)?;
+        let slot = self.slots[i].as_ref()?;
+        Some(slot.value.get_or_init(|| {
+            #[cfg(test)]
+            COUNTS.with(|c| c.set((c.get().0, c.get().1 + 1)));
+            let f = slot
+                .declaration
+                .definition(i, &slot.item, slot.body.clone(), None);
+            assert!(f.inferred.set(slot.scheme.clone()).is_ok());
+            Box::new(Data::Function(f))
+        }))
+    }
+
+    pub(in super::super::super) fn scheme(&self, key: &str) -> Option<&Arc<Scheme>> {
+        Some(&self.slots[*self.positions.get(key)?].as_ref()?.scheme)
+    }
+
+    pub(in super::super::super) fn checked(&self) -> impl Iterator<Item = &Node> {
+        self.slots.iter().flatten().map(|slot| &slot.body)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    // Count checked slots separately from actual definition construction.
+    static COUNTS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+#[cfg(test)]
+impl Deferred<'_> {
+    pub(super) fn take_counts() -> (usize, usize) {
+        COUNTS.with(|c| c.take())
+    }
+}

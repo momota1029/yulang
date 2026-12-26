@@ -21,6 +21,7 @@ impl Prelude {
             cells: Default::default(),
             publish: Vec::new(),
             globals: Env::default(),
+            deferred: None,
             missed_slot: Default::default(),
             with_plans: Default::default(),
             decisions: Default::default(),

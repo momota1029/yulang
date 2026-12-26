@@ -86,7 +86,18 @@ impl Declaration {
     ) -> Option<(String, Data)> {
         debug_assert!(self.matches(item));
         let (body, entry) = d.library.declaration_body(&self.name, item)?;
-        let f = Definition {
+        let f = self.definition(position, item, body, entry);
+        Some((self.name.to_string(), Data::Function(f)))
+    }
+
+    pub(in super::super) fn definition(
+        self: &Rc<Self>,
+        position: usize,
+        item: &Node,
+        body: Node,
+        entry: Option<usize>,
+    ) -> Rc<Definition> {
+        Rc::new(Definition {
             inferred: Default::default(),
             lifted: Default::default(),
             scheme: None,
@@ -103,7 +114,6 @@ impl Declaration {
             receiver: None,
             result: None,
             local_loop: None,
-        };
-        Some((self.name.to_string(), Data::Function(Rc::new(f))))
+        })
     }
 }

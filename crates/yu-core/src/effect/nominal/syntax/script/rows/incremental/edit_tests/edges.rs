@@ -279,3 +279,48 @@ fn never_inherit_a_plain_index_across_an_import_or_annotation() {
     assert_eq!(change(&mut s, &mut src, "", "\nour c x = b x"), "1\n");
     check(&s, &src, 1, 1);
 }
+
+#[test]
+fn public_schemes_do_not_open_their_definitions() {
+    let base = "our leaf x = 7\nmy relay x = leaf x\nour twice x = relay (relay x)\nour idle x = x";
+    for (suffix, opened, stdout) in [
+        ("", 0, ""),
+        ("\nsay (leaf 5)\nsay (leaf 8)", 1, "7\n7\n"),
+        ("\nsay (twice 5)\nsay (leaf 3)", 3, "7\n7\n"),
+    ] {
+        let mut src = format!("{base}{suffix}");
+        let mut s = initial(&src);
+        for (at, line) in [
+            (src.find("our twice").unwrap(), "our café z = 3\n"),
+            (
+                src.len() + "our café z = 3\n".len(),
+                "\n()\nour fin z = false",
+            ),
+        ] {
+            let old = s.previous.entries.len();
+            src.insert_str(at, line);
+            Deferred::take_counts();
+            assert_eq!(compare(&mut s, &src), stdout);
+            assert_eq!(Deferred::take_counts(), (old, opened));
+            assert_eq!((s.stats().solved, s.stats().reused), (1, old));
+            check(&s, &src, 1, 3);
+        }
+    }
+}
+
+#[test]
+fn dependent_or_recursive_insertions_keep_the_full_solver_group() {
+    let base = "our leaf x = 7\nour client x = leaf x\nsay (client 0)";
+    for line in [
+        "our fresh y = client (leaf y)",
+        "our fresh y = fresh (client y)",
+    ] {
+        let mut s = initial(base);
+        let next = format!("{line}\n{base}");
+        Deferred::take_counts();
+        assert_eq!(compare(&mut s, &next), "7\n");
+        assert_eq!(Deferred::take_counts(), (0, 0));
+        check(&s, &next, 1, 1);
+        assert_eq!(s.previous.edges.as_ref().unwrap()[0].len(), 2);
+    }
+}

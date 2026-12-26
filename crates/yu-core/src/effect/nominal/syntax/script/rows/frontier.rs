@@ -40,7 +40,7 @@ impl Driver<'_> {
         let pending: Vec<_> = headers
             .iter()
             .flatten()
-            .filter_map(|(_, v)| v.row_definition())
+            .filter_map(|(_, v)| v.as_ref()?.row_definition())
             .filter(|f| f.inferred.get().is_none())
             .collect();
         if pending.is_empty() {
