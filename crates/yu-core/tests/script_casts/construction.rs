@@ -104,6 +104,21 @@ fn lookahead_links_uses_and_leaves_independent_names_alone() {
 }
 
 #[test]
+fn a_later_use_of_either_input_can_fix_the_shared_element_type() {
+    for name in ["b", "a", "both"] {
+        let src = format!(
+            "{RULES}\nmy a=[1]\nmy b=[2]\nmy both=a+b\nmy fixed:list user_id={name}\n(both[0].raw,both[1].raw)"
+        );
+        check(&src, &[], &["(1, 2)"]);
+    }
+    results(
+        "my a=[u]\nmy b=[u]\nmy c=[u]\nmy ab=a+b\nmy bc=b+c\nmy alias=c\nmy fixed:list int=alias\nab",
+        "[7, 7]",
+    );
+    refused("my a:list int=[1]\nmy b=[2]\nmy both=a+b\nmy fixed:list user_id=b");
+}
+
+#[test]
 fn a_branch_or_a_nested_parameter_does_not_erase_the_inner_sites() {
     for (body, want) in [
         ("my xs = [[u]]\nmy ys:list (list int) = xs\nys", "[[7]]"),
