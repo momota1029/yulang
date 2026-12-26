@@ -1,6 +1,6 @@
 # 型付きの表を列ごとに扱う
 
-[統計ライブラリの入口](README.md) ／ [店舗表を結合して予測する例](dataframe.yu) ／ [文字列の表を使う場合](preparation.md) ／ [検査と計測](../../notes/verification/2026-12-26-dataframe.md)
+[統計ライブラリの入口](README.md) ／ [店舗表を結合して予測する例](dataframe.yu) ／ [文字列の表を使う場合](preparation.md) ／ [検査と計測](../../notes/verification/2026-12-26-dataframe.md) ／ [前後の行の検査](../../notes/verification/2026-12-26-dataframe-offsets.md)
 
 ## 読み込みと列の選択　`std::stats::dataframe`
 
