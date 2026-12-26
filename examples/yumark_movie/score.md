@@ -37,7 +37,8 @@ yulang wav examples/yumark_movie/retune.yu -o retune.wav
 
 動画原稿の `write_movie` は場面と尺をそのまま使う。打楽器のノイズは Rust 版で毎回同じ波形になり、
 動画版とは少し異なる。台詞、録音、外部音源を含む原稿は `yulang movie --score` で書き出す。
-現在の `wav` は曲全体をメモリ上で混ぜるため、上限は約 23 分 18 秒。
+現在の `wav` は曲全体をメモリ上で混ぜる。512 MiB の上限で、通常は約 23 分 18 秒、
+リバーブ用にもう一組のステレオ音声を持つときは約 11 分 39 秒まで扱える。
 
 ### 演奏をエフェクトで書く
 
@@ -90,11 +91,74 @@ my cells = fold_music 0 count: song()
 `transcribe` と `fold_music` で 1 回ずつ呼ぶと `song()` も 2 回走る。抽選などの結果を共有したいときは、
 一度 `transcribe` で受け取り、その譜面を `phrase` で送り直す。
 
+演奏の一部をまとめて変形し、外側の演奏に返すには `replay` を使う。
+次の例では、先にソを鳴らし、ミ・ドを逆順にしてド・ミを続ける。
+外側の `fold_music` からは逆順にした部分が一つの譜面として見える。
+
+~~~text
+my answer = transcribe:
+    note 7 2
+    replay retrograde:
+        note 4 1
+        note 0 1
+~~~
+
+[6 秒の問いと答え](reply.yu) は、`replay retrograde: question()` で曲の前半を逆から弾き、
+全体を左から右へ動かしながらこだまと余韻を重ねる。末尾の `mod test` で音順、声部数、長さを検査する。
+
 ~~~sh
 yulang test examples/yumark_movie/sprout.yu
 yulang wav examples/yumark_movie/sprout.yu -o sprout.wav
+yulang test examples/yumark_movie/reply.yu
+yulang wav examples/yumark_movie/reply.yu -o reply.wav
 yulang run -o garden.pdf examples/yumark_movie/garden.yu
 yulang movie examples/yumark_movie/garden.yu --score -o garden.mp4
+~~~
+
+### こだまと余韻を重ねる
+
+[鈴の音を聴き比べる](previews/rooms.mp4?raw=true) ・ [原稿](rooms.yu)
+
+| 開始 | 演奏 | 譜面 |
+| ---: | --- | --- |
+| 0 秒 | `dry` | 鈴が 1 声 |
+| 3 秒 | `reverb 35 dry` | 1 声のまま。休符に響きが残る |
+| 6 秒 | `echo 2 3 dry` | 2 マスずつ遅れて 3 声が加わる |
+| 10.5 秒 | `reverb 35: echo 2 3 dry` | 4 声が同じ部屋で響く |
+
+~~~text
+use std::mark::movie::*
+use std::mark::performance::*
+use std::mark::score::*
+
+my bell = track("tines",read_score("7 14 . 16 - 9 . 12 . . . ."))
+my song = reverb 35: echo 2 3 bell
+write_audio 120
+conduct song
+~~~
+
+`echo 間隔 回数 演奏` の間隔はその演奏のマス数で指定する。1 マス以上、回数は 0 以上。
+返ってくるたびに音量は前の 60% になる。元の演奏が 12 マスなら、最後の声は原音の 6 マス後に始まり、
+全体で 18 マスになる。合奏を渡すと、全声部がひとまとまりで返ってくる。
+`parts song` で声部ごとの譜面を取り出せる。`\piano_roll(song)` には演奏をそのまま渡せる。
+
+`echo 2 3: mark "鈴" bell` と書くと、`\on("鈴")` は原音と各こだまの頭、`\hits("鈴")` は
+それぞれの発音に反応する。同じフレームに重なる発音は一度だけ光る。
+`mark "鈴": echo 2 3 bell` と書けば、`\on("鈴")` は全体の頭で一度だけ反応する。
+音色、音量、定位の変化も各声の開始位置に合わせて動く。テンポは全声で共有する。
+最後のこだままで同じテンポ変化に含めるには `tempo (ramp 9 80 120): echo 2 3 bell` と書く。
+
+`reverb 35` は原音を残し、音量と定位を反映した音の 35% を残響用に送る。
+指定は 0〜100 の整数で、0 で解除できる。`parallel [reverb 35 bell, bass line]` なら鈴だけにかかる。
+譜面、印、打点、曲の長さは変わらない。余韻は次の区間に続き、曲末で切れる。
+最後まで響きを聴くには、上の例の末尾のように休符を足す。
+
+声部を `track` や `keys` で作ると、音量の倍率と残響の初期値が入る。
+`voice` レコードを直接組み立てている原稿では、`level:1.0,send:0` をフィールドに加える。
+
+~~~sh
+yulang wav examples/yumark_movie/rooms.yu -o rooms.wav
+yulang movie examples/yumark_movie/rooms.yu --score -o rooms.mp4
 ~~~
 
 ## 演奏を組み立てて聴く

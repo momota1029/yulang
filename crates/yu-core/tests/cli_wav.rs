@@ -283,7 +283,40 @@ conduct: sequence [keys: rest 1,band,band]
 }
 
 #[test]
-fn reject_conflicting_parallel_clocks_and_an_out_of_range_interior_peak() {
+fn echoes_restart_the_curve_and_the_room_only_adds_sound() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    fs::write(
+        dir.join("room.yu"),
+        r#"use std::mark::movie::*
+use std::mark::score::*
+use std::mark::performance::*
+my tone = envelope 0.0 0.0: decay 0.0: harmonics [0.5]
+my dry = track(division=4,pan=-100,tone,read_score(root=69,"0 . . ."))
+my calls = echo 2 2: gain (ramp 1 80 20) dry
+write_audio 120
+conduct: sequence [calls,reverb 35 calls]
+"#,
+    )
+    .unwrap();
+    let output = wav(dir).arg("room.yu").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let track = samples(&dir.join("room.wav"), 96_000);
+    let (dry, wet) = track.split_at(48_000);
+    assert!(dry.iter().all(|f| f[1] == 0));
+    assert!(dry[..6000].iter().any(|f| f[0] > 5000));
+    for (delay, level) in [(12_000, 0.6), (24_000, 0.36)] {
+        for (a, b) in dry[..12_000].iter().zip(&dry[delay..]) {
+            assert!((f64::from(a[0]) * level - f64::from(b[0])).abs() < 2.0);
+        }
+    }
+    assert_eq!(dry[..1423], wet[..1423]);
+    assert!(dry[30_000..].iter().all(|f| *f == [0, 0]));
+    assert!(wet[30_000..].iter().any(|f| f[1] != 0));
+}
+
+#[test]
+fn reject_conflicting_clocks_and_out_of_range_controls() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     let prelude = r#"use std::mark::movie::*
@@ -295,6 +328,9 @@ write_audio 120
 "#;
     for (bad, expected) in [
         ("parallel [fast, fast]", "parallel needs one clock"),
+        ("echo 0 3 base", "echo needs a positive gap"),
+        ("echo 2 (-1) base", "echo needs a nonnegative copy count"),
+        ("reverb 101 base", "reverb needs a send in 0..100"),
         (
             r"gain (curve 2: \t -> 920.0*t*(1.0-t)) base",
             "gain needs values in 0..200",

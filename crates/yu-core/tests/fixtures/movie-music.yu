@@ -1,6 +1,7 @@
 use std::mark::music::*
 use std::mark::score::*
 use std::mark::compose::{chain}
+use std::mark::performance::*
 
 my riff = read_score(edo=53,root=65,". 0,4,7 - .")
 my play_riff() =
@@ -56,3 +57,39 @@ mod test music:
             phrase: retrograde inside
         10 assert_eq p.cells
         [0,2,2,3,4,6,8,10] assert_eq slots p
+    my replay_once =
+        my p = transcribe:
+            note 0 1
+            replay retrograde: play_riff()
+        [0,1,1,2,3,5,7,9] assert_eq slots p
+        riff.events[0].tones[1].hz assert_eq p.events[2].tones[1].hz
+        [16] assert_eq fold_music [] lengths: replay (augment 2): play_riff()
+    my echo_lanes =
+        my song = echo 2 3: mark "bell": keys take
+        my lanes = parts song
+        4 assert_eq builtin::length lanes
+        14 assert_eq song.cells
+        for i in 0..<4:
+            14 assert_eq lanes[i].cells
+            2*i assert_eq lanes[i].events[0].start
+            2*i assert_eq song.marks[i].start
+            my (cell,_) = song.marks[i].attacks[1]
+            (4+2*i) assert_eq cell
+        true assert_eq (song.tracks[3].level < song.tracks[2].level)
+    my room =
+        my song = reverb 35: echo 2 0: mark "bell": keys take
+        35 assert_eq song.tracks[0].send
+        1 assert_eq builtin::length song.tracks
+        1 assert_eq builtin::length song.marks
+        slots(take) assert_eq slots(parts(song)[0])
+        0 assert_eq (reverb 0 song).tracks[0].send
+    my clocks =
+        my band = parallel [keys take,drums: read_drums "X.x."]
+        my looped = echo 3 1: tempo (ramp 4 80 100): reverb 40 band
+        my section = gain (ramp 4 60 40): pan (ramp 4 0 50) looped
+        my song = sequence [section,section]
+        2 assert_eq builtin::length song.tempos
+        8 assert_eq builtin::length song.tracks
+        14 assert_eq song.tracks[7].start
+        0.6 assert_eq song.tracks[7].level
+        40 assert_eq song.tracks[7].send

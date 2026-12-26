@@ -9,7 +9,7 @@ pub struct movement {start:int, path:automation}
 pub struct tempo_span {start:int, cells:int, path:automation}
 pub struct voice {
     part:score, sound:sound_source, start:int, gain:int, pan:int,
-    volume:opt movement, position:opt movement
+    volume:opt movement, position:opt movement, level:float, send:int
 }
 pub struct music_mark {name:str, start:int, cells:int, attacks:list (int,bool)}
 pub struct performance {
@@ -59,7 +59,7 @@ my automate(level:bool, path:automation, song:performance) =
     my tracks = song.tracks.map: \v ->
         my volume = if level: value else: v.volume
         my position = if level: v.position else: value
-        voice {part:v.part,sound:v.sound,start:v.start,gain:v.gain,pan:v.pan,volume,position}
+        voice {part:v.part,sound:v.sound,start:v.start,gain:v.gain,pan:v.pan,volume,position,level:v.level,send:v.send}
     performance {division:song.division,cells:song.cells,tracks,tempos:song.tempos,marks:song.marks}
 
 pub tempo(path:automation, song:performance) =
@@ -88,7 +88,7 @@ pub track({division=2,gain=50,pan=0}, sound, part:score) =
     if part.cells < 1: builtin::abort "track needs a nonempty score"
     if gain < 0 or gain > 200: builtin::abort "track needs gain in 0..200"
     if pan < -100 or pan > 100: builtin::abort "track needs pan in -100..100"
-    my line = voice {part,sound:as_sound sound,start:0,gain,pan,volume:nil,position:nil}
+    my line = voice {part,sound:as_sound sound,start:0,gain,pan,volume:nil,position:nil,level:1.0,send:0}
     performance {division,cells:part.cells,tracks:[line],tempos:[],marks:[]}
 
 pub keys part = track("keys",part)
@@ -101,6 +101,35 @@ pub parallel pieces = combine false pieces
 pub sequence pieces = combine true pieces
 -- 演奏の長さを拍数で返す。1拍に満たない端数も含む。
 pub beats(song:performance) = 1.0*song.cells/song.division
+
+// Keep the echo level separate so that a later gain curve still fades each copy.
+my mix(v:voice, level:float, send:int) =
+    voice {
+        part:v.part,sound:v.sound,start:v.start,gain:v.gain,pan:v.pan,
+        volume:v.volume,position:v.position,level,send
+    }
+
+-- 音だけに部屋の響きを加える。譜面・印・演奏時間は変えない。
+pub reverb(amount:int, song:performance) =
+    if amount < 0 or amount > 100: builtin::abort "reverb needs a send in 0..100"
+    my tracks = song.tracks.map: \v -> mix v v.level amount
+    performance {division:song.division,cells:song.cells,tracks,tempos:song.tempos,marks:song.marks}
+
+-- 指定したマス数ずつ遅れて、小さくなる声部を元の演奏に重ねる。
+pub echo(gap:int, copies:int, song:performance) =
+    if gap < 1: builtin::abort "echo needs a positive gap in cells"
+    if copies < 0: builtin::abort "echo needs a nonnegative copy count"
+    my $level = 1.0
+    my $layers = [song]
+    for i in 0..<copies:
+        &level = $level*0.6
+        my factor = $level
+        my tracks = song.tracks.map: \v -> mix v (v.level*factor) v.send
+        // Share the original clock. Sequence shifts marks and control origins too.
+        my wait = performance {division:song.division,cells:gap*(i+1),tracks:[],tempos:[],marks:[]}
+        my copy = performance {division:song.division,cells:song.cells,tracks,tempos:[],marks:song.marks}
+        &layers += [sequence [wait,copy]]
+    parallel $layers
 
 // Durations stay integral on the least common subdivision. Only the next
 // section waits for the longest voice. No short voice is stretched to fit.
@@ -137,7 +166,7 @@ my combine(serial:bool, pieces:list performance) =
             my part = if scale == 1: v.part else: augment scale v.part
             my volume = move offset scale v.volume
             my position = move offset scale v.position
-            &tracks += [voice {part,sound:v.sound,start,gain:v.gain,pan:v.pan,volume,position}]
+            &tracks += [voice {part,sound:v.sound,start,gain:v.gain,pan:v.pan,volume,position,level:v.level,send:v.send}]
         my stop = offset+scale*p.cells
         if stop > $cells: &cells = stop
     performance {division,cells:$cells,tracks:$tracks,tempos:$tempos,marks:$marks}

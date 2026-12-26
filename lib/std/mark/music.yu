@@ -61,3 +61,7 @@ pub transcribe(song:[playing] _) =
     my parts = fold_music [] append song
     if builtin::length parts == 0: builtin::abort "transcribe needs at least one note, phrase or pause"
     chain parts
+
+-- 演奏を一度だけ受け取り、譜面全体を変換して外側のハンドラに送る。
+pub replay(change:score -> score, song:[playing] _) =
+    phrase: change: transcribe song

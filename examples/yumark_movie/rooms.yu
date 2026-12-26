@@ -1,0 +1,35 @@
+use std::mark::music::*
+use std::mark::score::*
+use std::mark::performance::*
+use std::mark::movie::*
+
+my call() =
+    note 7 1
+    phrase: read_score("14 . 16 -")
+    note 9 1
+    pause 1
+    note 12 1
+    pause 4
+
+my dry = mark "鈴": track("tines",transcribe: call())
+my replies = echo 2 3 dry
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\my listen_to title song:
+    \scene:
+        \piano_roll(title=title,song)
+
+    \hits("鈴"):
+        \ripple(x=320,y=315,width=3,22)
+
+    \conduct(song)
+
+\listen_to("鈴ひとつ",dry)
+
+\listen_to("余韻だけ　reverb 35",reverb 35 dry)
+
+\listen_to("こだま　echo 2 3",replies)
+
+\listen_to("こだまにも余韻を",reverb 35 replies)

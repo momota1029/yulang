@@ -3,6 +3,7 @@
 mod device;
 #[cfg(feature = "playback")]
 pub(super) mod play;
+mod reverb;
 mod synth;
 mod timeline;
 
@@ -71,17 +72,26 @@ impl Write for Capture<'_> {
     }
 }
 
-fn mix(commands: &[Vec<u8>]) -> Result<Vec<[f32; 2]>, String> {
-    let score = timeline::read(commands)?;
+fn buffer(length: usize) -> Result<Vec<[f32; 2]>, String> {
     let mut track = Vec::new();
     track
-        .try_reserve_exact(score.length)
+        .try_reserve_exact(length)
         .map_err(|e| format!("cannot allocate mix: {e}"))?;
-    track.resize(score.length, [0.0; 2]);
+    track.resize(length, [0.0; 2]);
+    Ok(track)
+}
+
+fn mix(commands: &[Vec<u8>]) -> Result<Vec<[f32; 2]>, String> {
+    let score = timeline::read(commands)?;
+    let mut track = buffer(score.length)?;
+    let mut send = score.reverb.then(|| buffer(score.length)).transpose()?;
     for (sound, notes) in score.parts {
         for note in notes {
-            sound.mix(&mut track, &note);
+            sound.mix(&mut track, send.as_deref_mut(), &note);
         }
+    }
+    if let Some(send) = send {
+        reverb::add(&mut track, &send);
     }
     let fade = track.len().min((RATE * 22 / 1000) as usize);
     for (i, frame) in track.iter_mut().rev().take(fade).enumerate() {
@@ -128,4 +138,79 @@ fn encode(mut out: impl Write, track: &[[f32; 2]]) -> io::Result<()> {
         out.write_all(&((*sample * 32767.0) as i16).to_le_bytes())?;
     }
     out.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_shared_reverb_tail_crosses_sections_without_extending_the_file() {
+        let render = |sound: Value| {
+            let commands = [
+                json!(["audio", 600]),
+                json!([
+                    "score",
+                    ["perform", sound, 4, 10, -100, false],
+                    4,
+                    [[0, 1, false, [[0, 440]]]]
+                ]),
+                json!(["hold", 1, ""]),
+                json!(["score", ["perform", "pure", 1, 50, 0, false], 1, []]),
+            ]
+            .map(|item| serde_json::to_vec(&item).unwrap());
+            mix(&commands).unwrap()
+        };
+        let tone = json!(["harmonics", [0.25], 0, 0, 0, 1]);
+        let dry = render(tone.clone());
+        assert_eq!(dry, render(json!(["reverb", 0, tone])));
+        let wet = render(json!(["reverb", 100, tone]));
+        let half = render(json!(["reverb", 50, tone]));
+        assert_eq!(wet.len(), 9600);
+        assert_eq!(dry[..1423], wet[..1423]);
+        assert!(dry[1200..].iter().flatten().all(|&x| x == 0.0));
+        assert!(wet[4800..].iter().any(|x| x[0] != 0.0 && x[1] != 0.0));
+        for (frame, quiet) in wet[1200..].iter().zip(&half[1200..]) {
+            assert_eq!(frame.map(|x| x * 0.5), *quiet);
+        }
+    }
+
+    #[test]
+    fn full_send_includes_pan_automation_drums_and_crossed_reflections() {
+        let commands = [
+            json!(["audio", 120]),
+            json!([
+                "score",
+                [
+                    "perform",
+                    ["reverb", 100, "keys"],
+                    4,
+                    50,
+                    ["curve", 0, 1, [-100, 100]],
+                    false
+                ],
+                4,
+                [[0, 1, false, [[0, 440]]]]
+            ]),
+            json!([
+                "score",
+                ["perform", ["reverb", 100, "hat"], 4, 40, -30, false],
+                4,
+                [[1, 2, true, []]]
+            ]),
+        ]
+        .map(|item| serde_json::to_vec(&item).unwrap());
+        let score = timeline::read(&commands).unwrap();
+        assert!(score.reverb);
+        let mut dry = buffer(score.length).unwrap();
+        let mut send = buffer(score.length).unwrap();
+        for (sound, notes) in score.parts {
+            for note in notes {
+                sound.mix(&mut dry, Some(&mut send), &note);
+            }
+        }
+        assert!(dry[3408..].iter().any(|f| f[1] != 0.0));
+        assert_eq!(send, dry);
+    }
 }

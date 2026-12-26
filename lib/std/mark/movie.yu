@@ -5,7 +5,7 @@ use std::mark::drawing::*
 use std::mark::score::{pitch, attack, score, read_score, read_drums}
 use std::mark::score_view::{piano_roll, clock}
 use std::mark::timbre_view::{timbre_view}
-use std::mark::performance::{performance, sound_source, as_sound, on_grid, movement, automation, music_mark}
+use std::mark::performance::{performance, voice, sound_source, as_sound, on_grid, movement, automation, music_mark}
 use std::mark::timbre::{timbre, morph, harmonics, envelope, decay, chorus, wave_cycle, validate_timbre}
 use std::mark::page::newpage
 use std::data::json::stringify
@@ -199,6 +199,15 @@ my control(base:int, moving:opt movement) = case moving:
     nil -> integer base
     just m -> array [string "curve",integer m.start,integer m.path.duration,levels m.path]
 
+my volume(v:voice) =
+    if v.level == 1.0: control v.gain v.volume
+    else:
+        my m = case v.volume:
+            just path -> path
+            nil -> movement {start:v.start,path:automation {duration:1,values:[1.0*v.gain,1.0*v.gain]}}
+        my values = m.path.values.map: \x -> x*v.level
+        control v.gain: just: movement {start:m.start,path:automation {duration:m.path.duration,values}}
+
 // Keep each clock's origin even when the first note follows a rest.
 -- 演奏の各声部を開始時刻と音色に合わせて出力する。
 pub conduct(song:performance) =
@@ -211,7 +220,9 @@ pub conduct(song:performance) =
         emit [string "tempo",integer song.division,array spans]
         ()
     for v in song.tracks:
-        my source = [string "perform",sound_value v.sound,integer song.division,control v.gain v.volume,control v.pan v.position,boolean false]
+        my dry = sound_value v.sound
+        my sound = if v.send == 0: dry else: array [string "reverb",integer v.send,dry]
+        my source = [string "perform",sound,integer song.division,volume v,control v.pan v.position,boolean false]
         my origin = case v.sound.moving:
             just _ -> [integer v.start]
             _ -> []

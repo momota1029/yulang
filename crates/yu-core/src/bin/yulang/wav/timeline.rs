@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 pub(super) struct Score {
     pub length: usize,
+    pub reverb: bool,
     pub parts: Vec<(Sound, Vec<Note>)>,
 }
 
@@ -254,11 +255,18 @@ impl Session {
         } else {
             self.position(&Beat::zero(), RATE, false)?
         };
-        if length > MAX_SAMPLES {
+        // All notes of a part share the same send. Count the second stereo
+        // buffer only when a part actually sends notes to the room.
+        let reverb = self
+            .parts
+            .iter()
+            .any(|(_, notes)| notes.first().is_some_and(|note| note.controls.reverb > 0.0));
+        if length > MAX_SAMPLES / (1 + usize::from(reverb)) {
             return Err(TOO_LONG.into());
         }
         Ok(Score {
             length,
+            reverb,
             parts: self.parts,
         })
     }
@@ -286,7 +294,22 @@ impl Session {
             ("perform", [_, sound, d, g, p, sync, offset]) => (sound, d, g, p, sync, Some(offset)),
             _ => return Err("invalid score source".into()),
         };
-        let recipe = sound;
+        let (recipe, reverb) = match sound.as_array().map(Vec::as_slice) {
+            Some([tag, rest @ ..]) if tag == "reverb" => {
+                let [amount, recipe] = rest else {
+                    return Err("reverb needs an amount and a sound".into());
+                };
+                if kind != "perform" || recipe.get(0).is_some_and(|tag| tag == "reverb") {
+                    return Err("use reverb once on a perform sound".into());
+                }
+                let level = amount
+                    .as_u64()
+                    .filter(|&n| n <= 100)
+                    .ok_or("reverb amount must be an integer in 0..100")?;
+                (recipe, level as f64 / 100.0)
+            }
+            _ => (sound, 0.0),
+        };
         let sound = instrument(recipe, self.bpm)?;
         let pitched = sound.validate()?;
         if (kind == "play" && !pitched) || (kind == "drum" && pitched) {
@@ -328,6 +351,7 @@ impl Session {
             gain: gain.points,
             pan: pan.points,
             morph,
+            reverb,
         });
         let mut notes = Vec::new();
         for event in events.as_array().ok_or("invalid score events")? {
@@ -627,5 +651,53 @@ mod tests {
             .err()
             .unwrap();
         assert!(err.contains("longer"));
+    }
+
+    #[test]
+    fn reverb_preserves_a_tempo_mapped_morph_entrance() {
+        let tone = json!(["harmonics", [0.25], 0, 0, 0, 1]);
+        let song = score(&[
+            json!(["audio", 120]),
+            json!(["tempo", 2, [[0, 4, 2, [120, 90]]]]),
+            json!([
+                "score",
+                [
+                    "perform",
+                    ["reverb", 30, ["morph", 1, tone, tone]],
+                    2,
+                    70,
+                    0,
+                    false,
+                    1
+                ],
+                4,
+                [[1, 4, false, [[0, 440]]]]
+            ]),
+        ])
+        .unwrap();
+        let note = &song.parts[0].1[0];
+        assert_eq!(note.start, note.origin);
+        assert!(note.origin > 0);
+        assert_eq!(note.controls.reverb, 0.3);
+        assert!(!note.controls.morph.is_empty());
+    }
+
+    #[test]
+    fn reverb_is_one_integer_send_per_perform_sound_even_on_rests() {
+        for invalid in [
+            json!(["reverb", -1, "keys"]),
+            json!(["reverb", 101, "keys"]),
+            json!(["reverb", 0.0, "keys"]),
+            json!(["reverb", true, "keys"]),
+            json!(["reverb", 50]),
+            json!(["reverb", 50, "keys", 0]),
+            json!(["reverb", 0, ["reverb", 25, "keys"]]),
+        ] {
+            let result = score(&[
+                json!(["audio", 120]),
+                json!(["score", ["perform", invalid, 2, 0, 0, false], 2, []]),
+            ]);
+            assert!(result.err().unwrap().contains("reverb"), "{invalid}");
+        }
     }
 }

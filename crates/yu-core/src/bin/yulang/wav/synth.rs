@@ -28,6 +28,7 @@ pub(crate) struct Controls {
     pub gain: Vec<(f64, f64)>,
     pub pan: Vec<(f64, f64)>,
     pub morph: Vec<(f64, f64)>,
+    pub reverb: f64,
 }
 
 pub(crate) struct Note {
@@ -49,22 +50,27 @@ impl Sound {
     }
 
     /// Add one validated note, including any tails that fit the whole track.
-    pub(crate) fn mix(&self, track: &mut [[f32; 2]], note: &Note) {
+    pub(crate) fn mix(&self, track: &mut [[f32; 2]], send: Option<&mut [[f32; 2]]>, note: &Note) {
         let controls = &note.controls;
         if note.start >= track.len() || (note.gain == 0 && controls.gain.is_empty()) {
             return;
         }
-        let track = &mut track[note.start..];
+        let mut output = Output {
+            dry: &mut track[note.start..],
+            send: send
+                .filter(|_| controls.reverb > 0.0)
+                .map(|bus| (&mut bus[note.start..], controls.reverb)),
+        };
         let gain = f64::from(note.gain);
         let pan = position(f64::from(note.pan));
         // Keep the fixed stereo coefficients out of the sample loop.
         if controls.gain.is_empty() && controls.pan.is_empty() {
             let stereo = pan.map(|level| gain / 100.0 * level);
-            self.mix_with(track, note, |_| stereo);
+            self.mix_with(&mut output, note, |_| stereo);
         } else {
             let mut gains = curve(&controls.gain, note.start);
             let mut pans = curve(&controls.pan, note.start);
-            self.mix_with(track, note, |at| {
+            self.mix_with(&mut output, note, |at| {
                 let gain = gains(at).unwrap_or(gain) / 100.0;
                 let [left, right] = pans(at).map_or(pan, position);
                 [gain * left, gain * right]
@@ -74,26 +80,27 @@ impl Sound {
 
     fn mix_with(
         &self,
-        track: &mut [[f32; 2]],
+        output: &mut Output<'_>,
         note: &Note,
         mut stereo: impl FnMut(usize) -> [f64; 2],
     ) {
         let duration = note.end.saturating_sub(note.start);
         match (self.instrument(), note.hz) {
-            (Ok(Instrument::Drum(drum)), None) => drum.mix(track, note, stereo),
+            (Ok(Instrument::Drum(drum)), None) => drum.mix(output, note, stereo),
             (Ok(Instrument::Tone(tone)), Some(hz)) => {
                 let echoes =
                     matches!(self, Self::Named(name) if matches!(name.as_str(), "keys" | "pluck"));
-                let signal = tone.signal(hz, duration).take(track.len());
+                let signal = tone.signal(hz, duration).take(output.dry.len());
                 // Walking backwards adds the direct signal before either reflection
                 // at each destination without allocating a copy of the note.
                 for (i, sample) in signal.enumerate().rev() {
                     let stereo = stereo(note.start + i);
-                    add(&mut track[i], sample, stereo);
+                    output.add(i, sample, stereo);
                     if echoes {
                         for (delay, amount) in [(0.071, 0.095), (0.127, 0.065)] {
-                            if let Some(frame) = track.get_mut(i + samples(delay)) {
-                                add(frame, sample, [stereo[1] * amount, stereo[0] * amount]);
+                            let at = i + samples(delay);
+                            if at < output.dry.len() {
+                                output.add(at, sample, [stereo[1] * amount, stereo[0] * amount]);
                             }
                         }
                     }
@@ -106,7 +113,7 @@ impl Sound {
                 let mut b = to.signal(hz, duration);
                 let length = a.len().max(b.len());
                 let mut morph = curve(&note.controls.morph, note.start);
-                for (i, frame) in track.iter_mut().take(length).enumerate() {
+                for i in 0..output.dry.len().min(length) {
                     let at = note.start + i;
                     let target = b.next().unwrap_or(0.0);
                     let mix = morph(at).or_else(|| {
@@ -119,7 +126,7 @@ impl Sound {
                         Some(mix) => a.next().unwrap_or(0.0) * (1.0 - mix) + target * mix,
                         None => target,
                     };
-                    add(frame, sample, stereo(at));
+                    output.add(i, sample, stereo(at));
                 }
             }
             _ => {}
@@ -281,6 +288,22 @@ fn samples(seconds: f64) -> usize {
     (seconds * f64::from(RATE)).round_ties_even() as usize
 }
 
+// The room receives the same panned signal as the direct mix, including
+// crossed reflections. Each oscillator and envelope is evaluated only once.
+struct Output<'a> {
+    dry: &'a mut [[f32; 2]],
+    send: Option<(&'a mut [[f32; 2]], f64)>,
+}
+
+impl Output<'_> {
+    fn add(&mut self, at: usize, sample: f64, stereo: [f64; 2]) {
+        add(&mut self.dry[at], sample, stereo);
+        if let Some((bus, amount)) = &mut self.send {
+            add(&mut bus[at], sample * *amount, stereo);
+        }
+    }
+}
+
 fn add(frame: &mut [f32; 2], sample: f64, stereo: [f64; 2]) {
     for (out, gain) in frame.iter_mut().zip(stereo) {
         *out = (f64::from(*out) + sample * gain) as f32;
@@ -420,7 +443,7 @@ fn strings(t: f64, hz: f64, ratios: [f64; 4]) -> f64 {
 }
 
 impl Percussion {
-    fn mix(&self, track: &mut [[f32; 2]], note: &Note, mut stereo: impl FnMut(usize) -> [f64; 2]) {
+    fn mix(&self, output: &mut Output<'_>, note: &Note, mut stereo: impl FnMut(usize) -> [f64; 2]) {
         let length = samples(match self {
             Self::Kick => 0.44,
             Self::Snare => 0.28,
@@ -429,7 +452,7 @@ impl Percussion {
         let accent = if note.accent { 1.0 } else { 0.64 };
         let mut random = Noise(note.start as u64);
         let mut previous = 0.0;
-        for (i, frame) in track.iter_mut().take(length).enumerate() {
+        for i in 0..output.dry.len().min(length) {
             let t = i as f64 / f64::from(RATE);
             let noise = random.normal();
             let high = noise - previous;
@@ -452,7 +475,7 @@ impl Percussion {
             if i >= length - 240 {
                 sample *= (length - 1 - i) as f64 / 239.0;
             }
-            add(frame, sample * accent, stereo(note.start + i));
+            output.add(i, sample * accent, stereo(note.start + i));
         }
     }
 }
@@ -515,7 +538,7 @@ mod tests {
             let sound = Sound::Named(name.into());
             assert!(sound.validate().unwrap());
             let mut track = vec![[0.0; 2]; 5300];
-            sound.mix(&mut track, &note());
+            sound.mix(&mut track, None, &note());
             for (i, sample) in [143, 1467, 5273].into_iter().zip(expected) {
                 assert!(
                     (f64::from(track[i][0]) - sample).abs() < 1e-7,
@@ -529,7 +552,7 @@ mod tests {
     fn reflections_cross_channels_and_outlast_the_note() {
         for name in ["keys", "pluck"] {
             let mut track = vec![[0.0; 2]; 6300];
-            Sound::Named(name.into()).mix(&mut track, &Note { end: 500, ..note() });
+            Sound::Named(name.into()).mix(&mut track, None, &Note { end: 500, ..note() });
             assert!(track[..3408].iter().all(|frame| frame[1] == 0.0));
             let first = track[143][0] * 0.095;
             assert!(first > 0.001);
@@ -552,6 +575,7 @@ mod tests {
         let mut track = [[0.0; 2]; 128];
         sound.mix(
             &mut track,
+            None,
             &Note {
                 start: 8,
                 end: 108,
@@ -599,7 +623,7 @@ mod tests {
         };
         let render = |sound: &Sound| {
             let mut track = vec![[0.0; 2]; 9000];
-            sound.mix(&mut track, &note);
+            sound.mix(&mut track, None, &note);
             track
         };
         for (from, to) in [(&first, &last), (&last, &first)] {
@@ -676,6 +700,7 @@ mod tests {
                 let mut track = [[0.0; 2]; 256];
                 sound.mix(
                     &mut track,
+                    None,
                     &Note {
                         start,
                         accent,
@@ -707,7 +732,7 @@ mod tests {
                 ..note()
             };
             let mut reference = vec![[0.0; 2]; 3200];
-            sound.mix(&mut reference, &note);
+            sound.mix(&mut reference, None, &note);
             // The base gain would mute the note. The points override it even
             // before the first point and after the last one.
             note.gain = 0;
@@ -718,7 +743,7 @@ mod tests {
             }
             .into();
             let mut mixed = vec![[0.0; 2]; reference.len()];
-            sound.mix(&mut mixed, &note);
+            sound.mix(&mut mixed, None, &note);
             for (i, frame) in mixed.iter().enumerate() {
                 let gain = 0.25 + 1.25 * ((i as f64 - 250.25) / 1700.0).clamp(0.0, 1.0);
                 let angle = FRAC_PI_2 * ((i as f64 - 300.0) / 2400.0).clamp(0.0, 1.0);
@@ -747,7 +772,7 @@ mod tests {
         };
         for name in ["keys", "pluck"] {
             let mut track = vec![[0.0; 2]; 6600];
-            Sound::Named(name.into()).mix(&mut track, &note);
+            Sound::Named(name.into()).mix(&mut track, None, &note);
             let at = note.start + 143;
             let source = track[at][0];
             assert!(source > 0.01);
@@ -777,7 +802,7 @@ mod tests {
         };
         let render = |sound: &Sound, note: &Note| {
             let mut track = vec![[0.0; 2]; 4000];
-            sound.mix(&mut track, note);
+            sound.mix(&mut track, None, note);
             track
         };
         let a = render(&first, &note);

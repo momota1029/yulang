@@ -257,7 +257,7 @@ fn movie_music_interprets_notes_and_scores_without_audio_or_pdf() {
         .args(["test", "src/main.yu"])
         .output()
         .unwrap();
-    assert_eq!(stdout(run), "test result: 13 passed; 0 failed\n");
+    assert_eq!(stdout(run), "test result: 17 passed; 0 failed\n");
 }
 
 #[test]

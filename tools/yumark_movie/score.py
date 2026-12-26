@@ -126,7 +126,7 @@ def arrange(cue, cursor, beats, bpm, fps, frame, seconds=None, tempo=None):
         return round(samples(at))
 
     for part in cue["parts"]:
-        sound, division, gain, pan, sync, count, events, origin_cell = _unpack_with_origin(part, bpm, fps)
+        sound, division, gain, pan, sync, count, events, origin_cell, send = _unpack_with_origin(part, bpm, fps)
         if not 0 < count <= beats * division:
             raise ValueError(f"Scene {cue['page']}: empty score or part longer than cue")
         if guides and is_performance(part):
@@ -163,6 +163,8 @@ def arrange(cue, cursor, beats, bpm, fps, frame, seconds=None, tempo=None):
                 "start": sample(at),
                 "end": sample(Fraction(stop, division)),
             }
+            if send:
+                note["send"] = send
             if origin is not None:
                 note["origin"] = origin
             if blend is not None:
@@ -213,7 +215,7 @@ def markers(lane, count, events, local_frame, varying=False):
 
 def unpack(part, bpm, fps):
     """Keep the cue-length reader independent of the synthesis clock."""
-    return _unpack_with_origin(part, bpm, fps)[:-1]
+    return _unpack_with_origin(part, bpm, fps)[:7]
 
 
 def _unpack_with_origin(part, bpm, fps):
@@ -226,6 +228,17 @@ def _unpack_with_origin(part, bpm, fps):
             count, events = legacy_score(source, bpm, fps)
         case _:
             raise ValueError(f"Invalid score part: {part}")
+    send = 0
+    match source:
+        case ["perform", ["reverb", amount, str() | list() as inner], *args]:
+            if type(amount) is not int or not 0 <= amount <= 100:
+                raise ValueError("reverb send must be an integer in 0..100")
+            if isinstance(inner, list) and inner[:1] == ["reverb"]:
+                raise ValueError("Cannot nest reverb sends")
+            send = amount
+            source = ["perform", inner, *args]
+        case ["perform", ["reverb", *_], *_]:
+            raise ValueError("reverb needs a send percentage and a sound")
     origin_cell = 0
     match source:
         case ["play", str() | list() as sound, _, _, _, division, gain, pan, bool(sync), _]:
@@ -271,7 +284,7 @@ def _unpack_with_origin(part, bpm, fps):
                             raise ValueError(f"Invalid score pitch: {tone}")
             case _:
                 raise ValueError(f"Invalid score event: {event}")
-    return sound, division, gain, pan, sync, count, events, origin_cell
+    return sound, division, gain, pan, sync, count, events, origin_cell, send
 
 
 def legacy_score(part, bpm, fps):

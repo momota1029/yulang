@@ -3,6 +3,7 @@
 import math
 
 import numpy as np
+import reverb
 from voices import RATE
 
 CUTOFF = RATE * 0.48
@@ -10,6 +11,7 @@ CUTOFF = RATE * 0.48
 
 def render_score(movie, length):
     track = np.zeros((length, 2), np.float32)
+    send = None
     for cue in movie["cues"]:
         curves = [(np.asarray(x), np.asarray(y)) for x, y in cue.get("curves", ())]
         for note in cue.get("notes", []):
@@ -29,7 +31,10 @@ def render_score(movie, length):
             else:
                 signal = percussion(sound, start)
             stereo = _stereo(note, curves, len(signal))
-            add(track, start, signal, stereo)
+            level = note.get("send", 0) / 100
+            if level and send is None:
+                send = np.zeros_like(track)
+            add(track, start, signal, stereo, send, level)
             # Short crossed reflections for struck keys and strings.
             if sound in ("keys", "pluck"):
                 for delay, amount in [(0.071, 0.095), (0.127, 0.065)]:
@@ -38,7 +43,11 @@ def render_score(movie, length):
                         start + round(RATE * delay),
                         signal,
                         stereo[..., ::-1] * amount,
+                        send,
+                        level,
                     )
+    if send is not None:
+        reverb.add(track, send)
     fade = min(length, round(RATE * 0.022))
     track[-fade:] *= np.linspace(1, 0, fade)[:, None]
     return track
@@ -61,12 +70,15 @@ def _stereo(note, curves, length):
     return (gain / 100 * accent) * np.stack((np.cos(theta), np.sin(theta)), axis=-1)
 
 
-def add(track, start, signal, stereo):
+def add(track, start, signal, stereo, send=None, level=0):
     count = min(len(track) - start, len(signal))
     if count > 0:
         if np.ndim(stereo) > 1:
             stereo = stereo[:count]
-        track[start : start + count] += signal[:count, None] * stereo
+        samples = signal[:count, None] * stereo
+        track[start : start + count] += samples
+        if level:
+            send[start : start + count] += samples * level
 
 
 # Partial amplitudes, attack and release in seconds, exponential decay rate.

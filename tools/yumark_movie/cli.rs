@@ -14,6 +14,7 @@ pub(super) fn run(args: &[String]) -> Result<ExitCode, String> {
         ("motion.py", include_str!("motion.py")),
         ("pop.py", include_str!("pop.py")),
         ("movie.py", include_str!("movie.py")),
+        ("reverb.py", include_str!("reverb.py")),
         ("score.py", include_str!("score.py")),
         ("synth.py", include_str!("synth.py")),
         ("portraits.py", include_str!("portraits.py")),
