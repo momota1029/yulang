@@ -171,90 +171,71 @@ impl Plan {
             .iter()
             .map(|&i| list(i)?.column(end))
             .collect::<Option<Vec<_>>>()?;
-        let mut buffers = Vec::with_capacity(self.outputs.len());
+        // Independent destinations never read one another. Scan each
+        // in row order so the choice of type and term is outside the loop.
+        // If any scan fails, discard all private outputs and replay the
+        // original VM in its original interleaved diagnostic order.
+        let mut outputs = Vec::with_capacity(self.outputs.len());
         for (slot, expr) in &self.outputs {
             let old = list(*slot)?;
             // Avoid flattening a sparse destination much larger than the scan.
             if old.len() > end.checked_add(1)? || old.len() == 0 {
                 return None;
             }
-            buffers.push(match expr {
-                Projection::Int(expr) => Buffer::Int(copy(old)?, Term::bind(expr, &inputs)?),
-                Projection::Float(expr) => Buffer::Float(copy(old)?, Term::bind(expr, &inputs)?),
-            });
-        }
-        // Keep all writes private until every checked expression succeeds.
-        // On a miss the VM runs the original loop from its unchanged head.
-        for (i, &key) in keys[..end].iter().enumerate() {
-            let key = usize::try_from(key).ok()?;
-            for buf in &mut buffers {
-                match buf {
-                    Buffer::Int(xs, term) => {
-                        let dst = xs.get_mut(key)?;
-                        *dst = i64::apply(Binary::Add, *dst, term.eval(i, &inputs)?)?;
-                    }
-                    Buffer::Float(xs, term) => {
-                        let dst = xs.get_mut(key)?;
-                        *dst = f64::apply(Binary::Add, *dst, term.eval(i, &inputs)?)?;
-                    }
+            let output = match expr {
+                Projection::Int(expr) => List::ints(accumulate(old, &keys[..end], &inputs, expr)?),
+                Projection::Float(expr) => {
+                    List::floats(accumulate(old, &keys[..end], &inputs, expr)?)
                 }
-            }
+            };
+            outputs.push((*slot, output));
         }
         #[cfg(test)]
         RUNS.set(RUNS.get() + 1);
-        Some(
-            self.outputs
-                .iter()
-                .zip(buffers)
-                .map(|((slot, _), buf)| {
-                    (
-                        *slot,
-                        match buf {
-                            Buffer::Int(xs, _) => List::ints(xs),
-                            Buffer::Float(xs, _) => List::floats(xs),
-                        },
-                    )
-                })
-                .collect(),
-        )
+        Some(outputs)
     }
 }
 
-enum Buffer<'a> {
-    Int(Vec<i64>, Term<'a, i64>),
-    Float(Vec<f64>, Term<'a, f64>),
-}
-
-// Unroll RowExpression.run for complete one-load and two-load product
-// expressions. Bind the typed slices once, after column(end) has checked
-// every input length. The outer addition stays a separate operation.
-enum Term<'a, T> {
-    Literal(T),
-    Load(&'a [T]),
-    Product(&'a [T], &'a [T]),
-    General(row::Bound<'a, T>),
-}
-
-impl<'a, T: Element> Term<'a, T> {
-    fn bind(expr: &'a row::Expr<T>, inputs: &[Column<'a>]) -> Option<Self> {
-        use row::Instruction::{Apply, Literal, Load};
-        let column = |i: usize| T::column(*inputs.get(i)?);
-        Some(match expr.code.as_ref() {
-            [Literal(x)] => Self::Literal(*x),
-            [Load(i)] => Self::Load(column(*i)?),
-            [Load(i), Load(j), Apply(Binary::Mul)] => Self::Product(column(*i)?, column(*j)?),
-            _ => Self::General(expr.bind(inputs)?),
-        })
-    }
-
-    fn eval(&mut self, i: usize, inputs: &[Column<'_>]) -> Option<T> {
-        match self {
-            Self::Literal(x) => Some(*x),
-            Self::Load(xs) => Some(xs[i]),
-            Self::Product(xs, ys) => T::apply(Binary::Mul, xs[i], ys[i]),
-            Self::General(term) => term.eval(i, inputs),
+// column(end) established the lengths of all inputs, including unused
+// reads. The product and the sum each retain their own rounding point.
+fn accumulate<T: Element>(
+    old: &List,
+    keys: &[i64],
+    inputs: &[Column<'_>],
+    expr: &row::Expr<T>,
+) -> Option<Vec<T>> {
+    use row::Instruction::{Apply, Literal, Load};
+    let column = |i: usize| T::column(*inputs.get(i)?);
+    let mut totals = copy(old)?;
+    match expr.code.as_ref() {
+        [Literal(x)] => add(&mut totals, keys, |_| Some(*x))?,
+        [Load(i)] => {
+            let xs = column(*i)?;
+            add(&mut totals, keys, |j| Some(xs[j]))?;
+        }
+        [Load(i), Load(j), Apply(Binary::Mul)] => {
+            let (xs, ys) = (column(*i)?, column(*j)?);
+            add(&mut totals, keys, |k| T::apply(Binary::Mul, xs[k], ys[k]))?;
+        }
+        _ => {
+            let mut term = expr.bind(inputs)?;
+            add(&mut totals, keys, |i| term.eval(i, inputs))?;
         }
     }
+    Some(totals)
+}
+
+#[inline]
+fn add<T: Element>(
+    totals: &mut [T],
+    keys: &[i64],
+    mut term: impl FnMut(usize) -> Option<T>,
+) -> Option<()> {
+    for (i, &key) in keys.iter().enumerate() {
+        let dst = totals.get_mut(usize::try_from(key).ok()?)?;
+        *dst = T::apply(Binary::Add, *dst, term(i)?)?;
+    }
+    Some(())
 }
 
 fn copy<T: Element>(xs: &List) -> Option<Vec<T>> {

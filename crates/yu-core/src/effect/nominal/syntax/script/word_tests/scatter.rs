@@ -96,4 +96,13 @@ say $bins"#;
     let ((out, _), hits) = Step::test_scatter_runs(|| compare_sums(&wide, 1));
     assert_eq!(hits, 0);
     assert_eq!(out, b"[(9223372036854775806, 4611686018427387905)]\n");
+
+    // A later column can overflow after all additions to the first
+    // column have succeeded. The VM must restart with both old seeds.
+    let late = wide
+        .replace("a+x[i]*y[i]", "a+x[i]")
+        .replace("b+(x[i]-y[i])", "b+x[i]*y[i]");
+    let ((out, _), hits) = Step::test_scatter_runs(|| compare_sums(&late, 1));
+    assert_eq!(hits, 0);
+    assert_eq!(out, b"[(4611686018427387906, 9223372036854775806)]\n");
 }
