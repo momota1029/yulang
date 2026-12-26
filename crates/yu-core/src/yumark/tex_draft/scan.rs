@@ -152,6 +152,7 @@ pub(super) struct Block<'a> {
     pub numbered: bool,
     pub level: usize,
     pub statement: Option<&'static str>,
+    pub body_on_next_line: bool,
 }
 
 fn statement(kind: &str) -> Option<&'static str> {
@@ -185,6 +186,7 @@ pub(super) fn blocks(s: &str) -> Vec<Block<'_>> {
             numbered: false,
             level: 0,
             statement: None,
+            body_on_next_line: false,
         };
         if let Some((level, title, tail, numbered)) = heading(line) {
             b.level = level;
@@ -245,6 +247,7 @@ pub(super) fn blocks(s: &str) -> Vec<Block<'_>> {
                 if name == "equation" || statement(name).is_some() {
                     b.kind = name;
                 }
+                let original_body = text;
                 b.statement = statement(name);
                 if b.statement.is_some()
                     && let Some((title, rest)) = group(text, '[', ']')
@@ -256,6 +259,8 @@ pub(super) fn blocks(s: &str) -> Vec<Block<'_>> {
                     b.label = Some(key);
                     text = rest;
                 }
+                let prefix = original_body.len() - text.trim_start().len();
+                b.body_on_next_line = original_body[..prefix].contains('\n');
                 b.text = text.trim();
                 b.numbered =
                     b.statement.is_some() && b.statement != Some("proof") && !name.ends_with('*');

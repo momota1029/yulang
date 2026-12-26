@@ -79,9 +79,9 @@ a^2+b^2=c^2
 "#;
     let draft = request(tex, Some(0)).convert().unwrap();
     let yu = draft["source"].as_str().unwrap();
-    assert!(yu.contains(r"\theorem:thm_result{"));
+    assert!(yu.contains("\\theorem:thm_result:\n    （A result） If "));
     assert!(yu.contains(r"\ref:thm_result;"));
-    assert!(yu.contains(r"\proof{"));
+    assert!(yu.contains("\\proof:\n    Direct.\n\n"));
     assert!(yu.contains("$$:eq_identity"));
     assert!(yu.contains(r#"\bib("article")"#));
     assert!(!yu.contains("%{"));
@@ -97,6 +97,59 @@ a^2+b^2=c^2
         .unwrap()
         .unwrap_or_else(|e| panic!("{e}\n{yu}"));
     assert!(result.contains("Introduction"));
+    assert!(result.contains(r"\ref{thm_result}"), "{result}");
+    assert!(result.contains(r"\label{thm_result}"), "{result}");
+    assert!(result.contains("Direct."), "{result}");
+}
+
+#[test]
+fn indented_statements_keep_their_formula_and_macro_ranges() {
+    let tex = r"\newcommand{\A}{x}
+\begin{document}
+\section{Test}
+\begin{lemma}[原文]
+\label{lem:first}
+最初の $\A$。
+\begin{equation}
+\A=2
+\end{equation}
+最後の $\A$。
+\end{lemma}
+\begin{proof}
+% No visible text
+\end{proof}
+\begin{proof}Same line.\end{proof}
+Next paragraph.
+\end{document}"
+        .replace('\n', "\r\n");
+    let d = request(&tex, None).convert_document().unwrap();
+    let yu = d["source"].as_str().unwrap();
+    let expected = r"\lemma:lem_first:
+    （原文） 最初の $ \A; $。
+
+    $$
+    \A;=2
+    $$
+
+    最後の $ \A; $。
+
+\proof{}
+
+\proof{
+Same line.
+}
+
+Next paragraph.";
+    assert!(yu.contains(expected), "{yu}");
+    let formulas = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(formulas.len(), 3);
+    for f in formulas {
+        let usage = &f["uses"][0];
+        let start = usage["yu_start"].as_u64().unwrap() as usize;
+        let end = usage["yu_end"].as_u64().unwrap() as usize;
+        assert_eq!(&yu[start..end], "A");
+    }
+    yu_core::yumark::tex_map::verify(&d["map"], &tex, yu).unwrap();
 }
 
 #[test]

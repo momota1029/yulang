@@ -345,8 +345,9 @@ impl Renderer<'_> {
                 self.inline(out, extra);
             }
         } else if let Some(name) = b.statement {
-            if b.numbered || name == "proof" {
-                out.push_str(&format!("\\{name}{id}{{\n"));
+            let argument = b.numbered || name == "proof";
+            if argument {
+                out.push_str(&format!("\\{name}{id}"));
             } else {
                 // The draft uses the Japanese article class. A starred
                 // statement must not advance its next numbered neighbour.
@@ -362,13 +363,21 @@ impl Renderer<'_> {
                     _ => unreachable!("known statement"),
                 });
             }
+            let indented = argument && b.body_on_next_line;
+            if argument && !indented {
+                out.push_str("{\n");
+            }
+            let start = out.len();
+            let first = self.formulas.len();
             if let Some(title) = b.title {
                 out.push('（');
                 self.inline(out, title);
                 out.push_str("） ");
             }
             self.inline(out, b.text);
-            if b.numbered || name == "proof" {
+            if indented {
+                indent_argument(out, start, &mut self.formulas[first..]);
+            } else if argument {
                 out.push_str("\n}");
             }
         } else if b.kind == "align*" {
@@ -407,6 +416,52 @@ impl Renderer<'_> {
             self.literal(out, b.original);
         } else {
             self.literal_with_math(out, b.original, "unsupported block");
+        }
+    }
+}
+
+// TeX displays can introduce several lines in the middle of a statement.
+// Each mapped endpoint follows its line, including macro names inside a display.
+fn indent_argument(out: &mut String, start: usize, formulas: &mut [Formula]) {
+    let body = out.split_off(start);
+    let mut from = start;
+    let mut lines = Vec::new();
+    let mut gap = false;
+    for line in body.split('\n') {
+        // Inline rendering has folded TeX line ends to ordinary spaces.
+        // Keep explicit non-breaking spaces and the gaps around displays.
+        let text = line.trim_start_matches(' ');
+        let begin = from + line.len() - text.len();
+        from += line.len() + 1;
+        if text.is_empty() {
+            gap = true;
+            continue;
+        }
+        if lines.is_empty() {
+            out.push(':');
+        } else if gap {
+            out.push('\n');
+        }
+        gap = false;
+        out.push_str("\n    ");
+        lines.push((begin, out.len()));
+        out.push_str(text.trim_end_matches(' '));
+    }
+    if lines.is_empty() {
+        // A comment-only argument still supplies one empty document.
+        out.push_str("{}");
+        return;
+    }
+    let position = |at| {
+        let (before, after) = lines[lines.partition_point(|&(begin, _)| begin <= at) - 1];
+        after + (at - before)
+    };
+    for formula in formulas {
+        for span in
+            std::iter::once(&mut formula.span).chain(formula.uses.iter_mut().map(|u| &mut u.span))
+        {
+            span.yu_start = position(span.yu_start);
+            span.yu_end = position(span.yu_end);
         }
     }
 }
