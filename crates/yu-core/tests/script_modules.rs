@@ -122,6 +122,34 @@ fn run(src: &str) -> Vec<String> {
 }
 
 #[test]
+fn private_product_bindings_keep_their_projections_after_linking() {
+    for prefix in [
+        "",
+        "use std::window::*\n",
+        "mod unused:\n    pub value = 0\n",
+    ] {
+        let src = format!(
+            "{prefix}my (x, y) = (3, 4)\nmy {{left, right}} = {{left:x, right:y}}\nx\ny\nleft * 10 + right"
+        );
+        assert_eq!(run(&src), ["3", "4", "34"], "{src}");
+        let duplicate = format!("{prefix}my (x, x) = (1, 2)");
+        assert_eq!(
+            compile(&duplicate).err().unwrap().cause,
+            Cause::Duplicate("x".into())
+        );
+    }
+}
+
+#[test]
+fn a_module_function_reads_both_fields_after_one_initializer() {
+    let src = "mod m:
+    pub combine n = n + x * 10 + y
+    my (x, y) = (3, 4)
+m::combine 8";
+    assert_eq!(run(src), ["42"]);
+}
+
+#[test]
 fn flat_scalar_range_alias_agrees_with_module_linking() {
     let scalar = "type range=int
 pub keep(value:range):range=value";

@@ -86,8 +86,10 @@ pub(super) struct Link {
     chapters: chapters::Chapters,
     pub libraries: std::collections::BTreeSet<&'static str>,
     items: Vec<Node>,
-    // Single-file scripts can destructure multiple values at one position.
     pub flat: bool,
+    // §3b.5. These private patterns bind distinct projections of one
+    // initializer. Simple aliases still share a single declaration key.
+    projected: HashSet<usize>,
     // Type-only headers have no initialization position. Constructors
     // share the lexical stream with values, even though their declarations
     // do not execute initializers.
@@ -916,17 +918,22 @@ impl Link {
         ))
     }
 
-    // Requested lazily only when a function was blocked on an
-    // uninitialized value. A flat binding can expose several names.
+    // An initializer may supply several distinct keys. A waiting function
+    // or a test reading any of them depends on that one declaration.
     pub fn binding_slots(&self) -> HashMap<String, usize> {
-        if !self.flat {
-            return (0..self.items.len())
-                .map(|i| (self.at(i).key(), i))
-                .collect();
-        }
         let mut slots = HashMap::new();
-        for local in self.scopes[0].local.values().flatten() {
-            slots.insert(local.key.clone(), local.position);
+        if !self.flat {
+            slots.extend((0..self.items.len()).map(|i| (self.at(i).key(), i)));
+            if self.projected.is_empty() {
+                return slots;
+            }
+        }
+        for scope in &self.scopes {
+            for local in scope.local.values().flatten() {
+                if self.flat || self.projected.contains(&local.position) {
+                    slots.insert(local.key.clone(), local.position);
+                }
+            }
         }
         slots
     }
@@ -936,9 +943,7 @@ impl Link {
     pub fn trace_tests(&mut self) {
         self.test_reads = Some(Box::new(TestReads {
             active: std::cell::Cell::new(true),
-            positions: (0..self.items.len())
-                .map(|i| (self.at(i).key(), i))
-                .collect(),
+            positions: self.binding_slots(),
             edges: std::cell::RefCell::new(vec![Vec::new(); self.items.len()]),
         }));
     }
@@ -1364,7 +1369,8 @@ impl<'a> At<'a> {
     }
 
     pub fn binding_key(self, name: &str) -> String {
-        Local::new(self.position, self.link.flat.then_some(name)).key
+        let distinct = self.link.flat || self.link.projected.contains(&self.position);
+        Local::new(self.position, distinct.then_some(name)).key
     }
 
     fn resolved<S: AsRef<str>>(self, key: S) -> S {
@@ -1621,6 +1627,23 @@ impl Loader<'_> {
                         {
                             super::binders::distinct(&pat)?;
                             names
+                        } else if pat.first_child().is_some_and(|n| {
+                            matches!(
+                                n.kind(),
+                                K::ParenthesizedPattern | K::RecordPattern | K::ListPattern
+                            )
+                        }) && !function(&node)
+                            && tokens(&head).any(|t| t.kind() == K::MyKw)
+                        {
+                            let index = self.link.items.len();
+                            self.link.projected.insert(index);
+                            let locals = Rc::make_mut(&mut self.link.scopes[id].local);
+                            for name in super::binders::names(&pat)? {
+                                let name = Local::key_name(name);
+                                let slot = Local::new(index, Some(&name));
+                                locals.entry(name).or_default().push(slot);
+                            }
+                            Vec::new()
                         } else {
                             vec![
                                 pat.first_child()
