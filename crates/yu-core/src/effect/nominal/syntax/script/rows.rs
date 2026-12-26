@@ -439,6 +439,8 @@ enum Nominal {
     Projected(usize),
     Opaque(&'static str),
     Reference,
+    // §4.5 closed structural variants, distinct from a nominal enum.
+    Symbols,
 }
 
 impl Nominal {

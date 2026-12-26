@@ -22,6 +22,7 @@ mod local;
 mod members;
 mod methods;
 mod result_calls;
+mod symbols;
 pub(super) use result_calls::{ResultCall, ResultRequirement};
 mod recursive_columns;
 mod rules;
@@ -1001,6 +1002,9 @@ fn annotate_value_with_result(
     if let Some(declared) = d.types_at(ty).aliases.plain_at(ty) {
         return annotate_value_with_result(d, g, id, &declared, input, named_result);
     }
+    if let Some(tags) = super::super::symbols::annotation(ty) {
+        return symbols::annotate(d, g, id, &tags, &mut HashMap::new(), input);
+    }
     if d.attached.kinds.annotation(d, ty) && !kinds::applied(ty) {
         let written = kinds::Term::read(d, ty).ok()?;
         let mut vars = HashMap::new();
@@ -1234,6 +1238,10 @@ fn annotate_parameter(
     ty: &Node,
     variables: &mut HashMap<String, Id>,
 ) -> Option<Check<()>> {
+    if let Some(tags) = super::super::symbols::annotation(ty) {
+        symbols::annotate(d, g, id, &tags, variables, true)?;
+        return Some(Ok(()));
+    }
     if d.attached.kinds.annotation(d, ty)
         && kinds::applied(ty)
         && !ty
@@ -1672,6 +1680,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             K::IndentedStatementBlock | K::BracedStatementBlockExpression => self.block(n, now),
             K::CatchExpression => self.catch(n, now),
             K::CaseExpression => self.case(n, now),
+            K::SymbolExpression => self.construct_symbol(n, &[], now),
             K::ForStatement => self.for_in(n, now),
             K::OperatorChain => self.chain(n, now),
             K::ParenthesizedExpression => self.parens(n, now),
@@ -2848,6 +2857,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     fn apply(&mut self, nodes: &[Node], now: Id) -> Option<Id> {
         let (head, rest) = nodes.split_first()?;
+        if head.kind() == K::SymbolExpression {
+            return self.construct_symbol(head, rest, now);
+        }
         if let Some(editor::Members::Argument { site, choices, .. }) = self.d.selections
             && site == head
             && rest.is_empty()

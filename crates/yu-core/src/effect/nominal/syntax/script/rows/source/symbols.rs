@@ -1,0 +1,99 @@
+//! §4.5. A value offering tags S can go to a reader covering T iff
+//! S ⊆ T, with covariant payloads. Represent its interface in the
+//! graph as ({label: payload -> (), ...} -> ()) under a private head.
+//! Record width is reversed once, payload flow twice. No function or
+//! record is constructed at runtime and neither arrow carries effects.
+use super::*;
+
+fn head() -> Head {
+    Head {
+        owner: Nominal::Symbols,
+        name: "variant".into(),
+        layout: None,
+    }
+}
+
+fn route(g: &mut Graph, tags: Product<Id>, provided: bool) -> Id {
+    let table = g.port();
+    let fields = tags
+        .into_iter()
+        .map(|(name, payload)| {
+            let unit = g.literal(Bound::UNIT);
+            let pure = g.row();
+            (name, g.arrow(payload, unit, pure))
+        })
+        .collect();
+    g.product(table, fields, !provided);
+    let unit = g.literal(Bound::UNIT);
+    let pure = g.row();
+    g.arrow(table, unit, pure)
+}
+
+pub(super) fn reader(g: &mut Graph, fields: Product<Id>) -> Id {
+    let consumer = route(g, fields, false);
+    g.variant(head(), consumer, false)
+}
+
+pub(super) fn annotate(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    id: Id,
+    tags: &Node,
+    vars: &mut HashMap<String, Id>,
+    input: bool,
+) -> Option<()> {
+    let mut fields = Product::new();
+    for tag in tags.children() {
+        let name = identifier(&tag).ok()?;
+        let value = match super::super::super::symbols::payload(&tag).ok()? {
+            None => {
+                let unit = g.port();
+                g.annotate(unit, Bound::UNIT);
+                unit
+            }
+            Some(ty) => {
+                if let Some(key) = syntax::parameter_variable(&ty) {
+                    *vars.entry(key).or_insert_with(|| g.port())
+                } else {
+                    let id = g.port();
+                    annotate_value(d, g, id, &ty, input)?;
+                    id
+                }
+            }
+        };
+        if fields.insert(Field::Name(name), value).is_some() {
+            return None;
+        }
+    }
+    // A written row also supplies every declared tag. Thus a
+    // forwarded parameter exports the complete closed annotation.
+    let offered = route(g, fields.clone(), true);
+    let supplied = g.variant(head(), offered, true);
+    let consumer = route(g, fields, false);
+    g.annotate_variant(id, head(), consumer);
+    g.flow(supplied, id);
+    Some(())
+}
+
+impl Source<'_, '_> {
+    pub(super) fn construct_symbol(&mut self, name: &Node, rest: &[Node], now: Id) -> Option<Id> {
+        let payload = match rest {
+            [] => self.g.literal(Bound::UNIT),
+            [arg] if arg.kind() == K::CallTail && arg.first_child().is_none() => {
+                self.g.literal(Bound::UNIT)
+            }
+            [arg]
+                if matches!(
+                    arg.kind(),
+                    K::CallTail | K::MlArgument | K::ColonApplicationTail
+                ) =>
+            {
+                self.expr(&single(arg).ok()?, now)?
+            }
+            _ => return None,
+        };
+        let fields = [(Field::Name(identifier(name).ok()?), payload)].into();
+        let consumer = route(self.g, fields, true);
+        Some(self.g.variant(head(), consumer, true))
+    }
+}

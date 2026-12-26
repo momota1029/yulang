@@ -251,6 +251,9 @@ impl Driver<'_> {
         ty: &Node,
         site: &Node,
     ) -> Check<Data> {
+        if let Some(tags) = super::super::super::symbols::annotation(ty) {
+            return self.expect_symbol(value, &tags, site);
+        }
         let qualified_opt = self.qualified_opt_annotation(ty);
         let (name, resolved, length) = if qualified_opt {
             ("opt".to_owned(), self.lib.exports.owner("opt"), 3)

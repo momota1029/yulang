@@ -81,6 +81,7 @@ pub(super) use rows::LibrarySchemes;
 pub use rows::{Activation, EditError, Incremental, InferenceStats, Scheme};
 mod rule;
 mod scalar_calls;
+mod symbols;
 mod test_runner;
 pub use test_runner::{TestBinding, TestSuite};
 pub(super) mod text;

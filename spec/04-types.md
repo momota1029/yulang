@@ -197,6 +197,28 @@ my g(x: :ready | :some int) = ...         // tag ごとに : を付けて | で�
 
 tag が 1 個なら、波括弧と `|` を省いて `:ready` や `:some int` と書ける。`:ready` と `:{ready}` は同じ型になる。〔確定、2026-12-01〕 出典: ユーザーの言語設計判断（2026-12-01）。 payload がなければ unit。
 
+型注釈の中では、同じ tag を二度書くと二つ目の名前でエラーになる。
+この重複の扱いは次に述べる式の分岐からの推論とは別の規則である。
+空の `:{}` は、どの tag も受け取らない閉じた型である。
+〔確定、2026-12-26 のユーザー決定〕
+
+```yulang
+pub pick (x: :{some int, ready}) = x
+pub keep (x: :ready | :some int) = x
+my f(x: :{ready, some int}) = case x: :ready -> 0, :some n -> n
+my g(x: :ready | :some int) = f x
+say: g (:some 3)                       // 3
+```
+
+```yulang
+pub twice(x: :id int | :id str) = x    // エラー: id が重複
+```
+
+```yulang
+pub keep (x: :{}) = x                  // :{} -> :{}
+my bad () = keep :ready                // エラー: 許される tag がない
+```
+
 - **variant の「残り」は推論される**（確定, 2026-11-04）。`case` が一部の tag だけを拾い、最後の腕で残りを受けるとき、その腕で束縛した値の型は「拾った tag を除いた残り」になる。表示は effect の行と同じ形で、残りを行変数で書く:
 
   ```text

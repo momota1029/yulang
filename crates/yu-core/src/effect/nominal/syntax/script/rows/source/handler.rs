@@ -6,6 +6,13 @@ use super::*;
 mod fields;
 mod receivers;
 mod roles;
+mod tagged;
+
+enum Values {
+    Catch,
+    Case,
+    WithFallback,
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Site {
@@ -434,7 +441,7 @@ impl<'lib> Source<'_, 'lib> {
                 now,
                 self.position,
                 Some(self.params),
-                true,
+                Values::Case,
             )?;
             self.note_strict_exit(result, n, exit);
             return Some(result);
@@ -517,6 +524,14 @@ impl<'lib> Source<'_, 'lib> {
             return Some(result);
         }
         let value = self.expr(&case.subject, now)?;
+        if arms.iter().any(|arm| {
+            arm.pattern
+                .as_ref()
+                .and_then(|pat| pattern::ungroup(pat).first_child())
+                .is_some_and(|head| head.kind() == K::SymbolPattern)
+        }) {
+            return self.symbol_arms(&case.block, arms, value, now);
+        }
         let result = self.g.port();
         let exit = self.value_arms(
             &arms,
@@ -525,7 +540,7 @@ impl<'lib> Source<'_, 'lib> {
             now,
             self.position,
             Some(self.params),
-            true,
+            Values::Case,
         )?;
         self.note_strict_exit(result, n, exit);
         Some(result)
@@ -615,8 +630,9 @@ impl<'lib> Source<'_, 'lib> {
         now: Id,
         position: Option<usize>,
         context: Option<&HashMap<String, Id>>,
-        typed: bool,
+        mode: Values,
     ) -> Option<Option<Key>> {
+        let typed = !matches!(mode, Values::Catch);
         let fixed_arity = self.g.products.get(&value).and_then(|fields| {
             (typed
                 && !fields.is_empty()
@@ -651,7 +667,7 @@ impl<'lib> Source<'_, 'lib> {
                     .collect::<std::collections::BTreeSet<_>>()
             });
         let mut record_completion = fixed_record.is_some();
-        let mut covered = false;
+        let mut covered = matches!(mode, Values::WithFallback);
         let mut final_binder = false;
         let mut exit = None;
         let mut patterns = Vec::new();
@@ -664,7 +680,11 @@ impl<'lib> Source<'_, 'lib> {
             let mut env = context.cloned().unwrap_or_default();
             let tuple_alias = tuple_with_alias(node);
             let record_alias = typed.then(|| self.d.annotated_record_alias(node)).flatten();
-            if let Some(choices) = typed
+            if node.kind() == K::SymbolPattern {
+                // The projected argument of a nullary tag is unit.
+                self.g.require(value, Bound::UNIT);
+                covered |= arm.guard.is_none();
+            } else if let Some(choices) = typed
                 .then(|| self.d.scalar_tuple_choices(node))
                 .flatten()
                 .filter(|choices| {
@@ -1001,7 +1021,15 @@ impl<'lib> Source<'_, 'lib> {
         if h.values.is_empty() {
             self.g.flow(value, result);
         } else {
-            self.value_arms(&h.values, value, result, now, position, context, false)?;
+            self.value_arms(
+                &h.values,
+                value,
+                result,
+                now,
+                position,
+                context,
+                Values::Catch,
+            )?;
         }
         let mut handled = Vec::new();
         let mut paths = Vec::new();

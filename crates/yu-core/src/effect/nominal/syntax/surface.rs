@@ -137,6 +137,9 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 {
                     sites.needs_pattern_checks |= check_binding_head(node, offset)?;
                 }
+                if node.kind() == K::PolymorphicVariantType.into() {
+                    check_tag_names(node, offset)?;
+                }
                 if !sites.needs_pattern_checks
                     && node.kind() == K::PatternTypeAnnotation.into()
                     && frame.node.kind() == K::Pattern.into()
@@ -416,6 +419,24 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
         math,
         math_type,
     })
+}
+
+// §4.5. Each written type has its own namespace. Inferred joins of
+// expressions do not pass through this check.
+fn check_tag_names(tags: &GreenNodeData, start: usize) -> Result<(), Diagnostic> {
+    let mut seen = std::collections::HashSet::new();
+    for tag in Node::new_root(tags.to_owned()).children() {
+        let Some(name) = super::tokens(&tag).find(|t| t.kind() == K::Identifier) else {
+            continue;
+        };
+        if !seen.insert(name.text().to_owned()) {
+            let mut error = super::error(&tag, Cause::Duplicate(name.text().to_owned()));
+            let range = name.text_range();
+            error.range = start + usize::from(range.start())..start + usize::from(range.end());
+            return Err(error);
+        }
+    }
+    Ok(())
 }
 
 fn binding_pattern(stack: &[Frame<'_>]) -> bool {

@@ -1232,6 +1232,9 @@ impl Driver<'_> {
             }
             return self.expect(arg, &declared, site);
         }
+        if !bare && let Some(tags) = symbols::annotation(ty) {
+            return self.expect_symbol(arg, &tags, site);
+        }
         if self.attached.kinds.annotation(self, ty) {
             self.check_application(&arg, ty, site, &mut HashMap::new())?;
             return Ok(arg);
@@ -1344,10 +1347,13 @@ impl Driver<'_> {
             && let apply = self.annotation_list_argument(ty)?
             && let Ok(item) = one(&apply, K::TypeExpression)
         {
-            if let Ok(center) = lists::ungroup_element(item.clone())
-                && let Some(owner) = self.closed_enum_annotation(&center)
-            {
-                return self.demand_enum_list(arg, owner, site);
+            if let Ok(center) = lists::ungroup_element(item.clone()) {
+                if let Some(tags) = symbols::annotation(&center) {
+                    return self.demand_symbol_list(arg, &tags, site);
+                }
+                if let Some(owner) = self.closed_enum_annotation(&center) {
+                    return self.demand_enum_list(arg, owner, site);
+                }
             }
             if let Some((owner, entry)) = self.entry_type(&item) {
                 return self.demand_children(arg, owner, Some(entry), site);

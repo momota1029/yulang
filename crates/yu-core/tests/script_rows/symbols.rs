@@ -1,0 +1,162 @@
+//! §4.5. Public schemes must agree before and after a call.
+use super::*;
+
+#[test]
+fn both_closed_spellings_share_types_and_callers() {
+    let source = r"pub pick (x: :{some int, ready}) = x
+pub keep (x: :ready | :some int) = x
+pub read (x: :{ready, some int}) = case x: :ready -> 0, :some n -> n
+pub apply (x: :ready | :some int) = read (keep (pick x))
+pub value (): :{ready, some int} = :some 3
+(apply :ready, apply (:ready ()), apply (value()))";
+    let row = "(:ready | :some int) -> :ready | :some int";
+    let read = "(:ready | :some int) -> int";
+    check(
+        source,
+        &[
+            ("pick", row),
+            ("keep", row),
+            ("read", read),
+            ("apply", read),
+            ("value", "() -> :ready | :some int"),
+        ],
+    );
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 100).unwrap(),
+        ["(0, 0, 3)"]
+    );
+}
+
+#[test]
+fn closed_tags_preserve_the_selected_element_in_each_list_position() {
+    let src = r"pub keep (xs: list (:ready | :some int)) = xs
+my values xs = (keep xs).map (\v -> case v: :ready -> 0, :some n -> n)
+values [:ready, :some 2]
+values []";
+    check(
+        src,
+        &[(
+            "keep",
+            "list (:ready | :some int) -> list (:ready | :some int)",
+        )],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 100).unwrap(),
+        ["[0, 2]", "[]"]
+    );
+    for bad in [":other 2", ":some \"s\""] {
+        let src = src.replace(":some 2", bad);
+        let err = Prelude::standard()
+            .unwrap()
+            .compile_script(src.into())
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes);
+    }
+}
+
+#[test]
+fn empty_closed_type_accepts_no_concrete_tag() {
+    let src = "pub keep (x: :{}) = x\npub pass (x: :{}) = keep x";
+    check(src, &[("keep", ":{} -> :{}"), ("pass", ":{} -> :{}")]);
+    for arg in [":ready", "(:some 3)"] {
+        let src = format!("{src}\nmy dead () = keep {arg}");
+        let err = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.into())
+            .err()
+            .unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes);
+    }
+}
+
+#[test]
+fn repeated_written_labels_locate_the_second_name_in_each_scope() {
+    let lib = Prelude::standard().unwrap();
+    for (src, label) in [
+        ("pub f(x: :id int | :id str) = x", "id"),
+        ("my text = \"入力\"\nmy g(x: :{ready, ready}) = x", "ready"),
+        ("my f (x: :wrap (:tag | :tag)) = 0", "tag"),
+    ] {
+        let range = src.rfind(label).unwrap();
+        let cause = Cause::Duplicate(label.into());
+        let compiled = lib.compile_script(src.into()).err().expect(src);
+        let inspected = lib.inspect_script(src.into()).err().expect(src);
+        for err in [compiled, inspected] {
+            assert_eq!(err.cause, cause, "{src}");
+            assert_eq!(err.range, range..range + label.len(), "{src}");
+        }
+    }
+    check(
+        "pub f (x: :tag (:tag int | :z)) = x",
+        &[("f", ":tag (:tag int | :z) -> :tag (:tag int | :z)")],
+    );
+}
+
+#[test]
+fn inferred_alternatives_merge_per_tag_and_keep_payload_effects() {
+    let src = r#"pub act ask:
+    our get: () -> int
+pub offer() = :some (ask::get())
+pub choose b = if b: :ready else: :some 2
+pub merge b = if b: :id 1 else: :id "a"
+pub read x = case x: :id v -> v
+pub first (x: :{a 'a, b 'a}) = case x: :a v -> v, :b v -> v
+(read (merge true), read (merge false), first (:a 1), first (:b "s"))"#;
+    check(
+        src,
+        &[
+            ("offer", "() -> [ask] :some int"),
+            ("choose", "bool -> :ready | :some int"),
+            ("merge", "bool -> :id (int | str)"),
+            ("read", ":id 'a -> 'a"),
+            ("first", "(:a 'a | :b 'a) -> 'a"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 100).unwrap(),
+        [r#"(1, "a", 1, "s")"#]
+    );
+}
+
+#[test]
+fn dormant_functions_must_respect_closed_tags_and_payloads() {
+    let lib = Prelude::standard().unwrap();
+    let f = "my f (x: :ready | :some int) = 1\n";
+    for suffix in [
+        "my dead () = f :missing",
+        "my dead () = f (:some \"s\")",
+        "my dead () = f :some",
+        "my dead () = f (:ready 0)",
+        "my dead () = f 0",
+        "my dead (x: :ready | :other) = f x",
+        "my dead (): :some int = :some \"s\"",
+        "my dead (x: :{some int}) = case x: :some n -> if n: 1 else: 2",
+    ] {
+        let src = format!("{f}{suffix}\n42");
+        let compiled = lib.compile_script(src.clone().into()).err().expect(&src);
+        let inspected = lib.inspect_script(src.clone().into()).err().expect(&src);
+        for err in [compiled, inspected] {
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+    for (src, cause) in [
+        (
+            "pub f(x: :ready | :some missing) = 1",
+            Cause::Unknown("missing".into()),
+        ),
+        (
+            "my f(x: :{ready, some int}) = case x: :ready -> 0",
+            Cause::NonExhaustiveCase,
+        ),
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            cause
+        );
+        assert_eq!(
+            lib.inspect_script(src.into()).err().expect(src).cause,
+            cause
+        );
+    }
+}

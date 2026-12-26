@@ -361,6 +361,22 @@ struct Names {
     next: [usize; 3],
 }
 
+fn symbol_fields(ty: &Ty) -> Option<&Product<Ty>> {
+    let Ty::Enum(head, item) = ty else {
+        return None;
+    };
+    if head.owner != Nominal::Symbols {
+        return None;
+    }
+    let Ty::Arrow(table, _, _) = item.as_ref() else {
+        return None;
+    };
+    let Ty::Product(fields, _) = table.as_ref() else {
+        return None;
+    };
+    Some(fields)
+}
+
 impl Names {
     fn observe_arrows(&mut self, mut t: &Ty) {
         // A computation can wait for later arguments. Follow the curried
@@ -668,6 +684,33 @@ impl Names {
     fn ty_with_record_view(&mut self, t: &Ty, view: Option<&defaults::RecordResultView>) -> String {
         match t {
             Ty::Packed(t) => t.text(),
+            Ty::Enum(head, _) if head.owner == Nominal::Symbols => {
+                let Some(fields) = symbol_fields(t) else {
+                    return "…".into();
+                };
+                if fields.is_empty() {
+                    return ":{}".into();
+                }
+                let mut tags = Vec::with_capacity(fields.len());
+                for (field, slot) in fields {
+                    let (Field::Name(name), Ty::Arrow(payload, _, _)) = (field, slot) else {
+                        return "…".into();
+                    };
+                    let value = self.ty(payload);
+                    let group = matches!(payload.as_ref(), Ty::Arrow(..))
+                        || symbol_fields(payload).is_some()
+                        || matches!(payload.as_ref(), Ty::Output(vars, b)
+                            if vars.is_empty() && b.scalars.has_alternatives() && !b.unit && !b.range);
+                    tags.push(if value == "()" {
+                        format!(":{name}")
+                    } else if group {
+                        format!(":{name} ({value})")
+                    } else {
+                        format!(":{name} {value}")
+                    });
+                }
+                tags.join(" | ")
+            }
             Ty::Enum(head, item) if head.owner == Nominal::Reference => {
                 let Ty::Arrow(input, row, output) = item.as_ref() else {
                     unreachable!("reference shape")
@@ -919,7 +962,9 @@ impl Names {
             }
             Ty::Arrow(a, r, b) => {
                 let arg = self.ty(a);
-                let arg = if matches!(a.as_ref(), Ty::Arrow(..)) {
+                let arg = if matches!(a.as_ref(), Ty::Arrow(..))
+                    || symbol_fields(a).is_some_and(|tags| tags.len() > 1)
+                {
                     format!("({arg})")
                 } else {
                     arg

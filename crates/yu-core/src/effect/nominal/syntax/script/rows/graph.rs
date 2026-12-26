@@ -1507,6 +1507,19 @@ impl Graph {
         }
     }
 
+    // Closed structural variants carry a table of payload consumers.
+    pub(super) fn symbol_payloads(&self, id: Id) -> Option<Product<Id>> {
+        let (head, item) = self.variants.get(&id)?;
+        if head.owner != Nominal::Symbols {
+            return None;
+        }
+        self.products
+            .get(&self.arrow_input(*item)?)?
+            .iter()
+            .map(|(key, &arrow)| Some((key.clone(), self.arrow_input(arrow)?)))
+            .collect()
+    }
+
     pub fn annotate_variant(&mut self, id: Id, head: Head, item: Id) {
         self.variants.insert(id, (head, item));
         self.enum_sites.insert(id, false);

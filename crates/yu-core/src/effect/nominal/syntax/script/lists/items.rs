@@ -119,6 +119,28 @@ impl Data {
 }
 
 impl Driver<'_> {
+    // Structural tags are stored as the selected value, without the
+    // nominal owner or the fixed fields of a product column.
+    pub(in super::super) fn demand_symbol_list(
+        &mut self,
+        arg: Data,
+        tags: &Node,
+        site: &Node,
+    ) -> Check<Data> {
+        let items = match arg {
+            Data::List(xs) if xs.owner.is_none() => xs
+                .iter()
+                .map(|x| match x {
+                    Data::Never(_) => Ok(x.clone()),
+                    _ => self.expect_symbol(x.clone(), tags, site),
+                })
+                .collect::<Check<_>>()?,
+            Data::Sequence(i) if self.general_empty(i) => Vec::new(),
+            _ => return Err(mismatch(site)),
+        };
+        Ok(Data::List(Items::new(items, None)))
+    }
+
     // StoredLists.sound. Inspect only the owner. Opening fields here
     // would risk changing the visibility of a stored callback.
     pub(in super::super) fn demand_enum_list(

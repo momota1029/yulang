@@ -228,6 +228,14 @@ impl Driver<'_> {
             item = product::transparent_type_group(&element, false).unwrap_or(element);
         }
         self.check_bare_signature_name(&item)?;
+        if let Some(tags) = symbols::annotation(&item) {
+            for tag in tags.children() {
+                if let Some(payload) = symbols::payload(&tag)? {
+                    self.check_signature_value_name(&payload, true)?;
+                }
+            }
+            return Ok(());
+        }
         let arrow = item.last_child().filter(|n| n.kind() == K::TypeArrowTail);
         if in_endpoint || arrow.is_some() {
             // An arrow's input occupies its original node with the arrow
