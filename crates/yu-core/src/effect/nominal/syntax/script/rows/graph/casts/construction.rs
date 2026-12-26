@@ -247,6 +247,23 @@ impl Graph {
         }
     }
 
+    pub(in super::super::super) fn take_constructions(&mut self, source: &mut Graph) {
+        // Only completed plans survive a local component. Neither graph's
+        // temporary ports have meaning in the other one.
+        if let (Some(outer), Some(inner)) = (&mut self.casts, &mut source.casts) {
+            outer
+                .construction
+                .plans
+                .append(&mut inner.construction.plans);
+        }
+    }
+
+    pub(in super::super::super) fn has_construction_plans(&self) -> bool {
+        self.casts
+            .as_ref()
+            .is_some_and(|casts| !casts.construction.plans.is_empty())
+    }
+
     pub(in super::super::super) fn publish_constructions(&mut self, decisions: &mut Decisions) {
         if let Some(casts) = &mut self.casts {
             decisions

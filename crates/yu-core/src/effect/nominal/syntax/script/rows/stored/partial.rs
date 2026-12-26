@@ -230,6 +230,7 @@ impl Graph {
             && self.field_checks.is_empty()
             && self.reference_checks.is_empty()
             && self.enum_lists.is_empty()
+            && !self.has_construction_plans()
             && self.binding_arrows.is_empty()
             && self.local_groups.is_empty()
             && self.methods.is_empty()

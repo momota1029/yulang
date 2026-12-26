@@ -275,6 +275,29 @@ fn a_conversion_supplies_the_closed_parameter_in_the_original_public_type() {
 }
 
 #[test]
+fn local_functions_keep_their_own_construction_sites() {
+    for body in [
+        "my top (n:int) =
+    my local (m:int) =
+        my xs = [m]
+        my alias = xs
+        my ys:list user_id = alias
+        ys[0].raw
+    local n
+top 42",
+        "my top (n:int) =
+    my local () =
+        my xs = [n]
+        my ys:list user_id = xs
+        ys[0].raw
+    local()
+top 42",
+    ] {
+        results(body, "42");
+    }
+}
+
+#[test]
 fn a_reader_can_fix_a_pending_tree_payload_but_cannot_convert_a_stored_list() {
     const TREE: &str = "enum t 'a:
     leaf
