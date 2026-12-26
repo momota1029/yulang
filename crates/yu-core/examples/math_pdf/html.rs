@@ -32,6 +32,7 @@ p math[display=inline]{margin-inline:0}
    The browser discards it at either edge of a wrapped line. */
 [data-math-gap]{word-spacing:.25em;line-height:0}
 [data-math-gap]::before{content:' ';white-space:normal;font-size:0;word-spacing:inherit}
+.yu-keep{white-space:nowrap}
 /* A formula starts a new inline formatting context. Only the paragraph
    takes a first-line indent, never the SVG or its selection overlay. */
 [data-formula]{display:inline-block;position:relative;line-height:0;white-space:nowrap;text-indent:0}
@@ -324,21 +325,26 @@ fn with_images(
             "heading" | "text" if open.is_some() => {
                 boundary.text(&mut out, value, size);
                 let el = if op == "heading" { "strong" } else { "span" };
-                write!(
-                    out,
-                    "<{el}{marker}{site} style='{style};font-family:{font}'>{}</{el}>",
-                    language::encode(
-                        value,
-                        languages.current().map(AsRef::as_ref),
-                        |s| Ok(escape(s)),
-                        "&shy;",
-                        |word, _| format!(
-                            "<span style='hyphens:manual;overflow-wrap:normal'>{word}</span>"
-                        ),
-                    )?
-                )
-                .unwrap();
-                marker.clear();
+                formulas.text(&mut out, value, |out, value| {
+                    // Continuations keep the same source site and style. An
+                    // anchor belongs to the first fragment only.
+                    write!(
+                        out,
+                        "<{el}{marker}{site} style='{style};font-family:{font}'>{}</{el}>",
+                        language::encode(
+                            value,
+                            languages.current().map(AsRef::as_ref),
+                            |s| Ok(escape(s)),
+                            "&shy;",
+                            |word, _| format!(
+                                "<span style='hyphens:manual;overflow-wrap:normal'>{word}</span>"
+                            ),
+                        )?
+                    )
+                    .unwrap();
+                    marker.clear();
+                    Ok(())
+                })?;
             }
             "glue" if open.is_some() => {
                 // The browser owns line wrapping. Preserve natural widths
@@ -519,7 +525,8 @@ struct Formulas<'a> {
     face: usize,
     points: u32,
     cells: Vec<svg::Formula<'a>>,
-    positions: Vec<(usize, String)>,
+    positions: Vec<spacing::Slot>,
+    opening: Option<std::ops::Range<usize>>,
 }
 impl Default for Formulas<'_> {
     fn default() -> Self {
@@ -528,6 +535,7 @@ impl Default for Formulas<'_> {
             points: 11,
             cells: Vec::new(),
             positions: Vec::new(),
+            opening: None,
         }
     }
 }
@@ -544,7 +552,13 @@ impl<'a> Formulas<'a> {
             let mode = if display { "block" } else { "inline" };
             write!(out, "<math display='{mode}'{attrs}>{content}</math>").unwrap();
         } else {
-            self.positions.push((out.len(), attrs));
+            let at = out.len();
+            let group = self
+                .opening
+                .take()
+                .filter(|range| !display && range.end == at)
+                .unwrap_or(at..at);
+            self.positions.push(spacing::Slot { at, attrs, group });
             self.cells.push(svg::Formula {
                 content,
                 display,
@@ -566,10 +580,13 @@ impl<'a> Formulas<'a> {
         let mut out = String::with_capacity(page.len());
         let mut from = 0;
         let images = render(&self.cells);
-        for (((pos, attrs), cell), image) in self.positions.into_iter().zip(self.cells).zip(images)
-        {
-            out.push_str(&page[from..pos]);
-            from = pos;
+        for ((slot, cell), image) in self.positions.into_iter().zip(self.cells).zip(images) {
+            let spacing::Slot { at, attrs, group } = slot;
+            out.push_str(&page[from..group.start]);
+            if !group.is_empty() {
+                out.push_str("<span class='yu-keep'>");
+                out.push_str(&page[group.start..at]);
+            }
             let display = if cell.display {
                 " display='block'"
             } else {
@@ -585,6 +602,11 @@ impl<'a> Formulas<'a> {
             } else {
                 write!(out, "<math{display}{attrs}>{content}</math>").unwrap();
             }
+            if !group.is_empty() {
+                out.push_str(&page[at..group.end]);
+                out.push_str("</span>");
+            }
+            from = group.end;
         }
         out.push_str(&page[from..]);
         out

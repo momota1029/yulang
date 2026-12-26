@@ -47,6 +47,119 @@ fn gap(out: &mut String, size: u32) {
     .unwrap();
 }
 
+// Inline-block boundaries allow a line break even before a Japanese
+// comma. Keep the real marks in the text stream. Only the punctuation
+// immediately touching the formula belongs in its nonbreaking group.
+pub(super) struct Slot {
+    pub at: usize,
+    pub attrs: String,
+    pub group: std::ops::Range<usize>,
+}
+
+fn mark_bytes<'a>(clusters: impl Iterator<Item = &'a str>, marks: &str) -> usize {
+    clusters
+        .take_while(|s| s.chars().next().is_some_and(|c| marks.contains(c)))
+        .map(str::len)
+        .sum()
+}
+
+impl super::Formulas<'_> {
+    pub(super) fn text(
+        &mut self,
+        out: &mut String,
+        text: &str,
+        mut emit: impl FnMut(&mut String, &str) -> Result<(), String>,
+    ) -> Result<(), String> {
+        use yu_core::typeset::pdf::{JAPANESE_CLOSE, JAPANESE_OPEN};
+        if text.is_empty() {
+            return emit(out, text);
+        }
+        let mut rest = text;
+        if let Some(slot) = self.positions.last_mut()
+            && slot.group.end == out.len()
+            && self.cells.last().is_some_and(|cell| !cell.display)
+        {
+            rest = &text[mark_bytes(text.graphemes(true), JAPANESE_CLOSE)..];
+            if rest.len() < text.len() {
+                emit(out, &text[..text.len() - rest.len()])?;
+                slot.group.end = out.len();
+            }
+        }
+        let body = &rest[..rest.len() - mark_bytes(rest.graphemes(true).rev(), JAPANESE_OPEN)];
+        if !body.is_empty() {
+            emit(out, body)?;
+        }
+        if body.len() < rest.len() {
+            let start = self
+                .opening
+                .take()
+                .filter(|range| range.end == out.len())
+                .map_or(out.len(), |range| range.start);
+            emit(out, &rest[body.len()..])?;
+            self.opening = Some(start..out.len());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+fn compose(parts: &[&str]) -> String {
+    let mut formula = super::Formulas::default();
+    let mut page = String::new();
+    for text in parts {
+        match *text {
+            "#" => formula
+                .insert(&mut page, "<mi>x</mi>", false, String::new())
+                .unwrap(),
+            "|" => page.push_str("<br>"),
+            value => formula
+                .text(&mut page, value, |s, t| {
+                    write!(s, "<span>{t}</span>").unwrap();
+                    Ok(())
+                })
+                .unwrap(),
+        }
+    }
+    formula.finish(page, |cells| vec![None; cells.len()])
+}
+
+#[test]
+fn only_the_touching_punctuation_stays_with_inline_math() {
+    let math = "<math display='inline'><mi>x</mi></math>";
+    let actual = compose(&["式「", "（", "#", "）", "」、次の式【", "#", "】。終"]);
+    assert_eq!(
+        actual,
+        format!(
+            concat!(
+                "<span>式</span><span class='yu-keep'><span>「</span><span>（</span>{0}",
+                "<span>）</span><span>」、</span></span><span>次の式</span>",
+                "<span class='yu-keep'><span>【</span>{0}<span>】。</span></span><span>終</span>"
+            ),
+            math
+        )
+    );
+    assert_eq!(
+        compose(&["「", "#", "#", "。"]),
+        format!(
+            "<span class='yu-keep'><span>「</span>{math}</span><span class='yu-keep'>{math}<span>。</span></span>"
+        )
+    );
+    for fragments in [
+        ["「", "|", "#", "|", "。"],
+        ["「", " ", "#", " ", "。"],
+        ["式", "A", "#", "B", "終"],
+    ] {
+        assert!(!compose(&fragments).contains("yu-keep"));
+    }
+}
+
+#[test]
+fn joined_marks_keep_variation_selectors_with_their_bases() {
+    let mark = "。\u{fe00}";
+    let output = compose(&["#", mark, "後"]);
+    assert!(output.contains(&format!("<span>{mark}</span></span><span>後</span>")));
+}
+
 #[test]
 fn spacing_depends_on_the_text_side_of_each_boundary() {
     for (before, after, sizes) in [

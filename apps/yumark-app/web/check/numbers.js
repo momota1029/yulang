@@ -30,5 +30,20 @@ async (name, start, end) => {
         for (const path of document.querySelectorAll("[data-formula] use"))
             if (!document.getElementById(path.getAttribute("href").slice(1))) throw Error("missing glyph");
     }
+    if (name === "fourth") {
+        const marks = [...document.querySelectorAll("p .yu-keep > [data-formula] + span")];
+        if (!marks.some(m => m.textContent === "、")) throw Error("ungrouped comma");
+        for (const mark of marks) {
+            const p = mark.closest("p"), svg = mark.previousElementSibling.querySelector("svg");
+            const original = p.style.width;
+            for (let w = 275; w <= 504; w += 3) {
+                p.style.width = w + "px";
+                const a = mark.getBoundingClientRect(), b = svg.getBoundingClientRect();
+                if (Math.abs(a.top + a.height / 2 - b.top - b.height / 2) > 14)
+                    throw Error("orphan " + mark.textContent + " at " + w);
+            }
+            p.style.width = original;
+        }
+    }
     return true;
 }
