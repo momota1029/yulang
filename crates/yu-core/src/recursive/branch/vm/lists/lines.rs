@@ -25,6 +25,16 @@ impl TextBlock {
         self.0.slice().get(i)
     }
 
+    // Only the completed rows from advance carry line boundaries.
+    // A pending fragment list must stay intact until its next block.
+    pub(crate) fn rows(&self) -> Option<impl Iterator<Item = &str>> {
+        let Node::Lines(lines) = self.0.0.as_deref()? else {
+            return None;
+        };
+        lines.complete_end?;
+        Some(lines.borrowed())
+    }
+
     pub(crate) fn advance(&self, text: &Arc<str>) -> Option<(Self, Self)> {
         let (rows, rest) = self.0.line_block(text)?;
         Some((Self(rows), Self(rest)))
@@ -197,6 +207,21 @@ mod tests {
         );
         assert!(view(&whole).values.get().is_none());
         assert!(view(&rows).values.get().is_none());
+    }
+
+    #[cfg(feature = "syntax")]
+    #[test]
+    fn borrowed_block_rows_include_the_joined_head_and_exclude_pending_bytes() {
+        let (_, pending) = TextBlock::default().advance(&"α\r".into()).unwrap();
+        assert!(pending.rows().is_none());
+        let (rows, rest) = pending.advance(&"\n\nβ\rγ\ntail".into()).unwrap();
+        for _ in 0..2 {
+            assert!(rows.rows().unwrap().eq(["α\r\n", "\n", "β\rγ\n"]));
+        }
+        assert!(view(&rows.0).values.get().is_none());
+        assert!(rest.rows().is_none());
+        let (last, _) = rest.advance(&"\n".into()).unwrap();
+        assert!(last.rows().unwrap().eq(["tail\n"]));
     }
 
     #[test]

@@ -9,8 +9,7 @@ use numeric::Body;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     // The callback is tested after all argument expressions have run.
-    // A computing stage, a protected call, a user operation or a
-    // recursive dependency always keeps the original control flow.
+    // Each specialization guards its own call and argument shapes.
     pub(super) fn traverse_numeric<const MAP: bool>(&mut self, fun: Src, acc: u32) -> Run<()> {
         let Instr::Step(_, sequence, Src::Local(position), exit) = self.p.code[self.pc] else {
             return Err(Invalid);
@@ -23,6 +22,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let Ok(callee) = self.read(fun) else {
             return Ok(());
         };
+        if !MAP
+            && !TRACE
+            && let Src::Local(src) = sequence
+            && let V::List(0, rows) = &self.regs[self.base + src as usize]
+            && let value::Sequence::Block(block) = &**rows
+        {
+            self.fold_lines(&callee, block.clone(), dst, position, exit);
+            return Ok(());
+        }
         let (id, up) = match &callee {
             V::Function(id) => (*id, &[][..]),
             V::Closure(id, c) if c.guard.is_none() => (*id, c.captures.as_slice()),

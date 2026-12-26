@@ -27,7 +27,13 @@ pub(crate) fn plain_edge(text: &str, i: usize) -> bool {
     left.is_ascii() && right.is_ascii() && (left, right) != (b'\r', b'\n')
 }
 
-pub(super) fn first(text: &str, sep: &str) -> Option<usize> {
+// Unlike split, partition accepts the empty separator at offset zero.
+pub(crate) fn partition<'a>(text: &'a str, sep: &str) -> Option<(&'a str, &'a str)> {
+    let at = first(text, sep)?;
+    Some((&text[..at], &text[at + sep.len()..]))
+}
+
+fn first(text: &str, sep: &str) -> Option<usize> {
     let at = match sep.as_bytes() {
         [] => return Some(0),
         [byte] => text.find(char::from(*byte))?,
@@ -155,6 +161,11 @@ mod tests {
             }
             expected.push(Value::Text(s[start..].into()));
             assert_eq!(first(s, sep), at, "{s:?} {sep:?}");
+            assert_eq!(
+                partition(s, sep),
+                at.map(|i| (&s[..i], &s[i + sep.len()..])),
+                "{s:?} {sep:?}"
+            );
             assert_eq!(split(&text, sep).slice(), expected, "{s:?} {sep:?}");
         }
     }

@@ -12,6 +12,7 @@ mod calls;
 mod direct;
 mod evidence;
 mod lanes;
+mod lines;
 mod numbers;
 mod numeric;
 mod products;
