@@ -1,0 +1,215 @@
+use std::mark::movie::*
+use std::mark::drawing::*
+use std::mark::plot::*
+
+// 8 bars at 120 BPM. Set --music to a local WAV for the two listen cues.
+my dark = ink 15 21 53
+my blue = ink 37 55 181
+my paper = ink 255 243 217
+my orange = ink 255 91 55
+my sun = ink 255 209 58
+my mint = ink 93 233 196
+my mid = pt 31000 17000
+my radial(r:float, a:float) =
+    my v = polar r a
+    offset mid v.x v.y
+my orbit = samples 5 0 300: \a -> radial 11600 (a-90)
+my loop(t:float) = radial (10900 + 3150*cos_deg(5*t)) (t-90)
+my flower = samples 150 0 360 loop
+my ground color = fill color: rect(pt(0,0),pt(62000,34000))
+
+my label n name color =
+    text_at(size=1460,ink=color,align = "start",pt(3900,3300),"Yumark")
+    text_at(size=1290,ink=color,align = "end",pt(58100,3300),n)
+    text_at(size=1250,ink=color,align = "start",pt(3900,30700),name)
+    for i in 0..<4:
+        fill color: circle(pt(55100 + i*920,30700),if i == 0: 350 else: 165)
+
+my groove() =
+    drawing 62000 34000:
+        ground dark
+        for i in 0..<8:
+            paint pen(width=80,blue): circle(mid,7850 + 810*i)
+        for i in 0..<24:
+            paint pen(width=145,mint): line(radial(14850,15*i),radial(15150,15*i))
+        label "01 / 08" "RHYTHM" paper
+
+my dots() =
+    drawing 62000 34000:
+        ground blue
+        paint pen(width=70,dash=260,gap=270,paper): circle(mid,11600)
+        for p in orbit:
+            fill dark: circle(p,1620)
+            fill paper: circle(p,1060)
+        label "02 / 08" "POINT" paper
+
+my curves() =
+    drawing 62000 34000:
+        ground dark
+        for i in 0..<5:
+            my path = samples 120 0 360: \a -> radial (10900+3150*cos_deg(5*a)-i*780) (a-90)
+            paint pen(width=99,blue): polyline path
+        label "03 / 08" "LINE" mint
+
+my letters() =
+    drawing 62000 34000:
+        ground sun
+        for i in 0..<12:
+            my a = i*30
+            paint pen(width=1040,orange): line(radial(10500,a),radial(13200,a))
+        fill paper: circle(mid,9000)
+        label "05 / 08" "TYPE" dark
+
+my columns() =
+    drawing 62000 34000:
+        ground blue
+        for i in 0..<21:
+            my length = 3200+2300*sin_deg(45*i)
+            my x = 7000+i*2400
+            fill mint: rect(pt(x-350,7700-length/2),pt(x+350,7700+length/2))
+            fill mint: rect(pt(x-350,26300-length/2),pt(x+350,26300+length/2))
+        label "06 / 08" "TYPESETTING" paper
+
+my outro() =
+    drawing 62000 34000:
+        ground dark
+        for i in 0..<4:
+            paint pen(width=240,blue): arc(pt(700,700),10500+1650*i,0,90)
+            paint pen(width=240,blue): arc(pt(61300,33300),10500+1650*i,180,90)
+        text_at(size=1930,ink=mint,pt(31000,25100),"yulang movie kinetic.yu")
+        label "08 / 08" "YUMARK" paper
+
+my underline = [pt(11600,21900),pt(50400,21900)]
+write_movie(bpm=120, hosts=false, manuscript::get())
+
+...
+
+\scene{
+    \groove()
+}
+
+\chapter[音に合わせて]
+
+\cover()
+
+\pulse(105)
+
+\ripple(ink=mint,width=4,148)
+
+\burst(ink=orange,rays=12,146)
+
+\pop(ink=sun,size=94)[音|に|合|わ|せ|て]
+
+\rhythm(division=3,"X.x x.x X.. x..")
+
+\scene{
+    \dots()
+}
+
+\cover()
+
+\hop(ink=sun,radius=12,orbit)
+
+\pop(ink=paper,size=74)[点|が|ぴょ|ん|ぴょ|ん]
+
+\listen(gap=100,4)
+
+\scene{
+    \curves()
+}
+
+\cover()
+
+\trace(ink=mint,width=5,flower)
+
+\pop(ink=paper,size=65)[線|が|く|る|く|る]
+
+\rhythm(division=3,"X.x x.x X.. x..")
+
+\stage(paper)
+
+\chapter[紙の上で]
+
+\ripple(ink=orange,width=8,213)
+
+\pop(ink=dark,size=126)[紙|の|上]
+
+\rhythm("X... x... X...")
+
+\stage(sun)
+
+\pop(ink=dark,size=126)[で]
+
+\rhythm("X...")
+
+\scene{
+    \letters()
+}
+
+\cover()
+
+\shake(3)
+
+\burst(ink=orange,rays=12,159)
+
+\pop(ink=dark,size=85)[字|が|踊|り|出|す]
+
+\listen(gap=100,4)
+
+\scene{
+    \columns()
+}
+
+\cover()
+
+\pulse(106)
+
+\pop(ink=paper,size=82)[組|組版|組版言|組版言語]
+
+\rhythm("X... x... x... X...")
+
+\stage(dark)
+
+\chapter[動画を書く]
+
+\pop(ink=mint,size=119,x=166)[で]
+
+\rhythm(division=3,"X.")
+
+\stage(blue)
+
+\pop(ink=paper,size=119,x=284)[動]
+
+\rhythm(division=3,"X")
+
+\stage(blue)
+
+\pop(ink=paper,size=119,x=400)[画]
+
+\rhythm(division=3,"X.")
+
+\stage(blue)
+
+\pop(ink=paper,size=119,x=516)[を]
+
+\rhythm(division=3,"X")
+
+\stage(dark)
+
+\ripple(ink=orange,width=6,168)
+
+\pop(ink=sun,size=120)[書|く]
+
+\rhythm("X... x...")
+
+\scene{
+    \outro()
+}
+
+\cover()
+
+\trace(ink=orange,width=3,beats=1,underline)
+
+\pop(ink=paper,size=92,y=157)[Yumark]
+
+\rhythm("X... .... .... ....")

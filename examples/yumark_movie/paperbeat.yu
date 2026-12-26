@@ -1,0 +1,268 @@
+use std::mark::movie::*
+use std::mark::drawing::*
+use std::mark::plot::*
+
+// PAPER BEAT  /  One melody, two outputs.
+my motif = [0,4,7,12,9,7,2,4]
+my tune = motif.map(\n -> n.show).join(" ")
+my dots = nondet::list:
+    my i = each 0..<builtin::length(motif)
+    pt(17000+i*4000,20300-motif[i]*580)
+
+my kit level =
+    drum(gain=level,"kick","X... ..x. X... ...x | X... ..x. ..X. .x..")
+    drum(gain=level,pan=8,"snare",".... X... .... X... | .... X... .... X..x")
+    drum(gain=level,pan=33,"hat","..X. x.Xx ..X. x.X. | ..X. x.X. ..Xx ..X.")
+my verse level =
+    kit level
+    play(sound = "bass",edo=53,gain=level,"-19 - . -12 . -19 -12 . | -17 - -10 . -17 - -5 .")
+    play(sound = "keys",edo=53,gain=level,pan=-24,". -3,0,4,7 - . 0,4,7 - . -3,0,4 | . -1,2,5,9 - . -1,2,5 . 2,5,9 .")
+my answer level =
+    kit level
+    play(sound = "bass",edo=53,gain=level,"-15 - . -8 . -15 -3 . | -24 - -17 . -12 - -13 .")
+    play(sound = "keys",gain=level,edo=53,pan=22,". 0,4,7,11 - . 0,4,7 - . 4,7,11 | . -5,0,4,9 - . -5,0,4 - 0,4,7 .")
+my hook level =
+    play(sound = "pluck",gain=level,edo=53,pan=-12,sync=true,division=1,tune)
+my cadence n =
+    play(sound = "reed",gain=70,edo=n,sync=true,"0 4 7 12 | 0,4,7 - - - - - - .")
+
+my night = ink 16 23 53
+my blue = ink 40 61 177
+my mint = ink 101 239 207
+my paper = ink 255 247 222
+my sun = ink 255 207 67
+my red = ink 255 98 69
+my mid y size color s = text_at(size=size,ink=color,pt(31000,y),s)
+my base bg fg tag =
+    fill bg:rect(pt(0,0),pt(62000,34000))
+    text_at(size=1480,ink=fg,align = "start",pt(3400,2850),"Yulang × Yumark")
+    text_at(size=1330,ink=fg,align = "end",pt(58600,2850),tag)
+    paint pen(width=70,fg): line(pt(3400,4610),pt(58600,4610))
+my bands color =
+    for j in 0..<5:
+        paint pen(width=64,color): line(pt(14800,13340+1740*j),pt(47200,13340+1740*j))
+my staff bg color tag heading code =
+    drawing 62000 34000:
+        base bg paper tag
+        mid 8500 3240 color heading
+        bands color
+        paint pen(width=134,paper): polyline dots
+        for i in 0..<builtin::length(motif):
+            my p = dots[i]
+            fill bg: circle(p,1100)
+            fill paper: circle(p,630)
+            if code == "": text_at(size=1740,ink=paper,pt(p.x,23700),motif[i].show)
+        if not (code == ""): mid 23800 1730 paper code
+my record bg color tag title =
+    drawing 62000 34000:
+        base bg night tag
+        for i in 0..<7:
+            paint pen(width=160,night): circle(pt(31000,16300),8900+349*i)
+        fill night:circle(pt(31000,16300),8800)
+        fill color:circle(pt(31000,16300),2050)
+        fill bg:circle(pt(31000,16300),465)
+        fill paper:rect(pt(9100,6900),pt(52900,12200))
+        mid 9510 3720 night title
+my compare title detail color =
+    drawing 62000 34000:
+        base night color "03    /    TUNING"
+        mid 8350 3800 paper title
+        for i in 0..<17:
+            my a = 1270+960*cos_deg(i*60)
+            fill blue: rect(pt(16100+1820*i,16900-a),pt(16700+1820*i,16900+a))
+        mid 23500 1810 color detail
+my beat_curve hz y =
+    samples 180 0 1: \t -> pt(22700+24300*t,y-1620*cos_deg(360*hz*t))
+my fast = beat_curve 10.3824 14800
+my slow = beat_curve 1.0635 21300
+my waves() =
+    drawing 62000 34000:
+        base night mint "04    /    BEATING"
+        mid 8070 3240 paper "倍音のうなり"
+        for i in 0..4:
+            my x = 22700+6075*i
+            paint pen(width=66,blue): line(pt(x,11800),pt(x,23900))
+        text_at(size=1790,ink=sun,pt(18000,14800),"12 平均律")
+        text_at(size=1790,ink=mint,pt(18000,21300),"53 平均律")
+        mid 25300 1240 paper "ドの第5倍音とミの第4倍音　／　1秒間"
+my ratio() =
+    drawing 62000 34000:
+        base mint night "05    /    HARMONY"
+        mid 8420 3260 night "ドとミの周波数比"
+        mid 15700 6700 night "4 : 5"
+        mid 22500 1810 night "53 分割の 17 段目が近い"
+my ending() =
+    drawing 62000 34000:
+        base night mint "PAPER BEAT    /    120 BPM"
+        mid 8510 3760 paper "一つの原稿から。"
+        mid 15500 3580 sun "Yulang × Yumark"
+        mid 20800 1590 mint "yulang movie paperbeat.yu"
+        mid 24500 1330 paper "VOICEVOX:四国めたん　 VOICEVOX:ずんだもん"
+
+write_movie(bpm=120, manuscript::get())
+
+...
+
+\duo()
+
+\scene{
+    \record(sun,mint,"01    /    PAPER BEAT","組版言語で、作曲。")
+}
+
+\chapter[原稿から音が出る]
+
+\cover()
+
+\verse(37)
+
+\hook(50)
+
+\ripple(ink=mint,x=320,y=173,width=3,56)
+
+\zunda(beats=8)[ねえ、この曲、どこに書いてあると思う？]
+
+\scene{
+    \staff(blue,sun,"02    /    CODE","Yulang で数を並べる","my motif = [" + motif.map(\n -> n.show).join(", ") + "]")
+}
+
+\cover()
+
+\answer(25)
+
+\hook(46)
+
+\hop(ink=sun,radius=9,dots)
+
+\metan(beats=8,read = "ユーラングで、音の高さを数字で並べるの。")[Yulang で、音の高さを数字で並べるの。]
+
+\scene{
+    \staff(night,mint,"02    /    SCORE","Yumark で図と音に","")
+}
+
+\cover()
+
+\verse(28)
+
+\hook(53)
+
+\hop(ink=red,radius=9,dots)
+
+\zunda(beats=8,speed=116,read = "ユーマークで、同じ数字が、絵にも音にもなるよ！")[Yumark で同じ数字が、絵にも音にもなるよ！]
+
+\scene{
+    \record(mint,sun,"03    /    TUNING","ド・ミ・ソを聴き比べ")
+}
+
+\cover()
+
+\play(sound = "pad",edo=53,gain=25,division=1,"-3,0,4,7 - - - -5,-1,2,5 - . .")
+
+\play(edo=53,gain=42,pan=15,". . 7 12 . 16 - 14 | . 11 7 - . . . .")
+
+\metan(beats=8)[ドとミの響きに、耳をすませてね。]
+
+\scene{
+    \compare("12 平均律","ミはドから 4 段目",sun)
+}
+
+\chapter[同じドミソを二回]
+
+\cover()
+
+\cadence(12)
+
+\pop(ink=sun,y=180,size=45)[ド|ミ|ソ|ド|ドミソ]
+
+\subtitle(6)[A　　12 平均律]
+
+\scene{
+    \compare("53 平均律","ミはドから 17 段目",mint)
+}
+
+\cover()
+
+\cadence(53)
+
+\pop(ink=mint,y=180,size=45)[ド|ミ|ソ|ド|ドミソ]
+
+\subtitle(6)[B　　53 平均律]
+
+\scene{
+    \waves()
+}
+
+\chapter[揺れの速さが変わる]
+
+\cover()
+
+\trace(ink=sun,width=2,beats=4,fast)
+
+\trace(ink=mint,width=2,at=4,beats=4,slow)
+
+\play(sound = "pad",gain=30,edo=53,division=1,"0,4,7 - - - - - . .")
+
+\zunda(beats=8)[あっ、二回目は、揺れがゆっくりだ！]
+
+\scene{
+    \ratio()
+}
+
+\cover()
+
+\verse(24)
+
+\metan(beats=8,speed=115,read = "ミをすこしさげて、よんたいごに、ちかづけたの。")[ミを少し下げて、4 対 5 に近づけたの。]
+
+\scene{
+    \staff(blue,sun,"06    /    PLAY","音符で図を動かす","play(edo=53, sync=true, division=1, tune)")
+}
+
+\cover()
+
+\answer(31)
+
+\hook(60)
+
+\hop(ink=sun,radius=9,dots)
+
+\zunda(beats=8)[じゃあ、音符に合わせて、文字も踊らせよう！]
+
+\scene{
+    \record(sun,mint,"07    /    PAPER BEAT","音符で文字を動かす")
+}
+
+\chapter[文字も踊る]
+
+\cover()
+
+\verse(65)
+
+\hook(99)
+
+\play(sound = "keys",root=72,edo=53,pan=30,gain=36,". . . 4 . 7 . 12 | . 9 . . . 2 . 4")
+
+\pop(ink=paper,y=220,size=35)[こ|の|曲|も|こ|の|絵|も]
+
+\subtitle(8)[PAPER BEAT　　／　　53 平均律]
+
+\scene{
+    \ending()
+}
+
+\cover()
+
+\answer(50)
+
+\play(sound = "pluck",gain=83,edo=53,sync=true,"16 - 14 12 . 7 9 . | 7 - 4 2 0 - 4 .")
+
+\pulse(103)
+
+\subtitle(8)[曲も、絵も、声も。]
+
+\cover()
+
+\play(sound = "keys",edo=53,gain=75,"-12,0,4,7,14 - - - - - - -")
+
+\play(sound = "pluck",gain=80,edo=53,"12 - - -")
+
+\hold(4)

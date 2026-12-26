@@ -1,0 +1,113 @@
+# 組版言語で、作曲。　PAPER BEAT
+
+[![ペン先の帽子の書き手とヘッドホンのうさぎが、原稿から曲を作る仕組みを紹介する](previews/paperbeat.jpg)](previews/paperbeat.mp4?raw=true)
+
+同じ数列が、画面では点の列になり、耳には旋律として届く。動画の 4 秒目から、音が鳴るたびに次の点へ移る黄色い丸を追ってみよう。原稿の冒頭で `motif` の数字を一つ変えると、点の高さと音の高さが一緒に変わる。
+
+| 見る・聴く | 長さ | 原稿 |
+|---|---:|---|
+| [Yulang と Yumark の解説動画](previews/paperbeat.mp4?raw=true) | 44 秒 | [paperbeat.yu](paperbeat.yu) |
+| [PAPER BEAT インスト版](previews/single.m4a?raw=true) | 34 秒 | [single.yu](single.yu) |
+| [12 平均律と 53 平均律の聴き比べ](previews/third.mp4?raw=true) | 6 秒 | [third.yu](third.yu) |
+| [透過 PNG で口と目を動かす](previews/portraits.mp4?raw=true) | 6 秒 | [portraits.yu](portraits.yu) と [立ち絵](poses/) |
+
+解説と立ち絵の声は VOICEVOX:四国めたん、VOICEVOX:ずんだもん。二人の絵と曲はこの作例のために作った。試聴用に解説動画の映像を再圧縮し、インスト版は WAV から AAC に変換した。
+
+## 短い会話を書く
+
+[最小の会話](first.yu)は、2 枚の紙面を交互に読む 4 つの台詞からなる。[星を一筆で描く](stars.yu)では、整数の列から紙面の星と動画の軌跡を描く。26 秒付近の数え上げは、数字を一つ読むたびに線が次の頂点へ着くようにした。
+
+~~~text
+use std::mark::movie::*
+
+write_movie(bpm=120, manuscript::get())
+
+...
+
+\card[原稿が、しゃべる？][Yumark で動画を作ろう]
+
+\zunda[この原稿、しゃべるのだ？]
+
+\metan[今あなたが読んだのが、その原稿よ。]
+~~~
+
+[音に合わせて文字と図を動かす](beats.md)には、2 秒の最小例と 16 秒の作例がある。音声合成は使わない。
+
+[音符を並べ、絵を動かす](score.md)では、同じ数列から図と旋律を作る。12 平均律と 53 平均律の比較、曲だけの WAV 出力、話者の立ち絵の差し替えを扱う。
+
+## 最初の書き出し
+
+リポジトリのルートで実行する。原稿は通常の Yulang プログラムとして実行される。信頼できるファイルを使う。
+
+~~~sh
+cargo build --locked -p yu-core --features syntax,pdf --bin yulang
+export YUMARK_FONTS="$HOME/.yulang/share/yulang/fonts"
+target/debug/yulang -o board.pdf examples/yumark_movie/first.yu
+~~~
+
+書体は [PDF の出力に使うもの](../../README.ja.md#yumark-原稿を-pdf-に組む)を指定する。通常の実行では紙面を PDF に、編集指示を標準出力に書く。ここまでは Python も音声モデルも不要。
+
+動画を作るには Python 3.10 以降、NumPy、Pillow、cairocffi、Cairo、Poppler の pdfinfo と pdftoppm、FFmpeg の libx264 と AAC を使う。Linux x86_64 で下の手順を使うと、専用の Python 環境と VOICEVOX の CPU 版、辞書、二人の声のモデルを用意できる。初回のみネットワークと venv、pip の --python オプション、curl、tar、sha256sum が必要になる。実行前に[音声の利用条件](#音声の利用条件)を確認する。
+
+~~~sh
+export YUMARK_MOVIE_HOME="$HOME/.local/share/yumark-movie"
+bash tools/yumark_movie/setup-voicevox.sh "$YUMARK_MOVIE_HOME"
+target/debug/yulang movie examples/yumark_movie/paperbeat.yu --score -o paperbeat.mp4
+target/debug/yulang movie examples/yumark_movie/portraits.yu -o portraits.mp4
+~~~
+
+聴き比べとインスト版には VOICEVOX が不要。上記の専用環境を使わない場合は、次のように動画用の Python だけを用意できる。Cairo、Poppler、FFmpeg と書体は別途用意する。
+
+~~~sh
+python3 -m venv "$HOME/.local/share/yumark-instrumental"
+export YUMARK_MOVIE_PYTHON="$HOME/.local/share/yumark-instrumental/bin/python"
+"$YUMARK_MOVIE_PYTHON" -m pip install 'numpy>=2,<3' 'pillow>=11,<14' 'cairocffi==1.7.1'
+target/debug/yulang movie examples/yumark_movie/third.yu -o third.mp4
+target/debug/yulang movie examples/yumark_movie/single.yu --plan --score -o single.mp4
+~~~
+
+最後のコマンドでは single.movie/score.wav ができる。音楽だけを試すときは --plan で映像の圧縮を省ける。Python は環境変数 YUMARK_MOVIE_PYTHON、上記の専用環境、python3 の順に選ぶ。専用環境の場所を指定した場合はそこにある .runtime/bin/python を使う。音声モデルのディレクトリは --voicevox でも指定できる。
+
+## 台本の読み方
+
+空行で命令を区切る。場面を指定し、必要な演出を書いてから、台詞や待ち時間を書く。次の場面を指定するまで同じ紙面を繰り返し使う。台詞を長くすると声が収まるまで一拍ずつ尺が延び、後続の映像、字幕、章の開始も一緒に動く。
+
+| 原稿での指定 | 動作 |
+|---|---|
+| `\card[見出し][補足]` | 青い背景の紙面を作る。見出しは全角 14 字、補足は 27 字程度までが目安。 |
+| `\scene{本文}` | 数式や作図を含む任意のブロックを 1 ページに組む。 |
+| `\zunda[台詞]` と `\metan[台詞]` | ずんだもんと四国めたん。既定の話速は 108% と 106%。 |
+| `\speak(beats=4,speed=110,read = "よん",zundamon)[4]` | 最短 4 拍で読みを指定する。話速は 50～200%。もう一方の話者は shikoku_metan。 |
+| `\chant(zundamon,star_count)[0、3、6、1、4、7、2、5、0！]` | 文字列のリストを一拍一語で読む。無音の余白を詰めても一拍に収まらない語はエラーになる。 |
+| `\clip(actor=shikoku_metan,"02.wav")[台詞]` | 手元の WAV を使う。actor は口の動きを割り当てる。省略時はどちらの口も動かない。 |
+| `\hold(2)` と `\subtitle(2)[考え中]` | それぞれ字幕なし、字幕ありで 2 拍待つ。 |
+| `\music(gain=40,delay=30,"score.wav")` | 最初の紙面より前に一度だけ置く。音量 40%、開始を 30 ミリ秒遅らせ、曲が短ければ繰り返す。 |
+| `\sfx(at=1,gain=80,"tap.wav")` | 次の台詞の開始から 1 拍後に効果音を重ねる。 |
+| `\chapter[一筆の条件]` | 次の区間の先頭から MP4 の章を始める。 |
+| `\fade(1)` と `\wipe(1)` | 白からのフェードイン、左からのワイプインをそれぞれ 1 拍かけて行う。 |
+| `\zoom(x=320,y=140,120)` | 紙面上の点を固定して 120% まで拡大する。単位はポイント。 |
+| `\trace(ink=mint,width=3,beats=5,star 5 2 5)` | 5 拍で点のリストを順に結ぶ。各辺に等しい時間を割り当てる。拍数の省略時は区間の終わりまで使う。 |
+| `\spot(at=2,vertex 6 1)` | 開始の 2 拍後から指定した点を強調する。 |
+
+表の変数と関数は [stars.yu](stars.yu) に定義した。演出は直後の台詞、字幕、待ち時間の一区間だけに適用する。at は区間の先頭を 0 とする整数の拍数。音量は 0～200%。WAV はモノラルかステレオの整数 PCM を使う。原稿中の相対パスは原稿の位置、コマンドラインの相対パスは実行した場所を基準にする。
+
+紙面は 640 × 360 ポイントで、動画は 1280 × 720、毎秒 30 フレーム。作図を本文の先頭に置いた場合、trace と spot は幅 62000、高さ 34000 の作図と同じ座標を使う。紙面上の原点は左から 10、上から 8 ポイントで、座標の 100 が 1 ポイントに当たる。字幕と二人の図形が入る下部 77 ポイントは空けておく。字幕はテキスト 2 行まで。write_movie に hosts=false を渡すと丸と四角を消せる。字幕もない区間では紙面を下端まで使える。
+
+## 音と映像を確かめる
+
+~~~sh
+target/debug/yulang movie examples/yumark_movie/stars.yu -o stars.mp4 --plan
+target/debug/yulang movie examples/yumark_movie/single.yu --plan --score -o single.mp4
+target/debug/yulang movie examples/yumark_movie/stars.yu -o stars.mp4 --music single.movie/score.wav --timings
+~~~
+
+--plan で紙面、時刻表、字幕と音だけを作れる。既存の MP4 はそのまま残る。--music で曲を指定すると原稿の音楽ファイルより優先する。原稿の BPM に合う手元の WAV も使える。--timings で処理ごとの秒数を表示する。
+
+stars.mp4 を指定すると、stars.movie/ に storyboard.pdf、timing.json、subtitles.srt、mix.wav と cache/ ができる。再度書き出すと同名の出力を置き換える。cache/ の音声や映像には原稿の内容が含まれる。不要になったら削除できる。--cache で保存場所を変更できる。
+
+## 音声の利用条件
+
+- VOICEVOX:ずんだもん
+- VOICEVOX:四国めたん
+
+出力した動画を配布するときは、使用した音声のクレジットを動画内や説明欄など見える場所に残す。[VOICEVOX](https://voicevox.hiroshiba.jp/term/)、[音声モデルの案内](https://github.com/VOICEVOX/voicevox_vvm/blob/0.17.1/README.md)、[音源利用規約](https://www.zunko.jp/con_ongen_kiyaku.html)を参照。音声を他の人が再利用する場合は、各音声ライブラリの利用条件を次の利用者にも引き継ぐ。書き出し時に合成した声は MP4 のコメントと時刻表にも記録する。外部 WAV の権利と表示は個別に確認する。丸と四角はこの作例のために作った図形。

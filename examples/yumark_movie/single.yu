@@ -1,0 +1,142 @@
+use std::mark::movie::*
+use std::mark::drawing::*
+
+// PAPER BEAT  /  instrumental version. One bar is four beats.
+my motif = [0,4,7,12,9,7,2,4]
+my tune = motif.map(\n -> n.show).join(" ")
+my kit level =
+    drum(gain=level,"kick","X... ..x. X... ...x | X... ..x. ..X. .x..")
+    drum(gain=level,pan=8,"snare",".... X... .... X... | .... X... .... X..x")
+    drum(gain=level,pan=33,"hat","..X. x.Xx ..X. x.X. | ..X. x.X. ..Xx ..X.")
+my verse level =
+    kit level
+    play(sound = "bass",edo=53,gain=level,"-19 - . -12 . -19 -12 . | -17 - -10 . -17 - -5 .")
+    play(sound = "keys",edo=53,gain=level,pan=-24,". -3,0,4,7 - . 0,4,7 - . -3,0,4 | . -1,2,5,9 - . -1,2,5 . 2,5,9 .")
+my answer level =
+    kit level
+    play(sound = "bass",edo=53,gain=level,"-15 - . -8 . -15 -3 . | -24 - -17 . -12 - -13 .")
+    play(sound = "keys",gain=level,edo=53,pan=22,". 0,4,7,11 - . 0,4,7 - . 4,7,11 | . -5,0,4,9 - . -5,0,4 - 0,4,7 .")
+my hook level =
+    play(sound = "pluck",gain=level,edo=53,pan=-12,sync=true,division=1,tune)
+my night = ink 16 23 53
+my blue = ink 40 61 177
+my mint = ink 101 239 207
+my paper = ink 255 247 222
+my sun = ink 255 207 67
+my sleeve() =
+    drawing 62000 34000:
+        fill night:rect(pt(0,0),pt(62000,34000))
+        for i in 0..<8:
+            my y = 9300-410*motif[i]
+            fill mint:rect(pt(15550+4310*i,y),pt(16650+4310*i,11400))
+        text_at(size=6500,ink=sun,pt(31000,17300),"PAPER BEAT")
+        text_at(size=2040,ink=mint,pt(31000,24400),"Yulang × Yumark      /      53 EDO      /      120 BPM")
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\scene{
+    \sleeve()
+}
+
+\cover()
+
+\play(sound = "pad",gain=42,pan=13,edo=53,division=1,"-7,-3,0,4 - - - -5,-1,2,5 - - -")
+
+\hook(95)
+
+\drum(gain=59,pan=36,"hat","..X. ..X. ..X. ..X. | ..X. ..X. .xx. x.XX")
+
+\pulse(102)
+
+\hold(8)
+
+\cover()
+
+\answer(71)
+
+\play(sound = "pluck",gain=83,edo=53,pan=-16,sync=true,"16 - 14 12 . 7 9 . | 7 - 4 2 0 - 4 .")
+
+\pulse(102)
+
+\hold(8)
+
+\cover()
+
+\verse(70)
+
+\hook(102)
+
+\play(edo=53,root=72,pan=33,gain=38,". . . 4 . 7 . 12 | . 9 . . . 2 . 4")
+
+\pulse(102)
+
+\hold(8)
+
+\cover()
+
+\answer(71)
+
+\play(sound = "pluck",gain=96,edo=53,sync=true,pan=-19,"12 16 - 19 . 14 16 11 | 12 - . 9 7 4 2 -")
+
+\play(sound = "pad",gain=31,edo=53,pan=20,division=1,"0,4,7 - - - 0,2,7 - - .")
+
+\pulse(102)
+
+\hold(8)
+
+\cover()
+
+\play(sound = "keys",gain=74,edo=53,steps=true,sync=true,"0,17,31 - . 52 53 - 70 - | 62 61 62 - 53 - 31 .")
+
+\play(sound = "bass",gain=52,edo=53,division=1,"-19 - - . -17 - . .")
+
+\drum(gain=64,pan=-32,"hat","..x. ..X. .... ..x. | ..x. ..X. ..xx ..xx")
+
+\pulse(102)
+
+\hold(8)
+
+\cover()
+
+\answer(69)
+
+\play(sound = "pluck",gain=91,edo=53,pan=-11,sync=true,". 7 9 12 - 14 16 . | 19 16 - 14 12 7 4 2")
+
+\play(sound = "keys",gain=46,edo=53,pan=33,division=1,". . 0,4,7 . . . 2,4,9 .")
+
+\pulse(102)
+
+\hold(8)
+
+\cover()
+
+\verse(71)
+
+\hook(98)
+
+\play(sound = "keys",root=72,gain=60,edo=53,pan=22,"0 . 4 - 7 . 9 12 | 11 - 7 . 5 4 2 .")
+
+\pulse(102)
+
+\hold(8)
+
+\cover()
+
+\answer(68)
+
+\play(sound = "pluck",gain=93,edo=53,sync=true,"16 - 14 12 . 7 9 . | 7 - 4 2 0 4 7 14")
+
+\pulse(102)
+
+\hold(8)
+
+\cover()
+
+\play(sound = "keys",gain=80,edo=53,"-12,0,4,7,14 - - - - - - -")
+
+\play(sound = "pluck",gain=87,edo=53,"12 - - -")
+
+\drum(gain=63,"kick","X...")
+
+\hold(4)

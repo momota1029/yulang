@@ -395,6 +395,16 @@ target/debug/yulang run examples/yumark_math.yu > /tmp/yumark-math.html
 PDF、HTML、ライブプレビューに同じ原稿を使える。
 [定理・表・文献の使い分け](yumark_packages/README.md)も参照。
 
+## 図と台詞から動画を作る
+
+[組版言語で、作曲。](yumark_movie/README.md) は Yulang の数列を図と旋律の両方に使う 44 秒の動画。
+[完成版を見る](yumark_movie/previews/paperbeat.mp4?raw=true) · [原稿を読む](yumark_movie/paperbeat.yu) · [12 平均律と 53 平均律を聴き比べる](yumark_movie/previews/third.mp4?raw=true)
+
+[音に合わせて文字と図を動かす](yumark_movie/beats.md)では、曲から発音位置を拾う場面と三連符を指定する場面を一つの原稿に書く。
+
+[星を一筆で描く](yumark_movie/stars.yu)では、点を結ぶ順序を Yulang で計算する。
+紙面の星と動画で動くペンが同じ座標を使う。ずんだもんが数字を読むたびに次の頂点に着く。
+
 ## SVG を返す描画関数を自分で書く
 
 [可換図式の例](yumark_drawing.yu)の末尾には `\drawing({ … })` がある。
