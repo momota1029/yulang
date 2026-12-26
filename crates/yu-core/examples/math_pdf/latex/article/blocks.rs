@@ -354,11 +354,9 @@ mod tests {
             "display 1 \n\n|<mi>y</mi>\n"
         );
         let tex = export(&format!("{PAGE}{proof}")).unwrap();
-        assert!(
-            tex.contains(
-                "\\pushQED{\\qed}\\begin{equation*}\nx\\qedhere\n\\end{equation*}\\popQED"
-            )
-        );
+        assert!(tex.contains(
+            "\\pushQED{\\qed}\\begin{equation*}\n  x\\qedhere\n\\end{equation*}\\popQED"
+        ));
         assert_eq!(tex.matches(r"\qedhere").count(), 1);
         assert!(!tex.contains(r"\hfill\ensuremath{\square}"));
         assert!(!tex.contains("fix-cm"));

@@ -1473,7 +1473,12 @@ $$ x^2 = 0 $$
     );
     assert!(tex.contains(r"\begin{proof}[Second proof]"));
     assert!(tex.contains(r"\texttt{-{}-keep}"), "{tex}");
-    assert!(tex.contains("\\qedhere\n\\end{equation*}"), "{tex}");
+    assert!(
+        tex.contains(
+            "  \\begin{equation*}\n    x^{2} = 0\\qedhere\n  \\end{equation*}\n\\end{proof}"
+        ),
+        "{tex}"
+    );
     assert_eq!(tex.matches(r"\qedhere").count(), 1);
 }
 

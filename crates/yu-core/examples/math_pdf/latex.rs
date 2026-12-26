@@ -9,6 +9,7 @@ use article::{ArticlePage, Class};
 mod display;
 mod imported_diagram;
 mod imported_table;
+mod indent;
 mod manual;
 mod math;
 mod panels;
@@ -1708,7 +1709,7 @@ impl Paper {
             out.push_str("\\usepackage{mathrsfs}\n");
         }
         out.push_str("\\begin{document}\n");
-        out.push_str(&self.index.resolve(&document, ja)?);
+        indent::document(&mut out, &self.index.resolve(&document, ja)?);
         out.push_str("\n\\end{document}\n");
         Ok(out)
     }
@@ -1794,8 +1795,8 @@ mod tests {
         assert_eq!(out.matches("\\begin{enumerate}").count(), 2);
         assert!(out.contains("\\setcounter{enumi}{8}"));
         assert!(out.contains("\\setcounter{enumii}{2}"));
-        assert!(out.contains("\\end{itemize}\n\\item Next"));
-        assert!(out.contains("\\end{enumerate}\n\\item Last"));
+        assert!(out.contains("\\end{itemize}\n    \\item Next"));
+        assert!(out.contains("\\end{enumerate}\n  \\item Last"));
         assert!(export("list-item 1 \n\n|0 -\n").is_err());
         assert!(export("list-start 1 \n\n|0 -\nlist-item 1 \n\n|2 -\n").is_err());
     }
@@ -1804,7 +1805,7 @@ mod tests {
     fn a_citation_at_the_start_of_a_proof_is_not_a_title() {
         let tex = export("proof-start 1 \n\n|Proof\nparagraph 1 \n\n|\ntext 1 \n\n|[Ref] First.\nproof-end 1 \n\n|\n").unwrap();
         assert!(
-            tex.contains("\\begin{proof}{}\n[Ref] First.\n\\end{proof}"),
+            tex.contains("\\begin{proof}{}\n  [Ref] First.\n\\end{proof}"),
             "{tex}"
         );
     }

@@ -168,7 +168,7 @@ fn colors_panels_and_strip_keep_their_order_across_pauses() {
     assert_eq!(tex.matches(r"\yuBand{25.000}").count(), 16);
     assert!(tex.find(r"\yuPanelFill{25.000}").unwrap() < tex.find("First").unwrap());
     let step = tex.split_once(r"\only<2->{%").unwrap().1;
-    let (revealed, running) = step.split_once("\n}%").unwrap();
+    let (revealed, running) = step.split_once("\n  }%").unwrap();
     assert!(revealed.contains("Later") && !revealed.contains("Footer"));
     assert!(running.contains(r"Footer \& 1/2"));
 }
@@ -307,8 +307,11 @@ fn pauses_share_one_frame_and_reserve_future_panels() {
     ])
     .unwrap();
     assert_eq!(tex.matches(r"\begin{frame}").count(), 1);
-    assert!(tex.contains("\\only<2->{%\n\\begin{textblock*}"));
-    assert!(tex.contains("\\only<3->{%\n\\yuParagraph{Three}"));
+    assert!(tex.contains("\\only<2->{%\n  \\begin{textblock*}"));
+    assert!(
+        tex.contains("\\only<3->{%\n    \\yuParagraph{Three}"),
+        "{tex}"
+    );
     assert!(tex.find("\\yuWindow{76}").unwrap() < tex.find("\\yuParagraph{One}").unwrap());
     for body in [
         vec![
