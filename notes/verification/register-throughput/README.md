@@ -6,6 +6,7 @@
 の扱いを変えずに、[レジスタ実行器](../../design/2026-12-22-cps-runtime.md)と構文解析の作業を減らす。
 
 [R、NumPy、SciPy、OCaml、V8 との比較と行列積の検査](numeric/README.md)は後半の変更を扱う。
+[ファイルの行集計と Polars、DuckDB、data.table、Julia、Rust との比較](groups/README.md)も参照。
 
 ## 実装と核の対応
 
