@@ -42,6 +42,11 @@ if [ "${1-}" = "--rust" ] || [ "${1-}" = "--jit" ]; then
     exit 1
   }
   cargo run --locked --quiet -p yu-core --example check_handlers < "$out/mono.jsonl"
+  lean --trust=0 --run RunTaskLifetime.lean > "$out/mono.jsonl" || {
+    cat "$out/mono.jsonl" >&2
+    exit 1
+  }
+  cargo run --locked --quiet -p yu-core --example check_tasks < "$out/mono.jsonl"
   lean --trust=0 --run RunMono.lean > "$out/mono.jsonl" || {
     cat "$out/mono.jsonl" >&2
     exit 1

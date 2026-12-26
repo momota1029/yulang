@@ -95,6 +95,15 @@ open Fresh
 #print axioms Fresh.ScriptQueue.Task.fork_order
 #print axioms Fresh.ScriptQueue.Task.pause_order
 #print axioms Fresh.ScriptQueue.Task.finish_order
+#print axioms Fresh.TaskLifetime.stale_notification
+#print axioms Fresh.TaskLifetime.closed
+#print axioms Fresh.TaskLifetime.at_most_one_resume
+#print axioms Fresh.TaskLifetime.release_balance
+#print axioms Fresh.TaskLifetime.writes_after_resume
+#print axioms Fresh.TaskLifetime.cancellation
+#print axioms Fresh.TaskLifetime.drain_waits
+#print axioms Fresh.TaskLifetime.no_orphans
+#print axioms Fresh.TaskLifetime.cancel_closes_at_boundary
 #print axioms Fresh.ScriptQueue.Queue.charge
 #print axioms Fresh.ScriptQueue.Queue.credit
 #print axioms Fresh.ScriptQueue.weight
