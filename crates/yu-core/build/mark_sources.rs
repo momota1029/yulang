@@ -85,6 +85,7 @@ scripts! {
     BiocManifold => "bioc/manifold.yu",
     BiocIsomap => "bioc/isomap.yu",
     BiocTsne => "bioc/tsne.yu",
+    BiocBarnesHut => "bioc/barnes_hut.yu",
     BiocUmap => "bioc/umap.yu",
     BiocMultiAssay => "bioc/multi_assay.yu",
     BiocSingleCell => "bioc/single_cell.yu",

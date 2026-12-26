@@ -2,6 +2,7 @@
 // Smaller row IDs win ties, even if several points are coincident.
 use std::bioc::{*, check_index}
 use std::bioc::neighbors::*
+use std::bioc::sparse::*
 use std::stats::*
 use std::stats::numeric::{*, ratio}
 use std::stats::distance::{*, points, distance_reader, valid_distance}
@@ -161,6 +162,28 @@ our symmetric_links single mutual size (table:neighbor_result) =
             else: &values[pos] = mutual weight[pos-start] opposite
         &ptr[i+1] = $used
     {n:n,ptr:$ptr,index:$index,values:$values,size:$used}
+
+// Gather each unordered pair once per orientation. Traverse source
+// rows in order to obtain strictly ordered CSC columns without sorting.
+our compressed_links single mutual (directed:neighbor_result) =
+    my n = directed.nsubjects
+    my size = n*(builtin::length directed.index[0])
+    my g = symmetric_links single mutual size directed
+    my $ptr:array int = [..(0..<(n+1)).map: \_ -> 0]
+    for h in 0..<g.size:
+        if g.values[h] > 0.0: &ptr[g.index[h]+1] += 1
+    for i in 0..<n: &ptr[i+1] += $ptr[i]
+    my $cursor = $ptr
+    my $ids:array int = [..(0..<$ptr[n])]
+    my $values:array float = [..(0..<$ptr[n]).map: \_ -> 0.0]
+    for i in 0..<n:
+        for h in g.ptr[i]..<g.ptr[i+1]:
+            if g.values[h] == 0.0: next
+            my j = g.index[h]
+            &ids[$cursor[j]] = i
+            &values[$cursor[j]] = g.values[h]
+            &cursor[j] += 1
+    compressed_matrix {rows:n,cols:n,col_ptr:$ptr,row_index:$ids,values:$values}
 
 my ordered_row n read i =
     my d j = if i == j: -1.0 else: read i j

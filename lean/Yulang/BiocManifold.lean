@@ -186,4 +186,27 @@ theorem spectral_residual (x ax lambda : K) :
     2*x + ax - (3-lambda)*x = -((x-ax) - lambda*x) := by
   grind
 
+-- A compressed quadtree has no unary nodes. A leaf may represent
+-- several coincident points, so the number of leaves is at most n.
+theorem cell_capacity (n inner leaves : Nat) (nonempty : 0 < leaves)
+    (occupied : leaves ≤ n) (branches : 2*inner ≤ inner + leaves - 1) :
+    inner + leaves ≤ 2*n - 1 := by
+  omega
+
+theorem self_exclusion (lo i hi : Nat) (hl : lo ≤ i) (hr : i < hi) :
+    (i - lo) + (hi - (i+1)) = hi - lo - 1 := by
+  omega
+
+-- Replacing two coincident leaves with their combined multiplicity
+-- changes neither normalization nor repulsion in exact arithmetic.
+theorem pooled_force (a b weight delta : K) :
+    ((a + b)*weight, (a+b)*weight*weight*delta) =
+      (a*weight+b*weight, a*weight*weight*delta + b*weight*weight*delta) := by
+  apply Prod.ext <;> simp only <;> grind
+
+theorem force_decomposition (p weight inv delta strength : K) :
+    4*(strength*p - weight*inv)*weight*delta =
+      4*(strength*p*weight*delta - (weight*weight*delta)*inv) := by
+  grind
+
 end Yulang.BiocManifold

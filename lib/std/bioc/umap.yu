@@ -1,7 +1,7 @@
 // UMAP uses k including the training point. Stored neighbor tables
 // follow BiocNeighbors and contain just the k-1 other observations.
 use std::bioc::neighbors::*
-use std::bioc::manifold::{*, knn_width, symmetric_links, decay, layout, coordinate_rows}
+use std::bioc::manifold::{*, knn_width, compressed_links, decay, layout, coordinate_rows}
 use std::bioc::sparse::*
 use std::bioc::delayed::*
 use std::bioc::randomized::*
@@ -119,31 +119,13 @@ my calibrated queries k connectivity (table:neighbor_result) =
     umap_links {index:table.index,weights:[..data.map: \a -> a.weights],
         rho:[..data.map: \a -> a.rho],sigma:[..data.map: \a -> a.sigma],mass:[..data.map: \a -> a.mass]}
 
-// Gather each unordered pair once per orientation. Traverse source
-// rows in order to obtain strictly ordered CSC columns without sorting.
 my combine mix n (links:umap_links) =
     my directed = neighbor_result {index:links.index,distance:links.weights,nsubjects:n}
     my mutual a b =
         my (small,large) = if a < b: (a,b) else: (b,a)
         my union = large+small*(1.0-large)
         interpolate_value (small*large) union mix
-    my size = n*(builtin::length links.index[0])
-    my g = symmetric_links (\w -> mix*w) mutual size directed
-    my $ptr = counts (n+1)
-    for h in 0..<g.size:
-        if g.values[h] > 0.0: &ptr[g.index[h]+1] += 1
-    for i in 0..<n: &ptr[i+1] += $ptr[i]
-    my $cursor = $ptr
-    my $ids:array int = [..(0..<$ptr[n])]
-    my $values = zeros $ptr[n]
-    for i in 0..<n:
-        for h in g.ptr[i]..<g.ptr[i+1]:
-            if g.values[h] == 0.0: next
-            my j = g.index[h]
-            &ids[$cursor[j]] = i
-            &values[$cursor[j]] = g.values[h]
-            &cursor[j] += 1
-    compressed_matrix {rows:n,cols:n,col_ptr:$ptr,row_index:$ids,values:$values}
+    compressed_links (\w -> mix*w) mutual directed
 
 pub umap_graph_neighbors_by (connectivity:float) (mix:float) (table:neighbor_result) =
     if not (finite connectivity) or connectivity < 0.0: builtin::abort "bioc: invalid UMAP connectivity"

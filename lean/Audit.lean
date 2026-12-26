@@ -3619,6 +3619,10 @@ run_cmd do
 #print axioms Yulang.BiocManifold.transport
 #print axioms Yulang.BiocManifold.shifted_axis
 #print axioms Yulang.BiocManifold.spectral_residual
+#print axioms Yulang.BiocManifold.cell_capacity
+#print axioms Yulang.BiocManifold.self_exclusion
+#print axioms Yulang.BiocManifold.pooled_force
+#print axioms Yulang.BiocManifold.force_decomposition
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

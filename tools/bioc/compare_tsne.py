@@ -51,12 +51,15 @@ say: fit.coordinates == other.coordinates and fit.gains == other.gains and fit.v
 """
 
 
-def probabilities(x, target):
+def probabilities(x, target, neighbors=None):
     dist = squareform(pdist(x, metric="sqeuclidean"))
     cond = np.zeros_like(dist)
     sigma = []
     for i, row in enumerate(dist):
         keep = np.arange(len(row)) != i
+        if neighbors is not None:
+            ids = np.flatnonzero(keep)
+            keep = ids[np.argsort(row[ids], kind="stable")[:neighbors]]
 
         def objective(beta):
             return entropy(softmax(-beta*row[keep])) - np.log(target)

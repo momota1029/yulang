@@ -112,3 +112,67 @@ nil
 各反復は O(n²d) 時間、保存領域は O(n² + nd)。[Rtsne](https://rdrr.io/cran/Rtsne/man/Rtsne.html) の
 `theta=0` との照合では同じ初期座標を使い、[更新式の係数](https://github.com/jkrijthe/Rtsne/blob/master/src/tsne.cpp)
 に合わせて R 側の `eta` を `learning_rate` の 4 倍にする。最終配置は初期値や丸めにも依存する。
+
+## 遠い点をまとめる
+
+`std::bioc::barnes_hut` の `BarnesHut` は [Barnes–Hut 法による t-SNE](https://jmlr.org/papers/v15/vandermaaten14a.html)
+を 2 次元で使う。`bh_tsne seed target k theta steps x` で二つの近似を別々に選べる。
+
+- k は元の表で**自分を除いて**残す近傍数。パープレキシティ `target` 以上にする。
+  `bh_probabilities target k x` は各点の k 点だけで条件付き確率を計算し、
+  対称化して `bh_affinities.joint` に疎行列で保存する。
+  `kd_index` を渡すと元の表の近傍を探索するときにも木を使える。
+  `bh_probabilities_neighbors` と `bh_tsne_neighbors` は既存の近傍表を受け取る。
+- `theta` は地図で遠い点をまとめて反発を求めるときの閾値で、0 から 1 の間で指定する。
+  四分木の区画を点の外接矩形で囲み、長辺が「重心までの距離 × `theta`」より短ければ
+  その区画の点を重心にまとめる。自分が入る区画は分けてたどり、重なる点は個数を数えて自分の分だけを除く。
+  0 では重なる点を除いてまとめない。全点版と比較するときは **k を n−1、`theta` を 0** にする。
+
+```yulang
+use std::bioc::barnes_hut::*
+use std::bioc::neighbors::*
+use std::bioc::tsne::*
+
+my x = [[0.0],[1.0],[2.0],[3.0],[4.0]]
+my start = [[0.0,0.0],[0,0],[1,0],[4,0],[5,0]]
+my p = x.kd_index.bh_probabilities 2 3
+my plan = tsne_options(learning_rate=0.5,exaggeration=2.0,3)
+my early = p.bh_tsne_from plan 0.5 2 start
+my fit = early.resume_bh_tsne 6
+say p
+say fit
+say: fit.coordinates == (p.bh_tsne_from plan 0.5 8 start).coordinates
+say (start.barnes_hut_forces 0.0).terms
+say (start.barnes_hut_forces 0.5).terms
+```
+
+```text
+bh_affinities(points=5, neighbors=3)
+bh_tsne_fit(points=5, iterations=8)
+true
+17
+12
+```
+
+`bh_tsne_from` は初期座標、`bh_tsne_seeded` は更新計画と種、
+`fit_bh_tsne` は既定の計画と種で学習を始める。
+`bh_tsne_fit` の `estimated_cost` は木から求めた正規化定数による KL の推定値。
+`bh_tsne_objective` では同じ座標で `theta` を替えて勾配と推定値を比べられる。
+`barnes_hut_forces` は引力と独立に、正規化した反発項（係数 4 を掛ける前）、
+正規化定数 `normalizer`、木の区画数 `cells`、和に足した項数 `terms` を返す。
+
+### 処理量と誤差の例
+
+24 × 24 の正方格子で自己対を除く 331,200 組を直接足した結果と比較した。
+反発の相対誤差は全点・両座標を合わせた差のノルムを、直接求めた反発のノルムで割ったもの。
+この格子での計算例であり、誤差の上限や実行時間を示す値ではない。
+
+| `theta` | 反発の和の項数 | 正規化定数の相対誤差 | 反発の相対誤差 |
+| --- | ---: | ---: | ---: |
+| 0.25 | 75,359 | 0.454% | 0.658% |
+| 0.50 | 30,838 | 2.272% | 6.046% |
+| 0.75 | 16,768 | 5.558% | 16.646% |
+
+近傍表を得た後は、グラフに O(nk)、四分木と更新状態に O(n) の領域を使う。
+占有する子区画だけを確保するので木は最大 2n−1 区画。点の偏りや小さい `theta` によっては
+1 回の反復で O(n²) の計算が残る。[比較コード](../../tools/bioc/compare_barnes_hut.py) で再現できる。

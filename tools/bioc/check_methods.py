@@ -612,6 +612,31 @@ my f = p.tsne_from plan 1 y
 
     checks = []
     for call, suffix in [
+        ("y.barnes_hut_forces 0.4", ".repulsion"), ("x.bh_probabilities 2 3", ".joint.values"),
+        ("t.bh_probabilities_neighbors 2.1", ".effective"),
+        ("x.bh_tsne 7 2 3 0.5 4", ".coordinates"),
+        ("t.bh_tsne_neighbors 7 2 0.5 4", ".terms"),
+        ("p.bh_tsne_objective 0.5 y", ".gradient"), ("p.bh_tsne_from plan 0.5 3 y", ".coordinates"),
+        ("p.bh_tsne_seeded plan 0.5 7 3", ".velocity"), ("p.fit_bh_tsne 17 0.0 2", ".estimated_cost"),
+        ("f.resume_bh_tsne 3", ".coordinates"),
+    ]:
+        check("barnes_hut", call, suffix=suffix)
+    check("barnes_hut", "p.show", '"bh_affinities(points=5, neighbors=3)"')
+    check("barnes_hut", "f.show", '"bh_tsne_fit(points=5, iterations=2)"')
+    yield "barnes_hut", """
+use std::bioc::barnes_hut::*
+use std::bioc::tsne::*
+use std::bioc::neighbors::*
+my x = [[0.0],[1.0],[2.0],[3.0],[4.0]]
+my y = [[0.0,0.0],[0.0,0.2],[0.2,-0.1],[-0.5,-0.4],[1.0,0.1]]
+my t = x.find_knn 3
+my p = t.bh_probabilities_neighbors 2.0
+my plan = tsne_options(learning_rate=0.5,2)
+my f = p.bh_tsne_from plan 0.5 2 y
+""", checks
+
+    checks = []
+    for call, suffix in [
         ("x.umap_graph 4", ".links.mass"), ("x.umap_graph_by 1.5 0.5 4", ".graph.values"),
         ("d.umap_graph_distances 4", ".links.sigma"), ("t.umap_graph_neighbors", ".links.rho"),
         ("t.umap_graph_neighbors_by 1 0", ".graph.row_index"),
