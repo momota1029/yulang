@@ -1,7 +1,28 @@
 //! §4.4 and §6. Inference can ask whether *any* nominal receiver has
 //! a visible method before the receiver type is known. Key by spelling
 //! first so these queries use the same declarations as an exact lookup.
-use super::{Definition, HashMap, Rc};
+use super::{Definition, Driver, HashMap, Node, Rc};
+
+impl Driver<'_> {
+    pub(in super::super) fn method_visible(
+        &self,
+        owner: &str,
+        f: &Definition,
+        site: &Node,
+    ) -> bool {
+        f.visible_at(site)
+            && (!owner.is_empty()
+                || self
+                    .link
+                    .is_none_or(|link| link.bundled_default_visible(site, &f.body)))
+    }
+
+    pub(in super::super) fn open_method(&self, name: &str, site: &Node) -> Option<&Rc<Definition>> {
+        self.methods
+            .get("", name)
+            .filter(|f| self.method_visible("", f, site))
+    }
+}
 
 #[derive(Default, Clone)]
 pub(in super::super) struct Methods {

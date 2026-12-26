@@ -31,6 +31,30 @@ impl At<'_> {
 }
 
 impl Link {
+    // §2.4, §6.4. Loading a caller also registers its universal role
+    // defaults. In a bundled body only the defining program, its glob
+    // imports and the prelude can supply such a method.
+    pub(in super::super) fn bundled_default_visible(&self, site: &Node, body: &Node) -> bool {
+        if self.program_roots.is_empty() {
+            return true;
+        }
+        let Some(&reader) = site
+            .ancestors()
+            .last()
+            .and_then(|root| self.program_roots.get(&root))
+        else {
+            return true;
+        };
+        let Some(origin) = self.header_owner(body) else {
+            return true;
+        };
+        reader == origin
+            || self
+                .cast_imports
+                .iter()
+                .any(|i| i.owner == reader && i.from == origin)
+    }
+
     pub(in super::super) fn in_typeset(&self, site: &Node) -> bool {
         self.programs.get(&ScriptModule::Typeset).is_some_and(|id| {
             site.ancestors()

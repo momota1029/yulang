@@ -1720,7 +1720,7 @@ pub(super) fn solve_body(
                     projected = true;
                     continue;
                 }
-                if let Some(f) = d.methods.get("", name)
+                if let Some(f) = d.open_method(name, &dot.node)
                     && let Some(scheme) = schedule.published(f)
                 {
                     let method = scheme.instantiate(g);
@@ -2090,6 +2090,6 @@ fn ordinary_method(d: &Driver<'_>, name: &str, site: &Node) -> bool {
     d.methods.named(name).any(|(owner, f)| {
         !matches!(owner.as_str(), "str" | "list" | "result" | "opt")
             && (d.interfaces.is_none() || text::opaque(owner).is_none())
-            && f.visible_at(site)
+            && d.method_visible(owner, f, site)
     })
 }

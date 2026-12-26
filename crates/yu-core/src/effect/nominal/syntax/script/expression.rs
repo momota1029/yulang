@@ -1486,7 +1486,7 @@ impl Driver<'_> {
         } else if display && key == "debug" {
             standard_debug(self).then_some(Member::Debug)
         } else if display {
-            self.methods.get("", key).cloned().map(Member::Function)
+            self.open_method(key, t).cloned().map(Member::Function)
         } else if let Data::Label(label) = &v {
             Some(Member::Label(label.clone()))
         } else if let Data::Record(owner, fields) = &v
@@ -1542,7 +1542,7 @@ impl Driver<'_> {
             Some(Member::Debug)
         } else if key == "show" {
             Some(Member::Show)
-        } else if let Some(f) = self.methods.get("", key) {
+        } else if let Some(f) = self.open_method(key, t) {
             Some(Member::Function(f.clone()))
         } else {
             self.string_method(&v, key)?.map(Member::Function)

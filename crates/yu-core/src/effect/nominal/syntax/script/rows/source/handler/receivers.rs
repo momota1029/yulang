@@ -91,7 +91,7 @@ pub(super) fn possible(d: &Driver<'_>, site: &Node, name: &str) -> bool {
     !d.casts.is_empty()
         && !d.effects.catalog.has_method(name)
         && !matches!(name, "get" | "run" | "update" | "throw")
-        && (printed(d, name) || d.methods.get("", name).is_none())
+        && (printed(d, name) || d.open_method(name, site).is_none())
         && d.fold_default(name).is_none()
         && !d.attached.fold_method(name)
         && !d.attached.index_method(name)
