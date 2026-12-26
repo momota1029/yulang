@@ -3,6 +3,7 @@
 import argparse
 import csv
 import io
+import itertools
 import json
 import math
 import random
@@ -100,6 +101,23 @@ say: selected.present
 say: selected.filled 0.0
 my position = a.ints 0
 my text = a.strings 3
+my show_runs(g: frame_groups) =
+    say: g.codes
+    say: g.first
+    say: g.sizes
+    say: g.row_index.required
+    say: g.reverse_index.required
+    say: g.group_size.required
+    say: ((g.first_rows 2).ints 0).required
+    say: ((g.last_rows 2).ints 0).required
+    say: (g.running_count text).required
+    my total = g.running_sum id
+    say: total.present
+    say: total.filled 0
+    say: (g.running_min id).filled 0
+    say: (g.running_max id).filled 0
+    say: (g.running_mean reading).filled 0.0
+    say: (g.scan_present id 7: \s x -> s*2+x).filled 0
 my show_offsets prior later delta movement different =
     say: (prior.ints 0).filled (-1)
     say: later.filled (-1)
@@ -129,6 +147,8 @@ for js in keys:
     say: (s.floats (k+4)).filled (-999.0)
     say: ((a.distinct_on js).ints 0).required
     say: a.order_by ((0..<k).map direction)
+    show_runs: a.runs js
+    show_runs: g.split_before: flag.filled false
     for distance in distances:
         my prior = g.lag distance a
         my later = g.lead distance position
@@ -201,6 +221,14 @@ def reference(a, b, values, js):
         missing = [i for i in ordered if a[i][col] is None]
         ordered = sorted(live, key=lambda i: a[i][col], reverse=pos == 1) + missing
     yield "order", ordered
+    runs = [list(block) for _, block in itertools.groupby(range(len(a)), lambda i: key(a[i]))]
+    yield from run_stats("adjacent", a, values, runs)
+    # Split each parent independently, then restore global encounter order.
+    parts = []
+    for ids in groups.values():
+        breaks = [p for p, i in enumerate(ids) if p == 0 or a[i][3]]
+        parts.extend(ids[lo:hi] for lo, hi in itertools.pairwise(breaks + [len(ids)]))
+    yield from run_stats("split", a, values, sorted(parts, key=lambda part: part[0]))
     yield from offsets(a, [groups[key(row)] for row in a])
 
     # Deliberately scan all pairs, independently of the encoded Yulang keys.
@@ -223,6 +251,39 @@ def reference(a, b, values, js):
         yield f"full values {col}", ("[" + ", ".join(filled) + "]" if col == 2 else filled)
     yield "semi", [i for i, ids in enumerate(hits) if ids]
     yield "anti", [i for i, ids in enumerate(hits) if not ids]
+
+
+def run_stats(label, rows, values, groups):
+    # Deliberately recalculate each prefix from its slice, independently of
+    # the incremental state and source-order scatter in the implementation.
+    codes = {i: k for k, ids in enumerate(groups) for i in ids}
+    members = [groups[codes[i]] for i in range(len(rows))]
+    ranks = [ids.index(i) for i, ids in enumerate(members)]
+    reverse = [len(ids) - 1 - p for ids, p in zip(members, ranks, strict=True)]
+    yield f"{label} codes", [codes[i] for i in range(len(rows))]
+    yield f"{label} first", [ids[0] for ids in groups]
+    yield f"{label} sizes", list(map(len, groups))
+    yield f"{label} positions", ranks
+    yield f"{label} reverse", reverse
+    yield f"{label} size at row", list(map(len, members))
+    yield f"{label} first two", [i for i, p in enumerate(ranks) if p < 2]
+    yield f"{label} last two", [i for i, p in enumerate(reverse) if p < 2]
+    before = [ids[: p + 1] for ids, p in zip(members, ranks, strict=True)]
+    yield f"{label} counts", [sum(rows[j][2] is not None for j in ids) for ids in before]
+    ints = [[rows[j][0] for j in ids if rows[j][0] is not None] for ids in before]
+    reading = [[values[j] for j in ids if values[j] is not None] for ids in before]
+    yield f"{label} observed", [row[0] is not None for row in rows]
+    for fn in (sum, min, max):
+        yield f"{label} {fn.__name__}", [
+            fn(xs) if rows[i][0] is not None else 0 for i, xs in enumerate(ints)
+        ]
+    yield f"{label} mean", [
+        statistics.fmean(xs) if values[i] is not None else 0.0 for i, xs in enumerate(reading)
+    ]
+    yield f"{label} custom", [
+        sum(v << j for j, v in enumerate(reversed([7, *xs]))) if rows[i][0] is not None else 0
+        for i, xs in enumerate(ints)
+    ]
 
 
 def offsets(rows, members):
