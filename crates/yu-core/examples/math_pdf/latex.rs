@@ -1689,7 +1689,11 @@ impl Paper {
         }
         self.statements.declare(&mut out, class)?;
         self.structure.declare(&mut out, class)?;
-        if document.contains("\\setlength{\\tabcolsep}{0pt}") {
+        // Column modifiers and \arraybackslash need array even for
+        // ordinary tabulars with nonzero or measured cell padding.
+        if document.contains(r"\setlength{\tabcolsep}{0pt}")
+            || document.contains(r"\arraybackslash")
+        {
             out.push_str("\\usepackage{array}\n");
         }
         if document.contains(r"\begin{longtable}") {

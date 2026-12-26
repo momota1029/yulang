@@ -352,6 +352,23 @@ mod tests {
     }
 
     #[test]
+    fn fixed_width_columns_load_array_without_a_flexible_column() {
+        let input = concat!(
+            "statement-end 1 layout\ntable measured 400 1 10 0 4 4 4 0.4 1 1 grid l:30%,r:80bp\n|\n",
+            "statement-end 1 layout\nrow line line\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Left\nparagraph 1 \n\n|\ntext 1 \n\n|Right\n",
+            "statement-end 1 layout\nendtable\n|\n",
+        );
+        let tex = export(input).unwrap();
+        let (packages, body) = tex.split_once(r"\begin{document}").unwrap();
+        assert!(body.contains(r"\begin{tabular}"));
+        assert!(body.contains(r">{\raggedright\arraybackslash}p{120.0000bp}"));
+        assert!(body.contains(r">{\raggedleft\arraybackslash}p{80.0000bp}"));
+        assert_eq!(packages.matches(r"\usepackage{array}").count(), 1);
+        assert!(!packages.contains(r"\usepackage{tabularx}"));
+    }
+
+    #[test]
     fn longtable_keeps_its_own_caption_counter_and_placement() {
         let input = concat!(
             "paragraph 1 layout\nlong-caption\n|\nheading 1 texdoc-table\ntab-1\n|表\n",
