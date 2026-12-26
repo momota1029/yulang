@@ -62,6 +62,25 @@ theorem pairing_shift (xs : List (K × K)) (t : K) :
 theorem project_shift (xs : List (K × K)) (t : K) (h : (xs.map Prod.snd).sum = 0) :
     pairing xs t = pairing xs 0 := by rw [pairing_shift, h]; grind
 
+-- Work with differences of squares from the smallest distance. The
+-- weighted mean changes by precisely the common shift.
+theorem shifted_squares (xs : List (K × K)) (d a : K)
+    (h : (xs.map Prod.snd).sum = 1) :
+    pairing xs (-(a*a)) - (d-a)*(d+a) = pairing xs 0 - d*d := by
+  rw [pairing_shift, h]
+  grind
+
+-- S = scale*u, R = row_mean*u, G = grand_mean*u, T = mean_delta*u^3,
+-- D = delta*u^2, V = axis_coefficient*u. Clearing the denominator
+-- of one summand lets the implementation sum before rounding.
+theorem project_numerator (u s r g t d v b : K)
+    (h : 2*s*s*b = (r-g)*s*s+t-d) :
+    (v*u)*((r*u-g*u)*(s*u)*(s*u)+t*u^3-u*(d*u^2)) =
+      (2*(s*u)*u^3)*(s*v*b) := by
+  calc
+    _ = v*u^4*((r-g)*s*s+t-d) := by grind
+    _ = _ := by rw [← h]; grind
+
 theorem split_inertia (positive negative kept a b : K)
     (all : (positive+negative)*a = kept) (pos : positive*b = kept) :
     positive*(b-a) = negative*a := by grind

@@ -32,6 +32,25 @@ a.eigenvalues[0]/1.0e-308"#;
 }
 
 #[test]
+fn project_distant_points_before_the_squared_distances_lose_their_difference() {
+    // With two points a distance s apart, the coordinate toward the
+    // second point is (d0^2-d1^2)/(2s) regardless of the axis sign.
+    let code = r#"my f = pcoa_rows 1 [[0.0],[2.0]]
+my a = f.project_pcoa [[10000000000000000.0,9999999999999998.0],[1.0e300,1.0e300]]
+a[0][0]*f.coordinates[1][0]/1.0e16
+a[1][0]
+my g = pcoa_rows 1 [[0.0],[1.0e-154]]
+my b = g.project_pcoa [[1.0,0.0],[0.0,1.0],[1.0e300,1.0e300]]
+b[0][0]*g.coordinates[1][0]
+b[1][0]*g.coordinates[1][0]
+b[2][0]
+my h = pcoa_rows 1 [[0.0],[1.0]]
+my c = h.project_pcoa [[1.0e155,1.0000000000000002e155]]
+c[0][0]/1.0e155*h.coordinates[0][0]/(1.0000000000000002e155-1.0e155)"#;
+    close(&format!("{USE}{code}"), &[1.0, 0.0, 0.25, -0.25, 0.0, 0.5]);
+}
+
+#[test]
 fn signed_axes_and_lingoes_distinguish_changed_and_original_distances() {
     let code = r#"my f = pcoa 3 city
 f.eigenvalues[0]

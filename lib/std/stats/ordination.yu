@@ -209,19 +209,55 @@ pub pcoa_discrepancies space (f:pcoa_fit) =
     my result:array pcoa_pair = [..(ids.map: \i -> pairs[i])]
     result
 
-// Add supplementary points without fitting new axes. A constant added
-// to all squared distances from a new point cancels in centering.
-pub project_pcoa(distances:list (list float), f:pcoa_fit) =
+// For extreme differences, even the scaled squares can overflow while
+// the final score is representable. Express the shifted increments,
+// mean, coefficients and scale in integer units before taking a ratio.
+my wide_projection(ds:list float, base:float, f:pcoa_fit) =
     my n = builtin::length f.weights
-    my row (ds:list float):array float =
-        if not (n == builtin::length ds): builtin::abort "stats: wrong PCoA distance count"
-        my squared = ds.map: \d -> square((valid_distance d)/f.scale)
-        check_values squared
-        my average = inner squared f.weights
-        my cell j = 0.5*((f.row_means[j]-f.grand_mean)+(average-squared[j]))
-        my b = (0..<n).map cell
-        my coords = f.projection.map: \v -> f.scale*(inner v b)
-        check_values coords
-        [..coords]
-    my out:array (array float) = [..distances.map(row)]
+    my s = units f.scale
+    my a = units base
+    my g = units f.grand_mean
+    my diff x =
+        my y = units x
+        y*y-a*a
+    my delta = ds.map diff
+    my term t j = t+(units f.weights[j])*delta[j]
+    my average = (0..<n).fold 0 term
+    my cell j = ((units f.row_means[j])-g)*s*s+average-unit*delta[j]
+    my b = (0..<n).map cell
+    my denominator = 2*s*unit*unit*unit
+    my coord (v:list float) =
+        my step t j = t+(units v[j])*b[j]
+        ratio ((0..<n).fold 0 step) denominator
+    f.projection.map coord
+
+// A constant added to all squared distances cancels in centering.
+// Subtract the smallest square *before* multiplying, so a far-away
+// point with almost equal distances retains their small differences.
+my project_row(ds:list float, f:pcoa_fit):array float =
+    my n = builtin::length f.weights
+    if not (n == builtin::length ds): builtin::abort "stats: wrong PCoA distance count"
+    my $low = ds[0]
+    my $high = ds[0]
+    for d in ds:
+        valid_distance d
+        if d < $low: &low = d
+        if d > $high: &high = d
+    my base = $low
+    my coords =
+        if $high > base and $high/f.scale > 1.0e120: wide_projection ds base f
+        else:
+            my diff d =
+                if d == base: 0.0
+                else: ((d-base)/f.scale)*(d/f.scale+base/f.scale)
+            my delta = ds.map diff
+            my average = inner delta f.weights
+            my cell j = 0.5*((f.row_means[j]-f.grand_mean)+(average-delta[j]))
+            my b = (0..<n).map cell
+            f.projection.map: \v -> f.scale*(inner v b)
+    check_values coords
+    [..coords]
+
+pub project_pcoa(distances:list (list float), f:pcoa_fit) =
+    my out:array (array float) = [..(distances.map: \ds -> project_row ds f)]
     out
