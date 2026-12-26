@@ -13,9 +13,8 @@ my orange = ink 255 146 87
 my label x y size color s = text_at(size=size,ink=color,align="start",pt(x,y),s)
 
 game 640 400: \f ->
-    my step = advance_frame f room $disks
-    &disks = step.bodies
-    my orb = step.bodies[0]
+    // Score the click against the last picture before moving the target.
+    my orb = $disks[0]
     case f.click:
         nil -> ()
         just p ->
@@ -29,6 +28,8 @@ game 640 400: \f ->
                 &score = 0
                 tone(150,100)
 
+    my step = advance_frame f room $disks
+    &disks = step.bodies
     background f night
     label 26 49 32 light "TAP"
     label 328 49 18 mint: "STREAK   " + $score.show

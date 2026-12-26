@@ -103,6 +103,36 @@ say $count"#,
 }
 
 #[test]
+fn tap_scores_the_trailing_edge_of_the_last_presented_disk() {
+    let mut frames = 0;
+    let scored = Rc::new(Cell::new(false));
+    let hit = scored.clone();
+    play(
+        include_str!("../../../examples/window/tap.yu"),
+        move |request| {
+            match request {
+                "open 640 400" | "close" => (),
+                "frame" => return ["0", "50", "closed"][frames].into(),
+                "hover" => return "-1 -1".into(),
+                // x = 134 is inside the displayed radius of 27 at x = 160.
+                // The disk would have moved 8.7 pixels to the right by 50 ms.
+                "poll" => return ["-1 -1", "134 164"][frames].into(),
+                req if req.starts_with("tone ") => (),
+                frame => {
+                    assert!(frame.starts_with("present 640.0 400.0\t"));
+                    if frames == 1 {
+                        hit.set(frame.contains("STREAK   1"));
+                    }
+                    frames += 1;
+                }
+            }
+            String::new()
+        },
+    );
+    assert!(scored.get());
+}
+
+#[test]
 fn tap_uses_the_click_for_scoring_and_the_current_pointer_for_highlighting() {
     let closed = Rc::new(Cell::new(false));
     let done = closed.clone();
