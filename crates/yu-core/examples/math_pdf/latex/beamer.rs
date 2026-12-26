@@ -264,6 +264,10 @@ fn render_step(
                 }
                 break;
             }
+            if let Some(n) = placed::write_table(paper, body, layers)? {
+                body = &body[n..];
+                continue;
+            }
             let n = body
                 .iter()
                 .skip(1)
@@ -491,7 +495,8 @@ fn block(paper: &mut Paper, spans: &[Span]) -> Tex {
 }
 
 pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> String {
-    let positioned = body.contains(r"\yuAt{");
+    let tables = body.contains(r"\begin{tabular");
+    let positioned = tables || body.contains(r"\yuAt{");
     let labels = body.contains(r"\SlideText{");
     if labels
         && !positioned
@@ -561,6 +566,11 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else {
         ""
     };
+    let tables = if tables {
+        "\\usepackage{array,tabularx}\n"
+    } else {
+        ""
+    };
     let placed = if !positioned {
         ""
     } else if ja {
@@ -569,7 +579,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
         r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily\let\yuMincho\sffamily\let\yuLatinMincho\sffamily"
     };
     format!(
-        "% !TeX program = {engine}\n{}\n{fonts}\n{clip}\n{}\n{placed}\n{helpers}\n{}\n",
+        "% !TeX program = {engine}\n{}\n{fonts}\n{clip}\n{tables}{}\n{placed}\n{helpers}\n{}\n",
         layout.setup(),
         include_str!("beamer/layout.tex"),
         layout.math_setup(ja)

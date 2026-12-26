@@ -1,9 +1,11 @@
 //! Keep placed Beamer paragraphs as editable text. The editor supplies the
 //! final row origins of the accepted revision, including its column layout.
 //! A font-free export can still use explicit panel baselines from slide-v1.
+mod table;
 use super::super::{SlideLine, inline_body, math};
 use super::{Paper, Rect, Span};
 use std::fmt::Write;
+pub(super) use table::write_table;
 
 struct Style {
     face: &'static str,
@@ -359,12 +361,10 @@ pub(super) fn framed(paper: &mut Paper, spans: &[Span], out: &mut String) -> Res
     }
     let saved = paper.index.clone();
     let start = out.len();
-    for part in parts.chunk_by(|_, s| s.slide_tag().is_none()) {
-        if !write(paper, part, None, out)? {
-            paper.index = saved;
-            out.truncate(start);
-            return Ok(false);
-        }
+    if !write_blocks(paper, &parts[..], None, out)? {
+        out.truncate(start);
+        paper.index = saved;
+        return Ok(false);
     }
     Ok(true)
 }
@@ -384,14 +384,43 @@ pub(super) fn panel(
     }
     let saved = paper.index.clone();
     let checkpoint = out.len();
-    for block in blocks() {
-        if !write(paper, block, Some(rect), out)? {
-            out.truncate(checkpoint);
-            paper.index = saved;
-            return Ok(false);
+    if !write_blocks(paper, spans, Some(rect), out)? {
+        out.truncate(checkpoint);
+        paper.index = saved;
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+fn write_blocks(
+    paper: &mut Paper,
+    mut spans: &[Span],
+    panel: Option<Rect>,
+    out: &mut String,
+) -> Result<bool, String> {
+    while !spans.is_empty() {
+        if let Some(n) = write_table(paper, spans, out)? {
+            spans = &spans[n..];
+        } else {
+            let n = spans[1..]
+                .iter()
+                .position(|s| s.slide_tag().is_some())
+                .map_or(spans.len(), |i| i + 1);
+            if !write(paper, &spans[..n], panel, out)? {
+                return Ok(false);
+            }
+            spans = &spans[n..];
         }
     }
     Ok(true)
+}
+
+fn group_display(head: &Span, lines: &[SlideLine]) -> bool {
+    lines.len() > 1
+        || head.text.trim_start().starts_with("<mtable")
+        || ["<label", "<tag", "<plain-tag", "<notag", "<intertext"]
+            .iter()
+            .any(|t| head.text.contains(t))
 }
 
 pub(super) fn write(
@@ -513,12 +542,7 @@ pub(super) fn write(
         return Ok(false);
     }
     // Keep the AMS environment in charge of alignment, tags and references.
-    let group = display
-        && (lines.len() > 1
-            || head.text.trim_start().starts_with("<mtable")
-            || ["<label", "<tag", "<plain-tag", "<notag", "<intertext"]
-                .iter()
-                .any(|t| head.text.contains(t)));
+    let group = display && group_display(head, lines);
     if group && lines[0].display.is_none() {
         return Ok(false);
     }

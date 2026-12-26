@@ -135,6 +135,11 @@ impl Cursor {
             height += down.saturating_add_signed(extra.min(0)) + em(c + below + d);
             i = pos;
         }
+        super::super::table::record(
+            &mut ps[first..=last],
+            em_pt as f32 * scale,
+            pitch as f32 * 0.001,
+        );
         // LaTeX's default [c] alignment uses a vcenter on the math axis.
         let up = (height / 2 + axis).min(height);
         let lead = if self.depth + up > pitch {

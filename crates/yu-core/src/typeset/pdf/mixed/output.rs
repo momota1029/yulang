@@ -55,6 +55,33 @@ pub struct SlideLayer {
     pub transition: Option<[u8; 3]>,
 }
 
+/// One entry per source paragraph. Consecutive entries can share a cell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SlideCell {
+    pub row: usize,
+    pub column: usize,
+    pub span: usize,
+    pub side: Option<Alignment>,
+    pub stack: bool,
+    pub before: japanese::imported::Rule,
+    pub after: japanese::imported::Rule,
+    pub gap: f32,
+}
+
+/// The complete table at its final origin, in physical PDF points. This
+/// preserves the validated layout even when the first cell wraps or stacks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlideTable {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub em: f32,
+    pub leading: f32,
+    pub spec: japanese::imported::Spec,
+    pub columns: Vec<japanese::imported::Col>,
+    pub cells: Vec<SlideCell>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct SlideLine {
     pub x: f32,
@@ -75,6 +102,8 @@ pub struct SlideLine {
     /// Extra object boundaries inside a single inline formula, once per paragraph.
     pub inline_cuts: Vec<usize>,
     pub layer: Option<SlideLayer>,
+    /// Present on the first physical line of the whole table only.
+    pub table: Option<Box<SlideTable>>,
     /// Tabular strokes laid out on the same grid as the editable cells.
     pub rules: Vec<SlideLayer>,
     pub marker_raise: f32,

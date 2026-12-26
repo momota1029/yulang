@@ -5,7 +5,7 @@ use super::super::{Data, Geometry, Page, Shaper, runs, runs::Shaped};
 use super::{Alignment, BlockStyle, Error, PT, PanelMetrics, Paragraph, Role, Row};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Rule {
     None,
     Top,
@@ -50,7 +50,7 @@ impl Rule {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spec {
     start: usize,
     pub centered: bool,
@@ -68,7 +68,7 @@ pub struct Spec {
     pub scale: f32,
     pub stretch: f32,
 }
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Col {
     pub width: Option<f32>,
     pub align: Alignment,

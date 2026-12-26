@@ -42,7 +42,7 @@ pub mod text_box;
 pub use glue::Leader;
 pub use glue::{Flex, Glue};
 pub(super) mod output;
-pub use output::{BookTarget, DiagramPath, Page, SlideLayer, SlideLine};
+pub use output::{BookTarget, DiagramPath, Page, SlideCell, SlideLayer, SlideLine, SlideTable};
 mod deferred;
 mod outline;
 pub use deferred::{Deferred, Labels};
@@ -98,7 +98,7 @@ pub struct Spacing {
     pub separate_sizes: bool,
 }
 
-#[derive(Default, Clone, Copy, PartialEq)]
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub enum Alignment {
     #[default]
     Justify,
@@ -1412,6 +1412,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                             } else {
                                 None
                             },
+                            table: if first { p.slide_table(y) } else { None },
                             rules: if first {
                                 let mut rules = borders.remove(&row.paragraph).unwrap_or_default();
                                 rules.extend_from_slice(p.slide_rules());

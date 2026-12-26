@@ -3,7 +3,7 @@
 //! Resolve absolute and percentage widths first, then natural l/c/r widths,
 //! and finally divide the remaining line measure among tabularx X columns.
 use super::super::super::{
-    Alignment, Book, Paragraph, SlideLayer,
+    Alignment, Book, Paragraph, SlideCell, SlideLayer, SlideTable,
     japanese::table::{self, Col, Rule, Spec},
 };
 use super::super::Panel;
@@ -26,6 +26,7 @@ pub(in super::super::super) struct Cell {
     pub(super) left: f32,
     pub(super) width: f32,
     pub(super) rules: Vec<SlideLayer>,
+    table: Option<Box<SlideTable>>,
 }
 
 impl Cell {
@@ -91,6 +92,7 @@ impl Cell {
             left: 0.,
             width: 0.,
             rules: vec![],
+            table: None,
         })
     }
     pub(super) fn alignment(&self) -> Alignment {
@@ -108,7 +110,46 @@ impl Cell {
     }
 }
 
+pub(super) fn record(ps: &mut [Paragraph], em: f32, leading: f32) {
+    let cells = ps
+        .iter()
+        .map(|p| {
+            let c = p.slide_cell.as_ref().unwrap();
+            SlideCell {
+                row: c.row,
+                column: c.index,
+                span: c.span,
+                side: c.side,
+                stack: c.stack,
+                before: c.before,
+                after: c.after,
+                gap: c.gap as f32 * 0.001,
+            }
+        })
+        .collect();
+    // The first baseline is still relative to the top. Frame glue, column
+    // alignment and panel placement can move it before final line output.
+    let ascent = ps[0].slide_format.unwrap().baseline as f32 * 0.001;
+    let c = ps[0].slide_cell.as_mut().unwrap();
+    c.table = Some(Box::new(SlideTable {
+        x: c.left,
+        y: -ascent,
+        width: c.width,
+        em,
+        leading,
+        spec: c.spec,
+        columns: c.columns.clone(),
+        cells,
+    }));
+}
+
 impl Paragraph {
+    pub(in super::super::super) fn slide_table(&self, baseline: f32) -> Option<Box<SlideTable>> {
+        let mut table = self.slide_cell.as_ref()?.table.clone()?;
+        table.y += baseline;
+        Some(table)
+    }
+
     pub(in super::super::super) fn slide_rules(&self) -> &[SlideLayer] {
         self.slide_cell.as_ref().map_or(&[], |c| &c.rules)
     }

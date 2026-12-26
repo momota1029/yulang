@@ -462,3 +462,95 @@ fn forward_frame_links_survive_layout_metadata_and_pauses() {
         .is_err()
     );
 }
+
+#[test]
+fn measured_table_preserves_rows_spans_and_a_following_paragraph() {
+    use yu_core::typeset::pdf::mixed::{
+        Alignment, SlideCell, SlideTable,
+        japanese::imported::{self, Rule},
+    };
+    let (spec, columns) =
+        imported::table("measured 200 1 11 1 0 6 0 0.4 1 1 overlap 30mm,X").unwrap();
+    let first = SlideCell {
+        row: 1,
+        column: 0,
+        span: 1,
+        side: None,
+        stack: false,
+        before: Rule::Top,
+        after: Rule::Middle,
+        gap: 0.,
+    };
+    let stack = SlideCell {
+        column: 1,
+        side: Some(Alignment::Right),
+        stack: true,
+        ..first
+    };
+    let last = SlideCell {
+        row: 2,
+        span: 2,
+        side: Some(Alignment::Left),
+        before: Rule::None,
+        after: Rule::Bottom,
+        gap: 2.,
+        ..first
+    };
+    let mut top = at(31., 73., 0, 3);
+    top.table = Some(Box::new(SlideTable {
+        x: 31.,
+        y: 64.,
+        width: 200.,
+        em: 10.95 * 72. / 72.27,
+        leading: 13.55,
+        spec,
+        columns,
+        cells: vec![first, stack, stack, last],
+    }));
+    let tag = format!("{FLOW} cell 1 1 0 top mid 11 1 0 6 0 0.4 1 1 overlap 30mm,X");
+    let label = at(113., 73., 0, 3);
+    let mut body = String::from("slide-start 1 \n\n|\nslide-title-end 1 \n\n|\n");
+    for (style, text) in [
+        (&tag[..], "A&B"),
+        (&tag, "one"),
+        (&tag, "two"),
+        (&tag, "all"),
+        (FLOW, "end"),
+    ] {
+        writeln!(body, "paragraph 1 layout\nslide-v1 {style}\n|").unwrap();
+        if text == "A&B" {
+            body.push_str("inline-rule 0 rule\nstrong\n|\n");
+        }
+        writeln!(body, "text 1 \n\n|{text}").unwrap();
+        if text == "A&B" {
+            body.push_str("inline-rule 0 rule\nend\n|\n");
+        }
+    }
+    body.push_str("slide-end 1 \n\n|\n");
+    let tex = placed(
+        &body,
+        &[
+            (&tag, &[top]),
+            (&tag, &[label.clone()]),
+            (&tag, &[label.clone()]),
+            (&tag, &[label.clone()]),
+            (FLOW, &[label]),
+        ],
+    )
+    .unwrap();
+    for expected in [
+        r"\begin{textblock*}{200.0000bp}(31.0000bp,64.0000bp)",
+        r"\begin{tabularx}{\linewidth}{@{}p{85.0390bp}X@{}}",
+        r"\toprule",
+        r"\textbf{A\&B} & \shortstack[r]{one \\ two} \\",
+        r"\midrule",
+        r"\multicolumn{2}{l}{all} \\[2.0000bp]",
+        r"\bottomrule",
+        r"\end{tabularx}",
+        r"\yuAt{113.000}{73.000}",
+    ] {
+        assert!(tex.contains(expected), "missing {expected} in {tex}");
+    }
+    assert_eq!(tex.matches(r"\yuAt{").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"A\&B").count(), 1, "{tex}");
+}

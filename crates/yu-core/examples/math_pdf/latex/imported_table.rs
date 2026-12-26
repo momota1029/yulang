@@ -7,7 +7,7 @@ use yu_core::typeset::pdf::mixed::{
     japanese::imported::{self, Rule},
 };
 
-fn rule(value: Rule) -> &'static str {
+pub(super) fn rule(value: Rule) -> &'static str {
     match value {
         Rule::Top => r"\toprule",
         Rule::Middle => r"\midrule",
@@ -79,22 +79,15 @@ pub(super) fn formula(settings: &str, spans: &mut &[Span], index: &mut Index) ->
     ))
 }
 
-pub(super) fn render(
-    settings: &str,
-    spans: &mut &[Span],
-    index: &mut Index,
-    (em, leading): (f32, f32),
-    caption: Option<(&str, &str, &str)>,
-) -> Tex {
-    let (spec, columns) = imported::table(settings)?;
-    // Measured columns, stroke and padding are physical PDF lengths.
-    // jsclasses applies TeX's magnification to every unqualified bp.
-    // Fonts already come from the pre-magnification em passed above.
-    let mag = index.metrics.and_then(|m| m.native_mag).unwrap_or(1.);
-    let flexible = columns.iter().any(|c| c.flexible);
-    if flexible && spec.long.is_some() {
-        return Err("X columns need a single tabularx".into());
-    }
+pub(super) fn column_spec(
+    spec: imported::Spec,
+    columns: &[imported::Col],
+    mag: f32,
+) -> Result<(String, f32), String> {
+    // The common LaTeX case needs only tabcolsep and perhaps @{} at
+    // the edges. Keep explicit glue for overlapping vertical strokes.
+    let plain = spec.bars == 0 || spec.advance;
+    let padding = if plain { spec.gap / 2. } else { 0. };
     let mut preamble = String::new();
     for i in 0..=columns.len() {
         let space = |n: f32| format!("@{{\\hspace{{{:.5}bp}}}}", n / mag);
@@ -107,7 +100,27 @@ pub(super) fn render(
         };
         // The array package reserves stroke width; ordinary tabular
         // overlaps the gutter instead. Divide the correction equally.
-        if spec.bars & (1 << i) != 0 {
+        let bar = spec.bars & (1 << i) != 0;
+        if plain {
+            let edge = i == 0 || i == columns.len();
+            let custom = edge && (l + r - padding).abs() > 0.0001;
+            let outer = if !custom {
+                String::new()
+            } else if l + r == 0. {
+                String::from("@{}")
+            } else {
+                space(l + r)
+            };
+            if i != 0 {
+                preamble.push_str(&outer);
+            }
+            if bar {
+                preamble.push('|');
+            }
+            if i == 0 {
+                preamble.push_str(&outer);
+            }
+        } else if bar {
             let inset = if spec.advance { 0. } else { spec.stroke * 0.5 };
             write!(preamble, "{}|{}", space(l - inset), space(r - inset)).unwrap();
         } else {
@@ -137,13 +150,33 @@ pub(super) fn render(
             }
         }
     }
+    Ok((preamble, padding / mag))
+}
+
+pub(super) fn render(
+    settings: &str,
+    spans: &mut &[Span],
+    index: &mut Index,
+    (em, leading): (f32, f32),
+    caption: Option<(&str, &str, &str)>,
+) -> Tex {
+    let (spec, columns) = imported::table(settings)?;
+    // Measured columns, stroke and padding are physical PDF lengths.
+    // jsclasses applies TeX's magnification to every unqualified bp.
+    // Fonts already come from the pre-magnification em passed above.
+    let mag = index.metrics.and_then(|m| m.native_mag).unwrap_or(1.);
+    let flexible = columns.iter().any(|c| c.flexible);
+    if flexible && spec.long.is_some() {
+        return Err("X columns need a single tabularx".into());
+    }
+    let (preamble, padding) = column_spec(spec, &columns, mag)?;
     let (size, pitch) = imported::dimensions(spec.size, em, leading);
     let size = size * spec.scale;
     let mut out = format!(
         r"
 \par\begingroup
 \linespread{{1}}\fontsize{{{size:.5}bp}}{{{:.5}bp}}\selectfont
-\setlength{{\tabcolsep}}{{0pt}}
+\setlength{{\tabcolsep}}{{{padding:.5}bp}}
 \renewcommand{{\arraystretch}}{{{:.4}}}
 \setlength{{\arrayrulewidth}}{{{:.4}bp}}
 ",
