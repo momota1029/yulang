@@ -371,6 +371,46 @@ fn source_span(source: &str, offset: usize, end: usize) -> String {
     )
 }
 
+impl TypeOrigins {
+    /// Render type mismatches with the declaration and use sites that explain them.
+    pub fn report(&self, entry: &std::path::Path, text: &str, at: &str) -> String {
+        use std::fmt::Write;
+        let mut result = format!(
+            "type mismatch: {} is not {}\n",
+            self.actual.ty, self.expected.ty
+        );
+        let related = [("expected", &self.expected), ("actual", &self.actual)];
+        for (role, site) in related
+            .into_iter()
+            .chain(self.callee.iter().map(|s| ("callee", s)))
+        {
+            let path = site.source.as_deref().unwrap_or(entry);
+            let kind = site.kind.as_str().replace('-', " ");
+            if role == "callee" {
+                writeln!(
+                    result,
+                    "note: this callee requires an argument compatible with `{}`",
+                    site.ty
+                )
+                .unwrap();
+            } else {
+                writeln!(
+                    result,
+                    "note: {role} type comes from this {kind}: {}",
+                    site.ty
+                )
+                .unwrap();
+            }
+            writeln!(result, "    {}:{:?}", path.display(), site.range).unwrap();
+            if let Some(excerpt) = site.excerpt(text) {
+                writeln!(result, "{excerpt}").unwrap();
+            }
+        }
+        result.push_str(at);
+        result
+    }
+}
+
 impl TypeOrigin {
     pub fn excerpt(&self, entry: &str) -> Option<String> {
         let text = self.source.as_ref().map_or(entry, |s| s.0.1.as_ref());

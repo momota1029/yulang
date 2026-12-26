@@ -259,6 +259,13 @@ yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAM
 
 ### Try an expression
 
+Open the **REPL** tab in the [Playground](https://yulang.momota.pw/) to use
+definitions and imports from the editor. Try putting `my twice x = x + x` in
+the editor, then enter `twice 21` in the REPL and press Enter to get `42`.
+Use Shift+Enter for a new line and ↑ for history. Switching tabs keeps your
+session. Editing the source, choosing another example, or pressing Stop or
+Reset in the REPL clears it.
+
 Run `yulang repl`, or just `yulang` in a terminal. Definitions stay in scope.
 Use `:type` to inspect a type without running the expression.
 

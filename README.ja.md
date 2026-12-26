@@ -247,6 +247,12 @@ yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAM
 
 ### 式を試す
 
+[Playground](https://yulang.momota.pw/) の「REPL」タブでは、エディタの定義や `use` で
+取り込んだ名前をそのまま使えます。例えばエディタに `my twice x = x + x` と書き、
+REPL に `twice 21` と入力して Enter を押すと、`42` が返ります。
+Shift+Enter で改行、↑ で履歴を呼び出せます。タブを切り替えても入力した定義は残ります。
+エディタの編集、実行例の変更、REPL の停止やリセットでセッションが消えます。
+
 端末で `yulang repl` か、引数なしの `yulang` を実行します。前の行で定義した関数を
 次の行で呼び出せます。`:type` を付けると、式を実行せずに型を調べられます。
 

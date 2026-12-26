@@ -1,43 +1,117 @@
 //! The accepted source is the session. Incremental caches compilation only.
 //! Each candidate runs from the beginning with the Playground's host, so
 //! replay cannot repeat file writes, sample a clock or start a process.
-use std::{io, path::Path, sync::Arc};
-use yu_core::effect::nominal::syntax::{Cause, Diagnostic, script::Incremental};
+use crate::effect::nominal::syntax::{
+    Cause, Diagnostic, Prelude,
+    script::{Incremental, RunError},
+};
+use std::{fmt::Write, io, path::Path, sync::Arc};
 
 #[derive(Default)]
-pub(super) struct Session {
+pub struct Session {
     checker: Incremental,
     source: String,
     transcript: Transcript,
 }
 
-pub(super) enum Reply {
+pub enum Reply {
     More,
-    Done(String),
+    Done { text: String, warnings: String },
+}
+
+pub enum Error {
+    Message(String),
+    Runtime(RunError),
+}
+
+impl From<String> for Error {
+    fn from(message: String) -> Self {
+        Self::Message(message)
+    }
 }
 
 impl Session {
-    pub(super) fn submit(
-        &mut self,
-        input: &str,
-        depth: usize,
-        multiline: bool,
-    ) -> Result<Reply, String> {
-        let mut source = format!("{}{input}\n", self.source);
+    /// Start from a complete editor buffer. Retain its output as the replay
+    /// prefix without displaying it or interpreting any lines as REPL commands.
+    pub fn from_source(source: &str, depth: usize) -> Result<Self, Error> {
+        let mut session = Self::default();
+        if !source.trim().is_empty() {
+            session.evaluate(source, depth, true)?;
+        }
+        Ok(session)
+    }
+
+    /// Submit the whole pending input, without the newline of the Return key.
+    /// A blank final line ends an indented continuation. Group delimiters
+    /// occupy their own lines and never enter the accepted script.
+    pub fn submit(&mut self, input: &str, depth: usize) -> Result<Reply, Error> {
+        let input = input.trim_start();
+        let first = input.lines().next().unwrap_or_default().trim_end();
+        if first == ":{" {
+            let Some((body, end)) = input.trim_end().rsplit_once('\n') else {
+                return Ok(Reply::More);
+            };
+            if end.trim() != ":}" {
+                return Ok(Reply::More);
+            }
+            return self.finish(body.split_once('\n').map_or("", |(_, body)| body), depth);
+        }
+        let text = input.trim_end();
+        if matches!(text, ":type" | ":t") {
+            return Err(Error::Message("usage: :type EXPR".into()));
+        }
+        if let Some((":type" | ":t", expr)) = text.split_once(char::is_whitespace) {
+            return Ok(Reply::Done {
+                text: self.type_of(expr.trim_start())?,
+                warnings: String::new(),
+            });
+        }
+        if let Some((body, last)) = input.rsplit_once('\n') {
+            if first.starts_with('{') && (!first.contains('}') || brace_is_open(first)?) {
+                if !input.contains('}') || brace_is_open(input)? {
+                    return Ok(Reply::More);
+                }
+                return self.finish(input, depth);
+            }
+            if matches!(last.trim(), "" | ":}") {
+                return self.finish(body, depth);
+            }
+            return Ok(Reply::More);
+        }
+        self.evaluate(text, depth, false)
+    }
+
+    /// Finish ordinary source at EOF, even if it needs more syntax.
+    pub fn finish(&mut self, input: &str, depth: usize) -> Result<Reply, Error> {
+        self.evaluate(input, depth, true)
+    }
+
+    fn evaluate(&mut self, input: &str, depth: usize, force: bool) -> Result<Reply, Error> {
+        if input.trim().is_empty() {
+            return Ok(Reply::Done {
+                text: String::new(),
+                warnings: String::new(),
+            });
+        }
+        // Multiline entries include their final line break before the separator.
+        // Keep those bytes in the source used to locate later diagnostics.
+        let ending = if force { "\n\n" } else { "\n" };
+        let mut source = format!("{}{input}{ending}", self.source);
         let script = match self.checker.inspect_script(source.as_str().into()) {
             Ok((script, _)) => script,
-            Err(e) if !multiline && missing_at_end(&e, &source) => return Ok(Reply::More),
-            Err(e) => return Err(diagnostic(e, &source)),
+            Err(e) if !force && missing_at_end(&e, &source) => return Ok(Reply::More),
+            Err(e) => return Err(diagnostic(e, &source).into()),
         };
         let mut transcript = Transcript::default();
         script
             .run_preview_with_roots(&mut transcript, depth, Transcript::root)
-            .map_err(crate::runtime_error)?;
+            .map_err(Error::Runtime)?;
 
         let reply = transcript.since(&self.transcript)?;
+        let mut warnings = String::new();
         for warning in script.warnings() {
             if warning.range.start >= self.source.len() {
-                eprintln!("warning: {}", warning.message);
+                writeln!(warnings, "warning: {}", warning.message).unwrap();
             }
         }
         // A binding can write without emitting a root. Require the next
@@ -47,10 +121,13 @@ impl Session {
         transcript.root("()".into());
         self.source = source;
         self.transcript = transcript;
-        Ok(Reply::Done(reply))
+        Ok(Reply::Done {
+            text: reply,
+            warnings,
+        })
     }
 
-    pub(super) fn type_of(&mut self, expr: &str) -> Result<String, String> {
+    fn type_of(&mut self, expr: &str) -> Result<String, String> {
         // Use the same public scheme as check --types. Keep the temporary
         // declaration out of both the accepted source and the execution.
         let name = (0..)
@@ -138,6 +215,11 @@ impl io::Write for Transcript {
     }
 }
 
+fn brace_is_open(text: &str) -> Result<bool, String> {
+    let lib = Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
+    Ok(lib.editor_open_brace(text.into()))
+}
+
 fn missing_at_end(e: &Diagnostic, text: &str) -> bool {
     e.source.is_none()
         && e.cause == Cause::Syntax
@@ -158,7 +240,7 @@ fn diagnostic(e: Diagnostic, text: &str) -> String {
         message.push_str(&format!("\n{detail}"));
     }
     if let Some(origins) = e.origins.as_deref() {
-        return crate::type_origins(origins, Path::new("<repl>.yu"), text, &message);
+        return origins.report(Path::new("<repl>.yu"), text, &message);
     }
     message
 }

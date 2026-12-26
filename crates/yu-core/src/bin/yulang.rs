@@ -32,48 +32,6 @@ use yu_core::effect::nominal::syntax::{
     script::{Host, RunError, RunInput, RunTarget, ScriptError, Warning},
 };
 
-fn type_origins(
-    origins: &yu_core::effect::nominal::syntax::TypeOrigins,
-    entry: &Path,
-    text: &str,
-    at: &str,
-) -> String {
-    use std::fmt::Write;
-    let mut result = format!(
-        "type mismatch: {} is not {}\n",
-        origins.actual.ty, origins.expected.ty
-    );
-    let related = [("expected", &origins.expected), ("actual", &origins.actual)];
-    for (role, site) in related
-        .into_iter()
-        .chain(origins.callee.iter().map(|s| ("callee", s)))
-    {
-        let path = site.source.as_deref().unwrap_or(entry);
-        let kind = site.kind.as_str().replace('-', " ");
-        if role == "callee" {
-            writeln!(
-                result,
-                "note: this callee requires an argument compatible with `{}`",
-                site.ty
-            )
-            .unwrap();
-        } else {
-            writeln!(
-                result,
-                "note: {role} type comes from this {kind}: {}",
-                site.ty
-            )
-            .unwrap();
-        }
-        writeln!(result, "    {}:{:?}", path.display(), site.range).unwrap();
-        if let Some(excerpt) = site.excerpt(text) {
-            writeln!(result, "{excerpt}").unwrap();
-        }
-    }
-    result.push_str(at);
-    result
-}
-
 fn method_error(
     e: &yu_core::effect::nominal::syntax::Diagnostic,
     text: &str,
@@ -447,7 +405,7 @@ fn invoke(
         }
         let explain = |summary: String| match e.origins.as_deref() {
             None => summary,
-            Some(origins) => type_origins(origins, entry, &text, &summary),
+            Some(origins) => origins.report(entry, &text, &summary),
         };
         let Some(first) = e.shape.as_deref() else {
             return explain(at);

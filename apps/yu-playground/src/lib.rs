@@ -9,6 +9,11 @@ use yu_core::effect::nominal::syntax::{
     script::{EditError, Host, Incremental, RunError, Script, Types},
 };
 
+mod repl;
+pub use repl::Repl;
+
+const PREVIEW_DEPTH: usize = 65_536;
+
 #[derive(Default)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct Playground {
@@ -155,7 +160,7 @@ impl Playground {
         let mut bytes = Vec::new();
         let result = image
             .script
-            .run_with_host(&mut bytes, 65_536, Host::Preview);
+            .run_with_host(&mut bytes, PREVIEW_DEPTH, Host::Preview);
         let stdout = String::from_utf8(bytes).expect("VM writes UTF-8");
         match result {
             Ok(roots) => Output {
@@ -171,12 +176,7 @@ impl Playground {
                 stdout,
                 error: Some(Problem {
                     hint: None,
-                    message: match e {
-                        RunError::Io(e) => e.to_string(),
-                        RunError::Abort(message) => message.to_string(),
-                        RunError::Timeout => "call depth exceeded".into(),
-                        RunError::InvalidImage => "invalid code image".into(),
-                    },
+                    message: runtime_error(e),
                     start: None,
                     end: None,
                     related: Vec::new(),
@@ -184,6 +184,15 @@ impl Playground {
                 ..Output::default()
             },
         }
+    }
+}
+
+fn runtime_error(e: RunError) -> String {
+    match e {
+        RunError::Io(e) => e.to_string(),
+        RunError::Abort(message) => message.to_string(),
+        RunError::Timeout => "call depth exceeded".into(),
+        RunError::InvalidImage => "invalid code image".into(),
     }
 }
 

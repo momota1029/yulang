@@ -1,14 +1,12 @@
 //! Line editing and REPL commands belong to the native CLI. A pipe is a
 //! stream of submissions only when the caller explicitly selects `repl`.
-#[path = "repl/session.rs"]
-mod session;
 
 use rustyline::{Config, DefaultEditor, error::ReadlineError};
-use session::{Reply, Session};
 use std::{
     io::{self, IsTerminal, Write},
     process::ExitCode,
 };
+use yu_core::repl::{Error, Reply, Session};
 
 pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
     let depth = match args {
@@ -29,7 +27,7 @@ pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
         None
     };
     let mut session = Session::default();
-    let mut pending: Option<Block> = None;
+    let mut pending: Option<String> = None;
     let mut status = ExitCode::SUCCESS;
     loop {
         let line = if let Some(editor) = &mut editor {
@@ -56,73 +54,57 @@ pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
         let line = line.unwrap_or_default();
         let input = line.trim();
         let quit = eof || matches!(input, ":quit" | ":q");
-        let result = if let Some(mut block) = pending.take() {
-            match input {
-                ":cancel" => continue,
-                _ if eof && block.end == End::Command => {
-                    return Err("unfinished block: expected :}".into());
-                }
-                _ if quit && block.end == End::Command => break,
-                ":}" if block.end != End::Brace => (),
-                _ if quit || (block.end == End::BlankLine && input.is_empty()) => (),
-                _ => {
-                    block.text.push_str(&line);
-                    block.text.push('\n');
-                    if block.end != End::Brace
-                        || !input.contains('}')
-                        || brace_is_open(&block.text)?
-                    {
-                        pending = Some(block);
-                        continue;
-                    }
-                }
-            }
-            if block.text.trim().is_empty() {
+        let text = if let Some(mut block) = pending.take() {
+            if input == ":cancel" {
                 continue;
             }
-            session.submit(&block.text, depth, true)
+            if quit && block.lines().next() == Some(":{") {
+                if eof {
+                    return Err("unfinished block: expected :}".into());
+                }
+                break;
+            }
+            if !quit {
+                block.push('\n');
+                block.push_str(&line);
+            }
+            block
         } else {
             match input {
                 _ if quit => break,
                 "" => continue,
-                ":help" | ":?" => Ok(Reply::Done(HELP.into())),
+                ":help" | ":?" => {
+                    output(HELP)?;
+                    continue;
+                }
                 ":reset" => {
                     session = Session::default();
                     continue;
                 }
-                ":{" => {
-                    pending = Some(Block {
-                        text: String::new(),
-                        end: End::Command,
-                    });
-                    continue;
-                }
-                ":type" | ":t" => Err("usage: :type EXPR".into()),
-                _ if let Some((":type" | ":t", expr)) = input.split_once(char::is_whitespace) => {
-                    session.type_of(expr.trim_start()).map(Reply::Done)
-                }
-                _ => session.submit(input, depth, false),
+                _ => input.to_owned(),
             }
         };
+        let result = if quit {
+            session.finish(&text, depth)
+        } else {
+            session.submit(&text, depth)
+        };
         match result {
-            Ok(Reply::More) => {
-                let end = if input.starts_with('{') && brace_is_open(input)? {
-                    End::Brace
-                } else {
-                    End::BlankLine
-                };
-                pending = Some(Block {
-                    text: format!("{input}\n"),
-                    end,
-                });
-            }
-            Ok(Reply::Done(text)) => {
+            Ok(Reply::More) => pending = Some(text),
+            Ok(Reply::Done { text, warnings }) => {
+                if !warnings.is_empty() {
+                    eprint!("{warnings}");
+                }
                 output(&text)?;
                 if interactive && !text.is_empty() && !text.ends_with('\n') {
                     output("\n")?;
                 }
             }
-            Err(message) => {
+            Err(error) => {
+                let message = match error {
+                    Error::Runtime(e) => crate::runtime_error(e),
+                    Error::Message(message) => message,
+                };
                 eprintln!("{message}");
                 if !interactive {
                     status = ExitCode::FAILURE;
@@ -134,23 +116,6 @@ pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     Ok(status)
-}
-
-struct Block {
-    text: String,
-    end: End,
-}
-
-#[derive(PartialEq, Eq)]
-enum End {
-    BlankLine,
-    Brace,
-    Command,
-}
-
-fn brace_is_open(text: &str) -> Result<bool, String> {
-    let lib = crate::Prelude::standard().map_err(|e| format!("prelude: {e:?}"))?;
-    Ok(lib.editor_open_brace(text.into()))
 }
 
 fn output(text: &str) -> Result<(), String> {

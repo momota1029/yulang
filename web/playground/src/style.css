@@ -1,4 +1,5 @@
 @import "../preview/editor.css";
+@import "./repl.css";
 
 body {
   margin: 0;
@@ -134,15 +135,16 @@ textarea {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface-bg);
+  height: calc(100vh - 156px);
+  min-height: 520px;
+  min-width: 0;
+  display: grid;
+  overflow: hidden;
 }
 
 .editor-pane {
-  height: calc(100vh - 156px);
-  min-height: 520px;
-  display: grid;
   grid-template-columns: clamp(176px, 16vw, 226px) minmax(0, 1fr);
   grid-template-rows: auto minmax(280px, 1fr) auto;
-  overflow: hidden;
 }
 
 .pane-head {
@@ -155,21 +157,11 @@ textarea {
   border-bottom: 1px solid var(--border);
 }
 
-h1,
-h2 {
+h1 {
   margin: 0;
   color: var(--text);
   letter-spacing: 0;
-}
-
-h1 {
   font-size: 18px;
-  font-weight: 650;
-}
-
-h2 {
-  padding: 12px 14px 0;
-  font-size: 13px;
   font-weight: 650;
 }
 
@@ -421,14 +413,9 @@ html[data-lang="en"] .lang-ja {
   left: 0;
 }
 
-.side-pane {
-  display: grid;
-  grid-template-rows: minmax(150px, auto) minmax(120px, auto);
-  gap: 16px;
-}
-
 .output-pane {
-  overflow: hidden;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 #result,
@@ -737,6 +724,11 @@ code {
   .editor-pane {
     height: 520px;
     min-height: 520px;
+  }
+
+  .output-pane {
+    height: clamp(320px, 62dvh, 520px);
+    min-height: 0;
   }
 
   .preferences {

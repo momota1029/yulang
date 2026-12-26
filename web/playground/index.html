@@ -153,14 +153,33 @@
               <div id="suggestions" hidden></div>
             </div>
           </div>
-          <div class="side-pane">
-            <section class="output-pane" aria-label="eval" data-i18n-aria="result">
-              <h2 data-i18n="result">eval</h2>
-              <pre id="result" aria-live="polite"></pre>
-            </section>
-            <section class="output-pane" aria-label="Type inference" data-i18n-aria="typesAria">
-              <h2 data-i18n="types">Types</h2>
-              <pre id="types"></pre>
+          <div class="output-pane">
+            <div class="output-head">
+              <div id="output-tabs" role="tablist" aria-label="Output" data-i18n-aria="output">
+                <button type="button" id="result-tab" role="tab" aria-selected="true" aria-controls="result" data-i18n="result">Eval</button>
+                <button type="button" id="types-tab" role="tab" aria-selected="false" aria-controls="types" tabindex="-1" data-i18n="types">Types</button>
+                <button type="button" id="repl-tab" role="tab" aria-selected="false" aria-controls="repl-pane" tabindex="-1">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 4 4 4-4 4m6 0h6"/></svg>
+                  REPL
+                </button>
+              </div>
+              <button type="button" id="repl-reset" hidden>Reset</button>
+            </div>
+            <pre id="result" role="tabpanel" aria-labelledby="result-tab" tabindex="0" aria-live="polite"></pre>
+            <pre id="types" role="tabpanel" aria-labelledby="types-tab" tabindex="0" hidden></pre>
+            <section id="repl-pane" role="tabpanel" aria-labelledby="repl-tab" hidden>
+              <p id="repl-hint"></p>
+              <div id="repl-log" role="log" aria-live="polite" tabindex="0"></div>
+              <form id="repl-form">
+                <span id="repl-prompt" aria-hidden="true">yu&gt;</span>
+                <textarea id="repl-input" rows="1" spellcheck="false" autocomplete="off"
+                  autocapitalize="off" autocorrect="off" enterkeyhint="send"></textarea>
+                <button id="repl-submit" type="submit">Send</button>
+              </form>
+              <div class="repl-keys">
+                <span id="repl-status" role="status"></span>
+                <button id="repl-help" type="button">:help</button>
+              </div>
             </section>
           </div>
         </section>

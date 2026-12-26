@@ -222,3 +222,16 @@ say 2
     assert!(String::from_utf8_lossy(&out.stderr).contains("changes earlier results"));
     assert_eq!(out.stdout, b"1\n2\n");
 }
+
+#[test]
+fn warnings_stay_on_stderr_and_are_reported_only_once() {
+    let out = repl(
+        ":{\nstruct user_id {raw:int}\ncast(x:user_id): int = x.raw\nmy c = false\nmy x = if c: 1 else: user_id {raw:7}\nmy n:int = x\nmy y = x\nn.say\n:}\nn\n",
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"7\n7\n");
+    assert_eq!(
+        out.stderr,
+        b"warning: `y` can be int or user_id, and no use expects one of them\n"
+    );
+}
