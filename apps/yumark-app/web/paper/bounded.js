@@ -12,7 +12,7 @@ const active = base.slice();
 let values = initial;
 let loading, selections, timer, generation = 0;
 
-async function unpack() {
+async function unpack(data) {
     const bytes = Uint8Array.fromBase64
         ? Uint8Array.fromBase64(data)
         : Uint8Array.from(atob(data), ch => ch.charCodeAt(0));
@@ -67,8 +67,12 @@ async function select(requested, save) {
     next.forEach((n, i) => { if (n !== values[i]) changed |= 1 << i; });
     if (changed) {
         try {
-            const slots = await (loading ??= unpack());
+            const slots = await (loading ??= load());
             if (ticket !== generation) return;
+            if (!slots) {
+                clamp(values);
+                return;
+            }
             const before = selections ?? slots.map(s => lookup(s.choice, values));
             const changes = [];
             const after = before.map((old, i) => {

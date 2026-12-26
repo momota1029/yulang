@@ -33,11 +33,9 @@ fn help_and_finite_pages_need_no_wasm_compiler_or_fonts() {
     for mode in ["paper", "web"] {
         let help = app(dir).args([mode, "--help"]).output().unwrap();
         assert!(help.status.success());
-        assert!(
-            String::from_utf8(help.stdout)
-                .unwrap()
-                .contains(&format!("yulang {mode}"))
-        );
+        let help = String::from_utf8(help.stdout).unwrap();
+        assert!(help.contains(&format!("yulang {mode}")));
+        assert_eq!(help.contains("--lazy-data"), mode == "paper");
     }
     fs::write(
         dir.join("球面 & 分散.yu"),
@@ -64,6 +62,34 @@ fn help_and_finite_pages_need_no_wasm_compiler_or_fonts() {
     for name in ["out.html", "other name.html"] {
         assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), first);
     }
+}
+
+#[test]
+fn lazy_data_is_only_for_manuscript_controls() {
+    let work = tempfile::tempdir().unwrap();
+    let dir = work.path();
+    fs::write(dir.join("page.yu"), "ignored").unwrap();
+    fs::write(dir.join("page.html"), "published").unwrap();
+    for args in [
+        &["web", "--lazy-data", "page.yu"][..],
+        &["paper", "--lazy-data", "--lazy-data", "page.yu"],
+        &["paper", "--standalone", "--lazy-data", "page.yu"],
+        &["paper", "--lazy-data", "--input", "p", "page.yu"],
+        &["paper", "--input", "p", "--lazy-data", "page.yu"],
+        &["paper", "--preset", "2", "--lazy-data", "page.yu"],
+        &["paper", "--lazy-data", "--slider", "1", "page.yu"],
+        &["paper", "--lazy-data", "page.yu", "page.html", "a", "b"],
+    ] {
+        let result = app(dir).args(args).output().unwrap();
+        assert!(!result.status.success(), "{args:?}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains("usage: yulang"), "{args:?}: {error}");
+        assert_eq!(
+            fs::read_to_string(dir.join("page.html")).unwrap(),
+            "published"
+        );
+    }
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
 }
 
 #[test]

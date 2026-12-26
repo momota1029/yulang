@@ -12,6 +12,8 @@ mod external;
 mod heap;
 #[path = "check/input.rs"]
 mod input;
+#[path = "check/lazy.rs"]
+mod lazy;
 #[path = "check/paper.rs"]
 mod paper;
 #[path = "check/server.rs"]

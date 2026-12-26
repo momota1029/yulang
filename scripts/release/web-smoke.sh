@@ -68,6 +68,14 @@ if [[ -d "$bin_dir/../share/yulang/fonts" ]]; then
   grep -Fq 'name="d" min="2" max="16" value="10"' projection.html
   grep -Fq 'name="k" min="1" max="10" value="4"' projection.html
   grep -Fq "data-paper-example='d=7&amp;k=3'" projection.html
+  mkdir lazy
+  PATH="$work/no-tools" "$bin" paper --strip-source --external-js --lazy-data article/rectangle.yu -o lazy/rectangle.html
+  grep -Fq 'data-variants="yumark-choices-' lazy/rectangle.html
+  grep -Fq '<script src="yumark-events-' lazy/rectangle.html
+  for script in lazy/yumark-events-*.js lazy/yumark-choices-*.js; do
+    test -s "$script"
+    grep -Fq "${script#lazy/}" lazy/rectangle.html
+  done
   PATH="$work/no-tools" "$bin" paper --strip-source --slider "41 ms" "article/threshold.yu" threshold.html "41 ms" "42 ms"
   grep -Fq 'aria-valuetext="41 ms"' threshold.html
   grep -Fq '<mfrac>' threshold.html

@@ -29,10 +29,18 @@ struct Assets<'a> {
 }
 
 impl Assets<'_> {
-    fn javascript(self, name: &str, js: &str) -> Result<String> {
-        let digest = format!("{:x}", Sha256::digest(js.as_bytes()));
+    /// A classic script can return data to its own loader even on file: URLs.
+    fn part(self, name: &str, payload: impl serde::Serialize) -> Result<String> {
+        let mut js = b"document.currentScript.payload = ".to_vec();
+        serde_json::to_writer(&mut js, &payload)?;
+        js.push(b';');
+        self.javascript(name, &js)
+    }
+
+    fn javascript(self, name: &str, js: &[u8]) -> Result<String> {
+        let digest = format!("{:x}", Sha256::digest(js));
         let path = format!("yumark-{name}-{}.js", &digest[..24]);
-        publish(self.temp, &self.dir.join(&path), js.as_bytes())?;
+        publish(self.temp, &self.dir.join(&path), js)?;
         Ok(path)
     }
 }
@@ -41,7 +49,7 @@ fn script_tag(files: Option<Assets<'_>>, js: impl std::fmt::Display) -> Result<S
     Ok(match files {
         None => format!("<script>{js}</script>"),
         Some(files) => {
-            let path = files.javascript("events", &js.to_string())?;
+            let path = files.javascript("events", js.to_string().as_bytes())?;
             format!(r#"<script src="{path}" defer></script>"#)
         }
     })
@@ -50,14 +58,28 @@ fn script_tag(files: Option<Assets<'_>>, js: impl std::fmt::Display) -> Result<S
 pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Result<()> {
     let mut args = args.peekable();
     let usage = if is_paper {
-        "usage: yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o] OUTPUT.html [CHOICE ...]]\n       yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] OUTPUT.html]"
+        concat!(
+            "usage: yulang paper [--external-js] [--strip-source] [--lazy-data] ARTICLE.yu [[-o] OUTPUT.html]\n",
+            "       yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [-o] OUTPUT.html CHOICE ...\n",
+            "       yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] OUTPUT.html]",
+        )
     } else {
         "usage: yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] OUTPUT.html]"
     };
     if args.next_if(|s| s == "--help" || s == "-h").is_some() {
         ensure!(args.next().is_none(), usage);
         let options = if is_paper {
-            "  --strip-source    Omit source locations. --input still exposes the program.\n  --slider INITIAL  Show a slider over the choices, starting at INITIAL\n  --input NAME      Edit a named text resource beside the manuscript. Repeat for multiple inputs.\n                    Use LABEL=NAME to name its field. The article and initial data become public.\n  --preset VALUES   Precompute comma-separated values for numeric inputs in order. Repeat as needed.\n  --standalone      Embed the input runtime. Split pages load it on the first uncached edit.\nWithout choices or --input, paper precomputes bounded controls declared with std::mark::inputs.\nFree input with --external-js needs HTTP(S) and a Worker that allows WebAssembly."
+            concat!(
+                "  --strip-source    Omit source locations. --input still exposes the program.\n",
+                "  --lazy-data       Load bounded alternatives from a neighboring script on first change or deep link.\n",
+                "  --slider INITIAL  Show a slider over the choices, starting at INITIAL\n",
+                "  --input NAME      Edit a named text resource beside the manuscript. Repeat for multiple inputs.\n",
+                "                    Use LABEL=NAME to name its field. The article and initial data become public.\n",
+                "  --preset VALUES   Precompute comma-separated values for numeric inputs in order. Repeat as needed.\n",
+                "  --standalone      Embed the input runtime. Split pages load it on the first uncached edit.\n",
+                "Without choices or --input, paper precomputes bounded controls declared with std::mark::inputs.\n",
+                "Free input with --external-js needs HTTP(S) and a Worker that allows WebAssembly.",
+            )
         } else {
             "  --precompute  Store a finite button-only app without WebAssembly\n  --standalone  Embed the runtime for free input in one HTML file\nBy default the first interaction loads two neighboring JavaScript files.\nFree input with --external-js needs HTTP(S) and a Worker that allows WebAssembly."
         };
@@ -72,6 +94,7 @@ pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Resul
     }
     let mut external = false;
     let mut strip_source = false;
+    let mut lazy_data = false;
     let mut initial = None;
     let mut inputs = paper::Inputs::default();
     let mut mode = WebMode::Split;
@@ -79,6 +102,7 @@ pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Resul
         match flag.to_str() {
             Some("--external-js") if !external && mode != WebMode::Standalone => external = true,
             Some("--strip-source") if is_paper && !strip_source => strip_source = true,
+            Some("--lazy-data") if is_paper && !lazy_data => lazy_data = true,
             Some("--input") if is_paper && initial.is_none() => {
                 inputs.fields.push(
                     args.next()
@@ -119,6 +143,12 @@ pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Resul
         output.extension().is_some_and(|v| v == "html") && input != output,
         usage
     );
+    if lazy_data {
+        ensure!(
+            initial.is_none() && inputs.fields.is_empty() && args.peek().is_none(),
+            usage
+        );
+    }
     let source = input
         .canonicalize()
         .with_context(|| format!("open {}", input.display()))?;
@@ -157,11 +187,14 @@ pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Resul
             .collect::<Result<Vec<_>>>()?;
         paper::build(
             &source,
-            assets,
+            temp,
             &choices,
             initial.as_deref(),
-            strip_source,
-            external,
+            paper::Output {
+                strip: strip_source,
+                scripts: external.then_some(assets),
+                data: lazy_data.then_some(assets),
+            },
         )?
     } else {
         ensure!(args.next().is_none(), usage);

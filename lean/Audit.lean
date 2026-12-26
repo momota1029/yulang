@@ -13800,6 +13800,8 @@ run_cmd do
 #print axioms Yulang.ScreenPublication.Paper.Bounded.reuse_exact
 #print axioms Yulang.ScreenPublication.Paper.Bounded.replay_exact
 #print axioms Yulang.ScreenPublication.Paper.Bounded.joined_exact
+#print axioms Yulang.ScreenPublication.Paper.Bounded.collect_missing
+#print axioms Yulang.ScreenPublication.Paper.Bounded.deferred_exact
 #print axioms Yulang.DirectDictionary.exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.closed
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.uniform

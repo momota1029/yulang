@@ -86,23 +86,17 @@ fn publish(
     // A separate worker script can be served under its own CSP. A Blob worker
     // inherits the page's policy and is needed only for portable file: pages.
     let code = if external {
-        let url = assets.javascript("worker", worker)?;
-        serde_json::to_string(&(serde_json::json!({"url": url}), code))?
+        let url = assets.javascript("worker", worker.as_bytes())?;
+        assets.part("code", (serde_json::json!({"url": url}), code))?
     } else {
-        serde_json::to_string(&(worker, code))?
+        assets.part("code", (worker, code))?
     };
-    let part = |name: &str, data: String| -> Result<String> {
-        let js = format!("document.currentScript.payload = {data};");
-        assets.javascript(name, &js)
-    };
-    let files = [
-        part("code", code)?,
-        part(part_name, serde_json::to_string(&state)?)?,
-    ];
+    let files = [code, assets.part(part_name, state)?];
     Ok(format!(
-        "const runtimeParts = {};\n{}",
+        "const runtimeParts = {};\n{}\n{}",
         serde_json::to_string(&files)?,
-        include_str!("../../web/loader.js")
+        include_str!("../../web/loader.js"),
+        include_str!("../../web/part.js")
     ))
 }
 

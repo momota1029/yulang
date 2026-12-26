@@ -13,13 +13,18 @@ pub(super) use preset::Inputs;
 mod render;
 use frame::{Frame, Outlines};
 
+pub(super) struct Output<'a> {
+    pub strip: bool,
+    pub scripts: Option<Assets<'a>>,
+    pub data: Option<Assets<'a>>,
+}
+
 pub(super) fn build(
     source: &Path,
-    assets: Assets<'_>,
+    temp: &Path,
     choices: &[String],
     initial: Option<&str>,
-    strip: bool,
-    external: bool,
+    output: Output<'_>,
 ) -> Result<String> {
     let start = match initial {
         Some(value) => {
@@ -38,19 +43,13 @@ pub(super) fn build(
             .all(|s| !s.trim().is_empty() && !s.contains('\0') && unique.insert(s)),
         "Expected distinct, nonempty choices."
     );
-    let (mut frames, outlines, controls) = render::frames(source, assets.temp, choices)?;
+    let (mut frames, outlines, controls) = render::frames(source, temp, choices)?;
     if !controls.slots.is_empty() {
         ensure!(
             choices.is_empty() && frames.len() == 1,
             "Expected one paper with bounded inputs."
         );
-        return bounded::publish(
-            frames.pop().unwrap(),
-            outlines,
-            controls,
-            strip,
-            external.then_some(assets),
-        );
+        return bounded::publish(frames.pop().unwrap(), outlines, controls, output);
     }
     compose(
         frames,
@@ -58,8 +57,8 @@ pub(super) fn build(
         choices,
         start,
         initial.is_some(),
-        strip,
-        external.then_some(assets),
+        output.strip,
+        output.scripts,
     )
 }
 

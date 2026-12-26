@@ -1,10 +1,13 @@
 //! Publish complete typeset alternatives from a single checked manuscript.
 //! Only rendered cells and the read decisions needed to select them travel.
-use super::{Assets, Frame, Outlines, escape, pack, script_tag};
+use super::{Frame, Outlines, Output, escape, pack, script_tag};
 use anyhow::{Context, Result, ensure};
 use regex::Regex;
 use std::{fmt::Write, sync::LazyLock};
 use yu_core::typeset::html::{Page, inputs::Controls};
+
+#[cfg(test)]
+mod tests;
 
 // A drawing label or an article about HTML may itself mention the attribute.
 // Only recognize tags emitted by the compositor, never readers' text.
@@ -19,8 +22,7 @@ pub(super) fn publish(
     mut frame: Frame,
     mut outlines: Outlines,
     mut controls: Controls,
-    strip: bool,
-    scripts: Option<Assets<'_>>,
+    output: Output<'_>,
 ) -> Result<String> {
     // The HTML reader has already recognized the complete enclosing cells.
     // Place the controls before the first variable block, not inside an SVG.
@@ -54,17 +56,37 @@ pub(super) fn publish(
             } else {
                 ensure!(html.starts_with("<g "), "Unexpected paper variant.");
             }
-            if strip {
+            if output.strip {
                 *html = Page::without_source(std::mem::take(html));
             }
         }
     }
-    if strip {
+    if output.strip {
         frame.strip_source();
     }
 
-    let mut bar = String::from(
-        "<div data-choices data-bounded role=\"group\" aria-label=\"図と式の入力\" hidden>\n",
+    // Keep the page-specific path on the controls so different manuscripts
+    // can use the same external event handler.
+    let packed = pack(&serde_json::to_vec(&controls.slots)?)?;
+    let (path, loader) = if let Some(files) = output.data {
+        let path = files.part("choices", packed)?;
+        (
+            format!(r#" data-variants="{path}""#),
+            concat!(
+                include_str!("../../../web/part.js"),
+                "\n",
+                include_str!("../../../web/paper/lazy.js"),
+            )
+            .to_owned(),
+        )
+    } else {
+        (
+            String::new(),
+            format!("const load = () => unpack(\"{packed}\");"),
+        )
+    };
+    let mut bar = format!(
+        "<div data-choices data-bounded{path} role=\"group\" aria-label=\"図と式の入力\" hidden>\n",
     );
     for (i, axis) in controls.axes.iter().enumerate() {
         let key = escape(&axis.key)?;
@@ -82,18 +104,10 @@ pub(super) fn publish(
     bar.push_str("</div>\n");
     let style = include_str!("../../../web/paper/bounded.css");
     frame.controls(first.context("No variable content.")?, &bar, style)?;
-    let data = pack(&serde_json::to_vec(&controls.slots)?)?;
     let js = include_str!("../../../web/paper/bounded.js");
-    let script = format!("(() => {{\nconst data = \"{data}\";\n{js}\n}})();");
-    frame.finish(&outlines, &script_tag(scripts, script)?)
-}
-
-#[test]
-fn only_rendered_tags_identify_slots() {
-    let article = concat!(
-        "<span data-source='1:2'> data-paper-slot='0'&lt;g data-paper-slot='1'&gt;</span>",
-        "<svg><g data-paper-slot='2'><text> data-paper-slot='3'</text></g></svg>",
-        "<span data-formula='' class='rhs' data-paper-slot='4'></span>",
-    );
-    assert!(slot_ids(article).eq(["2", "4"]));
+    let host = script_tag(
+        output.scripts,
+        format_args!("(() => {{\n{loader}\n{js}\n}})();"),
+    )?;
+    frame.finish(&outlines, &host)
 }

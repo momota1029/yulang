@@ -1,5 +1,5 @@
 //! Serve only the generated examples. Hold the first download to exercise
-//! edits that arrive while the Wasm runtime is loading.
+//! edits that arrive while a runtime or typeset alternatives are loading.
 use anyhow::{Result, ensure};
 use std::{
     fs,
@@ -46,7 +46,7 @@ impl Server {
         let shared = state.clone();
         let root = dir.to_owned();
         let files = regex::Regex::new(
-            r"^GET /docs/((?:latency|book|variance|buttons|slider|plain|response|projection)\.html|yumark-(?:app|paper|code|events|worker)-[a-f0-9]{24}\.js) HTTP/1\.[01]\r?$",
+            r"^GET /docs/((?:latency|book|variance|buttons|slider|plain|response|projection|rectangle)\.html|yumark-(?:app|paper|code|events|worker|choices)-[a-f0-9]{24}\.js) HTTP/1\.[01]\r?$",
         )?;
         let handle = thread::spawn(move || {
             for stream in listener.incoming() {
@@ -79,7 +79,9 @@ impl Server {
                         thread::sleep(Duration::from_millis(10));
                     }
                 }
-                if (file.starts_with("yumark-app-") || file.starts_with("yumark-paper-"))
+                if (file.starts_with("yumark-app-")
+                    || file.starts_with("yumark-paper-")
+                    || file.starts_with("yumark-choices-"))
                     && shared.fail.swap(false, SeqCst)
                 {
                     let _=conn.write_all(b"HTTP/1.1 503 Unavailable\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");

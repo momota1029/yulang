@@ -199,5 +199,38 @@ theorem receive_exact (base : Fin size → Cell) (previous : List (Fin size × C
       simp [receive, h, install_exact, Memory.read_changes]
   · simp [receive, h]
 
+namespace Bounded
+
+/-- A response can be installed only as one complete group of cells. -/
+def collect (cells : Fin size → Option String) : Option (Fin size → String) :=
+  if h : ∀ i, (cells i).isSome then some (fun i => (cells i).get (h i)) else none
+
+theorem collect_missing (cells : Fin size → Option String) (i : Fin size)
+    (missing : cells i = none) : collect cells = none := by
+  unfold collect
+  split
+  · rename_i h
+    simpa [missing] using h i
+  · rfl
+
+/-- Delaying the tables does not change the result of a current request.
+    A failed load or superseded request keeps the entire previous page.
+    Success assumes faithful delivery of the compiled tables. The network,
+    script execution, clamping and the DOM are outside this model. -/
+theorem deferred_exact {K : Type} [DecidableEq K] (d : Domain K) (x : K → Int)
+    (ok : Legal d x) (q : Fin size → Query K) (base : Fin size → String)
+    (previous : List (Fin size × String)) (current ticket : Nat) (loaded : Bool) :
+    receive base previous current ticket
+      (if loaded then collect (fun i => ((q i).compile d (fun _ => none)).select x) else none) =
+    if ticket = current ∧ loaded then fun i => (q i).run x
+    else fun i => Memory.read base i previous := by
+  have selected : (fun i => ((q i).compile d (fun _ => none)).select x) =
+      fun i => some ((q i).run x) := by
+    funext i
+    exact compile_exact d x ok (q i) _ (by simp [Agrees])
+  rw [receive_exact, selected]
+  cases loaded <;> simp [collect]
+
+end Bounded
 end Paper
 end Yulang.ScreenPublication
