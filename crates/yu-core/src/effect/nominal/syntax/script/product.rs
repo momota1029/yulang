@@ -1336,17 +1336,11 @@ impl Driver<'_> {
         if let Some(closed) = self.attached.closed_structure(ty, self.link) {
             return self.closed_structure(arg, closed, site);
         }
-        if !self.casts.is_empty()
-            && matches!(arg, Data::Record(Some(_), _))
-            && let Ok(term) = kinds::Term::read(self, ty)
-            && let kinds::Head::Known(kinds::Constructor::Structure(key)) = term.head
-            && term.concrete()
-            && !term.args.is_empty()
-            && self.attached.layout_by_id(key).is_some_and(|(_, layout)| {
-                (0..layout.arity).any(|i| layout.invariant_parameter(i) || layout.in_list(i))
-            })
+        if matches!(arg, Data::Record(Some(_), _))
+            && let Some((term, layout)) = self.applied_record_term(ty)
+            && layout.has_invariant_arguments()
         {
-            self.check_application(&arg, ty, site, &mut HashMap::new())?;
+            self.check_term(&arg, ty, site, &mut HashMap::new(), &term)?;
             return Ok(arg);
         }
         if let Some(attached::OpenStructure { name, .. }) = self.open_structure(ty) {
@@ -1390,7 +1384,12 @@ impl Driver<'_> {
                 if let Some(tags) = symbols::annotation(&center) {
                     return self.demand_symbol_list(arg, &tags, site, None);
                 }
-                if let Some(owner) = self.closed_enum_annotation(&center) {
+                // A checked application uses the same tag table as a closed
+                // declaration. Do not open or convert a stored payload.
+                if let Some(owner) = self
+                    .closed_enum_annotation(&center)
+                    .or_else(|| self.decisions.enum_lists.get(ty).copied())
+                {
                     return self.demand_enum_list(arg, owner, site);
                 }
             }

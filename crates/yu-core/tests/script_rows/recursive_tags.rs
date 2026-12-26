@@ -912,3 +912,38 @@ say: total a"#,
         );
     }
 }
+
+#[test]
+fn a_list_reader_constrains_the_payload_even_if_it_never_visits_a_node() {
+    const TREE: &str = "enum t 'a:
+    leaf
+    node 'a (t 'a)
+my f (xs:list (t int)) = xs
+my g xs = f xs";
+    let src = format!(
+        "{TREE}
+my empty:list (t int) = []
+g empty
+case (g [t::node 7 t::leaf])[0]: t::node x _ -> x, t::leaf -> 0"
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 256).unwrap(),
+        ["[]", "7"]
+    );
+
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "f [t::node true t::leaf]",
+        "g [t::node \"hello\" t::leaf]",
+        "my unused () = g [t::node [1] t::leaf]",
+        "my ignore (xs:list (t int)) = 2\nignore [t::node true t::leaf]",
+    ] {
+        let src = format!("{TREE}\n{body}");
+        for error in [
+            lib.inspect_script(src.clone().into()).err().expect(&src),
+            lib.compile_script(src.clone().into()).err().expect(&src),
+        ] {
+            assert_eq!(error.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}

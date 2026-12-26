@@ -406,6 +406,7 @@ impl Graph {
         self.lambda_slots.extend(source.lambda_slots);
         self.field_checks.extend(source.field_checks);
         self.reference_checks.extend(source.reference_checks);
+        self.enum_lists.extend(source.enum_lists);
         self.binding_arrows.extend(source.binding_arrows);
         self.local_groups.extend(source.local_groups);
         self.plans.extend(source.plans);

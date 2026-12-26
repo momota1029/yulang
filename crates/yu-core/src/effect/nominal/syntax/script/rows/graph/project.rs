@@ -1217,14 +1217,14 @@ impl Boundary {
             Ty::Enum(head.clone(), Box::new(payload))
         } else if let Some(&center) = g.lists.get(&i) {
             let upper = g.ports[center].upper;
-            // list (opt 'a) and a closed tag row both constrain the
-            // supplied payloads. Keep their input identity rather
-            // than exporting a fresh covariant output.
+            // A list input demands the arguments of its declared element
+            // type. Exporting these as outputs would allow a call to
+            // supply the right family with the wrong payload type.
             let input_variant = !pos
                 && g.enum_sites.get(&center) == Some(&false)
-                && g.variants
-                    .get(&center)
-                    .is_some_and(|(head, _)| g.option_head(head) || head.owner == Nominal::Symbols);
+                && g.variants.get(&center).is_some_and(|(head, _)| {
+                    head.owner == Nominal::Symbols || head.list_input_payload()
+                });
             // Each component of an input tuple is also an independent
             // argument. Export its input identity, so that reopening
             // list (a, b) -> t a b keeps both links to the result.

@@ -60,6 +60,7 @@ pub(super) struct Decisions {
     pub(super) call_plans: rustc_hash::FxHashMap<Node, bool>,
     pub(super) field_checks: rustc_hash::FxHashSet<Node>,
     pub(super) reference_checks: rustc_hash::FxHashSet<Node>,
+    pub(super) enum_lists: rustc_hash::FxHashMap<Node, usize>,
     pub(super) binding_arrows: rustc_hash::FxHashSet<Node>,
     pub(super) float_cells: rustc_hash::FxHashMap<Node, bool>,
     pub(super) column_plans: rustc_hash::FxHashMap<Node, ColumnPlan>,
@@ -465,6 +466,18 @@ struct Head {
     owner: Nominal,
     name: Arc<str>,
     layout: Option<Arc<attached::Layout>>,
+}
+
+impl Head {
+    // List parameters constrain each supplied payload, including when
+    // the enclosing reader is generalized and opened again.
+    fn list_input_payload(&self) -> bool {
+        matches!(self.owner, Nominal::Enum(_) | Nominal::MultiEnum(_))
+            || self
+                .layout
+                .as_ref()
+                .is_some_and(|layout| layout.has_invariant_arguments())
+    }
 }
 
 // Independent causes of repetition. Resuming twice can repeat a
@@ -1177,10 +1190,11 @@ impl Instance<'_> {
                     }
                     id
                 } else {
-                    // Preserve the negative view through nested lists
-                    // and tuples when this reader is generalized again.
+                    // Keep the input view on nested collections, tuples and
+                    // parameterized tags across a second generalization.
                     let structured_input = !pos
                         && (matches!(&**item, Ty::List(..))
+                            || matches!(&**item, Ty::Enum(h, _) if h.list_input_payload())
                             || matches!(&**item, Ty::Product(fields, _) if product::tuple(fields)));
                     let id = self.open(g, item, !structured_input);
                     // A projected list can expose its own invariant center

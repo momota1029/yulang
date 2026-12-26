@@ -273,3 +273,51 @@ fn a_conversion_supplies_the_closed_parameter_in_the_original_public_type() {
         );
     }
 }
+
+#[test]
+fn a_reader_can_fix_a_pending_tree_payload_but_cannot_convert_a_stored_list() {
+    const TREE: &str = "enum t 'a:
+    leaf
+    node 'a (t 'a)
+my f (xs:list (t int)) = xs";
+    for body in [
+        "my xs=[t::node u t::leaf]\nmy ys=f xs\ncase xs[0]: t::node x _ -> x, t::leaf -> 0",
+        "case (f [t::node u t::leaf])[0]: t::node x _ -> x, t::leaf -> 0",
+    ] {
+        results(&format!("{TREE}\n{body}"), "7");
+    }
+    refused(&format!(
+        "{TREE}\nmy xs:list (t user_id)=[t::node u t::leaf]\nmy ys=f xs"
+    ));
+}
+
+#[test]
+fn storage_restricts_record_arguments_even_with_no_cast_declarations() {
+    const TYPES: &str = "struct twig 'a {value:'a,kids:list (twig 'a)}
+struct bag 'a {items:list 'a}
+my ignore (xs:list (twig int)) = 2
+my forward xs = ignore xs
+my read (b:bag int) = b.items";
+    let lib = Prelude::standard().unwrap();
+    for rules in ["", RULES] {
+        let header = format!("{rules}\n{TYPES}");
+        check(
+            &format!("{header}\nforward [twig {{value:7,kids:[]}}]\nread (bag {{items:[1]}})"),
+            &[],
+            &["2", "[1]"],
+        );
+        for body in [
+            "forward [twig {value:true,kids:[]}]",
+            "my v:list (twig int) = [twig {value:7,kids:[twig {value:false,kids:[]}]}]",
+            "my unused () = read (bag {items:[false]})",
+        ] {
+            let src = format!("{header}\n{body}");
+            for error in [
+                lib.inspect_script(src.clone().into()).err().expect(&src),
+                lib.compile_script(src.clone().into()).err().expect(&src),
+            ] {
+                assert_eq!(error.cause, Cause::InconsistentTypes, "{src}");
+            }
+        }
+    }
+}

@@ -137,6 +137,25 @@ impl Driver<'_> {
         })
     }
 
+    // Shared by inference and the check on concrete storage. Retain the
+    // complete term, including any further applications inside its fields.
+    pub(in super::super) fn applied_record_term(
+        &self,
+        ty: &Node,
+    ) -> Option<(Term, &attached::Layout)> {
+        if ty.first_child().is_none() && self.attached.aliases.applied_at(ty).is_none() {
+            return None;
+        }
+        let term = Term::read(self, ty).ok()?;
+        let Head::Known(Constructor::Structure(key)) = term.head else {
+            return None;
+        };
+        if term.args.is_empty() || !term.concrete() {
+            return None;
+        }
+        Some((term, self.attached.layout_by_id(key)?.1))
+    }
+
     pub(in super::super) fn check_application(
         &self,
         arg: &Data,
@@ -145,6 +164,17 @@ impl Driver<'_> {
         vars: &mut Vars,
     ) -> Check<()> {
         let written = Term::read(self, ty)?;
+        self.check_term(arg, ty, site, vars, &written)
+    }
+
+    pub(in super::super) fn check_term(
+        &self,
+        arg: &Data,
+        ty: &Node,
+        site: &Node,
+        vars: &mut Vars,
+        written: &Term,
+    ) -> Check<()> {
         // Check every possible tag, including alternatives that provide
         // no value for a parameter. This inspects recipes only.
         let mut left = 4096;

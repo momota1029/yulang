@@ -340,6 +340,7 @@ impl Driver<'_> {
         self.prerequisite_reports
             .extend(g.prerequisite_reports.drain(..));
         self.decisions.field_checks.extend(g.field_checks.drain(..));
+        self.decisions.enum_lists.extend(g.enum_lists.drain(..));
         self.decisions
             .reference_checks
             .extend(g.reference_checks.drain(..));
@@ -1157,6 +1158,13 @@ fn annotate_value_with_result(
     } else if let Ok(arg) = d.annotation_list_argument(ty) {
         let center = g.port();
         annotate_value(d, g, center, &one(&arg, K::TypeExpression).ok()?, input)?;
+        if let Some(Nominal::Enum(owner) | Nominal::MultiEnum(owner)) =
+            g.declared_head(center).map(|h| &h.owner)
+            && d.types.layout(*owner).0 != 0
+            && !d.covariant_enum(*owner)
+        {
+            g.enum_lists.push((ty.clone(), *owner));
+        }
         g.bind_list(id, center, input);
         g.set_container(id, ty);
     } else if let Some(closed) = d.attached.closed_structure(ty, d.link) {
@@ -1243,17 +1251,11 @@ fn annotate_value_with_result(
             layout: Some(layout.clone()),
         };
         g.annotate_variant(id, head, args);
-    } else if !d.casts.is_empty()
-        && let Ok(term) = kinds::Term::read(d, ty)
-        && matches!(
-            term.head,
-            kinds::Head::Known(kinds::Constructor::Structure(_))
-        )
-        && term.concrete()
-        && !term.args.is_empty()
+    } else if let Some((term, layout)) = d.applied_record_term(ty)
+        && (layout.has_invariant_arguments() || !d.casts.is_empty())
     {
-        // Nested closed applications do not fit the scalar-only fast path
-        // of closed_structure. Keep the actual head and every argument.
+        // Nested and recursive fields do not fit the scalar-only closed_structure
+        // path. Their storage constrains the caller even without casts.
         g.annotate_structure(d, id, &term)?;
     } else if named_result && explicit_bottom_result(d, ty) {
         // §4.1. Only after ordinary alias and nominal resolution, put

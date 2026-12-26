@@ -146,6 +146,7 @@ impl Driver<'_> {
             + self.decisions.call_plans.len()
             + self.decisions.field_checks.len()
             + self.decisions.reference_checks.len()
+            + self.decisions.enum_lists.len()
             + self.decisions.binding_arrows.len()
             + self.decisions.buffered_plans.len()
             + self.decisions.method_plans.len()
