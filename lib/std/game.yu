@@ -56,6 +56,17 @@ pub use replace_tile
 pub use tile_rows
 pub use tile_entries
 
+// Opt in once per frame. The native window checks the two source files
+// in the background and publishes a ready revision only on this request.
+pub watch_rules(directory:str) =
+    std::window::host::surface::exchange: "watch_rules " + directory
+
+// Arguments are words. A missing answer leaves the game's own rule in charge.
+pub rule_value(request:str) =
+    my answer = std::window::host::surface::exchange: "rule_value " + request
+    my (ok,value) = builtin::str_decimal answer
+    if ok: just value else: nil
+
 // time_ms is the window clock. dt is the admitted interval in seconds.
 // steps counts whole ticks, including time carried from previous frames.
 pub struct game_frame {

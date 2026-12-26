@@ -3,6 +3,7 @@
 //! even if the script was waiting for input or an animation frame.
 mod audio;
 mod keys;
+pub(super) mod live;
 mod paint;
 mod raster;
 mod view;
@@ -24,8 +25,18 @@ pub(super) fn run(script: fn() -> Outcome) -> Outcome {
         .stack_size(32 * 1024 * 1024)
         .spawn(move || {
             let mut images = Images::default();
+            let mut rules = live::Watch::default();
             with_window_host(
                 move |message| {
+                    if let Some(directory) = message.strip_prefix("watch_rules ") {
+                        return Ok(rules.poll(directory));
+                    }
+                    if let Some(request) = message.strip_prefix("rule_value ") {
+                        return Ok(rules.call(request));
+                    }
+                    if message == "close" {
+                        rules = live::Watch::default();
+                    }
                     // Loading an asset is independent of opening or painting a
                     // window. Only an explicit load may interpret a path.
                     if let Some(name) = message.strip_prefix("load_png ") {

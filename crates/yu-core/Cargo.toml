@@ -7,7 +7,7 @@ publish = false
 [features]
 playback = ["syntax", "dep:cpal"]
 # The desktop CLI runs the VM on a worker and reserves the main thread for GPUI.
-window = ["playback", "dep:gpui", "dep:gpui_platform", "dep:async-channel", "dep:hound", "dep:base64", "dep:png"]
+window = ["playback", "dep:gpui", "dep:gpui_platform", "dep:async-channel", "dep:hound", "dep:base64", "dep:png", "dep:libc"]
 # Strict --experimental-cps and differential tools. Ordinary run selects the register machine with syntax.
 cps-experiment = ["syntax"]
 # Native provider only. Generic handling and type inspection work without HDF5.
@@ -79,6 +79,9 @@ postcard = { version = "1", default-features = false, features = ["use-std"], op
 
 [target.'cfg(all(unix, not(target_family = "wasm")))'.dependencies]
 rustix = { version = "1", features = ["process", "fs"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { version = "0.2", optional = true }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 krilla = { version = "0.8.2", default-features = false, optional = true }

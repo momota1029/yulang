@@ -135,6 +135,8 @@ fn run() -> Result<ExitCode, String> {
     let count = args.len();
     #[cfg(not(target_family = "wasm"))]
     match args.peek().and_then(|s| s.to_str()) {
+        #[cfg(feature = "window")]
+        Some("--window-rule-preview") if count == 1 => return window::live::serve(),
         Some("web" | "paper") => return publish(args),
         None if count == 0 && io::stdin().is_terminal() && io::stdout().is_terminal() => {
             return repl::command(&[]);

@@ -9,6 +9,9 @@ use yu_core::effect::nominal::syntax::{
 
 #[path = "script_game/editor.rs"]
 mod editor;
+#[cfg(feature = "window")]
+#[path = "script_game/live.rs"]
+mod live;
 #[path = "script_game/tiles.rs"]
 mod tiles;
 

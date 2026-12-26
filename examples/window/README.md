@@ -286,6 +286,34 @@ pub open_chest gems = gems+2
 主人公が踏んだスライムはその場にとどまり、全員の移動後に接触を一度だけ判定する。
 絵を変えるときは [`pieces.yu`](lantern_isles/pieces.yu) の `pixels` の行を書き換える。
 
+### 遊びながらルールを書き換える
+
+リポジトリのルートで、末尾に `--watch` を付けて見本の島を開く。
+
+```sh
+target/debug/yulang run examples/window/lantern_isles.yu -- play examples/window/slime_trail.map --watch
+```
+
+1. 上の欄に `Live 1` が出たら、右へ一歩進んで宝箱を開ける。
+2. 窓を開いたまま [`rules.yu`](lantern_isles/rules.yu) の `meet_enemy` の中で
+   `just(gems-1)` を `just gems` に変えて保存する。
+3. `Live 2` に変わったら、もう一歩右へ進む。今度はスライムを倒しても宝石が減らない。
+   元の式に戻して保存し、Space で同じ道を歩き直すと差が分かる。
+
+[![Live 2 の画面。スライムを倒した後にも宝石が一つ残っている](live_rules.png)](lantern_isles/rules.yu)
+
+保存しても主人公の位置、宝石、開けた宝箱、編集中の地図や取り消し履歴はそのまま残る。
+変更が効くのは次にその関数を呼ぶときからである。`-- edit my_island.map --watch` で
+始めてもよい。E で試遊に切り替えると、いつもどおり初期位置から歩ける。
+
+`Checking` は検査中、`Error` は読み込みまたは実行の失敗を示す。数字は今使っている版で、
+0 は起動時の定義を指す。たとえば `Error 2` なら第 2 版で遊び続けられる。
+端末で原因を読み、直して保存すると検査が再開する。起動時には通常どおり
+`rules.yu` がコンパイルできる必要がある。
+
+監視するのは `rules.yu` と、ゲームからの問い合わせを受け取る
+[`live.yu`](lantern_isles/live.yu) の二つである。絵やゲーム本体の変更は次の起動で反映する。
+
 ## 軌道を比べる、点を結ぶ
 
 [![CHIMES で左から落とす紫の実線と、右から落とす水色の破線を比較する](chimes.png)](chimes.yu)

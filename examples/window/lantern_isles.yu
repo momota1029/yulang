@@ -52,8 +52,31 @@ my empty_at layer x y = case tile_code layer x y:
     just "." -> true
     _ -> false
 
-// Run with -- edit [file] or -- play file. E switches modes in place.
-my options = args::get()
+// Run with -- edit [file] or -- play file. Add --watch to try new rules
+// while keeping the current walk and the editor history.
+my (options,watching) = case args::get():
+    [..args,"--watch"] -> (args,true)
+    args -> (args,false)
+my $revision = ""
+my rule request = if watching: rule_value request else: nil
+
+my reward gems = case rule "chest %{gems}":
+    just n -> n
+    nil -> rules::open_chest gems
+
+my contact gems = case rule "enemy %{gems}":
+    just n -> if n < 0: nil else: just n
+    nil -> rules::meet_enemy gems
+
+my direction turn dx free =
+    if watching:
+        my left = free(-1)
+        my right = free 1
+        case rule_value "patrol %{turn} %{dx} %{left} %{right}":
+            just move -> move
+            nil -> rules::patrol turn dx free
+    else: rules::patrol turn dx free
+
 my start_editing = case options:
     ["edit",.._] -> true
     _ -> false
@@ -62,7 +85,7 @@ my name = case options:
     ["edit"] -> "lantern_isles.map"
     ["edit",file] -> file
     ["play",file] -> file
-    _ -> builtin::abort "use -- edit [file] or -- play file"
+    _ -> builtin::abort "use -- edit [file] or -- play file, optionally followed by --watch"
 my path = std::text::path::of_bytes: std::text::str::to_bytes name
 
 // An empty string marks a new file. Refuse to overwrite invalid input.
@@ -211,7 +234,7 @@ my patrol() =
         if (key == "E" or key == "L") and not (x == $x and y == $y):
             my free d = available(island(),x+d,y) and empty_at($live,x+d,y)
             my dx = if key == "E": 1 else: -1
-            my move = rules::patrol $turn dx free
+            my move = direction $turn dx free
             if not (move == 0) and free move:
                 &live = replace_tile $live x y "."
                 &live = replace_tile($live,x+move,y,if move > 0: "E" else: "L")
@@ -221,12 +244,12 @@ my encounter() =
     &hint = ""
     case tile_code $live $x $y:
         just "C" ->
-            &gems = rules::open_chest $gems
+            &gems = reward $gems
             &live = replace_tile $live $x $y "O"
             &hint = "Treasure found!"
             tone(1120,100)
         just key if key == "E" or key == "L" ->
-            case rules::meet_enemy $gems:
+            case contact $gems:
                 nil ->
                     &caught = true
                     tone(140,210)
@@ -279,6 +302,12 @@ my navy = ink 29 38 69
 my cream = ink 255 242 208
 my gold = ink 255 204 104
 
+my revision_badge x y =
+    my color = if $revision.starts_with "Error": ink 255 131 115
+    else if $revision.starts_with "Live": ink 117 232 195
+    else: gold
+    text_at(size=14,ink=color,pt x y,$revision)
+
 my play(f:game_frame) =
     my island = island()
     update f
@@ -303,6 +332,7 @@ my play(f:game_frame) =
     if $adventure:
         sprite_at(zoom=2,pt 306 21,pieces::gem)
         text_at(size=16,ink=cream,align="start",pt 324 21,"GEMS   %{$gems}")
+    if watching: revision_badge 492 21
     if $caught:
         text_at(size=18,ink=gold,pt 360 414,"Caught!       Space   Retry       E   Edit")
     else if score == 3:
@@ -406,7 +436,7 @@ my paint_board(f:game_frame) =
                     my center = on_screen board: tile_center grid col row
                     frame_at(center.x-11,center.y-11,22,22,navy)
                     frame_at(center.x-10,center.y-10,20,20,gold)
-                    label gold 14 451 374 "%{col}, %{row}"
+                    label gold 14 496 374 "%{col}, %{row}"
                     ()
             ()
 
@@ -449,6 +479,7 @@ my paint_editor(f:game_frame) =
             paint cross: line(pt(x+12,367),pt(x+24,379))
             paint cross: line(pt(x+24,367),pt(x+12,379))
         label(if selected: gold else: cream,15,x+36,374,piece_names[i])
+    if watching: revision_badge 418 374
     label ice 14 542 374 "G   Toggle grid"
     box dusk 0 394 720 38
     label ice 14 18 413 caption
@@ -456,6 +487,7 @@ my paint_editor(f:game_frame) =
     text_at(size=14,ink=ice,align="end",pt 702 413,"R   Restore original")
 
 game 720 432: \f ->
+    if watching: &revision = watch_rules "examples/window/lantern_isles"
     if pressed f "e":
         &editing = not $editing
         restart()
