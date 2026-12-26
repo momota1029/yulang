@@ -65,6 +65,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 両軸の並べ替え、樹形図、値付きヒートマップ | `std::bioc::ensemble`、`std::mark::clusters` | [手引き](heatmaps.md)、[9 地点の増減](../yumark_statistics/clustered_matrix.yu) |
 | k-means++、データを分けて中心を更新するミニバッチ k-means | `std::bioc::minibatch` | [手引き](minibatch.md)、[CSV を読みながら学習する](files/minibatch.yu) |
 | 群の数を指定せず、各群を代表する観測を探す | `std::bioc::affinity` | [アフィニティ伝播](affinity.md) |
+| 似た観測の配置、区画ごとの件数・成分・隣接距離 | `std::bioc::som`、`std::mark::clusters` | [自己組織化マップ](som.md)、[自転車の増減](../yumark_statistics/som.yu) |
 | 主成分上のグラフ、シルエット幅と近傍純度、異なる分割の対応を示す帯 | `std::mark::clusters` | [通行量から地点を分ける](../yumark_statistics/README.md#通行量から地点を分ける) |
 | 寄与率、得点と負荷量、相関の作図 | `std::mark::pcatools` | [YuMark 原稿](../yumark_statistics/pcatools.yu) |
 | 群の囲み線、複数の主成分で比べる負荷量とその二乗の内訳 | `std::mark::pcatools` | [手引き](pcatools.md#同じ項目を複数の軸で比べる)、[部屋の響き](../yumark_statistics/pcatools_profile.yu) |

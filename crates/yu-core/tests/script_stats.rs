@@ -48,6 +48,8 @@ mod bioc_randomized;
 mod bioc_series;
 #[path = "script_stats/bioc_singular.rs"]
 mod bioc_singular;
+#[path = "script_stats/bioc_som.rs"]
+mod bioc_som;
 #[path = "script_stats/bioc_sources.rs"]
 mod bioc_sources;
 #[path = "script_stats/bioc_sparse.rs"]

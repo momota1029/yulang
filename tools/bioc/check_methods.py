@@ -681,6 +681,30 @@ my fit = case a.fit:
 """, checks
 
     checks = []
+    for call in ("g.toroidal_grid", "g.som_positions", "g.som_distance 0 3", "g.som_distances",
+                 "f.som_counts", "f.som_plane 1", "f.som_u_matrix", "x.batch_som g radii init",
+                 "x.batch_som_by som_gaussian g radii init", "x.online_som g radii rates init",
+                 "x.online_som_by som_gaussian g radii rates init", "x.seeded_som 43 g radii",
+                 "init.project_som f"):
+        check("som", call)
+    check("som", "g.show", '"som_grid(2 x 2)"')
+    check("som", "f.show", '"som_fit(2 x 2, epochs=2)"')
+    for call in ("f.som_overview", "f.som_components 0 1 names",
+                 "f.som_components_at 5.0 0 1 names"):
+        check("graphics", call)
+    yield "som", """
+use std::bioc::som::*
+use std::mark::clusters::*
+my g = hexagonal_grid 2 2
+my x = [[0.0,2],[2.0,3],[5.0,5],[6.0,4],[3.0,2],[1.0,4]]
+my radii = [1.1,0.0]
+my rates = [0.5,0.2]
+my init = [x[0],x[1],x[2],x[3]]
+my f = x.batch_som g radii init
+my names = ["First","Second"]
+""", checks
+
+    checks = []
     check("files", "train.fold_file_rows [] row")
     check("files", "train.fold_file_blocks 3 [] block")
     check("files", "keyed.fold_feature_rows 0 [] feature")

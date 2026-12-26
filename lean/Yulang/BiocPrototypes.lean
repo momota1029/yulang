@@ -72,4 +72,27 @@ theorem fixed_message (value damping : K) :
     damping * value + (1 - damping) * value = value := by
   grind
 
+-- Units are numbered by running through the columns of each row.
+theorem grid_index (unit width : Nat) :
+    width * (unit / width) + unit % width = unit :=
+  Nat.div_add_mod unit width
+
+-- A batch SOM first pools the rows assigned to a unit. The neighborhood
+-- weight is the same for each of those rows in a fixed epoch.
+theorem neighborhood_total (weight count center total : K)
+    (pooled : count * center = total) :
+    (weight * count) * center = weight * total := by
+  grind
+
+theorem combine_units (n m x y z t : K)
+    (rate : (n + m) * t = m) (mean : z = blend x y t) :
+    (n + m) * z = n * x + m * y := by
+  unfold blend at mean
+  grind
+
+theorem online_residual (x y alpha weight : K) :
+    y - blend x y (alpha * weight) = (1 - alpha * weight) * (y - x) := by
+  unfold blend
+  grind
+
 end Yulang.BiocPrototypes

@@ -9,6 +9,7 @@ use std::bioc::communities::{*, check_graph, groups_for}
 use std::bioc::bluster::{*, intersections, check_separation}
 use std::bioc::ensemble::{*, check_axis_ids}
 use std::bioc::stability::{*, coordinates}
+use std::bioc::som::{*, unit_count}
 use std::bioc::pcatools::*
 use std::bioc::sparse::*
 use std::stats::*
@@ -32,6 +33,9 @@ pub role ClusterPictures 'm:
     pub m.clustered_heatmap_at limit = clustered_heatmap_at limit m
     pub m.heatmap_values = heatmap_values m
     pub m.heatmap_values_at limit = heatmap_values_at limit m
+    pub m.som_overview = som_overview m
+    pub m.som_components i j fields = som_components i j fields m
+    pub m.som_components_at limit i j fields = som_components_at limit i j fields m
 impl ClusterPictures 'm
 
 my width = 38000.0
@@ -459,3 +463,90 @@ pub clustered_heatmap_at limit m = matrix_panel false (just (positive limit)) m
 -- 各マスに元の測定値を有効数字 3 桁で添える。
 pub heatmap_values m = matrix_panel true nil m
 pub heatmap_values_at limit m = matrix_panel true (just (positive limit)) m
+
+// Compare two summaries without changing the position or ID of a unit.
+my grid_layout(g:som_grid) =
+    my points = g.som_positions
+    my xs = points.map: \p -> p[0]
+    my top = maximum: points.map: \p -> p[1]
+    my low = minimum xs
+    my high = maximum xs
+    my span = top+(if g.hexagonal: 1.16 else: 1.0)
+    my step = minimum [16200.0/(1.0+high-low),12500.0/span,4860.0]
+    {points:points,mid:(high+low)*0.5,top:top,step:step,height:step*span}
+
+my tile hexagonal p step =
+    my h = step*0.479
+    if hexagonal:
+        my v = h/1.7320508075688772
+        polygon [offset p 0.0 (-2.0*v),offset p h (-v),offset p h v,
+            offset p 0.0 (2.0*v),offset p (-h) v,offset p (-h) (-v)]
+    else: rect (offset p (-h) (-h)) (offset p h h)
+
+my units_panel (g:som_grid) layout origin name values limit =
+    my step = layout.step
+    my center = 1810.0+0.5*layout.height
+    text_at(size=minimum([960.0,16400.0/(1.0+name.len)]), ink=navy, pt origin 827, name)
+    for i in 0..<unit_count g:
+        my spot = layout.points[i]
+        my p = pt (origin+(spot[0]-layout.mid)*step) (center+(0.5*layout.top-spot[1])*step)
+        my v = values[builtin::int_div(i,g.columns)][builtin::int_mod(i,g.columns)]
+        my z = shade v limit
+        fill (cell_color z): tile g.hexagonal p step
+        my dark = not (magnitude z < 0.6)
+        my id = "#%{i}"
+        my value = compact_number v
+        my small = minimum [710.0,0.2*step,step/(1.0+id.len)]
+        my large = minimum [0.293*step,caption_size(0.89*step,value)]
+        text_at(size=small, ink=if dark: white else: navy, offset p 0.0 (-0.173*step), id)
+        text_at(size=large, ink=if dark: white else: navy, offset p 0.0 (0.112*step), value)
+
+my positive_key x y limit =
+    if limit == 0.0: heat_key x y limit
+    else:
+        my stops = [0.0,0.1,0.35,0.6,0.85,1.0]
+        my at v = x-5760.0+11520.0*v
+        for i in 0..<5:
+            my a = stops[i]
+            my b = stops[i+1]
+            fill (cell_color ((a+b)*0.5)): rect (pt (at a) y) (pt (at b) (y+690))
+        text_at(size=815, ink=navy, pt (at 0.0) (y+1420), "0")
+        my label = compact_number limit
+        text_at(size=caption_size(5140,label), ink=navy, pt (at 1.0) (y+1420), label)
+
+-- 左は各区画の観測数、右は隣のコードまでの距離の合計。両者の単位は異なる。
+pub som_overview(f:som_fit) =
+    my g = f.grid
+    my layout = grid_layout g
+    my row(ns:list int):array float = [..ns.map: \n -> 1.0*n]
+    my a:array (array float) = [..f.som_counts.map row]
+    my b = f.som_u_matrix
+    my left = color_limit a
+    my right = color_limit b
+    my y = layout.height+2610.0
+    drawing width (y+2350):
+        units_panel g layout 9500.0 "Observations" a left
+        units_panel g layout 28500.0 "Neighbor distances" b right
+        positive_key 9500.0 y left
+        positive_key 28500.0 y right
+
+my component_panels bound i j fields (f:som_fit) =
+    if i == j: builtin::abort "plot: choose two distinct SOM components"
+    my a = f.som_plane i
+    my b = f.som_plane j
+    my names = check_axis_ids (builtin::length f.codes[0]) fields
+    my limit = case bound:
+        just v -> v
+        nil -> maximum [color_limit a,color_limit b]
+    my layout = grid_layout f.grid
+    my y = layout.height+2610.0
+    drawing width (y+2350):
+        units_panel f.grid layout 9500.0 names[i] a limit
+        units_panel f.grid layout 28500.0 names[j] b limit
+        heat_key 19000.0 y limit
+
+-- 二つの測定項目のコードを同一の色の範囲で描く。
+pub som_components i j fields f = component_panels nil i j fields f
+
+pub som_components_at limit i j fields f =
+    component_panels (just (positive limit)) i j fields f

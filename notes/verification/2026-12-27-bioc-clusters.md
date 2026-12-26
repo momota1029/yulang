@@ -273,3 +273,26 @@ python3 -B tools/bioc/compare_minibatch.py "$cli"
 ```sh
 python3 -B tools/bioc/compare_affinity.py "$cli"
 ```
+
+## 自己組織化マップ
+
+- [R の入力](../../tools/bioc/reference_som.R)と[比較器](../../tools/bioc/compare_som.py)で、
+  [kohonen](https://cran.r-project.org/web/packages/kohonen/kohonen.pdf) 3.0.13 の
+  `somgrid` と `unit.distances` に対し、長方形・六角形・端をつないだ場合を含む 10 組の格子を照合した。
+  位置は R の左下を Yulang の原点に合わせるため、横 1、縦 1 行分を引いた。
+- 同じ初期コードと半径列を使い、7 組について `supersom` の一括更新を 3 回ずつ照合した。
+  各回のコード、所属、距離の二乗、量子化誤差、上位 2 区画が隣り合わない割合、件数、
+  第 2 列、周囲までの距離の合計、新たな 4 行の所属と二乗距離を比較した。
+  オンライン版は同じ 7 組で、入力順に 1 行ずつ更新する Python の実装と比較した。
+  R のオンライン版の乱数順や同点時の割り当てとの一致は前提としない。
+- [回帰テスト](../../crates/yu-core/tests/script_stats/bioc_som.rs)は端の折り返し、半径 0、
+  1 区画と未割り当ての区画、再予測と読み出し回数を調べる。
+  [自転車の原稿](../../examples/yumark_statistics/som.yu)は A4 で 1 ページ。
+  [作図の検査](../../tools/stats/check_figures.py)は SVG の六角形 48 個の位置、番号、数値を調べる。
+- [Lean](../../lean/Yulang/BiocPrototypes.lean) の `grid_index` は格子位置から番号への復元を扱う。
+  `neighborhood_total` と `combine_units` は同じ区画に入った点の重み付き和を先に集約する計算、
+  `online_residual` は 1 行ごとの更新と残差の関係を扱う。
+
+```sh
+python3 -B tools/bioc/compare_som.py "$cli"
+```

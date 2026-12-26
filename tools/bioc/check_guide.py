@@ -48,6 +48,7 @@ def programs(guide, expected_by_name):
         ("cluster_figures", MARK.with_name("pcatools_clusters.yu"),
          ["map1", "quality", "map2", "flow"], ""),
         ("matrix_figures", MARK.with_name("clustered_matrix.yu"), ["dendro", "heat"], ""),
+        ("som_figures", MARK.with_name("som.yu"), ["overview", "changes"], ""),
     ]:
         setup, writer, _ = article.read_text(encoding="utf-8").partition("write_japanese(")
         if not writer:

@@ -347,6 +347,39 @@ def matrix_panels(panels):
             assert value.get("fill") == ("#ffffff" if index >= 3 else "#1e364d")
 
 
+def som_panels(panels):
+    units, components = panels
+    hits = [4, 2, 1, 2, 3, 2, 2, 5, 2, 3, 0, 4]
+    distances = [40.3, 53.9, 51.8, 37.2, 31.7, 63.6, 72.5, 61.6, 33.1, 62, 49.7, 27.3]
+    morning = [-19.3, -8, 8, 11.5, -12.7, -6.5, 2, 14.4, -3, -8.67, 9.06, 22.3]
+    evening = [16.5, 8.5, -5, 10.5, 10.3, 4.5, -2.5, -10.6, 0, -12, -10.9, -19.3]
+    # All four maps share one layout. In particular, unit 10 must keep
+    # its code in the component maps even though no stations map to it.
+    for panel, titles, arrays, legend in [
+        (units, ["Observations", "Neighbor distances"], [hits, distances], ["0", "5", "0", "72.5"]),
+        (components, ["Morning", "Evening"], [morning, evening], ["−20", "0", "20"]),
+    ]:
+        labels = panel.findall("text")
+        assert [t.text for t in labels[50:]] == legend
+        cells = [p for p in panel.findall("path") if p.get("d").count("L") == 5]
+        assert len(cells) == 24
+        for h, values in enumerate(arrays):
+            assert labels[25*h].text == titles[h]
+            for i, expected in enumerate(values):
+                tag, number = labels[1+25*h+2*i:3+25*h+2*i]
+                assert tag.text == f"#{i}" and float(number.text.replace("−", "-")) == expected
+                hexagon = cells[12*h+i]
+                xy = list(map(float, re.findall(r"[\d.]+", hexagon.get("d"))))
+                cx, cy = (sum(xy[k::2])/6 for k in range(2))
+                assert math.isclose(float(tag.get("x")), cx) and math.isclose(float(number.get("x")), cx)
+                assert float(tag.get("y")) < cy < float(number.get("y"))
+                row, col = divmod(i, 4)
+                assert math.isclose(cx, 9500 + h*19000 + (col - 1.25 - (row % 2)*0.5)*3600)
+                assert math.isclose(cy, 1810 + (0.58 + (2-row)*math.sqrt(0.75))*3600)
+                if panel is components and abs(expected) >= 20:
+                    assert hexagon.get("fill") == "#084b57"
+
+
 def rendered(binary, renderer, folder):
     from pypdf import PdfReader
 
@@ -359,6 +392,7 @@ def rendered(binary, renderer, folder):
         ("pcatools_profile", "部屋の響きを三つの主成分で比べる"),
         ("pcatools_clusters", "通行量から地点を分ける"),
         ("clustered_matrix", "人通りが増えたのは何時か"),
+        ("som", "自転車が集まるのは朝か夕方か"),
         ("pcatools_files", "第 3 主成分で見分ける二つの地点"),
     ]:
         src = EXAMPLES / f"{name}.yu"
@@ -367,7 +401,7 @@ def rendered(binary, renderer, folder):
         pages = PdfReader(pdf).pages
         npages, nfigures = {
             "pcatools": (2, 5), "pcatools_groups": (2, 4), "pcatools_profile": (2, 4),
-            "pcatools_clusters": (2, 4), "clustered_matrix": (1, 2),
+            "pcatools_clusters": (2, 4), "clustered_matrix": (1, 2), "som": (1, 2),
         }.get(name, (1, 3))
         assert len(pages) == npages, (name, len(pages))
         text = "\n".join(page.extract_text() for page in pages)
@@ -381,7 +415,7 @@ def rendered(binary, renderer, folder):
             for label in graph.findall("text"):
                 assert 0 <= float(label.get("x")) <= w
                 assert 0 <= float(label.get("y")) <= h
-                if not name.startswith("pcatools"):
+                if not name.startswith("pcatools") and name != "som":
                     assert len(label.text) <= 8, label.text
         if name == "main":
             for panel in panels:
@@ -410,6 +444,8 @@ def rendered(binary, renderer, folder):
             cluster_panels(panels)
         if name == "clustered_matrix":
             matrix_panels(panels)
+        if name == "som":
+            som_panels(panels)
         if name == "pcatools":
             labels = [[t.text for t in g.findall("text")] for g in panels]
             assert "Cumulative  (%)" in labels[0] and "44.7%" in labels[0]

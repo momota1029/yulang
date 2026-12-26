@@ -3537,6 +3537,10 @@ run_cmd do
 #print axioms Yulang.BiocPrototypes.competitor
 #print axioms Yulang.BiocPrototypes.remove_request
 #print axioms Yulang.BiocPrototypes.fixed_message
+#print axioms Yulang.BiocPrototypes.grid_index
+#print axioms Yulang.BiocPrototypes.neighborhood_total
+#print axioms Yulang.BiocPrototypes.combine_units
+#print axioms Yulang.BiocPrototypes.online_residual
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact
