@@ -1,0 +1,104 @@
+// Offsets use semitones unless steps=true. Time is in cells, with an exclusive stop.
+use std::stats::numeric::{ln, exponential}
+
+pub struct pitch {step:int, hz:float}
+pub struct attack {start:int, stop:int, tones:list pitch, accent:bool}
+pub struct score {cells:int, events:list attack}
+
+// Target ratios relative to the tonic. Round the ratio, not the 12-EDO pitch.
+my ratios = [1.0,16.0/15,9.0/8,6.0/5,5.0/4,4.0/3,45.0/32,3.0/2,8.0/5,5.0/3,9.0/5,15.0/8]
+my octave_log = ln 2.0
+my positions = ratios.map: \r -> ln r / octave_log
+
+my nearest(x:float, limit:int) =
+    my $lo = 0
+    my $hi = limit
+    // At most 1201 candidates. Round a midpoint toward the even step.
+    for _ in 0..<11:
+        if $lo == $hi: last
+        my i = builtin::int_div($lo+$hi,2)
+        if x > i+0.5 or (x == i+0.5 and builtin::int_mod(i,2) == 1):
+            &lo = i+1
+        else: &hi = i
+    $lo
+
+my resolve(root:int, edo:int, steps:bool) =
+    if root < 0 or root > 127 or edo < 1 or edo > 1200:
+        builtin::abort "play requires root 0..127 and edo 1..1200"
+    my note(offset:int) =
+        my step =
+            if steps: offset
+            else:
+                my degree = builtin::int_mod(builtin::int_mod(offset,12)+12,12)
+                my octave = builtin::int_div(offset-degree,12)
+                octave*edo + nearest(positions[degree]*edo, edo)
+        if step < -12*edo or step > 12*edo: builtin::abort "Pitch offset exceeds 12 octaves"
+        my octaves = (root-69)/12.0 + 1.0*step/edo
+        my hz = 440.0 * exponential(octaves*octave_log)
+        if hz < 16.0 or hz > 16000.0: builtin::abort "Note outside 16..16000 Hz"
+        pitch {step, hz}
+    note
+
+pub tune({root=60, edo=12, steps=false}, offset:int) =
+    my note = resolve root edo steps
+    note offset
+
+pub melody({root=60, edo=12, steps=false}, offsets:list int) =
+    my note = resolve root edo steps
+    my n = builtin::length offsets
+    if n == 0: builtin::abort "movie: empty score"
+    my events = (0..<n).map: \i ->
+        attack {start:i, stop:i+1, tones:[note offsets[i]], accent:false}
+    score {cells:n, events}
+
+// A bar line separates cells even without adjacent spaces.
+my tokens(line:str, drums:bool) =
+    my $out:list str = []
+    my $word = ""
+    for i in 0..<line.len:
+        my c = std::text::str::index_range_raw line i (i+1)
+        if c == "|" or c.trim == "":
+            if not ($word == ""):
+                &out += [$word]
+                &word = ""
+        else if drums: &out += [c]
+        else: &word += c
+    if not ($word == ""): &out += [$word]
+    if builtin::length $out == 0: builtin::abort "movie: empty score"
+    $out
+
+my offset(cell:str, token:str) =
+    my invalid() = builtin::abort "Invalid play cell '%{cell}'. Use 0,4,7 or . or a trailing -"
+    if token.starts_with "+": invalid()
+    case token.to_int:
+        just n -> n
+        nil -> invalid()
+
+pub read_score({root=60, edo=12, steps=false}, line:str) =
+    my note = resolve root edo steps
+    my cells = tokens line false
+    my n = builtin::length cells
+    my $events:list attack = []
+    my $stop = 0
+    for i in 0..<n:
+        if i < $stop or cells[i] == ".": next
+        my cell = cells[i]
+        my tones = (cell.split ",").map: \s -> note: offset cell s
+        &stop = i+1
+        for j in i+1..<n:
+            if not (cells[j] == "-"): last
+            &stop += 1
+        &events += [attack {start:i, stop:$stop, tones, accent:false}]
+    score {cells:n, events:$events}
+
+pub read_drums(line:str) =
+    my cells = tokens line true
+    my n = builtin::length cells
+    my $events:list attack = []
+    for i in 0..<n:
+        my c = cells[i]
+        if c == ".": next
+        if not (c == "x" or c == "X"):
+            builtin::abort "rhythm needs x, X or . cells, optionally separated by spaces or |"
+        &events += [attack {start:i, stop:i+1, tones:[], accent:c == "X"}]
+    score {cells:n, events:$events}

@@ -7,11 +7,12 @@
 | 見る・聴く | 長さ | 原稿 |
 |---|---:|---|
 | [Yulang と Yumark の解説動画](previews/paperbeat.mp4?raw=true) | 44 秒 | [paperbeat.yu](paperbeat.yu) |
+| [音のかがみ](previews/mirror.mp4?raw=true) | 13 秒 | [mirror.yu](mirror.yu) |
 | [PAPER BEAT インスト版](previews/single.m4a?raw=true) | 34 秒 | [single.yu](single.yu) |
 | [12 平均律と 53 平均律の聴き比べ](previews/third.mp4?raw=true) | 6 秒 | [third.yu](third.yu) |
 | [透過 PNG で口と目を動かす](previews/portraits.mp4?raw=true) | 6 秒 | [portraits.yu](portraits.yu) と [立ち絵](poses/) |
 
-解説と立ち絵の声は VOICEVOX:四国めたん、VOICEVOX:ずんだもん。二人の絵と曲はこの作例のために作った。試聴用に解説動画の映像を再圧縮し、インスト版は WAV から AAC に変換した。
+解説と立ち絵の声は VOICEVOX:四国めたん、VOICEVOX:ずんだもん。二人の絵と曲はこの作例のために作った。試聴用に解説動画の映像を再圧縮し、インスト版は WAV から AAC に変換した。解説動画の試聴版では画面上のコードが旧表記の `play` で、現在の原稿は譜面の値を `perform` で演奏する。
 
 ## 短い会話を書く
 
@@ -33,7 +34,8 @@ write_movie(bpm=120, manuscript::get())
 
 [音に合わせて文字と図を動かす](beats.md)には、2 秒の最小例と 16 秒の作例がある。音声合成は使わない。
 
-[音符を並べ、絵を動かす](score.md)では、同じ数列から図と旋律を作る。12 平均律と 53 平均律の比較、曲だけの WAV 出力、話者の立ち絵の差し替えを扱う。
+[音のかがみ](mirror.yu)では、8 音の旋律を上下反転し、元の旋律と重ねて聴く。
+[音符を並べ、絵を動かす](score.md)では、Yulang で譜面を作り、調律した音を図にも使う。曲だけの WAV 出力、話者の立ち絵の差し替えも扱う。
 
 ## 最初の書き出し
 
@@ -56,13 +58,14 @@ target/debug/yulang movie examples/yumark_movie/paperbeat.yu --score -o paperbea
 target/debug/yulang movie examples/yumark_movie/portraits.yu -o portraits.mp4
 ~~~
 
-聴き比べとインスト版には VOICEVOX が不要。上記の専用環境を使わない場合は、次のように動画用の Python だけを用意できる。Cairo、Poppler、FFmpeg と書体は別途用意する。
+音のかがみ、聴き比べ、インスト版には VOICEVOX が不要。上記の専用環境を使わない場合は、次のように動画用の Python だけを用意できる。Cairo、Poppler、FFmpeg と書体は別途用意する。
 
 ~~~sh
 python3 -m venv "$HOME/.local/share/yumark-instrumental"
 export YUMARK_MOVIE_PYTHON="$HOME/.local/share/yumark-instrumental/bin/python"
 "$YUMARK_MOVIE_PYTHON" -m pip install 'numpy>=2,<3' 'pillow>=11,<14' 'cairocffi==1.7.1'
 target/debug/yulang movie examples/yumark_movie/third.yu -o third.mp4
+target/debug/yulang movie examples/yumark_movie/mirror.yu --score -o mirror.mp4
 target/debug/yulang movie examples/yumark_movie/single.yu --plan --score -o single.mp4
 ~~~
 

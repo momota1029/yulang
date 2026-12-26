@@ -52,7 +52,7 @@ def main():
     cli.add_argument(
         "--score",
         action="store_true",
-        help="also write score.wav with only play and drum parts",
+        help="also write score.wav with only the instrumental parts",
     )
     cli.add_argument("--delay", type=int, help="music start delay in milliseconds")
     cli.add_argument(
@@ -132,6 +132,12 @@ def main():
             work / "mix.wav",
             work / "score.wav" if args.score else None,
         )
+        # Keep the original part declarations. Resolved pitches are already in notes.
+        for cue in movie["cues"]:
+            if "parts" in cue:
+                cue["parts"] = [
+                    part[1] if part[0] == "score" else part for part in cue["parts"]
+                ]
         (work / "timing.json").write_text(
             json.dumps(movie, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )

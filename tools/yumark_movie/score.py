@@ -20,68 +20,108 @@ def arrange(cue, cursor, beats, bpm, fps, frame):
         return round((cursor + at) * (RATE * 60) / bpm)
 
     for part in cue["parts"]:
-        match part:
-            case ["play", sound, root, edo, steps, division, gain, pan, sync, line]:
-                if sound not in PATCHES:
-                    raise ValueError(f"Unknown play sound: {sound}")
-                if not (0 <= root <= 127 and 1 <= edo <= 1200):
-                    raise ValueError("play requires root 0..127 and edo 1..1200")
-                cells = line.replace("|", " ").split()
-                pitched = True
-            case ["drum", sound, division, gain, pan, sync, line]:
-                if sound not in DRUM_SECONDS:
-                    raise ValueError(f"Unknown drum sound: {sound}")
-                cells = rhythm.pattern(line, division, bpm, fps)
-                pitched = False
-            case _:
-                raise ValueError(f"Invalid score part: {part}")
-        if not (0 <= gain <= 200 and -100 <= pan <= 100):
-            raise ValueError("Score gain must be 0..200 and pan -100..100")
-        if division < 1 or division * bpm > fps * 60:
-            raise ValueError("Score division must leave at least one frame per cell")
-        if not cells or len(cells) > beats * division:
-            raise ValueError(
-                f"Scene {cue['page']}: empty score or part longer than cue"
-            )
+        sound, division, gain, pan, sync, count, events = unpack(part, bpm, fps)
+        if not 0 < count <= beats * division:
+            raise ValueError(f"Scene {cue['page']}: empty score or part longer than cue")
         synced |= sync
-        i = 0
-        while i < len(cells):
-            cell = cells[i]
-            at = Fraction(i, division)
-            i += 1
-            if cell == ".":
-                continue
-            if pitched:
-                if not re.fullmatch(r"-?[0-9]+(,-?[0-9]+)*", cell):
-                    raise ValueError(
-                        f"Invalid play cell {cell!r}. Use 0,4,7 or . or a trailing -"
-                    )
-                chord = [pitch(int(p), root, edo, steps) for p in cell.split(",")]
-                while i < len(cells) and cells[i] == "-":
-                    i += 1
-            else:
-                chord = [None]
-            accent = cell == "X"
+        for start, stop, accent, chord in events:
+            at = Fraction(start, division)
             if sync:
                 pos = frame(cursor + at) - cue["start"]
                 hits[pos] = hits.get(pos, False) or accent
-            for tone in chord:
-                note = {
-                    "sound": sound,
-                    "gain": gain,
-                    "pan": pan,
-                    "start": sample(at),
-                    "end": sample(Fraction(i, division)),
-                }
-                if pitched:
-                    note["step"], note["hz"] = tone
-                else:
-                    note["accent"] = accent
-                notes.append(note)
+            note = {
+                "sound": sound,
+                "gain": gain,
+                "pan": pan,
+                "start": sample(at),
+                "end": sample(Fraction(stop, division)),
+            }
+            if chord:
+                for step, hz in chord:
+                    notes.append({**note, "step": step, "hz": hz})
+            else:
+                notes.append({**note, "accent": accent})
     if synced:
         if "pattern" in cue or "listen" in cue:
             raise ValueError("Use only one hit source: sync, rhythm or listen")
         cue["hits"] = [{"frame": f, "accent": hits[f]} for f in sorted(hits)]
+
+
+def unpack(part, bpm, fps):
+    """Check the cell-domain data. The source text is metadata for a compiled score."""
+    match part:
+        case ["score", list(source), count, list(events)] if type(count) is int:
+            pass
+        case ["play" | "drum", *_]:
+            source = part
+            count, events = legacy_score(source, bpm, fps)
+        case _:
+            raise ValueError(f"Invalid score part: {part}")
+    match source:
+        case ["play", str(sound), _, _, _, division, gain, pan, bool(sync), _]:
+            pitched = True
+        case ["drum", str(sound), division, gain, pan, bool(sync), _]:
+            pitched = False
+        case ["perform", str(sound), division, gain, pan, bool(sync)]:
+            pitched = sound in PATCHES
+        case _:
+            raise ValueError(f"Invalid score source: {source}")
+    if sound not in (PATCHES if pitched else DRUM_SECONDS):
+        raise ValueError(f"Unknown {source[0]} sound: {sound}")
+    if any(type(n) is not int for n in (division, gain, pan)):
+        raise ValueError(f"Invalid score source: {source}")
+    if not (0 <= gain <= 200 and -100 <= pan <= 100):
+        raise ValueError("Score gain must be 0..200 and pan -100..100")
+    if division < 1 or division * bpm > fps * 60:
+        raise ValueError("Score division must leave at least one frame per cell")
+    for event in events:
+        match event:
+            case [start, stop, bool(), list(chord)] if (
+                type(start) is int and type(stop) is int
+                and 0 <= start < stop <= count and bool(chord) == pitched
+            ):
+                for tone in chord:
+                    match tone:
+                        case [step, hz] if type(step) is int and type(hz) in (int, float):
+                            if not 16 <= hz <= 16000:
+                                raise ValueError("Note outside 16..16000 Hz")
+                        case _:
+                            raise ValueError(f"Invalid score pitch: {tone}")
+            case _:
+                raise ValueError(f"Invalid score event: {event}")
+    return sound, division, gain, pan, sync, count, events
+
+
+def legacy_score(part, bpm, fps):
+    """Read pre-score yumark.movie/1 streams. New manuscripts use std::mark::score."""
+    match part:
+        case ["play", _, root, edo, steps, _, _, _, _, line]:
+            if not (0 <= root <= 127 and 1 <= edo <= 1200):
+                raise ValueError("play requires root 0..127 and edo 1..1200")
+            cells = line.replace("|", " ").split()
+        case ["drum", _, division, _, _, _, line]:
+            cells = rhythm.pattern(line, division, bpm, fps)
+            return len(cells), [
+                (i, i + 1, c == "X", []) for i, c in enumerate(cells) if c != "."
+            ]
+        case _:
+            raise ValueError(f"Invalid score part: {part}")
+    events = []
+    i = 0
+    while i < len(cells):
+        start, cell = i, cells[i]
+        i += 1
+        if cell == ".":
+            continue
+        if not re.fullmatch(r"-?[0-9]+(,-?[0-9]+)*", cell):
+            raise ValueError(
+                f"Invalid play cell {cell!r}. Use 0,4,7 or . or a trailing -"
+            )
+        chord = [pitch(int(p), root, edo, steps) for p in cell.split(",")]
+        while i < len(cells) and cells[i] == "-":
+            i += 1
+        events.append((start, i, False, chord))
+    return len(cells), events
 
 
 # One fixed set of target ratios relative to the tonic. This is an explicit

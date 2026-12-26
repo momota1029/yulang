@@ -1,10 +1,11 @@
 use std::mark::movie::*
+use std::mark::score::{melody, read_score}
 use std::mark::drawing::*
 use std::mark::plot::*
 
 // PAPER BEAT  /  One melody, two outputs.
 my motif = [0,4,7,12,9,7,2,4]
-my tune = motif.map(\n -> n.show).join(" ")
+my theme = melody(edo=53,motif)
 my dots = nondet::list:
     my i = each 0..<builtin::length(motif)
     pt(17000+i*4000,20300-motif[i]*580)
@@ -22,9 +23,19 @@ my answer level =
     play(sound = "bass",edo=53,gain=level,"-15 - . -8 . -15 -3 . | -24 - -17 . -12 - -13 .")
     play(sound = "keys",gain=level,edo=53,pan=22,". 0,4,7,11 - . 0,4,7 - . 4,7,11 | . -5,0,4,9 - . -5,0,4 - 0,4,7 .")
 my hook level =
-    play(sound = "pluck",gain=level,edo=53,pan=-12,sync=true,division=1,tune)
-my cadence n =
-    play(sound = "reed",gain=70,edo=n,sync=true,"0 4 7 12 | 0,4,7 - - - - - - .")
+    perform(sound = "pluck",gain=level,pan=-12,sync=true,division=1,theme)
+
+// The sounding chord also supplies the labels and the two curves.
+my comparison n =
+    my part = read_score(edo=n,"0 4 7 12 | 0,4,7 - - - - - - .")
+    my chord = part.events[4].tones
+    my gap = 5*chord[0].hz - 4*chord[1].hz
+    my hz = if gap < 0: -gap else: gap
+    {part, edo:n, label:"%{n} 平均律", third:chord[1].step, hz}
+my a = comparison 12
+my b = comparison 53
+my cadence take = perform(sound = "reed",gain=70,sync=true,take.part)
+my tuning take = take.label
 
 my night = ink 16 23 53
 my blue = ink 40 61 177
@@ -63,18 +74,18 @@ my record bg color tag title =
         fill bg:circle(pt(31000,16300),465)
         fill paper:rect(pt(9100,6900),pt(52900,12200))
         mid 9510 3720 night title
-my compare title detail color =
+my compare take color =
     drawing 62000 34000:
         base night color "03    /    TUNING"
-        mid 8350 3800 paper title
+        mid 8350 3800 paper take.label
         for i in 0..<17:
             my a = 1270+960*cos_deg(i*60)
             fill blue: rect(pt(16100+1820*i,16900-a),pt(16700+1820*i,16900+a))
-        mid 23500 1810 color detail
+        mid 23500 1810 color "ミはドから %{take.third} 段目"
 my beat_curve hz y =
     samples 180 0 1: \t -> pt(22700+24300*t,y-1620*cos_deg(360*hz*t))
-my fast = beat_curve 10.3824 14800
-my slow = beat_curve 1.0635 21300
+my fast = beat_curve a.hz 14800
+my slow = beat_curve b.hz 21300
 my waves() =
     drawing 62000 34000:
         base night mint "04    /    BEATING"
@@ -82,15 +93,15 @@ my waves() =
         for i in 0..4:
             my x = 22700+6075*i
             paint pen(width=66,blue): line(pt(x,11800),pt(x,23900))
-        text_at(size=1790,ink=sun,pt(18000,14800),"12 平均律")
-        text_at(size=1790,ink=mint,pt(18000,21300),"53 平均律")
+        text_at(size=1790,ink=sun,pt(18000,14800),a.label)
+        text_at(size=1790,ink=mint,pt(18000,21300),b.label)
         mid 25300 1240 paper "ドの第5倍音とミの第4倍音　／　1秒間"
 my ratio() =
     drawing 62000 34000:
         base mint night "05    /    HARMONY"
         mid 8420 3260 night "ドとミの周波数比"
         mid 15700 6700 night "4 : 5"
-        mid 22500 1810 night "53 分割の 17 段目が近い"
+        mid 22500 1810 night "%{b.edo} 分割の %{b.third} 段目が近い"
 my ending() =
     drawing 62000 34000:
         base night mint "PAPER BEAT    /    120 BPM"
@@ -162,30 +173,30 @@ write_movie(bpm=120, manuscript::get())
 \metan(beats=8)[ドとミの響きに、耳をすませてね。]
 
 \scene{
-    \compare("12 平均律","ミはドから 4 段目",sun)
+    \compare(a,sun)
 }
 
 \chapter[同じドミソを二回]
 
 \cover()
 
-\cadence(12)
+\cadence(a)
 
 \pop(ink=sun,y=180,size=45)[ド|ミ|ソ|ド|ドミソ]
 
-\subtitle(6)[A　　12 平均律]
+\subtitle(6)[A　　\tuning(a)]
 
 \scene{
-    \compare("53 平均律","ミはドから 17 段目",mint)
+    \compare(b,mint)
 }
 
 \cover()
 
-\cadence(53)
+\cadence(b)
 
 \pop(ink=mint,y=180,size=45)[ド|ミ|ソ|ド|ドミソ]
 
-\subtitle(6)[B　　53 平均律]
+\subtitle(6)[B　　\tuning(b)]
 
 \scene{
     \waves()
@@ -214,7 +225,7 @@ write_movie(bpm=120, manuscript::get())
 \metan(beats=8,speed=115,read = "ミをすこしさげて、よんたいごに、ちかづけたの。")[ミを少し下げて、4 対 5 に近づけたの。]
 
 \scene{
-    \staff(blue,sun,"06    /    PLAY","音符で図を動かす","play(edo=53, sync=true, division=1, tune)")
+    \staff(blue,sun,"06    /    PLAY","音符で図を動かす","perform(sync=true, division=1, theme)")
 }
 
 \cover()

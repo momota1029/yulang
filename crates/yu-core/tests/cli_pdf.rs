@@ -208,6 +208,41 @@ fn inline_code_in_a_table_keeps_literal_pipes_and_undefined_commands() {
     assert!(!objects.contains("/URI(url)"));
 }
 
+#[test]
+fn movie_score_is_a_yulang_value_without_python_or_pdf() {
+    let book = Book::new("movie-score-values");
+    book.source(include_str!("fixtures/movie-score.yu"));
+    let run = book
+        .cli()
+        .env("YUMARK_MOVIE_PYTHON", book.0.join("missing-python"))
+        .args(["test", "src/main.yu"])
+        .output()
+        .unwrap();
+    assert_eq!(stdout(run), "test result: 14 passed; 0 failed\n");
+}
+
+#[test]
+fn movie_score_rejects_invalid_cells_before_export() {
+    let book = Book::new("movie-score-errors");
+    for (part, message) in [
+        (r#"read_score(" | ")"#, "empty score"),
+        (r#"read_score(". -")"#, "Invalid play cell '-'"),
+        (r#"read_score("2,,4")"#, "Invalid play cell '2,,4'"),
+        (r#"read_score("+1")"#, "Invalid play cell '+1'"),
+        (r#"read_drums("X..b")"#, "rhythm needs"),
+        ("tune(edo=0,4)", "edo 1..1200"),
+        ("tune(root=0,0)", "Note outside 16..16000 Hz"),
+    ] {
+        book.source(&format!("use std::mark::score::*\nmy part = {part}\n"));
+        let run = book.cli().args(["run", "src/main.yu"]).output().unwrap();
+        let error = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            !run.status.success() && error.contains(message),
+            "{part}: {error}"
+        );
+    }
+}
+
 #[cfg(feature = "pdf")]
 #[test]
 #[ignore = "requires the three Yumark fonts"]

@@ -2,6 +2,7 @@ use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::article::*
 use std::mark::drawing::*
+use std::mark::score::{pitch, attack, score, read_score, read_drums}
 use std::mark::page::newpage
 use std::data::json::stringify
 use std::data::json::value::*
@@ -102,11 +103,23 @@ pub hop({ink=ink(255,221,75),radius=8}, points:list point) =
 pub pop({ink=ink(255,255,255),x=320,y=180,size=72}, d: _ -> [typography] phrase) =
     emit [string "pop",color_value ink,integer x,integer y,integer size,string (words d)]
 
-// Score parts start together at the next cue. Pitches are relative to root.
+// Keep cell boundaries exact until speech lengths and absolute beat times are known.
+my tuned(p:pitch) = array [integer p.step, number p.hz.show]
+my event(e:attack) =
+    array [integer e.start, integer e.stop, boolean e.accent, array (e.tones.map tuned)]
+my send_score(source, part:score) =
+    emit [string "score", array source, integer part.cells, array (part.events.map event)]
+
+pub perform({sound = "keys",division=2,gain=50,pan=0,sync=false}, part:score) =
+    send_score [string "perform",string sound,integer division,integer gain,integer pan,boolean sync] part
+
 pub play({sound = "keys",root=60,edo=12,steps=false,division=2,gain=50,pan=0,sync=false}, line:str) =
-    emit [string "play",string sound,integer root,integer edo,boolean steps,integer division,integer gain,integer pan,boolean sync,string line]
+    my source = [string "play",string sound,integer root,integer edo,boolean steps,integer division,integer gain,integer pan,boolean sync,string line]
+    send_score source: read_score(root=root,edo=edo,steps=steps,line)
+
 pub drum({division=4,gain=50,pan=0,sync=false}, sound:str, pattern:str) =
-    emit [string "drum",string sound,integer division,integer gain,integer pan,boolean sync,string pattern]
+    my source = [string "drum",string sound,integer division,integer gain,integer pan,boolean sync,string pattern]
+    send_score source: read_drums pattern
 
 // Set the cast before the first scene. A local portrait overrides one side.
 pub duo() = emit [string "duo"]

@@ -1,0 +1,29 @@
+use std::mark::score::*
+
+mod test tuning:
+    my close a b = assert (a-b < 0.00000001 and b-a < 0.00000001)
+    my reference = close 440.0 tune(root=69,0).hz
+    my third = close 326.76608196 tune(edo=53,4).hz
+    my ratio_target = tune(edo=53,4).hz assert_eq tune(steps=true,edo=53,17).hz
+    my raw_steps = 18 assert_eq tune(steps=true,edo=53,18).step
+    my semitones =
+        for i in (-18)..18:
+            i assert_eq tune(i).step
+
+my part = read_score(edo=53,"  -5|0,4,7\t- - . 12 . ")
+my drums = read_drums "X... ..x | x"
+
+mod test grid:
+    my below_tonic = (-22) assert_eq part.events[0].tones[0].step
+    my final_rest = 7 assert_eq part.cells
+    my onsets = [0,1,5] assert_eq (part.events.map: \e -> e.start)
+    my releases = [1,4,6] assert_eq (part.events.map: \e -> e.stop)
+    my chord = [0,17,31] assert_eq (part.events[1].tones.map: \t -> t.step)
+    my unison =
+        my both = read_score("2,2")
+        [2,2] assert_eq (both.events[0].tones.map: \t -> t.step)
+    my drum_hits = [0,6,7] assert_eq (drums.events.map: \e -> e.start)
+    my accents = [true,false,false] assert_eq (drums.events.map: \e -> e.accent)
+    my from_list =
+        my tune = melody(edo=53,[-5,0,4,7,12])
+        [-22,0,17,31,53] assert_eq (tune.events.map: \e -> e.tones[0].step)

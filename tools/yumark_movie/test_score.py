@@ -76,6 +76,43 @@ class ScoreTests(unittest.TestCase):
                 hit["frame"] + cue["start"], round((9 + i) * 20 * FPS / 137)
             )
 
+    def test_compiled_score_uses_sounding_notes_on_the_same_absolute_clock(self):
+        def cue(*parts):
+            film = manuscript(
+                ["scene"], ["speak", 3, 1, 108, "x", ""], *parts, ["hold", 2, ""],
+                bpm=137,
+            )
+            schedule(film, self.root, FakeVoice(RATE))
+            return film["cues"][1]
+
+        raw = line("0,4 - . 7 . .", division=3)
+        drum = ["drum", "kick", 3, 60, 0, True, "X...x."]
+        old = cue(raw, drum)
+        # Deliberately change the metadata. Neither source may be parsed again.
+        chord = [[0, 261.6255653005986], [17, 326.7660819573054]]
+        notes = [[0, 2, False, chord], [3, 4, False, [[31, 392.42288668530125]]]]
+        hits = [[0, 1, True, []], [4, 5, False, []]]
+        new = cue(
+            ["score", raw[:-1] + ["unused"], 6, notes],
+            ["score", drum[:-1] + ["unused"], 6, hits],
+        )
+        self.assertEqual(new["hits"], old["hits"])
+        for a, b in zip(old["notes"], new["notes"], strict=True):
+            self.assertAlmostEqual(a.pop("hz", 0), b.pop("hz", 0), places=9)
+            self.assertEqual(a, b)
+
+    def test_compiled_event_must_fit_its_part_and_instrument(self):
+        source = ["perform", "keys", 2, 70, 0, True]
+        for event in (
+            [0.5, 1, False, [[0, 440]]],
+            [0, 3, False, [[0, 440]]],
+            [0, 1, False, []],
+            [0, 1, False, [[0, 0]]],
+        ):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                part = ["score", source, 2, [event]]
+                schedule(manuscript(["scene"], part, ["hold", 1, ""]), self.root, None)
+
     def test_score_excludes_voice_and_has_deterministic_percussion(self):
         film = manuscript(
             ["scene"],

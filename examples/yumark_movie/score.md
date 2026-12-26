@@ -4,10 +4,54 @@
 
 ~~~sh
 target/debug/yulang movie examples/yumark_movie/third.yu --score -o third.mp4
+target/debug/yulang movie examples/yumark_movie/mirror.yu --score -o mirror.mp4
 target/debug/yulang movie examples/yumark_movie/paperbeat.yu --score -o paperbeat.mp4
 ~~~
 
---score で書き出す paperbeat.movie/score.wav には、play と drum だけが入る。mix.wav は台詞、効果音、外部の音楽も含む。両方とも 48 kHz、16 ビットのステレオ PCM で、音量の上限を別々に調整する。--plan と併用すると映像を圧縮せずに楽譜を試せる。台詞があれば尺を決めるために音声合成も行う。
+`--score` で書き出す `paperbeat.movie/score.wav` には、`play`、`drum`、`perform` の演奏が入る。`mix.wav` は台詞、効果音、外部の音楽も含む。両方とも 48 kHz、16 ビットのステレオ PCM で、音量の上限を別々に調整する。`--plan` と併用すると映像を圧縮せずに楽譜を試せる。台詞があれば尺を決めるために音声合成も行う。
+
+## 8 音の高さを反転する
+
+[音のかがみ](mirror.yu)の冒頭で、`motif` の数を一つ変えてみよう。8 音のまま、各音を 0 から 12 の間に取る。
+最初の 4 秒は元の旋律、次の 4 秒は高さを反転した旋律、8 秒からは両方が同時に鳴る。
+たとえば 2 音目を 3 から 5 に変えると、反転した旋律の同じ位置は 9 から 7 に変わる。
+
+~~~text
+use std::mark::score::{melody, score}
+
+my motif = [0, 3, 7, 10, 9, 7, 2, 5]
+my reply = motif.map: \x -> 12 - x
+my first = melody(root=62, motif)
+my second = melody(root=62, reply)
+~~~
+
+`\perform(division=1,sync=true,first)` で 1 拍に 1 音ずつ鳴らす。図の点には各音の
+`start` と `tones[0].step` を使う。この作例では 12 平均律の 1 段が半音に当たる。
+
+## 図にも使える譜面の値
+
+[`std::mark::score`](../../lib/std/mark/score.yu) は Yulang だけで実行できる。次の原稿を
+`chord.yu` に保存し、`yulang run chord.yu` で試す。PDF、Python、音声モデルは不要。
+
+~~~text
+use std::mark::score::*
+
+my part = read_score(edo=53,"0,4,7 - .")
+my chord = part.events[0].tones
+say chord[1].step
+say chord[1].hz
+~~~
+
+結果は 17 段目、約 326.77 Hz。`cells` は休符を含む全マス数で、ここでは 3。
+`events` は発音順に並び、和音は一つの発音にまとまる。最初の発音は `start=0` で始まり、
+`stop=2` の直前まで続く。単音だけを調べるなら `tune(edo=53,4)` で同じ音を得られる。
+`read_drums "X.x."` は打音の位置と強弱を返す。打音は `tones` が空で、`X` のときだけ `accent` が真になる。
+
+動画では `\perform(sound = "reed",part)` として同じ値を演奏できる。
+楽器、音量、左右の定位、1 拍あたりのマス数と同期は演奏時に指定する。
+文字列で書いた `\play` と `\drum` も内部で同じ譜面の値を作る。
+`perform` の既定値は `play` と同じ。`read_drums` の結果を演奏するときは
+`\perform(sound = "kick",division=4,read_drums "X.x.")` のように打楽器を選ぶ。
 
 ## まず二秒
 

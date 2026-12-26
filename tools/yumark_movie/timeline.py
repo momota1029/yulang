@@ -90,7 +90,7 @@ def parse(stdout):
             ):
                 cue["listen"] = [gap, sensitivity]
                 text = ""
-            case ["play" | "drum", *_]:
+            case ["play" | "drum" | "score", *_]:
                 parts.append(item)
                 continue
             case ["cover"]:
