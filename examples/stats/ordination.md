@@ -90,6 +90,53 @@ say: euclidean extra[0] extra[1]
 `std::mark::clusters` の `pcoa_plot_at` で選択した館に名前を添え、
 `pcoa_shepard` でずれの大きい組を調べる。
 
+## 代表点で軸を決め、必要な行だけを投影する
+
+10 点のうち 4 点を使って軸を求め、まだ見ていない点を同じ軸に投影する。
+大きな表では `project_landmarks` に表示する行や、新しく調べたい行だけを渡す。
+
+```yulang
+use std::stats::distance::*
+use std::stats::ordination::*
+use std::stats::methods::*
+
+my road = with_metric euclidean ((0..<10).map: \i -> [1.0*i])
+my cover = road.farthest_landmarks 4 4
+say cover.landmarks
+say cover.radii
+my map = road.landmark_pcoa cover.landmarks 1
+my subset = map.project_landmarks [1,6,0] road
+say: euclidean subset[0] subset[1]
+say: euclidean subset[2] map.fit.coordinates[2]
+```
+
+4 番から始めると、代表点は順に 4、9、0、2 番。最寄りの代表点までの距離の
+最大値は 5、4、2、2 と変わる。投影した 1 番と 6 番の距離は約 5 になる。
+0 番は 3 番目に選んだ代表点なので、保存した座標との差は 0 である。
+
+- `farthest_landmarks start count space` は最寄りの代表点から最も遠い未選択の点を繰り返し選ぶ。
+  同点なら元の行番号が小さい点を先に選ぶ。結果の `landmark_cover` は
+  `landmarks`、各段階の最大距離 `radii`、各行に最も近い代表点の元の行番号 `nearest` と
+  その距離 `distances` を持つ。代表点は自分自身を指し、ほかの行が同距離なら先に選んだ点を指す。
+- `landmark_pcoa ids k space` と `landmark_pcoa_lingoes ids k space` は
+  重複しない行番号を指定した順に取り出す。`weighted_landmark_pcoa weights ids k space` と
+  `weighted_landmark_pcoa_lingoes` の重みは代表点の数だけ、`ids` と同じ順で渡す。
+  結果の `landmark_fit` は元の点数 `size`、代表点の行番号 `landmarks`、
+  番号を昇順にする並べ替え `by_id`、代表点だけで学習した `fit` を持つ。
+  `fit.stress` や補正定数は代表点の組についての値である。
+- `project_landmarks ids space map` は元の行番号を指定する。順序と重複を保ち、
+  代表点は学習した座標をそのまま返す。`landmark_positions space map` は全行を元の順で返す。
+  学習時と同じ点、順序、距離を使う。点数は検査するが、同じ点数での順序の変更は検出しない。
+
+全体が n 点、代表点が m 点なら、学習には m(m−1)/2 組の距離が必要になる。
+その後は代表点以外の 1 行につき m 組ずつ読む。全行を投影しても、代表点以外の点どうしの
+距離は読まない。軸の学習には m² に比例する領域を使い、投影中に n × m の表は作らない。
+代表点が一部の領域に偏ると、そこから離れた点の配置が不正確になることがある。
+
+`farthest_landmarks` での選択には別に n に比例する領域と
+m(2n−m−1)/2 組の読み取りが要る。全点を走査できないときは、手元の行番号を指定するか、
+`std::stats::sample` の `(sample_indices seed m n).values` で m 個の位置を復元せずに選ぶ。
+
 ## 計算の範囲
 
 - 2 点以上、軸数の上限は 1 から点数 − 1 まで。全距離が 0 のときや、必要な距離が欠損なら中止する。

@@ -48,6 +48,42 @@ theorem rand (both onlyA onlyB neither : R) :
 def attains (d : Nat → Nat) (ids : List Nat) (cost : Nat) : Prop :=
   (∀ j ∈ ids, cost ≤ d j) ∧ ∃ j ∈ ids, cost = d j
 
+-- One step of farthest-first traversal. A new landmark can only
+-- reduce the nearest distance. This also covers coincident points.
+theorem landmark_insert (d : Nat → Nat) (ids : List Nat) (old i : Nat)
+    (h : attains d ids old) :
+    attains d (i :: ids) (min old (d i)) := by
+  obtain ⟨lower, j, hj, eq⟩ := h
+  constructor
+  · intro k hk
+    rcases List.mem_cons.mp hk with rfl | hk
+    · omega
+    · have := lower k hk
+      omega
+  · by_cases more : old ≤ d i
+    · exact ⟨j, by simp [hj], by omega⟩
+    · exact ⟨i, by simp, by omega⟩
+
+theorem landmark_cover (d : Nat → Nat → Nat) (cost : Nat → Nat)
+    (left ids : List Nat) (i : Nat)
+    (closest : ∀ j ∈ left, attains (d j) ids (cost j))
+    (chosen : i ∈ left) (far : ∀ j ∈ left, cost j ≤ cost i) :
+    (∀ j ∈ left, min (cost j) (d j i) ≤ cost i) ∧
+    (∀ k ∈ ids, cost i ≤ d i k) :=
+  ⟨fun j hj => Nat.le_trans (Nat.min_le_left _ _) (far j hj), (closest i chosen).1⟩
+
+-- Doubled numbers of reads for m anchors and n other points. The
+-- untouched pairs are precisely the pairs between two other points.
+theorem landmark_reads (m n : Nat) :
+    m*(m-1)+2*m*n+n*(n-1) = (m+n)*(m+n-1) := by
+  rw [pairs]
+  omega
+
+-- The scan for the next landmark skips precisely the chosen points.
+theorem landmark_scan (m n : Nat) :
+    m*(m-1)+2*m*(n+1)+2*n = (m+1)*m+2*(m+1)*n := by
+  cases m <;> simp <;> grind
+
 theorem medoid_swap (d : Nat → Nat) (ids : List Nat) (winner out incoming backup : Nat)
     (own : winner ∈ ids) (best : ∀ j ∈ ids, d winner ≤ d j)
     (fallback : out = winner → attains d (ids.filter (· != out)) backup) :

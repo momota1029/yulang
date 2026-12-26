@@ -164,3 +164,120 @@ my s = gower: dataframe [bool_column "y" [true,false,false]]
         );
     }
 }
+
+#[test]
+fn scan_and_projection_skip_all_previously_chosen_pairs() {
+    let code = r#"use std::stats::methods::*
+my $reads = 0
+my measured a b =
+    if not (a[0] < b[0]): builtin::abort "noncanonical distance query"
+    &reads += 1
+    b[0]-a[0]
+my road = with_metric measured ((0..<10).map: \i -> [1.0*i])
+my cover = road.farthest_landmarks 4 4
+cover.landmarks
+cover.radii
+cover.nearest
+cover.distances
+$reads
+my f = road.landmark_pcoa cover.landmarks 1
+$reads
+my sample = f.project_landmarks [1,6,0,9,6] road
+$reads
+(builtin::length sample,euclidean sample[1] sample[4])
+my all = f.landmark_positions road
+$reads
+(euclidean all[0] sample[2],euclidean all[6] sample[4])
+f.project_landmarks [] road
+$reads"#;
+    // 9+8+7+6 reads to select anchors. Fit on 6 pairs. Three requested
+    // rows are not anchors, including one repeated query. Projecting all
+    // rows reads 6*4 more distances. No new reads for an empty query.
+    assert_eq!(
+        roots(&format!("{USE}{code}")),
+        [
+            "[4, 9, 0, 2]",
+            "[5.0, 4.0, 2.0, 2.0]",
+            "[0, 0, 2, 4, 4, 4, 4, 9, 9, 9]",
+            "[0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 2.0, 2.0, 1.0, 0.0]",
+            "30",
+            "36",
+            "48",
+            "(5, 0.0)",
+            "72",
+            "(0.0, 0.0)",
+            "[]",
+            "72",
+        ]
+    );
+}
+
+#[test]
+fn virtual_billion_points_need_only_the_landmarks_and_requested_rows() {
+    let code = r#"use std::stats::methods::*
+use std::stats::sample::*
+struct avenue {size:int} with:
+    impl Dissimilarity:
+        pub s.point_count = s.size
+        pub s.distance_of pair = 1.0*(pair[1]-pair[0])
+my road = avenue {size:1000000000}
+my ids = (sample_indices 71 5 road.size).values
+my f = road.landmark_pcoa ids 1
+my xy = f.project_landmarks [999999999,0,ids[3],1] road
+euclidean xy[0] xy[1]
+euclidean xy[2] f.fit.coordinates[3]
+euclidean xy[0] xy[3]"#;
+    close(&format!("{USE}{code}"), &[999999999.0, 0.0, 999999998.0]);
+}
+
+#[test]
+fn corrected_anchors_reuse_fitted_coordinates_and_zero_ties_are_distinct() {
+    let code = r#"my fit = weighted_landmark_pcoa_lingoes [1,2,3,4] [2,3,1,0] 3 city
+fit.fit.correction
+my selected = project_landmarks [0,1,2,3] city fit
+euclidean selected[2] fit.fit.coordinates[0]
+euclidean selected[0] fit.fit.coordinates[3]
+euclidean selected[0] selected[2]
+my flat = with_metric euclidean [[1.0],[1.0],[1.0],[1.0]]
+my c = farthest_landmarks 2 4 flat
+c.landmarks[0]
+c.landmarks[1]
+c.landmarks[2]
+c.landmarks[3]
+c.nearest[3]
+c.radii[0]"#;
+    close(
+        &format!("{USE}{code}"),
+        &[12.0, 0.0, 0.0, 73.0_f64.sqrt(), 2., 0., 1., 3., 3., 0.],
+    );
+}
+
+#[test]
+fn landmark_methods_check_ids_axes_and_source_size() {
+    for (call, reason) in [
+        ("farthest_landmarks 0 5 city", "invalid landmark count"),
+        ("farthest_landmarks 4 1 city", "invalid starting landmark"),
+        ("landmark_pcoa [0] 1 city", "2 to n PCoA landmarks"),
+        ("landmark_pcoa [2,-1] 1 city", "invalid landmark index"),
+        ("landmark_pcoa [2,0,2] 1 city", "repeated landmark index"),
+        ("landmark_pcoa [2,0] 2 city", "1 to n-1 axes"),
+        (
+            "weighted_landmark_pcoa [1.0] [2,0] 1 city",
+            "number of PCoA weights",
+        ),
+        (
+            "(landmark_pcoa [2,1] 1 city).project_landmarks [0,4] city",
+            "invalid landmark projection index",
+        ),
+        (
+            "(landmark_pcoa [2,1] 1 city).landmark_positions (with_metric manhattan [[2.0]])",
+            "wrong landmark source size",
+        ),
+    ] {
+        let result = execute(&format!("{USE}{call}"), &mut Vec::new());
+        assert!(
+            matches!(&result, Err(RunError::Abort(msg)) if msg.contains(reason)),
+            "{call}\n{result:?}"
+        );
+    }
+}

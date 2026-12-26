@@ -154,14 +154,16 @@ my fit_map table w correction limit =
         weights:[..w.probabilities],scale:scale,row_means:centered.means,
         grand_mean:centered.grand,projection:[..((0..<k).map coefficients)]}
 
-my fit_space lingoes weights (k:int) space =
-    my n = space.point_count
+my fit_read lingoes weights (k:int) (n:int) read =
     if k < 1 or not (k < n): builtin::abort "stats: PCoA needs 1 to n-1 axes"
     my w = masses n weights
-    my table = packed_distances n (distance_reader space)
+    my table = packed_distances n read
     if table.peak == 0.0: builtin::abort "stats: all PCoA distances are zero"
     my correction = if lingoes: adjustment table else: 0.0
     fit_map table w correction k
+
+my fit_space lingoes weights k space =
+    fit_read lingoes weights k space.point_count (distance_reader space)
 
 pub weighted_pcoa weights k space = fit_space false weights k space
 pub weighted_pcoa_lingoes weights k space = fit_space true weights k space
@@ -260,4 +262,103 @@ my project_row(ds:list float, f:pcoa_fit):array float =
 
 pub project_pcoa(distances:list (list float), f:pcoa_fit) =
     my out:array (array float) = [..(distances.map: \ds -> project_row ds f)]
+    out
+
+// Farthest-first traversal. A selected point owns itself, even at
+// zero distance. Other ties keep the earlier landmark. After adding
+// an anchor only the unselected points need a distance update.
+pub struct landmark_cover {
+    landmarks:array int, nearest:array int, distances:array float, radii:array float
+}
+
+pub farthest_landmarks(start:int, count:int, space) =
+    my n = space.point_count
+    if count < 1 or count > n: builtin::abort "stats: invalid landmark count"
+    if start < 0 or not (start < n): builtin::abort "stats: invalid starting landmark"
+    my read = distance_reader space
+    my $landmarks:array int = [..(0..<count)]
+    my $nearest:array int = [..((0..<n).map: \_ -> -1)]
+    my $distances:array float = [..((0..<n).map: \_ -> 0.0)]
+    my $radii:array float = [..((0..<count).map: \_ -> 0.0)]
+    my $chosen = start
+    for h in 0..<count:
+        my id = $chosen
+        &landmarks[h] = id
+        &nearest[id] = id
+        &distances[id] = 0.0
+        my $radius = 0.0
+        &chosen = -1
+        for i in 0..<n:
+            if $nearest[i] == i: next
+            my d = read id i
+            if h == 0 or d < $distances[i]:
+                &nearest[i] = id
+                &distances[i] = d
+            if $chosen < 0 or $distances[i] > $radius:
+                &chosen = i
+                &radius = $distances[i]
+        &radii[h] = $radius
+    landmark_cover {landmarks:$landmarks,nearest:$nearest,distances:$distances,radii:$radii}
+
+// The stable permutation is over m anchors, not all n observations.
+// The fitted values contain neither the source nor a point-to-anchor
+// table. The caller can project any batch against the same source.
+pub struct landmark_fit {
+    size:int, landmarks:array int, by_id:array int, fit:pcoa_fit
+} with:
+    pub f.project_landmarks (ids:list int) space = project_landmarks ids space f
+    pub f.landmark_positions space = landmark_positions space f
+
+my fit_landmarks lingoes weights (ids:list int) k space =
+    my n = space.point_count
+    my m = builtin::length ids
+    if m < 2 or m > n: builtin::abort "stats: expected 2 to n PCoA landmarks"
+    for i in ids:
+        if i < 0 or not (i < n): builtin::abort "stats: invalid landmark index"
+    my order_ids = stable_order ids
+    for i in 1..<m:
+        if ids[order_ids[i-1]] == ids[order_ids[i]]:
+            builtin::abort "stats: repeated landmark index"
+    my read = distance_reader space
+    my local i j = read ids[i] ids[j]
+    my axes = fit_read lingoes weights k m local
+    landmark_fit {size:n,landmarks:[..ids],by_id:[..order_ids],fit:axes}
+
+pub weighted_landmark_pcoa weights ids k space = fit_landmarks false weights ids k space
+pub weighted_landmark_pcoa_lingoes weights ids k space = fit_landmarks true weights ids k space
+pub landmark_pcoa ids k space = fit_landmarks false (uniform (builtin::length ids)) ids k space
+pub landmark_pcoa_lingoes ids k space = fit_landmarks true (uniform (builtin::length ids)) ids k space
+
+my anchor_index(i:int, f:landmark_fit) =
+    my m = builtin::length f.landmarks
+    my $lo = 0
+    my $hi = m
+    for _ in 0..<m:
+        if $lo == $hi: last
+        my mid = builtin::int_div ($lo+$hi) 2
+        if f.landmarks[f.by_id[mid]] < i: &lo = mid+1
+        else: &hi = mid
+    if $lo < m and f.landmarks[f.by_id[$lo]] == i: f.by_id[$lo]
+    else: -1
+
+my landmark_reader space (f:landmark_fit) =
+    if not (space.point_count == f.size): builtin::abort "stats: wrong landmark source size"
+    my read = distance_reader space
+    my row i =
+        my pos = anchor_index i f
+        if pos < 0: project_row (f.landmarks.map (read i)) f.fit
+        else: f.fit.coordinates[pos]
+    row
+
+-- 指定した行だけを投影する。代表点自身なら、補正の有無によらず、学習した位置をそのまま使う。
+pub project_landmarks(ids:list int, space, f:landmark_fit) =
+    my row = landmark_reader space f
+    for i in ids:
+        if i < 0 or not (i < f.size): builtin::abort "stats: invalid landmark projection index"
+    my out:array (array float) = [..ids.map(row)]
+    out
+
+pub landmark_positions space (f:landmark_fit) =
+    my row = landmark_reader space f
+    my out:array (array float) = [..((0..<f.size).map row)]
     out

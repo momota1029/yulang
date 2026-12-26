@@ -648,6 +648,11 @@ pub role Clustering 'data:
     pub data.weighted_pcoa weights k = weighted_pcoa weights k data
     pub data.weighted_pcoa_lingoes weights k = weighted_pcoa_lingoes weights k data
     pub data.pcoa_rows k = pcoa_rows k data
+    pub data.farthest_landmarks start count = farthest_landmarks start count data
+    pub data.landmark_pcoa ids k = landmark_pcoa ids k data
+    pub data.landmark_pcoa_lingoes ids k = landmark_pcoa_lingoes ids k data
+    pub data.weighted_landmark_pcoa weights ids k = weighted_landmark_pcoa weights ids k data
+    pub data.weighted_landmark_pcoa_lingoes weights ids k = weighted_landmark_pcoa_lingoes weights ids k data
     pub data.gap_log_w power labels = gap_log_w power labels data
     pub data.gap_log_curve power limit fit = gap_log_curve power limit fit data
     pub data.gap_box = gap_box data

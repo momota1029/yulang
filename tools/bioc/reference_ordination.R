@@ -25,8 +25,11 @@ measure <- function(d, k, extra) {
 sample_case <- function(n,p,k,metric) {
     a <- matrix(rnorm((n+3)*p),ncol=p)
     x <- a[seq_len(n),,drop=FALSE]
-    extra <- as.matrix(dist(a,method=metric))[n+seq_len(3),seq_len(n),drop=FALSE]
-    measure(dist(x,method=metric),k,extra)
+    full <- as.matrix(dist(a,method=metric))
+    extra <- full[n+seq_len(3),seq_len(n),drop=FALSE]
+    result <- measure(dist(x,method=metric),k,extra)
+    result$full <- unname(full)
+    result
 }
 cases <- list(sample_case(7,3,2,"euclidean"),sample_case(9,5,3,"manhattan"),
               sample_case(12,4,2,"maximum"),sample_case(8,10,4,"euclidean"),

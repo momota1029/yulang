@@ -13,8 +13,11 @@ from compare import HERE, close, literal, run
 from compare_clusters import measurements
 
 
-def program(case):
+def program(case, permutation):
     k = case["k"][0]
+    n = len(case["distance"])
+    full = np.array(case["full"])[np.ix_(permutation, permutation)]
+    ids = np.argsort(permutation)[:n].tolist()
     return f"""use std::stats::distance::*
 use std::stats::ordination::*
 my d = precomputed {measurements(case["distance"])}
@@ -37,6 +40,20 @@ report: pcoa {k} d
 report: pcoa_lingoes {k} d
 report: weighted_pcoa w {k} d
 report: weighted_pcoa_lingoes w {k} d
+my full = precomputed {measurements(full.tolist())}
+my ids = {literal(ids)}
+my show_positions(a:landmark_fit) =
+    say: a.landmark_positions full
+    say: a.project_landmarks [2,1,2,0] full
+show_positions: landmark_pcoa ids {k} full
+show_positions: landmark_pcoa_lingoes ids {k} full
+show_positions: weighted_landmark_pcoa w ids {k} full
+show_positions: weighted_landmark_pcoa_lingoes w ids {k} full
+my cover = farthest_landmarks {n//2} {n-2} full
+say cover.landmarks
+say cover.nearest
+say cover.distances
+say cover.radii
 """
 
 
@@ -85,6 +102,27 @@ def check_fit(tag, out, case, h):
     expected = (cross * w) @ projected / eig[:k]
     close(tag + " projection", new, expected.tolist())
     np.testing.assert_allclose(q @ projected, np.zeros(k), atol=2e-12)
+    return np.vstack((projected, expected))
+
+
+def check_cover(tag, output, case, permutation):
+    n = len(case["distance"])
+    d = np.array(case["full"])[np.ix_(permutation, permutation)]
+    selected = [n // 2]
+    radii = []
+    # Rebuild the whole rectangle at each step, independent of the
+    # incremental nearest-landmark update.
+    while True:
+        distances = d[:, selected]
+        best = np.min(distances, axis=1)
+        radii.append(float(max(best)))
+        if len(selected) == n-2:
+            break
+        best[selected] = -1
+        selected.append(int(np.argmax(best)))
+    owners = np.array(selected)[np.argmin(distances, axis=1)]
+    owners[selected] = selected
+    close(tag + " cover", output, [selected, owners.tolist(), best.tolist(), radii])
 
 
 def main():
@@ -98,14 +136,21 @@ def main():
     ))
     for i, case in enumerate(data["cases"]):
         name = f"pcoa_{i}"
-        out = run(args, name, program(case))
-        if len(out) != 44:
+        permutation = np.random.default_rng(493+i).permutation(len(case["full"]))
+        out = run(args, name, program(case, permutation))
+        if len(out) != 56:
             raise AssertionError(f"{name}: incomplete output")
         for mode in range(4):
-            check_fit(f"{name} fit {mode}", out[mode*11:mode*11+11], case, mode)
+            tag = f"{name} fit {mode}"
+            points = check_fit(tag, out[mode*11:mode*11+11], case, mode)
+            mapped = points[permutation]
+            close(tag + " landmarks", out[44+2*mode], mapped.tolist())
+            close(tag + " repeated batch", out[45+2*mode], mapped[[2,1,2,0]].tolist())
+        check_cover(name, out[-4:], case, permutation)
     n = len(data["cases"])
     print(f"{n} cmdscale and {4*n} vegan {data['vegan'][0]} wcmdscale fits matched")
     print(f"{12*n} supplementary points, negative axes and two stresses matched NumPy/SciPy")
+    print(f"{4*n} permuted landmark fits and {n} farthest-first traversals matched")
 
 
 if __name__ == "__main__":
