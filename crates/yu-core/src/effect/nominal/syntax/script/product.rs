@@ -275,22 +275,22 @@ impl Driver<'_> {
 }
 
 pub(super) fn comma(n: &Node) -> bool {
-    n.green()
-        .children()
-        .filter_map(|e| e.into_token())
-        .any(|t| {
-            t.text() == ","
-                && !super::super::trivia_kind(
-                    <yu_syntax::YulangLanguage as rowan::Language>::kind_from_raw(t.kind()),
-                )
-        })
+    spellings(&n.green()).any(|(_, word)| word == ",")
 }
 
+// Shape probes do not need parent pointers or source locations. Only
+// construct a cursor for a block that the caller will actually consume.
 pub(in super::super) fn record_literal(n: &Node) -> bool {
-    n.first_child().is_none()
-        || n.children().any(|item| {
-            item.kind() == K::RecordExpressionSpreadItem
-                || item.kind() == K::BlockStatementSeparator && comma(&item)
+    let green = n.green();
+    let mut items = green
+        .children()
+        .filter_map(|child| child.into_node())
+        .peekable();
+    items.peek().is_none()
+        || items.any(|item| {
+            item.kind() == K::RecordExpressionSpreadItem.into()
+                || item.kind() == K::BlockStatementSeparator.into()
+                    && spellings(item).any(|(_, word)| word == ",")
         })
 }
 
@@ -298,18 +298,35 @@ pub(super) fn argument_record(arg: &Node) -> Option<Node> {
     if arg.kind() == K::BracedStatementBlockExpression {
         return Some(arg.clone());
     }
-    if !super::apply::argument_shape(arg, [K::BracedStatementBlockExpression]) {
+    let green = arg.green();
+    let mut children = green.children().filter_map(|child| child.into_node());
+    let block = children.next()?;
+    if block.kind() != K::BracedStatementBlockExpression.into() || children.next().is_some() {
         return None;
     }
-    let block = arg.first_child()?;
     // A colon can also end a call like `scope scale(2,3): ...`. Only
     // recognize the field shorthand when every head matches record_field.
-    let fields = super::super::acts::statements(&block).all(|stmt| {
-        one(&stmt, K::OperatorChain).is_ok_and(|chain| {
-            super::apply::argument_shape(&chain, [K::IdentifierExpression, K::ColonApplicationTail])
-        })
-    });
-    fields.then_some(block)
+    for stmt in block.children().filter_map(|child| child.into_node()) {
+        if stmt.kind() == K::BlockStatementSeparator.into() {
+            continue;
+        }
+        let mut parts = stmt.children().filter_map(|child| child.into_node());
+        let chain = parts.next()?;
+        if chain.kind() != K::OperatorChain.into()
+            || parts.next().is_some()
+            || !chain
+                .children()
+                .filter_map(|child| child.into_node())
+                .map(|node| node.kind())
+                .eq([
+                    K::IdentifierExpression.into(),
+                    K::ColonApplicationTail.into(),
+                ])
+        {
+            return None;
+        }
+    }
+    arg.first_child()
 }
 
 pub(super) type Entry = (Option<String>, Node);
