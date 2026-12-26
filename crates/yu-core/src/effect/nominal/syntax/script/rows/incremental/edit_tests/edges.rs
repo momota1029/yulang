@@ -309,6 +309,41 @@ fn public_schemes_do_not_open_their_definitions() {
 }
 
 #[test]
+fn deferred_reads_keep_current_statement_positions_across_a_failed_splice() {
+    let base = "say (f11 4)\nmy f1 x = 7\nsay (f1 8)\nour f11 x = f1 x\nour idle x = false";
+    let mut s = initial(base);
+    let at = base.find("our f11").unwrap();
+    let bad = "our café z = missing z\n";
+    let mut broken = base.to_owned();
+    broken.insert_str(at, bad);
+    let expected = Prelude::standard()
+        .unwrap()
+        .inspect_script(broken.into())
+        .err()
+        .unwrap();
+    Deferred::take_counts();
+    assert_eq!(
+        s.inspect_edit(at..at, bad).err(),
+        Some(EditError::Compile(expected))
+    );
+    assert!(s.matches_source(base));
+    assert!(s.stats().reused_syntax);
+    assert_eq!(s.stats().reused_names, 3);
+    assert_eq!(s.stats().cached, 3);
+    let snap = &s.previous;
+    snap.names
+        .borrow()
+        .check_table(&snap.surface.as_ref().unwrap().1.root);
+
+    let mut src = base.to_owned();
+    src.insert_str(at, "our café z = z\n");
+    Deferred::take_counts();
+    assert_eq!(compare(&mut s, &src), "7\n7\n");
+    assert_eq!(Deferred::take_counts(), (3, 2));
+    check(&s, &src, 1, 1);
+}
+
+#[test]
 fn dependent_or_recursive_insertions_keep_the_full_solver_group() {
     let base = "our leaf x = 7\nour client x = leaf x\nsay (client 0)";
     for line in [

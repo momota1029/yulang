@@ -125,13 +125,7 @@ impl Inspection {
         }
         let wanted = exports
             .iter()
-            .filter_map(|(_, key)| {
-                match key {
-                    exports::Export::Global(k) => d.global_scheme(k),
-                    exports::Export::Method(f) => f.inferred.get(),
-                }
-                .map(Arc::as_ptr)
-            })
+            .filter_map(|(_, key)| d.export_scheme(key).map(Arc::as_ptr))
             .collect();
         let mut slots = Selections::default();
         if d.stored

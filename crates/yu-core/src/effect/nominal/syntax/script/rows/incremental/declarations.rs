@@ -43,7 +43,7 @@ impl Declarations {
 impl Drop for Revision<'_> {
     fn drop(&mut self) {
         if let Some(insertion) = self.name_insertion.take() {
-            self.old.names.undo(insertion);
+            self.old.names.borrow_mut().undo(insertion);
         }
     }
 }
@@ -63,7 +63,9 @@ impl Revision<'_> {
             {
                 let start = removed.start.div_ceil(2);
                 let end = (removed.start + added).div_ceil(2);
-                if let Some((scope, insertion)) = self.old.names.insert(items, start..end) {
+                if let Some((scope, insertion)) =
+                    self.old.names.borrow_mut().insert(items, start..end)
+                {
                     self.stats.reused_names = scope.file_binding_count() - 1;
                     self.name_insertion = Some(insertion);
                     // Until publication the new vector holds just the inserted slots.
@@ -75,29 +77,15 @@ impl Revision<'_> {
                 .declarations
                 .inherit(&self.old.declarations, items, change);
         }
+        let old = self.old.names.borrow();
         let cache = self.reuse_front.then_some((
-            &self.old.names,
-            &mut self.next.names,
+            &*old,
+            self.next.names.get_mut(),
             &mut self.stats.reused_names,
         ));
         Link::file_scope(items, cache, |i| {
             self.next.declarations.get(i).map(|f| f.name())
         })
-    }
-
-    pub(super) fn commit_names(&mut self) {
-        let Some(insertion) = self.name_insertion.take() else {
-            return;
-        };
-        self.next.names = std::mem::take(&mut self.old.names);
-        let at = insertion.statements.start;
-        let slots = &mut self.old.declarations.0;
-        // Trailing expressions need not have occupied slots in the old file.
-        if slots.len() < at {
-            slots.resize(at, None);
-        }
-        slots.splice(at..at, self.next.declarations.0.drain(..));
-        std::mem::swap(&mut self.next.declarations, &mut self.old.declarations);
     }
 
     pub(in super::super::super) fn binding(
@@ -142,5 +130,19 @@ impl Revision<'_> {
             }
         }
         Ok((name, value))
+    }
+}
+
+impl Snapshot {
+    pub(super) fn commit_names(&mut self, old: &mut Self, insertion: modules::NameInsertion) {
+        self.names = std::mem::take(&mut old.names);
+        let at = insertion.statements.start;
+        let slots = &mut old.declarations.0;
+        // Trailing expressions need not have occupied slots in the old file.
+        if slots.len() < at {
+            slots.resize(at, None);
+        }
+        slots.splice(at..at, self.declarations.0.drain(..));
+        std::mem::swap(&mut self.declarations, &mut old.declarations);
     }
 }

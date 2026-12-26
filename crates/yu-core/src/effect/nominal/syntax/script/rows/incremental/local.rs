@@ -65,7 +65,7 @@ impl Snapshot {
         }
         let index = self
             .flat
-            .get_or_init(|| Index::check(old, self.names.distinct_names()))
+            .get_or_init(|| Index::check(old, self.names.borrow().distinct_names()))
             .as_ref()?;
         if start != end {
             insertion::added_name(root.children().skip(start).take(end - start), false)?;

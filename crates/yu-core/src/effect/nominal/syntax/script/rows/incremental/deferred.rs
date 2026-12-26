@@ -1,5 +1,6 @@
 //! Reopen retained definitions only on a lexical read. The ordinary
 //! solver checks the inserted function even when nothing calls it.
+use super::super::super::super::branch::recursion::Library;
 use super::super::super::bindings::Declaration;
 use super::*;
 use std::{borrow::Cow, cell::OnceCell};
@@ -7,31 +8,31 @@ use std::{borrow::Cow, cell::OnceCell};
 pub(in super::super::super) struct Deferred<'a> {
     // Statement positions include expressions. The solver's indices do not.
     slots: Vec<Option<Slot<'a>>>,
-    positions: HashMap<&'a str, usize>,
     gap: insertion::Insertion,
     header: GreenNode,
 }
 
 struct Slot<'a> {
     key: &'a str,
-    declaration: Rc<Declaration>,
-    scheme: Arc<Scheme>,
-    item: Node,
-    body: Node,
+    declaration: &'a Rc<Declaration>,
+    scheme: &'a Arc<Scheme>,
     value: OnceCell<Box<Data>>,
 }
 
-impl Revision<'_> {
+impl<'old> Revision<'old> {
     // Nothing is published by this probe. A miss anywhere, even at the
     // last dependency, leaves the normal header pass entirely intact.
     pub(in super::super::super) fn deferred<'a>(
         &self,
         d: &Driver<'a>,
         items: &[Node],
-    ) -> Option<Box<Deferred<'a>>> {
+    ) -> Option<Box<Deferred<'a>>>
+    where
+        'old: 'a,
+    {
         let inserted = &self.name_insertion.as_ref()?.statements;
         let position = inserted.end - 1;
-        let old = &self.old;
+        let old = self.old;
         let edges = old.edges.as_ref()?;
         let n = edges.len();
         let link = d.link?;
@@ -70,7 +71,6 @@ impl Revision<'_> {
         }
 
         let mut slots = Vec::with_capacity(items.len());
-        let mut positions = HashMap::with_capacity(n);
         let mut at = None;
         let mut index = 0;
         for (i, item) in items.iter().enumerate() {
@@ -97,16 +97,12 @@ impl Revision<'_> {
             let Cow::Borrowed(key) = link.at(i).declaration_key(name) else {
                 return None;
             };
-            let (body, entry) = d.library.declaration_body(name, item)?;
-            if entry.is_some() || positions.insert(key, i).is_some() {
-                return None;
-            }
+            // The extension verified a unique, uncompiled object per
+            // binding. Each borrowed key belongs to this exact position.
             slots.push(Some(Slot {
                 key,
-                declaration: declaration.clone(),
-                scheme: scheme.clone(),
-                item: item.clone(),
-                body,
+                declaration,
+                scheme,
                 value: OnceCell::new(),
             }));
             index += 1;
@@ -118,7 +114,6 @@ impl Revision<'_> {
         COUNTS.with(|c| c.set((c.get().0 + n, c.get().1)));
         Some(Box::new(Deferred {
             slots,
-            positions,
             gap: insertion::Insertion { at: at? },
             header: header.to_owned(),
         }))
@@ -196,26 +191,33 @@ impl<'a> Deferred<'a> {
         Some((slot.declaration.name(), slot.key))
     }
 
-    pub(in super::super::super) fn get(&self, key: &str) -> Option<&Data> {
-        let &i = self.positions.get(key)?;
+    pub(in super::super::super) fn get(
+        &self,
+        i: usize,
+        item: &Node,
+        library: &Library,
+    ) -> Option<&Data> {
         let slot = self.slots[i].as_ref()?;
         Some(slot.value.get_or_init(|| {
             #[cfg(test)]
             COUNTS.with(|c| c.set((c.get().0, c.get().1 + 1)));
-            let f = slot
-                .declaration
-                .definition(i, &slot.item, slot.body.clone(), None);
+            debug_assert!(slot.declaration.matches(item));
+            let (body, entry) = library
+                .declaration_body(slot.declaration.name(), item)
+                .expect("verified extension has a body for every declaration");
+            debug_assert!(entry.is_none());
+            let f = slot.declaration.definition(i, item, body, entry);
             assert!(f.inferred.set(slot.scheme.clone()).is_ok());
             Box::new(Data::Function(f))
         }))
     }
 
-    pub(in super::super::super) fn scheme(&self, key: &str) -> Option<&Arc<Scheme>> {
-        Some(&self.slots[*self.positions.get(key)?].as_ref()?.scheme)
+    pub(in super::super::super) fn scheme(&self, i: usize) -> &Arc<Scheme> {
+        self.slots[i].as_ref().expect("deferred header").scheme
     }
 
-    pub(in super::super::super) fn checked(&self) -> impl Iterator<Item = &Node> {
-        self.slots.iter().flatten().map(|slot| &slot.body)
+    pub(in super::super::super) fn added_symbol(&self) -> usize {
+        self.gap.at
     }
 }
 

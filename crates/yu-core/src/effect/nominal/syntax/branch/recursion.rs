@@ -86,6 +86,23 @@ impl Library {
         self.link(rest)
     }
 
+    // Objects::extend assigned one symbol per declaration in source
+    // order. Once the old singletons have all been checked, the new
+    // symbol is the only remaining candidate for module-end checking.
+    pub fn complete_added<'a>(
+        &mut self,
+        symbol: usize,
+        mut checked: impl Iterator<Item = &'a Node>,
+    ) -> Result<(), Diagnostic> {
+        debug_assert!(symbol < self.declarations);
+        if let Some((_, site)) = &self.objects[symbol]
+            && !checked.any(|s| s == site)
+        {
+            self.link([symbol])?;
+        }
+        Ok(())
+    }
+
     pub fn next_symbol(&self) -> usize {
         self.objects.len()
     }

@@ -1370,7 +1370,12 @@ impl Prelude {
                     if scope.external_value(i, &key) {
                         external.insert(label.clone());
                     }
-                    public.push((label, exports::Export::Global(key)));
+                    let export = if value.is_none() {
+                        exports::Export::Deferred(i)
+                    } else {
+                        exports::Export::Global(key)
+                    };
+                    public.push((label, export));
                 }
                 continue;
             }
@@ -1488,17 +1493,14 @@ impl Prelude {
             .filter_map(Data::row_definition)
             .filter(|f| f.inferred.get().is_some())
             .map(|f| &f.body);
-        let retained = d.deferred.iter().flat_map(|slots| slots.checked());
-        d.library.complete(checked.chain(retained))?;
+        if let Some(slots) = &d.deferred {
+            d.library.complete_added(slots.added_symbol(), checked)?;
+        } else {
+            d.library.complete(checked)?;
+        }
         let public: exports::Public = public
             .into_iter()
-            .map(|(label, key)| {
-                let scheme = match key {
-                    exports::Export::Global(key) => d.global_scheme(&key).cloned(),
-                    exports::Export::Method(f) => f.inferred.get().cloned(),
-                };
-                (label, scheme)
-            })
+            .map(|(label, key)| (label, d.export_scheme(&key).cloned()))
             .collect();
         d.stored
             .finish(&root, &public, &d.attached, &d.effects.catalog)?;
@@ -1900,20 +1902,17 @@ impl Driver<'_> {
 
     // A deferred function already has a portable scheme. Publishing
     // its type alone must not instantiate a definition.
-    fn global_scheme(&self, key: &str) -> Option<&Arc<Scheme>> {
-        self.deferred
-            .as_ref()
-            .and_then(|s| s.scheme(key))
-            .or_else(|| self.stored.original(key, self.linked_value(key)?))
+    fn export_scheme<'a>(&'a self, export: &'a exports::Export<'_>) -> Option<&'a Arc<Scheme>> {
+        match export {
+            exports::Export::Deferred(i) => Some(self.deferred.as_ref()?.scheme(*i)),
+            exports::Export::Global(key) => self.stored.original(key, self.linked_value(key)?),
+            exports::Export::Method(f) => f.inferred.get(),
+        }
     }
 
     // Linked reexports keep the canonical key even across library boundaries.
     fn linked_value(&self, key: &str) -> Option<&Data> {
-        let value = self
-            .globals
-            .get(key)
-            .or_else(|| self.deferred.as_ref()?.get(key))
-            .or_else(|| self.bundled.imported(key));
+        let value = self.globals.get(key).or_else(|| self.bundled.imported(key));
         if value.is_none() {
             self.missed_slot.set(true);
         }
@@ -1933,6 +1932,12 @@ impl Driver<'_> {
             && let Some(key) =
                 link.value_key(position, name, site, || self.globals.get(name).is_some())?
         {
+            if let Some(slots) = &self.deferred
+                && let Some((i, item)) = link.file_local(name, key)
+                && let Some(value) = slots.get(i, item, &self.library)
+            {
+                return Ok(Some((value, Some(key))));
+            }
             return self
                 .linked_value(key)
                 .map(|v| Some((v, Some(key))))

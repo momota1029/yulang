@@ -155,6 +155,55 @@ mod tests {
     }
 
     #[test]
+    fn complete_only_the_inserted_symbol_even_after_an_expression() {
+        let lib = Prelude::standard().unwrap();
+        let old = check(
+            Objects::default(),
+            "our a x = 1\nsay (a 0)\nour b x = x",
+            None,
+            false,
+            &[false; 2],
+        );
+        let text = "our a x = 1\nsay (a 0)\nour gap x = 1\nour b x = x";
+        let root = lib.parse(text.into()).unwrap();
+        for (inferred, active) in [(true, false), (false, false), (false, true)] {
+            let mut next = Objects::default();
+            let mut added = lib
+                .recursive_library(
+                    || root.children(),
+                    &lib.exports,
+                    Some(ObjectCache {
+                        old: &old,
+                        next: &mut next,
+                        fresh: Some(2),
+                    }),
+                )
+                .unwrap();
+            assert!(next.acyclic_extension());
+            let mut full = lib
+                .recursive_library(|| root.children(), &lib.exports, None)
+                .unwrap();
+            let (site, symbol) = added.symbols["gap"].clone();
+            assert_eq!(symbol, 1);
+            if active {
+                added.activate(symbol).unwrap();
+                full.activate(symbol).unwrap();
+            }
+            let checked = inferred.then_some(&site);
+            added.complete_added(symbol, checked.into_iter()).unwrap();
+            full.complete(
+                [&added.symbols["a"].0, &added.symbols["b"].0]
+                    .into_iter()
+                    .chain(checked),
+            )
+            .unwrap();
+            assert_eq!(added.addresses, full.addresses);
+            assert_eq!(added.sites, full.sites);
+            assert_eq!(added.functions.len(), usize::from(!inferred));
+        }
+    }
+
+    #[test]
     fn only_a_new_cycle_extends_reachability_and_a_replacement_can_shrink_it() {
         let base = "our a x = b x\nour b x = a x\nour leaf x = 4\nour relay x = leaf x";
         let old = check(

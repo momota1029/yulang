@@ -412,6 +412,18 @@ impl Link {
         self.flat && self.scopes[0].local.contains_key(name)
     }
 
+    // A verified extension has exactly one local per file name. Only
+    // return its current statement after lexical lookup chose this key.
+    pub(super) fn file_local(&self, name: &str, key: &str) -> Option<(usize, &Node)> {
+        if !self.flat {
+            return None;
+        }
+        let [local] = self.scopes[0].local.get(name)?.as_slice() else {
+            return None;
+        };
+        (local.key == key).then(|| (local.position, &self.items[local.position]))
+    }
+
     fn binders<'a>(
         items: &[Node],
         saved_name: impl Fn(usize) -> Option<&'a str>,

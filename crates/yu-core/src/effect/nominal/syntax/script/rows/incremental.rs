@@ -163,7 +163,7 @@ impl Incremental {
             reuse_front,
             change,
             reuse_code,
-            old: &mut self.previous,
+            old: &self.previous,
             name_insertion: None,
             next: &mut next,
             pool: &mut self.pool,
@@ -203,13 +203,20 @@ impl Incremental {
         self.stats.reused_dictionaries = revision.next.evidence.finish();
         let change = revision.change.take();
         if result.is_ok() {
-            revision.commit_names();
-            revision.commit_components();
-        }
-        drop(revision);
-        if result.is_ok() {
+            // Release the shared snapshot before moving any retained row.
+            let names = revision.name_insertion.take();
+            let insertion = revision.insertion;
+            let header = revision.added_header.take();
+            let retained = std::mem::take(&mut revision.retained);
+            drop(revision);
+            if let Some(names) = names {
+                next.commit_names(&mut self.previous, names);
+            }
+            next.commit_components(&mut self.previous, insertion, header, retained);
             next.inherit_index(&mut self.previous, change);
             self.previous = next;
+        } else {
+            drop(revision);
         }
         self.stats.cached = self.previous.entries.len();
         self.pool.sweep();
@@ -223,7 +230,9 @@ struct Snapshot {
     flat: std::cell::OnceCell<Option<local::Index>>,
     surface: Option<(Option<Arc<str>>, Surface)>,
     quotes: HashMap<usize, quote::Checked>,
-    names: FileNames,
+    // All retained declarations and interfaces stay borrowed until the
+    // driver closes. Only the reversible name splice mutates the old file.
+    names: std::cell::RefCell<FileNames>,
     declarations: declarations::Declarations,
     edges: Option<Rc<Vec<Candidates>>>,
     order: Option<Rc<Vec<LexicalGroup>>>,
@@ -260,7 +269,7 @@ pub(in super::super) struct Revision<'a> {
     change: Option<Change>,
     reuse_front: bool,
     reuse_code: bool,
-    old: &'a mut Snapshot,
+    old: &'a Snapshot,
     name_insertion: Option<modules::NameInsertion>,
     next: &'a mut Snapshot,
     pool: &'a mut pool::Pool,
@@ -565,36 +574,6 @@ impl Revision<'_> {
         false
     }
 
-    fn commit_components(&mut self) {
-        let shift = self
-            .insertion
-            .filter(|gap| gap.at < self.old.environment.len());
-        if let Some(header) = self.added_header.take() {
-            let at = self.insertion.expect("verified insertion").at;
-            self.next.environment = std::mem::take(&mut self.old.environment);
-            self.next.environment.insert(at, header);
-        }
-        // Compatible edits and appends preserve all old ordinals. When
-        // every old component survived, transfer the table in one move.
-        if shift.is_none()
-            && self.retained.len() == self.old.entries.len()
-            && !self.retained.is_empty()
-        {
-            std::mem::swap(&mut self.next.entries, &mut self.old.entries);
-            self.next.entries.extend(self.old.entries.drain());
-            return;
-        }
-        for &old in &self.retained {
-            let mut entry = self.old.entries.remove(&old).expect("retained component");
-            if let Some(gap) = shift {
-                gap.relocate(&mut entry.inputs);
-            }
-            let first = entry.inputs.members[0].0;
-            let previous = self.next.entries.insert(first, entry);
-            debug_assert!(previous.is_none());
-        }
-    }
-
     pub(super) fn record(
         &mut self,
         pending: Option<Inputs>,
@@ -631,5 +610,38 @@ impl Revision<'_> {
         self.next
             .entries
             .insert(indices[0], Box::new(Component { inputs, output }));
+    }
+}
+
+impl Snapshot {
+    fn commit_components(
+        &mut self,
+        previous: &mut Self,
+        insertion: Option<insertion::Insertion>,
+        header: Option<GreenNode>,
+        retained: Vec<usize>,
+    ) {
+        let shift = insertion.filter(|gap| gap.at < previous.environment.len());
+        if let Some(header) = header {
+            let at = insertion.expect("verified insertion").at;
+            self.environment = std::mem::take(&mut previous.environment);
+            self.environment.insert(at, header);
+        }
+        // Compatible edits and appends preserve all old ordinals. When
+        // every old component survived, transfer the table in one move.
+        if shift.is_none() && retained.len() == previous.entries.len() && !retained.is_empty() {
+            std::mem::swap(&mut self.entries, &mut previous.entries);
+            self.entries.extend(previous.entries.drain());
+            return;
+        }
+        for old in retained {
+            let mut entry = previous.entries.remove(&old).expect("retained component");
+            if let Some(gap) = shift {
+                gap.relocate(&mut entry.inputs);
+            }
+            let first = entry.inputs.members[0].0;
+            let previous = self.entries.insert(first, entry);
+            debug_assert!(previous.is_none());
+        }
     }
 }

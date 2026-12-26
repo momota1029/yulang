@@ -409,12 +409,12 @@ impl<'link> Driver<'link> {
             .map(|(_, f)| f)
     }
 
-    pub(super) fn linked_headers(
+    pub(super) fn linked_headers<'old: 'link>(
         &mut self,
         link: &'link modules::Link,
         linked_waits: Option<&mut rows::LinkedWaits>,
         items: &[Node],
-        mut revision: Option<(&mut rows::Revision<'_>, &Node)>,
+        mut revision: Option<(&mut rows::Revision<'old>, &Node)>,
         mut editor: Option<&mut rows::CheckedHeaders>,
     ) -> Check<(Headers<'link>, bool)> {
         let mut headers = Vec::with_capacity(items.len());

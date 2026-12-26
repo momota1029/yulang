@@ -5,6 +5,7 @@ use super::*;
 
 pub(super) enum Export<'a> {
     Global(std::borrow::Cow<'a, str>),
+    Deferred(usize),
     Method(Rc<bindings::Definition>),
 }
 

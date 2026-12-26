@@ -118,6 +118,7 @@ fn fresh_insertions_keep_private_shadows_and_undo_failed_moves() {
         assert_eq!(s.stats().reused_names, reused, "{:?}", s.stats());
         let snap = &s.previous;
         snap.names
+            .borrow()
             .check_table(&snap.surface.as_ref().unwrap().1.root);
     }
     let mut s = Incremental::default();
