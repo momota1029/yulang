@@ -28,9 +28,17 @@ CASES = [
 
 def launch(args, tmp):
     commands = {}
-    for name, path in [("before", args.before), ("after", args.after)]:
+    builds = [("before", args.before), ("after", args.after)]
+    if args.jit:
+        builds.extend(zip(("jit-before", "jit-after"), args.jit, strict=True))
+    for name, path in builds:
         build(path, tmp / name, HERE / "run.rs")
         commands[name] = [tmp / name]
+    if args.rust:
+        subprocess.run(["rustc", "-O", "-C", "target-cpu=native", "--edition=2024",
+                        HERE / "rust.rs", "-o", tmp / "rust"],
+                       check=True)
+        commands["Rust"] = [tmp / "rust"]
     shutil.copy(HERE / "run.ml", tmp)
     subprocess.run(["ocamlopt", "-O3", "-o", "native", "run.ml"], cwd=tmp, check=True)
     commands["OCaml"] = [tmp / "native"]
@@ -73,7 +81,7 @@ def run(commands, cpu, pairs):
                 case, count, answer = CASES[index]
                 order = list(workers)
                 if index >= 3:
-                    order = order[:4]
+                    order = [name for name in order if name not in ("NumPy", "SciPy", "R")]
                 if (sample + index) % 2:
                     order.reverse()
                 for name in order:
@@ -112,6 +120,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
+    parser.add_argument("--jit", nargs=2, type=Path, metavar=("BEFORE", "AFTER"),
+                        help="also compare two release builds with the jit feature")
+    parser.add_argument("--rust", action="store_true", help="include a native Rust reference")
     parser.add_argument("--cpu", type=int, default=8)
     parser.add_argument("--pairs", type=int, choices=(3, 5), default=3)
     args = parser.parse_args()
