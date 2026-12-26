@@ -6,6 +6,9 @@ use std::{ops::Range, sync::Arc};
 // The table reader chooses one offset width for the entire input.
 // Narrow offsets are promoted only when a field is read.
 pub(crate) enum FieldRanges {
+    // Includes zero and a sentinel just past the final delimiter
+    // (real or virtual). Each adjacent pair describes one field.
+    Delimited(Vec<u32>),
     Compact(Vec<Range<u32>>),
     Wide(Vec<Range<usize>>),
 }
@@ -13,6 +16,7 @@ pub(crate) enum FieldRanges {
 impl FieldRanges {
     pub(crate) fn len(&self) -> usize {
         match self {
+            Self::Delimited(v) => v.len() - 1,
             Self::Compact(v) => v.len(),
             Self::Wide(v) => v.len(),
         }
@@ -21,6 +25,10 @@ impl FieldRanges {
     #[inline]
     pub(crate) fn get(&self, i: usize) -> Option<Range<usize>> {
         match self {
+            Self::Delimited(v) => {
+                let &[start, next] = v.get(i..)?.first_chunk()?;
+                Some(start as usize..(next - 1) as usize)
+            }
             Self::Compact(v) => v.get(i).map(|r| r.start as usize..r.end as usize),
             Self::Wide(v) => v.get(i).cloned(),
         }

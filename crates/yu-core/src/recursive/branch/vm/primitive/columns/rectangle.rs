@@ -4,6 +4,7 @@ use super::super::super::lists::FieldRanges;
 use super::super::fields::each_cell;
 
 mod ascii;
+mod plain;
 
 pub(crate) struct Rectangle {
     pub(crate) width: usize,
@@ -11,6 +12,11 @@ pub(crate) struct Rectangle {
 }
 
 pub(crate) fn rectangle(text: &str, sep: &str) -> Option<Rectangle> {
+    if let [byte] = sep.as_bytes()
+        && let Some(grid) = plain::read(text, *byte)
+    {
+        return Some(grid);
+    }
     if sep.is_empty() || text.contains('"') {
         return None;
     }
