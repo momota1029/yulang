@@ -168,6 +168,7 @@ impl Incremental {
             stats: InferenceStats::default(),
             compatible: false,
             insertion: None,
+            added_header: None,
             recordable: false,
             retained: Vec::new(),
         };
@@ -264,6 +265,9 @@ pub(in super::super) struct Revision<'a> {
     stats: InferenceStats,
     compatible: bool,
     insertion: Option<insertion::Insertion>,
+    // One verified new function header. Splice the shared prefix and
+    // suffix only on publication, just like the lexical name table.
+    added_header: Option<GreenNode>,
     recordable: bool,
     // First member of each validated component, in the old numbering.
     retained: Vec<usize>,
@@ -372,6 +376,34 @@ impl Revision<'_> {
         {
             return false;
         }
+        // A published lexical graph covers only an eligible function group.
+        // name_insertion witnesses an exact splice in a role-free file. In
+        // particular it cannot replace an old initializer or add a method.
+        let hint = self.previous_components().min(group.len());
+        if let Some(gap) = &self.name_insertion
+            && hint != 0
+            && self
+                .old
+                .edges
+                .as_ref()
+                .is_some_and(|e| e.len() == self.old.environment.len())
+            && group.len() == self.old.environment.len() + 1
+        {
+            let position = gap.statements.end - 1;
+            let at = group.partition_point(|f| f.position.unwrap() < position);
+            if group.get(at).is_some_and(|f| f.position == Some(position))
+                && let Some(header) = modules::binding_header(&items[position].green())
+                && modules::function_header(header)
+            {
+                self.insertion = Some(insertion::Insertion { at });
+                self.added_header = Some(header.to_owned());
+                if at < self.old.environment.len() {
+                    self.next.entries.reserve(hint);
+                }
+                self.retained.reserve(hint);
+                return true;
+            }
+        }
         let mut functions = 0;
         let mut values = false;
         let mut roles = false;
@@ -421,7 +453,6 @@ impl Revision<'_> {
                     .is_some_and(|n| n.kind() == K::BindingStatement)
             });
         if eligible {
-            let hint = self.previous_components().min(group.len());
             self.next.entries.reserve(hint);
             self.retained.reserve(hint);
         }
@@ -456,6 +487,18 @@ impl Revision<'_> {
         self.stats.solved += 1;
         if schedule.changed {
             return false;
+        }
+        if let [i] = *indices
+            && let Some(gap) = self.insertion
+            && self.added_header.is_some()
+            && let Some((old, scheme)) =
+                gap.shared_singleton(self.old, self.next, group, i, &schedule.edges[i])
+        {
+            assert!(group[i].inferred.set(scheme.clone()).is_ok());
+            self.retained.push(old);
+            self.stats.solved -= 1;
+            self.stats.reused += 1;
+            return true;
         }
         // Keep the common singleton and its first edge inside the entry.
         // Larger components retain the same membership and dependency order.
@@ -524,6 +567,21 @@ impl Revision<'_> {
         let shift = self
             .insertion
             .filter(|gap| gap.at < self.old.environment.len());
+        if let Some(header) = self.added_header.take() {
+            let at = self.insertion.expect("verified insertion").at;
+            self.next.environment = std::mem::take(&mut self.old.environment);
+            self.next.environment.insert(at, header);
+        }
+        // Compatible edits and appends preserve all old ordinals. When
+        // every old component survived, transfer the table in one move.
+        if shift.is_none()
+            && self.retained.len() == self.old.entries.len()
+            && !self.retained.is_empty()
+        {
+            std::mem::swap(&mut self.next.entries, &mut self.old.entries);
+            self.next.entries.extend(self.old.entries.drain());
+            return;
+        }
         for &old in &self.retained {
             let mut entry = self.old.entries.remove(&old).expect("retained component");
             if let Some(gap) = shift {

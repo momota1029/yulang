@@ -759,7 +759,7 @@ impl Prelude {
             math_type,
         } = surface;
         let root = root.clone();
-        let plain = revision.as_deref().is_some_and(|rev| rev.plain_script());
+        let plain = link.is_none() && revision.as_deref().is_some_and(|rev| rev.plain_script());
         let (aliases, record_sources) = match link {
             Some(link) => (link.type_aliases.clone(), link.alias_records.clone()),
             None if plain => Default::default(),
@@ -841,12 +841,18 @@ impl Prelude {
                     .flatten(),
             )
         };
+        let mut statements = Vec::new();
         if link.is_none() {
-            d.library = self.recursive_library(
-                stream,
-                &d.types,
-                revision.as_deref_mut().and_then(|r| r.objects()),
-            )?;
+            let cache = revision.as_deref_mut().and_then(|r| r.objects());
+            d.library = if plain {
+                // local::flat admitted only bindings and operator chains.
+                // Both passes can share the same red nodes in source order.
+                statements.reserve(root.green().children().len().div_ceil(2));
+                statements.extend(root.children());
+                self.recursive_library(|| statements.iter().cloned(), &d.types, cache)?
+            } else {
+                self.recursive_library(stream, &d.types, cache)?
+            };
         }
         if (testing || link.is_some() || test)
             && let Some(module) = &self.testing
@@ -970,11 +976,10 @@ impl Prelude {
         let mut sums = Vec::new();
         let mut cast_headers = Vec::new();
         let mut implementations = attached::Implementations::default();
-        let mut statements = Vec::new();
         let mut anchors = Vec::new();
         let headers = link.iter().flat_map(|l| l.headers.iter().cloned());
         let mut fixed_prefix = self.standard_entry && link.is_none() && !test && !testing && !flow;
-        for item in headers.chain(stream()) {
+        for item in headers.chain((!plain).then(stream).into_iter().flatten()) {
             if matches!(
                 item.kind(),
                 K::TypeDeclaration
@@ -1266,7 +1271,7 @@ impl Prelude {
         for (name, sum) in sums {
             d.declare_variants(&sum, name)?;
         }
-        if plain && link.is_none() {
+        if plain {
             // local::flat excludes type syntax and nominal declarations.
             // Keep the ordinary registry finalization for the prelude.
             kinds::install(&mut d, std::iter::empty)?;

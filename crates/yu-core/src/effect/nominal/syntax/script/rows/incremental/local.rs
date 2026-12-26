@@ -132,7 +132,32 @@ impl Snapshot {
 // The index is valid only for the checked flat grammar below. Include
 // parameters and uses (even of the prelude), not just exported names.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Index(rustc_hash::FxHashMap<rowan::GreenToken, usize>);
+pub(super) struct Index(rustc_hash::FxHashMap<Word, usize>);
+
+// bare_name admits only Identifier tokens. Index their exact bytes, so
+// a repeated occurrence can borrow its spelling without cloning a leaf.
+// Keep one parentless green token per distinct spelling.
+#[derive(Debug)]
+struct Word(rowan::GreenToken);
+
+impl std::borrow::Borrow<str> for Word {
+    fn borrow(&self) -> &str {
+        self.0.text()
+    }
+}
+
+impl std::hash::Hash for Word {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.text().hash(state);
+    }
+}
+
+impl PartialEq for Word {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.text() == other.0.text()
+    }
+}
+impl Eq for Word {}
 
 impl Index {
     pub(super) fn check(s: &Surface, names: usize) -> Option<Self> {
@@ -146,23 +171,23 @@ impl Index {
         .then_some(index)
     }
 
-    // bare_name accepts only Identifier tokens. Green leaves share storage
-    // without retaining their parents and compare by kind and exact text,
-    // even when the new window was parsed independently.
     fn absent(&self, name: &GreenTokenData) -> bool {
-        !matches!(name.text(), "my" | "our") && !self.0.contains_key(&name.to_owned())
+        !matches!(name.text(), "my" | "our") && !self.0.contains_key(name.text())
     }
 
     fn add(&mut self, name: &GreenTokenData) {
-        *self.0.entry(name.to_owned()).or_default() += 1;
+        if let Some(count) = self.0.get_mut(name.text()) {
+            *count += 1;
+        } else {
+            self.0.insert(Word(name.to_owned()), 1);
+        }
     }
 
     fn remove(&mut self, name: &GreenTokenData) {
-        let key = name.to_owned();
-        let n = self.0.get_mut(&key).expect("indexed identifier");
+        let n = self.0.get_mut(name.text()).expect("indexed identifier");
         *n -= 1;
         if *n == 0 {
-            self.0.remove(&key);
+            self.0.remove(name.text());
         }
     }
 }

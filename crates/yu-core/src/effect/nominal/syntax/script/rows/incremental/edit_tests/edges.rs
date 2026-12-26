@@ -19,6 +19,10 @@ fn check(s: &Incremental, source: &str, resolved: usize, copied: usize) {
     let cold = initial(source);
     assert_eq!(s.previous.edges, cold.previous.edges, "{source}");
     assert_eq!(s.previous.order, cold.previous.order, "{source}");
+    assert_eq!(
+        s.previous.environment, cold.previous.environment,
+        "{source}"
+    );
     assert_eq!(s.previous.entries.len(), cold.previous.entries.len());
     let root = &s.previous.surface.as_ref().unwrap().1.root;
     let statements = root
@@ -53,6 +57,46 @@ fn check(s: &Incremental, source: &str, resolved: usize, copied: usize) {
             &super::super::local::Index::check(old, 0),
             "{source}"
         );
+    }
+}
+
+#[test]
+fn singleton_keys_preserve_order_multiplicity_and_scheme_identity() {
+    let base = "our f x = x\nour g x = x\nour pair x = f (g (f x))\nour decoy x = 2\nsay (pair 7)";
+    let next = base.replace("our g", "our extra y = y\nour g");
+    for fault in 0..5 {
+        let mut s = initial(base);
+        let entries = &mut s.previous.entries;
+        let decoy = entries[&3].output[0].clone();
+        let deps = &mut entries.get_mut(&2).unwrap().inputs.dependencies;
+        assert_eq!(deps.iter().map(|d| d.0).collect::<Vec<_>>(), [0, 1, 0]);
+        match fault {
+            0 => (),
+            1 => deps.swap(0, 1),
+            2 => {
+                deps.pop();
+            }
+            3 => deps[0].1.0 = decoy,
+            _ => deps.push((3, super::super::Interface(decoy))),
+        }
+        assert_eq!(compare(&mut s, &next), "7\n");
+        assert_eq!(s.stats().solved, if fault == 0 { 1 } else { 2 });
+        check(&s, &next, 1, 3);
+    }
+}
+
+#[test]
+fn recursive_singleton_skips_only_its_unresolved_self_edge() {
+    let base = "our leaf x = x\nour cycle x = cycle (leaf x)\nsay (leaf 8)";
+    let mut s = initial(base);
+    for src in [
+        format!("our head y = 1\n{base}"),
+        format!("our head y = 1\n{base}\n()\nour tail y = y"),
+    ] {
+        let count = s.previous.entries.len();
+        assert_eq!(compare(&mut s, &src), "8\n");
+        assert_eq!((s.stats().solved, s.stats().reused), (1, count));
+        check(&s, &src, 1, 2);
     }
 }
 

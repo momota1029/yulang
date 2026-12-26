@@ -2,7 +2,8 @@
 //! Remap the lexical graph and final inference keys. Role evidence and
 //! executable objects keep their own checks.
 use super::{
-    Candidates, Change, Component, Definition, Inputs, K, Rc, Snapshot, same_tree, spellings,
+    Arc, Candidates, Change, Component, Definition, Inputs, K, Rc, Scheme, Snapshot, same_tree,
+    spellings,
 };
 use rowan::{GreenNodeData, GreenTokenData, Language, NodeOrToken};
 use yu_syntax::YulangLanguage;
@@ -123,6 +124,48 @@ impl Insertion {
         }
     }
 
+    // For a verified flat splice, statement i is child 2*i (the other
+    // children are LF tokens). Green children have constant-time nth.
+    // Compare the exact same inputs as lookup without building an owned
+    // key or reopening ancestors. Skip only targets without a scheme.
+    pub(super) fn shared_singleton<'a>(
+        self,
+        old: &'a Snapshot,
+        new: &Snapshot,
+        group: &[Rc<Definition>],
+        i: usize,
+        edges: &[usize],
+    ) -> Option<(usize, &'a Arc<Scheme>)> {
+        let key = self.previous(i)?;
+        let hit = old.entries.get(&key)?;
+        let ([(member, syntax)], [scheme]) = (&hit.inputs.members[..], &hit.output[..]) else {
+            return None;
+        };
+        let root = new.surface.as_ref()?.1.root.green();
+        let item = root.children().nth(2 * group[i].position?)?.into_node()?;
+        if *member != key || !std::ptr::eq(item, &**syntax) {
+            return None;
+        }
+        let current = edges
+            .iter()
+            .filter_map(|&j| Some((j, group[j].inferred.get()?)));
+        self.same_dependencies(&hit.inputs, current)
+            .then_some((key, scheme))
+    }
+
+    fn same_dependencies<'a>(
+        self,
+        previous: &Inputs,
+        mut current: impl Iterator<Item = (usize, &'a Arc<Scheme>)>,
+    ) -> bool {
+        let mut saved = previous.dependencies.iter();
+        current.all(|(target, scheme)| {
+            saved.next().is_some_and(|(j, interface)| {
+                self.previous(target) == Some(*j) && Arc::ptr_eq(scheme, &interface.0)
+            })
+        }) && saved.next().is_none()
+    }
+
     pub(super) fn lookup<'a>(
         self,
         old: &'a Snapshot,
@@ -140,11 +183,10 @@ impl Insertion {
                 .iter()
                 .zip(&previous.members)
                 .all(|((i, a), (j, b))| self.previous(*i) == Some(*j) && same_tree(a, b))
-            || !inputs
-                .dependencies
-                .iter()
-                .map(|(i, s)| (self.previous(*i), s))
-                .eq(previous.dependencies.iter().map(|(i, s)| (Some(*i), s)))
+            || !self.same_dependencies(
+                previous,
+                inputs.dependencies.iter().map(|(i, s)| (*i, &s.0)),
+            )
         {
             return None;
         }
@@ -222,13 +264,16 @@ pub(super) fn lexical_tokens(
     accept: impl Fn(&rowan::GreenTokenData) -> bool,
     mut identifier: impl FnMut(&GreenTokenData),
 ) -> bool {
+    // Keep only siblings still to be visited. A chain of last children
+    // needs no stack entries, even for deeply nested applications.
     let mut stack = smallvec::SmallVec::<[_; 12]>::new();
-    stack.push(root.children());
-    while let Some(parts) = stack.last_mut() {
+    let mut parts = root.children();
+    loop {
         match parts.next() {
-            None => {
-                stack.pop();
-            }
+            None => match stack.pop() {
+                Some(rest) => parts = rest,
+                None => return true,
+            },
             Some(NodeOrToken::Token(t)) => {
                 if Some(t.text()) == forbidden
                     || t.kind() == K::SigilIdentifier.into()
@@ -264,9 +309,11 @@ pub(super) fn lexical_tokens(
                 ) {
                     return false;
                 }
-                stack.push(n.children());
+                if parts.len() != 0 {
+                    stack.push(parts);
+                }
+                parts = n.children();
             }
         }
     }
-    true
 }

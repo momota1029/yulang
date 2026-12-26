@@ -1067,8 +1067,10 @@ impl Link {
     }
 
     pub fn stream<'a>(link: Option<&'a Link>, root: &'a Node) -> impl Iterator<Item = Node> + 'a {
-        root.children()
-            .filter(move |_| link.is_none())
+        link.is_none()
+            .then(|| root.children())
+            .into_iter()
+            .flatten()
             .chain(link.into_iter().flat_map(|l| l.items.iter().cloned()))
     }
 
