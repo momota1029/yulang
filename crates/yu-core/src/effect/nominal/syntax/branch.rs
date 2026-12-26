@@ -450,7 +450,7 @@ impl<A> Scope<'_, A> {
         if let Some(functions) = self.functions {
             return functions
                 .get(id)
-                .map(|(_, i)| Name::Function(*i))
+                .map(|&i| Name::Function(i))
                 .ok_or_else(|| error(n, Cause::Unknown(id.to_owned())));
         }
         match self.names.get(id) {

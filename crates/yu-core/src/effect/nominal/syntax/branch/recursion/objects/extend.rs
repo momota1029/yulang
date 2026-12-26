@@ -1,8 +1,8 @@
 //! Extend a closed library by one fresh unary binding. No old body can
 //! mention the added name, so only the new vertex can introduce a cycle.
-use super::super::{Library, Prelude, Symbols, function_scope, methods};
-use super::{Edits, K, Node, Object, Objects, Rc, same_tree};
-use crate::effect::nominal::syntax::{declarations, modules::binding_header};
+use super::super::{Library, Prelude, Site, Slot, Symbols, function_scope, methods};
+use super::{Edits, K, Node, Object, Objects, Rc};
+use crate::effect::nominal::syntax::declarations;
 
 impl Objects {
     // The local parser verified the old file and the splice. Check each
@@ -22,37 +22,32 @@ impl Objects {
         let size = old + 1;
         let mut symbols = Symbols::with_capacity(size);
         let mut names = Vec::with_capacity(size);
-        let mut objects = Vec::with_capacity(size);
-        let mut slots = Vec::with_capacity(size);
+        let mut sites = Vec::with_capacity(size);
         let mut gap = None;
         for (position, item) in items.enumerate() {
             let i = names.len();
-            let (name, rhs, saved) = if position == statement {
+            let (name, site) = if position == statement {
                 let (name, param, rhs) = lib.recursive_binding(&item, types).ok()?;
                 gap = Some((i, param.filter(|p| !p.annotated())?, rhs.clone()));
-                (Rc::<str>::from(name), rhs, None)
+                (Rc::<str>::from(name), Site::Body(rhs))
             } else if item.kind() == K::BindingStatement {
                 let prev = i - usize::from(gap.is_some());
                 let entry = self.slots.get(prev)?.as_ref()?;
-                let rhs = item.last_child()?.first_child()?;
-                if entry.body.param.annotated()
-                    || !same_tree(&entry.body.header, binding_header(&item.green())?)
-                    || !same_tree(&entry.body.rhs, &rhs.green())
-                {
+                if entry.body.param.annotated() {
                     return None;
                 }
-                (self.names[prev].clone(), rhs, Some(entry))
+                let site = Site::retained(item, &entry.body.header, &entry.body.rhs)?;
+                (self.names[prev].clone(), site)
             } else if item.kind() == K::OperatorChain {
                 continue;
             } else {
                 return None;
             };
-            if symbols.insert(name.clone(), (rhs.clone(), i)).is_some() {
+            if symbols.insert(name.clone(), i).is_some() {
                 return None;
             }
             names.push(name);
-            slots.push(saved);
-            objects.push(rhs);
+            sites.push(site);
         }
         let (at, param, rhs) = gap?;
         if names.len() != size {
@@ -66,9 +61,11 @@ impl Objects {
         }
         let mut next = Self {
             names: Rc::new(names),
-            slots: slots
-                .into_iter()
-                .map(|s| s.map(|entry| entry.shifted(at)))
+            slots: self.slots[..at]
+                .iter()
+                .chain([&None])
+                .chain(&self.slots[at..])
+                .map(|s| s.as_ref().map(|entry| entry.shifted(at)))
                 .collect(),
             reindexed: old,
             ..Self::default()
@@ -99,8 +96,8 @@ impl Objects {
         let objects = next
             .slots
             .iter()
-            .zip(objects)
-            .map(|(slot, site)| slot.clone().map(|f| (Object::Shared(f), site)))
+            .zip(sites)
+            .map(|(slot, site)| slot.clone().map(|f| Slot::new(Object::Shared(f), site)))
             .collect();
         let library = Library {
             symbols,
@@ -147,6 +144,10 @@ mod tests {
         assert_eq!(library.compiled, active, "{text}");
         assert_eq!(library.compiled, full.compiled);
         assert_eq!(library.symbols, full.symbols);
+        for (name, &id) in &full.symbols {
+            let expected = full.objects[id].as_ref().unwrap().site.body();
+            assert_eq!(library.symbol(name, expected), Some(id));
+        }
         library.complete(std::iter::empty()).unwrap();
         full.complete(std::iter::empty()).unwrap();
         assert_eq!(library.addresses, full.addresses);
@@ -183,7 +184,17 @@ mod tests {
             let mut full = lib
                 .recursive_library(|| root.children(), &lib.exports, None)
                 .unwrap();
-            let (site, symbol) = added.symbols["gap"].clone();
+            let symbol = added.symbols["gap"];
+            let [a, site, b] = [0, 2, 3].map(|i| {
+                root.children()
+                    .nth(i)
+                    .unwrap()
+                    .last_child()
+                    .unwrap()
+                    .first_child()
+                    .unwrap()
+            });
+            Library::take_opened_bodies();
             assert_eq!(symbol, 1);
             if active {
                 added.activate(symbol).unwrap();
@@ -191,16 +202,45 @@ mod tests {
             }
             let checked = inferred.then_some(&site);
             added.complete_added(symbol, checked.into_iter()).unwrap();
-            full.complete(
-                [&added.symbols["a"].0, &added.symbols["b"].0]
-                    .into_iter()
-                    .chain(checked),
-            )
-            .unwrap();
+            assert_eq!(Library::take_opened_bodies(), 0);
+            full.complete([&a, &b].into_iter().chain(checked)).unwrap();
             assert_eq!(added.addresses, full.addresses);
             assert_eq!(added.sites, full.sites);
             assert_eq!(added.functions.len(), usize::from(!inferred));
         }
+    }
+
+    #[test]
+    fn a_shifted_site_keeps_its_occurrence_even_after_linking() {
+        let lib = Prelude::standard().unwrap();
+        let old = check(
+            Objects::default(),
+            "our a x = 7\nsay (a 0)\nour b x = 7",
+            None,
+            false,
+            &[false; 2],
+        );
+        let text = "our a x = 7\nsay (a 0)\nour café z = 9\nour b x = 7";
+        let root = lib.parse(text.into()).unwrap();
+        Library::take_opened_bodies();
+        let (mut library, next) = old.extend(lib, &lib.exports, root.children(), 2).unwrap();
+        assert!(next.acyclic_extension());
+        assert_eq!(Library::take_opened_bodies(), 0);
+        let [a, gap, b] = [0, 2, 3].map(|i| root.children().nth(i).unwrap());
+        let rhs = |item: &Node| item.last_child().unwrap().first_child().unwrap();
+        let first = library.declaration_body("a", &a).unwrap().0;
+        assert_eq!(first.ancestors().last().unwrap(), root);
+        assert_eq!(first, rhs(&a));
+        assert_eq!(Library::take_opened_bodies(), 1);
+        library.complete([&first, &rhs(&gap)].into_iter()).unwrap();
+        assert_eq!(library.sites, [rhs(&b)]);
+        assert_eq!(library.sites[0].ancestors().last().unwrap(), root);
+        assert_eq!(library.sites[0].text_range(), rhs(&b).text_range());
+        assert_eq!(library.activate(2).unwrap(), 1);
+        assert_eq!(library.symbol("b", &first), None);
+        assert_eq!(library.symbol("b", &rhs(&b)), Some(2));
+        assert_eq!(library.declaration_body("b", &b).unwrap().0, rhs(&b));
+        assert_eq!(Library::take_opened_bodies(), 1);
     }
 
     #[test]

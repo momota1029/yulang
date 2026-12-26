@@ -6,11 +6,13 @@ use crate::recursive::{branch::Union, graph};
 use std::{collections::HashSet, rc::Rc};
 mod header;
 mod objects;
+mod site;
 use header::Parameter;
 use objects::Object;
 pub(in super::super) use objects::{Cache as ObjectCache, Objects};
+use site::Site;
 
-pub(super) type Symbols = HashMap<Rc<str>, (Node, usize)>;
+pub(super) type Symbols = HashMap<Rc<str>, usize>;
 
 #[derive(Default)]
 pub(in super::super) struct Library {
@@ -19,7 +21,7 @@ pub(in super::super) struct Library {
     // Logical symbols are stable while parsing. Physical addresses are
     // assigned only to roots and their closed dependencies.
     symbols: Symbols,
-    objects: Vec<Option<(Object, Node)>>,
+    objects: Vec<Option<Slot>>,
     addresses: Vec<usize>,
     // Lifted arms belong to their declaring function. Only source
     // declarations can independently require a check at module end.
@@ -27,10 +29,26 @@ pub(in super::super) struct Library {
     compiled: Vec<bool>,
 }
 
+// Unavailable candidates have no slot. Linking consumes the object,
+// but later lexical reads still need the same source occurrence.
+struct Slot {
+    object: Option<Object>,
+    site: Site,
+}
+
+impl Slot {
+    fn new(object: Object, site: Site) -> Self {
+        Self {
+            object: Some(object),
+            site,
+        }
+    }
+}
+
 impl Library {
     pub fn symbol(&self, name: &str, body: &Node) -> Option<usize> {
-        let (site, id) = self.symbols.get(name)?;
-        (site == body).then_some(*id)
+        let &id = self.symbols.get(name)?;
+        (self.objects[id].as_ref()?.site.body() == body).then_some(id)
     }
 
     pub fn compiled_symbol(&self, name: &str, body: &Node) -> Option<usize> {
@@ -38,14 +56,14 @@ impl Library {
         self.compiled[id].then_some(id)
     }
 
-    // The library already opened the sole expression of this binding.
-    // Reuse its current cursors only for this exact occurrence. Names
-    // alone cannot distinguish shadows or identify the current parent.
+    // Names alone cannot distinguish shadows. Open only the body of
+    // this exact occurrence, including after its code has been linked.
     pub fn declaration_body(&self, name: &str, item: &Node) -> Option<(Node, Option<usize>)> {
-        if let Some((site, id)) = self.symbols.get(name)
-            && site.parent().and_then(|p| p.parent()).as_ref() == Some(item)
+        if let Some(&id) = self.symbols.get(name)
+            && let Some(slot) = &self.objects[id]
+            && slot.site.belongs_to(item)
         {
-            return Some((site.clone(), self.compiled[*id].then_some(*id)));
+            return Some((slot.site.body().clone(), self.compiled[id].then_some(id)));
         }
         let body = item.last_child()?.first_child()?;
         let entry = self.compiled_symbol(name, &body);
@@ -79,8 +97,9 @@ impl Library {
             .take(self.declarations)
             .enumerate()
             .filter_map(|(i, f)| {
-                let (_, site) = f.as_ref()?;
-                (!sites.contains(site)).then_some(i)
+                let slot = f.as_ref()?;
+                slot.object.as_ref()?;
+                (!sites.contains(slot.site.body())).then_some(i)
             })
             .collect::<Vec<_>>();
         self.link(rest)
@@ -95,8 +114,9 @@ impl Library {
         mut checked: impl Iterator<Item = &'a Node>,
     ) -> Result<(), Diagnostic> {
         debug_assert!(symbol < self.declarations);
-        if let Some((_, site)) = &self.objects[symbol]
-            && !checked.any(|s| s == site)
+        if let Some(slot) = &self.objects[symbol]
+            && slot.object.is_some()
+            && !checked.any(|s| s == slot.site.body())
         {
             self.link([symbol])?;
         }
@@ -112,7 +132,7 @@ impl Library {
         self.objects.extend(
             group
                 .into_iter()
-                .map(|(f, n)| Some((Object::Owned(f, None), n))),
+                .map(|(f, n)| Some(Slot::new(Object::Owned(f, None), Site::Body(n)))),
         );
         self.addresses.resize(self.objects.len(), 0);
         self.link([root])?;
@@ -137,12 +157,14 @@ impl Library {
         }
         let mut cursor = 0;
         while let Some(&id) = queue.get(cursor) {
-            let (object, site) = self.objects[id].take().expect("closed dependency");
+            let slot = self.objects[id].as_mut().expect("closed dependency");
+            let object = slot.object.take().expect("first activation");
+            let site = slot.site.body();
             let f = object
                 .relocate(|target| activate(target, &mut queue))
-                .ok_or_else(|| unsupported(&site))?;
+                .ok_or_else(|| unsupported(site))?;
             self.functions.push(f);
-            self.sites.push(site);
+            self.sites.push(site.clone());
             cursor += 1;
         }
         Ok(())
@@ -221,7 +243,7 @@ impl Prelude {
         let mut symbols: Symbols = candidates
             .iter()
             .enumerate()
-            .map(|(i, (name, _, rhs))| (name.clone(), (rhs.clone(), i)))
+            .map(|(i, (name, ..))| (name.clone(), i))
             .collect();
         let methods = methods::Methods::default();
         let mut scope = function_scope(self, types, &symbols, &methods);
@@ -285,7 +307,10 @@ impl Prelude {
             .enumerate()
             .filter_map(|(i, b)| b.is_none().then_some(i));
         let parts = graph::partition(&edges, unavailable);
-        let mut library = Library::default();
+        let mut library = Library {
+            objects: Vec::with_capacity(sites.len()),
+            ..Library::default()
+        };
         let mut roots = Vec::new();
         for (i, (name, site)) in sites.into_iter().enumerate() {
             let group = parts.index[i];
@@ -300,9 +325,10 @@ impl Prelude {
                 if parts.members[group].len() > 1 || edges[i].contains(&i) {
                     roots.push(i);
                 }
-                library
-                    .objects
-                    .push(Some((bodies[i].take().expect("closed"), site)));
+                library.objects.push(Some(Slot::new(
+                    bodies[i].take().expect("closed"),
+                    Site::Body(site),
+                )));
             } else {
                 if let Some(name) = name {
                     symbols.remove(&name);

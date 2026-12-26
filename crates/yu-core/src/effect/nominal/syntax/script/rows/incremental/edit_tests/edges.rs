@@ -282,6 +282,7 @@ fn never_inherit_a_plain_index_across_an_import_or_annotation() {
 
 #[test]
 fn public_schemes_do_not_open_their_definitions() {
+    use crate::effect::nominal::syntax::branch::recursion::Library;
     let base = "our leaf x = 7\nmy relay x = leaf x\nour twice x = relay (relay x)\nour idle x = x";
     for (suffix, opened, stdout) in [
         ("", 0, ""),
@@ -300,8 +301,10 @@ fn public_schemes_do_not_open_their_definitions() {
             let old = s.previous.entries.len();
             src.insert_str(at, line);
             Deferred::take_counts();
+            Library::take_opened_bodies();
             assert_eq!(compare(&mut s, &src), stdout);
             assert_eq!(Deferred::take_counts(), (old, opened));
+            assert_eq!(Library::take_opened_bodies(), opened);
             assert_eq!((s.stats().solved, s.stats().reused), (1, old));
             check(&s, &src, 1, 3);
         }

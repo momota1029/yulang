@@ -219,6 +219,7 @@ fn utf8_names_use_byte_offsets_and_reject_cuts_inside_a_scalar() {
 #[test]
 #[ignore = "paired local and full parsing of a 1024-function script"]
 fn paired_declaration_parse() {
+    use crate::effect::nominal::syntax::branch::recursion::Library;
     use std::{fmt::Write, time::Instant};
     let mut base = String::from("our leaf x = 1\n");
     for i in 0..1023 {
@@ -251,6 +252,7 @@ fn paired_declaration_parse() {
                 }
                 Declaration::take_opened_lists();
                 Deferred::take_counts();
+                Library::take_opened_bodies();
                 let start = Instant::now();
                 let (script, types) = s.inspect_edit(at..at, insert).unwrap();
                 let elapsed = start.elapsed().as_nanos();
@@ -266,6 +268,7 @@ fn paired_declaration_parse() {
                     assert_eq!(stats.reused_components, 1024);
                     assert_eq!(Declaration::take_opened_lists(), (2, 0));
                     assert_eq!(Deferred::take_counts(), (1024, 2));
+                    assert_eq!(Library::take_opened_bodies(), 2);
                     assert_eq!(
                         (stats.generated_objects, stats.reindexed_objects),
                         (1, 1024)
