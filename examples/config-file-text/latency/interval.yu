@@ -1,0 +1,96 @@
+// yulang run bins.yu -- a.txt b.txt > bins.txt
+// yulang paper --strip-source interval.yu -o interval.html
+// yulang run interval.yu -o interval.pdf
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::inputs::*
+use std::mark::jlreq::{*, figure}
+
+// bins.yu has already visited the log lines. Each row holds the count and
+// sum for all durations at least t. The last row includes everything >= 100.
+my read(s:str) = case s.to_int:
+    just n if not (n < 0) -> n
+    _ -> builtin::abort "集計値には 0 以上の整数を指定してください。"
+my empty: list (int,int) = []
+my add data (line:str) = case line.trim_end.split "|":
+    [""] -> data
+    [t,n,s] if read t == builtin::length data -> data + [(read n,read s)]
+    _ -> builtin::abort "集計表には下限、件数、合計を順に書いてください。"
+my rows = (resource::read "bins.txt").lines.fold empty add
+my valid(i:int) =
+    my (n,s) = rows[i]
+    if i == 100: not (s < 100*n) and (n > 0 or s == 0)
+    else:
+        my (next,total) = rows[i+1]
+        not (n < next) and s-total == i*(n-next)
+my points = if builtin::length rows == 101:
+    if rows[0].0 > 0 and (0..<101).fold true (\ok i -> ok and valid i): rows
+    else: builtin::abort "件数か合計が集計の条件に合いません。"
+else: builtin::abort "下限 0 から 100 の全行が必要です。"
+
+my last = slider "b" "上限 b" 0 99 45
+my first = up_to "a" "下限 a" 0 last 41
+my numeral(n:int) = math {mathml:"<mn>%{n}</mn>",}
+my size = points[0].0
+my all = numeral size
+my difference(f) = formula:
+    my (a,b) = (value first, value last)
+    numeral(f(points[a]) - f(points[b+1]))
+my count = difference: \(n,s) -> n
+my total = difference: \(n,s) -> s
+
+my chart() =
+    my navy = ink 37 63 82
+    my grid = ink 203 219 223
+    my x(t:int) = 2200 + 194*t
+    my y(n:int) = 8240 - builtin::int_div(5960*n,size)
+    my p(t:int) = pt(x t,y(points[t].0))
+    my step path i =
+        if points[i-1].0 == points[i].0: path
+        else: path + [pt(x i,y(points[i-1].0)),p i]
+    my steps = (1..<101).fold [p 0] step + [p 100]
+    my mark(t:int,color,at:int,label:str) =
+        text_at(size=970,ink=color,pt(x at,870),label)
+        paint pen(width=68,dash=118,gap=90,color):line(pt(x t,1870),pt(x t,8430))
+        paint solid(color):ellipse(p t,161,161)
+    drawing 23100 9810:
+        for i in 0..<5:
+            my n = builtin::int_div(size*i,4)
+            if i == 0 or n > builtin::int_div(size*(i-1),4):
+                paint pen(width=37,grid):line(pt(x 0,y n),pt(x 100,y n))
+                my digits = n.show
+                my em = if digits.len > 3: builtin::int_div(2580,digits.len) else: 860
+                text_at(size=em,align="end",ink=navy,pt(1570,(y n)+70),digits)
+        for i in 0..<6:
+            my t = i*20
+            text_at(size=860,ink=navy,pt(x t,9120),t.show)
+        paint pen(width=86,navy):polyline steps
+        layer:
+            my a = value first
+            mark(a,ink 0 115 105,23,"a = %{a}")
+        layer:
+            my b = value last
+            mark(b+1,ink 181 78 30,73,"b + 1 = %{b+1}")
+
+write_japanese(em=11, leading=18, chars=42, lines=41, manuscript::get())
+
+...
+
+応答時間がちょうど $41$ ミリ秒だったリクエストを数えたい。毎回ログを先頭から読み返す必要はあるだろうか。
+
+GET リクエスト $\all;$ 件の応答時間を整数のミリ秒で記録した。$t$ ミリ秒以上かかった件数を $N(t)$、その応答時間の合計を $T(t)$ ミリ秒とする。
+
+\figure:interval[横軸は下限（ミリ秒）、縦軸は件数。緑の点が $N(a)$、橙の点が $N(b+1)$。]{\chart()}
+
+下限を $a$、上限を $b$ として、両端を含めて数える。$b$ ミリ秒の応答を残すには、$b+1$ ミリ秒以上の分を引けばよい。選んだ範囲の件数と合計は、それぞれ
+
+$$
+N(a)-N(b+1) &= \count; \
+T(a)-T(b+1) &= \total;
+$$
+
+まず $(a,b)=$\example("a=41&b=45")[$(41,45)$] から \example("a=41&b=41")[$(41,41)$] に変えて、ちょうど $41$ ミリ秒のものだけを選ぼう。合計は件数の $41$ 倍になる。では \example("a=42&b=45")[$(42,45)$] に残るのは何件だろう。
+
+はじめに応答時間ごとの件数を数え、大きい方から足して $N$ と $T$ の表を作っておく。あとは、この範囲ならそれぞれ表の二か所の差で求められる。

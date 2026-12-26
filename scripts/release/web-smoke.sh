@@ -30,7 +30,7 @@ logs="$examples/config-file-text"
 PATH="$work/no-tools" "$bin" run "$logs/slowest.yu" -- "$logs/access.txt" > summary
 grep -Fq 'requests=3 total=120ms peak=72ms /api/orders' summary
 latency="$logs/latency"
-for file in README.md build.sh check.sh curve.yu; do test -s "$latency/$file"; done
+for file in README.md build.sh check.sh curve.yu interval.yu; do test -s "$latency/$file"; done
 PATH="$work/no-tools" "$bin" run "$latency/bins.yu" -- "$latency/a.txt" "$latency/b.txt" > bins.txt
 grep -Fq '41|9|638' bins.txt
 grep -Fq '42|6|515' bins.txt
@@ -75,6 +75,10 @@ if [[ -d "$bin_dir/../share/yulang/fonts" ]]; then
   PATH="$work/no-tools" "$bin" paper --strip-source --slider "41 ms" curve.yu curve.html "41 ms" "42 ms"
   grep -Fq 'aria-valuetext="41 ms"' curve.html
   grep -Fq '<mfrac>' curve.html
+  cp "$latency/interval.yu" interval.yu
+  PATH="$work/no-tools" "$bin" paper --strip-source interval.yu -o interval.html
+  grep -Fq "data-paper-example='a=41&amp;b=41'" interval.html
+  grep -Fq '<mn>168</mn>' interval.html
   mkdir live
   PATH="$work/no-tools" "$bin" paper --strip-source --input "下限=limit.txt" --input requests.txt --preset 42 --preset 50 article/response.yu live/response.html
   grep -Fq '<section data-paper-input hidden' live/response.html

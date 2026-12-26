@@ -124,6 +124,10 @@ my a4 = formula:
 bin/yulang paper --strip-source share/yulang/examples/paper/rectangle.yu -o rectangle.html
 ```
 
+[応答時間の区間を選ぶ例](../../../examples/config-file-text/latency/README.md)では、
+先に `fold_lines` と文字列パターンでログを集計しておく。原稿は 101 行の集計表を読み、
+選んだ区間の件数と合計を求める。図の二つの点はそれぞれ片方の入力だけで位置が決まる。
+
 球面の例では、本文に `\example("d=7&k=3")[$(7,3)$]` と書くと、指定した箇所がリンクになる。
 入力名は英字で始まる半角英数字、`_`、`-` の列。リンクには全入力の有効な値を一つずつ指定する。
 `projection.html#d=7&k=3` のように URL で値を共有できる。
