@@ -14,7 +14,7 @@ pub(crate) struct Rectangle {
 pub(crate) fn rectangle(text: &str, sep: &str) -> Option<Rectangle> {
     // Reject quoted input before allocating any speculative offsets,
     // even if the first quote follows a large unquoted prefix.
-    if sep.is_empty() || text.contains('"') {
+    if sep.is_empty() || has_quote(text) {
         return None;
     }
     if let [byte] = sep.as_bytes()
@@ -30,6 +30,16 @@ pub(crate) fn rectangle(text: &str, sep: &str) -> Option<Rectangle> {
         return ascii::read(text, *byte);
     }
     general(text, sep)
+}
+
+fn has_quote(text: &str) -> bool {
+    // Reduce all comparisons in a block before testing the result.
+    // Keep the short tail and small inputs on the byte search.
+    let (blocks, tail) = text.as_bytes().as_chunks::<128>();
+    blocks
+        .iter()
+        .any(|block| block.iter().fold(false, |seen, &b| seen | (b == b'"')))
+        || tail.contains(&b'"')
 }
 
 // Retain native offsets for large files and general grapheme splitting.
@@ -69,6 +79,19 @@ fn general(text: &str, sep: &str) -> Option<Rectangle> {
 mod tests {
     use super::super::super::{Value, cells};
     use super::*;
+
+    #[test]
+    fn quote_search_covers_whole_blocks_and_the_tail() {
+        for len in [0, 1, 127, 128, 129, 255, 256, 257] {
+            let mut bytes = vec![b'a'; len];
+            assert!(!has_quote(str::from_utf8(&bytes).unwrap()));
+            for i in 0..len {
+                bytes[i] = b'"';
+                assert!(has_quote(str::from_utf8(&bytes).unwrap()));
+                bytes[i] = b'a';
+            }
+        }
+    }
 
     #[test]
     fn positions_match_trimmed_rows_and_reject_irregular_input() {
