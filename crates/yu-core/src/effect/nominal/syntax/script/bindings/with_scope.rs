@@ -113,7 +113,7 @@ fn build(
     }
     let mut members = Vec::with_capacity(entries.len());
     for (item, name, _) in entries {
-        let (_, rhs) = d.declaration(position, &item, None)?;
+        let (_, rhs) = d.declaration(position, BindingSyntax::read(&item)?, None)?;
         let (function, strict) = match rhs {
             Rhs::Function(f) => (Some(f), false),
             Rhs::Initializer { body, .. } => {

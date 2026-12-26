@@ -1014,7 +1014,9 @@ impl<'a> Compiler<'a> {
                     value = Src::Unit;
                     continue;
                 }
-                LocalStep::Value(item) | LocalStep::Functions(item) | LocalStep::Expr(item) => item,
+                LocalStep::Value(item, ..) | LocalStep::Functions(item) | LocalStep::Expr(item) => {
+                    item
+                }
             };
             if item.kind() == K::BindingStatement {
                 let def = Definition::read(self, &item)?;

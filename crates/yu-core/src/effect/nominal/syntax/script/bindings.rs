@@ -508,7 +508,7 @@ pub(super) enum LocalStep {
     Expr(Node),
     Functions(Node),
     Continue(Node, Node, Node),
-    Value(Node),
+    Value(Node, Node, Node),
 }
 
 impl LocalStep {
@@ -521,9 +521,53 @@ impl LocalStep {
         } else {
             match local_binding(&item)? {
                 (pat, rhs, Some(marker)) => Self::Continue(pat, rhs, marker),
-                (_, _, None) => Self::Value(item),
+                (pat, rhs, None) => Self::Value(item, pat, rhs),
             }
         })
+    }
+}
+
+// Keep the opened syntax through declaration checking. Only a local
+// value has already checked the body arity while looking for a marker.
+// Elsewhere the pattern and signature checks must still run first.
+struct BindingSyntax<'a> {
+    node: &'a Node,
+    head: Node,
+    pattern: Node,
+    body: Node,
+    rhs: Option<Node>,
+}
+
+impl<'a> BindingSyntax<'a> {
+    fn read(node: &'a Node) -> Check<Self> {
+        let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
+        let pattern = one(&head, K::Pattern)?;
+        Ok(Self {
+            node,
+            head,
+            pattern,
+            body,
+            rhs: None,
+        })
+    }
+
+    fn local(node: &'a Node, pattern: Node, rhs: Node) -> Check<Self> {
+        let head = pattern.parent().ok_or_else(|| unsupported(node))?;
+        let body = rhs.parent().ok_or_else(|| unsupported(node))?;
+        Ok(Self {
+            node,
+            head,
+            pattern,
+            body,
+            rhs: Some(rhs),
+        })
+    }
+
+    fn rhs(&self) -> Check<Node> {
+        match &self.rhs {
+            Some(rhs) => Ok(rhs.clone()),
+            None => single(&self.body),
+        }
     }
 }
 
@@ -775,10 +819,14 @@ impl Driver<'_> {
     }
 
     pub(super) fn statement(&mut self, env: &mut Env, node: &Node) -> Check<()> {
-        let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
-        let pat = one(&head, K::Pattern)?;
+        self.statement_syntax(env, BindingSyntax::read(node)?)
+    }
+
+    fn statement_syntax(&mut self, env: &mut Env, syntax: BindingSyntax<'_>) -> Check<()> {
+        let node = syntax.node;
+        let pat = &syntax.pattern;
         if !super::super::modules::function(node)
-            && let Some(shape) = scalar_initializer_alias(&pat)
+            && let Some(shape) = scalar_initializer_alias(pat)
         {
             // An alias on a scalar binding uses the same initial value,
             // type view and value restriction as its ordinary spelling.
@@ -787,8 +835,8 @@ impl Driver<'_> {
                 return Err(unsupported(&shape.head));
             }
             self.binding_name(&shape.head)?;
-            binders::distinct(&pat)?;
-            let (name, value) = self.binding(env, node, None)?;
+            binders::distinct(pat)?;
+            let (name, value) = self.binding_syntax(env, syntax, None)?;
             for (alias, _) in shape.aliases {
                 env.insert(alias, value.clone());
             }
@@ -798,21 +846,25 @@ impl Driver<'_> {
             self.stored.bind_projections(node, env);
             return Ok(());
         }
-        if pat.first_child().is_some_and(|x| {
-            matches!(
-                x.kind(),
-                K::ParenthesizedPattern | K::RecordPattern | K::ListPattern
-            )
-        }) {
-            binders::distinct(&pat)?;
+        if pat
+            .green()
+            .children()
+            .find_map(|c| c.into_node())
+            .is_some_and(|x| {
+                x.kind() == K::ParenthesizedPattern.into()
+                    || x.kind() == K::RecordPattern.into()
+                    || x.kind() == K::ListPattern.into()
+            })
+        {
+            binders::distinct(pat)?;
             // Evaluate the complete RHS in the old scope. Only defaults
             // may observe the bindings to their left within this pattern.
-            let value = self.expr(env, &single(&body)?)?;
-            self.bind_value_pattern(env, &pat, value, &body)?;
+            let value = self.expr(env, &syntax.rhs()?)?;
+            self.bind_value_pattern(env, pat, value, &syntax.body)?;
             self.stored.bind_projections(node, env);
             return Ok(());
         }
-        let (name, v) = self.binding(env, node, None)?;
+        let (name, v) = self.binding_syntax(env, syntax, None)?;
         if name != "_" {
             let v = match v {
                 Data::Function(_) | Data::Handler(_, None)
@@ -833,7 +885,17 @@ impl Driver<'_> {
         node: &Node,
         owner: Option<(&str, &[attached::FixedReceiver])>,
     ) -> Check<(String, Data)> {
-        let (name, rhs) = self.declaration(env.position, node, owner)?;
+        self.binding_syntax(env, BindingSyntax::read(node)?, owner)
+    }
+
+    fn binding_syntax(
+        &mut self,
+        env: &mut Env,
+        syntax: BindingSyntax<'_>,
+        owner: Option<(&str, &[attached::FixedReceiver])>,
+    ) -> Check<(String, Data)> {
+        let node = syntax.node;
+        let (name, rhs) = self.declaration(env.position, syntax, owner)?;
         let v = match rhs {
             Rhs::Function(value) => value,
             Rhs::Initializer {
@@ -917,10 +979,10 @@ impl Driver<'_> {
     fn declaration(
         &self,
         position: Option<usize>,
-        node: &Node,
+        syntax: BindingSyntax<'_>,
         owner: Option<(&str, &[attached::FixedReceiver])>,
     ) -> Check<(String, Rhs)> {
-        let [head, body] = children(node, [K::BindingHeader, K::BindingBody])?;
+        let node = syntax.node;
         let owner_node = node.parent().and_then(|p| {
             if p.kind() == K::Statement {
                 p.parent()
@@ -934,11 +996,11 @@ impl Driver<'_> {
                     || (p.kind() == K::IndentedStatementBlock
                         && p.parent().is_some_and(|m| m.kind() == K::ModDeclaration))
             });
-        let pattern = one(&head, K::Pattern)?;
+        let pattern = &syntax.pattern;
         let mut parts = pattern.children().peekable();
-        let mut id = parts.next().ok_or_else(|| unsupported(&pattern))?;
+        let mut id = parts.next().ok_or_else(|| unsupported(pattern))?;
         let initializer_aliases = owner.is_none() && !super::super::modules::function(node);
-        if initializer_aliases && let Some(shape) = scalar_initializer_alias(&pattern) {
+        if initializer_aliases && let Some(shape) = scalar_initializer_alias(pattern) {
             id = shape.head;
         } else {
             // Parentheses allow keyword spellings in a function head, e.g. (mod).
@@ -947,7 +1009,7 @@ impl Driver<'_> {
             }
         }
         if id.kind() != K::IdentifierPattern {
-            return Err(unsupported(&pattern));
+            return Err(unsupported(pattern));
         }
         let alias = references::key(&id);
         let mut name = match (alias.as_ref(), spellings(&id.green()).next()) {
@@ -959,10 +1021,10 @@ impl Driver<'_> {
             let field = parts
                 .next()
                 .filter(|n| n.kind() == K::PatternFieldTail)
-                .ok_or_else(|| unsupported(&pattern))?;
+                .ok_or_else(|| unsupported(pattern))?;
             Some(Receiver {
                 inherited: inherited.into(),
-                private: if tokens(&head).any(|t| t.kind() == K::MyKw) {
+                private: if tokens(&syntax.head).any(|t| t.kind() == K::MyKw) {
                     node.ancestors()
                         .find(|n| n.kind() == K::DeclarationCompanion)
                 } else {
@@ -1045,7 +1107,7 @@ impl Driver<'_> {
                 _ => return Err(unsupported(&part)),
             }
         }
-        let body = single(&body)?;
+        let body = syntax.rhs()?;
         let rhs = if receiver.is_some() || !params.is_empty() {
             if spellings(&id.green()).count() != 1 {
                 return Err(unsupported(&id));
@@ -1297,8 +1359,8 @@ impl Driver<'_> {
                     local.marker = Some((marker, k));
                     return self.expr(&mut local, &rhs);
                 }
-                LocalStep::Value(item) => {
-                    self.statement(&mut local, &item)?;
+                LocalStep::Value(item, pat, rhs) => {
+                    self.statement_syntax(&mut local, BindingSyntax::local(&item, pat, rhs)?)?;
                     Data::unit()
                 }
                 LocalStep::Expr(item) => self.expr(&mut local, &item)?,
@@ -1325,9 +1387,9 @@ pub(super) fn local_binding(item: &Node) -> Check<(Node, Node, Option<Node>)> {
             _ => None,
         }
     }
-    let [head, body] = children(item, [K::BindingHeader, K::BindingBody])?;
-    let pat = one(&head, K::Pattern)?;
-    let rhs = single(&body)?;
+    let syntax = BindingSyntax::read(item)?;
+    let rhs = syntax.rhs()?;
+    let pat = syntax.pattern;
     if !may_contain_marker(&rhs.green()) {
         return Ok((pat, rhs, None));
     }

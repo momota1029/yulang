@@ -1098,13 +1098,13 @@ fn ordinary_locals(
     let mut names = std::collections::BTreeSet::new();
     let mut bindings = Vec::new();
     for stmt in statements.filter(|n| n.kind() != K::BlockStatementSeparator) {
-        let item = match LocalStep::read(&stmt).ok()? {
+        let (item, pat) = match LocalStep::read(&stmt).ok()? {
             LocalStep::Expr(_) => continue,
-            LocalStep::Value(item) => item,
+            LocalStep::Value(item, pat, _) => (item, pat),
             _ => return None,
         };
-        let [head, _] = children(&item, [K::BindingHeader, K::BindingBody]).ok()?;
-        let pattern = one(&one(&head, K::Pattern).ok()?, K::IdentifierPattern).ok()?;
+        let head = pat.parent()?;
+        let pattern = one(&pat, K::IdentifierPattern).ok()?;
         let id = identifier(&pattern).ok()?;
         if !tokens(&head).map(|t| t.kind()).eq([K::MyKw, K::Equals])
             || !tokens(&pattern).map(|t| t.kind()).eq([K::Identifier])
