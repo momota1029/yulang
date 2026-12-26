@@ -151,8 +151,7 @@ pub table_block = float_block false "table"
 
 // The label belongs to the caption. Inserting a figure or moving a table
 // therefore updates forward references independently of theorem numbering.
-my float_caption kind name {ref = ""} (d: _ -> [typography] rows) =
-    my body = caption_body(fragment d)
+my labelled_caption kind name ref (body:rows) =
     my head = span {font:current(),kind:"heading",content:name,target:cite ("texdoc-"+kind) ref}
     my sep = (paper {site:"",}).render_inline ": "
     case body.items:
@@ -162,6 +161,10 @@ my float_caption kind name {ref = ""} (d: _ -> [typography] rows) =
                 rows {items:[start,head] + rest,}
             else: rows {items:[p,head] + sep.items + rest,}
         _ -> body
+my float_caption kind name {ref = "", numbered = true} (d: _ -> [typography] rows) =
+    my body = caption_body(fragment d)
+    if not numbered: plain_caption(kind, false, ref, body)
+    else: labelled_caption kind name ref body
 pub figcaption = float_caption "figure" "Figure "
 pub tablecaption = float_caption "table" "Table "
 

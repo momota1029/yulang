@@ -2136,6 +2136,19 @@ our caption_body(body: rows) =
                     _ -> rows {items:[intro]+body.items,}
         _ -> body
 
+// An unnumbered caption keeps the class's caption style without a counter,
+// a separator or a reference. Keep its owner for the LaTeX writer.
+our plain_caption(kind:str, japanese:bool, ref:str, body:rows) =
+    if not (ref == ""): builtin::abort "an unnumbered caption has no figure or table number"
+    case body.items:
+        [p,..rest] ->
+            if editor_latex or japanese:
+                my tag = if editor_latex: "caption-star-"+kind else: "caption"
+                my start = span {font:p.font,kind:"paragraph",content:"",target:cite "layout" tag}
+                rows {items:[start] + rest,}
+            else: body
+        _ -> body
+
 // A heading may contain an arbitrary inline phrase. Its numbering and
 // keep-with-next controls surround the whole phrase, including equations.
 our heading_anchor(h: span, numbered: bool, toc: bool, toc_title: str) =

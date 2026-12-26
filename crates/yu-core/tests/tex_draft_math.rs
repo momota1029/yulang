@@ -1889,6 +1889,59 @@ amsart(manuscript::get())
 }
 
 #[test]
+fn starred_captions_keep_their_place_without_stepping_the_float_counter() {
+    for (module, writer) in [("ams::article", "amsart"), ("js", "jsarticle")] {
+        let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::MODULE::*
+use std::mark::print::*
+WRITER(manuscript::get())
+...
+
+\link_to("setup")[See the setup] on page \page_ref:setup;.
+
+\subsubsection_title(ref="setup")[Setup]
+
+\figure_block:
+    A picture.
+
+    \figcaption(numbered=false):
+        A \strong[plain] note.
+
+    \figcaption(ref="actual"):
+        Data.
+
+\table_block:
+    \tablecaption(numbered=false):
+        Values.
+
+    Entries.
+
+\figcaption(numbered=false):
+    Standalone.
+"#
+        .replace("MODULE", module)
+        .replace("WRITER", writer);
+        let tex = render_latex(&source);
+        for expected in [
+            r"\usepackage{caption}",
+            r"\hyperref[setup]{See the setup}",
+            r"\pageref{setup}",
+            r"\subsubsection*{Setup}\label{setup}",
+            r"  \caption*{A \textbf{plain} note.}",
+            r"  \caption{Data.}\label{actual}",
+            r"  \caption*{Values.}",
+            r"\captionof*{figure}{Standalone.}",
+        ] {
+            assert!(tex.contains(expected), "missing {expected} in {tex}");
+        }
+        assert_eq!(tex.matches(r"\caption{").count(), 1, "{tex}");
+        assert!(!tex.contains(r"\usepackage{capt-of}"), "{tex}");
+    }
+}
+
+#[test]
 fn floating_japanese_figures_keep_fixed_placement_and_ordinary_captions() {
     let tex = render_latex(
         r#"use std::mark::format::*

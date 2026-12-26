@@ -595,17 +595,19 @@ pub long_caption(family: str, name: str, key: str, d: _ -> [typography] rows) =
         _ -> body
 
 // The class owns the caption separator and the numbering family.
-my caption_for kind long {ref = "", chapter = false, english = false} (d: _ -> [typography] rows) =
+my caption_for kind {ref = "", chapter = false, english = false, numbered = true} (d: _ -> [typography] rows) =
     my family = (if chapter: "texchap-" else: "texdoc-")+kind
     my name =
         if kind == "table": if english: "Table " else: "表"
         else: if english: "Fig. " else: "図"
-    if long: long_caption family name ref d
+    if not numbered: plain_caption(kind, true, ref, caption_body(fragment d))
     else:
         my body = figure_caption family name ref d
         case body.items:
             [p,h,..rest] -> rows {items:[p,h]+glue(900).items+rest,}
             _ -> body
-pub figcaption = caption_for "figure" false
-pub tablecaption = caption_for "table" false
-pub longcaption = caption_for "table" true
+pub figcaption = caption_for "figure"
+pub tablecaption = caption_for "table"
+pub longcaption {ref = "", chapter = false, english = false} (d: _ -> [typography] rows) =
+    my family = if chapter: "texchap-table" else: "texdoc-table"
+    long_caption family (if english: "Table " else: "表") ref d

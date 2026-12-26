@@ -1650,6 +1650,17 @@ HTTPS リンクは描画済みの段落内の範囲と宛先を別途与える�
 
 ### 編集後の原稿から LaTeX を作る〔確定、2026-12-24〕
 
+見出しの番号を出さずにリンク先を付けるには `\subsubsection_title(ref="setup")[準備]`
+のように書く。`std::mark::print::*` の `\link_to("setup")[準備に戻る]` は
+この見出しへ移動し、`\page_ref:setup;` は現在のページ番号を示す。LaTeX では
+`\subsubsection*{準備}\label{setup}`、`\hyperref[setup]{準備に戻る}`、`\pageref{setup}` になる。
+
+図表の説明に番号を付けない場合は `\figcaption(numbered=false):` または
+`\tablecaption(numbered=false):` を使う。本文は説明の行より 1 段深く置く。
+この説明には `ref` を付けず、図表番号も進めない。LaTeX では図表環境内に
+`\caption*{…}`、環境の外には `\captionof*{figure}{…}` または `\captionof*{table}{…}` を出力する。
+リンクと説明はいずれも既存の組版用の値と関数で表し、核の構文や評価規則は変えない。
+
 AMS 記事では論文クラス、見出し、定理の番号列、証明を編集後の内容から生成する。
 `\proof(title="Second proof"){…}` の表題には文字列を渡す。数式や相互参照を含むときは
 `\proof{\proof_heading[Proof of Lemma \number_ref:identity;] …}` とする。

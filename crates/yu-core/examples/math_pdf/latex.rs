@@ -294,6 +294,7 @@ struct Index {
     cited: BTreeSet<String>,
     manual: BTreeSet<String>,
     document_captions: BTreeSet<&'static str>,
+    starred_caption: bool,
     here_float: bool,
 }
 impl Index {
@@ -1036,6 +1037,30 @@ impl Paper {
                 }
                 "paragraph"
                     if part.family == "layout"
+                        && matches!(part.name, "caption-star-figure" | "caption-star-table") =>
+                {
+                    let env = part.name.trim_start_matches("caption-star-");
+                    let text = take_text(&mut spans, index)?;
+                    index.starred_caption = true;
+                    if !body.ends_with('\n') {
+                        body.push('\n');
+                    }
+                    if let Some(owner) = groups::active(&groups) {
+                        if env != owner {
+                            return Err("caption does not match its floating environment".into());
+                        }
+                        writeln!(body, r"\caption*{{{}}}", text.trim()).unwrap();
+                    } else {
+                        writeln!(
+                            body,
+                            r"\begingroup\captionof*{{{env}}}{{{}}}\endgroup\par",
+                            text.trim()
+                        )
+                        .unwrap();
+                    }
+                }
+                "paragraph"
+                    if part.family == "layout"
                         && matches!(part.name, "caption" | "long-caption") =>
                 {
                     let long = part.name == "long-caption";
@@ -1730,10 +1755,19 @@ impl Paper {
         if self.index.here_float {
             out.push_str("\\usepackage{float}\n");
         }
-        if document.contains("\\captionof{") {
+        // The caption package supplies both starred forms and captionof.
+        // Its caption renderer owns the separator on mixed numbered pages.
+        if self.index.starred_caption {
+            out.push_str("\\usepackage{caption}\n");
+            if self.page.as_ref().is_some_and(|page| !page.is_native()) {
+                out.push_str("\\captionsetup{font=small,labelsep=quad}\n");
+            }
+        } else if document.contains("\\captionof{") {
             out.push_str("\\usepackage{capt-of}\n");
         }
-        if document.contains("\\captionof{") || document.contains("\\caption{") {
+        if !self.index.starred_caption
+            && (document.contains("\\captionof{") || document.contains("\\caption{"))
+        {
             if let Some(page) = self.page.as_ref().filter(|p| !p.is_native()) {
                 // jsclasses captions use a 9/13 design and a full CJK cell
                 // after the number. Scale from the actual body font.
