@@ -9,6 +9,8 @@ use std::{ops::Range, sync::Arc};
 struct File<'a> {
     source: &'a str,
     blocks: Vec<Block>,
+    max_depth: usize,
+    has_recovery: bool,
 }
 
 // One direct root child, including interstitial tokens. A moved declaration
@@ -63,11 +65,14 @@ struct Output {
     pending: Vec<Entry>,
     rows: Vec<Entry>,
     offset: u32,
+    max_depth: usize,
+    has_recovery: bool,
 }
 
 impl SyntaxOutput for Output {
     fn start_node(&mut self, kind: SyntaxKind) {
         self.parents.push((kind, self.pending.len()));
+        self.max_depth = self.max_depth.max(self.parents.len());
     }
 
     fn checkpoint(&mut self) -> SyntaxOutputCheckpoint {
@@ -78,9 +83,11 @@ impl SyntaxOutput for Output {
         let first = *point.downcast_ref::<usize>().unwrap();
         assert!((self.parents.last().unwrap().1..=self.pending.len()).contains(&first));
         self.parents.push((kind, first));
+        self.max_depth = self.max_depth.max(self.parents.len());
     }
 
     fn token(&mut self, kind: SyntaxKind, text: &str) {
+        self.has_recovery |= kind == K::Error.into();
         let start = self.offset;
         self.offset = start
             .checked_add(u32::try_from(text.len()).unwrap())
@@ -96,6 +103,10 @@ impl SyntaxOutput for Output {
 
     fn finish_node(&mut self) {
         let (kind, first) = self.parents.pop().unwrap();
+        self.has_recovery |= kind == K::Error.into()
+            || kind == K::Missing.into()
+            || kind == K::Invalid.into()
+            || kind == K::NestingTooDeep.into();
         if self.parents.is_empty() {
             assert_eq!((kind, first), (K::Root.into(), 0));
             return;
@@ -154,13 +165,20 @@ impl Output {
             blocks.push(Block { base, root, rows });
         }
         assert_eq!(first as usize, self.rows.len());
-        File { source, blocks }
+        File {
+            source,
+            blocks,
+            max_depth: self.max_depth,
+            has_recovery: self.has_recovery,
+        }
     }
 }
 
 // Compare each occurrence, including empty recovery nodes and raw error
 // tokens which can have the same kind as their enclosing node.
 fn check(file: &File<'_>, parsed: &crate::ParsedFile) {
+    let (_, depth, recovery) = super::parse_root_with_depth(file.source, parsed.operators());
+    assert_eq!((file.max_depth, file.has_recovery), (depth, recovery));
     let root = SyntaxNode::new_root(parsed.green().clone());
     assert_eq!(root.kind(), K::Root);
     assert_eq!(root.text(), file.source);
@@ -223,7 +241,7 @@ fn direct_output_matches_ordered_cst_and_zero_width_recovery() {
 }
 
 #[test]
-fn changed_bytes_rebuild_only_the_affected_arrays_and_rebase_the_suffix() {
+fn changed_bytes_share_unchanged_arrays_and_rebase_the_suffix() {
     let syntax = Arc::new(crate::SyntaxEnvironment::empty());
     let before = "my a = 1\nmy b = 2\nmy c = \"あ\"\nmy d =";
     let after = "my a = 1\nmy b = 3\nmy added = \"日本語\"\nmy c = \"あ\"\nmy d =";
@@ -256,13 +274,30 @@ fn changed_bytes_rebuild_only_the_affected_arrays_and_rebase_the_suffix() {
 }
 
 #[test]
+fn identical_text_with_different_operator_syntax_does_not_share_rows() {
+    let syntax = Arc::new(crate::SyntaxEnvironment::empty());
+    let before = "infix (<+>) 40 41 = left\nmy t = a <+> b";
+    let after = "prefix (<+>) 40 = right\nmy t = a <+> b";
+    let a = reference(before, &syntax);
+    let b = reference(after, &syntax);
+    let old = File::parse(before, a.operators(), None);
+    let new = File::parse(after, b.operators(), Some(&old));
+    check(&old, &a);
+    check(&new, &b);
+    let left = old.blocks.last().unwrap();
+    let right = new.blocks.last().unwrap();
+    assert_eq!(old.text(left), new.text(right));
+    assert_ne!(left.rows, right.rows);
+}
+
+#[test]
 #[ignore = "paired root construction experiment, release only"]
 fn paired_roots() {
     use crate::{
         SourceRevision, SyntaxDependencyProvenance, SyntaxDependencySlot, SyntaxEnvironment,
         SyntaxEnvironmentKey,
     };
-    use std::{hint::black_box, time::Instant};
+    use std::fmt::Write;
     let prelude = crate::scan_header(include_str!("../../../../lib/std/prelude.yu").into());
     let testing = crate::scan_header(include_str!("../../../../lib/std/testing.yu").into());
     let syntax = Arc::new(
@@ -282,14 +317,23 @@ fn paired_roots() {
     );
     let source = include_str!("../../../../lib/std/stats/methods.yu");
     let changed = source.replacen("pub role ", "my inserted = 1\npub role ", 1);
+    pair("methods", source, &changed, &syntax);
+    let mut functions = String::from("our leaf x = 1\n");
+    for i in 0..1023 {
+        writeln!(functions, "our f{i} x = leaf x").unwrap();
+    }
+    functions.push_str("say (f1022 0)");
+    let added = format!("our extra y = false\n{functions}");
+    pair("functions", &functions, &added, &syntax);
+}
+
+fn pair(label: &str, source: &str, changed: &str, syntax: &Arc<crate::SyntaxEnvironment>) {
+    use std::{hint::black_box, time::Instant};
     assert_ne!(source, changed);
-    let parsed = reference(source, &syntax);
+    let parsed = reference(source, syntax);
     let base = File::parse(source, parsed.operators(), None);
-    for (mode, text, old) in [
-        ("fresh", source, None),
-        ("edit", changed.as_str(), Some(&base)),
-    ] {
-        let expected = reference(text, &syntax);
+    for (mode, text, old) in [("fresh", source, None), ("edit", changed, Some(&base))] {
+        let expected = reference(text, syntax);
         assert!(expected.syntax_diagnostics().unwrap().is_empty());
         let ops = expected.operators();
         let file = File::parse(text, ops, old);
@@ -300,7 +344,7 @@ fn paired_roots() {
             .filter(|b| !b.rows.is_empty() && Arc::strong_count(&b.rows) > 1)
             .count();
         println!(
-            "{mode} bytes={} blocks={} shared={shared}",
+            "{label} {mode} bytes={} blocks={} shared={shared}",
             text.len(),
             file.blocks.len()
         );
@@ -316,13 +360,13 @@ fn paired_roots() {
                 let rowan = (round + position) % 2 == 0;
                 let start = Instant::now();
                 if rowan {
-                    drop(black_box(super::parse_root(text, ops)));
+                    drop(black_box(super::parse_root_with_depth(text, ops)));
                 } else {
                     drop(black_box(File::parse(text, ops, old)));
                 }
                 let elapsed = start.elapsed().as_nanos();
                 let method = if rowan { "rowan" } else { "blocks" };
-                println!("{mode} {round} {position} {method} {elapsed}");
+                println!("{label} {mode} {round} {position} {method} {elapsed}");
             }
         }
     }
