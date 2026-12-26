@@ -18,6 +18,9 @@ role Index 'container 'key:
 - method header `our a.add: ...` の `a` は、実装対象の型の値（receiver）を表す。
 - **本体を持たない role の method 署名では、戻り位置の effect 行の省略は純粋を表す**（確定、2026-12-15 のユーザー決定）。`our container.pick: 'key -> value` の実装は外に effect を出せない。`ask` を出す実装を許すなら `our container.pick: 'key -> [ask] value` と書く。行は実装に許す上界で、純粋な実装も使える。呼び出し側では署名の行を使う。受け手とキーの評価で発生する effect はそれぞれの計算から加わる。普通の関数の戻り値注釈については [§5.5](05-effects.md) に従う。
 - method は default の本体を持てる（確定, 2026-11-04）。`impl` が書かなければ default が使われ、書けば上書きする。本体のない method（型 signature だけ）は `impl` が必ず書く。
+- 型注釈がない default の本体は、`role` の宣言側で他の method の署名を使って型と効果を推論する。
+  `impl` で上書きするときも、その型と効果の範囲を守る。例えば下の `ne` は `eq` の引数と同じ型を受け取り、
+  純粋な `bool` を返す。〔確定、2026-12-27 のユーザー決定〕
 
 **辞書ごとの関連行**〔確定、2026-12-15 のユーザー決定〕
 

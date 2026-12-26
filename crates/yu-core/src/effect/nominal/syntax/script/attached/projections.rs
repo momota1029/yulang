@@ -201,7 +201,7 @@ impl Catalog {
                 .ok_or_else(|| unsupported(&head))?;
             let output = self.type_roles.lookup(projection, input.name(), &head)?;
             self.install_unary_ready(
-                (&head, &block, Vec::new()),
+                (&head, Some(&block), Vec::new()),
                 effects,
                 input,
                 &HashMap::new(),

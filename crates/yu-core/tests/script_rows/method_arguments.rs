@@ -379,3 +379,70 @@ impl Join int:
         }
     }
 }
+
+const ORDINARY_DEFAULT: &str = "role Eq 'a:
+    our a.eq: 'a -> bool
+    our a.ne b = not (a.eq b)";
+
+#[test]
+fn a_default_uses_the_chosen_impl_and_may_be_overridden() {
+    let src = format!(
+        "{ORDINARY_DEFAULT}
+impl Eq int:
+    our x.eq y = x == y
+impl Eq str:
+    our s.eq t = s == t
+    our s.ne t = false
+pub apart x y = x.ne y
+((1).ne 2, (1).ne 1, \"a\".ne \"b\")"
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["(true, false, false)"]
+    );
+    let src = "role Keep 'x:
+    our x.get = x.identity
+    our x.identity = x
+impl Keep int
+(7).get";
+    assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["7"]);
+}
+
+#[test]
+fn a_default_is_checked_without_impls_and_before_overrides() {
+    let lib = Prelude::standard().unwrap();
+    let base = format!("{ORDINARY_DEFAULT}\nimpl Eq int:\n    our x.eq y = x == y");
+    for bad in [
+        ORDINARY_DEFAULT.replace("a.eq b", "a.eq 3"),
+        ORDINARY_DEFAULT.replace("not (a.eq b)", "if a.eq b: a else: 3"),
+        format!(
+            "{}\n    our x.ne y = false",
+            base.replace("a.eq b", "a.eq 3")
+        ),
+        format!("{base}\n    our x.ne y = 7"),
+        format!("{base}\n    our x.ne y = y < \"wrong\""),
+        format!("{base}\n    our x.ne y =\n        say x\n        true"),
+        format!("{base}\n    our x.ne = false"),
+        format!("{base}\n    our x.ne y = true\n    our x.ne y = false"),
+        format!("{ORDINARY_DEFAULT}\nimpl Eq int"),
+    ] {
+        for e in [
+            lib.inspect_script(bad.as_str().into()).err(),
+            lib.compile_script(bad.as_str().into()).err(),
+        ] {
+            assert!(e.is_some(), "{bad}");
+        }
+    }
+}
+
+#[test]
+fn a_default_inherits_the_called_signature_even_for_a_pure_override() {
+    let src = "role Diff 'a:
+    our a.same: 'a -> [out] bool
+    our a.diff b = not (b.same a)
+impl Diff int:
+    our x.same y = true
+    our x.diff y = false
+pub test x = x.diff x";
+    check(src, &[("test", "'a -> [out] bool where 'a: Diff")]);
+}

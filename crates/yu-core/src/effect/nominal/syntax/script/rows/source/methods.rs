@@ -32,6 +32,8 @@ pub(super) fn inconsistent(d: &Driver<'_>, g: &Graph, expr: &Node) -> Diagnostic
     }
 }
 
+mod defaults;
+
 impl Driver<'_> {
     // §6.2. A Fold dictionary is valid for every accumulator, receiver
     // argument and callback. Check independently of concrete invocations.

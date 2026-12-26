@@ -218,10 +218,17 @@ impl Catalog {
                 children(node, [K::TypeExpression, K::ImplDescription, kind])
         {
             let head = one(&description, K::TypeExpression)?;
-            (head, Some(ty), Vec::new(), block)
+            (head, Some(ty), Vec::new(), Some(block))
+        } else if let Ok(head) = one(node, K::TypeExpression)
+            && self
+                .roles
+                .get(&identifier(&head)?)
+                .is_some_and(|r| !r.defaults.is_empty())
+        {
+            (head, None, Vec::new(), None)
         } else {
             let (head, clauses, block) = conditions::parts(node)?;
-            (head, None, clauses, block)
+            (head, None, clauses, Some(block))
         };
         let role = identifier(&head)?;
         self.open_display(&role);
@@ -235,7 +242,8 @@ impl Catalog {
                 return Err(unsupported(&head));
             }
             let owner = self.owner_name(&ty)?;
-            self.type_roles.collect(role, owner, head, block);
+            self.type_roles
+                .collect(role, owner, head, block.ok_or_else(|| unsupported(node))?);
             return Ok(());
         }
         if self
@@ -276,8 +284,15 @@ impl Catalog {
                     HashMap::new(),
                 )
             };
-            return self.install_unary((&head, &block, clauses), effects, key, &vars, named);
+            return self.install_unary(
+                (&head, block.as_ref(), clauses),
+                effects,
+                key,
+                &vars,
+                named,
+            );
         }
+        let block = block.ok_or_else(|| unsupported(node))?;
         let mut args = head.children();
         let mut ty = if let Some(ty) = receiver {
             ty
@@ -360,7 +375,13 @@ impl Catalog {
                 return Err(unsupported(&head));
             }
             let key = ReceiverKey::Nominal(self.layouts[owner].id, owner.into());
-            return self.install_unary((&head, &block, clauses), effects, key, &fields.vars, None);
+            return self.install_unary(
+                (&head, Some(&block), clauses),
+                effects,
+                key,
+                &fields.vars,
+                None,
+            );
         }
         if self.standard_eq(&name) && head.first_child().is_none() {
             return self.install_equality(owner, &fields.vars, clauses, &block);
@@ -431,6 +452,7 @@ impl Catalog {
                 Role {
                     parents: Default::default(),
                     methods: HashMap::from([("index".into(), Contract::default())]),
+                    defaults: Vec::new(),
                     signature: Arc::new(Signature {
                         id: INDEX,
                         name: name.clone(),
@@ -605,6 +627,9 @@ impl Role {
         if !catalog.results.is_empty() {
             members.retain(|(pat, _)| result_members::has_receiver(pat));
         }
+        if !self.defaults.is_empty() {
+            defaults::supply(&self.defaults, &mut members)?;
+        }
         let rows = self
             .signature
             .bind_rows(effects, head, &mut outputs, &conditions.rows)?;
@@ -653,7 +678,7 @@ impl Role {
 impl Catalog {
     fn install_unary(
         &mut self,
-        (head, block, clauses): (&Node, &Node, Vec<Node>),
+        (head, block, clauses): (&Node, Option<&Node>, Vec<Node>),
         effects: &effects::Catalog,
         input: ReceiverKey,
         vars: &HashMap<String, usize>,
@@ -671,6 +696,7 @@ impl Catalog {
             {
                 return Err(unsupported(head));
             }
+            let block = block.ok_or_else(|| unsupported(head))?;
             self.type_roles
                 .pairs
                 .push((head.clone(), block.clone(), input));
@@ -681,14 +707,14 @@ impl Catalog {
 
     pub(super) fn install_unary_ready(
         &mut self,
-        (head, block, mut clauses): (&Node, &Node, Vec<Node>),
+        (head, block, mut clauses): (&Node, Option<&Node>, Vec<Node>),
         effects: &effects::Catalog,
         input: ReceiverKey,
         vars: &HashMap<String, usize>,
         named: Option<Node>,
         projected: Option<Output>,
     ) -> Check<()> {
-        let mut statements = acts::statements(block).peekable();
+        let mut statements = block.into_iter().flat_map(acts::statements).peekable();
         while let Some(c) = statements.next_if(|s| s.kind() == K::WhereClause) {
             clauses.push(c);
         }

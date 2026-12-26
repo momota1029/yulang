@@ -12,6 +12,7 @@ mod columns;
 mod command;
 mod conditions;
 mod contract;
+mod defaults;
 mod derive;
 mod equality;
 mod variants;
@@ -335,6 +336,7 @@ struct Role {
     instances: Vec<UnaryInstance>,
     default: Option<Base>,
     methods: HashMap<String, Contract>,
+    defaults: Vec<defaults::Member>,
 }
 
 impl Catalog {
@@ -366,6 +368,7 @@ impl Catalog {
                 instances: Vec::new(),
                 default: None,
                 methods: HashMap::from([("show".into(), show)]),
+                defaults: Vec::new(),
             },
         );
         self.standard_display = true;
@@ -523,23 +526,33 @@ impl Catalog {
             }
             return self.type_roles.declare(name, outputs);
         }
-        let (pat, _) = members.first().ok_or_else(|| unsupported(&head))?;
-        let annotation = pat
-            .children()
-            .find(|n| n.kind() == K::PatternTypeAnnotation)
-            .ok_or_else(|| unsupported(pat))?;
-        let first = one(&annotation, K::TypeExpression)?;
+        if members.is_empty() {
+            return Err(unsupported(&head));
+        }
+        let defaults = if key.is_none() && projection.is_none() {
+            defaults::extract(&owner, &mut members)?
+        } else {
+            Vec::new()
+        };
         let is_receiver = |ty: &Node| {
             key.is_none() && projection.is_none() && acts::variable(ty).as_ref() == Ok(&owner)
         };
-        let result = result_type(first)?.1;
-        let pos = if projection.is_some() || is_receiver(&result) {
-            None
+        let pos = if let Some((pat, _)) = members.first() {
+            let annotation = pat
+                .children()
+                .find(|n| n.kind() == K::PatternTypeAnnotation)
+                .ok_or_else(|| unsupported(pat))?;
+            let result = result_type(one(&annotation, K::TypeExpression)?)?.1;
+            if projection.is_some() || is_receiver(&result) {
+                None
+            } else {
+                let value = identifier(&result)?;
+                outputs
+                    .iter()
+                    .position(|t| identifier(t).is_ok_and(|s| s == value))
+            }
         } else {
-            let value = identifier(&result)?;
-            outputs
-                .iter()
-                .position(|t| identifier(t).is_ok_and(|s| s == value))
+            None
         };
         if pos.is_none() && key.is_some() && projection.is_none() {
             return Err(unsupported(&head));
@@ -649,6 +662,7 @@ impl Catalog {
                 instances: Vec::new(),
                 default,
                 methods,
+                defaults,
             },
         );
         Ok(())

@@ -7,6 +7,7 @@ use super::*;
 use std::collections::{HashSet, VecDeque};
 
 pub(super) mod constructors;
+mod default_members;
 #[cfg(test)]
 mod default_probe;
 mod default_reads;

@@ -1282,6 +1282,7 @@ impl Prelude {
         for role in &roles {
             d.declare_results(role)?;
         }
+        d.infer_role_defaults()?;
         for item in ordinary {
             if d.implement_results(&item).map_err(|e| d.locate(&item, e))? {
                 continue;

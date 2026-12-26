@@ -1108,3 +1108,26 @@ say: later 2",
         "0\n1.0\n2.0\n",
     );
 }
+
+#[test]
+fn a_default_and_the_method_it_calls_use_one_dictionary_at_invocation() {
+    check(
+        r#"role Equal 't:
+    type effects
+    our t.equal: 't -> [effects] bool
+    our t.different b = not (t.equal b)
+impl Equal int:
+    type effects = [out]
+    our x.equal y =
+        say "checking"
+        x == y
+impl Equal str:
+    type effects = []
+    our s.equal t = s == t
+my later = (1).different
+say 0
+say: later 2
+say: "ok".different "ok""#,
+        "0\nchecking\ntrue\nfalse\n",
+    );
+}
