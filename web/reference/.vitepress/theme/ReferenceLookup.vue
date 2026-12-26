@@ -1,0 +1,83 @@
+<script setup>
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
+import { withBase } from "vitepress";
+import { lookup, prepareIndex } from "../../lookup.mjs";
+
+const index = shallowRef();
+const failed = ref(false);
+const query = ref("");
+const limit = ref(8);
+
+onMounted(async () => {
+  query.value = new URLSearchParams(location.search).get("q") || "";
+  try {
+    const response = await fetch(withBase("/lookup.json"));
+    if (!response.ok) throw new Error(response.status);
+    index.value = prepareIndex(await response.json());
+  } catch {
+    failed.value = true;
+  }
+});
+
+watch(query, value => {
+  limit.value = 8;
+  const url = new URL(location.href);
+  if (value.trim()) url.searchParams.set("q", value.trim());
+  else url.searchParams.delete("q");
+  history.replaceState(history.state, "", url);
+});
+
+const results = computed(() => {
+  if (!index.value || !query.value.trim()) return;
+  return lookup(index.value, query.value);
+});
+</script>
+
+<template>
+  <section class="lookup" aria-label="リファレンス内を検索">
+    <input v-model="query" type="search" aria-label="目的、記号、宣言名で検索"
+           placeholder="目的、記号、宣言名で検索" @keydown.esc="query = ''" />
+    <div class="samples">
+      <button v-for="term in ['部分適用', '..<', 'guard', 'split_once', 'std::stats']"
+              :key="term" @click="query = term">{{ term }}</button>
+    </div>
+    <p v-if="failed" role="alert">検索用の索引を読み込めなかった。下の目次から各項目を開ける。</p>
+    <template v-else-if="results">
+      <p role="status">解説 {{ results.topics.length }} 件　標準ライブラリの宣言 {{ results.declarations.length.toLocaleString("ja-JP") }} 件</p>
+      <p v-if="!results.topics.length && !results.declarations.length">語を短くするか、別の名前や記号を入力すると検索範囲が広がる。</p>
+      <div v-for="topic in results.topics.slice(0, limit)" :key="topic.link" class="entry">
+        <a :href="withBase('/' + topic.link)">{{ topic.heading }}</a>
+        <small>{{ topic.title }}</small>
+      </div>
+      <div v-for="entry in results.declarations.slice(0, limit)" :key="entry.file + ':' + entry.line + ':' + entry.name" class="entry">
+        <a :href="'https://github.com/momota1029/yulang/blob/' + index.revision + '/lib/std/' + entry.file + '#L' + entry.line">
+          <code>{{ entry.header }}</code>
+        </a>
+        <small>{{ entry.file }} · {{ entry.line }}行目<span v-if="entry.owner"> · {{ entry.owner }}</span></small>
+        <div v-if="entry.doc" class="doc">{{ entry.doc }}</div>
+      </div>
+      <button v-if="Math.max(results.topics.length, results.declarations.length) > limit"
+              @click="limit += 20">続きを表示</button>
+    </template>
+    <p v-else-if="query.trim()" role="status">索引を読み込み中…</p>
+  </section>
+</template>
+
+<style scoped>
+.lookup { margin: 1.5rem 0; font-size: .95rem; overflow-wrap: anywhere; }
+input {
+  width: 100%; background: var(--vp-c-bg-elv);
+  padding: .8rem 1rem; border: 1px solid var(--vp-c-border);
+  border-radius: .5rem; font-size: 1rem;
+}
+input:focus-visible, button:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: -2px; }
+.samples { display: flex; flex-wrap: wrap; gap: .4rem; margin: .75rem 0; }
+button {
+  border: 1px solid var(--vp-c-divider); border-radius: .4rem;
+  padding: .2rem .6rem; background: var(--vp-c-bg-soft); font-size: .88rem;
+}
+button:hover { border-color: var(--vp-c-brand-1); }
+.entry { padding: .75rem 0; border-top: 1px solid var(--vp-c-divider); }
+small { display: block; color: var(--vp-c-text-2); }
+.doc { white-space: pre-line; margin-top: .25rem; }
+</style>

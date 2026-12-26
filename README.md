@@ -4,7 +4,7 @@ Yulang is a functional scripting language with type inference and algebraic effe
 Use one calculation to draw a chart and write the sentence that explains it.
 The same [drawing library](lib/std/mark/drawing.yu) can animate a musical score or draw the screen of a desktop game.
 
-**[Try the sunlight experiment](https://yulang.momota.pw/sunlight/)** · [Try Yulang](https://yulang.momota.pw/) · [Try Yumark](https://yulang.momota.pw/yumark/) · [Guide](https://yulang.momota.pw/guide/) · [Install](#installing) · [日本語](README.ja.md)
+**[Try the sunlight experiment](https://yulang.momota.pw/sunlight/)** · [Try Yulang](https://yulang.momota.pw/) · [Try Yumark](https://yulang.momota.pw/yumark/) · [Guide](https://yulang.momota.pw/guide/) · [Reference (Japanese)](https://yulang.momota.pw/ja/reference/) · [Install](#installing) · [日本語](README.ja.md)
 
 ## Which group has heavier plants?
 
@@ -414,8 +414,8 @@ pdflatex -no-shell-escape paper.tex
 The first line of the generated file identifies the engine. The Japanese
 example uses XeLaTeX. See [supported elements and limits](examples/yumark_latex/README.md).
 
-To build the website (playground and guide), see
-[`web/docs/README.md`](web/docs/README.md).
+For build instructions, see the [playground and guide](web/docs/README.md)
+and the [Japanese reference](web/reference/README.md).
 
 ## Repository layout
 
@@ -426,8 +426,9 @@ To build the website (playground and guide), see
 | [`crates/yu-syntax`](crates/yu-syntax/), [`crates/chasa-recover`](crates/chasa-recover/) | Parser |
 | [`crates/yu-core`](crates/yu-core/) | Type inference, VM, standard prelude, and the `yulang` CLI |
 | [`apps/yu-playground`](apps/yu-playground/) | WebAssembly entry point for the playground |
-| [`web/`](web/) | Website: playground and guide |
+| [`web/`](web/) | Website with playground, guide and reference |
 | [`examples/`](examples/) | Example programs |
+| [`web/reference/`](web/reference/ja/reference/index.md) | Language reference and standard library index (Japanese) |
 | [`syntax-reference/`](syntax-reference/) | Syntax reference (English and Japanese) |
 | [`notes/`](notes/) | Design notes and verification records |
 

@@ -4,7 +4,7 @@ Yulang は型推論と代数的エフェクトを備えた関数型スクリプ�
 一度の集計から、論文のグラフとその結果を説明する一文を作れます。
 グラフを描くのと同じ[作図ライブラリ](lib/std/mark/drawing.yu)で、動画の一コマもゲームの画面も描けます。
 
-**[紙面で日照時間を選ぶ](https://yulang.momota.pw/sunlight/ja/)** · [Yulang を試す](https://yulang.momota.pw/) · [Yumark を試す](https://yulang.momota.pw/yumark/) · [ガイド](https://yulang.momota.pw/ja/guide/) · [インストール](#インストール) · [English](README.md)
+**[紙面で日照時間を選ぶ](https://yulang.momota.pw/sunlight/ja/)** · [Yulang を試す](https://yulang.momota.pw/) · [Yumark を試す](https://yulang.momota.pw/yumark/) · [ガイド](https://yulang.momota.pw/ja/guide/) · [リファレンス](https://yulang.momota.pw/ja/reference/) · [インストール](#インストール) · [English](README.md)
 
 ## どちらの株が重い？
 
@@ -393,7 +393,7 @@ pdflatex -no-shell-escape paper.tex
 生成された原稿の先頭行に使うエンジンが記されています。日本語の作例では XeLaTeX を使います。
 [対応する要素と制限](examples/yumark_latex/README.md)も参照してください。
 
-サイト（playground とガイド）のビルドは [`web/docs/README.md`](web/docs/README.md) を見てください。
+ビルド手順は [playground とガイド](web/docs/README.md)、[リファレンス](web/reference/README.md) を参照してください。
 
 ## リポジトリの構成
 
@@ -404,8 +404,9 @@ pdflatex -no-shell-escape paper.tex
 | [`crates/yu-syntax`](crates/yu-syntax/)、[`crates/chasa-recover`](crates/chasa-recover/) | 構文解析 |
 | [`crates/yu-core`](crates/yu-core/) | 型推論、VM、標準の prelude、`yulang` CLI |
 | [`apps/yu-playground`](apps/yu-playground/) | playground 用の WebAssembly の入口 |
-| [`web/`](web/) | サイト（playground とガイド） |
+| [`web/`](web/) | サイト（playground、ガイド、リファレンス） |
 | [`examples/`](examples/) | 例のプログラム |
+| [`web/reference/`](web/reference/ja/reference/index.md) | 利用者向けリファレンスと宣言索引（日本語） |
 | [`syntax-reference/`](syntax-reference/) | 構文リファレンス（英日） |
 | [`notes/`](notes/) | 設計文書と検証の記録 |
 
