@@ -352,6 +352,55 @@ game 320 180: \f ->
 `inspection` を渡すと、項目数に応じた高さを取得できる。更新を止める条件と、
 どの値をいつ読み取るかはゲーム側で決める。
 
+### 値を変えて続きを遊ぶ
+
+[![宝箱を開封済みにし、宝石を二つに変更した画面。右下の Revert edits で両方を元に戻せる](island_edits.png)](lantern_isles/inspector.yu)
+
+試遊中にスライムか宝箱をクリックし、パネルの下のボタンを押す。変更はすぐに盤面と
+予測に反映される。`--watch` を付けずに起動した場合も使える。
+
+| 操作 | 変わる値 |
+| --- | --- |
+| **Face left** / **Face right** | 選んだスライムの向き。道がふさがっていれば、実際の移動方向は向きと異なることがある。 |
+| **Open** / **Close** | 宝箱の開閉状態。開けるだけでは報酬も音も発生しない。閉じてから踏めば、また宝石を受け取れる。 |
+| **−1 gem** / **+1 gem** | 主人公の所持数。ゼロのときは減らせない。 |
+| Z または **Revert edits** | 今回の停止中に変えた値を、別のマスの分も含めてまとめて元に戻す。 |
+| P または **Resume** | 現在の値で再開する。次に停止して Z を押しても、前の停止中の変更は残る。 |
+
+[見本の島](slime_trail.map)を開き、主人公の右隣の宝箱を選ぶ。**Open** を押し、
+**+1 gem** を二度押して再開する。右へ一歩進んでも開封済みなので宝石は二つのまま。
+もう一歩進むと、標準のルールではスライムを倒して一つ残る。
+
+変更は試遊中だけ有効で、Space でのやり直しや E でのモード切り替えで初期状態に戻る。
+マップの保存内容と編集履歴には影響しない。停止中に `rules.yu` を保存した場合、
+Z で元に戻るのは試遊中の値だけで、ルールは新しい版のまま使える。
+
+自分のゲームでも `inspector_control` に左上の座標、幅、表示名、押したときの値を渡して
+ボタンを作れる。高さは `inspector_button_height` で、最後の引数が `nil` なら無効になる。
+次の例では値として増減量を渡す。[島の作例](lantern_isles/inspector.yu)では列挙型を使っている。
+
+```yulang
+use std::game::*
+
+my $gems = 0
+game 320 180: \f ->
+    my change = if $gems > 0: just(-1) else: nil
+    my buttons = [
+        inspector_control(pt 30 105,120,"-1 gem",change),
+        inspector_control(pt 170 105,120,"+1 gem",just 1)
+    ]
+    background f: ink 29 38 69
+    for button in buttons:
+        case f.click:
+            just p ->
+                case inspector_action_at button p:
+                    just delta -> &gems += delta
+                    nil -> ()
+            nil -> ()
+        draw_inspector_button button f.mouse
+    text_at(size=20,ink=ink(255,242,208),pt 160 60,"GEMS   %{$gems}")
+```
+
 ## 軌道を比べる、点を結ぶ
 
 [![CHIMES で左から落とす紫の実線と、右から落とす水色の破線を比較する](chimes.png)](chimes.yu)

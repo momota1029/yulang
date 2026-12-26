@@ -3,7 +3,8 @@ use std::io::file::file_kind
 mod rules;
 mod pieces;
 mod inspector;
-use inspector::{decision,panel}
+use inspector::{decision,panel,change}
+use inspector::change::*
 
 // Eight pieces of terrain, three walking frames and one lantern.
 my art = sprite_sheet 16 16: load_png "examples/window/isles.png"
@@ -212,6 +213,9 @@ my $dy = 0
 my $travel = 0
 my $paused = false
 my $panels:list panel = []
+// The first edit in a pause retains one snapshot, independent of map undo.
+my $baseline:list (tile_map,int) = []
+my modified() = builtin::length $baseline > 0
 my $seen = ""
 
 // Check the destination once, then move one pixel per 10 ms tick.
@@ -277,6 +281,7 @@ my down f key = pressed f key or held f key
 my resume() =
     &paused = false
     &panels = []
+    &baseline = []
 
 my restart() =
     resume()
@@ -335,7 +340,7 @@ my view(f:game_frame) =
     (hero,follow(zoom=zoom,f,pt cx cy))
 
 my inspect_at(cam:camera, x:int, y:int) =
-    my card image move info = [inspector::card cam $live x y image move info]
+    my card key image move info = [inspector::card cam $live x y key image move info]
     case tile_code $live x y:
         just key if key == "E" or key == "L" ->
             my turn = $turn+1
@@ -343,10 +348,10 @@ my inspect_at(cam:camera, x:int, y:int) =
             case choice:
                 just plan ->
                     my info = inspector::slime x y turn plan $gems: contact $gems
-                    card pieces::slime plan.move info
+                    card key pieces::slime plan.move info
                 nil -> []
-        just "C" -> card pieces::chest 0: inspector::chest x y false $gems: reward $gems
-        just "O" -> card pieces::opened 0: inspector::chest x y true $gems $gems
+        just "C" -> card "C" pieces::chest 0: inspector::chest x y false $gems: reward $gems
+        just "O" -> card "O" pieces::opened 0: inspector::chest x y true $gems $gems
         _ -> []
 
 // Use the last displayed camera, including any unfinished walking frame.
@@ -358,17 +363,50 @@ my pick(f:game_frame, p:point) =
     if builtin::length $panels > 0: &paused = true
     ()
 
+my refresh(f:game_frame, item:panel) =
+    my (_,cam) = view f
+    &panels = inspect_at cam item.x item.y
+
+my revert_edits f = case $baseline:
+    [(objects,gems)] ->
+        &live = objects
+        &gems = gems
+        &baseline = []
+        for item in $panels: refresh f item
+        ()
+    _ -> ()
+
+// Only touch this run. Setting a chest's lid never triggers an encounter.
+my apply_edit(f:game_frame, item:panel, action:change) =
+    if not modified(): &baseline = [($live,$gems)]
+    case action:
+        set_piece key -> &live = replace_tile $live item.x item.y key
+        change_gems delta -> &gems += delta
+    refresh f item
+
+my click_panel(f:game_frame, item:panel, p:point) =
+    for button in inspector::buttons item $gems:
+        case inspector_action_at button p:
+            just action -> apply_edit f item action
+            nil -> ()
+    ()
+
 my controls(f:game_frame) =
     my was_paused = $paused
     if pressed f "p":
         if $paused: resume()
         else: &paused = true
+    else if $paused and pressed f "z": revert_edits f
     else:
         case f.click:
             just p if $paused and inspector::resume p -> resume()
+            just p if modified() and p.y > 396 ->
+                case inspector_action_at inspector::revert p:
+                    just _ -> revert_edits f
+                    nil -> ()
             just p if not (p.y < 42) and p.y < 396 ->
                 case $panels:
-                    [item] if inspector::covers item p -> ()
+                    [item] if inspector::covers item p -> click_panel f item p
                     _ -> pick f p
             _ -> ()
     if not was_paused and not $paused: update f
@@ -387,7 +425,7 @@ my play(f:game_frame) =
         sprite_at(hero,frame)
 
     if $paused:
-        for item in $panels: inspector::draw item
+        for item in $panels: inspector::draw item $gems f.mouse
         ()
     my score = 3-builtin::length $remaining
     fill navy: rect(pt 0 0,pt 720 42)
@@ -399,7 +437,7 @@ my play(f:game_frame) =
         text_at(size=16,ink=cream,align="start",pt 324 21,"GEMS   %{$gems}")
     if watching: revision_badge 492 21
     if $paused:
-        inspector::bar $adventure
+        inspector::bar $adventure modified() f.mouse
     else if $caught:
         text_at(size=18,ink=gold,pt 360 414,"Caught!       Space   Retry       E   Edit")
     else if score == 3:
@@ -552,10 +590,6 @@ my paint_editor(f:game_frame) =
     label ice 14 18 413 caption
     centered cream 14 385 413 "Click   Paint     Hold Space   Brush"
     text_at(size=14,ink=ice,align="end",pt 702 413,"R   Restore original")
-
-my refresh(f:game_frame, item:panel) =
-    my (_,cam) = view f
-    &panels = inspect_at cam item.x item.y
 
 my check_rules(f:game_frame) =
     if watching:

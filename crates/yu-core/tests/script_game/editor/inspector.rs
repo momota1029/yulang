@@ -1,5 +1,8 @@
 use super::{IDLE, NONE, fs, island_script, play, session, window_thread};
 
+#[path = "inspector/edits.rs"]
+mod edits;
+
 const WAIT: (&str, &str, &str) = (NONE, NONE, IDLE);
 const RIGHT: (&str, &str, &str) = (NONE, NONE, "\tright\t");
 const PAUSE: (&str, &str, &str) = (NONE, NONE, "\tp\t");

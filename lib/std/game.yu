@@ -185,6 +185,41 @@ pub draw_inspector(origin:point, width:float, info:inspection) =
         text_at(size=14,ink=cream,align="end",offset(origin,width-14,y+14),label value)
     ()
 
+// A disabled button keeps its place in the row. The caller decides
+// which value a click returns and what to do with it.
+pub struct inspector_button 'a {start:point, finish:point, label:str, action:opt 'a}
+pub inspector_button_height = 30
+
+-- 左上の位置と幅を指定する。操作に nil を渡すとボタンを無効にする。
+pub inspector_control(origin:point, width:float, label:str, action:opt 'a) =
+    if not (width > 0): builtin::abort "inspector: expected positive button width"
+    my finish = offset origin width inspector_button_height
+    inspector_button {start:origin,finish,label,action}
+
+-- ボタンを押したときの値を返す。範囲外や無効なボタンでは nil を返す。
+pub inspector_action_at(button:inspector_button 'a, p:point) =
+    my a = button.start
+    my b = button.finish
+    if not (p.x < a.x or p.y < a.y) and p.x < b.x and p.y < b.y: button.action
+    else: nil
+
+-- ポインタが重なるボタンを強調する。描画だけでは操作を実行しない。
+pub draw_inspector_button(button:inspector_button 'a, mouse:opt point) =
+    my a = button.start
+    my b = button.finish
+    my hover = case mouse:
+        just p -> inspector_action_at button p
+        nil -> nil
+    my mint = ink 117 232 195
+    my (bg,fg) = case button.action:
+        nil -> (ink 41 55 91,ink 127 147 180)
+        just _ -> case hover:
+            just _ -> (mint,ink 29 38 69)
+            nil -> (ink 61 81 121,mint)
+    fill bg: rect a b
+    my center = pt((a.x+b.x)/2,(a.y+b.y)/2)
+    text_at(size=14,ink=fg,center,(button.label.split "\t").join " ")
+
 // The returned scene is passed to the next frame. Use an ordinary enum
 // to give the title, the level and the result different state.
 -- 初期状態からゲームを始め、render が返した状態を次のフレームに渡す。
