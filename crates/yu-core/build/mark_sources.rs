@@ -94,6 +94,7 @@ scripts! {
     StatsFrameGroups => "stats/frame_groups.yu",
     StatsFrameJoin => "stats/frame_join.yu",
     StatsFrameModel => "stats/frame_model.yu",
+    StatsFrameReshape => "stats/frame_reshape.yu",
     StatsGlm => "stats/glm.yu",
     StatsGof => "stats/gof.yu",
     StatsGroup => "stats/group.yu",

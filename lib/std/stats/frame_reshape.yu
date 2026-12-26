@@ -1,0 +1,63 @@
+// Reshape without formatting numeric cells or using a missing sentinel.
+use std::stats::dataframe::{*, check_columns, gather_field, renamed_field}
+use std::stats::frame_groups::*
+use std::stats::table::{*, check_table}
+
+pub role FrameReshape 'd:
+    pub d.longer ids key value = frame_pivot_longer ids key value d
+    pub d.wider ids key value = frame_pivot_wider ids key value d
+
+impl FrameReshape 'd
+
+// Source column varies fastest (Statistics.DataFrame.unstack_cell).
+my interleave n xs =
+    my p = builtin::length xs
+    my read i = xs[builtin::int_mod(i,p)][builtin::int_div(i,p)]
+    [..(0..<(n*p)).map read]
+
+my stack_values name (fields: list frame_column) n =
+    my kind = fields[0].kind
+    for c in fields:
+        if not (c.kind == kind): builtin::abort "stats: measurement columns have different types"
+    my stack f = interleave n: fields.map f
+    my present = stack: \c -> c.present
+    if kind == int_type: masked_int_column name (stack: \c -> c.int_data) present
+    else if kind == float_type: masked_float_column name (stack: \c -> c.float_data) present
+    else if kind == bool_type: masked_bool_column name (stack: \c -> c.bool_data) present
+    else: masked_str_column name (stack: \c -> c.str_data) present
+
+pub frame_pivot_longer(ids: list int, key: str, value: str, d: data_frame) =
+    my identifiers = select_frame_columns ids d
+    check_table [identifiers.names+[key,value]]
+    my $keep:array bool = [..((0..<d.ncols).map: \_ -> false)]
+    for j in ids: &keep[j] = true
+    my add a j = if $keep[j]: a else: a+[d.columns[j]]
+    my fields = (0..<d.ncols).fold [] add
+    my p = builtin::length fields
+    if p == 0: builtin::abort "stats: no measurement columns"
+    my names = fields.map: \c -> c.name
+    my n = d.nrows*p
+    my values = stack_values value fields d.nrows
+    my rows = (0..<n).map: \i -> builtin::int_div i p
+    my labels = (0..<n).map: \i -> names[builtin::int_mod(i,p)]
+    my prefix = take_frame_rows rows identifiers
+    dataframe [..prefix.columns,str_column key labels,values]
+
+// Each destination column needs only one row map. A written position
+// stays occupied even when its first value was missing.
+pub frame_pivot_wider(ids: list int, key: int, value: int, d: data_frame) =
+    check_columns (ids+[key,value]) d.ncols
+    my labels = (frame_strings key d).required
+    my rows = group_frame ids d
+    my columns = group_frame [key] d
+    my names = columns.first.map: \i -> labels[i]
+    check_table [rows.keys.names+names]
+    my source = frame_column_at value d
+    my make j =
+        my $where:array int = [..((0..<rows.keys.nrows).map: \_ -> -1)]
+        for i in columns.indices[j]:
+            my r = rows.codes[i]
+            if not ($where[r] < 0): builtin::abort "stats: duplicate pivot cell"
+            &where[r] = i
+        renamed_field names[j]: gather_field $where source
+    dataframe [..rows.keys.columns,..(0..<columns.keys.nrows).map make]

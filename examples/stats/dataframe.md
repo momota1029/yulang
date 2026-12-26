@@ -188,3 +188,27 @@ say: (result.floats 2).options
   予測できた行の `indices` と `values` を返す。
   `future.prediction_column name model s.design` または `frame_prediction_column name model s.design future`
   は、入力に欠損があった行に欠損を戻し、元の行数の `frame_column` にする。
+
+## 縦持ちと横持ちを変換する　`std::stats::frame_reshape`
+
+`FrameReshape` の `longer` と `wider` では、識別子を複数列にできる。欠損と実測値の 0 を保つ。
+
+```yulang
+use std::stats::dataframe::*
+use std::stats::frame_reshape::*
+
+my d = dataframe [int_column "id" [1,2],opt_int_column "apr" [just 0,nil],int_column "may" [6,8]]
+my long = d.longer [0] "month" "count"
+my wide = long.wider [0] 1 2
+say: (long.strings 1).required
+say: (long.ints 2).options
+say: (wide.ints 1).options
+```
+
+- `frame_pivot_longer ids key value d` は識別子 `ids` を指定順に残し、それ以外を同じ型の測定列として縦に積む。
+  出力の末尾は、元の列名を入れる文字列列 `key` と測定列 `value` になる。元の 1 行ごとに測定列を左から並べる。
+  型が混在する場合は、先に `select_columns_at` で同じ型の列を選ぶ。
+- `frame_pivot_wider ids key value d` は列番号で指定する。識別子の組と見出しを初出順に並べ、
+  見出しには `key` 列の空でない文字列を使う。見出しの欠損や識別子列名との衝突はエラーになる。
+  入力が 0 行なら見出しを得られないため、識別子列だけが残る。
+  対応する値がなければ欠損。識別子と見出しの組が重複すると、最初の測定値が欠損でも中止する。

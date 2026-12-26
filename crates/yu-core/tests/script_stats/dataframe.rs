@@ -1,5 +1,8 @@
 use super::{RunError, close, execute, roots};
 
+#[path = "dataframe/reshape.rs"]
+mod reshape;
+
 #[test]
 fn csv_decodes_once_with_exact_identifiers_and_typed_missing_cells() {
     let source = r#"use std::stats::dataframe::*

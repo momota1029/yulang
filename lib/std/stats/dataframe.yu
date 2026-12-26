@@ -341,11 +341,14 @@ pub with_frame_column(c: frame_column, d: data_frame) =
         &columns[j] = c
         data_frame {nrows:d.nrows,columns:$columns}
 
+our renamed_field(name: str, c: frame_column) =
+    frame_column {name:name,kind:c.kind,present:c.present,
+        int_data:c.int_data,float_data:c.float_data,bool_data:c.bool_data,str_data:c.str_data}
+
 pub rename_frame_column(j: int, name: str, d: data_frame) =
     my c = frame_column_at j d
     my $columns = d.columns
-    &columns[j] = frame_column {name:name,kind:c.kind,present:c.present,
-        int_data:c.int_data,float_data:c.float_data,bool_data:c.bool_data,str_data:c.str_data}
+    &columns[j] = renamed_field name c
     dataframe $columns
 
 our append_field(a: frame_column, b: frame_column) =
