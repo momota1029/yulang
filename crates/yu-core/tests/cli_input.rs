@@ -13,6 +13,28 @@ fn cli(args: &[&str]) -> Output {
 }
 
 #[test]
+fn ordinary_list_alternative_bindings_are_not_read_on_total_miss() {
+    let source = include_str!("fixtures/ordinary-list-alternative-bindings.yu");
+    let out = cli(&["run", "--print-roots", "-e", source]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"[3]\n[3]\n[]\n[]\n[4, 5]\n7\n7\n(3, [4])\n(3, [4])\n(3, [4])\n(9, [])\n(9, [])\nrun roots [(), (), (), (), (), (), (), (), (), (), ()]\n");
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("ordinary-list.yu");
+    std::fs::write(&path, source).unwrap();
+    let checked = cli(&["check", "--types-full", path.to_str().unwrap()]);
+    assert!(checked.status.success(), "{checked:?}");
+    assert_eq!(checked.stdout, b"trim: list int -> list int\nguarded: list int -> [out] int\nwidths: list int -> (int, list int)\n");
+    assert!(checked.stderr.is_empty(), "{checked:?}");
+    let ordinary = cli(&[path.to_str().unwrap()]);
+    assert!(ordinary.status.success(), "{ordinary:?}");
+    assert_eq!(
+        ordinary.stdout,
+        b"[3]\n[3]\n[]\n[]\n[4, 5]\n7\n7\n(3, [4])\n(3, [4])\n(3, [4])\n(9, [])\n(9, [])\n"
+    );
+    assert!(ordinary.stderr.is_empty(), "{ordinary:?}");
+}
+
+#[test]
 fn directly_tagged_nested_positional_payloads() {
     let source = include_str!("fixtures/tagged-nested-tuple.yu");
     let output = cli(&["run", "-e", source]);

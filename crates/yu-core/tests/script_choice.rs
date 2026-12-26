@@ -238,6 +238,38 @@ pick [-1,2]"#;
 }
 
 #[test]
+fn list_alternatives_do_not_read_uninitialized_rest_bindings_on_total_miss() {
+    let source = r#"pub f(xs:list int)=case xs:
+    [x,..rs] | [..rs,x] if {say rs;false} -> 9
+    _ -> 7
+f [3,4,5]
+f []
+f [3]
+f []"#;
+    let (roots, stdout) = run(source);
+    assert_eq!(roots, ["7", "7", "7", "7"]);
+    assert_eq!(stdout, "[4, 5]\n[]\n");
+
+    for (source, cause) in [
+        (
+            "pub f(xs:list int)=case xs: [x,..rs] | [..other,x]->x,_->0\n42",
+            Cause::AlternativeBindings,
+        ),
+        (
+            "pub f(xs:list int)=case xs: [x,..rs] | [..rs,x]->rs\n42",
+            Cause::NonExhaustiveCase,
+        ),
+        (
+            "pub f(xs:list int)=case xs: []->0,[x,..rs] | [..rs,x] if true ->x\n42",
+            Cause::NonExhaustiveCase,
+        ),
+    ] {
+        let issue = compile(source).err().expect(source);
+        assert_eq!(issue.cause, cause, "{source}");
+    }
+}
+
+#[test]
 fn list_alternatives_commit_before_the_guard() {
     let source = r#"pub pick(n: list int) = case n:
     [x,_] | [_,x] if {say x; x==2} -> x
