@@ -1,0 +1,44 @@
+use std::mark::movie::*
+use std::mark::score::*
+use std::mark::stats::{lower_index, tick_text}
+
+// F–A–C, then D–F–A. The orange voice plays the same key twice.
+my a = read_score("9 - - - | 9 - - -")
+my bass = read_score("5 - - - | 2 - - -")
+my top = read_score("12 - - - | 5 - - -")
+my original = [a,bass,top]
+my equal = original.map: retune 53
+my moving = adaptive_all original
+my held = adaptive_all [read_score("9 - - - | - - - -"),bass,top]
+
+my panel(label:str, parts:list score) =
+    my hz = parts[0].events.map: \e ->
+        tick_text(lower_index(100*e.tones[0].hz+0.5),-2)
+    my same = hz.fold true: \ok x -> ok and x == hz[0]
+    my reading = if same: hz[0] else: hz.join " → "
+    piano_roll(title=label+"　ラ "+reading+" Hz",parts)
+my play_trio parts = perform_all(sound = "reed",division=1,spread=25,parts)
+
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\scene:
+    \panel("12平均律",original)
+
+\play_trio(original)
+
+\scene:
+    \panel("53平均律",equal)
+
+\play_trio(equal)
+
+\scene:
+    \panel("適応",moving)
+
+\play_trio(moving)
+
+\scene:
+    \panel("適応（タイ）",held)
+
+\play_trio(held)

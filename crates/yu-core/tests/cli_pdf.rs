@@ -222,6 +222,19 @@ fn movie_score_is_a_yulang_value_without_python_or_pdf() {
 }
 
 #[test]
+fn movie_retunes_scores_and_held_voices_without_python_or_pdf() {
+    let book = Book::new("movie-retune");
+    book.source(include_str!("fixtures/movie-retune.yu"));
+    let run = book
+        .cli()
+        .env("YUMARK_MOVIE_PYTHON", book.0.join("missing-python"))
+        .args(["test", "src/main.yu"])
+        .output()
+        .unwrap();
+    assert_eq!(stdout(run), "test result: 15 passed; 0 failed\n");
+}
+
+#[test]
 fn movie_score_rejects_invalid_cells_before_export() {
     let book = Book::new("movie-score-errors");
     for (part, message) in [
@@ -231,6 +244,15 @@ fn movie_score_rejects_invalid_cells_before_export() {
         (r#"read_score("+1")"#, "Invalid play cell '+1'"),
         (r#"read_drums("X..b")"#, "rhythm needs"),
         ("tune(edo=0,4)", "edo 1..1200"),
+        (r#"retune 0: read_score(".")"#, "edo 1..1200"),
+        (
+            r#"retune 31: read_score(edo=53,"0,4,7")"#,
+            "Expected a 12-EDO score",
+        ),
+        (
+            r#"adaptive: read_score(edo=53,"4")"#,
+            "Expected a 12-EDO score",
+        ),
         ("tune(root=0,0)", "Note outside 16..16000 Hz"),
         (r#"augment 0: read_score("0")"#, "augment needs a positive"),
         (

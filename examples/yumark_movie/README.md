@@ -11,6 +11,7 @@
 | [8音のからくり](previews/clockwork.mp4?raw=true) | 32 秒 | [clockwork.yu](clockwork.yu) |
 | [3 声の輪唱](previews/canon.mp4?raw=true) | 6 秒 | [canon.yu](canon.yu) |
 | [ピアノロールと音の時計](previews/score_view.mp4?raw=true) | 5 秒 | [score_view.yu](score_view.yu) |
+| [同じラを弾き直すか、伸ばすか](previews/retune.mp4?raw=true) | 16 秒 | [retune.yu](retune.yu) |
 | [PAPER BEAT インスト版](previews/single.m4a?raw=true) | 34 秒 | [single.yu](single.yu) |
 | [12 平均律と 53 平均律の聴き比べ](previews/third.mp4?raw=true) | 6 秒 | [third.yu](third.yu) |
 | [透過 PNG で口と目を動かす](previews/portraits.mp4?raw=true) | 6 秒 | [portraits.yu](portraits.yu) と [立ち絵](poses/) |
@@ -22,6 +23,9 @@
 [譜面の図と演奏の書き方](score.md)では、`piano_roll` と `clock` に単独の譜面や声部のリストを渡す。
 `perform` と `perform_all` のあとに長さを指定しなければ、演奏が終わるまでが一区間になる。
 [短い原稿](score_view.yu)で `canon 3 2 theme` の 2 を 1 にすると、音と図の両方で間隔が半分になる。
+
+[同じラを弾き直すか、伸ばすか](score.md#同じラを弾き直すか伸ばすか)では、12 平均律の譜面を
+`retune 53` で 53 平均律に移し、`adaptive` と `adaptive_all` で和音に合わせて調律する。
 
 ## 短い会話を書く
 
@@ -77,6 +81,7 @@ export YUMARK_MOVIE_PYTHON="$HOME/.local/share/yumark-instrumental/bin/python"
 "$YUMARK_MOVIE_PYTHON" -m pip install 'numpy>=2,<3' 'pillow>=11,<14' 'cairocffi==1.7.1'
 target/debug/yulang movie examples/yumark_movie/third.yu -o third.mp4
 target/debug/yulang movie examples/yumark_movie/score_view.yu --score -o score_view.mp4
+target/debug/yulang movie examples/yumark_movie/retune.yu --score -o retune.mp4
 target/debug/yulang movie examples/yumark_movie/mirror.yu --score -o mirror.mp4
 target/debug/yulang movie examples/yumark_movie/canon.yu --score -o canon.mp4
 target/debug/yulang movie examples/yumark_movie/clockwork.yu --score -o clockwork.mp4

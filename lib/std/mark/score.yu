@@ -1,5 +1,6 @@
 // Offsets use semitones unless steps=true. Time is in cells, with an exclusive stop.
 use std::stats::numeric::{ln, exponential}
+use std::stats::order::{stable_order}
 
 pub struct pitch {step:int, hz:float}
 pub struct attack {start:int, stop:int, tones:list pitch, accent:bool}
@@ -22,6 +23,10 @@ my nearest(x:float, limit:int) =
         else: &hi = i
     $lo
 
+my check_hz(hz:float) =
+    if not (hz > 0.0) or hz < 16.0 or hz > 16000.0:
+        builtin::abort "Note outside 16..16000 Hz"
+
 my resolve(root:int, edo:int, steps:bool) =
     if root < 0 or root > 127 or edo < 1 or edo > 1200:
         builtin::abort "play requires root 0..127 and edo 1..1200"
@@ -35,7 +40,7 @@ my resolve(root:int, edo:int, steps:bool) =
         if step < -12*edo or step > 12*edo: builtin::abort "Pitch offset exceeds 12 octaves"
         my octaves = (root-69)/12.0 + 1.0*step/edo
         my hz = 440.0 * exponential(octaves*octave_log)
-        if hz < 16.0 or hz > 16000.0: builtin::abort "Note outside 16..16000 Hz"
+        check_hz hz
         pitch {step, hz}
     note
 
@@ -134,3 +139,117 @@ pub canon(voices:int, gap:int, part:score) =
     if voices < 1 or gap < 0: builtin::abort "canon needs at least one voice and a nonnegative gap in cells"
     (0..<voices).map: \v ->
         retime part: \i -> i+v*gap
+
+pub retune(edo:int, part:score) =
+    my note = resolve(source_root part,edo,false)
+    my events = part.events.map: \e ->
+        with_tones e: e.tones.map: \p -> note p.step
+    score {cells:part.cells,events}
+
+pub adaptive(part:score) = adaptive_all([part])[0]
+
+// Sweep only the attack times, even for scores with long rests. Equal
+// pitches and octave doublings share a correction until the last release.
+pub adaptive_all(parts:list score) =
+    my events = parts.fold []: \xs p -> xs+p.events
+    my roots = parts.fold []: \xs p ->
+        my root = source_root p
+        xs+(p.events.map: \_ -> root)
+    my order = stable_order: events.map: \e -> e.start
+    my $out:array attack = [..events]
+    my $until = [..((0..<12).map: \_ -> -1)]
+    my $shift = (0..<12).map: \_ -> 0.0
+    my $end = 0
+    for start in 0..<builtin::length order:
+        if start < $end: next
+        my t = events[order[start]].start
+        my before = $until
+        my $low = -1
+        for j in start..<builtin::length order:
+            my i = order[j]
+            my e = events[i]
+            if e.start > t: last
+            &end = j+1
+            for p in e.tones:
+                my key = roots[i]+p.step
+                my c = pitch_class key
+                if $low < 0 or key < $low: &low = key
+                if e.stop > $until[c]: &until[c] = e.stop
+        if $low < 0: next
+        my held = before.fold false: \any stop -> any or stop > t
+        my bass = pitch_class $low
+        if not held: &shift[bass] = 0.0
+        my $fixed:list int = []
+        my $free:list int = []
+        for c in 0..<12:
+            if before[c] > t or (not held and c == bass): &fixed += [c]
+            else if $until[c] > t: &free += [c]
+        &shift = balance $fixed $free $shift
+        for j in start..<$end:
+            my i = order[j]
+            my e = events[i]
+            my tones = e.tones.map: \p ->
+                adjusted p $shift[pitch_class(roots[i]+p.step)]
+            &out[i] = with_tones e tones
+    my $offset = 0
+    parts.map: \part ->
+        my changed = part.events.map: \_ ->
+            my i = $offset
+            &offset += 1
+            $out[i]
+        score {cells:part.cells,events:changed}
+
+// Read the original MIDI tonic once, even when the first attack is a chord
+// below it. A silent or percussion-only score needs no pitch reference.
+my source_root(part:score) =
+    my $root = 60
+    my $seen = false
+    for e in part.events:
+        for p in e.tones:
+            check_hz p.hz
+            my midi = 69+12*ln(p.hz/440.0)/octave_log
+            if not $seen:
+                &root = nearest(midi-p.step,127)
+                &seen = true
+            my error = midi-($root+p.step)
+            if error < -0.00000001 or error > 0.00000001:
+                builtin::abort "Expected a 12-EDO score. Apply tuning to the original score"
+    $root
+
+my with_tones(e:attack, tones:list pitch) =
+    attack {start:e.start,stop:e.stop,tones,accent:e.accent}
+
+// Work in octaves above or below 12-EDO. Reversing an interval negates
+// its correction. A tritone has no preferred direction.
+my interval_shift(a:int, b:int) =
+    my d = builtin::int_mod(b-a+12,12)
+    if d == 6: 0.0
+    else if d < 6: positions[d]-d/12.0
+    else: (12-d)/12.0-positions[12-d]
+
+// Least squares over pairs of sounding pitch classes. Each fixed class
+// suggests a shift to each free class. Free/free targets cancel in the
+// mean, so the entire chord can be solved together in two passes.
+my balance(fixed:list int, free:list int, shift:list float) =
+    if builtin::length free == 0: shift
+    else:
+        my n = builtin::length free
+        my h = builtin::length fixed
+        my votes = free.map: \i ->
+            fixed.fold 0.0: \s j -> s+shift[j]+interval_shift(j,i)
+        my total = (votes.fold 0.0: \s x -> s+x)/h
+        my $out:array float = [..shift]
+        for k in 0..<n:
+            my i = free[k]
+            my internal = free.fold 0.0: \s j -> s+interval_shift(j,i)
+            &out[i] = (votes[k]+total+internal)/(h+n)
+        my result:list float = $out
+        result
+
+my pitch_class key = builtin::int_mod(key,12)
+my adjusted(p:pitch, delta:float) =
+    if delta == 0.0: p
+    else:
+        my hz = p.hz*exponential(delta*octave_log)
+        check_hz hz
+        pitch {step:p.step,hz}
