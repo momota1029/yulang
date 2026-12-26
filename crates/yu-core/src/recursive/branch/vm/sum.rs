@@ -6,6 +6,7 @@ use num_traits::{One, Zero};
 
 mod collect;
 pub(super) use collect::Collect;
+mod fill;
 mod filtered;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod native;
@@ -36,6 +37,7 @@ enum Reduction {
     Column { column: usize, state: usize },
     Filtered(Filtered),
     Indexed { indices: usize, plan: Filtered },
+    Fill(fill::Plan),
     Map(project::Map),
     Rotation(rotation::Plan),
     Scatter(scatter::Plan),
@@ -80,7 +82,9 @@ impl Sum {
         // An open fold may have already run its first callback to
         // specialize the output layout. The plan also checks its state.
         let staged = !i.is_zero();
-        if staged && !(matches!(self.reduction, Reduction::Map(_)) && i.is_one()) {
+        if staged
+            && !(matches!(self.reduction, Reduction::Fill(_) | Reduction::Map(_)) && i.is_one())
+        {
             return Some(());
         }
         let Some(mut end) = self.bound.last(cells) else {
@@ -118,6 +122,15 @@ impl Sum {
                 };
                 for (slot, value) in plan.outputs.into_iter().zip([top, bottom]) {
                     *choices.destination(cells, slot)? = Slot::List(value);
+                }
+                end = count;
+            }
+            Reduction::Fill(plan) => {
+                let Some(count) = end.checked_add(1) else {
+                    return Some(());
+                };
+                if !plan.run(cells, choices, count, staged)? {
+                    return Some(());
                 }
                 end = count;
             }
@@ -249,6 +262,17 @@ impl Check<'_> {
                 if *i == index && n.is_one())
         {
             return None;
+        }
+
+        // Inspect the intact body. A constant range map has no input
+        // column to read and must not skip even a loop handler.
+        if matches!(body.first(), Some(Step::Eval(_))) {
+            return Some(Sum {
+                test: *test,
+                index,
+                bound,
+                reduction: Reduction::Fill(self.fill(body, index, bound, *test, *next)?),
+            });
         }
 
         // List iteration loads the row before a possible loop handler.

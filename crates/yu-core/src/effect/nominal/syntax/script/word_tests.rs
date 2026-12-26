@@ -281,6 +281,7 @@ for x in xs:
     assert_eq!(roots.last().unwrap(), "(45, 45)");
 }
 
+mod fill;
 mod filtered;
 mod rotation;
 mod scale;

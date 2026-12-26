@@ -70,8 +70,9 @@ for i in 0..<builtin::length ids:
     my (t,n) = $out[k]
     &out[k] = (t+x[i]*y[i],n+counts[i])
 say $out"#;
-    let ((out, _), hits) = Step::test_scatter_runs(|| compare_sums(source, 1));
-    assert_eq!(hits, 1);
+    let (((out, _), scatters), fills) =
+        Step::test_fill_runs(|| Step::test_scatter_runs(|| compare_sums(source, 2)));
+    assert_eq!((fills, scatters), (1, 1));
     assert_eq!(out, b"[(0.0, 10), (-18014398509481984.0, 0)]\n");
 }
 
