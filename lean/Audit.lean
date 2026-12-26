@@ -3580,6 +3580,17 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.BandImports.sameBand
 #print axioms Yulang.UnifiedInference.QualifiedExecution.BandImports.missing
 #print axioms Yulang.UnifiedInference.QualifiedExecution.BandImports.selected
+#print axioms Yulang.RealmLocks.publicOnly
+#print axioms Yulang.RealmLocks.bestAvailable
+#print axioms Yulang.RealmLocks.unchangedVersion
+#print axioms Yulang.RealmLocks.noDowngrade
+#print axioms Yulang.RealmLocks.otherEntry
+#print axioms Yulang.RealmLocks.failed
+#print axioms Yulang.RealmLocks.mismatch
+#print axioms Yulang.RealmLocks.keptEmpty
+#print axioms Yulang.RealmLocks.untracked
+#print axioms Yulang.RealmLocks.commitAll
+#print axioms Yulang.RealmLocks.independent
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.preceding
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.forward
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.named

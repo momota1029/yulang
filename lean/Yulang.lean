@@ -338,6 +338,7 @@ import Yulang.FileModules
 import Yulang.LexicalFiles
 import Yulang.Reexports
 import Yulang.BandImports
+import Yulang.RealmLocks
 import Yulang.OpenedNames
 import Yulang.SiblingModules
 import Yulang.SiblingFiles
