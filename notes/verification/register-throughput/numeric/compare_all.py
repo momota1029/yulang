@@ -43,6 +43,8 @@ def launch(args, tmp):
     subprocess.run(["ocamlopt", "-O3", "-o", "native", "run.ml"], cwd=tmp, check=True)
     commands["OCaml"] = [tmp / "native"]
     commands["V8"] = ["node", HERE / "run.js"]
+    if args.integers:
+        return commands
     for name in ["NumPy", "SciPy"]:
         commands[name] = [sys.executable, "-B", HERE / "arrays.py", name.lower()]
     if "YU_R_EXEC" in os.environ:
@@ -62,7 +64,7 @@ def process_clock(pid):
     return clock.value
 
 
-def run(commands, cpu, pairs):
+def run(commands, cpu, pairs, indices):
     os.sched_setaffinity(0, {cpu})
     records = []
     with ExitStack() as stack:
@@ -76,8 +78,8 @@ def run(commands, cpu, pairs):
             workers[name] = w
         clocks = {name: process_clock(w.pid) for name, w in workers.items()}
         for sample in range(pairs + 1):
-            for offset in range(len(CASES)):
-                index = (sample + offset) % len(CASES)
+            for offset in range(len(indices)):
+                index = indices[(sample + offset) % len(indices)]
                 case, count, answer = CASES[index]
                 order = list(workers)
                 if index >= 3:
@@ -123,6 +125,7 @@ def main():
     parser.add_argument("--jit", nargs=2, type=Path, metavar=("BEFORE", "AFTER"),
                         help="also compare two release builds with the jit feature")
     parser.add_argument("--rust", action="store_true", help="include a native Rust reference")
+    parser.add_argument("--integers", action="store_true", help="measure only fib and division")
     parser.add_argument("--cpu", type=int, default=8)
     parser.add_argument("--pairs", type=int, choices=(3, 5), default=3)
     args = parser.parse_args()
@@ -131,7 +134,8 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         commands = launch(args, Path(directory))
         start = perf_counter_ns()
-        rows = run(commands, args.cpu, args.pairs)
+        indices = range(3 if args.integers else 0, len(CASES))
+        rows = run(commands, args.cpu, args.pairs, indices)
         print(f"{(perf_counter_ns()-start)/1e9:.3f} s total", file=sys.stderr)
         for key in ("cpu_ns", "ns"):
             summary(rows, key, args.pairs)
