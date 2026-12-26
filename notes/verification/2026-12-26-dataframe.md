@@ -4,12 +4,15 @@
 
 ## 検証対象
 
-`853f7dfa5f` を基点にした標準ライブラリの追加。型付きの表、グループ、結合、縦横の変換、モデル行列、
-件数・分類応答の 6 モジュールに、関数 70、列型を表す定数 4、構造体 9、role 5 を追加した。
+`853f7dfa5f` を基点に開発し、初版を `dfaba89b1e` で取り込んだ。初版の関数 70 個に系列の変換と選択 10 個を加えた。
+型付きの表、グループ、結合、縦横の変換、モデル行列、件数・分類応答の 6 モジュールで、
+関数 80、列型を表す定数 4、構造体 9、role 5 が対象である。
 同じ計算をメソッドで呼ぶ場合は重複して数えない。パーサー、型規則、VM の命令は変更していない。
 
 - 数値と真偽値は読み込み時に検査し、値と観測位置を別の `array` に持つ。列番号から型付きの系列を取り出す時に型を検査する。
   取り出した系列の `filled` は、欠損がない場合も要素型の異なる引数を型検査で拒否する。
+- 1 列の変換は観測位置を保ち、2 列の計算では両方を観測した行だけを使う。`coalesce` は左の観測値を優先する。
+  `if_else` は条件または選択した側の値が欠損なら欠損を返す。列の対応は位置による。
 - グループ化には欠損も一つの成分として参加する。結合はすべてのキーが観測された行に限定する。
   2⁵³ と 2⁵³+1 は異なる整数キーで、浮動小数点数の +0 と −0 は同じキーになる。
 - 補完値とカテゴリの水準を学習表から求める。評価表の列順を変えても、列名と行番号を使って入力と予測を対応させる。
@@ -39,20 +42,39 @@ cargo test --locked -p yu-core --features syntax,pdf --test script_stats -- \
     stable_order_and_interpolation_preserve_input_and_ties \
     stable_merges_preserve_ties_across_complete_and_partial_runs \
     pairs:: missing_columns_stay_aligned_including_final_empty_fields \
-    csv_keeps_quoted_separators_line_breaks_and_escaped_quotes --test-threads=1
+    csv_keeps_quoted_separators_line_breaks_and_escaped_quotes \
+    bioc_storage::selecting_an_entire_fallback_column_does_not_copy_both_arrays_per_row \
+    --test-threads=1
+cargo test --locked -p yu-core --features syntax,pdf --test script_modules -- \
+    grouped_star implicit_paths_remain_available imports_use_the_same_lexical_module \
+    a_local_glob_does_not_install_bundled_helpers prelude_constructors_participate \
+    named_imports_keep_export_positions imported_named_struct_constructor band:: --test-threads=1
+cargo test --locked -p yu-core --features syntax,pdf --test cli_cps -- \
+    linked::bundled_ linked::an_unread_linked_alias linked::a_live_linked_alias \
+    linked::an_unapplied_numeric_alias linked::declarations_reexports \
+    linked::statistics_module_keeps_numeric linked::a_default_method_resolves \
+    linked::unopened_helpers --test-threads=1
 "$bin" run examples/stats/dataframe.yu
 python3 -B tools/stats/check_guide.py "$bin" --write-yu "$out/guide"
 python3 -B tools/stats/check_methods.py "$bin" --write-yu "$out/methods"
 ```
 
-整形・依存関係・ワークスペース検査は通過した。対象を選んだ `script_stats` は 66 件が通過し、
-このうち 28 件は [DataFrame の回帰検査](../../crates/yu-core/tests/script_stats/dataframe.rs)である。
-後述する `features` の修正時にテストを一つ追加し、影響する `features::` の 7 件を再実行した。対象は重複を除いて 67 件である。
-上のコマンドはこの 67 件をまとめて選ぶ。全ワークスペースの全テストを対象にはしていない。
+整形・依存関係・ワークスペース検査は通過した。対象を選んだ `script_stats` の 81 件が通過した。
+[DataFrame の回帰検査](../../crates/yu-core/tests/script_stats/dataframe.rs) 41 件のうち、
+[系列と名前の選択](../../crates/yu-core/tests/script_stats/dataframe/series.rs)に関する検査が 13 件ある。
+ほかの 40 件には配列のコピー数の検査も含む。全ワークスペースの全テストは対象に含めていない。
 
-統計ガイドは 143 例とも実行できた。ガイドが開く 82 モジュールから公開値 1,190 個をまとめて束縛し、
+系列の検査では、条件と左右の値に真・偽・欠損を割り当てる 27 通りを Rust の `Option` で計算した。
+整数と小数から派生列を作る検査では、コールバックの出力から呼び出し回数、順序、実測の 0 の扱いを確認した。
+値の配列が 2 要素、マスクが 1 要素の系列を手で作ると、初版では `options` は 1 要素、`required` は 2 要素を返した。
+修正後は系列の読み取り・変換時に長さを検査し、不一致を利用者の関数を呼ぶ前に報告する。
+
+[統計ガイドの検査](../../tools/stats/check_guide.py)で既存の 143 例を実行した。
+ガイドが開く 82 モジュールから公開値 1,200 個をまとめて束縛し、
 型・role 148 個を含めて公開名の重複とガイドへの記載漏れを検査した。
-既定の統計メソッド 807 個と対応する関数の出力も一致した。
+別に定義元の 84 モジュールから公開値をすべて別名で指定し、構造体 69 個も名前で取り込んだ。
+両方の検査で全公開値を束縛し、平均と中央値の出力を確かめた。
+`std::stats::methods` の統計メソッド 807 個と対応する関数の出力も一致した。系列のメソッドは上の回帰検査で扱う。
 店舗別の予測の例では、学習に使う行は 0 から 7、予測列は `[just 11.0, nil, just 4.0, nil]` になった。
 
 ### 特徴変換をつなぐメソッド
@@ -65,6 +87,25 @@ python3 -B tools/stats/check_methods.py "$bin" --write-yu "$out/methods"
 [追加した検査](../../crates/yu-core/tests/script_stats/features.rs)は、ほかの呼び出しのない条件で
 NumPy の特異値分解による二次元への射影を元の座標に戻した値と比較する。
 核では [Features.chain](../../lean/Yulang/StatisticsFeatures.lean) が扱う二段の写像の合成に変更はない。
+
+## 名前を指定した取り込み
+
+[仕様 第 2.4 節](../../spec/02-declarations.md)に従い、
+[組み込みモジュールの探索](../../crates/yu-core/src/effect/nominal/syntax/modules/bundled.rs)ではパスから依存先を決める。
+初版は `*` を含む取り込みだけを探索の対象にしたため、既存の `mean` も単独指定では
+`Unsupported(UseTree)` になった。選択、別名、非公開名の検査は既存の名前解決を通す。
+探索時に名前指定の標準パスも組み込みモジュール一覧と照合する。同じモジュールの宣言は共有する。
+上の `script_modules` 12 件と `cli_cps` 9 件で、ローカルな `std` の優先、別名の衝突、
+非公開の宣言、再公開、実行経路間の一致などを確認した。
+
+[核の `SiblingModules.Header.add`](../../lean/Yulang/SiblingModules.lean) では
+`named` と `glob` が同じディレクトリから宣言元を引く。名前を指定するときは可視性と衝突を調べ、
+選んだ名前だけを登録する。Rust の依存先の探索と核との対応を証明したものではない。
+
+`role` は別の表に登録する。`FrameGrouping` を `use` の項目として直接選ぶと
+`Unknown("FrameGrouping")` になる。モジュールの `group_frame` を指定した場合と
+`*` を指定した場合には、どちらも `d.grouped` で同じ件数を得た。
+[仕様 第 6.2 節](../../spec/06-roles.md) の `impl` の候補になる条件は変更していない。
 
 ## 外部実装と照合した範囲
 
@@ -101,8 +142,10 @@ print("CSV", s.count)
 PY
 ```
 
-- 最初の `oracle` は 518 項目。表の検査 180、列の要約 101、群ごとの処理 14、モデル行列 67、
+- 最初の `oracle` は 530 項目。表の検査 192、列の要約 101、群ごとの処理 14、モデル行列 67、
   件数・試行数・観測時間 45、分類ラベル 15、列の組ごとの処理 96 を含む。
+- 38 行の表から派生列 6 本を作り、値と観測位置を別々に 12 項目で照合した。
+  参照値は Python で 1 行ずつ計算した。真偽値と整数を型で区別し、小数は符号付きゼロまで一致を求めた。
 - Python の二重ループと初出順の辞書で、7 通りのキーの順序、欠損、重複を含む集計と結合の 154 項目を検査した。
   Python で作った CSV を縦持ち・横持ちに変換し、TSV を `csv.reader` で読み直した 26 レコードも検査した。
   浮動小数点数は `float.hex()` を比較し、符号付きゼロ、非正規化数、大きな値まで含めた。
@@ -115,7 +158,7 @@ PY
   後者は `delimited` と `delimited_frame` で同じ CSV を読み、各 9 項目を同じ参照値と比較した。
 - 特徴変換は scikit-learn などの 28 項目。標準化と PCA の合成、逆変換、多項式基底、区間の境界を含む。
 
-上のコマンドで `oracle 518`、`r 44`、`sk 51`、`features 28`、`CSV 25` の計 666 項目が一致した。
+上のコマンドで `oracle 530`、`r 44`、`sk 51`、`features 28`、`CSV 25` の計 678 項目が一致した。
 従来の表と既存の統計関数の比較を含む。許容誤差は各比較コードの指定に従う。
 
 ## CLI と Playground
@@ -149,19 +192,22 @@ printf '%s\n' '{"type":"module"}' > "$out/pkg/package.json"
 node tools/stats/compare-wasm.mjs "$bin" "$out/pkg" examples/stats/dataframe.yu \
     "$out/typed"/*.yu "$out/oracle"/*.yu "$out/r"/*.yu "$out/sk"/*.yu "$out/features"/*.yu \
     "$out/guide/stats_guide_067.yu" "$out/guide/stats_guide_068.yu" \
-    "$out/methods/stats_methods_007_000.yu" "$out/guide/stats_public_api.yu"
+    "$out/methods/stats_methods_007_000.yu" "$out/guide/stats_public_api.yu" \
+    "$out/guide/stats_named_api.yu"
 ```
 
 店舗別の例 1 本、型付きの表のガイド 10 本、比較用プログラム 37 本、特徴変換のガイド 2 本、
-関連メソッド 1 本、公開値の一括束縛 1 本の計 52 本で双方の実行が一致した。
+関連メソッド 1 本、公開値の一括束縛 2 本の計 53 本で双方の実行が一致した。
 生成ファイルの番号はこの検証時点のもの。ローカルファイルを読む検査は CLI で実行した。
 
 ## Lean の対象と前提
 
 [列とマスクのモデル](../../lean/Yulang/StatisticsDataFrame.lean)は検査済みの添字を使う。
-[公理監査](../../lean/Audit.lean)に 13 個の定理を登録した。
+[公理監査](../../lean/Audit.lean)に 20 個の定理を登録した。
 
 - 行の抽出と合成、キーの細分、群の所属、結合時の行の対応と並び、右側だけに現れたキーの取得を扱う。
+- 位置ごとの写像と二項演算、行の並べ替えと二項演算の交換、条件による選択、欠損の補完順を扱う。
+  定理が比較するのは観測値または欠損を表す `cell` である。関数は数学的な写像として与え、実行時の効果の順序は回帰検査で確認した。
 - 縦持ちからのセルの復元、応答と説明変数のマスクの適用、学習行以外の値からの補完値の独立性、
   補完と行の並べ替え、書き出し時の欠損表現を扱う。
 - `members` はキーの同値と番号の同値が一致すること、`read_exported` は観測値が符号化後に同じ値に復号されることを仮定する。
@@ -187,6 +233,9 @@ node tools/stats/compare-wasm.mjs "$bin" "$out/pkg" examples/stats/dataframe.yu 
 
 - 表は列と観測マスクを保持する。読み込みは既存の `delimited` を経由するため、変換中には文字列の表と型付きの列が共存する。
   `format_frame` は文字列の表を丸ごと作らず、行単位で引用して、最後に出力用テキストを結合する。どちらも入力・出力全体をメモリに収める必要がある。
+- 1 列の変換と 2 列の計算・選択は、利用者の関数を除けば行数に対して線形に処理する。1 列の変換は元のマスクを共有する。
+  [配列のコピー数の検査](../../crates/yu-core/tests/script_stats/bioc_storage.rs)では 256 行すべてが右の列に切り替わる場合も、
+  入力の作成、2 通りの選択、加算、結果の取り出しを合わせてコピーした要素数が 8,192 未満だった。
 - 行数を n、キー数を k とする。整数・真偽値・文字列のキーは、各列を左から順に、それ以前のキーの番号とともに索引化する。
   各列の衝突を 4n 回までに抑え、超えたら安定ソートで初出順の番号を復元する。浮動小数点キーは最初に安定ソートで同値を番号付けする。
   要素比較を 1 回と数えると最大 O(k n log n) の比較を行う。長い文字列と多倍長整数の処理時間は値の長さにも依存する。
@@ -201,7 +250,7 @@ node tools/stats/compare-wasm.mjs "$bin" "$out/pkg" examples/stats/dataframe.yu 
 ## 4 標本の計測
 
 Linux（WSL2）、Core i7-12700 の論理 CPU 8、同じ `syntax` 有効の release 版で実行した。
-計測は CSV 出力の追加後、特徴変換の中間列数の修正前に実行した。どちらの計測経路も `chain_steps` を使わない。
+この計測は初版の開発中、CSV 出力の追加後に実行した。後の系列演算や `chain_steps` は計測経路に含まない。
 [実行側](../../tools/script-time/fields.rs)はコンパイルを済ませ、実行ごとにファイルを開く。
 CSV 読み込み、変換、行選択、設計行列作成、検算する値の出力を含めた。推定、期待値との比較は時間に含めない。
 
