@@ -272,7 +272,13 @@ impl Native {
         }
         // Allow a further line-breaking pass with the normal character
         // sizes when long inline math leaves no suitable break.
-        preamble.push_str("\\emergencystretch=2em\n");
+        preamble.push_str(if up {
+            "\\emergencystretch=2em\n"
+        } else {
+            // LuaTeX-ja can have very little stretchable space around
+            // inline code in an otherwise Japanese paragraph.
+            "\\emergencystretch=3em\n"
+        });
         if class == Class::Article && value("equations") != Some("document")
             || value("equations") == Some("section")
         {

@@ -118,22 +118,37 @@ pub code({size=0},s: str) =
     phrase {items:[span {font:face,kind:"text",content:s,target:cite "literal" ""}],}
 // Fences are inert text, including embedded dollars and control words.
 // The optional first= number is the line number in the original listing.
-pub code_block(info: str, source: str) =
-    my (_,_,number) = builtin::str_partition info "first="
-    my (numbered,first) = builtin::str_decimal number
+my code_lines(listing: bool, first: int, source: str) =
     my lines = builtin::str_split source "\n"
     my last_line = builtin::length lines
+    my last_number = first+last_line-(if (builtin::str_ends_with source "\n"): 2 else: 1)
+    my digits = builtin::str_len last_number.show
     my $row = 0
     my $items: list span = []
     for line in lines:
-        my label = if numbered: (first+$row).show+"   " else: ""
+        my label = if first > 0: (first+$row).show else: ""
         &row = $row+1
         if not ($row == last_line and line == ""):
             my printed = if line == "": " " else: line
-            my runs = (paper {site:"",}).render_block(code(size=8,label+printed))
-            &items = $items+runs.items
+            if listing:
+                my tag = if $row == 1: "listing-line first" else: "listing-line"
+                my start = span {font:current(),kind:"paragraph",content:"",target:cite "layout" tag}
+                &items = $items+[start]
+                if first > 0:
+                    my $number = label
+                    for _ in (builtin::str_len label)..<digits:
+                        &number = " "+$number
+                    &items = $items+(code(size=6,$number)).items+(glue(1000)).items
+                &items = $items+(code(size=8,printed)).items
+            else:
+                my plain = if first > 0: label+"   "+printed else: printed
+                my runs = (paper {site:"",}).render_block(code(size=8,plain))
+                &items = $items+runs.items
     rows {items:$items,}
 pub fit(n: int, d: _ -> [typography] rows) = size n d
+// Permit a line break between adjacent words or inline code fragments
+// without printing a space or introducing a discretionary hyphen.
+pub allowbreak() = glue(0)
 // Fixed spaces inherit the surrounding face size. A nonbreaking *word*
 // space is ordinary U+00A0 in the source and uses the font's space width.
 pub thinspace() = glue(167)
@@ -228,6 +243,31 @@ pub callout({fill=(242,242,242),stroke=(64,64,64),weight=0.5,bar=false,padding=(
         if part.kind == "inline" or (part.kind == "text" and not (part.content == "")): &present = true
     my head = if $present: (f.render_block label).items else: []
     rows {items:[start]+head+[box_cue "callout body"]+(fragment d).items+[box_cue "callout end"],}
+
+// Reuse the paragraph frame so a long listing can cross a page break.
+pub code_block(info: str, source: str) =
+    my (listing,prefix,_) = builtin::str_partition info "listing "
+    if editor_latex and listing and prefix == "":
+        rows {items:[span {font:current(),kind:"code-block",content:source,target:cite "listing" info}],}
+    else:
+        my $first = 0
+        my $shade = 0
+        my $frame = false
+        for field in info.split " ":
+            if field == "frame=single": &frame = true
+            my (_,key,value) = builtin::str_partition field "="
+            if key == "first" or key == "shade":
+                my (ok,n) = builtin::str_decimal value
+                if ok and n > 0:
+                    if key == "first" and n < 10000001: &first = n
+                    if key == "shade" and n < 101: &shade = n
+        my body = code_lines (listing and prefix == "") $first source
+        if not $frame or builtin::length body.items == 0: body
+        else:
+            my gray = 255-builtin::int_div(255*$shade+50,100)
+            my fill = (gray,gray,gray)
+            my start = box_cue ("callout begin frame 0.4 3 3 3 3 "+box_ink(fill)+" 0 0 0")
+            rows {items:[start,box_cue "callout body"]+body.items+[box_cue "callout end"],}
 
 // Elastic space whose ink follows the final line width.
 my leader hint = phrase {items:[span {font:current(),kind:"glue",content:"0 * 1 1 0 0 1 keep "+hint,target:cite "" ""}],}

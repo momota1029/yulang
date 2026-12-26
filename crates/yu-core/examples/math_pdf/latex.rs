@@ -1,6 +1,6 @@
 //! Semantic markup from the evaluated manuscript, before pagination.
 //! User strings enter through text escaping, label encoding, or checked
-//! math and panel readers. Never execute a TeX engine here.
+//! math, literal listings and panel readers. Never execute a TeX engine here.
 mod algorithm;
 mod article;
 mod beamer;
@@ -12,6 +12,7 @@ mod groups;
 mod imported_diagram;
 mod imported_table;
 mod indent;
+mod listing;
 mod manual;
 mod math;
 mod panels;
@@ -43,6 +44,7 @@ pub(super) fn with_media(
     displays: &[(&str, Option<f32>)],
 ) -> Tex {
     let mut spans = parse(input)?;
+    listing::prepare(&mut spans);
     if !slides.is_empty() {
         // A fresh export may select a different document branch. Never
         // move coordinates onto paragraphs with a different layout tag.
@@ -289,6 +291,7 @@ struct Index {
     metrics: Option<article::Metrics>,
     heading: bool,
     external: external::Records,
+    listings: Vec<String>,
     class_front: bool,
     labels: BTreeMap<String, (String, String)>,
     references: Vec<(String, String)>,
@@ -446,6 +449,13 @@ impl Index {
         for (i, part) in source.split('\0').enumerate() {
             if i % 2 == 0 {
                 out.push_str(part)
+            } else if let Some(id) = part.strip_prefix("listing:") {
+                let listing = id
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.listings.get(i))
+                    .ok_or("invalid listing")?;
+                out.push_str(listing);
             } else {
                 out.push_str(
                     part.parse::<usize>()
@@ -576,6 +586,7 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
         "inline" => format!("$ {} $", math::formula(data)?),
         "glue" if data.ends_with(" keep dots") => r"\dotfill{}".into(),
         "glue" if data.ends_with(" keep rule") => r"\hrulefill{}".into(),
+        "glue" if data == "0 0 0 1 0 0 1" => r"\allowbreak{}".into(),
         "glue" if index.heading && data == "0 * 1 1 0 0 1" => {
             r"\texorpdfstring{\hfill{}}{ }".into()
         }
@@ -1228,6 +1239,14 @@ impl Paper {
                         _ => writeln!(front, "{text}\\par").unwrap(),
                     }
                 }
+                "code-block" => {
+                    heading = None;
+                    noindent = false;
+                    // Keep literal lines out of preamble inference, bibliography
+                    // expansion and reference substitution.
+                    write!(body, "\n\n\0listing:{}\0\n\n", index.listings.len()).unwrap();
+                    index.listings.push(listing::environment(part)?);
+                }
                 "paragraph" => {
                     if part.family == "layout"
                         && let Some(page) = page.as_ref()
@@ -1861,6 +1880,9 @@ impl Paper {
         }
         if document.contains("\\mathscr{") {
             out.push_str("\\usepackage{mathrsfs}\n");
+        }
+        if !self.index.listings.is_empty() {
+            out.push_str(listing::PREAMBLE);
         }
         self.index.external_labels(&mut out);
         out.push_str("\\begin{document}\n");

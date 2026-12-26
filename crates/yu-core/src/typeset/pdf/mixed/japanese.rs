@@ -218,6 +218,8 @@ pub struct BlockStyle {
     new_par: bool,
     ams_first: bool,
     ams_row: bool,
+    // Some(true) starts a listing, Some(false) continues one.
+    listing_line: Option<bool>,
     starred: bool,
     short_rule: bool,
     bare_rule: bool,
@@ -615,6 +617,10 @@ impl Layout {
             }
             "ams-row" => {
                 b.ams_row = true;
+                return Ok(());
+            }
+            "listing-line" => {
+                b.listing_line = Some(text == "first");
                 return Ok(());
             }
             "runin" => {
@@ -1189,6 +1195,21 @@ impl Layout {
                 {
                     b.end_size = Some(size as u8);
                 }
+            }
+            if let Some(first) = b.listing_line {
+                // Listings are lines of one footnotesize paragraph. A
+                // body \parskip between every pair of lines adds pages
+                // to long programs. listings.sty uses \medskipamount
+                // at block boundaries. Keep the surrounding body intact.
+                b.size = 8;
+                b.end_size = Some(8);
+                b.parskip = if first { 6. * PT } else { 0. };
+                b.indent = Some(if p.runs.first().is_some_and(|r| r.size == Some(6.)) {
+                    js.em
+                } else {
+                    0.
+                });
+                p.block.align = Alignment::Left;
             }
             p.composition = b;
             js.style(p, roman);

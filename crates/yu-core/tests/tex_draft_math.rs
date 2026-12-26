@@ -961,8 +961,14 @@ amsart(manuscript::get())
 A B and A B and A~B
 
 a\thinspace()b\medspace()c\thickspace()d\enspace()e\quad()f\qquad()g
+
+\code("left")\allowbreak()\code("right")
 "#;
     let latex = render_latex(yu);
+    assert!(
+        latex.contains(r"\texttt{left}\allowbreak{}\texttt{right}"),
+        "{latex}"
+    );
     assert!(latex.contains("A~B and A B and A"), "{latex}");
     assert_eq!(latex.matches("A~B").count(), 1, "{latex}");
     for width in ["0.167", "0.222", "0.278", "0.5", "1", "2"] {
@@ -1810,9 +1816,9 @@ price = "$7", "\example{}"
         r"\xmapsto[{i}]{y}",
         r"\includegraphics[width=0.600000\linewidth,keepaspectratio]{sample.png}",
         r"\captionof{figure}{A figure.}\label{fig}",
-        r"12   price",
-        r"\$7",
-        r"\textbackslash{}example",
+        r"\begin{lstlisting}[language=Python,numbers=left,firstnumber=12,xleftmargin=3em]",
+        r#"price = "$7", "\example{}""#,
+        r"\end{lstlisting}",
     ] {
         assert!(tex.contains(piece), "missing {piece} in {tex}");
     }

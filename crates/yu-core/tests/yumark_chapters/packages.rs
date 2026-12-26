@@ -244,6 +244,47 @@ See \jump("one")[first].
 }
 
 #[test]
+fn listing_lines_stay_in_one_block_and_body_spacing_resumes_after_it() {
+    with_book("mark-listing", |book| {
+        let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+ltjsarticle(size=11,parskip=5,manuscript::get())
+...
+
+Before.
+
+```listing Python frame=single shade=3 first=99
+a = 1
+
+b = 2
+```
+
+After.
+"#;
+        let mut args = vec!["--flow".to_owned(), String::new()];
+        args.extend(vec!["0".to_owned(); 34]);
+        args[2 + 18] = "34".into();
+        args[2 + 19] = "34".into();
+        let out = output(&book.compile(source).unwrap(), &args);
+        let (block, rest) = out.split_once("layout callout end").unwrap();
+        assert_eq!(block.matches("layout listing-line").count(), 3, "{out}");
+        assert_eq!(
+            block.matches("layout listing-line first").count(),
+            1,
+            "{out}"
+        );
+        assert!(block.contains("a = 1") && block.contains("101"), "{out}");
+        assert!(
+            rest.contains("After.") && !rest.contains("listing-line"),
+            "{out}"
+        );
+    });
+}
+
+#[test]
 fn columns_are_transposed_in_input_order() {
     let src = r#"use std::mark::format::*
 use std::mark::article::*

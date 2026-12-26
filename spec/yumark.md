@@ -1673,6 +1673,15 @@ AMS 記事では論文クラス、見出し、定理の番号列、証明を編�
 `\proof{\proof_heading[Proof of Lemma \number_ref:identity;] …}` とする。
 証明内の別行数式に終端記号を付ける場合は、その直後に `\qed_here()` を置く。
 
+`std::mark::print` の `\allowbreak()` は幅が 0 の改行可能な空きである。
+`\code("left")\allowbreak()\code("right")` は空白もハイフンも加えずに
+2 つの語の間で行を分けられる。LaTeX では間に `\allowbreak{}` を置く。
+
+コードのフェンスの先頭を `listing Python frame=single shade=3 first=61`
+とすると、枠を付け、黒の濃さを 3% にして、行番号を 61 から始める。
+LaTeX では対応する指定を持つ `lstlisting` に書き出す。環境を閉じる命令などを
+本文に含む場合は、文字列として保存できる表現に切り替える。
+
 論文の PDF では、段落に `\anchor("key")` だけを書いてから見出しや本文を
 続けると、その行は高さを取らない。リンク先は後続の段落と同じページに置く。
 1 つの段落に複数の名前を付けることもできる。

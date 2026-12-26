@@ -80,14 +80,26 @@ pub(super) fn code(text: &str) -> Tex {
     // identifiers. Keep the underlying token intact for other editors.
     // A run of reference names in a paragraph (e.g. thm:main-result,
     // lem:second-case) can overflow even when each name is quite short.
-    if ((text.len() >= 24 && text.contains(['/', '_', '.']))
-        || (text.len() >= 14 && text.contains(':') && !text.starts_with(':')))
-        && text
+    // A source citation often appends a line range after the path.
+    // Keep that space out of \nolinkurl, which would eat it.
+    let first = text.split_ascii_whitespace().next().unwrap_or_default();
+    if ((first.len() >= 16 && first.contains(['/', '_', '.']))
+        || (first.len() >= 14 && first.contains(':') && !first.starts_with(':')))
+        && first
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"./_:-".contains(&c))
+        && let Some(tail) = text.strip_prefix(first)
     {
-        return Ok(format!(r"\nolinkurl{{{text}}}"));
+        let mut out = format!(r"\nolinkurl{{{first}}}");
+        if !tail.is_empty() {
+            out.push_str(&typewriter(tail)?);
+        }
+        return Ok(out);
     }
+    typewriter(text)
+}
+
+fn typewriter(text: &str) -> Tex {
     let mut out = String::from(r"\texttt{");
     for word in text.split_inclusive(char::is_whitespace) {
         let long = word.len() >= 32 && word.is_ascii();
@@ -119,6 +131,19 @@ pub(super) fn code(text: &str) -> Tex {
 fn code_may_wrap_without_changing_the_text() {
     let path = "papers/a--b/section_12/results.tex";
     assert_eq!(code(path).unwrap(), format!(r"\nolinkurl{{{path}}}"));
+    assert_eq!(
+        code(&format!("{path} (11--23)")).unwrap(),
+        format!(r"\nolinkurl{{{path}}}\texttt{{ (11-{{}}-23)}}")
+    );
+    assert_eq!(
+        code("metric_estimation").unwrap(),
+        r"\nolinkurl{metric_estimation}"
+    );
+    assert!(
+        code(&format!("{path} % {{rest}}"))
+            .unwrap()
+            .ends_with(r"\texttt{ \% \{rest\}}")
+    );
     assert_eq!(
         code("lem:measurement-transfer").unwrap(),
         r"\nolinkurl{lem:measurement-transfer}"

@@ -314,6 +314,11 @@ impl PageStyle {
             if first {
                 let parskip = p.composition.parskip;
                 let mut v = parskip;
+                if ps[prev.paragraph].composition.listing_line.is_some()
+                    && p.composition.listing_line != Some(false)
+                {
+                    v += 6. * PT;
+                }
                 if role == Rule {
                     step = extent;
                     v = if p.composition.bare_rule {
