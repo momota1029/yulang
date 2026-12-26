@@ -141,11 +141,36 @@ cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang
 
 ```text
 yulang [run] [-o PATH] [--print-roots] FILE   プログラムを実行する
+yulang repl [--depth N]                       対話モードを開く
 yulang check [--types] FILE                   型検査し、pub な束縛の型を表示する
 yulang test FILE                              ファイル内のテストを実行する
 ```
 
 `-` を渡すと標準入力から読み、`-e SOURCE` で一行のプログラムを実行します。
+
+### 式を試す
+
+端末で `yulang repl` か、引数なしの `yulang` を実行します。前の行で定義した関数を
+次の行で呼び出せます。`:type` を付けると、式を実行せずに型を調べられます。
+
+```text
+yu> my twice x = x + x
+yu> twice 21
+42
+yu> :type twice 21
+int
+yu> :quit
+```
+
+複数行の定義は `=` の後で改行し、本体を字下げして書き、空行で確定します。
+`:{` と `:}` をそれぞれ一行に書いて、複数の文をまとめて入力することもできます。
+`:cancel` で入力中のブロックを取り消し、`:reset` で最初からやり直せます。
+コマンドの一覧は `:help` で表示します。
+
+入力のたびに Playground と同じ環境で、それまでのコードを含めて実行し直します。
+表示するのは新しい出力だけです。エラーがあれば、直前までのコードが残ります。
+ファイル操作や通信、時計の読み取りには `yulang run` を使います。
+引数なしの `yulang` にパイプで渡したプログラムは、従来どおり一つのスクリプトとして実行します。
 
 ### 保存したプログラムを繰り返し実行する
 

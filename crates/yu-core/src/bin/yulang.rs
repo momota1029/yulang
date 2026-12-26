@@ -7,6 +7,9 @@ mod cps;
 #[cfg(feature = "pdf")]
 #[path = "../../examples/math_pdf/cli.rs"]
 mod pdf;
+#[cfg(not(target_family = "wasm"))]
+#[path = "yulang/repl.rs"]
+mod repl;
 use std::{
     env, fs,
     io::{self, IsTerminal},
@@ -160,6 +163,26 @@ fn run() -> Result<ExitCode, String> {
         println!("{count} items, source and draft match, review pending");
         return Ok(ExitCode::SUCCESS);
     }
+    let usage = "usage: yulang [run] [-o PATH] [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE";
+    #[cfg(not(target_family = "wasm"))]
+    match args.as_slice() {
+        [] if io::stdin().is_terminal() && io::stdout().is_terminal() => {
+            return repl::command(&[]);
+        }
+        [command, rest @ ..] if command == "repl" => return repl::command(rest),
+        [flag] if flag == "--help" || flag == "-h" => {
+            use std::io::Write;
+            if let Err(error) = writeln!(
+                io::stdout().lock(),
+                "{usage}\n       yulang repl [--depth N]  Start an interactive session"
+            ) && error.kind() != io::ErrorKind::BrokenPipe
+            {
+                return Err(format!("stdout: {error}"));
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
+        _ => (),
+    }
     let mut experimental_cps = false;
     let mut script_args = Vec::new();
     let mode = match args.as_slice().first().map(String::as_str) {
@@ -167,7 +190,6 @@ fn run() -> Result<ExitCode, String> {
         _ => Some("run".to_owned()),
     };
     let mut output = None;
-    let usage = "usage: yulang [run] [-o PATH] [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE";
     let mut types = false;
     let mut full = false;
     let mut print = false;

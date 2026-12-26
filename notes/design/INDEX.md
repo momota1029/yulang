@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [端末で式と定義を試す](2026-12-26-cli-repl.md) — Draft。入力を残す条件、コンソール出力と式の値の順序、再実行と核の範囲。
 - [band のルートから始める import](2026-12-24-band-lookup.md) — Draft。現在の band のルートと名前の探索、可視性の検査。
 - [標準のテキスト処理と実行境界](2026-12-24-standard-text-codecs.md) — Draft。JSON の子の順序、数の字面、入出力の検査と核の範囲。
 - [ホスト要求と外部状態の境界](2026-12-24-native-requests.md) — Draft。ネイティブ版の操作、TCP の再開、応答枠の寿命と核の範囲。
