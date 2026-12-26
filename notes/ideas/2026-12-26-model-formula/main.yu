@@ -1,0 +1,27 @@
+use std::stats::design::*
+use std::stats::group::*
+use std::stats::model::*
+use std::stats::regularized::*
+use mod models::{(~), numeric}
+
+// Eight plants from ../2026-12-23-statistical-expressions.md.
+my plants = {
+    y:[3.0, 1, 5, 4, 7, 7, 9, 10],
+    x:numeric [0.0, 0, 1, 1, 2, 2, 3, 3],
+    group:["A", "B", "A", "B", "A", "B", "A", "B"]
+}
+
+my relation {y, x, group} = y ~ x * group
+my model = relation plants
+
+my fit = model.fit lm
+say fit.fitted
+
+mod test sunlight:
+    my group_b_at_three_hours = [3.0, 1.0, 3.0] assert_eq model.rows[7]
+    my smaller_interaction =
+        my penalized = model.fit: ridge 1.0
+        assert (penalized.coefficients[3] < fit.coefficients[3])
+    my different_plants =
+        my other = relation {y:[2.0, 3], x:numeric [1.0, 4], group:["A", "B"]}
+        [4.0, 1.0, 4.0] assert_eq other.rows[1]

@@ -1,0 +1,15 @@
+pub infix (~) 3.0.0 3.0.1 = \y -> \rows -> formula {y, rows}
+
+pub struct formula {y:list float, rows:list (list float)} with:
+    pub f.fit estimator = estimator f.rows f.y
+
+// For one numeric column and one factor, use the first observed level as baseline.
+pub struct measurement {values:list float} with:
+    pub x.mul (group: list str) =
+        my {levels, codes} = factor group
+        my coding = treatment_contrasts 0: builtin::length levels
+        my groups = contrast_rows coding codes
+        my xs = x.values.map: \v -> [v]
+        cross_features xs groups
+
+pub numeric values = measurement {values,}
