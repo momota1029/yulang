@@ -16,6 +16,31 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn annotated_list_rest_preserves_coverage_and_binding_paths() {
+    for (source, cause) in [
+        (
+            "pub f(xs:list int)=case xs: [rs,..rs:list int]->0,_->1\n42",
+            Cause::Duplicate("rs".into()),
+        ),
+        (
+            "pub f(xs:list int)=case xs: [x,..rs:list int] | [..other:list int,x] ->x,_->0\n42",
+            Cause::AlternativeBindings,
+        ),
+        (
+            "pub f(xs:list int)=case xs: [x,..rs:list int]->rs\n42",
+            Cause::NonExhaustiveCase,
+        ),
+        (
+            "pub f(xs:list int)=case xs: [..rs:list int] if true ->rs\n42",
+            Cause::NonExhaustiveCase,
+        ),
+    ] {
+        let issue = compile(source).err().expect(source);
+        assert_eq!(issue.cause, cause, "{source}");
+    }
+}
+
+#[test]
 fn a_guard_observes_the_first_success_only() {
     let src = "case ({say 9;1},2): (x,_) | (_,x) if {say x; x == 2} -> x, _ -> 0";
     let (roots, out) = run(src);

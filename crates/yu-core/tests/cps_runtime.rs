@@ -35,6 +35,25 @@ fn check(src: &str, expected: &str) -> Report {
 }
 
 #[test]
+fn list_rest_annotations_keep_the_same_trim_on_both_machines() {
+    check(
+        include_str!("fixtures/list-rest-annotations.yu"),
+        "[3, 4, 5]\n[]\n[4, 5]\n(3, [4], 5)\n(3, [], 5)\n(0, [], 0)\n(0, [], 0)\n(3, [4, 5], [3, 4, 5])\n[4, 5]\n7\n7\n",
+    );
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let prelude = Prelude::standard().unwrap();
+    for source in [
+        "pub f(xs:list int)=case xs: [..rs:list float]->rs\nsay 3",
+        "pub f(xs:list int)=case xs: _->0,[x,..rs:list str]->1\nsay 3",
+    ] {
+        let Err(Error::Script(issue)) = prelude.compile_cps_program_at(source.into(), None) else {
+            panic!("expected an invariant rest type error: {source}");
+        };
+        assert_eq!(issue.cause, Cause::InconsistentTypes);
+    }
+}
+
+#[test]
 fn ordinary_list_alternative_bindings_skip_all_failed_projections_on_both_machines() {
     check(
         include_str!("fixtures/ordinary-list-alternative-bindings.yu"),

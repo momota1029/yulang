@@ -29,6 +29,55 @@ fn help_lists_publishers_and_accepts_a_closed_reader() {
 }
 
 #[test]
+fn list_rest_annotations_require_the_original_invariant_element_type() {
+    let source = include_str!("fixtures/list-rest-annotations.yu");
+    let expected = b"[3, 4, 5]\n[]\n[4, 5]\n(3, [4], 5)\n(3, [], 5)\n(0, [], 0)\n(0, [], 0)\n(3, [4, 5], [3, 4, 5])\n[4, 5]\n7\n7\n";
+    let valid = cli(&["run", "-e", source]);
+    assert!(valid.status.success(), "{valid:?}");
+    assert_eq!(valid.stdout, expected);
+    assert!(valid.stderr.is_empty());
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("list-rest.yu");
+    std::fs::write(&path, source).unwrap();
+    let checked = cli(&["check", "--types-full", path.to_str().unwrap()]);
+    assert!(checked.status.success(), "{checked:?}");
+    assert_eq!(checked.stdout, b"whole: list int -> list int\ngrouped: list int -> list int\nmiddle: list int -> (int, list int, int)\naliased: list int -> (int, list int, list int)\nguarded: list int -> [out] int\n");
+    assert!(checked.stderr.is_empty());
+    let ordinary = cli(&[path.to_str().unwrap()]);
+    assert!(ordinary.status.success(), "{ordinary:?}");
+    assert_eq!(ordinary.stdout, expected);
+    assert!(ordinary.stderr.is_empty());
+    for (source, cause) in [
+        (
+            "pub f(xs:list int)=case xs: [..rs:list float]->rs\nsay 3",
+            "InconsistentTypes",
+        ),
+        (
+            "pub f(xs:list int)=case xs: [..rs:list float]->rs\nsay: f []",
+            "InconsistentTypes",
+        ),
+        (
+            "pub f(xs:list int)=case xs: _->0,[x,..rs:list str]->1\nsay 3",
+            "InconsistentTypes",
+        ),
+        (
+            "pub f(xs:list int)=case xs: [..rs:list int] if true->rs\nsay 3",
+            "NonExhaustiveCase",
+        ),
+    ] {
+        let out = cli(&["run", "-e", source]);
+        assert!(
+            !out.status.success() && out.stdout.is_empty(),
+            "{source}: {out:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(cause),
+            "{source}: {out:?}"
+        );
+    }
+}
+
+#[test]
 fn ordinary_list_alternative_bindings_are_not_read_on_total_miss() {
     let source = include_str!("fixtures/ordinary-list-alternative-bindings.yu");
     let out = cli(&["run", "--print-roots", "-e", source]);

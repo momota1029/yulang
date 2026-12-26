@@ -194,7 +194,21 @@ impl Source<'_, '_> {
                 Projection::Rest | Projection::Half(_) => demand,
                 Projection::Front(_) | Projection::Back(_) => item,
             };
-            total &= self.payload_part(node, id, frame)?;
+            if frame.mode != Mode::Operation
+                && let Some((name, base, ty)) = self
+                    .d
+                    .list_rest_annotation(node)
+                    .map_err(|err| self.schedule.invalid = Some(self.d.locate(node, err)))
+                    .ok()?
+            {
+                let declared = self.g.port();
+                self.g
+                    .pin_list_annotation(self.d, declared, Bound::scalar(base), &ty);
+                self.g.flow(demand, declared);
+                self.bind_payload(frame, name, declared, node)?;
+            } else {
+                total &= self.payload_part(node, id, frame)?;
+            }
         }
         // An alias of the entire value retains the original input,
         // including any more specific array representation.
