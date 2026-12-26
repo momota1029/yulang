@@ -1,6 +1,7 @@
 """Exercise the shipped stdio server, including incremental UTF-16 edits."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -328,6 +329,79 @@ def standard_library(client, root):
     client.close(uri)
 
 
+def realm_receivers(client, root):
+    # A lexical module cannot capture a realm/ path. Check both the
+    # declared list and the array on the other side of the band boundary.
+    source = root / "sequences.yu"
+    source.write_text("pub values: list int = [1,2]\npub data: array int = [1,2]\n", encoding="utf-8")
+    uri = (root / "read_sequences.yu").as_uri()
+    client.open(uri, "mod sequences:\n    pub values = 0\n"
+                     "use realm/sequences::{values, data}\nvalues.first\ndata.first")
+    for line, name, receiver in [(3, "values", "list"), (4, "data", "array")]:
+        info = client.query(uri, "hover", line, len(name) + 1)
+        assert not client.diagnostics[uri]["diagnostics"], client.diagnostics[uri]
+        assert info["contents"]["value"] == f"first: opt int\nReceiver: {receiver} int", info
+        target = client.query(uri, "definition", line, 1)
+        assert target["uri"] == source.as_uri(), target
+    client.close(uri)
+
+
+def realm_env(root):
+    return dict(os.environ, YULANG_LIB_DIR=str(root / "lib"),
+                XDG_CACHE_HOME=str(root / "cache"), LOCALAPPDATA=str(root / "cache"))
+
+
+def pinned_receivers(client, root, cli):
+    project = root / "locked"
+    src = project / "theme"
+    src.mkdir(parents=True)
+    paper = project / "paper.yu"
+    lock = project / "yulang.lock"
+    text = "use local/theme/colors::palette v1.9\nsay: palette.first\n"
+    paper.write_text(text, encoding="utf-8")
+
+    def run(*args):
+        return subprocess.run([cli, *args], cwd=project, env=realm_env(root), check=True,
+                              stdout=subprocess.PIPE, text=True, timeout=30).stdout
+
+    for patch, kind in [(12, "list"), (13, "array")]:
+        manifest = f'[realm]\nname="theme"\nversion="1.9.{patch}"\n'
+        (src / "realm.toml").write_text(manifest, encoding="utf-8")
+        (src / "colors.yu").write_text(f"pub palette: {kind} int = [{patch}]\n", encoding="utf-8")
+        run("realm", "install", "theme")
+        if patch == 12:
+            run("lock", "paper.yu")
+
+    uri = paper.as_uri()
+
+    def verify(patch, kind, record):
+        target = client.query(uri, "definition", 1, 6)
+        info = client.query(uri, "hover", 1, 14)
+        assert not client.diagnostics[uri]["diagnostics"], client.diagnostics[uri]
+        source = root / "lib/realms/local/theme" / f"1.9.{patch}/colors.yu"
+        assert target["uri"] == source.resolve(strict=True).as_uri(), target
+        assert info["contents"]["value"] == f"first: opt int\nReceiver: {kind} int", info
+        assert lock.read_bytes() == record
+
+    before = lock.read_bytes()
+    client.open(uri, text)
+    verify(12, "list", before)
+    client.change(uri, 2, dict(text=text.replace("v1.9", "v1.9.13")))
+    verify(13, "array", before)
+    assert run("run", "paper.yu") == "just 12\n"
+    client.change(uri, 3, dict(text=text))
+    verify(12, "list", before)
+
+    run("lock", "--update", "paper.yu")
+    after = lock.read_bytes()
+    assert after != before
+    client.send("textDocument/didSave", dict(textDocument=dict(uri=uri)))
+    verify(13, "array", after)
+    assert run("run", "paper.yu") == "just 13\n"
+    client.close(uri)
+    assert lock.read_bytes() == after
+
+
 def selections(client, root):
     uri = (root / "dot.yu").as_uri()
     source = 'say "和🦋".'
@@ -352,8 +426,12 @@ def selections(client, root):
     assert not client.diagnostics[uri]["diagnostics"]
     assert items(0, start+2)[0]["textEdit"]["range"] == span(0, start, start+4)
 
-    client.change(uri, 4, dict(text="my xs = [1,2]; xs.first"))
-    assert "first: opt int\nReceiver: list int" == client.query(uri, "hover", 0, 19)["contents"]["value"]
+    # §4b.1. Both receivers share first, but a list use must leave the
+    # array information available at the original binding.
+    client.change(uri, 4, dict(text="my xs = [1,2]; xs.first\nmy ys: list int = xs; ys.first"))
+    for line, col, receiver in [(0, 19, "array"), (1, 26, "list")]:
+        info = client.query(uri, "hover", line, col)
+        assert info["contents"]["value"] == f"first: opt int\nReceiver: {receiver} int", info
     client.change(uri, 5, dict(text="my f(p: {value: int}) = p.va"))
     fields = items(0, len("my f(p: {value: int}) = p.va"))
     assert [(x["label"], x["kind"], x["detail"]) for x in fields] == [("value", 5, "int")], fields
@@ -389,7 +467,7 @@ def selections(client, root):
     client.close(uri)
 
 
-def check(client, root, formulas):
+def check(client, root, formulas, cli=None):
     caps = client.request("initialize", processId=None, rootUri=root.as_uri(),
                           capabilities={"textDocument": {"documentSymbol": {
                               "hierarchicalDocumentSymbolSupport": True}}})["capabilities"]
@@ -497,6 +575,9 @@ def check(client, root, formulas):
     saved_modules(client, root)
     standard_library(client, root)
     selections(client, root)
+    realm_receivers(client, root)
+    if cli is not None:
+        pinned_receivers(client, root, cli)
 
     # Unsaved main buffer and an actual chapter, with a forward reference.
     main = Path("examples/yumark_packages/main.yu").resolve()
@@ -578,16 +659,20 @@ def check(client, root, formulas):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("server", type=Path)
+    parser.add_argument("--cli", type=Path, help="also check pinned library versions with this yulang binary")
     parser.add_argument("--formulas", action="store_true", help="check the 100-formula paper on a release build")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp, subprocess.Popen(
-            [args.server.resolve(strict=True)], stdout=subprocess.PIPE, stdin=subprocess.PIPE) as server:
+            [args.server.resolve(strict=True)], stdout=subprocess.PIPE, stdin=subprocess.PIPE,
+            env=realm_env(Path(tmp)) if args.cli else None) as server:
         try:
-            check(Client(server), Path(tmp), args.formulas)
+            check(Client(server), Path(tmp), args.formulas, args.cli.resolve(strict=True) if args.cli else None)
             assert server.wait(timeout=5) == 0
         finally:
             if server.poll() is None:
                 server.kill()
     print("stdio, UTF-16 edits, outline, diagnostics, definitions, hover, completion, semantic tokens and bibliography references OK")
+    if args.cli:
+        print("CLI pins, unsaved changes, hover and definitions after a lock update OK")
     if args.formulas:
         print("100 formulas, preamble hover, edit and undo OK")
