@@ -427,7 +427,21 @@ fn columns(
         if col.optional {
             g.optional.entry(id).or_default().insert(key.clone());
         }
-        let item = if let Some(nested) = col.nested() {
+        let item = if col.headers() {
+            let name = leaf(
+                g,
+                super::super::Payload::Scalar(Bound::scalar(Base::Str)),
+                provided,
+            )?;
+            let value = opaque(g, text::BYTES, provided);
+            let item = g.port();
+            g.product(
+                item,
+                [(Field::Index(0), name), (Field::Index(1), value)].into(),
+                provided,
+            );
+            g.list(item, provided)
+        } else if let Some(nested) = col.nested() {
             let port = g.port();
             columns(d, g, port, nested, mode, callbacks)?;
             port

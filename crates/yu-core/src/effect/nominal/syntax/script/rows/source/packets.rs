@@ -82,7 +82,9 @@ impl Source<'_, '_> {
             let ok = if let Payload::SystemResult(op, layout) = ty {
                 use crate::recursive::branch::handlers::SystemOp;
                 match op {
-                    SystemOp::Process => products::nominal(self.d, self.g, layout?, provided)?,
+                    SystemOp::Process | SystemOp::Http => {
+                        products::nominal(self.d, self.g, layout?, provided)?
+                    }
                     SystemOp::Environment => {
                         let text = products::leaf(
                             self.g,

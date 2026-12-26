@@ -3,6 +3,7 @@
 //! chosen packet, even when several sites send in different field order.
 use super::*;
 mod function;
+mod http;
 mod reply;
 pub(in super::super) use function::{Latent, MemberType};
 pub(super) use reply::{ProductReply, ReplyProduct};
@@ -22,6 +23,7 @@ enum ProductContext {
 }
 
 enum ColumnType {
+    Headers,
     Range,
     Array(Base),
     ListView(Ty),
@@ -78,6 +80,10 @@ impl Column {
         }
     }
 
+    pub(in super::super) fn headers(&self) -> bool {
+        matches!(self.ty, ColumnType::Headers)
+    }
+
     pub(in super::super) fn array_element(&self) -> Option<Base> {
         match self.ty {
             ColumnType::Array(item) => Some(item),
@@ -95,6 +101,7 @@ impl Column {
 
     fn check(&self, d: &mut Driver<'_>, value: Data, site: &Node) -> Check<Data> {
         match &self.ty {
+            ColumnType::Headers => d.http_headers(value, site).map(Data::Columns),
             ColumnType::Range => {
                 let Data::Range(r) = value else {
                     return Err(mismatch(site));
@@ -123,6 +130,7 @@ impl Column {
 
     fn filler(&self, d: &mut Driver<'_>, absent_arm: bool) -> Check<Data> {
         match &self.ty {
+            ColumnType::Headers => Ok(d.empty_columns(Driver::header_shape())),
             ColumnType::Range => Ok(d.range_template()),
             ColumnType::Nested(p) => p.filler(d, absent_arm, &self.node),
             ColumnType::Array(_) => {
@@ -437,9 +445,10 @@ impl Driver<'_> {
 
     pub(super) fn packet(&mut self, id: usize, arg: Data, site: &Node) -> Check<Port> {
         let mut value = self.checked_payload(id, arg, site)?;
+        let terminal = self.effects.catalog.terminal(id);
         if let Some(
             HostOp::Rows(RowOp::Push | RowOp::Get) | HostOp::Hdf5(..) | HostOp::System(..),
-        ) = self.effects.catalog.terminal(id)
+        ) = terminal
         {
             // Freeze literals and lists in declaration order. Path values
             // already have a byte-list slot from Column::check.
@@ -450,15 +459,19 @@ impl Driver<'_> {
                 return Err(mismatch(site));
             };
             for (item, col) in Rc::make_mut(items).iter_mut().zip(cols.iter()) {
+                if col.headers() {
+                    // Column::check already pinned every header slot.
+                    continue;
+                }
                 let ColumnType::Leaf(ty) = col.ty else {
                     return Err(unsupported(site));
                 };
-                if !matches!(ty, Ty::Path(_)) {
+                if !matches!(ty, Ty::Path(_) | Ty::Bytes(_)) {
                     *item = self.typed_port(item.clone(), ty, site)?.data(Some(ty));
                 }
             }
         } else if matches!(
-            self.effects.catalog.terminal(id),
+            terminal,
             Some(HostOp::File(FileOp::ReadChunk, _))
         ) {
             let Data::Tuple(items) = &mut value else {
@@ -472,7 +485,7 @@ impl Driver<'_> {
                 *item = self.typed_port(item.clone(), int, site)?.data(Some(int));
             }
         } else if matches!(
-            self.effects.catalog.terminal(id),
+            terminal,
             Some(HostOp::File(
                 FileOp::Store | FileOp::AmbientSet | FileOp::WriteAt,
                 ..
@@ -491,6 +504,9 @@ impl Driver<'_> {
         }
         if matches!(self.effects.catalog.ops[id].payload, Payload::From(..)) {
             return self.port(value, site);
+        }
+        if terminal.is_some() && matches!(&value, Data::Tuple(_)) {
+            return self.close_host_packet(value, site);
         }
         // Products have no observable tag. Reuse the immutable closure
         // layout, with the producing instruction as its dispatch key.

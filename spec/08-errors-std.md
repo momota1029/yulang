@@ -264,6 +264,36 @@ Native Socket Startup Slice。[実行境界と核の範囲](../notes/design/2026
 `opt`、失敗は捕捉可能）と [§5 の操作と捕捉](05-effects.md)。
 [実行境界と核の範囲](../notes/design/2026-12-24-native-requests.md)を参照。
 
+### `std::io::http` の送受信　〔確定、2026-12-26〕
+
+出典は 2026-12-24〜26 の設計者の決定、[§5](05-effects.md) と
+[ホスト要求の核](../lean/Yulang/NativeRequests.lean)。以下の `bytes` は
+`std::text::bytes::bytes` を指す。
+
+[HTTP モジュール](../lib/std/io/http.yu) の `get url headers` と
+`post url headers body` は HTTP または HTTPS の一回の要求を行う。
+`url` は `str`、`headers` は `list (str, bytes)`、`body` は `bytes`。
+ヘッダー値に UTF-8 への変換を要求しない。同名のヘッダーを複数扱える。
+応答のヘッダー名は小文字とする。同じ名前の値は到着順に保ち、
+異なる名前どうしの順序は規定しない。
+応答 `std::io::http::response` は `status: int`、`headers: list (str, bytes)`、
+`body: bytes` を持つ。2xx 以外も応答として返す。自動転送は行わない。
+
+`get_with_limits url headers bounds` と `post_with_limits url headers body bounds`
+は末尾に `std::io::http::limits` を取る。指定を省く呼び出しには次の既定値を用いる。
+
+| フィールド | 型 | 既定値 | 対象 |
+| --- | --- | --- | --- |
+| `timeout_ms` | `int` | 30000 | 送受信全体のミリ秒数 |
+| `body_bytes` | `int` | 8388608 | 送信本文と受信本文のそれぞれ |
+| `header_bytes` | `int` | 65536 | 送信ヘッダーと受信ヘッダーのそれぞれ。先頭行と終端を含む |
+
+通信の失敗、不正な要求、上限超過は `http_err::failed str` で捕捉できる。
+`std::io::http::http::exchange` は POST なら真となる真偽値、URL、ヘッダー、本文
+（GET では空）、上表の三つの整数を順に組で取り、`result response http_err` を返す。
+通常のネイティブ実行に限り、利用者のハンドラが扱わなかった操作を実際に送る。
+プレビューと未対応ホストからは送信しない。
+
 ### `std::io::process` の実行　〔確定、2026-12-24〕
 
 `std::io::process::run program args` は実行ファイル名を `str`、引数列を

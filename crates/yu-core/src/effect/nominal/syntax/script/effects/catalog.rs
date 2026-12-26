@@ -362,7 +362,7 @@ impl Catalog {
         }
         if matches!(
             qualified.as_str(),
-            "std::io::process::process" | "std::io::env::env"
+            "std::io::process::process" | "std::io::env::env" | "std::io::http::http"
         ) && ops.len() == 1
         {
             return Ok(());
@@ -533,7 +533,12 @@ impl Catalog {
                 return Err(unsupported(&sig));
             }
             let mut locals = HashMap::new();
-            let (input, payload) = if let Some((net::MODULE, attached)) = module
+            let (input, payload) = if let Some((system::HTTP, attached)) = module {
+                (
+                    Ty::Packet(self.ops.len()),
+                    Payload::http(arg.as_ref().ok_or_else(|| unsupported(&sig))?, attached)?,
+                )
+            } else if let Some((net::MODULE, attached)) = module
                 && name == "server"
                 && key == "respond"
             {
@@ -621,7 +626,9 @@ impl Catalog {
                 output
             } else if let Some((net::MODULE, attached)) = module {
                 net::output(&result, attached)?
-            } else if let Some((path @ (system::PROCESS | system::ENV), attached)) = module {
+            } else if let Some((path @ (system::PROCESS | system::ENV | system::HTTP), attached)) =
+                module
+            {
                 system::output(path, &result, attached)?
             } else if let Some((path, attached)) = module
                 && types.path_layout.is_some()
@@ -893,6 +900,7 @@ impl Catalog {
             match name {
                 "net_err" => return self.names.get(net::ERROR).copied(),
                 "process_err" => return self.names.get(SystemOp::Process.error()).copied(),
+                "http_err" => return self.names.get(SystemOp::Http.error()).copied(),
                 "env_err" => return self.names.get(SystemOp::Environment.error()).copied(),
                 _ => (),
             }

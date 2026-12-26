@@ -1,5 +1,6 @@
 //! One synchronous request. No client state or response is stored in the
 //! checked program. A non-2xx status is still a completed exchange.
+use super::Value;
 use std::{
     io::{self, Read},
     time::{Duration, Instant},
@@ -25,6 +26,70 @@ pub(super) struct Reply {
     pub status: u16,
     pub headers: Vec<(String, Vec<u8>)>,
     pub body: Vec<u8>,
+}
+
+impl Limits {
+    pub(super) fn read([timeout, body, headers]: [&Value; 3]) -> io::Result<Self> {
+        let Value::Num(timeout) = timeout else {
+            return Err(invalid("invalid HTTP timeout"));
+        };
+        let ms = u64::try_from(timeout).map_err(|_| invalid("invalid HTTP timeout"))?;
+        Ok(Self {
+            timeout: Duration::from_millis(ms),
+            body: size(body)?,
+            headers: size(headers)?,
+        })
+    }
+}
+
+fn size(value: &Value) -> io::Result<usize> {
+    let Value::Num(n) = value else {
+        return Err(invalid("invalid HTTP size"));
+    };
+    usize::try_from(n).map_err(|_| invalid("invalid HTTP size"))
+}
+
+pub(super) fn octets(xs: &[Value], limit: usize) -> io::Result<Vec<u8>> {
+    if xs.len() > limit {
+        return Err(invalid("HTTP request exceeds the limit"));
+    }
+    xs.iter()
+        .map(|x| {
+            let Value::Num(n) = x else {
+                return Err(invalid("invalid HTTP byte"));
+            };
+            u8::try_from(n).map_err(|_| invalid("invalid HTTP byte"))
+        })
+        .collect()
+}
+
+pub(super) fn headers<'a>(
+    names: &'a [Value],
+    lengths: &[Value],
+    mut data: &'a [u8],
+    limit: usize,
+) -> io::Result<Vec<(&'a str, &'a [u8])>> {
+    let malformed = || invalid("invalid HTTP header columns");
+    if names.len() != lengths.len() {
+        return Err(malformed());
+    }
+    // Bound the temporary vector before decoding each name and value.
+    if names.len() > limit / b"x: \r\n".len() {
+        return Err(invalid("HTTP request headers exceed the limit"));
+    }
+    let mut fields = Vec::with_capacity(names.len());
+    for (name, length) in names.iter().zip(lengths) {
+        let Value::Text(name) = name else {
+            return Err(malformed());
+        };
+        let (value, rest) = data.split_at_checked(size(length)?).ok_or_else(malformed)?;
+        fields.push((name.as_ref(), value));
+        data = rest;
+    }
+    if !data.is_empty() {
+        return Err(malformed());
+    }
+    Ok(fields)
 }
 
 pub(super) fn send<'a>(

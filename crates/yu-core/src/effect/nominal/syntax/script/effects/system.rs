@@ -4,6 +4,8 @@ use super::*;
 use crate::recursive::branch::handlers::{Closing, Source};
 
 pub(super) const PROCESS: &str = "std::io::process";
+pub(super) const HTTP: &str = "std::io::http";
+const RESPONSE: &str = "std::io::http::response";
 pub(super) const ENV: &str = "std::io::env";
 const OUTPUT: &str = "std::io::process::output";
 
@@ -27,18 +29,22 @@ pub(super) fn output(path: &str, result: &Node, types: &attached::Catalog) -> Ch
         }
         return Ok(Ty::SystemResult(SystemOp::Environment, None));
     }
-    if path != PROCESS
-        || ok.first_child().is_some()
-        || identifier(&ok)? != "output"
-        || identifier(&err)? != "process_err"
+    let (op, name, shape) = match path {
+        PROCESS => (SystemOp::Process, "output", OUTPUT),
+        HTTP => (SystemOp::Http, "response", RESPONSE),
+        _ => return Err(unsupported(result)),
+    };
+    if ok.first_child().is_some()
+        || identifier(&ok)? != name
+        || op.error().rsplit("::").next() != Some(identifier(&err)?.as_str())
     {
         return Err(unsupported(result));
     }
     let layout = types
         .layouts
-        .get(OUTPUT)
+        .get(shape)
         .ok_or_else(|| unsupported(result))?;
-    Ok(Ty::SystemResult(SystemOp::Process, Some(layout.id)))
+    Ok(Ty::SystemResult(op, Some(layout.id)))
 }
 
 pub(super) struct Replies {
@@ -65,6 +71,20 @@ impl Driver<'_> {
                 }
                 (SystemOp::Environment, id)
             }
+            HTTP => {
+                let id = operation("std::io::http::http", "exchange")?;
+                let sig = &self.effects.catalog.ops[id];
+                if sig.input != Ty::Packet(id)
+                    || sig.output
+                        != Ty::SystemResult(
+                            SystemOp::Http,
+                            Some(self.attached.layouts[RESPONSE].id),
+                        )
+                {
+                    return Err(unsupported(site));
+                }
+                (SystemOp::Http, id)
+            }
             PROCESS => {
                 let id = operation("std::io::process::process", "exec")?;
                 let sig = &self.effects.catalog.ops[id];
@@ -89,15 +109,15 @@ impl Driver<'_> {
         let arg = self.fresh_port(text).data(Some(text));
         let err = Tag::Err.build(self.effects.catalog.constructor(failure, arg));
         let [just, nil] = self.lib.option_tags().ok_or_else(|| unsupported(site))?;
-        let items = match op {
+        let (present, absent) = match op {
+            SystemOp::Http => (Tag::Ok(None).build(self.http_response()), None),
             SystemOp::Environment => {
                 let present = Tag::Enum(just).build(self.fresh_port(text).data(Some(text)));
                 let absent = Data::Symbol(Tag::Enum(nil), None);
-                [
+                (
                     Tag::Ok(None).build(present),
-                    Tag::Ok(None).build(absent),
-                    err,
-                ]
+                    Some(Tag::Ok(None).build(absent)),
+                )
             }
             SystemOp::Process => {
                 let int = Ty::Scalar(Base::Int);
@@ -119,14 +139,30 @@ impl Driver<'_> {
                     ]);
                     Tag::Ok(None).build(Data::Record(Some(OUTPUT.to_owned()), Rc::new(fields)))
                 };
-                [success(present), success(absent), err]
+                (success(present), Some(success(absent)))
             }
         };
-        let (layout, [yes, none, no]) = self.reply_layout(items, site)?;
-        let tags = SystemTags {
-            success: yes,
-            absent: Some(none),
-            failure: no,
+        let (layout, tags) = if let Some(absent) = absent {
+            let (layout, [success, absent, failure]) =
+                self.reply_layout([present, absent, err], site)?;
+            (
+                layout,
+                SystemTags {
+                    success,
+                    absent: Some(absent),
+                    failure,
+                },
+            )
+        } else {
+            let (layout, [success, failure]) = self.reply_layout([present, err], site)?;
+            (
+                layout,
+                SystemTags {
+                    success,
+                    absent: None,
+                    failure,
+                },
+            )
         };
         self.effects
             .catalog
@@ -145,6 +181,41 @@ impl Driver<'_> {
         let layout = &self.effects.system[&op].layout;
         self.effects.closures.insert(i, layout.cases.clone());
         Port::Variant(i)
+    }
+
+    fn http_response(&mut self) -> Data {
+        let bytes = Ty::Bytes(self.attached.layouts[text::BYTES].id);
+        let int = Ty::Scalar(Base::Int);
+        let headers = lists::Columns {
+            shape: Self::header_shape(),
+            slots: [Base::Str, Base::Int, Base::Int]
+                .map(|b| self.fresh_port(Ty::List(b)).slot().unwrap())
+                .into(),
+        };
+        let fields = Fields::from([
+            ("body".into(), self.fresh_port(bytes).data(Some(bytes))),
+            ("headers".into(), Data::Columns(headers)),
+            ("status".into(), self.fresh_port(int).data(Some(int))),
+        ]);
+        Data::Record(Some(RESPONSE.to_owned()), Rc::new(fields))
+    }
+
+    fn http_fields(&mut self, output: &Data, site: &Node) -> Check<Port> {
+        let Data::Record(Some(name), fields) = output else {
+            return Err(mismatch(site));
+        };
+        if name != RESPONSE {
+            return Err(mismatch(site));
+        }
+        let field = |name: &str| fields.get(name).cloned().ok_or_else(|| mismatch(site));
+        let bytes = Ty::Bytes(self.attached.layouts[text::BYTES].id);
+        let body = self.typed_port(field("body")?, bytes, site)?;
+        let headers = self.http_headers(field("headers")?, site)?;
+        let status = self.typed_port(field("status")?, Ty::Scalar(Base::Int), site)?;
+        let mut parts = vec![body];
+        parts.extend(headers.iter().copied().map(Port::Sequence));
+        parts.push(status);
+        self.system_packet(SystemOp::Http, 0, parts, site)
     }
 
     fn process_fields(&mut self, output: &Data, code: Data, site: &Node) -> Check<Port> {
@@ -207,6 +278,7 @@ impl Driver<'_> {
                 self.port(result, site)
             }
             Data::Symbol(Tag::Ok(_), Some(value)) => match op {
+                SystemOp::Http => self.http_fields(&value, site),
                 SystemOp::Environment => self.optional_text(op, &value, site),
                 SystemOp::Process => {
                     let Data::Record(_, fields) = value.as_ref() else {
@@ -224,7 +296,8 @@ impl Driver<'_> {
                     return Err(mismatch(site));
                 }
                 let text = self.typed_port((**arg).clone(), Ty::Scalar(Base::Str), site)?;
-                self.system_packet(op, 2, vec![text], site)
+                let last = self.effects.system[&op].layout.cases.len() - 1;
+                self.system_packet(op, last, vec![text], site)
             }
             _ => Err(mismatch(site)),
         }

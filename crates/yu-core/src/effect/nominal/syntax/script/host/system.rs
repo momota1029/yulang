@@ -7,11 +7,36 @@ use std::{
     process::{Command, Stdio},
 };
 
-#[cfg(test)]
 mod http;
 
 pub(super) fn serve(request: SystemRequest<'_>) -> io::Result<SystemReply> {
     match request {
+        SystemRequest::Http {
+            post,
+            url,
+            names,
+            lengths,
+            values,
+            body,
+            limits,
+        } => {
+            let limits = http::Limits::read(limits)?;
+            if !post && !body.is_empty() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "GET does not take a body",
+                ));
+            }
+            let body = post.then(|| http::octets(body, limits.body)).transpose()?;
+            let fields = http::octets(values, limits.headers)?;
+            let headers = http::headers(names, lengths, &fields, limits.headers)?;
+            let reply = http::send(url, headers, body.as_deref(), limits)?;
+            Ok(SystemReply::Http {
+                status: reply.status,
+                headers: reply.headers,
+                body: reply.body,
+            })
+        }
         SystemRequest::Environment(name) => {
             let value = match std::env::var(name) {
                 Ok(text) => Some(text),

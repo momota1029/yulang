@@ -231,6 +231,19 @@ impl Driver<'_> {
         Ok(layout)
     }
 
+    // A host reads a fixed sequence of fields. Two positions may refer
+    // to one register (e.g. a header value also sent as the HTTP body).
+    // Keep both positions. Closing an ordinary continuation still interns
+    // its environment with layout_at.
+    pub(super) fn close_host_packet(&mut self, mut value: Data, site: &Node) -> Check<Port> {
+        let mut layout = Vec::new();
+        relocate_product(Some(self), &mut value, site, &mut |source| {
+            layout.push(source);
+            layout.len() - 1
+        })?;
+        Ok(Port::Variant(self.pack_value(value, layout)))
+    }
+
     pub(super) fn close_value(&mut self, mut value: Data, site: &Node) -> Check<Port> {
         let symbol = matches!(value, Data::Symbol(..));
         #[cfg(test)]

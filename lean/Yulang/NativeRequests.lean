@@ -85,6 +85,26 @@ structure Limits where
   headers : Nat
   body : Nat
 
+abbrev Headers := List (String × List UInt8)
+
+/-- Projecting names and values separately keeps repeated names and
+arbitrary octets, provided the two columns keep their common order. -/
+theorem header_columns (xs : Headers) :
+    (xs.map Prod.fst).zip (xs.map Prod.snd) = xs := by
+  induction xs with
+  | nil => rfl
+  | cons h t ih => simp [ih]
+
+/-- §8.5 observes the arrival order of values for a given name.
+The transport supplies an ASCII normalizer on validated field names. -/
+def valuesFor (name : String) (xs : Headers) : List (List UInt8) :=
+  xs.filterMap fun p => if p.1 = name then some p.2 else none
+
+theorem normalized_values (lower : String → String) (name : String) (xs : Headers) :
+    valuesFor name (xs.map fun p => (lower p.1, p.2)) =
+      xs.filterMap (fun p => if lower p.1 = name then some p.2 else none) := by
+  simp [valuesFor, List.filterMap_map, Function.comp_def]
+
 structure Message (α : Type) where
   headers : α
   body : List UInt8

@@ -184,7 +184,7 @@ fn bare_name(ty: &Node) -> Option<String> {
 }
 
 /// The name or the path that is all of a written type.
-fn written_name(ty: &Node) -> Option<String> {
+pub(super) fn written_name(ty: &Node) -> Option<String> {
     atomic(ty)
         .then(|| bare_name(ty))
         .flatten()

@@ -457,8 +457,11 @@ impl Driver<'_> {
             self.load_library("std::io::file")?;
             self.bundled.local_groups.push(path);
         }
-        if files || net || matches!(module, Module::Process) {
+        if files || net || matches!(module, Module::Process | Module::Http) {
             self.load_library("std::text::bytes")?;
+        }
+        if matches!(module, Module::Http) {
+            self.load_library(STRINGS)?;
         }
         if files {
             self.load_library("std::text::path")?;
@@ -592,7 +595,7 @@ impl Driver<'_> {
                     if files {
                         self.prepare_file(&item)?;
                     }
-                    if matches!(module, Module::Process | Module::Env) {
+                    if matches!(module, Module::Process | Module::Env | Module::Http) {
                         self.prepare_system(path, &item)?;
                     }
                 }

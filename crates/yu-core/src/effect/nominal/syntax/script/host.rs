@@ -65,6 +65,9 @@ impl Host {
                     crate::recursive::branch::handlers::SystemRequest::Process(..) => {
                         "std::io::process"
                     }
+                    crate::recursive::branch::handlers::SystemRequest::Http { .. } => {
+                        "std::io::http"
+                    }
                     crate::recursive::branch::handlers::SystemRequest::Environment(..) => {
                         "std::io::env"
                     }

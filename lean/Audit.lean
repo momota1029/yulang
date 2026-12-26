@@ -2626,6 +2626,8 @@ run_cmd do
 #print axioms Yulang.NativeRequests.read_next
 #print axioms Yulang.NativeRequests.eof
 #print axioms Yulang.NativeRequests.ordered
+#print axioms Yulang.NativeRequests.header_columns
+#print axioms Yulang.NativeRequests.normalized_values
 #print axioms Yulang.NativeRequests.within_limits
 #print axioms Yulang.StandardText.restore
 #print axioms Yulang.StandardText.repeated_keys
