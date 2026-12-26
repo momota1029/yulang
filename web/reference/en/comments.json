@@ -129,6 +129,8 @@
   "調律後の2音が簡単な周波数比にどれだけ近いかを返す。最も近い比から25セントずれると0.5になる。": "Rate how close two tuned pitches are to a simple frequency ratio. A deviation of 25 cents from the nearest target scores 0.5.",
   "伴奏と旋律で同時に鳴る音の組を指定した関数で採点し、重なるマス数で重み付けして平均する。": "Rate each simultaneous pair of pitches in the backing and melody with a custom function and average the results weighted by the number of overlapping cells.",
   "伴奏と旋律の周波数比を重なった時間に応じて採点する。重なる音がなければ0を返す。": "Rate frequency ratios between the backing and melody, weighted by the duration of overlap. Return zero if no pitches overlap.",
+  "旋律に合わせてコード譜の ? を埋め、各区間の名前と演奏用の伴奏譜を返す。": "Fill the question marks in a chord chart to fit a melody and return the symbols for each slot along with the playable accompaniment.",
+  "指定したマス数ごとに旋律と響き合う和音を選び、plan で指定したコードを保った伴奏譜を返す。": "Choose chords to fit the melody at the given interval in cells and return an accompaniment that keeps the chords specified in the plan.",
   "音符、休符、譜面を受け取るたびに集計値を更新し、最後の値を返す。": "Update an accumulator once per note, rest or phrase and return its final value.",
   "ホストは同じacceptの継続を複数回再開し、リクエストを順に渡せる。": "The host may resume the same accept continuation for several requests.",
   "このモジュールの外からbytesを直接作るには、strから変換する。": "Outside this module, construct bytes by converting a str.",

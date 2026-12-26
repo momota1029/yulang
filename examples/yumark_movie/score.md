@@ -253,6 +253,55 @@ yulang wav examples/yumark_movie/duet.yu -o duet.wav
 yulang movie examples/yumark_movie/resonance.yu --score -o resonance.mp4
 ~~~
 
+### 旋律に伴奏を付ける
+
+今度は旋律を決めて、コードを選んでみよう。[音だけの作例](accompany.yu) は同じ 8 音を 2 回弾く。
+次の `2` は 1 コードの長さをマスで表す。1 回目は 2 マスごとに候補から選び、2 回目は最後の 2 区間を自分で指定する。
+
+~~~text
+use std::mark::score::*
+use std::mark::improv::*
+
+my theme = read_score("16 19 17 21 | 16 19 21 19")
+my palette = ["C","F","G","Dm","Em","Am"]
+my free = harmonize(2,palette,theme)
+my ending = harmonize(plan="? ? G C",2,palette,theme)
+~~~
+
+`free` と `ending` はどちらも旋律と同じ長さの譜面なので、そのまま `track` に渡せる。
+コード名を表示したいときは `chord_chart` を使う。`.names` が 1 区間 1 個の記号、`.part` が伴奏譜になる。
+
+~~~text
+my chart = chord_chart(plan="? - G7/B Am7",2,palette,theme)
+say chart.names
+~~~
+
+[動画](previews/answer.mp4?raw=true) では、上段に入力、下段に選んだコード、間に旋律を描く。
+[動画原稿](answer.yu) は同じ `chart` から図と演奏を作る。
+
+| 開始 | 入力 | 伴奏 | 聴きどころ |
+| ---: | --- | --- | --- |
+| 0 秒 | `. . . .` | 休符 | 旋律だけ |
+| 4 秒 | `? ? ? ?` | `C F C C` | 2 音ずつに分けて選ぶ |
+| 8 秒 | `? ? G C` | `C F G C` | 終わりの G → C を指定する |
+| 12 秒 | `? - G7/B Am7` | `Am - G7/B Am7` | 前半の 4 音に合う和音を一つ選び、次の最低音をシにする |
+
+`?` の区間では、[伴奏との響き](#伴奏との響きでテイクを選ぶ)を `consonance` で採点し、最高点のコードを選ぶ。
+最高点との差が 10⁻¹² 未満なら同点とし、先に書いた方を使う。
+たとえば「ファ・ラ」には F も Dm も同じ点が付く。候補の Dm を F より前に移してみよう。
+`-` で伸ばす分もまとめて採点するので、
+`? ?` を `? -` に替えると、最初の和音そのものが変わることがある。
+音高のある音が一つも重ならない `?` は休符になる。コード名を直接書けば、旋律が休んでいても鳴らせる。
+候補にない名前や `G7/B` のような低音の指定も使える。コードを決めた後に `smooth` で転回形を選ぶ。
+
+`plan` の区切りには空白と `|` が使える。最後の区間が短くても 1 区間に数え、伴奏は旋律の末尾で切る。
+候補にはコード名を一つ以上、各要素に一つずつ書く。`plan` を省くと全区間が `?` になる。
+
+~~~sh
+yulang wav examples/yumark_movie/accompany.yu -o accompany.wav
+yulang movie examples/yumark_movie/answer.yu --score -o answer.mp4
+~~~
+
 ### こだまと余韻を重ねる
 
 [鈴の音を聴き比べる](previews/rooms.mp4?raw=true) ・ [原稿](rooms.yu)

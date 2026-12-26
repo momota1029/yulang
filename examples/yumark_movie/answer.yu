@@ -1,0 +1,92 @@
+use std::mark::score::*
+use std::mark::improv::*
+use std::mark::performance::*
+use std::mark::movie::*
+use std::mark::drawing::*
+
+my theme = read_score("16 19 17 21 | 16 19 21 19")
+my palette = ["C","F","G","Dm","Em","Am"]
+
+my version plan = chord_chart(plan=plan,2,palette,theme)
+my band(chart:accompaniment) =
+    parallel [
+        mark "旋律": track(division=1,gain=62,"tines",theme),
+        track(division=1,gain=38,"pipe",chart.part)
+    ]
+
+// A column spans two melody notes. Use the same positions for light and ink.
+my column i = 13650+13000*i
+my height step = 21700-1650*(step-16)
+my path = theme.events.map: \e -> pt(10400+6500*e.start,height(e.tones[0].step))
+my plum = ink 32 24 53
+my violet = ink 50 40 75
+my rule = ink 84 67 110
+my paper = ink 250 244 234
+my lilac = ink 193 176 216
+my gold = ink 255 203 112
+my cyan = ink 111 229 216
+my coral = ink 255 148 143
+
+my panel(title:str, plan:str, chart:accompaniment) = drawing 62000 34000:
+    my slots = plan.split " "
+    fill plum: rect(pt(0,0),pt(62000,34000))
+    text_at(align="start",ink=paper,size=2530,pt(3200,3500),title)
+    fill cyan: circle(pt(43800,3550),430)
+    text_at(ink=cyan,size=1500,pt(46600,3500),"自動")
+    fill coral: circle(pt(51600,3550),430)
+    text_at(ink=coral,size=1500,pt(54400,3500),"指定")
+
+    text_at(ink=lilac,size=1480,pt(3900,8300),"入力")
+    text_at(ink=lilac,size=1480,pt(3900,28700),"伴奏")
+    for i in 0..<4:
+        my x = column i
+        my rest = slots[i] == "."
+        my color =
+            if rest: lilac
+            else if slots[i] == "?" or slots[i] == "-": cyan
+            else: coral
+        fill violet: rounded_rect(pt(x-6200,6100),pt(x+6200,24300),920)
+        text_at(ink=color,size=2300,pt(x,8350),if rest: "休" else: slots[i])
+        paint pen(width=70,rule): line(pt(x-5100,10600),pt(x+5100,10600))
+        my answer = chart.names[i]
+        if answer == ".":
+            paint pen(width=88,rule): line(pt(x-2000,28800),pt(x+2000,28800))
+        else:
+            fill color: rounded_rect(pt(x-6200,25800),pt(x+6200,31600),970)
+            text_at(ink=plum,size=3000,pt(x,28600),if answer == "-": "伸ばす" else: answer)
+
+    for step in [16,17,19,21]:
+        my y = height step
+        my name = ["ミ","ファ","","ソ","","ラ"][step-16]
+        text_at(ink=lilac,size=1300,pt(3900,y),name)
+        paint pen(width=58,rule): line(pt(7450,y),pt(58950,y))
+    paint pen(width=235,gold): polyline path
+    for p in path:
+        fill plum: circle(p,799)
+        fill gold: circle(p,586)
+
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\my listen_to title plan chart:
+    \scene:
+        \panel(title,plan,chart)
+
+    \cover()
+
+    \hits("旋律"):
+        \hop(ink=paper,radius=7,path)
+
+    \conduct(band chart)
+
+\my play_plan title plan:
+    \listen_to(title,plan,version plan)
+
+\play_plan("旋律だけで", ". . . .")
+
+\play_plan("どの和音が合う？", "? ? ? ?")
+
+\play_plan("最後を G → C に", "? ? G C")
+
+\play_plan("伸ばして、低音はシへ", "? - G7/B Am7")

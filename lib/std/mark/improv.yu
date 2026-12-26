@@ -1,4 +1,5 @@
-use std::mark::score::{score,ratio_fit}
+use std::mark::score::{score,attack,ratio_fit,score_tokens}
+use std::mark::compose::{chord,smooth}
 use std::mark::music::{playing,transcribe}
 use std::stats::sample::{draw,draw_sequence,validate}
 use std::time::{instant}
@@ -108,3 +109,74 @@ pub consonance_by(rate, backing:score, line:score) =
 
 -- 伴奏と旋律の周波数比を重なった時間に応じて採点する。重なる音がなければ0を返す。
 pub consonance backing line = consonance_by ratio_fit backing line
+
+// One name per slot, with the same rests and ties as a written chord grid.
+pub struct accompaniment {names:list str, part:score}
+
+my stretched(e:attack, start:int, stop:int) =
+    attack {start,stop,tones:e.tones,accent:e.accent}
+
+my match_chord(choices:list score, names:list str, start:int, stop:int, line:score) =
+    my values = choices.map: \candidate ->
+        my e = stretched candidate.events[0] start stop
+        my backing = score {cells:line.cells,events:[e]}
+        consonance backing line
+    // Equal interval sets can differ by a few ulps after tuning and logs.
+    // Compare against the global maximum so ties cannot drift down a chain.
+    my high = values.fold 0.0: \best v -> if v > best: v else: best
+    my $best = 0
+    for i in 0..<builtin::length values:
+        if high-values[i] < 0.000000000001:
+            &best = i
+            last
+    names[$best]
+
+-- 旋律に合わせてコード譜の ? を埋め、各区間の名前と演奏用の伴奏譜を返す。
+pub chord_chart({plan = ""}, span:int, palette:list str, line:score) =
+    if span < 1: builtin::abort "harmonize needs a positive number of cells per chord"
+    if line.cells < 1: builtin::abort "harmonize needs a nonempty score"
+    if builtin::length palette == 0: builtin::abort "harmonize needs at least one chord"
+    my count = 1+builtin::int_div(line.cells-1,span)
+    my slots =
+        if plan == "": (0..<count).map: \_ -> "?"
+        else: score_tokens plan
+    if not (builtin::length slots == count):
+        builtin::abort "harmonize needs %{count} slots in plan, got %{builtin::length(slots)}"
+    my choices = palette.map chord
+    my ordered = chronological line
+    my $first = 0
+    my $out:array str = [..slots]
+    my boundary i = if i == count: line.cells else: i*span
+    for i in 0..<count:
+        if slots[i] == "-" and (i == 0 or slots[i-1] == "."):
+            builtin::abort "harmonize needs a chord or ? before the tie at slot %{i}"
+        if not (slots[i] == "?"): next
+        // A tie is part of the question. Rate the whole span together.
+        my $end = i+1
+        for j in i+1..<count:
+            if not (slots[j] == "-"): last
+            &end += 1
+        my start = boundary i
+        my stop = boundary $end
+        my $notes:list attack = []
+        for j in $first..<builtin::length line.events:
+            my e = line.events[j]
+            if ordered and not (e.start < stop): last
+            if ordered and j == $first and not (start < e.stop): &first += 1
+            if e.start < stop and start < e.stop and builtin::length e.tones > 0:
+                &notes += [e]
+        if builtin::length $notes == 0:
+            for j in i..<$end: &out[j] = "."
+        else:
+            my local = score {cells:line.cells,events:$notes}
+            &out[i] = match_chord choices palette start stop local
+    my names = (0..<count).map: \i -> $out[i]
+    // Smooth the symbols before retiming so slash basses remain pinned.
+    my voiced = smooth: names.join " "
+    my events = voiced.events.map: \e ->
+        stretched(e,boundary e.start,boundary e.stop)
+    accompaniment {names,part:score {cells:line.cells,events}}
+
+-- 指定したマス数ごとに旋律と響き合う和音を選び、plan で指定したコードを保った伴奏譜を返す。
+pub harmonize({plan = ""}, span:int, palette:list str, line:score) =
+    chord_chart(plan=plan,span,palette,line).part

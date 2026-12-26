@@ -261,6 +261,60 @@ fn movie_music_interprets_notes_and_scores_without_audio_or_pdf() {
 }
 
 #[test]
+fn movie_harmonizes_open_slots_and_keeps_written_basses_and_durations() {
+    let book = Book::new("movie-harmonize");
+    book.source(include_str!("fixtures/movie-harmonize.yu"));
+    let run = book
+        .cli()
+        .env("PATH", "")
+        .args(["test", "src/main.yu"])
+        .output()
+        .unwrap();
+    assert_eq!(stdout(run), "test result: 14 passed; 0 failed\n");
+}
+
+#[test]
+fn movie_harmonization_rejects_invalid_chords_and_plans() {
+    let book = Book::new("movie-harmonize-errors");
+    for (expr, reason) in [
+        (r#"harmonize(0,["C"],line)"#, "positive number of cells"),
+        ("harmonize(1,[],line)", "at least one chord"),
+        (r#"harmonize(1,["C","G Am"],line)"#, "Invalid chord 'G Am'"),
+        (
+            r#"harmonize(plan="?",1,["C"],line)"#,
+            "needs 2 slots in plan, got 1",
+        ),
+        (
+            r#"harmonize(plan="- ?",1,["C"],line)"#,
+            "before the tie at slot 0",
+        ),
+        (
+            r#"harmonize(plan=". -",1,["C"],line)"#,
+            "before the tie at slot 1",
+        ),
+        (
+            r#"harmonize(plan="? G/",1,["C"],line)"#,
+            "Invalid chord 'G/'",
+        ),
+    ] {
+        book.source(&format!(
+            "use std::mark::score::*\nuse std::mark::improv::*\nmy line = read_score(\"0 -\")\nmy part = {expr}\n"
+        ));
+        let run = book
+            .cli()
+            .env("PATH", "")
+            .args(["run", "src/main.yu"])
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            !run.status.success() && err.contains(reason),
+            "{expr}: {err}"
+        );
+    }
+}
+
+#[test]
 fn movie_consonance_uses_tuned_pitches_and_actual_overlaps() {
     let book = Book::new("movie-consonance");
     book.source(include_str!("fixtures/movie-consonance.yu"));

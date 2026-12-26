@@ -102,9 +102,11 @@ pub read_score({root=60, edo=12, steps=false}, line:str) =
     score_grid line: \_ cell ->
         (cell.split ",").map: \s -> note: offset cell s
 
+our score_tokens line = tokens line false
+
 // Numeric notes and named chords share the same rests and tied cells.
 our score_grid(line:str, tones_at) =
-    my cells = tokens line false
+    my cells = score_tokens line
     my n = builtin::length cells
     my $events:list attack = []
     my $stop = 0
