@@ -16,6 +16,22 @@ pub load_png(path:str) =
         [id,w,h] -> sprite {width:dimension w, height:dimension h, layers:[], raster:just(dimension id)}
         _ -> builtin::abort "sprite: invalid PNG reply"
 
+// Split one loaded PNG at whole-cell boundaries. IDs belong to the
+// current host, just like the original image.
+pub sprite_sheet(width:int, height:int, image:sprite) =
+    if width < 1 or height < 1:
+        builtin::abort "sprite_sheet: expected positive cell dimensions"
+    if not (std::int::mod image.width width == 0 and std::int::mod image.height height == 0):
+        builtin::abort "sprite_sheet: cells must divide the image exactly"
+    case image.raster:
+        nil -> builtin::abort "sprite_sheet: expected a loaded PNG"
+        just id ->
+            my reply = std::window::host::surface::exchange: "sheet_png %{id} %{width} %{height}"
+            my ids = builtin::str_split reply " "
+            my count = std::int::div(image.width,width)*std::int::div(image.height,height)
+            if not (builtin::length ids == count): builtin::abort "sprite_sheet: invalid cell count"
+            ids.map: \word -> sprite {width, height, layers:[], raster:just(dimension word)}
+
 -- パレットと、幅をそろえた文字列の行からスプライトを作る。ピリオドは透明な画素を表す。
 pub pixels(palette:list (str,rgb), rows:list str) =
     my height = builtin::length rows

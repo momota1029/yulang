@@ -7,6 +7,9 @@ use yu_core::effect::nominal::syntax::{
     script::{Host, with_window_host},
 };
 
+#[path = "script_game/tiles.rs"]
+mod tiles;
+
 fn play(source: &str, mut host: impl FnMut(&str) -> String + 'static) -> String {
     let script = Prelude::standard()
         .unwrap()

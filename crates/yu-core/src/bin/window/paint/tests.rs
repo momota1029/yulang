@@ -129,4 +129,43 @@ fn repeated_images_count_toward_the_expanded_frame_limit() {
     let record = "I 1 1 0 0 1 20 20";
     assert!(Picture::parse(40., 40., &[record; 4].join("\t"), &images).is_ok());
     assert!(Picture::parse(40., 40., &[record; 5].join("\t"), &images).is_err());
+    let row = "G 1 0 0 1 20 20 1024 1 1 1 1";
+    assert!(Picture::parse(40., 40., row, &images).is_ok());
+    assert!(Picture::parse(40., 40., &format!("{row} 1"), &images).is_err());
+}
+
+#[test]
+fn tile_rows_advance_along_the_transformed_x_axis_and_skip_empty_cells() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tiles.png");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../../../examples/window/isles.png"),
+    )
+    .unwrap();
+    let mut images = super::Images::default();
+    let name = path.to_str().unwrap();
+    assert_eq!(images.load(name).unwrap(), "1 64 48");
+    let ids = images.sheet("1 16 16").unwrap();
+    assert_eq!(ids, "2 3 4 5 6 7 8 9 10 11 12 13");
+    let row = "G 0 2 -2 0 7 11 16 0 2 0 13";
+    let pic = Picture::parse(100., 200., row, &images).unwrap();
+    assert_eq!(pic.items.len(), 2);
+    for (item, (id, y)) in pic.items.iter().zip([(2, 43.), (13, 107.)]) {
+        let Item::Sprite { image, transform } = item else {
+            panic!("expected a tile");
+        };
+        assert_eq!(*transform, [0., 2., -2., 0., 7., y]);
+        assert!(std::sync::Arc::ptr_eq(image, &images.get(id).unwrap()));
+    }
+    for bad in [
+        "G 1 0 0 1 1 1 16",
+        "G 1 0 0 1 1 1 16 2 0 14",
+        "G 1 0 0 1 1 1 16 2 bogus",
+        "G 1 0 0 1 1 1 0 2",
+        "G 1 0 0 1 1 1 NaN 2",
+        "G 1e9 0 0 1 1 1 16 0 2",
+    ] {
+        assert!(Picture::parse(10., 10., bad, &images).is_err(), "{bad}");
+    }
 }

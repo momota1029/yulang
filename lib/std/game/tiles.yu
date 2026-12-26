@@ -1,0 +1,115 @@
+use std::mark::drawing::*
+use std::game::sprites::{sprite,sprite_at}
+
+// Decode the rows once. A negative slot is an empty cell, distinct from
+// a position outside the map.
+pub struct tile_map {
+    columns:int, rows:int, tile_width:int, tile_height:int,
+    palette:list (str,sprite), cells:list (list int), ids:list str
+}
+
+my lookup(keys:list str, key:str) =
+    my $slot = -1
+    for i in 0..<builtin::length keys:
+        if keys[i] == key:
+            &slot = i
+            last
+    $slot
+
+pub tilemap(palette:list (str,sprite), lines:list str) =
+    if builtin::length palette == 0: builtin::abort "tilemap: empty palette"
+    my (_,first) = palette[0]
+    my w = first.width
+    my h = first.height
+    if w < 1 or h < 1: builtin::abort "tilemap: expected positive tile dimensions"
+    my $keys:list str = []
+    for entry in palette:
+        my (key,image) = entry
+        if key == "." or not (builtin::str_len key == 1):
+            builtin::abort "tilemap: expected a single character other than ."
+        if lookup $keys key > -1: builtin::abort "tilemap: duplicate tile"
+        if not (image.width == w and image.height == h):
+            builtin::abort "tilemap: expected tiles of the same size"
+        &keys += [key]
+    my rows = builtin::length lines
+    if rows == 0: builtin::abort "tilemap: empty map"
+    my columns = builtin::str_len lines[0]
+    if columns == 0: builtin::abort "tilemap: empty row"
+    my keys = $keys
+    my cells = lines.map: \row ->
+        if not (builtin::str_len row == columns): builtin::abort "tilemap: uneven rows"
+        (0..<columns).map: \x ->
+            my key = builtin::str_index_range_raw(row,x,x+1)
+            if key == ".": -1
+            else:
+                my slot = lookup keys key
+                if slot < 0: builtin::abort: "tilemap: unknown tile " + key
+                slot
+    // Only an all-PNG palette can use a compact row of image handles.
+    my $ids:list str = []
+    for entry in palette:
+        my (_,image) = entry
+        case image.raster:
+            just id -> &ids += [id.show]
+            nil ->
+                &ids = []
+                last
+    tile_map {columns, rows, tile_width:w, tile_height:h, palette, cells, ids:$ids}
+
+pub tile_center(grid:tile_map, x:int, y:int) =
+    pt((x+0.5)*grid.tile_width,(y+0.5)*grid.tile_height)
+
+pub tile_code(grid:tile_map, x:int, y:int) =
+    if x < 0 or y < 0 or not (x < grid.columns and y < grid.rows): nil
+    else:
+        my slot = grid.cells[y][x]
+        if slot < 0: just "."
+        else:
+            my (key,_) = grid.palette[slot]
+            just key
+
+// Count cells ending at or before the near edge, or cells starting
+// strictly before the far edge. The result is clamped to [0,count].
+my boundary(pos:float, size:int, count:int, far:bool) =
+    my $lo = 0
+    my $hi = count
+    for _ in 0..<count:
+        if $lo == $hi: last
+        my mid = builtin::int_div($lo+$hi,2)
+        my before = if far: mid*size < pos else: not ((mid+1)*size > pos)
+        if before: &lo = mid+1
+        else: &hi = mid
+    $lo
+
+pub tile_at(grid:tile_map, p:point) =
+    if p.x < 0 or p.y < 0: nil
+    else:
+        my x = boundary p.x grid.tile_width grid.columns false
+        my y = boundary p.y grid.tile_height grid.rows false
+        tile_code grid x y
+
+pub tile_region(grid:tile_map, lo:point, hi:point) =
+    my left = boundary lo.x grid.tile_width grid.columns false
+    my top = boundary lo.y grid.tile_height grid.rows false
+    my right = boundary hi.x grid.tile_width grid.columns true
+    my bottom = boundary hi.y grid.tile_height grid.rows true
+    if left < right and top < bottom:
+        if builtin::length grid.ids > 0:
+            my (a,b,c,d,tx,ty,_) = canvas::view()
+            for y in top..<bottom:
+                my row = grid.cells[y]
+                my ids = (left..<right).map: \x ->
+                    my slot = row[x]
+                    if slot < 0: "0" else: grid.ids[slot]
+                my p = tile_center grid left y
+                my u = tx + a*p.x + c*p.y
+                my v = ty + b*p.x + d*p.y
+                canvas::put: "G %{a} %{b} %{c} %{d} %{u} %{v} %{grid.tile_width} " + ids.join " "
+        else:
+            for y in top..<bottom:
+                my row = grid.cells[y]
+                for x in left..<right:
+                    my slot = row[x]
+                    if slot > -1:
+                        my (_,image) = grid.palette[slot]
+                        sprite_at(tile_center(grid,x,y),image)

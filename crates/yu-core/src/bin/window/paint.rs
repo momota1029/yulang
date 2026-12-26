@@ -32,23 +32,22 @@ impl Picture {
         // A short record can draw a complex sprite many times. Bound the
         // expanded frame before replacing the previous picture.
         let (mut runs, mut layers) = (0, 0);
-        let items = contents
-            .split('\t')
-            .enumerate()
-            .map(|(i, record)| {
-                let item = records::parse(record, images)
-                    .map_err(|why| format!("drawing record {}: {why}", i + 1))?;
+        let mut items = Vec::new();
+        for (i, record) in contents.split('\t').enumerate() {
+            records::parse(record, images, |item| {
                 if let Item::Sprite { image, .. } = &item {
                     let (n, m) = image.cost();
                     runs += n;
                     layers += m;
                     if runs > 131072 || layers > 8192 {
-                        return Err("too many sprite runs or colors in one frame".to_string());
+                        return Err("too many sprite runs or colors in one frame");
                     }
                 }
-                Ok(item)
+                items.push(item);
+                Ok(())
             })
-            .collect::<Result<_, _>>()?;
+            .map_err(|why| format!("drawing record {}: {why}", i + 1))?;
+        }
         Ok(Self {
             width,
             height,

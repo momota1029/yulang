@@ -421,6 +421,7 @@ PDF、HTML、ライブプレビューに同じ原稿を使える。
 [NIGHT POST](window/night_post.yu) はキーボードで飛行機を操り、失敗したところまで巻き戻して遊び直せる。
 スプライト、カメラ、シーンと時間の扱いは[作例の解説](window/README.md#夜の空を飛ぶ)を参照。
 [STARFIELD](window/starfield.yu) は[一枚の PNG](window/star.png)を使い回し、クリックで星を結んで星座を描く。
+[LANTERN ISLES](window/lantern_isles.yu) は[スプライトシートとタイルマップ](window/README.md#一枚の絵から島を作る)で二つの島を描き、歩いて三つの灯りを集める。
 [GPUI の窓で遊ぶ PAPER BEAT](window/README.md) では、点を押すと線の色が変わる。
 [CHIMES](window/chimes.yu) では、二つの予測軌道を比べながら球を落として五つのピンを鳴らす。
 重力と反発を計算し、衝突の速さと位置から音量と左右のバランスを決める。

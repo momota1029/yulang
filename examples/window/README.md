@@ -151,6 +151,53 @@ game 640 360: \f ->
 完全に透明な画素を除いて 1024 色、横に同じ色が続く区間は 32768 本まで。
 一回の実行で読み込める枚数と一枚の絵に描ける量の上限は[設計メモ](../../notes/design/2026-12-26-window.md#png-を一度読み何度も描く)を参照。
 
+## 一枚の絵から島を作る
+
+[![LANTERN ISLES で木の間から橋に続く道と二つの灯りが見える](lantern_isles.png)](lantern_isles.yu)
+
+[LANTERN ISLES](lantern_isles.yu) は二つの島にある三つの灯りを集めるゲームである。
+矢印キーで一マスずつ歩き、長押しで歩き続ける。木、岩、水は通れない。右の島へは橋を渡る。
+Space で初期位置に戻り、集めた灯りも元に戻る。
+
+[スプライトシート](isles.png)は 64 × 48 画素で、一コマは 16 × 16 画素である。
+`sprite_sheet 16 16` で分けると、左上から右へ、次に一段下の左端から右へと順に
+12 枚の `sprite` が並ぶ。上二段の 0～7 が地形、下段の 8～10 が主人公、11 が灯りである。
+
+次の例では同じシートを使って小さな島を描く。リポジトリのルートから実行する。
+
+```yulang
+use std::game::*
+
+my art = sprite_sheet 16 16: load_png "examples/window/isles.png"
+my land = tilemap [("草",art[0]),("木",art[2]),("水",art[3])] [
+    "水水水水水",
+    "水木草草水",
+    "水水水水水"
+]
+my here = tile_center land 2 1
+
+game 400 240: \f ->
+    my cam = follow(zoom=5,f,here)
+    draw_map f cam land
+    with_camera cam: sprite_at(here,art[8])
+```
+
+`tilemap` は同じ寸法の絵を一文字ずつに割り当て、行ごとに並べる。
+`pixels` で作った絵も使える。`.` は何も描かないマスである。行の長さはそろえ、
+シートの幅と高さはそれぞれコマの幅と高さで割り切れるようにする。
+
+| 操作 | 位置の扱い |
+| --- | --- |
+| `tile_code land 2 1` | 左上を列 0、行 0 として、3 列目の上から 2 番目を読む。ここでは `just "草"`。 |
+| `tile_center land 2 1` | マスの中心をワールド座標で返す。ここでは (40, 24)。 |
+| `tile_at land p` | ワールド座標の点を含むマスを読む。画面の点なら先に `in_world cam p` で戻す。 |
+| `draw_map f cam land` | 画面に一部でも入るマスを描く。カメラの変換もこの関数で行う。 |
+
+マスの左辺と上辺はそのマスに含める。空きマスを読むと `just "."`、地図の外なら `nil` になる。
+作例の `passable` は移動先の文字を読んで通れるかどうかを決める。
+主人公や灯りは同じカメラの `with_camera` の中で重ね、得点はその外に描く。
+地図が画面から外れる場面では、先に `background` で背景を描いておく。
+
 ## 軌道を比べる、点を結ぶ
 
 [![CHIMES で左から落とす紫の実線と、右から落とす水色の破線を比較する](chimes.png)](chimes.yu)
@@ -186,6 +233,7 @@ cargo build --locked -p yu-core --features window --bin yulang
 target/debug/yulang examples/window/tap.yu
 target/debug/yulang examples/window/night_post.yu
 target/debug/yulang examples/window/starfield.yu
+target/debug/yulang examples/window/lantern_isles.yu
 target/debug/yulang examples/window/chimes.yu
 target/debug/yulang examples/window/paperbeat.yu
 ```

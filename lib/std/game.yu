@@ -5,7 +5,8 @@ use std::mark::drawing::{
 use std::window::{*, tone, play_wav, key_state}
 use std::physics::{*, body, bounds, impact, arena, ball, peg}
 use std::game::timeline::{playback, time_scale, history, timeline, remember, rewind, replay_step, replay_start}
-use std::game::sprites::{sprite, pixels, load_png, sprite_at, animation_frame}
+use std::game::sprites::{sprite, pixels, load_png, sprite_sheet, sprite_at, animation_frame}
+use std::game::tiles::{tile_map, tilemap, tile_code, tile_center, tile_at, tile_region}
 pub use point
 pub use pt
 pub use offset
@@ -39,8 +40,14 @@ pub use replay_start
 pub use sprite
 pub use pixels
 pub use load_png
+pub use sprite_sheet
 pub use sprite_at
 pub use animation_frame
+pub use tile_map
+pub use tilemap
+pub use tile_code
+pub use tile_center
+pub use tile_at
 
 // time_ms is the window clock. dt is the admitted interval in seconds.
 // steps counts whole ticks, including time carried from previous frames.
@@ -128,6 +135,11 @@ pub in_world(c:camera, p:point) =
     offset(c.center,(p.x-c.anchor.x)/k,(p.y-c.anchor.y)/k)
 
 pub with_camera(c:camera, body:[canvas] _) = scope projection(c) body
+
+pub draw_map(f:game_frame, cam:camera, grid:tile_map) =
+    my lo = in_world cam: pt 0 0
+    my hi = in_world cam: pt f.width f.height
+    with_camera cam: tile_region grid lo hi
 
 // The returned scene is passed to the next frame. Use an ordinary enum
 // to give the title, the level and the result different state.

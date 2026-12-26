@@ -31,6 +31,9 @@ pub(super) fn run(script: fn() -> Outcome) -> Outcome {
                     if let Some(name) = message.strip_prefix("load_png ") {
                         return images.load(name);
                     }
+                    if let Some(args) = message.strip_prefix("sheet_png ") {
+                        return images.sheet(args);
+                    }
                     let command = Command::parse(message, &images)?;
                     let (reply, output) = mpsc::channel();
                     if send.send_blocking((command, reply)).is_err() {

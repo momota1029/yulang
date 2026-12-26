@@ -30,6 +30,7 @@ scripts! {
     Game => "game.yu",
     GameTimeline => "game/timeline.yu",
     GameSprites => "game/sprites.yu",
+    GameTiles => "game/tiles.yu",
     Beamer => "mark/beamer.yu",
     Page => "mark/page.yu",
     CommutativeDiagram => "mark/cd.yu",

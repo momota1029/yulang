@@ -35,33 +35,56 @@ pub(super) enum Segment {
     Close,
 }
 
-pub(super) fn parse(record: &str, images: &Images) -> Result<Item, &'static str> {
+pub(super) fn parse(
+    record: &str,
+    images: &Images,
+    mut emit: impl FnMut(Item) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
     let mut f = Fields(record);
     match f.word()? {
         "I" => {
             let id = f.word()?.parse().map_err(|_| "invalid sprite identifier")?;
             let image = images.get(id).ok_or("unknown sprite identifier")?;
-            let transform = [
-                f.number()?,
-                f.number()?,
-                f.number()?,
-                f.number()?,
-                f.number()?,
-                f.number()?,
-            ];
+            let transform = f.matrix()?;
             if !f.0.is_empty() {
                 return Err("expected a sprite identifier and six matrix entries");
             }
-            Ok(Item::Sprite { image, transform })
+            emit(Item::Sprite { image, transform })
+        }
+        "G" => {
+            // Share the transform across a horizontal row of cells. The
+            // translation is the first center, even for an empty first cell.
+            let [a, b, c, d, x, y] = f.matrix()?;
+            let stride = f.number()?;
+            if stride <= 0. {
+                return Err("expected positive tile width");
+            }
+            for (column, word) in f.0.split(' ').enumerate() {
+                if word == "0" {
+                    continue;
+                }
+                let id = word.parse().map_err(|_| "invalid tile identifier")?;
+                let image = images.get(id).ok_or("unknown tile identifier")?;
+                let offset = stride * column as f32;
+                let (u, v) = (x + a * offset, y + b * offset);
+                if u.abs() > i32::MAX as f32 || v.abs() > i32::MAX as f32 {
+                    return Err("tile position out of range");
+                }
+                emit(Item::Sprite {
+                    image,
+                    transform: [a, b, c, d, u, v],
+                })?;
+            }
+            Ok(())
         }
         "A" => {
             let opacity = f.number()?;
             if !f.0.is_empty() || !(0.0..=1.0).contains(&opacity) {
                 return Err("expected an opacity in [0,1]");
             }
-            Ok(Item::Opacity(opacity))
+            emit(Item::Opacity(opacity))
         }
-        "P" => f.path(),
+        "P" => emit(f.path()?),
         "T" => {
             let anchor = f.point()?;
             let size = f.number()?;
@@ -75,7 +98,7 @@ pub(super) fn parse(record: &str, images: &Images) -> Result<Item, &'static str>
             if size <= 0. || f.0.is_empty() || f.0.chars().any(char::is_control) {
                 return Err("expected a positive text size and one nonempty line");
             }
-            Ok(Item::Text {
+            emit(Item::Text {
                 anchor,
                 size,
                 ink,
@@ -83,13 +106,24 @@ pub(super) fn parse(record: &str, images: &Images) -> Result<Item, &'static str>
                 text: f.0.to_owned(),
             })
         }
-        _ => Err("expected a path (P), text (T), sprite (I) or opacity (A)"),
+        _ => Err("expected a path (P), text (T), sprite (I), tile row (G) or opacity (A)"),
     }
 }
 
 struct Fields<'a>(&'a str);
 
 impl<'a> Fields<'a> {
+    fn matrix(&mut self) -> Result<[f32; 6], &'static str> {
+        Ok([
+            self.number()?,
+            self.number()?,
+            self.number()?,
+            self.number()?,
+            self.number()?,
+            self.number()?,
+        ])
+    }
+
     fn path(&mut self) -> Result<Item, &'static str> {
         let width = self.number()?;
         let ink = self.color()?;

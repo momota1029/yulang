@@ -1,5 +1,7 @@
 //! Native PNG assets are prepared by the script worker. A picture only
 //! references an immutable decoded image, never a filesystem path.
+mod sheet;
+
 use std::{
     collections::BTreeMap,
     fs::File,
@@ -12,19 +14,16 @@ use gpui::{Path as Mesh, Pixels, Point, Window, point, rgba};
 
 #[derive(Default)]
 pub(super) struct Images {
-    loaded: Vec<(String, Arc<Sprite>)>,
+    loaded: Vec<Arc<Sprite>>,
+    files: BTreeMap<String, usize>,
+    sheets: BTreeMap<(usize, u32, u32), String>,
     runs: usize,
 }
 
 impl Images {
     pub(super) fn load(&mut self, name: &str) -> Result<String, String> {
-        if let Some((index, (_, image))) = self
-            .loaded
-            .iter()
-            .enumerate()
-            .find(|(_, (key, _))| key == name)
-        {
-            return Ok(image.reply(index + 1));
+        if let Some(&id) = self.files.get(name) {
+            return Ok(self.loaded[id - 1].reply(id));
         }
         let path = Path::new(name);
         if !path.is_file() {
@@ -38,24 +37,29 @@ impl Images {
             return Err(format!("PNG: {name}: file exceeds 8 MiB"));
         }
         let image = Sprite::decode(&bytes).map_err(|e| format!("PNG: {name}: {e}"))?;
-        let count = image.runs;
-        if self.loaded.len() >= 1024 || self.runs + count > 1_048_576 {
-            return Err("PNG: too many sprites, load them once before the game loop".into());
+        if self.loaded.len() >= SPRITE_LIMIT || self.runs + image.runs > RUN_LIMIT {
+            return Err(TOO_MANY_SPRITES.into());
         }
-        let reply = image.reply(self.loaded.len() + 1);
-        self.loaded.push((name.into(), Arc::new(image)));
-        self.runs += count;
-        Ok(reply)
+        let id = self.register(image);
+        self.files.insert(name.into(), id);
+        Ok(self.loaded[id - 1].reply(id))
     }
 
     pub(super) fn get(&self, id: usize) -> Option<Arc<Sprite>> {
-        self.loaded
-            .get(id.checked_sub(1)?)
-            .map(|(_, image)| image.clone())
+        self.loaded.get(id.checked_sub(1)?).cloned()
+    }
+
+    fn register(&mut self, image: Sprite) -> usize {
+        self.runs += image.runs;
+        self.loaded.push(Arc::new(image));
+        self.loaded.len()
     }
 }
 
 const FILE_LIMIT: u64 = 8 * 1024 * 1024;
+const SPRITE_LIMIT: usize = 1024;
+const RUN_LIMIT: usize = 1_048_576;
+const TOO_MANY_SPRITES: &str = "PNG: too many sprites, load them once before the game loop";
 
 // One path per nontransparent color. Horizontal runs avoid a quad per
 // pixel for flat areas. Keep both CPU tessellation and GPUI work bounded.
@@ -236,5 +240,66 @@ mod tests {
         assert!(Sprite::decode(&bytes).is_err());
         let bytes = encode(1, 1, png::ColorType::Rgba, &[100, 100, 100, 1]);
         assert!(Sprite::decode(&bytes[..bytes.len() - 12]).is_err());
+    }
+
+    #[test]
+    fn sheet_cells_clip_runs_in_row_order_and_keep_transparent_cells() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sheet.png");
+        // One run crosses three cells. Only the middle cell on the second
+        // row has a pixel, at its local bottom right.
+        let mut pixels = [0; 6 * 4 * 2];
+        for index in 7..11 {
+            pixels[index * 2..index * 2 + 2].copy_from_slice(&[100, 127]);
+        }
+        pixels[42..44].copy_from_slice(&[200, 255]);
+        let bytes = encode(6, 4, png::ColorType::GrayscaleAlpha, &pixels);
+        std::fs::write(&path, bytes).unwrap();
+        let mut images = Images::default();
+        let name = path.to_str().unwrap();
+        assert_eq!(images.load(name).unwrap(), "1 6 4");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(images.sheet("1 2 2").unwrap(), "2 3 4 5 6 7");
+        for (id, color, start, end) in [
+            (2, 0x6464647f, 1, 2),
+            (3, 0x6464647f, 0, 2),
+            (4, 0x6464647f, 0, 1),
+            (6, 0xc8c8c8ff, 1, 2),
+        ] {
+            let cell = images.get(id).unwrap();
+            assert_eq!((cell.width, cell.height), (2, 2));
+            assert_eq!(cell.cost(), (1, 1));
+            let run = &cell.layers[&color][0];
+            assert_eq!((run.x, run.y, run.end), (start, 1, end));
+        }
+        assert_eq!(images.get(5).unwrap().cost(), (0, 0));
+        assert_eq!(images.get(7).unwrap().cost(), (0, 0));
+        assert_eq!(images.sheet("3 1 2").unwrap(), "8 9");
+        assert_eq!(images.get(9).unwrap().cost(), (1, 1));
+        assert_eq!(images.sheet("1 2 2").unwrap(), "2 3 4 5 6 7");
+        assert_eq!(images.sheet("6 2 2").unwrap(), "6");
+        assert_eq!(images.load(name).unwrap(), "1 6 4");
+        assert_eq!((images.loaded.len(), images.runs), (9, 8));
+    }
+
+    #[test]
+    fn invalid_or_over_budget_sheets_leave_the_registry_unchanged() {
+        let bytes = encode(1024, 1, png::ColorType::Grayscale, &[0; 1024]);
+        let mut images = Images::default();
+        images.register(Sprite::decode(&bytes).unwrap());
+        for args in [
+            "", "0 1 1", "2 1 1", "1 0 1", "1 1 0", "1 2", "1 2 1 3", "1 2.0 1", "1 2 -1", "1 3 1",
+            "1 1 2", "1 1 1",
+        ] {
+            assert!(images.sheet(args).is_err(), "{args}");
+        }
+        assert_eq!((images.loaded.len(), images.runs), (1, 1));
+        images.runs = RUN_LIMIT - 1;
+        assert!(images.sheet("1 512 1").is_err());
+        assert_eq!((images.loaded.len(), images.runs), (1, RUN_LIMIT - 1));
+        images.runs = RUN_LIMIT - 2;
+        assert_eq!(images.sheet("1 512 1").unwrap(), "2 3");
+        assert_eq!(images.runs, RUN_LIMIT);
+        assert_eq!(images.sheet("1 512 1").unwrap(), "2 3");
     }
 }
