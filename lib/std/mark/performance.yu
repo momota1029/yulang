@@ -1,10 +1,55 @@
 // Each voice keeps its sound and its entrance across repeated sections.
 use std::mark::score::{score, attack, augment}
 use std::mark::timbre::{timbre, transition}
+use std::stats::numeric::{finite}
 
 pub struct sound_source {name:str,custom:opt timbre,moving:opt transition}
-pub struct voice {part:score, sound:sound_source, start:int, gain:int, pan:int}
-pub struct performance {division:int, cells:int, tracks:list voice}
+pub struct automation {duration:int, values:list float}
+pub struct movement {start:int, path:automation}
+pub struct tempo_span {start:int, cells:int, path:automation}
+pub struct voice {
+    part:score, sound:sound_source, start:int, gain:int, pan:int,
+    volume:opt movement, position:opt movement
+}
+pub struct performance {division:int, cells:int, tracks:list voice, tempos:list tempo_span}
+
+// The function sees phase 0..1. Sample it once in Yulang for all voices.
+pub curve(n:int, shape:float -> float) =
+    if n < 1: builtin::abort "curve needs a positive duration in beats"
+    my steps = 8*n
+    my values = (0..steps).map: \i -> shape(1.0*i/steps)
+    automation {duration:n,values}
+
+pub ramp(n:int, first:int, last:int) =
+    if n < 1: builtin::abort "ramp needs a positive duration in beats"
+    automation {duration:n,values:[1.0*first,1.0*last]}
+
+my check(path:automation, low:float, high:float, label:str) =
+    if path.duration < 1 or builtin::length path.values < 2:
+        builtin::abort "expected a positive duration and at least two values"
+    for x in path.values:
+        if not finite x or x < low or x > high: builtin::abort label
+
+pub gain(path:automation, song:performance) =
+    check path 0.0 200.0 "gain needs values in 0..200"
+    automate true path song
+
+pub pan(path:automation, song:performance) =
+    check path (-100.0) 100.0 "pan needs values in -100..100"
+    automate false path song
+
+my automate(level:bool, path:automation, song:performance) =
+    my value = just: movement {start:0,path}
+    my tracks = song.tracks.map: \v ->
+        my volume = if level: value else: v.volume
+        my position = if level: v.position else: value
+        voice {part:v.part,sound:v.sound,start:v.start,gain:v.gain,pan:v.pan,volume,position}
+    performance {division:song.division,cells:song.cells,tracks,tempos:song.tempos}
+
+pub tempo(path:automation, song:performance) =
+    check path 1.0 600.0 "tempo needs values in 1..600 bpm"
+    my tempos = [tempo_span {start:0,cells:song.cells,path}]
+    performance {division:song.division,cells:song.cells,tracks:song.tracks,tempos}
 
 role SoundInput 'a:
     type source
@@ -26,8 +71,8 @@ pub track({division=2,gain=50,pan=0}, sound, part:score) =
     if part.cells < 1: builtin::abort "track needs a nonempty score"
     if gain < 0 or gain > 200: builtin::abort "track needs gain in 0..200"
     if pan < -100 or pan > 100: builtin::abort "track needs pan in -100..100"
-    my line = voice {part,sound:as_sound sound,start:0,gain,pan}
-    performance {division,cells:part.cells,tracks:[line]}
+    my line = voice {part,sound:as_sound sound,start:0,gain,pan,volume:nil,position:nil}
+    performance {division,cells:part.cells,tracks:[line],tempos:[]}
 
 pub keys part = track("keys",part)
 pub bass part = track("bass",part)
@@ -42,23 +87,34 @@ pub beats(song:performance) = 1.0*song.cells/song.division
 my gcd(x:int, y:int):int =
     if y == 0: x else: gcd y: builtin::int_mod(x,y)
 
+my move(offset:int, scale:int, value:opt movement) = case value:
+    nil -> nil
+    just m -> just: movement {start:offset+scale*m.start,path:m.path}
+
 my combine(serial:bool, pieces:list performance) =
     if builtin::length pieces == 0: builtin::abort "expected at least one performance"
     my division = pieces.fold 1: \n p ->
         if p.division < 1 or p.cells < 1: builtin::abort "invalid performance duration"
         builtin::int_div(n,gcd n p.division)*p.division
     my $tracks:list voice = []
+    my $tempos:list tempo_span = []
     my $cells = 0
     for p in pieces:
         my scale = builtin::int_div(division,p.division)
         my offset = if serial: $cells else: 0
+        if not serial and builtin::length p.tempos > 0 and builtin::length $tempos > 0:
+            builtin::abort "parallel needs one clock: apply tempo to the whole ensemble"
+        for s in p.tempos:
+            &tempos += [tempo_span {start:offset+scale*s.start,cells:scale*s.cells,path:s.path}]
         for v in p.tracks:
             my start = offset+scale*v.start
             my part = if scale == 1: v.part else: augment scale v.part
-            &tracks += [voice {part,sound:v.sound,start,gain:v.gain,pan:v.pan}]
+            my volume = move offset scale v.volume
+            my position = move offset scale v.position
+            &tracks += [voice {part,sound:v.sound,start,gain:v.gain,pan:v.pan,volume,position}]
         my stop = offset+scale*p.cells
         if stop > $cells: &cells = stop
-    performance {division,cells:$cells,tracks:$tracks}
+    performance {division,cells:$cells,tracks:$tracks,tempos:$tempos}
 
 // Playback and score views use identical padded lanes.
 our on_grid(song:performance, v:voice) =

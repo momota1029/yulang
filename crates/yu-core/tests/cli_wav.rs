@@ -181,3 +181,75 @@ conduct song
     assert_eq!(rises(0), 44);
     assert_eq!(rises(42_000), 88);
 }
+
+#[test]
+fn repeated_sections_restart_the_stereo_swell_and_the_tempo_ramp() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    fs::write(
+        dir.join("swell.yu"),
+        r#"use std::mark::movie::*
+use std::mark::score::*
+use std::mark::performance::*
+use std::mark::compose::rest
+my tone = envelope 0.0 0.0: decay 0.0: harmonics [0.5]
+my swell = curve 2: \t -> 280.0*t*(1.0-t)
+my held = track(division=1,tone,read_score(root=69,"0 -"))
+my moving = pan (ramp 2 (-100) 100): gain swell held
+my band = tempo (ramp 2 60 120): parallel [moving,keys: rest 4]
+write_audio 150
+conduct: sequence [keys: rest 1,band,band]
+"#,
+    )
+    .unwrap();
+    let output = wav(dir).arg("swell.yu").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let at = |pass: f64, beat: f64| {
+        ((0.2 + pass * 2.0 * 2.0_f64.ln() + 2.0 * (beat / 2.0).ln_1p()) * 48000.0).round() as usize
+    };
+    let track = samples(&dir.join("swell.wav"), at(2.0, 0.0));
+    assert!(track[..at(0.0, 0.0)].iter().all(|x| *x == [0, 0]));
+    for pass in [0.0, 1.0] {
+        let peak = |beat, side| {
+            let i = at(pass, beat);
+            track[i - 200..i + 200]
+                .iter()
+                .map(|f| i32::from(f[side]).abs())
+                .max()
+                .unwrap()
+        };
+        assert!(peak(0.25, 0) > 4 * peak(0.25, 1));
+        assert!(peak(1.75, 1) > 4 * peak(1.75, 0));
+        assert!((peak(1.0, 0) - peak(1.0, 1)).abs() < 200);
+        assert!(peak(1.0, 0) > peak(0.25, 0));
+    }
+}
+
+#[test]
+fn reject_conflicting_parallel_clocks_and_an_out_of_range_interior_peak() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let prelude = r#"use std::mark::movie::*
+use std::mark::score::*
+use std::mark::performance::*
+my base = keys: read_score("0 - - -")
+my fast = tempo (ramp 2 80 140) base
+write_audio 120
+"#;
+    for (bad, expected) in [
+        ("parallel [fast, fast]", "parallel needs one clock"),
+        (
+            r"gain (curve 2: \t -> 920.0*t*(1.0-t)) base",
+            "gain needs values in 0..200",
+        ),
+    ] {
+        fs::write(dir.join("bad.yu"), format!("{prelude}conduct: {bad}\n")).unwrap();
+        let out = wav(dir).arg("bad.yu").output().unwrap();
+        assert!(!out.status.success());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(expected),
+            "{out:?}"
+        );
+        assert!(!dir.join("bad.wav").exists());
+    }
+}

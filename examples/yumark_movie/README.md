@@ -20,6 +20,7 @@
 | [3 音 × 5 打](previews/compose.mp4?raw=true) | 24 秒 | [compose.yu](compose.yu) |
 | [倍音から作る音色](previews/timbre.mp4?raw=true) | 15 秒 | [timbre.yu](timbre.yu) |
 | [8 拍で明るくなる和音](previews/morph.mp4?raw=true) | 8 秒 | [morph.yu](morph.yu) |
+| [8 拍で左から右へ](previews/breeze.mp4?raw=true) | 約 9 秒 | [breeze.yu](breeze.yu) |
 | [16 音色の試聴](previews/palette.mp3?raw=true) | 40 秒 | [palette.yu](palette.yu) |
 | [関数で書くコード進行](previews/harmony.mp4?raw=true) | 16 秒 | [harmony.yu](harmony.yu) |
 | [同じラを弾き直すか、伸ばすか](previews/retune.mp4?raw=true) | 16 秒 | [retune.yu](retune.yu) |
@@ -46,6 +47,9 @@
 
 [音色を作って描く](score.md#音色を作って描く)では、倍音の強さから音色の値を作る。
 同じ値を `timbre_view` に渡すと原波形と倍音の図になり、`perform` に渡すと演奏になる。
+
+[音量・左右の位置・テンポを動かす](score.md#音量左右の位置テンポを動かす)では、和音を伸ばしたまま
+左から右へ移動させる。合奏が 80 BPM から 140 BPM に加速すると、図の進行も速くなる。
 
 ## 短い会話を書く
 

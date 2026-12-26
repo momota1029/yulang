@@ -3,6 +3,7 @@
 import math
 import re
 from fractions import Fraction
+from heapq import merge
 
 import rhythm
 from synth import DRUM_SECONDS, PITCHED, is_morph, morph_frames, validate_harmonics
@@ -16,17 +17,100 @@ def is_performance(part):
     return False
 
 
-def arrange(cue, cursor, beats, bpm, fps, frame):
+def _control_origin(control, count, low, high, name):
+    if type(control) is int:
+        if not low <= control <= high:
+            raise ValueError("Score gain must be 0..200 and pan -100..100")
+        return 0
+    match control:
+        case ["curve", origin, duration, list(values)]:
+            if type(origin) is not int or not 0 <= origin < count:
+                raise ValueError(f"{name} curve must start within the part")
+            if type(duration) is not int or duration <= 0:
+                raise ValueError(f"{name} curve needs a positive integer beat count")
+            if len(values) < 2 or not all(
+                type(v) in (int, float) and low <= v <= high for v in values
+            ):
+                raise ValueError(f"{name} curve needs at least two values in {low}..{high}")
+            return origin
+        case _:
+            raise ValueError(f"Invalid score {name}")
+
+
+def _knots(origin, duration, segments, end, tempo):
+    """Yield relative beat positions. Never expand a long curve past the part."""
+    if tempo is None:
+        for i in range(segments + 1):
+            yield Fraction(i * duration, segments)
+        return
+
+    _, division, spans = tempo
+    cut = min(Fraction(duration), end - origin)
+    boundaries = sorted(
+        point
+        for start, span, _, _ in spans
+        for cell in (start, start + span)
+        if 0 < (point := Fraction(cell, division) - origin) < cut
+    )
+    original = (
+        Fraction(i * duration, segments)
+        for i in range(math.ceil(cut * segments / duration))
+    )
+    grid = (Fraction(i, 8) for i in range(1, math.ceil(cut * 8)))
+    previous = None
+    for point in merge(original, grid, boundaries):
+        if point != previous:
+            yield point
+            previous = point
+    yield cut
+    if cut < duration:
+        yield Fraction(duration)
+
+
+def _schedule_curve(cue, control, division, count, tempo, samples):
+    if type(control) is int:
+        return control
+    _, cell, duration, values = control
+    origin = Fraction(cell, division)
+    end = Fraction(count, division)
+    times, levels = [], []
+    segments = len(values) - 1
+    for beat in _knots(origin, duration, segments, end, tempo):
+        try:
+            pos = float(samples(origin + beat))
+        except OverflowError as error:
+            raise ValueError("Score curve duration is too long") from error
+        if not math.isfinite(pos):
+            raise ValueError("Score curve duration is too long")
+        times.append(pos)
+        i, fraction = divmod(beat * segments / duration, 1)
+        level = values[i]
+        if fraction:
+            level += (values[i + 1] - level) * float(fraction)
+        levels.append(level)
+    # Share a single set of knots across every note and release in this part.
+    curves = cue.setdefault("curves", [])
+    curves.append([times, levels])
+    return {"curve": len(curves) - 1}
+
+
+def arrange(cue, cursor, beats, bpm, fps, frame, seconds=None, tempo=None):
     if "parts" not in cue:
         return
     hits = {}
     notes = cue["notes"] = []
+    cue.pop("curves", None)
     synced = False
     guides = cue.pop("guide", None)
     voice = 0
 
+    def samples(at):
+        if seconds is not None:
+            return seconds(at) * RATE
+        return (cursor + at) * (RATE * 60) / bpm
+
     def sample(at):
-        return round((cursor + at) * (RATE * 60) / bpm)
+        return round(samples(at))
 
     for part in cue["parts"]:
         sound, division, gain, pan, sync, count, events, origin_cell = _unpack_with_origin(part, bpm, fps)
@@ -38,10 +122,22 @@ def arrange(cue, cursor, beats, bpm, fps, frame):
             def local_frame(cell):
                 return frame(cursor + Fraction(cell, division)) - cue["start"]
 
-            cue["effects"].append(markers(guides[voice], count, events, local_frame))
+            cue["effects"].append(markers(guides[voice], count, events, local_frame, tempo is not None))
             voice += 1
-        origin = sample(Fraction(origin_cell, division)) if is_morph(sound) else None
         synced |= sync
+        if not events:
+            continue
+        # Even at peak tempo the part must fit the stereo PCM RIFF payload.
+        # Check this before generating any subdivisions of the beat grid.
+        if tempo is not None and count * 60 * RATE * 4 > (2**32 - 37) * division * bpm:
+            raise ValueError("Score too long for WAV output")
+        gain = _schedule_curve(cue, gain, division, count, tempo, samples)
+        pan = _schedule_curve(cue, pan, division, count, tempo, samples)
+        origin = sample(Fraction(origin_cell, division)) if is_morph(sound) else None
+        blend = None
+        if origin is not None and tempo is not None:
+            control = ["curve", origin_cell, sound[1], [0.0, 1.0]]
+            blend = _schedule_curve(cue, control, division, count, tempo, samples)
         for start, stop, accent, chord in events:
             at = Fraction(start, division)
             if sync:
@@ -56,6 +152,8 @@ def arrange(cue, cursor, beats, bpm, fps, frame):
             }
             if origin is not None:
                 note["origin"] = origin
+            if blend is not None:
+                note["blend"] = blend
             if chord:
                 for step, hz in chord:
                     notes.append({**note, "step": step, "hz": hz})
@@ -69,7 +167,7 @@ def arrange(cue, cursor, beats, bpm, fps, frame):
         cue["hits"] = [{"frame": f, "accent": hits[f]} for f in sorted(hits)]
 
 
-def markers(lane, count, events, local_frame):
+def markers(lane, count, events, local_frame, varying=False):
     """Schedule paths supplied by Yulang on the same clock as the sounding voice."""
     match lane:
         case [[int(r), int(g), int(b)], cells, list(paths)] if (
@@ -92,7 +190,11 @@ def markers(lane, count, events, local_frame):
                             raise ValueError("Invalid score marker point")
             case _:
                 raise ValueError("Score view and perform need the same note boundaries")
-        windows.append([local_frame(start), local_frame(stop), tracks])
+        window = [local_frame(start), local_frame(stop), tracks]
+        if varying and stop > start + 1:
+            # A sustained chord and a moving voice cross each grid line together.
+            window.append([local_frame(i) for i in range(start, stop + 1)])
+        windows.append(window)
     return ["markers", [r, g, b], windows]
 
 
@@ -131,11 +233,13 @@ def _unpack_with_origin(part, bpm, fps):
         validate_harmonics(sound)
     elif sound not in (PITCHED if pitched else DRUM_SECONDS):
         raise ValueError(f"Unknown {source[0]} sound: {sound}")
-    if any(type(n) is not int for n in (division, gain, pan)):
+    if type(division) is not int:
         raise ValueError(f"Invalid score source: {source}")
-    if not (0 <= gain <= 200 and -100 <= pan <= 100):
-        raise ValueError("Score gain must be 0..200 and pan -100..100")
-    if division < 1 or division * bpm > fps * 60:
+    controls = max(
+        _control_origin(gain, count, 0, 200, "gain"),
+        _control_origin(pan, count, -100, 100, "pan"),
+    )
+    if division < 1 or division > fps * 60 or division * bpm > fps * 60:
         raise ValueError("Score division must leave at least one frame per cell")
     for event in events:
         match event:
@@ -143,6 +247,8 @@ def _unpack_with_origin(part, bpm, fps):
                 type(start) is int and type(stop) is int
                 and origin_cell <= start < stop <= count and bool(chord) == pitched
             ):
+                if controls > start:
+                    raise ValueError("Gain and pan curves must start by the first attack")
                 for tone in chord:
                     match tone:
                         case [step, hz] if type(step) is int and type(hz) in (int, float):

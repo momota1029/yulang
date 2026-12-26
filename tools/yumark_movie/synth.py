@@ -11,22 +11,24 @@ CUTOFF = RATE * 0.48
 def render_score(movie, length):
     track = np.zeros((length, 2), np.float32)
     for cue in movie["cues"]:
+        curves = [(np.asarray(x), np.asarray(y)) for x, y in cue.get("curves", ())]
         for note in cue.get("notes", []):
             start = note["start"]
             if start >= length or note["gain"] == 0:
                 continue
             sound = note["sound"]
-            level = note["gain"] / 100
             if is_morph(sound):
-                frames = morph_frames(sound, movie["bpm"])
-                signal = morph(sound, note["hz"], note["end"] - start, start - note["origin"], frames)
+                if "blend" in note:
+                    clock = curves[note["blend"]["curve"]]
+                    signal = morph(sound, note["hz"], note["end"] - start, start, None, clock)
+                else:
+                    frames = morph_frames(sound, movie["bpm"])
+                    signal = morph(sound, note["hz"], note["end"] - start, start - note["origin"], frames)
             elif "hz" in note:
                 signal = instrument(sound, note["hz"], note["end"] - start)
             else:
                 signal = percussion(sound, start)
-                level *= 1.0 if note["accent"] else 0.64
-            theta = (note["pan"] + 100) * math.pi / 400
-            stereo = level * np.array([math.cos(theta), math.sin(theta)])
+            stereo = _stereo(note, curves, len(signal))
             add(track, start, signal, stereo)
             # Short crossed reflections for struck keys and strings.
             if sound in ("keys", "pluck"):
@@ -35,16 +37,35 @@ def render_score(movie, length):
                         track,
                         start + round(RATE * delay),
                         signal,
-                        stereo[::-1] * amount,
+                        stereo[..., ::-1] * amount,
                     )
     fade = min(length, round(RATE * 0.022))
     track[-fade:] *= np.linspace(1, 0, fade)[:, None]
     return track
 
 
+def _stereo(note, curves, length):
+    """Sample through the release. Echoes reuse these gains with channels crossed."""
+    gain, pan = note["gain"], note["pan"]
+    accent = 0.64 if note.get("accent") is False else 1.0
+    if not isinstance(gain, dict) and not isinstance(pan, dict):
+        level = gain / 100 * accent
+        theta = (pan + 100) * math.pi / 400
+        return level * np.array([math.cos(theta), math.sin(theta)])
+    positions = np.arange(length, dtype=float) + note["start"]
+    if isinstance(gain, dict):
+        gain = np.interp(positions, *curves[gain["curve"]])[:, None]
+    if isinstance(pan, dict):
+        pan = np.interp(positions, *curves[pan["curve"]])
+    theta = (pan + 100) * math.pi / 400
+    return (gain / 100 * accent) * np.stack((np.cos(theta), np.sin(theta)), axis=-1)
+
+
 def add(track, start, signal, stereo):
     count = min(len(track) - start, len(signal))
     if count > 0:
+        if np.ndim(stereo) > 1:
+            stereo = stereo[:count]
         track[start : start + count] += signal[:count, None] * stereo
 
 
@@ -105,17 +126,20 @@ def morph_frames(sound, bpm):
             raise ValueError("morph needs a beat count and two harmonics sounds")
 
 
-def morph(sound, hz, duration, offset, frames):
-    """Blend two independent note envelopes on the part's sample clock."""
+def morph(sound, hz, duration, offset, frames, curve=None):
+    """With a tempo curve the offset is absolute, otherwise relative to the part."""
     _, _, first, last = sound
-    if offset >= frames:
+    if curve is None and offset >= frames:
         return instrument(last, hz, duration)
     a = instrument(first, hz, duration)
     b = instrument(last, hz, duration)
     blend = np.arange(max(len(a), len(b)), dtype=float)
     blend += offset
-    blend /= frames
-    np.clip(blend, 0, 1, out=blend)
+    if curve is None:
+        blend /= frames
+        np.clip(blend, 0, 1, out=blend)
+    else:
+        blend = np.interp(blend, *curve)
     a *= 1 - blend[:len(a)]
     b *= blend[:len(b)]
     # Keep the longer release, treating the other voice as silent after its tail.

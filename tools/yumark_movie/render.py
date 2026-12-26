@@ -298,9 +298,15 @@ def encode(path, background, effects, cue, actor, mouth, motion, *, opaque=False
 def markers(c, op, frame):
     _, color, windows = op
     rgb = [v / 255 for v in color]
-    for start, stop, tracks in windows:
+    for start, stop, tracks, *grid in windows:
         if start <= frame < stop:
-            t = (frame - start) / (stop - start)
+            if grid:
+                cells = grid[0]
+                cell = bisect_right(cells, frame) - 1
+                phase = (frame - cells[cell]) / (cells[cell + 1] - cells[cell])
+                t = (cell + phase) / (len(cells) - 1)
+            else:
+                t = (frame - start) / (stop - start)
             for points in tracks:
                 index = t * (len(points) - 1)
                 i = int(index)

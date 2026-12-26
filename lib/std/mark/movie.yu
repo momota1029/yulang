@@ -5,7 +5,7 @@ use std::mark::drawing::*
 use std::mark::score::{pitch, attack, score, read_score, read_drums}
 use std::mark::score_view::{piano_roll, clock}
 use std::mark::timbre_view::{timbre_view}
-use std::mark::performance::{performance, sound_source, as_sound, on_grid}
+use std::mark::performance::{performance, sound_source, as_sound, on_grid, movement, automation}
 use std::mark::timbre::{timbre, morph, harmonics, envelope, decay, chorus, wave_cycle, validate_timbre}
 use std::mark::page::newpage
 use std::data::json::stringify
@@ -164,10 +164,20 @@ my sound_value(src:sound_source) = case src.moving:
         if m.beats < 1: builtin::abort "morph needs a positive duration in beats"
         array [string "morph",integer m.beats,recipe m.left,recipe m.right]
 
-// Keep the start of a transition even when the voice begins with a rest.
+my levels(path:automation) = array: path.values.map: \x -> number x.show
+my control(base:int, moving:opt movement) = case moving:
+    nil -> integer base
+    just m -> array [string "curve",integer m.start,integer m.path.duration,levels m.path]
+
+// Keep each clock's origin even when the first note follows a rest.
 pub conduct(song:performance) =
+    if builtin::length song.tempos > 0:
+        my spans = song.tempos.map: \s ->
+            array [integer s.start,integer s.cells,integer s.path.duration,levels s.path]
+        emit [string "tempo",integer song.division,array spans]
+        ()
     for v in song.tracks:
-        my source = [string "perform",sound_value v.sound,integer song.division,integer v.gain,integer v.pan,boolean false]
+        my source = [string "perform",sound_value v.sound,integer song.division,control v.gain v.volume,control v.pan v.position,boolean false]
         my origin = case v.sound.moving:
             just _ -> [integer v.start]
             _ -> []

@@ -104,6 +104,46 @@ my song = sequence [bar,bar]
 休符も時間に数える。音符を弾き直しても変化は続き、同じ演奏を置き直すと最初の音色から始まる。
 `perform`、`perform_all`、`play` の `sound` にも渡せる。
 
+### 音量・左右の位置・テンポを動かす
+
+[8 拍で左から右へ](previews/breeze.mp4?raw=true)をヘッドホンで聴いてみよう。
+[breeze.yu](breeze.yu) の和音は、左から近づき、中央でいちばん大きくなり、右へ遠ざかる。
+中央で鳴るベルは和音と一緒に加速する。
+
+~~~text
+my swell = curve 8: \t -> 12.0 + 208.0*t*(1.0-t)
+my moving = pan (ramp 8 (-90) 90): gain swell wind
+my band = tempo (ramp 8 80 140): parallel [moving,bells]
+my song = sequence [band,band]
+~~~
+
+すべて `std::mark::performance` で作る演奏の値。変化を付ける場所で結果が変わる。
+
+- `tempo (ramp 8 80 140)` を各区間に付けると、2 回目も 80 BPM から始まる。
+- `tempo (ramp 16 80 140): sequence [band,band]` なら、全体を通して加速する。
+- `parallel` は全員が一つの時計に従う。複数のパートにテンポを指定すると診断が出る。
+  合奏にまとめてから `tempo` を一度かけるとよい。指定のない区間では原稿の BPM を使う。
+
+| 関数 | 値の範囲 | 変わるもの |
+| --- | --- | --- |
+| `gain` | 0〜200 | 0 で無音、100 で等倍 |
+| `pan` | −100〜100 | 左端から中央の 0 を通って右端まで |
+| `tempo` | 1〜600 | 1 分あたりの拍数 |
+
+`ramp 拍数 始値 終値` は整数で指定し、拍に沿って直線的に変える。
+`curve 拍数 関数` は 0.0 から 1.0 までの進み具合を受け取って値を返す。
+上の式では 0 拍目、4 拍目、8 拍目の音量がそれぞれ 12、64、12 になる。
+Yulang が両端を含めて 1/8 拍ごとに関数を評価する。合成時には点の間も補間するので、伸ばした音にも使える。
+
+どちらも拍数は正の整数。短い変化は終値を保ち、長い変化は区間の終わりで切れる。
+先頭の休符も拍数に含む。各指定は演奏に含まれる全声部の値を置き換える。
+声部の音量差を残したいときは、個別に `gain` をかけてから重ねる。
+
+~~~sh
+yulang play examples/yumark_movie/breeze.yu --watch
+yulang wav examples/yumark_movie/breeze.yu -o breeze.wav
+~~~
+
 ### 曲をテストする
 
 [band.yu](band.yu) で `yulang test examples/yumark_movie/band.yu` を実行すると、音を鳴らさずに曲の長さと音高を検査できる。

@@ -10,6 +10,7 @@ import numpy as np
 import rhythm
 import score
 from synth import render_score
+from tempo import Tempo
 from voices import CREDITS, RATE, decode
 
 FPS = 30
@@ -19,23 +20,44 @@ MAX_FRAMES = (2**32 - 1 - 36) // (4 * BLOCK)
 PREFIX = "yumark.movie/1 "
 
 
+def score_length(parts, bpm, page):
+    # Until a tempo map's coverage is known, rule out only grids or lengths
+    # impossible at *any* allowed tempo. arrange checks the actual peak later.
+    beats = Fraction(0)
+    for part in parts:
+        _, division, _, _, _, count, _ = score.unpack(part, bpm or 1, FPS)
+        if count <= 0:
+            raise ValueError(f"Scene {page}: empty score")
+        beats = max(beats, Fraction(count, division))
+    if beats * 60 * FPS // (bpm or 600) > MAX_FRAMES:
+        raise ValueError(f"Scene {page}: score too long for WAV output")
+    return beats
+
+
 def parse(stdout):
     """Keep ordinary console output out of the versioned movie stream."""
     bpm = hosts = music = None
     page = 0
     duo, portraits, parts = False, {}, []
     cover = False
-    guide = None
+    guide = tempo = None
     pending, cues = [], []
 
     def finish(cue, beats, text):
-        nonlocal pending, parts
+        nonlocal pending, parts, tempo
         if not isinstance(beats, (int, Fraction)) or beats <= 0:
             raise ValueError("Every cue needs a positive duration")
+        if beats * 60 * FPS // 600 > MAX_FRAMES:
+            raise ValueError("Movie too long for WAV output")
         if cover and ["cover"] not in pending:
             pending.insert(0, ["cover"])
         minimum = float(beats) if isinstance(beats, Fraction) else beats
         cue.update(caption=text, minimum=minimum)
+        if tempo is not None:
+            if not parts:
+                raise ValueError(f"Scene {page}: tempo needs a score")
+            cue["tempo"] = tempo
+            tempo = None
         if parts:
             cue["parts"] = parts
             if guide is not None:
@@ -46,16 +68,11 @@ def parse(stdout):
 
     def finish_performance():
         # Only perform can close a cue. Other simultaneous parts also set its length.
+        if tempo is not None and not parts:
+            raise ValueError(f"Scene {page}: tempo needs a score")
         if not any(map(score.is_performance, parts)):
             return
-        beats = Fraction(0)
-        for part in parts:
-            _, division, _, _, _, count, _ = score.unpack(part, bpm, FPS)
-            if count <= 0:
-                raise ValueError(f"Scene {page}: empty score")
-            beats = max(beats, Fraction(count, division))
-        if beats * 60 * FPS // bpm > MAX_FRAMES:
-            raise ValueError(f"Scene {page}: score too long for WAV output")
+        beats = score_length(parts, None if tempo else bpm, page)
         cue = {"page": page, "actor": 0, "effects": pending}
         if beats.denominator == 1:
             beats = beats.numerator
@@ -123,7 +140,7 @@ def parse(stdout):
             case ["clip", actor, beats, path, text] if actor in (0, *CREDITS):
                 cue.update(actor=actor, clip=path)
             case ["rhythm", int(division), str(raw)]:
-                cells = rhythm.pattern(raw, division, bpm, FPS)
+                cells = rhythm.pattern(raw, division, 1 if tempo else bpm, FPS)
                 cue.update(pattern=cells, division=division)
                 beats, text = Fraction(len(cells), division), ""
             case ["listen", beats, gap, sensitivity] if (
@@ -131,6 +148,11 @@ def parse(stdout):
             ):
                 cue["listen"] = [gap, sensitivity]
                 text = ""
+            case ["tempo", *_]:
+                if tempo is not None or parts:
+                    raise ValueError(f"Scene {page}: give tempo once before score parts")
+                tempo = item
+                continue
             case ["play" | "drum" | "score", *_]:
                 parts.append(item)
                 continue
@@ -192,18 +214,36 @@ def parse(stdout):
 def schedule(movie, folder: Path, voices):
     """Measure takes first. Round absolute beat positions, never a series of durations."""
     bpm = movie["bpm"]
-    cursor = Fraction(0)
+    cursor = elapsed = Fraction(0)
+    has_tempo = False
     takes, cast = [], set()
 
     # At one frame per cell, ties-to-even could map consecutive half-frame
     # positions to the same frame. Keep the old clock for whole-beat scripts.
-    subdivided = any("pattern" in cue or "score_beats" in cue for cue in movie["cues"])
+    subdivided = any(
+        "pattern" in cue or "score_beats" in cue or "tempo" in cue
+        for cue in movie["cues"]
+    )
+
+    def seconds(at):
+        return elapsed + (clock.seconds(at) if clock else at * Fraction(60, bpm))
 
     def frame(beat):
-        position = beat * 60 * FPS / bpm
+        position = seconds(beat - cursor) * FPS
         return math.floor(position + Fraction(1, 2)) if subdivided else round(position)
 
     for cue in movie["cues"]:
+        clock = None
+        peak = bpm
+        if "tempo" in cue:
+            has_tempo = True
+            length = score_length(cue["parts"], None, cue["page"])
+            clock = Tempo(cue["tempo"], bpm, length, FPS)
+            peak = clock.peak
+            if "pattern" in cue:
+                pattern_end = Fraction(len(cue["pattern"]), cue["division"])
+                speed = max(peak, bpm) if pattern_end > clock.end else peak
+                rhythm.pattern(cue["pattern"], cue["division"], speed, FPS)
         if "chant" in cue:
             take = chant(cue, voices, frame, cursor)
             cast.add(cue["actor"])
@@ -222,6 +262,8 @@ def schedule(movie, folder: Path, voices):
             beats = Fraction(len(cue["pattern"]), cue["division"])
         elif "score_beats" in cue:
             beats = Fraction(*cue["score_beats"])
+        elif clock:
+            beats = cue["minimum"]
         else:
             beats = max(cue["minimum"], math.floor(need * bpm / (60 * FPS)))
         while frame(cursor + beats) - start < need:
@@ -243,11 +285,13 @@ def schedule(movie, folder: Path, voices):
             offsets=offsets,
         )
         rhythm.grid_hits(cue, cursor, frame)
-        score.arrange(cue, cursor, beats, bpm, FPS, frame)
+        options = {"seconds": seconds} if has_tempo else {}
+        if clock:
+            options["tempo"] = cue["tempo"]
+        score.arrange(cue, cursor, beats, peak, FPS, frame, **options)
+        elapsed = seconds(beats)
         cursor += beats
-    movie.update(
-        frames=frame(cursor), credits=[CREDITS[k] for k in CREDITS if k in cast]
-    )
+    movie.update(frames=end, credits=[CREDITS[k] for k in CREDITS if k in cast])
     return takes
 
 

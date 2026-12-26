@@ -1,12 +1,15 @@
 //! Read the versioned instructions from std::mark::movie. Timing is in beats
 //! until the final conversion to absolute sample positions.
-use super::synth::{Note, RATE, Sound};
+mod automation;
+use super::synth::{Controls, Note, RATE, Sound};
+use automation::{Grid, Tempo};
 use num_bigint::BigInt;
 use num_integer::Integer;
 use num_rational::BigRational as Beat;
 use num_traits::{ToPrimitive, Zero};
 use serde::Deserialize;
 use serde_json::Value;
+use std::sync::Arc;
 
 pub(super) struct Score {
     pub length: usize,
@@ -38,6 +41,9 @@ struct Session {
     bpm: u32,
     movie: bool,
     cursor: Beat,
+    elapsed: Option<f64>,
+    tempo: Option<Tempo>,
+    grid: u32,
     longest: Beat,
     perform: bool,
     sync: bool,
@@ -62,6 +68,9 @@ impl Session {
             bpm,
             movie: name == "movie",
             cursor: Beat::zero(),
+            elapsed: None,
+            tempo: None,
+            grid: 0,
             longest: Beat::zero(),
             perform: false,
             sync: false,
@@ -80,6 +89,15 @@ impl Session {
                 }
                 self.in_scene = true;
                 self.timed = false;
+            }
+            ("tempo", [division, spans]) if self.in_scene => {
+                if self.tempo.is_some() || !self.longest.is_zero() {
+                    return Err("put one tempo before all parts of a cue".into());
+                }
+                let map = Tempo::read(division, spans, self.bpm)?;
+                self.grid = map.division;
+                self.tempo = Some(map);
+                self.subdivided = true;
             }
             ("score", [source, count, events]) if self.in_scene => {
                 self.part(source, count, events)?;
@@ -109,7 +127,9 @@ impl Session {
                     return Err("empty pattern".into());
                 }
                 self.subdivided = true;
-                self.advance(Beat::new(cells.into(), division.into()))?;
+                let beats = Beat::new(cells.into(), division.into());
+                self.check_grid(division, &beats)?;
+                self.advance(beats)?;
             }
             ("speak" | "chant" | "clip" | "music" | "sfx" | "hit_sound" | "listen", _) => {
                 return Err("external audio and speech require yulang movie".into());
@@ -128,10 +148,64 @@ impl Session {
         Ok(())
     }
 
+    fn elapsed(&self) -> f64 {
+        self.elapsed.unwrap_or_else(|| {
+            self.cursor.to_f64().unwrap_or(f64::INFINITY) * 60.0 / f64::from(self.bpm)
+        })
+    }
+
+    fn at(&self, beat: &Beat) -> f64 {
+        let local = beat.to_f64().unwrap_or(f64::INFINITY);
+        self.elapsed()
+            + match &self.tempo {
+                Some(map) => map.seconds_at(local),
+                None => local * 60.0 / f64::from(self.bpm),
+            }
+    }
+
+    fn position(&self, local: &Beat, rate: u32, half_up: bool) -> Result<usize, String> {
+        if self.elapsed.is_none() && self.tempo.is_none() {
+            return position(&(&self.cursor + local), rate, self.bpm, half_up);
+        }
+        let samples = self.at(local) * f64::from(rate);
+        let rounded = if half_up {
+            (samples + 0.5).floor()
+        } else {
+            samples.round_ties_even()
+        };
+        if !(0.0..=MAX_SAMPLES as f64).contains(&rounded) {
+            return Err(TOO_LONG.into());
+        }
+        Ok(rounded as usize)
+    }
+
+    fn check_grid(&self, division: u32, beats: &Beat) -> Result<(), String> {
+        let rate = if self.movie { 30 } else { RATE };
+        if let Some(map) = &self.tempo
+            && f64::from(division) * map.peak(beats) > f64::from(rate * 60)
+        {
+            return Err("division too high for the fastest tempo".into());
+        }
+        Ok(())
+    }
+
     fn advance(&mut self, beats: Beat) -> Result<(), String> {
         if self.longest > beats {
             return Err("part longer than cue".into());
         }
+        if self
+            .tempo
+            .as_ref()
+            .is_some_and(|map| map.end > self.longest)
+        {
+            return Err("tempo extends beyond the performance".into());
+        }
+        self.check_grid(self.grid, &self.longest)?;
+        if self.tempo.is_some() || self.elapsed.is_some() {
+            self.elapsed = Some(self.at(&beats));
+        }
+        self.tempo = None;
+        self.grid = 0;
         self.cursor += beats;
         self.timed = true;
         self.perform = false;
@@ -141,6 +215,9 @@ impl Session {
     }
 
     fn close(&mut self) -> Result<(), String> {
+        if self.tempo.is_some() && self.longest.is_zero() {
+            return Err("tempo needs a performance".into());
+        }
         if !self.longest.is_zero() {
             if self.movie && !self.perform {
                 return Err("add hold after play or drum in a movie scene".into());
@@ -161,11 +238,11 @@ impl Session {
         self.close()?;
         let length = if self.movie {
             // Match the 30 fps edit clock, including half-frame ties.
-            position(&self.cursor, 30, self.bpm, self.subdivided)?
+            self.position(&Beat::zero(), 30, self.subdivided)?
                 .checked_mul((RATE / 30) as usize)
                 .ok_or(TOO_LONG)?
         } else {
-            position(&self.cursor, RATE, self.bpm, false)?
+            self.position(&Beat::zero(), RATE, false)?
         };
         if length > MAX_SAMPLES {
             return Err(TOO_LONG.into());
@@ -178,17 +255,12 @@ impl Session {
 
     fn division(&self, value: &Value) -> Result<u32, String> {
         let rate = if self.movie { 30 } else { RATE };
+        let bpm = if self.tempo.is_some() { 1 } else { self.bpm };
         value
             .as_u64()
-            .filter(|n| (1..=u64::from(rate * 60 / self.bpm)).contains(n))
+            .filter(|n| (1..=u64::from(rate * 60 / bpm)).contains(n))
             .map(|n| n as u32)
-            .ok_or_else(|| {
-                format!(
-                    "division must be in 1..{} at {} bpm",
-                    rate * 60 / self.bpm,
-                    self.bpm
-                )
-            })
+            .ok_or_else(|| format!("division must be in 1..{} at {} bpm", rate * 60 / bpm, bpm))
     }
 
     fn part(&mut self, source: &Value, count: &Value, events: &Value) -> Result<(), String> {
@@ -204,20 +276,14 @@ impl Session {
             ("perform", [_, sound, d, g, p, sync, offset]) => (sound, d, g, p, sync, Some(offset)),
             _ => return Err("invalid score source".into()),
         };
-        let sound = instrument(sound, self.bpm)?;
+        let recipe = sound;
+        let sound = instrument(recipe, self.bpm)?;
         let pitched = sound.validate()?;
         if (kind == "play" && !pitched) || (kind == "drum" && pitched) {
             return Err(format!("wrong instrument for {kind}"));
         }
         let division = self.division(division)?;
-        let gain = gain
-            .as_i64()
-            .filter(|n| (0..=200).contains(n))
-            .ok_or("gain must be in 0..200")? as i32;
-        let pan = pan
-            .as_i64()
-            .filter(|n| (-100..=100).contains(n))
-            .ok_or("pan must be in -100..100")? as i32;
+        self.grid = self.grid.max(division);
         self.sync |= sync.as_bool().ok_or("expected boolean sync")?;
         let count = count.as_u64().filter(|n| *n > 0).ok_or("empty score")?;
         let offset = match entrance {
@@ -229,13 +295,35 @@ impl Session {
             _ => return Err("only a morph accepts an origin".into()),
         };
         let beats = |cell: u64| Beat::new(cell.into(), division.into());
-        let sample = |cell| position(&(&self.cursor + beats(cell)), RATE, self.bpm, false);
+        let sample = |cell| self.position(&beats(cell), RATE, false);
+        sample(count)?;
         let origin = sample(offset)?;
+        let grid = Grid {
+            tempo: self.tempo.as_ref(),
+            base: self.bpm,
+            elapsed: self.elapsed(),
+            count,
+            division,
+        };
+        let gain = grid.setting(gain, 0, 200, "gain")?;
+        let pan = grid.setting(pan, -100, 100, "pan")?;
+        let first = offset.max(gain.origin).max(pan.origin);
+        let morph = if self.tempo.is_some() && matches!(sound, Sound::Morph { .. }) {
+            let duration = recipe[1].as_f64().ok_or("invalid morph duration")?;
+            grid.points(offset, duration, &[0.0, 1.0])
+        } else {
+            vec![]
+        };
+        let controls = Arc::new(Controls {
+            gain: gain.points,
+            pan: pan.points,
+            morph,
+        });
         let mut notes = Vec::new();
         for event in events.as_array().ok_or("invalid score events")? {
             let Event(start, end, accent, chord) =
                 Event::deserialize(event).map_err(|e| format!("invalid score event: {e}"))?;
-            if start < offset || start >= end || end > count || pitched == chord.is_empty() {
+            if start < first || start >= end || end > count || pitched == chord.is_empty() {
                 return Err("invalid note bounds or instrument for score event".into());
             }
             let start = sample(start)?;
@@ -246,8 +334,9 @@ impl Session {
                 end,
                 hz,
                 accent,
-                gain,
-                pan,
+                gain: gain.level,
+                pan: pan.level,
+                controls: controls.clone(),
             };
             if pitched {
                 for (_, hz) in chord {
@@ -345,6 +434,89 @@ mod tests {
             count,
             [[0, 1, false, [[5, 432.1]]]]
         ])
+    }
+
+    #[test]
+    fn shared_ramp_integrates_elapsed_time_and_releases_the_clock_after_the_cue() {
+        let tempo = json!(["tempo", 1, [[0, 2, 2, [60, 120]]]]);
+        let mut held = part(1, 2);
+        held[3][0][1] = json!(2);
+        held[1][3] = json!(["curve", 0, 2, [0, 100]]);
+        let mut late = part(2, 4);
+        late[3][0][0] = json!(2);
+        late[3][0][1] = json!(4);
+        let track = score(&[
+            json!(["audio", 137]),
+            json!(["hold", 1, ""]),
+            tempo,
+            held,
+            late,
+            json!(["hold", 2, ""]),
+            part(2, 1),
+        ])
+        .unwrap();
+        // BPM(b) = 60 + 30b, so time(b) = 2 ln(1 + b/2).
+        let start = 60.0 / 137.0;
+        let mid = (start + 2.0 * 1.5_f64.ln()) * 48000.0;
+        let end = start + 2.0 * 2.0_f64.ln();
+        let sustained = &track.parts[0].1[0];
+        assert_eq!(track.parts[1].1[0].start, mid.round() as usize);
+        assert!((sustained.controls.gain[8].0 - mid).abs() < 1e-8);
+        assert_eq!(sustained.controls.gain[8].1, 50.0);
+        assert_eq!(sustained.end, track.parts[1].1[0].end);
+        assert_eq!(track.parts[2].1[0].start, (end * 48000.0).round() as usize);
+        assert_eq!(
+            track.length,
+            ((end + 30.0 / 137.0) * 48000.0).round() as usize
+        );
+    }
+
+    #[test]
+    fn only_the_reached_tempos_limit_the_movie_grid() {
+        let clock = json!(["tempo", 4, [[0, 4, 4, [60, 600]]]]);
+        let movie = |cells| {
+            score(&[
+                json!(["movie", 600, false]),
+                json!(["scene"]),
+                clock.clone(),
+                part(8, cells),
+            ])
+        };
+        assert!(movie(8).is_ok()); // 60..195 BPM, the rest of the ramp is cut.
+        assert!(movie(9).err().unwrap().contains("division")); // uncovered 600 BPM tail
+    }
+
+    #[test]
+    fn invalid_clocks_and_controls_fail_on_silent_parts_too() {
+        let header = json!(["audio", 120]);
+        let mut silent = part(2, 4);
+        silent[3] = json!([]);
+        for spans in [
+            json!([]),
+            json!([[0, 4, 0, [90, 120]]]),
+            json!([[0, 4, 2, [1, 601]]]),
+            json!([[0, 3, 2, [90, 120]], [2, 2, 1, [100, 80]]]),
+            json!([[0, 5, 1, [90, 120]]]),
+        ] {
+            assert!(score(&[header.clone(), json!(["tempo", 2, spans]), silent.clone()]).is_err());
+        }
+        let tempo = json!(["tempo", 2, [[0, 4, 2, [90, 120]]]]);
+        assert!(score(&[header.clone(), silent.clone(), tempo.clone()]).is_err());
+        assert!(score(&[header.clone(), tempo.clone(), tempo, silent.clone()]).is_err());
+        for pan in [
+            json!(["curve", 4, 2, [0, 1]]),
+            json!(["curve", 0, 0, [0, 1]]),
+            json!(["curve", 0, 2, [-101, 10]]),
+            json!(["curve", 0, 2, [true, 10]]),
+        ] {
+            silent[1][4] = pan;
+            assert!(
+                score(&[header.clone(), silent.clone()])
+                    .err()
+                    .unwrap()
+                    .contains("pan")
+            );
+        }
     }
 
     #[test]
