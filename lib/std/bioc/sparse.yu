@@ -1,8 +1,8 @@
 // Columns occupy half-open slices of two aligned arrays. The positions
 // in one slice are strictly increasing. Missing positions denote zero.
 use std::bioc::{*, positions, check_index}
-use std::bioc::delayed::*
-use std::stats::*
+use std::bioc::delayed::{*, checked_value}
+use std::stats::{*, accumulate}
 use std::stats::numeric::*
 use std::stats::weights::{*, indexed_weighted_mean, indexed_weighted_spread, indexed_frequency_spread,
     indexed_weighted_median, indexed_frequency_median, indexed_r_median, indexed_median_with}
@@ -110,6 +110,7 @@ pub struct compressed_matrix {
     pub m.crossprod x = sparse_crossprod x m
     pub m.block rows cols = matrix_block rows cols m
     pub m.realize = realize_matrix m
+    our m.region_reader = sparse_region m
     our m.numeric_view = delayed_sparse m
     our m.series_apply rows view f compressed = compressed (if rows: sparse_transpose m else: m)
     our m.compressed_source = just m
@@ -159,6 +160,21 @@ pub sparse_value(i: int, j: int, m: compressed_matrix) =
 
 pub delayed_sparse(m: compressed_matrix) =
     delayed m.rows m.cols: \i j -> sparse_value i j m
+
+// Start each cursor at the first requested row. Subsequent rows need
+// only a comparison with that column's next stored position.
+my sparse_region (m:compressed_matrix) top left height width =
+    my start j =
+        if top == 0: m.col_ptr[j]
+        else: lower_bound m.row_index m.col_ptr[j] m.col_ptr[j+1] top
+    my $cursor:array int = [..(left..<(left+width)).map start]
+    (top..<(top+height)).map: \i ->
+        (0..<width).map: \offset ->
+            my k = $cursor[offset]
+            if k < m.col_ptr[left+offset+1] and m.row_index[k] == i:
+                &cursor[offset] = k+1
+                checked_value m.values[k]
+            else: 0.0
 
 // Classify the order while validating every coordinate, even after a
 // duplicate, explicit zero or inversion makes a direct copy impossible.
@@ -287,19 +303,52 @@ pub sparse_subset(rows: list int, cols: list int, m: compressed_matrix) =
         entries+((m.col_ptr[col]..<m.col_ptr[col+1]).fold [] insert)
     from_sparse_entries n p: (0..<p).fold [] column
 
-// X'v visits exactly the stored positions. Transposition gives the same
-// reduction for Xv and keeps the compensated sums in increasing order.
 pub sparse_crossprod(x: list float, m: compressed_matrix) =
     if not (builtin::length x == m.rows): builtin::abort "bioc: incompatible vector length"
     check_values x
-    (positions m.cols).map: \j ->
-        my start = m.col_ptr[j]
-        my stop = m.col_ptr[j+1]
-        sum: (start..<stop).fold []: \a k -> a+[m.values[k]*x[m.row_index[k]]]
+    column_totals false (\i v -> v*x[i]) m
 
 pub sparse_matvec(x: list float, m: compressed_matrix) =
     if not (builtin::length x == m.cols): builtin::abort "bioc: incompatible vector length"
-    sparse_crossprod x (sparse_transpose m)
+    check_values x
+    row_totals false (\j v -> v*x[j]) m
+
+my unweighted _ x = x
+
+// Keep the same term order and compensation as sum. Only an
+// overflowing accumulator needs the scaled retry on a materialized list.
+my column_totals means term (m:compressed_matrix) =
+    if means and m.rows == 0 and m.cols > 0: builtin::abort "bioc: empty sample"
+    my value k = term m.row_index[k] m.values[k]
+    (0..<m.cols).map: \j ->
+        my lo = m.col_ptr[j]
+        my hi = m.col_ptr[j+1]
+        my (s,c) = (lo..<hi).fold (0.0,0.0): \state k -> accumulate state (value k)
+        my total = s+c
+        if finite total: (if means: total/m.rows else: total)
+        else:
+            my xs = (lo..<hi).map value
+            if means: average m.rows xs else: sum xs
+
+// Each row sees its terms in increasing column order, as in a
+// reduction on the transpose. The common path never builds it.
+my row_totals means term (m:compressed_matrix): list float =
+    if means and m.cols == 0 and m.rows > 0: builtin::abort "bioc: empty sample"
+    my $sums:array float = [..(0..<m.rows).map: \_ -> 0.0]
+    my $errors:array float = [..(0..<m.rows).map: \_ -> 0.0]
+    for j in 0..<m.cols:
+        for k in m.col_ptr[j]..<m.col_ptr[j+1]:
+            my i = m.row_index[k]
+            my (s,c) = accumulate ($sums[i],$errors[i]) (term j m.values[k])
+            &sums[i] = s
+            &errors[i] = c
+    my $retry = false
+    for i in 0..<m.rows:
+        my total = $sums[i]+$errors[i]
+        if not finite total: &retry = true
+        &sums[i] = if means: total/m.cols else: total
+    if $retry: column_totals means term (sparse_transpose m)
+    else: $sums
 
 // Rows may be much longer than the stored values. A reducer receives
 // their logical size and the nonzero values, in original order.
@@ -382,10 +431,10 @@ pub sparse_row_nonzeros(m: compressed_matrix) =
     my result:list int = $counts
     result
 
-pub sparse_col_sums m = reduce_cols total m
-pub sparse_row_sums m = sparse_col_sums: sparse_transpose m
-pub sparse_col_means m = reduce_cols average m
-pub sparse_row_means m = sparse_col_means: sparse_transpose m
+pub sparse_col_sums m = column_totals false unweighted m
+pub sparse_row_sums m = row_totals false unweighted m
+pub sparse_col_means m = column_totals true unweighted m
+pub sparse_row_means m = row_totals true unweighted m
 pub sparse_col_vars m = reduce_cols sample_variance m
 pub sparse_row_vars m = sparse_col_vars: sparse_transpose m
 pub sparse_col_sds m = reduce_cols sample_sd m
@@ -617,9 +666,33 @@ pub sparse_product(a: compressed_matrix, b: compressed_matrix) =
 pub sparse_add(a: compressed_matrix, b: compressed_matrix) =
     if not (a.rows == b.rows and a.cols == b.cols):
         builtin::abort "bioc: incompatible matrix sum"
-    collect_columns a.rows a.cols: \j ->
-        my left = a.col_ptr[j]..<a.col_ptr[j+1]
-        my right = b.col_ptr[j]..<b.col_ptr[j+1]
-        my rows = (left.map: \k -> a.row_index[k])+(right.map: \k -> b.row_index[k])
-        my xs = (left.map: \k -> a.values[k])+(right.map: \k -> b.values[k])
-        (rows,xs)
+    // Merge two already ordered slices. Equal rows contribute just
+    // one rounded sum, and an exact cancellation occupies no slot.
+    my capacity = nnzero(a)+nnzero(b)
+    my $ptr:array int = [..(0..a.cols).map: \_ -> 0]
+    my $rows:array int = [..(0..<capacity).map: \_ -> 0]
+    my $values:array float = [..(0..<capacity).map: \_ -> 0.0]
+    my $count = 0
+    for j in 0..<a.cols:
+        my $l = a.col_ptr[j]
+        my $r = b.col_ptr[j]
+        my end_l = a.col_ptr[j+1]
+        my end_r = b.col_ptr[j+1]
+        for _ in 0..<(end_l-$l+end_r-$r):
+            if $l == end_l and $r == end_r: last
+            my i = if $l < end_l: a.row_index[$l] else: a.rows
+            my h = if $r < end_r: b.row_index[$r] else: b.rows
+            my row = if i < h: i else: h
+            my x = if i == row: checked_value a.values[$l] else: 0.0
+            my y = if h == row: checked_value b.values[$r] else: 0.0
+            if i == row: &l += 1
+            if h == row: &r += 1
+            my z = x+y
+            if not finite z: builtin::abort "bioc: nonfinite sum of sparse entries"
+            if not (z == 0.0):
+                &rows[$count] = row
+                &values[$count] = z
+                &count += 1
+        &ptr[j+1] = $count
+    compressed_matrix {rows:a.rows,cols:a.cols,col_ptr:$ptr,
+                       row_index:used $count $rows,values:used $count $values}

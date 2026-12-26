@@ -237,6 +237,7 @@ my part i rows = (i,rows.row_sums)
 my collect state i rows = state+[part i rows]
 """
     check("delayed", "c.as_delayed", "d", ".realize")
+    check("delayed", "c.matrix_region 1 2 2 2", "matrix_block [1,2] [2,3] d")
     check("delayed", "d.as_delayed", "d", ".realize")
     check("sparse", "m.as_delayed", "d", ".realize")
     check("sparse", "m.delayed_sparse", "d", ".realize")

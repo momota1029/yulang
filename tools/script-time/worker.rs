@@ -7,7 +7,18 @@ use yu_core::effect::nominal::syntax::Prelude;
 
 fn main() {
     let lib = Prelude::standard().unwrap();
-    let cases: &[(&str, &str)] = if std::env::args().nth(1).as_deref() == Some("--dense") {
+    let mut args = std::env::args().skip(1);
+    let (expected, before, after);
+    let mode = args.next();
+    let cases: &[(&str, &str)] = if mode.as_deref() == Some("--pair") {
+        // Compare two Yulang implementations in the same process. Both
+        // must return the same single root and write nothing to stdout.
+        expected = args.next().unwrap();
+        before = std::fs::read_to_string(args.next().unwrap()).unwrap();
+        after = std::fs::read_to_string(args.next().unwrap()).unwrap();
+        assert!(args.next().is_none());
+        &[(&before, &expected), (&after, &expected)]
+    } else if mode.as_deref() == Some("--dense") {
         &[(include_str!("dense.yu"), "269074132440.0")]
     } else {
         &[

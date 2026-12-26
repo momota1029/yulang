@@ -8,6 +8,19 @@
 `std::bioc::delayed` を開くと、`MatrixSource` を実装した型に `MatrixView` のメソッドが使える。
 `as_delayed m` で読み出し関数を持つ値に変換し、`m.delayed_subset`、`m.delayed_map`、
 `m.delayed_transpose` をつなげられる。`m.block` は位置を指定した範囲、`m.realize` は全要素を読む。
+連続した長方形を読むときは `matrix_region top left height width m` を使う。
+左上は 0 始まりで、後ろの二つは行数と列数を表す。高さが 0 なら空のリスト、
+幅が 0 なら指定した行数だけ空の行を返す。どちらの軸も範囲外はエラーになる。
+疎行列では列ごとに先頭の位置を一度探し、そこから下に向かって読む。
+
+```yulang
+use std::bioc::delayed::*
+use std::bioc::sparse::*
+my m = sparse_matrix 50000 3 [40000,40001] [1,2] [7.0,3.0]
+say: m.matrix_region 40000 1 2 2
+// [[7.0,0.0],[0.0,3.0]]
+```
+
 読み出しと `delayed_map`、`delayed_zip` の変換には、同じ位置なら何度でも同じ値を返す純粋な関数を使う。
 集計途中の値を残したいときは `fold_col_blocks` や `fold_row_blocks` の状態として渡す。
 

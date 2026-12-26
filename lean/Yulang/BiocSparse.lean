@@ -11,6 +11,47 @@ open NestedColumns
 
 variable {A : Type}
 
+-- A CSC scan keeps one accumulator for each row. The step can
+-- include rounding, compensation and the column number. Projecting
+-- after the scan must preserve the *order* of the retained terms.
+def updateRow {S : Type} (step : S → A → S) (s : Nat → S)
+    (e : Nat × A) (row : Nat) : S :=
+  if e.1 = row then step (s row) e.2 else s row
+
+theorem rowOrder {S : Type} (step : S → A → S) (es : List (Nat × A))
+    (s : Nat → S) (row : Nat) :
+    es.foldl (updateRow step) s row =
+      (es.filter (fun e => decide (e.1 = row))).foldl (fun a e => step a e.2) (s row) := by
+  induction es generalizing s with
+  | nil => rfl
+  | cons e es ih =>
+    rw [List.foldl_cons, ih]
+    by_cases h : e.1 = row <;> simp [h, updateRow]
+
+-- A column cursor starts at the first possible match. With distinct
+-- ordered rows it can skip at most one entry on a one-row advance.
+def advance (i : Nat) : List (Nat × A) → List (Nat × A)
+  | [] => []
+  | e :: es => if e.1 = i then es else e :: es
+
+theorem cursorStep (i : Nat) (es : List (Nat × A))
+    (sorted : es.Pairwise (fun a b => a.1 < b.1))
+    (start : ∀ e ∈ es, i ≤ e.1) :
+    advance i es = es.filter (fun e => decide (i < e.1)) := by
+  cases es with
+  | nil => rfl
+  | cons e es =>
+    have first := start e (by simp)
+    have after := (List.pairwise_cons.mp sorted).1
+    have keep : es.filter (fun x => decide (i < x.1)) = es := by
+      apply List.filter_eq_self.mpr
+      intro x hx
+      exact decide_eq_true (Nat.lt_of_le_of_lt first (after x hx))
+    by_cases h : e.1 = i
+    · simp [advance, h, keep]
+    · have lt : i < e.1 := by omega
+      simp [advance, h, lt, keep]
+
 def pointer (columns : List (List A)) (j : Nat) :=
   ((columns.take j).map List.length).sum
 

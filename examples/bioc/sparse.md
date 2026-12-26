@@ -62,8 +62,11 @@ Yulang 内の位置はすべて **0 始まり**。`compressed_matrix` は列ご�
 | 遅延計算、ブロック処理 | `m.delayed_sparse`、`m.map_row_blocks`、`m.fold_row_blocks`、`m.map_col_blocks`、`m.fold_col_blocks` |
 | [分割して計算する SVD と PCA](decomposition.md) | `run_svd(m)`、`run_pca(m)`、[PCAtools 形式](pcatools.md)の `pca_source(m)` |
 
-転置は元の**行数**に比例するポインタを作る。行ごとの集計と `matvec` も転置を使う。
-行数が極端に大きいときは、必要な行を先に絞る。行列積では出力 1 列分の積を集めてから
+`row_sums`、`row_means` と `matvec` は、列を左から走査し、行ごとに和と丸め誤差の
+補正値を持つ。途中で有限値に収まらない場合は、転置して行単位で再計算する。
+作業領域も結果も行数に比例するので、行数が極端に大きいときは必要な行を先に絞る。
+`sparse_add` は各列の二つの行番号列を順に突き合わせ、相殺した位置は残さない。
+行列積では出力 1 列分の積を集めてから
 重複をまとめるので、入力が疎でも出力や途中の項が多くなる場合がある。
 
 ## 非ゼロ要素がある行と列だけを取り出す
