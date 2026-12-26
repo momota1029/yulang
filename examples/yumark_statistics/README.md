@@ -12,6 +12,7 @@
 [時間帯ごとの増減](clustered_matrix.yu)では、地点と時刻の両方を並べ替え、樹形図とヒートマップを描く。
 [自転車の貸し出しと返却](som.yu)では、増減が似た地点を六角格子の上に置き、朝と夕方を比べる。
 [図書館の距離](ordination.yu)では、施設の違いが図にどれだけ残るかを調べる。
+[展示室の高さ](landmarks.yu)では、代表点だけで決めた軸にほかの点を投影し、距離を確かめる。
 [週末の利用者数](gap.yu)では、二通りの比較用の標本で選ぶ群数が変わる様子を描く。
 [新しい地点の射影](pcatools_files.yu)では CSV で学習し、列数も行の順番も違う TSV の地点を加える。
 
@@ -88,7 +89,7 @@ PDF では、作業ディレクトリに `yumark-choice.txt` がなければ 8 �
 ```sh
 cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
 out=${CARGO_TARGET_DIR:-target}
-for file in main groups series pcatools pcatools_groups pcatools_profile pcatools_clusters clustered_matrix som ordination gap pcatools_files; do
+for file in main groups series pcatools pcatools_groups pcatools_profile pcatools_clusters clustered_matrix som ordination landmarks gap pcatools_files; do
   src="examples/yumark_statistics/$file.yu"
   "$out/release/yulang" -o "$out/$file.pdf" "$src"
   "$out/release/examples/math_pdf" --html "$src" "$out/$file.html"
@@ -182,6 +183,15 @@ G 館と H 館は図の上では近いが、立地も週末の開館日も違う
 
 <img src="ordination.png" width="540" alt="図書館を三つの群に分けた主座標図と全66組の距離の比較。G館とH館の元の距離は0.471で、表示座標の距離は0.0814。">
 
+## 床の点だけで高さは分かるか
+
+[原稿](landmarks.yu)では、床の目印六つで[軸を作り](../stats/ordination.md)、別の五点を投影した。
+目印は丸、検査用の点は四角で描く。`landmark_shepard` で五点の全 10 組を比べると、
+高さが違う A と B の距離が最も大きく変わった。
+天井にも目印を追加して三軸で投影し直し、同じ五点の距離の誤差を検査する。
+
+<img src="landmarks.png" width="540" alt="床の六つの目印に検査用の五点を重ねた図。天井の B を含む四組で特に誤差が大きく、A と B は直線距離が 6.08 m、図の距離は 1 m。">
+
 ## 比べる相手で群数はどう変わるか
 
 [原稿](gap.yu)では、12 館の土曜と日曜の利用者数を Ward 法で分けた。
@@ -253,5 +263,6 @@ pdftoppm -scale-to 1360 -png "$out/pcatools_clusters.pdf" examples/yumark_statis
 pdftoppm -singlefile -scale-to 1360 -png "$out/clustered_matrix.pdf" examples/yumark_statistics/clustered_matrix
 pdftoppm -singlefile -scale-to 1360 -png "$out/som.pdf" examples/yumark_statistics/som
 pdftoppm -singlefile -scale-to 1360 -png "$out/ordination.pdf" examples/yumark_statistics/ordination
+pdftoppm -singlefile -scale-to 1360 -png "$out/landmarks.pdf" examples/yumark_statistics/landmarks
 pdftoppm -singlefile -scale-to 1360 -png "$out/gap.pdf" examples/yumark_statistics/gap
 ```

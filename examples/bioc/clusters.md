@@ -243,6 +243,9 @@ say: [a,c].compare_clusterings_by rand_score
   `fit.pcoa_plot_at [(2,"C")] 0 1 labels` は選んだ位置にだけ名前を付ける。
   `fit.pcoa_shepard ids space` では全採用軸から計算した距離と元の距離を比べ、
   ずれの大きい順に最大 4 組を表示する。二軸の図と比べる場合は採用軸数も 2 にする。
+- [代表点と検査用の点](../stats/ordination.md#軸を決めるときに使わなかった点で確かめる)を
+  `held.landmark_plot 0 1` で重ね、`held.landmark_plot_at [(0,"A")] 0 1` で
+  検査用の先頭に名前を付ける。`held.landmark_shepard ids` は検査用の点どうしだけを比べる。
 - `rows.gap_reference_plot seed 0 1` は元の列と主成分方向の各範囲で作った標本を並べる。
   [Gap 統計量](../stats/gap.md)の `gap_plot` で群数ごとの値と上下 1 誤差分を描く。
   `gap_plot_at k` は強調する群数を指定する。

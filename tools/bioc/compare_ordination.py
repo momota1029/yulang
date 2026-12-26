@@ -42,9 +42,17 @@ report: weighted_pcoa w {k} d
 report: weighted_pcoa_lingoes w {k} d
 my full = precomputed {measurements(full.tolist())}
 my ids = {literal(ids)}
+my holdout = {literal(np.argsort(permutation)[n:].tolist())}
 my show_positions(a:landmark_fit) =
     say: a.landmark_positions full
     say: a.project_landmarks [2,1,2,0] full
+    my held = a.validate_landmarks holdout full
+    say held.rmse
+    say: case held.stress:
+        just x -> x
+        nil -> builtin::abort "unexpected zero validation distances"
+    say: held.pairs.map: \\p -> [p.first,p.second]
+    say: held.pairs.map: \\p -> [p.original,p.displayed,p.residual]
 show_positions: landmark_pcoa ids {k} full
 show_positions: landmark_pcoa_lingoes ids {k} full
 show_positions: weighted_landmark_pcoa w ids {k} full
@@ -138,19 +146,32 @@ def main():
         name = f"pcoa_{i}"
         permutation = np.random.default_rng(493+i).permutation(len(case["full"]))
         out = run(args, name, program(case, permutation))
-        if len(out) != 56:
+        if len(out) != 72:
             raise AssertionError(f"{name}: incomplete output")
         for mode in range(4):
             tag = f"{name} fit {mode}"
             points = check_fit(tag, out[mode*11:mode*11+11], case, mode)
             mapped = points[permutation]
-            close(tag + " landmarks", out[44+2*mode], mapped.tolist())
-            close(tag + " repeated batch", out[45+2*mode], mapped[[2,1,2,0]].tolist())
+            start = 44+6*mode
+            close(tag + " landmarks", out[start], mapped.tolist())
+            close(tag + " repeated batch", out[start+1], mapped[[2,1,2,0]].tolist())
+            original = np.array(case["full"])[-3:, -3:]
+            displayed = squareform(pdist(points[-3:]))
+            residual = original - displayed
+            rmse, stress, ranked, errors = out[start+2:start+6]
+            close(tag + " RMSE", rmse, np.linalg.norm(residual)/np.sqrt(6))
+            close(tag + " stress", stress, np.linalg.norm(residual)/np.linalg.norm(original))
+            indices = sorted(zip(*np.triu_indices(3, 1)), key=lambda p: -abs(residual[p]))
+            close(tag + " ranked indices", ranked, [list(map(int, p)) for p in indices])
+            close(tag + " holdout pairs", errors, [
+                [original[p], displayed[p], residual[p]] for p in indices
+            ])
         check_cover(name, out[-4:], case, permutation)
     n = len(data["cases"])
     print(f"{n} cmdscale and {4*n} vegan {data['vegan'][0]} wcmdscale fits matched")
     print(f"{12*n} supplementary points, negative axes and two stresses matched NumPy/SciPy")
     print(f"{4*n} permuted landmark fits and {n} farthest-first traversals matched")
+    print(f"{4*n} held-out stress and RMSE values and {12*n} ranked pairs matched")
 
 
 if __name__ == "__main__":

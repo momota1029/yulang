@@ -85,4 +85,14 @@ theorem split_inertia (positive negative kept a b : K)
     (all : (positive+negative)*a = kept) (pos : positive*b = kept) :
     positive*(b-a) = negative*a := by grind
 
+-- For a nonempty collection of held-out pairs, quotienting the
+-- RMS values cancels the common pair count in normalized stress.
+theorem validation_stress (count errors total rmse rms stress : K)
+    (e : errors = count*rmse*rmse)
+    (d : total = count*rms*rms)
+    (s : rmse = stress*rms) :
+    errors = stress*stress*total := by
+  rw [e, d, s]
+  grind
+
 end Yulang.Statistics.Ordination

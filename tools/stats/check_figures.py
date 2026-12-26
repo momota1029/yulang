@@ -156,12 +156,17 @@ my d = with_metric manhattan x
 my f = pcoa 2 d
 my labels = [0,0,1,1,1]
 my ids = ["A","B","C","D","E"]
+my lm = landmark_pcoa [0,1,2] 2 d
+my held = lm.validate_landmarks [3,4] d
 my g = gap_summary [1.5,0.9,0.5] [[1.6,1.4,0.7],[1.9,1.7,0.9]]
 """
 ORDINATION_CASES = {
     "pcoa_plot": ("f", "0 1 labels", ""),
     "pcoa_plot_at": ("f", '[(2,"C")] 0 1 labels', ""),
     "pcoa_shepard": ("f", "ids d", ""),
+    "landmark_plot": ("held", "0 1", ""),
+    "landmark_plot_at": ("held", '[(1,"E")] 0 1', ""),
+    "landmark_shepard": ("held", '["D","E"]', ""),
     "gap_plot": ("g", "", ""),
     "gap_plot_at": ("g", "3", ""),
     "gap_reference_plot": ("x", "34 0 1", ""),
@@ -477,17 +482,51 @@ def ordination_panels(panels):
             d = (abs(seats[i]-seats[j])/122 + abs(walk[i]-walk[j])/15 + binary)/5
             a = math.dist(points[i],points[j])
             pairs.append((d,a,d-a,chr(65+i)+"–"+chr(65+j)))
+    shepard_panel(shepard, pairs, "0.2")
+
+
+def landmark_panels(panels):
+    layout, shepard = panels
+    labels = layout.findall("text")
+    assert [t.text for t in labels[:2]] == ["Landmarks  (n=6)", "Held out  (n=5)"]
+    assert [t.text for t in labels[-7:]] == [
+        "PCo 2  (37.7%)", "PCo 1  (62.3%)", "A", "B", "C", "D", "E"
+    ]
+    scale = (float(labels[7].get("x")) - float(labels[5].get("x")))/10
+    assert math.isclose(scale, (float(labels[2].get("y")) - float(labels[4].get("y")))/4)
+    circles = layout.findall("path[@fill='#026b70']")[1:]
+    squares = layout.findall("path[@fill='#535faa']")[1:]
+    anchors = [(0,0),(0,7),(5,0),(11,0),(11,7),(5,7)]
+    check = [(3,2.5,0),(4,2.5,6),(2,5.5,1),(9,3,2),(7,5.5,0)]
+    assert (len(circles), len(squares)) == (6,5)
+    points = [circle_center(p, 333) for p in circles]
+    points.extend(tuple(z+0.92*333 for z in path_numbers(p)[:2]) for p in squares)
+    floor = anchors + [p[:2] for p in check]
+    for i, p in enumerate(floor):
+        for j in range(i):
+            assert math.isclose(math.dist(p, floor[j]), math.dist(points[i],points[j])/scale)
+    pairs = []
+    for i, p in enumerate(check):
+        for j in range(i+1,len(check)):
+            d = math.dist(p,check[j])
+            a = math.dist(p[:2],check[j][:2])
+            pairs.append((d,a,d-a,chr(65+i)+"–"+chr(65+j)))
+    assert math.isclose(math.sqrt(sum(p[2]**2 for p in pairs)/10), 2.108398078128662)
+    shepard_panel(shepard, pairs, "0.36")
+
+
+def shepard_panel(shepard, pairs, stress):
     pairs.sort(key=lambda row: -abs(row[2]))
     peak = max(max(row[:2]) for row in pairs)
     texts = [t.text for t in shepard.findall("text")][-18:]
-    assert texts[-2:] == ["Stress", "0.2"]
+    assert texts[-2:] == ["Stress", stress]
     for i, (d,a,r,key) in enumerate(pairs[:4]):
         assert texts[4*i] == key
         for value, tag in zip((d,a,r), texts[4*i+1:4*i+4], strict=True):
             assert math.isclose(float(tag.replace("−","-")),value,rel_tol=0.005)
     dots = shepard.findall("path[@fill='#026b70']")
     focus = shepard.findall("path[@fill='#ad461b']")
-    assert len(focus) == 1 and len(dots) == 65
+    assert len(focus) == 1 and len(dots) == len(pairs)-1
     for i, (p, (d,a,_,_)) in enumerate(zip(focus+dots, pairs, strict=True)):
         x,y = circle_center(p,284 if i == 0 else 186)
         assert math.isclose(x,3350+14800*(d/peak+0.04)/1.09)
@@ -542,6 +581,7 @@ def rendered(binary, renderer, folder):
         ("clustered_matrix", "人通りが増えたのは何時か"),
         ("som", "自転車が集まるのは朝か夕方か"),
         ("ordination", "図で近い二館は本当に似ているか"),
+        ("landmarks", "床の点だけで高さは分かるか"),
         ("gap", "比べる相手で群数はどう変わるか"),
         ("pcatools_files", "第 3 主成分で見分ける二つの地点"),
     ]:
@@ -552,7 +592,7 @@ def rendered(binary, renderer, folder):
         npages, nfigures = {
             "pcatools": (2, 5), "pcatools_groups": (2, 4), "pcatools_profile": (2, 4),
             "pcatools_clusters": (2, 4), "clustered_matrix": (1, 2), "som": (1, 2),
-            "ordination": (1, 2),
+            "ordination": (1, 2), "landmarks": (1, 2),
         }.get(name, (1, 3))
         assert len(pages) == npages, (name, len(pages))
         text = "\n".join(page.extract_text() for page in pages)
@@ -566,7 +606,7 @@ def rendered(binary, renderer, folder):
             for label in graph.findall("text"):
                 assert 0 <= float(label.get("x")) <= w
                 assert 0 <= float(label.get("y")) <= h
-                if not name.startswith("pcatools") and name not in ("som", "ordination"):
+                if not name.startswith("pcatools") and name not in ("som", "ordination", "landmarks"):
                     assert len(label.text) <= 8, label.text
         if name == "main":
             for panel in panels:
@@ -599,6 +639,8 @@ def rendered(binary, renderer, folder):
             som_panels(panels)
         if name == "ordination":
             ordination_panels(panels)
+        if name == "landmarks":
+            landmark_panels(panels)
         if name == "gap":
             gap_panels(panels)
         if name == "pcatools":

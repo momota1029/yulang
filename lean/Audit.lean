@@ -2955,6 +2955,7 @@ run_cmd do
 #print axioms Yulang.Statistics.Ordination.shifted_squares
 #print axioms Yulang.Statistics.Ordination.project_numerator
 #print axioms Yulang.Statistics.Ordination.split_inertia
+#print axioms Yulang.Statistics.Ordination.validation_stress
 #print axioms Yulang.Statistics.Spectral.rotation_dot
 #print axioms Yulang.Statistics.Spectral.inverse_step
 #print axioms Yulang.Statistics.Spectral.annihilate

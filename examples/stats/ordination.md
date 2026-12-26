@@ -137,6 +137,43 @@ say: euclidean subset[2] map.fit.coordinates[2]
 m(2n−m−1)/2 組の読み取りが要る。全点を走査できないときは、手元の行番号を指定するか、
 `std::stats::sample` の `(sample_indices seed m n).values` で m 個の位置を復元せずに選ぶ。
 
+## 軸を決めるときに使わなかった点で確かめる
+
+目印を床の上だけに置くと、床に沿った方向には距離を再現できても、
+床からの高さは図に残らない。[展示室の図](../yumark_statistics/README.md#床の点だけで高さは分かるか)では
+この違いを検査用の 5 点で調べた。次は床の目印を 3 点、検査用の点も 3 点に減らした例である。
+
+```yulang
+use std::stats::distance::*
+use std::stats::ordination::*
+
+my x = [[0.0,0,0],[1.0,0,0],[0.0,1,0],[0.0,0,1],[0.0,0,3],[1.0,0,1]]
+my space = with_metric euclidean x
+my model = landmark_pcoa [1,0,2] 2 space
+my held = model.validate_landmarks [4,3,5] space
+say model.fit.stress
+say held.stress
+say held.rmse
+my worst = held.pairs[0]
+say: (held.ids[worst.first],held.ids[worst.second])
+say: (worst.original,worst.displayed)
+```
+
+代表点に対する `stress` はほぼ 0 だが、検査用の点では約 0.743 になる。
+最もずれた 4 番と 3 番は高さが 2 違い、図の上ではほぼ同じ位置に重なる。
+
+`validate_landmarks ids space model` は 2 点以上、重複や代表点を含まない位置を指定する。
+返り値 `landmark_validation` の `ids` と `coordinates` は検査用の点を指定した順に持つ。
+`pairs` は差の絶対値の降順で、`first` と `second` はこの `ids` での位置である。
+`rmse` は距離の差の二乗平均平方根、`stress` はこれを入力距離の二乗平均平方根で
+割った値である。入力距離がすべて 0 なら `stress` は `nil` になる。
+Lingoes の補正を使った場合も、検査には元の距離を用いる。
+
+代表点 m 個、検査用の点 q 個なら、投影に mq 組、誤差の計算に q(q−1)/2 組を読む。
+誤差の表は q² に比例する領域を使う。`std::mark::clusters` の `held.landmark_plot 0 1` と
+`held.landmark_shepard ["A","B","C"]` はこの結果だけから図を作る。
+`held.landmark_plot_at [(1,"B")] 0 1` で検査用の 2 点目だけに名前を付けられる。
+
 ## 計算の範囲
 
 - 2 点以上、軸数の上限は 1 から点数 − 1 まで。全距離が 0 のときや、必要な距離が欠損なら中止する。

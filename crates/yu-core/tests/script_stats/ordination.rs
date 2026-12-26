@@ -281,3 +281,67 @@ fn landmark_methods_check_ids_axes_and_source_size() {
         );
     }
 }
+
+#[test]
+fn validate_on_new_pairs_in_input_units_without_reading_other_points() {
+    let code = r#"my $reads = 0
+my measured a b =
+    &reads += 1
+    euclidean a b
+my row_space = with_metric measured [[0.0,0,0],[1.0,0,0],[0.0,1,0],
+    [0.0,0,1],[0.0,0,3],[1.0,0,1],[0.0,0,1]]
+my f = landmark_pcoa [1,0,2] 2 row_space
+my held = f.validate_landmarks [4,3,5] row_space
+$reads
+held.rmse
+case held.stress:
+    just value -> value
+    nil -> -1.0
+my p = held.pairs[0]
+held.ids[p.first]
+held.ids[p.second]
+p.original
+p.displayed
+my flat = validate_landmarks [3,6] row_space f
+$reads
+flat.rmse
+case flat.stress:
+    just value -> -1.0
+    nil -> 0.0"#;
+    // The three projected distances are 0, 1 and 1. The original
+    // distances are 2, sqrt(5) and 1. The stress denominator is 10.
+    let sse = 4.0 + (5.0_f64.sqrt() - 1.0).powi(2);
+    close(
+        &format!("{USE}{code}"),
+        &[
+            15.0,
+            (sse / 3.).sqrt(),
+            (sse / 10.).sqrt(),
+            4.0,
+            3.0,
+            2.0,
+            0.0,
+            22.0,
+            0.0,
+            0.0,
+        ],
+    );
+}
+
+#[test]
+fn validation_rejects_reused_points_and_overlapping_training_sets() {
+    for (ids, reason) in [
+        ("[]", "at least two validation points"),
+        ("[1]", "at least two validation points"),
+        ("[3,1,3]", "repeated validation index"),
+        ("[3,2]", "validation set includes a landmark"),
+        ("[3,4]", "invalid landmark validation index"),
+    ] {
+        let code = format!("{USE}(landmark_pcoa [2,0] 1 city).validate_landmarks {ids} city");
+        let result = execute(&code, &mut Vec::new());
+        assert!(
+            matches!(&result, Err(RunError::Abort(msg)) if msg.contains(reason)),
+            "{code}\n{result:?}"
+        );
+    }
+}

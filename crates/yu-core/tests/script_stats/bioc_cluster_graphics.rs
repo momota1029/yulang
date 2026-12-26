@@ -199,3 +199,25 @@ my curve = gap_summary [0.0] [[0.0],[0.0]]
         );
     }
 }
+
+#[test]
+fn validation_draws_without_reopening_the_source_or_requiring_nonzero_distances() {
+    let code = r#"use std::stats::distance::*
+use std::stats::ordination::*
+my $reads = 0
+my measured a b =
+    &reads += 1
+    euclidean a b
+my space = with_metric measured [[0.0,0],[1.0,0],[0.0,1],[1.0,1],[1.0,1]]
+my held = (landmark_pcoa [0,1,2] 2 space).validate_landmarks [3,4] space
+($reads,held.stress)
+my p = held.landmark_shepard ["A","B"]
+my q = held.landmark_plot_at [(0,"A")] 0 1
+my r = held.landmark_plot 0 1
+[p,q,r].map: \g -> g.contents.len > 0
+$reads"#;
+    assert_eq!(
+        roots(&format!("{SETUP}{code}")),
+        ["(10, opt::nil)", "[true, true, true]", "10"]
+    );
+}

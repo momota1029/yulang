@@ -191,11 +191,8 @@ pub pcoa_residuals space (f:pcoa_fit) =
 
 pub struct pcoa_pair {first:int, second:int, original:float, displayed:float, residual:float}
 
--- 元の距離と表示上の距離のずれが大きい順に、対応する二点を返す。
-pub pcoa_discrepancies space (f:pcoa_fit) =
-    my n = space.point_count
-    if not (n == builtin::length f.coordinates): builtin::abort "stats: wrong PCoA point count"
-    my read = distance_reader space
+my ranked_pairs(read, coords:list (list float)) =
+    my n = builtin::length coords
     my len = builtin::int_div (n*(n-1)) 2
     my empty = pcoa_pair {first:0,second:0,original:0.0,displayed:0.0,residual:0.0}
     my $pairs:array pcoa_pair = [..((0..<len).map: \_ -> empty)]
@@ -203,13 +200,18 @@ pub pcoa_discrepancies space (f:pcoa_fit) =
     for i in 0..<n:
         for j in (i+1)..<n:
             my d = read i j
-            my a = l2 f.coordinates[i] f.coordinates[j]
+            my a = l2 coords[i] coords[j]
             &pairs[$p] = pcoa_pair {first:i,second:j,original:d,displayed:a,residual:d-a}
             &p += 1
     my pairs = $pairs
     my ids = stable_order: pairs.map: \p -> -magnitude(p.residual)
     my result:array pcoa_pair = [..(ids.map: \i -> pairs[i])]
     result
+
+-- 元の距離と表示上の距離のずれが大きい順に、対応する二点を返す。
+pub pcoa_discrepancies space (f:pcoa_fit) =
+    if not (space.point_count == builtin::length f.coordinates): builtin::abort "stats: wrong PCoA point count"
+    ranked_pairs (distance_reader space) f.coordinates
 
 // For extreme differences, even the scaled squares can overflow while
 // the final score is representable. Express the shifted increments,
@@ -308,6 +310,7 @@ pub struct landmark_fit {
 } with:
     pub f.project_landmarks (ids:list int) space = project_landmarks ids space f
     pub f.landmark_positions space = landmark_positions space f
+    pub f.validate_landmarks (ids:list int) space = validate_landmarks ids space f
 
 my fit_landmarks lingoes weights (ids:list int) k space =
     my n = space.point_count
@@ -341,12 +344,17 @@ my anchor_index(i:int, f:landmark_fit) =
     if $lo < m and f.landmarks[f.by_id[$lo]] == i: f.by_id[$lo]
     else: -1
 
-my landmark_reader space (f:landmark_fit) =
+my landmark_distances space (f:landmark_fit) =
     if not (space.point_count == f.size): builtin::abort "stats: wrong landmark source size"
-    my read = distance_reader space
+    distance_reader space
+
+my nonanchor_row i read (f:landmark_fit) = project_row (f.landmarks.map (read i)) f.fit
+
+my landmark_reader space (f:landmark_fit) =
+    my read = landmark_distances space f
     my row i =
         my pos = anchor_index i f
-        if pos < 0: project_row (f.landmarks.map (read i)) f.fit
+        if pos < 0: nonanchor_row i read f
         else: f.fit.coordinates[pos]
     row
 
@@ -362,3 +370,52 @@ pub landmark_positions space (f:landmark_fit) =
     my row = landmark_reader space f
     my out:array (array float) = [..((0..<f.size).map row)]
     out
+
+// Pair positions index ids and coordinates, both in the supplied
+// hold-out order. They never index the full source or the landmarks.
+pub struct landmark_validation {
+    model:landmark_fit, ids:array int, coordinates:array (array float),
+    pairs:array pcoa_pair, rmse:float, stress:opt float
+}
+
+// Scale each norm separately. An RMS in the original units may round
+// to zero even when the ratio of the two norms is representable.
+my validation_errors(pairs:array pcoa_pair) =
+    my $peak = 0.0
+    for p in pairs:
+        if p.original > $peak: &peak = p.original
+    my actual = $peak
+    my error = magnitude pairs[0].residual
+    my $target = (0.0,0.0)
+    my $loss = (0.0,0.0)
+    for p in pairs:
+        if actual > 0.0: &target = accumulate $target: square(p.original/actual)
+        if error > 0.0: &loss = accumulate $loss: square(p.residual/error)
+    my (d,c) = $target
+    my (e,b) = $loss
+    my rmse = error*root((e+b)/builtin::length pairs)
+    my stress =
+        if actual == 0.0: nil
+        else:
+            my relative = root((e+b)/(d+c))
+            my value = ratio ((units error)*(units relative)) (unit*(units actual))
+            if not finite value: builtin::abort "stats: landmark stress outside float range"
+            just value
+    (rmse,stress)
+
+-- 軸を作らなかった点の組だけで、入力距離の再現誤差を調べる。
+pub validate_landmarks(ids:list int, space, f:landmark_fit) =
+    my q = builtin::length ids
+    if q < 2: builtin::abort "stats: expected at least two validation points"
+    my order_ids = stable_order ids
+    for j in 0..<q:
+        my i = ids[order_ids[j]]
+        if i < 0 or not (i < f.size): builtin::abort "stats: invalid landmark validation index"
+        if j > 0 and i == ids[order_ids[j-1]]: builtin::abort "stats: repeated validation index"
+        if not (anchor_index i f < 0): builtin::abort "stats: validation set includes a landmark"
+    my read = landmark_distances space f
+    my coords:array (array float) = [..(ids.map: \i -> nonanchor_row i read f)]
+    my local i j = read ids[i] ids[j]
+    my pairs = ranked_pairs local coords
+    my (rmse,stress) = validation_errors pairs
+    landmark_validation {model:f,ids:[..ids],coordinates:coords,pairs:pairs,rmse:rmse,stress:stress}

@@ -1,0 +1,33 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::clusters::*
+use std::stats::distance::*
+use std::stats::ordination::*
+
+// East, north and height in metres. The last point is a ceiling landmark.
+my positions = [[0.0,0,0],[0.0,7,0],[5.0,0,0],[11.0,0,0],[11.0,7,0],[5.0,7,0],
+    [3.0,2.5,0],[4.0,2.5,6],[2.0,5.5,1],[9.0,3,2],[7.0,5.5,0],[0.0,0,6]]
+my space = with_metric euclidean positions
+my model = landmark_pcoa [0,1,2,3,4,5] 2 space
+my held = model.validate_landmarks [6,7,8,9,10] space
+my map = held.landmark_plot_at [(0,"A"),(1,"B"),(2,"C"),(3,"D"),(4,"E")] 0 1
+my errors = held.landmark_shepard ["A","B","C","D","E"]
+my raised = landmark_pcoa [0,1,2,3,4,5,11] 3 space
+my again = raised.validate_landmarks held.ids space
+if not (again.rmse < 0.000001): builtin::abort "unexpected 3D projection error"
+
+write_japanese(running="代表点と投影の誤差", lines=44, manuscript::get())
+
+...
+
+\title: 床の点だけで高さは分かるか
+\abstract: 架空の展示室の床に置いた六つの目印から、主座標分析で二つの軸を作った。目印どうしの距離はほぼ完全に再現できた。目印までの距離から別の五点を図に加えると、どうなるか。
+
+\figure:room[床の目印六つと、軸を決めるときに使わなかった観測点五つ。単位は m]{\map;}
+
+\room;の A は床の上、B は高さ 6 m の天井にある。床に下ろした二点の水平距離は 1 m なので、図では隣り合う。直線距離は約 6.08 m あるのに、高さの違いが図に残らなかった。
+
+\figure:check[観測点だけの全 10 組で、直線距離と図の距離を比較した。右は差の大きい四組]{\errors;}
+
+\check;では差の大きい四組のすべてに B が入る。全 10 組の誤差を二乗して平均し、平方根を取ると約 2.11 m になった。そこで天井に目印を一つ足し、三つの軸で同じ五点を投影し直すと、この誤差は 0.001 mm 未満になった。

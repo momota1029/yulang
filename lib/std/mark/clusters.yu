@@ -26,6 +26,9 @@ pub role ClusterPictures 'm:
     pub m.pcoa_plot x y labels = pcoa_plot x y labels m
     pub m.pcoa_plot_at names x y labels = pcoa_plot_at names x y labels m
     pub m.pcoa_shepard ids space = pcoa_shepard ids space m
+    pub m.landmark_plot x y = landmark_plot x y m
+    pub m.landmark_plot_at names x y = landmark_plot_at names x y m
+    pub m.landmark_shepard ids = landmark_shepard ids m
     pub m.gap_plot = gap_plot m
     pub m.gap_plot_at k = gap_plot_at k m
     pub m.gap_reference_plot seed x y = gap_reference_plot seed x y m
@@ -60,11 +63,13 @@ my tint tone =
 
 my key_label groups c = "%{groups.levels[c]}  (n=%{groups.sizes[c]})"
 
-my legend groups =
+my legend groups (keys:list str) =
     for c in 0..<builtin::length groups.sizes:
         my x = 3370.0+8740.0*builtin::int_mod(c,4)
         my y = 650.0+1190.0*builtin::int_div(c,4)
-        my label = key_label groups c
+        my label =
+            if builtin::length keys == 0: key_label groups c
+            else: "%{keys[c]}  (n=%{groups.sizes[c]})"
         marker c (color c) (pt x y) 292.0
         text_at(size=caption_size(7560,label), ink=navy, align="start", pt (x+556) y, label)
 
@@ -91,7 +96,7 @@ my callout frame p name =
     paint pen(width=35, muted): line (offset p (337.0*dx) (0.42*dy)) anchor
     text_at(size=caption_size(2500,name), ink=navy, align=align, offset(anchor,142*dx,0), name)
 
-my network(g: compressed_matrix, labels, points: list (list float), x_axis: str, y_axis: str,
+my network_with(keys:list str, g: compressed_matrix, labels, points: list (list float), x_axis: str, y_axis: str,
            selected: list (int,str)) =
     my peak = check_graph true g
     if g.cols == 0: builtin::abort "plot: no graph points"
@@ -100,6 +105,7 @@ my network(g: compressed_matrix, labels, points: list (list float), x_axis: str,
         if not (builtin::length row == 2): builtin::abort "plot: expected two coordinates"
     my groups = groups_for g.cols labels
     my k = builtin::length groups.sizes
+    if builtin::length keys > 0: same_length keys groups.sizes
     my top = 1190.0*builtin::int_div(k+3,4)
     my xs = points.map: \p -> p[0]
     my ys = points.map: \p -> p[1]
@@ -107,7 +113,7 @@ my network(g: compressed_matrix, labels, points: list (list float), x_axis: str,
     my sites:array point = [..(0..<g.cols).map: \i -> at_data frame xs[i] ys[i]]
     my radius = if g.cols > 100: 141.0 else: 333.0
     drawing width (top+19700):
-        legend groups
+        legend groups keys
         axis_grid frame
         text_at(size=830, ink=navy, align="start", pt 3600 (top+670), y_axis)
         text_at(size=830, ink=navy, pt 20200 (top+19030), x_axis)
@@ -124,6 +130,8 @@ my network(g: compressed_matrix, labels, points: list (list float), x_axis: str,
             my c = groups.codes[i]
             marker c (color c) sites[i] radius
         for (i,name) in selected: callout frame sites[i] name
+
+my network g labels points x_name y_name names = network_with [] g labels points x_name y_name names
 
 -- 2 列の座標に無向グラフを重ねる。群をまたぐ辺は破線で描く。
 pub graph_plot points labels graph = network graph labels points "X" "Y" []
@@ -309,30 +317,48 @@ my compact_number(value:float) =
 
 // Label only the requested rows. Like the graph panel, the two data
 // axes have identical scales so that distances can be read directly.
-pub pcoa_plot_at(names:list (int,str), x:int, y:int, labels, f:pcoa_fit) =
+my draw_map(keys:list str, names:list (int,str), x:int, y:int, labels,
+            points:list (list float), f:pcoa_fit) =
     if x == y: builtin::abort "plot: choose two distinct PCoA axes"
     check_index x f.dimensions
     check_index y f.dimensions
-    my n = builtin::length f.coordinates
+    my n = builtin::length points
     for (i,name) in names:
         check_index i n
         if name.len == 0: builtin::abort "plot: empty PCoA label"
-    my coords = f.coordinates.map: \row -> [row[x],row[y]]
+    my coords = points.map: \row -> [row[x],row[y]]
     my name h = axis_name ("PCo "+(h+1).show) (100.0*f.shares[h])
     my empty = sparse_columns n n ((0..n).map: \_ -> 0) [] []
-    network empty labels coords (name x) (name y) names
+    network_with keys empty labels coords (name x) (name y) names
+
+pub pcoa_plot_at names x y labels (f:pcoa_fit) = draw_map [] names x y labels f.coordinates f
 
 pub pcoa_plot x y labels fit = pcoa_plot_at [] x y labels fit
 
+// Put the validation points on top of the training coordinates. All
+// callouts refer to the held-out order, just like the pair indices.
+pub landmark_plot_at(names:list (int,str), x:int, y:int, check:landmark_validation) =
+    my f = check.model.fit
+    my m = builtin::length f.coordinates
+    my q = builtin::length check.coordinates
+    my at (i,name) =
+        check_index i q
+        (m+i,name)
+    my labels = (0..<(m+q)).map: \i -> if i < m: 0 else: 1
+    my points:list (list float) = f.coordinates+check.coordinates
+    draw_map ["Landmarks","Held out"] (names.map at) x y labels points f
+
+pub landmark_plot x y check = landmark_plot_at [] x y check
+
 // Shepard diagram for every pair. Mark the largest discrepancy on
 // both the chart and the accompanying table, in input units.
-pub pcoa_shepard(ids:list str, space, f:pcoa_fit) =
-    same_length (unique_ids ids) f.coordinates
-    my pairs = pcoa_discrepancies space f
+my shepard(ids:list str, pairs:array pcoa_pair, stress:opt float) =
     my n = builtin::length pairs
     if n == 0: builtin::abort "plot: no PCoA pairs"
     my upper peak (p:pcoa_pair) = maximum [peak,p.original,p.displayed]
-    my peak = pairs.fold 0.0 upper
+    my limit = pairs.fold 0.0 upper
+    my peak = if limit == 0.0: 1.0 else: limit
+    if not finite (1.1*peak): builtin::abort "plot: rescale distances"
     my lo = -0.04*peak
     my hi = 1.05*peak
     my area = plot_area (pt 3350 1640) (pt 18150 16440) (pt lo lo) (pt hi hi)
@@ -370,7 +396,17 @@ pub pcoa_shepard(ids:list str, space, f:pcoa_fit) =
             paint pen(width=30,faint): line (pt 20600 (y+1260)) (pt 37400 (y+1260))
         my y = 5540.0+2520.0*count
         text_at(size=850,ink=muted,align="start",pt 20700 y,"Stress")
-        number navy 37300 y f.stress
+        case stress:
+            just value -> number navy 37300 y value
+            nil -> text_at(size=850,ink=muted,align="end",pt 37300 y,"—")
+
+pub pcoa_shepard(ids:list str, space, f:pcoa_fit) =
+    same_length (unique_ids ids) f.coordinates
+    shepard ids (pcoa_discrepancies space f) (just f.stress)
+
+pub landmark_shepard(ids:list str, check:landmark_validation) =
+    same_length (unique_ids ids) check.ids
+    shepard ids check.pairs check.stress
 
 pub gap_plot_at(k:int, f:gap_result) =
     my n = same_length f.gaps f.errors
