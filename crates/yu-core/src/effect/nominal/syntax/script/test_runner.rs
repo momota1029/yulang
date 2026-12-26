@@ -46,7 +46,7 @@ impl TestSuite {
         let mut pending = Vec::new();
         let mut reached = Vec::new();
         for case in &self.plan.cases {
-            // Function headers and literal bindings need no initialization.
+            // A literal value needs no initialization.
             // Reaching a function from a computation still pulls in the
             // values captured by its body, including recursive groups.
             if self.plan.gates[case.position].is_none() {

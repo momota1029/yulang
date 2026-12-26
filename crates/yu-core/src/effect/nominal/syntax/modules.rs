@@ -946,8 +946,11 @@ impl Link {
             for (name, ids) in frame.local.iter() {
                 for local in ids {
                     let id = local.position;
-                    if self.items[id].kind() == K::BindingStatement {
-                        cases.push((id, format!("{path}::{name}"), self.items[id].clone()));
+                    // Helpers still participate in name resolution and in the
+                    // dependency paths from a test to its initializers.
+                    let item = &self.items[id];
+                    if item.kind() == K::BindingStatement && !function(item) {
+                        cases.push((id, format!("{path}::{name}"), item.clone()));
                     }
                 }
             }

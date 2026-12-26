@@ -1998,7 +1998,13 @@ Y2 の `a58eefc31:tests/yulang/regressions/runtime/` にある
 `main:tests/yulang/regressions/runtime/test_runner_captured_output.yu`、
 `main:crates/yulang/src/test_runner.rs` である。
 [TestRoots](../../lean/Yulang/TestRoots.lean) は解決済みの参照を
-束縛からその依存先への辺で表す。選択済みの一つの test を起点に
+束縛からその依存先への辺で表す。2026-12-26 のユーザー決定により、起点は test module 内の
+値の束縛である。引数を取る定義は起点の列からだけ除く。補助関数の型検査と、再帰する補助関数を
+通って初期化式に達する経路は保つ。`roots_insert_helper` は解決済みの位置を固定して補助関数を
+挿入しても起点の列が変わらないことを示す。`through_helper` では、値 2 が補助関数 1 を介して
+値 0 を読むとき、テスト 2 の初期化順は 0、2 となる。左辺の分類と依存辺の抽出は前提である。
+
+選択済みの一つの test を起点に
 [UnionReach](../../lean/Fresh/UnionReach.lean) の到達可能性を計算し、
 初期化の必要な位置を宣言順に抽出する。同じ初期化位置が元の列に一つしかなければ、
 複数の経路から要求されても一度だけ残る。参照経路は初期化を要しない頂点を通ってよい。

@@ -163,14 +163,17 @@ pub mod helper;    // どちらの形にも可視性を付けられる
 
 ```yulang
 mod test named:
-    my passing = assert true
+    my twice x = x * 2
+    my answer = 42 assert_eq twice 21
 
 mod test:
     my anonymous = assert true
 ```
 
 - `mod test name:` は名前付き、`mod test:` は無名の test module を作る。通常の実行（`yulang run`）では飛ばされ、
-  テスト実行（`yulang test`）では module 内の binding が test として実行される。test module は言語仕様の一部（確定）。
+  テスト実行（`yulang test`）では module 内の値の束縛を test として実行する。test module は言語仕様の一部（確定）。
+- 引数を取る関数定義は補助関数として使い、件数に含めない。上の `named` では `answer` の 1 件だけを数える。
+  区別は定義の左辺による。右辺がラムダである値の束縛も 1 件である。〔確定、2026-12-26〕出典はユーザーの設計判断。
 - inline の `mod` は nested module を作る。ファイル形式の `mod name;` は `name.yu` または `name/mod.yu` を子 module として読み込む（確定、2026-11-04）。
 - 探索先は入口として実行しても、親から読み込んでも同じである（確定、2026-12-16 のユーザー決定）。
   `math.yu` に `mod consts;` があれば、隣の `consts.yu` と `consts/mod.yu`、

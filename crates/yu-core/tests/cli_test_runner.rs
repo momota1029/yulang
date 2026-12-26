@@ -76,11 +76,9 @@ mod test group:
         results,
         [
             ("group::x".into(), true, "x\n".into()),
-            ("group::f".into(), true, "".into()),
             ("group::a".into(), false, "a\n".into()),
             ("group::y".into(), true, "x\ny\n".into()),
             ("group::z".into(), false, "x\ny\nz\n".into()),
-            ("group::lookup".into(), true, "".into()),
             ("group::c".into(), false, "x\ny\n".into()),
         ]
     );
@@ -143,7 +141,7 @@ fn success_is_quiet_and_compile_errors_precede_the_summary() {
         ("println \"ignore\"", "test result: 0 passed; 0 failed\n"),
         (
             "mod test ok:\n    my helper x = x\n    my yes = {println \"ignore\"; assert (helper true)}",
-            "test result: 2 passed; 0 failed\n",
+            "test result: 1 passed; 0 failed\n",
         ),
     ] {
         let out = cli(src);
@@ -155,6 +153,28 @@ fn success_is_quiet_and_compile_errors_precede_the_summary() {
     assert!(!out.status.success());
     assert!(out.stdout.is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown_name"));
+}
+
+#[test]
+fn helpers_are_checked_but_only_value_bindings_are_counted() {
+    let helpers = cli(
+        "mod test:\n    my twice x = x * 2\n    my add(x, y) = x + y\n    my unused() = assert false",
+    );
+    assert!(helpers.status.success(), "{:?}", helpers.stderr);
+    assert_eq!(helpers.stdout, b"test result: 0 passed; 0 failed\n");
+
+    // Classify the left-hand side, even when a value is itself callable.
+    let values = cli(r"mod test named:
+    my twice x = x * 2
+    my inc = \x -> x + 1
+    my answer = 42 assert_eq twice(inc 20)");
+    assert!(values.status.success(), "{:?}", values.stderr);
+    assert_eq!(values.stdout, b"test result: 2 passed; 0 failed\n");
+
+    let invalid = cli("mod test:\n    my unused x = unknown_helper x");
+    assert!(!invalid.status.success());
+    assert!(invalid.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("unknown_helper"));
 }
 
 #[test]

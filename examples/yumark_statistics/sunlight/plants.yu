@@ -21,25 +21,30 @@ pub sample cutoff =
     my means = sample_err::wrap: averages cutoff keep
     {keep, means}
 
-// Only the named checks below belong in the test count.
-my expect cutoff (count, a, b) = case sample(cutoff).means:
-    ok (n, x, y) ->
-        count assert_eq n
-        [a, b] assert_eq [x, y]
-    err e ->
-        say "日照 %{cutoff} 時間以上で %{count} 株を見込んだが、%{e.show}"
-        assert false
-
-my expect_empty cutoff = case sample(cutoff).means:
-    err issue -> case issue:
-        sample_err::empty h -> cutoff assert_eq h
-    ok (n, _, _) ->
-        say "日照 %{cutoff} 時間以上で該当なしを見込んだが、%{n} 株が残った"
-        assert false
-
 mod test sunlight:
-    my all = expect 0 (8, 6.0, 5.5)
-    my tie = expect 1 (6, 7.0, 7.0)
-    my reversal = expect 2 (4, 8.0, 8.5)
-    my last_pair = expect 3 (2, 9.0, 10.0)
-    my no_plants = expect_empty 4
+    my expect cutoff mask (count, a, b) =
+        my {keep, means} = sample cutoff
+        mask assert_eq keep
+        case means:
+            ok (n, x, y) ->
+                count assert_eq n
+                [a, b] assert_eq [x, y]
+            err e ->
+                say "日照 %{cutoff} 時間以上で %{count} 株を見込んだが、%{e.show}"
+                assert false
+
+    my expect_empty cutoff mask =
+        my {keep, means} = sample cutoff
+        mask assert_eq keep
+        case means:
+            err issue -> case issue:
+                sample_err::empty h -> cutoff assert_eq h
+            ok (n, _, _) ->
+                say "日照 %{cutoff} 時間以上で該当なしを見込んだが、%{n} 株が残った"
+                assert false
+
+    my all = expect 0 [true, true, true, true] (8, 6.0, 5.5)
+    my tie = expect 1 [false, true, true, true] (6, 7.0, 7.0)
+    my reversal = expect 2 [false, false, true, true] (4, 8.0, 8.5)
+    my last_pair = expect 3 [false, false, false, true] (2, 9.0, 10.0)
+    my no_plants = expect_empty 4 [false, false, false, false]
