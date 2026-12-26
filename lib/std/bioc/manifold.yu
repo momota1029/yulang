@@ -4,7 +4,7 @@ use std::bioc::{*, check_index}
 use std::bioc::neighbors::*
 use std::bioc::sparse::*
 use std::stats::*
-use std::stats::numeric::{*, ratio}
+use std::stats::numeric::{*, ratio, finite}
 use std::stats::distance::{*, points, distance_reader, valid_distance}
 use std::stats::order::{*, stable_order}
 use std::stats::multivariate::{*, matrix_dimensions}
@@ -22,6 +22,12 @@ pub role EmbeddingDiagnostics 'm:
     pub m.continuity k display = continuity k display m
     pub m.neighborhood_changes k id display = neighborhood_changes k id display m
     pub m.neighborhood_changes_distances k id display = neighborhood_changes_distances k id display m
+    pub m.neighborhood_bounds k relative id display = neighborhood_bounds k relative id display m
+    pub m.neighborhood_bounds_distances k relative id display = neighborhood_bounds_distances k relative id display m
+    pub m.retention_bounds ks relative display = retention_bounds ks relative display m
+    pub m.retention_bounds_at ks relative ids display = retention_bounds_at ks relative ids display m
+    pub m.retention_bounds_distances ks relative display = retention_bounds_distances ks relative display m
+    pub m.retention_bounds_distances_at ks relative ids display = retention_bounds_distances_at ks relative ids display m
     pub m.neighbor_overlap display = neighbor_overlap display m
     pub m.find_knn_distances k = find_knn_distances k m
 impl EmbeddingDiagnostics 'm
@@ -210,11 +216,12 @@ pub find_knn_distances (k:int) space =
     my rows = (0..<n).map row
     neighbor_result {index:[..rows.map: \(x,y) -> x],distance:[..rows.map: \(x,y) -> y],nsubjects:n}
 
+struct ranked_row {order:array int,rank:array int,distance:array float}
 my rank_row n read i =
     my (order,ds) = ordered_row n read i
     my $inverse:array int = [..(0..<n)]
     for j in 0..<n: &inverse[order[j]] = j
-    {order:order,rank:$inverse,distance:ds}
+    ranked_row {order:[..order],rank:$inverse,distance:ds}
 
 pub struct neighbor_shift {
     id:int, original_rank:int, display_rank:int,
@@ -338,3 +345,161 @@ pub embedding_quality_at k ids display original = (embedding_sweep_at [k] ids di
 pub embedding_quality k display original = (embedding_sweep [k] display original)[0]
 pub trustworthiness k display original = (embedding_quality k display original).trustworthiness
 pub continuity k display original = (embedding_quality k display original).continuity
+
+// A boundary is local to the k-th distance, without chaining adjacent
+// near ties. Its cutoff is measured separately in each geometry.
+pub struct neighbor_boundary {
+    cutoff:float, closer:array int, tied:array int, slots:int
+}
+
+pub struct neighborhood_interval {
+    k:int, center:int, subjects:int, original:neighbor_boundary, display:neighbor_boundary,
+    shared:int, min_shared:int, expected_shared:float, max_shared:int
+}
+
+pub struct retention_interval {
+    k:int, subjects:int, ids:array int, shared:array int, min_shared:array int,
+    expected_shared:array float, max_shared:array int,
+    retention:float, lower:float, expected_retention:float, upper:float
+}
+
+struct limits {inside:int,possible:int}
+struct intersections {both:int,left:int,right:int,joint:int,shared:int}
+struct sweep_state {a:limits,b:limits,hits:intersections,level:int}
+struct overlap_counts {shared:int,low:int,average:float,high:int}
+
+my start_limits = limits {inside:0,possible:0}
+my initial_bounds = sweep_state {a:start_limits,b:start_limits,level:0,
+    hits:intersections {both:0,left:0,right:0,joint:0,shared:0}}
+
+my boundary_factor (relative:float) =
+    if not finite relative or relative < 0.0 or relative > 1.0:
+        builtin::abort "bioc: relative tolerance outside [0,1]"
+    1.0-relative
+
+// All four boundaries are monotone in k. Compare by multiplication
+// so zero distances work and a large upper threshold cannot overflow.
+my extend_limits n k factor (prev:limits) (row:ranked_row) =
+    my center = row.distance[row.order[k]]
+    my lower = factor*center
+    my $lo = prev.inside
+    my $hi = if k > prev.possible: k else: prev.possible
+    for j in (prev.inside+1)..<k:
+        if not (row.distance[row.order[j]] < lower): last
+        &lo = j
+    for j in ($hi+1)..<n:
+        if factor*row.distance[row.order[j]] > center: last
+        &hi = j
+    limits {inside:$lo,possible:$hi}
+
+// Count the two new strips of a rank rectangle. The corner new to
+// both strips is included by the first pass alone.
+my grow_bounds n k factor (x:ranked_row) (y:ranked_row) (prev:sweep_state) =
+    my a = extend_limits n k factor prev.a x
+    my b = extend_limits n k factor prev.b y
+    my extend count u v s t =
+        my $hits = count
+        for j in (u+1)..<(s+1):
+            if not (y.rank[x.order[j]] > t): &hits += 1
+        for j in (v+1)..<(t+1):
+            if not (x.rank[y.order[j]] > u): &hits += 1
+        $hits
+    my old = prev.hits
+    my hits = intersections {
+        both:extend old.both prev.a.inside prev.b.inside a.inside b.inside,
+        left:extend old.left prev.a.possible prev.b.inside a.possible b.inside,
+        right:extend old.right prev.a.inside prev.b.possible a.inside b.possible,
+        joint:extend old.joint prev.a.possible prev.b.possible a.possible b.possible,
+        shared:extend old.shared prev.level prev.level k k}
+    sweep_state {a:a,b:b,hits:hits,level:k}
+
+my overlap_limits (state:sweep_state) =
+    my z = state.hits
+    my p = z.left-z.both
+    my q = z.right-z.both
+    my h = z.joint-z.both-p-q
+    my m = state.a.possible-state.a.inside
+    my n = state.b.possible-state.b.inside
+    my a = state.level-state.a.inside
+    my b = state.level-state.b.inside
+    my smaller (u:int) v = if u < v: u else: v
+    my extra (u:int) = if u > 0: u else: 0
+    // Use outside slots first for the lower bound. For the upper
+    // bound hit the opposite mandatory set before the common pool.
+    my low = extra: extra(a-(m-p-h)) + extra(b-(n-q-h)) - h
+    my matched = smaller a p
+    my other = smaller b q
+    my high = matched+other+smaller h (smaller (a-matched) (b-other))
+    my l = ratio a m
+    my r = ratio b n
+    overlap_counts {shared:z.shared,low:z.both+low,high:z.both+high,
+        average:1.0*z.both+l*p+r*q+(l*r)*h}
+
+my boundary_rows k (bound:limits) (row:ranked_row) =
+    my ids from to:array int = [..(from..<to).map: \j -> row.order[j]]
+    neighbor_boundary {cutoff:row.distance[row.order[k]],closer:ids 1 (bound.inside+1),
+        tied:ids (bound.inside+1) (bound.possible+1),slots:k-bound.inside}
+
+pub neighborhood_bounds_distances (k:int) relative id display original =
+    my n = original.point_count
+    if not (n == display.point_count): builtin::abort "bioc: unmatched embedding rows"
+    check_index id n
+    if k < 1 or not (k < n): builtin::abort "bioc: need 0 < k < n"
+    my factor = boundary_factor relative
+    my x = rank_row n (distance_reader original) id
+    my y = rank_row n (distance_reader display) id
+    my state = grow_bounds n k factor x y initial_bounds
+    my s = overlap_limits state
+    neighborhood_interval {k:k,center:id,subjects:n,
+        original:boundary_rows k state.a x,display:boundary_rows k state.b y,
+        shared:s.shared,min_shared:s.low,max_shared:s.high,expected_shared:s.average}
+
+pub neighborhood_bounds k relative id display original =
+    neighborhood_bounds_distances k relative id (points display) (points original)
+
+pub retention_bounds_distances_at (ks:list int) relative (ids:list int) display original =
+    my n = original.point_count
+    if not (n == display.point_count): builtin::abort "bioc: unmatched embedding rows"
+    my factor = boundary_factor relative
+    my q = builtin::length ids
+    my levels = builtin::length ks
+    if levels == 0 or q == 0: builtin::abort "bioc: empty embedding request"
+    for k in ks:
+        if k < 1 or not (k < n): builtin::abort "bioc: need 0 < k < n"
+    for id in ids: check_index id n
+    my order = stable_order ks
+    my a = distance_reader original
+    my b = distance_reader display
+    my blank = overlap_counts {shared:0,low:0,average:0.0,high:0}
+    my $out:array overlap_counts = [..(0..<(q*levels)).map: \_ -> blank]
+    for i in 0..<q:
+        my x = rank_row n a ids[i]
+        my y = rank_row n b ids[i]
+        my $current = initial_bounds
+        for t in order:
+            &current = grow_bounds n ks[t] factor x y $current
+            &out[t*q+i] = overlap_limits $current
+    my results = $out
+    my queries:array int = [..ids]
+    my summary t =
+        my k = ks[t]
+        my scores:array overlap_counts = [..(0..<q).map: \i -> results[t*q+i]]
+        my shared:array int = [..scores.map: \s -> s.shared]
+        my low:array int = [..scores.map: \s -> s.low]
+        my high:array int = [..scores.map: \s -> s.high]
+        my expected:array float = [..scores.map: \s -> s.average]
+        my average (rows:array int) = mean: rows.map: \c -> ratio c k
+        retention_interval {k:k,ids:queries,subjects:n,shared:shared,min_shared:low,max_shared:high,
+            expected_shared:expected,retention:average shared,lower:average low,
+            upper:average high,expected_retention:mean: expected.map: \v -> v/k}
+    my reports:array retention_interval = [..(0..<levels).map summary]
+    reports
+
+pub retention_bounds_distances ks relative display original =
+    retention_bounds_distances_at ks relative [..(0..<original.point_count)] display original
+
+pub retention_bounds_at ks relative ids display original =
+    retention_bounds_distances_at ks relative ids (points display) (points original)
+
+pub retention_bounds ks relative display original =
+    retention_bounds_distances ks relative (points display) (points original)

@@ -64,6 +64,49 @@ theorem advance_shared (k j : Nat) (r : List Nat) :
     simp only [beq_iff_eq, decide_eq_true_eq]
     split <;> split <;> split <;> (try simp only [List.length_cons]) <;> omega
 
+-- Each row has mandatory neighbors plus a boundary pool. The two
+-- pools have h common members. On each side p (resp. q) are mandatory
+-- in the other row, f (resp. g) are absent from that row altogether.
+-- a and b are the numbers of slots still to fill on the two sides.
+def leastExtra (a b f g h : Nat) := (a - f) + (b - g) - h
+def mostExtra (a b p q h : Nat) := min a p + min b q + min h (min (a - p) (b - q))
+
+-- l and r hit the opposite mandatory set. u and v are taken from
+-- the common pool and exactly w of these match each other.
+theorem boundary_limits (a b f g h p q l r u v w : Nat)
+    (left : l + u ≤ a) (right : r + v ≤ b)
+    (roomL : a ≤ l + u + f) (roomR : b ≤ r + v + g)
+    (fixedL : l ≤ p) (fixedR : r ≤ q)
+    (cap : u + v ≤ h + w) (wl : w ≤ u) (wr : w ≤ v) :
+    leastExtra a b f g h ≤ l + r + w ∧ l + r + w ≤ mostExtra a b p q h := by
+  unfold leastExtra mostExtra
+  omega
+
+-- For disjoint choices first use the outside slots, then opposite
+-- ends of the common pool, then the unavoidable mandatory matches.
+theorem boundary_low (a b f g h : Nat) :
+    (a - f - h) + (b - g - h) + (min (a - f) h + min (b - g) h - h) =
+      leastExtra a b f g h := by
+  unfold leastExtra
+  omega
+
+-- To maximize matches first hit mandatory neighbors and then fill
+-- from the same end of the common pool.
+theorem boundary_high (a b p q h : Nat) :
+    min a p + min b q + min (min (a - p) h) (min (b - q) h) =
+      mostExtra a b p q h := by
+  unfold mostExtra
+  omega
+
+-- Two growing rank prefixes. Each new match enters in exactly
+-- one of two strips, including points new on both sides.
+theorem prefix_rectangle (x y a b c d : Nat) (hx : a ≤ c) (hy : b ≤ d) :
+    (if x ≤ c ∧ y ≤ d then 1 else 0 : Nat) =
+      (if x ≤ a ∧ y ≤ b then 1 else 0) +
+      (if a < x ∧ x ≤ c ∧ y ≤ d then 1 else 0) +
+      (if b < y ∧ y ≤ d ∧ x ≤ a then 1 else 0) := by
+  split <;> split <;> split <;> split <;> omega
+
 -- The k worst ranks n-k .. n-1 give the normalization used by
 -- trustworthiness and continuity, where 2*k < n.
 theorem worst_loss (n k : Nat) (h : 2*k < n) :

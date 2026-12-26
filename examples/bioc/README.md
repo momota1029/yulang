@@ -61,7 +61,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | PCAtools 形式の特徴量ファイル、行 ID による予測 | `std::bioc::pcatools_file` | [手引き](files.md#特徴量が行のファイル)、[files/feature_pca.yu](files/feature_pca.yu) |
 | PCAtools 形式の PCA、成分数の選択、後続サンプルの射影 | `std::bioc::pcatools` | [手引き](pcatools.md)、[pcatools.yu](pcatools.yu) |
 | 点・主成分得点の最近傍、半径内の点、相互近傍 | `std::bioc::neighbors` | [手引き](neighbors.md)、[新しい地点の照合](neighbors.yu) |
-| 地図に残った近傍と、離れた点・近づいた点の順位 | `std::bioc::manifold` | [近傍の保存を調べる](manifold.md) |
+| 地図に残った近傍、離れた点・近づいた点の順位、同順位による一致率の幅 | `std::bioc::manifold` | [近傍の保存を調べる](manifold.md) |
 | 同じ行を使う地図、近傍の入れ替わり、順位と一致率の図 | `std::mark::manifold` | [地図を左右に並べて読む](maps.md) |
 | 回転・反転と縮尺、目印の重み、対応を入れ替える検定 | `std::bioc::procrustes` | [二つの配置を重ねる](procrustes.md) |
 | 道沿いの距離と経路、Isomap、代表点の自動選択と追加点の投影 | `std::bioc::isomap` | [曲がった道を展開する](isomap.md) |

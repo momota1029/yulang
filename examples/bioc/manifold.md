@@ -36,7 +36,8 @@ true
 
 `embedding_quality k map original` は上と同じ計算を関数で書いた形。
 `embedding_report` の `ids` は調べた行番号、`subjects` は元の行数 n。
-自分の行は除き、同距離なら小さい行番号を先にする。近傍の大きさは 0 < k < n/2 とする。
+自分の行は除き、計算した距離が等しければ小さい行番号を先にする。
+`embedding_quality` の近傍の大きさは 0 < k < n/2 とする。
 
 | 結果 | 読み方 |
 | --- | --- |
@@ -114,6 +115,69 @@ q 行について s 通りの k を指定しても、距離を読む回数は各
 作業用の順位と出力に必要な領域は合わせて O(n + qs)。
 `find_knn_distances k space` は同じ距離の読み手から近い順に k 点を選び、
 `find_knn` と同じ `neighbor_result` を返す。距離表を [Isomap](isomap.md) に渡すときにも使える。
+
+## 同じ距離の候補を入れ替えたら何点が残るか
+
+元の表で 0 番から距離 1 に 4 点があり、2 点を選ぶ。地図では 1 番が一番近く、
+2 番と 5 番が同じ距離にある。両方で小さい行番号を優先すると 1 番と 2 番が残る。
+元の表で 3 番と 4 番を選ぶと、一致は 0 点になる。
+
+```yulang
+use std::bioc::manifold::*
+
+my original = [[0.0],[1.0],[1.0],[1.0],[1.0],[2.0]]
+my map = [[0.0],[1.0],[2.0],[4.0],[5.0],[2.0]]
+my cut = original.neighborhood_bounds 2 0.0 0 map
+say cut.original.tied
+say cut.display.closer
+say cut.display.tied
+say [cut.original.slots,cut.display.slots]
+say [cut.min_shared,cut.shared,cut.max_shared]
+say cut.expected_shared
+
+my scores = original.retention_bounds_at [2,1,5] 0.0 [0] map
+say: scores.map: \s -> s.expected_retention
+```
+
+```text
+[1, 2, 3, 4]
+[1]
+[2, 5]
+[2, 1]
+[0, 2, 2]
+0.75
+[0.375, 0.25, 1.0]
+```
+
+`neighborhood_bounds k relative id map original` が返す `neighborhood_interval` の
+`original` と `display` は、それぞれの `neighbor_boundary`。k 番目の距離 `cutoff` より
+確実に近い `closer` を先に取り、境目の候補 `tied` から `slots` 個を選ぶ。
+`min_shared` と `max_shared` は選び方を変えて実際に取れる一致数の両端、
+`shared` は元の順位のままの一致数。`expected_shared` は両側で独立に、候補から
+重複なく均等に選んだときの期待値。この例では 1 番が両方に入る確率が 1/2、
+2 番が入る確率が 1/4 で、合わせて 0.75 点になる。
+
+`relative` は 0 から 1 まで。距離 d と境目 c に対して
+min(d,c) ≥ (1−relative) max(d,c) を満たす点を候補とする。
+0 なら計算した距離の完全一致、1 なら自分以外の全点が候補になる。
+近い値を順につなげず、常に c から決める。
+[駅の例](../yumark_statistics/embeddings.yu)では、13 番目の駅から 10、15 番目の
+駅までの距離はどちらも √496 だが、丸めで 4 位と 5 位に分かれる。
+`relative` を 0.000000000001 にすると、4 近傍で UMAP に残るのは延べ 96 駅中
+76～77 駅、t-SNE ではどちらを選んでも 85 駅になる。
+
+`retention_bounds ks relative map original` は、各 k に対し `retention_interval` を返す。
+`retention_bounds_at` では調べる行を絞れる。各行の 4 種の一致数に加え、
+`lower`、`retention`、`expected_retention`、`upper` が、それぞれ最小、通常、期待、最大の
+一致率を表す。各行の境目を独立に選んだ場合の範囲で、標本から推定した信頼区間とは異なる。
+ここでは 0 < k < n。指定した k の順と重複を保つ。距離表や距離を返す関数には
+`neighborhood_bounds_distances`、`retention_bounds_distances`、
+`retention_bounds_distances_at` を使う。
+
+各行を一度だけ整列し、k が大きくなる順に両方の表で `closer` と
+`closer` に `tied` を加えた集合を広げる。4 通りの共通部分の大きさから
+範囲を求めるため、候補の組み合わせを列挙する必要はない。
+[小さい表での検査](../../tools/bioc/compare_neighborhoods.py)では全組み合わせと照合する。
 
 ## 近傍表が手元にあるとき
 

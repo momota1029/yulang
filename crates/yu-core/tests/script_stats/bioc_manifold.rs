@@ -125,6 +125,68 @@ builtin::length (a.neighborhood_changes 6 0 b).lost"#;
 }
 
 #[test]
+fn tied_boundaries_fill_independently_on_the_two_sides() {
+    let body = r#"my x = [[0.0],[1.0],[1.0],[1.0],[1.0],[2.0]]
+my y = [[0.0],[1.0],[2.0],[2.0],[5.0],[2.0]]
+my pair = x.neighborhood_bounds 2 0.0 0 y
+pair.original.closer
+pair.original.tied
+pair.display.closer
+pair.display.tied
+[pair.original.slots,pair.display.slots]
+[pair.min_shared,pair.shared,pair.max_shared]
+my swapped = y.neighborhood_bounds 2 0.0 0 x
+swapped.expected_shared == pair.expected_shared
+my near = [[0.0],[0.25],[0.5],[1.0],[2.0],[3.0]]
+my wide = near.neighborhood_bounds 3 0.5 0 y
+wide.original.closer
+wide.original.tied
+wide.original.slots"#;
+    assert_eq!(
+        roots(&format!("{DATA}{body}")),
+        [
+            "[]",
+            "[1, 2, 3, 4]",
+            "[1]",
+            "[2, 3, 5]",
+            "[2, 1]",
+            "[0, 2, 2]",
+            "true",
+            "[1]",
+            "[2, 3, 4]",
+            "2"
+        ]
+    );
+}
+
+#[test]
+fn duplicate_cuts_read_each_nonself_distance_once_per_geometry() {
+    let body = r#"my $count = 0
+my get i j =
+    &count += 1
+    if i == 0 and j > 0: 0.0 else: builtin::abort "unexpected pair"
+my d = indexed_distances 7 get
+my fits = d.retention_bounds_distances_at [2,5,5,6,3,1] 0.0 [0] d
+$count
+fits.map: \s -> s.min_shared[0]
+fits.map: \s -> s.max_shared[0]
+fits[1].upper
+fits[4].expected_retention
+fits[4].retention"#;
+    assert_eq!(
+        roots(&format!("{DATA}{body}")),
+        [
+            "12",
+            "[0, 4, 4, 6, 0, 0]",
+            "[2, 5, 5, 6, 3, 1]",
+            "1.0",
+            "0.5",
+            "1.0"
+        ]
+    );
+}
+
+#[test]
 fn overlap_handles_two_empty_sets_and_asymmetric_query_sizes() {
     let body = r#"my left = neighbor_result {index:[[3,1],[],[],[1]],distance:[[1,1],[],[],[2]],nsubjects:4}
 my right = neighbor_result {index:[[3,1,0],[],[2],[]],distance:[[1,1,2],[],[1],[]],nsubjects:4}
@@ -152,6 +214,12 @@ fn invalid_diagnostics_fail_before_comparison() {
         ("a.neighborhood_changes 2 (-1) b", "out of bounds"),
         ("a.neighborhood_changes 7 0 b", "0 < k < n"),
         ("a.neighborhood_changes 2 0 [[1.0]]", "unmatched embedding"),
+        ("a.neighborhood_bounds 0 0.0 0 b", "0 < k < n"),
+        ("a.neighborhood_bounds 2 (-0.01) 0 b", "relative tolerance"),
+        ("a.retention_bounds [2] 1.01 b", "relative tolerance"),
+        ("a.retention_bounds [1,7] 0.0 b", "0 < k < n"),
+        ("a.retention_bounds_at [2] 0.1 [] b", "empty embedding"),
+        ("a.retention_bounds_at [2] 0.1 [7] b", "out of bounds"),
         ("x.neighbor_overlap x", "repeated neighbor"),
         ("y.neighbor_overlap y", "unmatched neighbor distances"),
         ("z.neighbor_overlap z", "nonnegative distance"),

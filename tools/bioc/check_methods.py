@@ -542,6 +542,12 @@ my fit = g.louvain
         ("x.trustworthiness 1 y", ""), ("x.continuity 1 y", ""),
         ("x.neighborhood_changes 2 1 y", ".kept[0].id"),
         ("d.neighborhood_changes_distances 3 1 e", ".center"),
+        ("x.neighborhood_bounds 2 0.0 0 y", ".original.tied"),
+        ("d.neighborhood_bounds_distances 3 0.1 1 e", ".max_shared"),
+        ("x.retention_bounds ks 0.0 y", "[0].expected_retention"),
+        ("x.retention_bounds_at ks 0.1 ids y", "[1].lower"),
+        ("d.retention_bounds_distances ks 0.0 e", "[1].min_shared"),
+        ("d.retention_bounds_distances_at ks 0.05 ids e", "[0].upper"),
         ("a.neighbor_overlap b", ".jaccard"),
         ("d.find_knn_distances 2", ".index"),
     ]:

@@ -3601,6 +3601,10 @@ run_cmd do
 #print axioms Yulang.BiocManifold.outside_loss
 #print axioms Yulang.BiocManifold.partition_ranks
 #print axioms Yulang.BiocManifold.advance_shared
+#print axioms Yulang.BiocManifold.boundary_limits
+#print axioms Yulang.BiocManifold.boundary_low
+#print axioms Yulang.BiocManifold.boundary_high
+#print axioms Yulang.BiocManifold.prefix_rectangle
 #print axioms Yulang.BiocManifold.worst_loss
 #print axioms Yulang.BiocManifold.settled
 #print axioms Yulang.BiocManifold.relax
