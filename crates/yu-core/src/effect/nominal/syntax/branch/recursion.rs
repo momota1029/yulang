@@ -8,7 +8,7 @@ mod header;
 mod objects;
 use header::Parameter;
 use objects::Object;
-pub(in super::super) use objects::Objects;
+pub(in super::super) use objects::{Cache as ObjectCache, Objects};
 
 #[derive(Default)]
 pub(in super::super) struct Library {
@@ -103,13 +103,9 @@ impl Library {
         let mut cursor = 0;
         while let Some(&id) = queue.get(cursor) {
             let (object, site) = self.objects[id].take().expect("closed dependency");
-            let (mut f, input) = object.relocatable();
-            let linked = calls(&mut f, input, |target| {
-                *target = activate(*target, &mut queue)
-            });
-            if !linked {
-                return Err(unsupported(&site));
-            }
+            let f = object
+                .relocate(|target| activate(target, &mut queue))
+                .ok_or_else(|| unsupported(&site))?;
             self.functions.push(f);
             self.sites.push(site);
             cursor += 1;
@@ -123,7 +119,7 @@ impl Prelude {
         &self,
         items: impl Iterator<Item = Node>,
         types: &super::super::declarations::Scope,
-        cache: Option<(&Objects, &mut Objects)>,
+        cache: Option<ObjectCache<'_>>,
     ) -> Result<Library, Diagnostic> {
         let mut seen = HashSet::new();
         let mut shadowed = HashSet::new();
@@ -138,22 +134,26 @@ impl Prelude {
             })
             .enumerate()
         {
-            let binding = match cache.as_ref().and_then(|(old, _)| old.header(index, &item)) {
+            let binding = match cache.as_ref().and_then(|cache| cache.header(index, &item)) {
                 Some((name, param, rhs)) => Ok((name, Some(param), rhs)),
                 None => self.recursive_binding(&item, types),
             };
+            let fallback;
             let name = match &binding {
-                Ok((name, ..)) => Some(name.clone()),
-                Err(_) => item
-                    .first_child()
-                    .and_then(|h| h.first_child())
-                    .and_then(|p| p.first_child())
-                    .and_then(|id| super::super::identifier(&id).ok()),
+                Ok((name, ..)) => Some(name),
+                Err(_) => {
+                    fallback = item
+                        .first_child()
+                        .and_then(|h| h.first_child())
+                        .and_then(|p| p.first_child())
+                        .and_then(|id| super::super::identifier(&id).ok());
+                    fallback.as_ref()
+                }
             };
             if let Some(name) = name
                 && !seen.insert(name.clone())
             {
-                shadowed.insert(name);
+                shadowed.insert(name.clone());
             }
             if let Ok((name, Some(param), rhs)) = binding {
                 candidates.push((name, param, rhs));
@@ -170,7 +170,7 @@ impl Prelude {
         // annotation resolution before the ordinary module link.
         let mut edits = cache
             .filter(|_| !aliases)
-            .map(|(old, next)| next.start(old, &candidates));
+            .map(|cache| cache.start(&candidates));
         let mut scope = Scope {
             lib: self,
             types,
@@ -189,8 +189,8 @@ impl Prelude {
             labels: Vec::new(),
             external: None,
         };
-        let mut bodies = Vec::new();
-        let mut sites = Vec::new();
+        let mut bodies = Vec::with_capacity(candidates.len());
+        let mut sites = Vec::with_capacity(candidates.len());
         for (i, (name, param, rhs)) in candidates.into_iter().enumerate() {
             if let Some(hit) = edits.as_mut().and_then(|e| e.load(i, &param, &rhs)) {
                 sites.push((Some(name), rhs));
@@ -235,7 +235,7 @@ impl Prelude {
             sites.push((None, site));
             bodies.push(Some(Object::Owned(body, None)));
         }
-        let mut edges = vec![Vec::new(); bodies.len()];
+        let mut edges = vec![objects::Targets::new(); bodies.len()];
         for (i, body) in bodies.iter_mut().enumerate() {
             if let Some(f) = body
                 && !f.dependencies(&mut edges[i])

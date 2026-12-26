@@ -260,6 +260,10 @@ fn paired_declaration_parse() {
                         (1, 1024)
                     );
                     assert_eq!(stats.reused_components, 1024);
+                    assert_eq!(
+                        (stats.generated_objects, stats.reindexed_objects),
+                        (1, 1024)
+                    );
                 }
                 assert_eq!((stats.solved, stats.reused), (1, 1024));
                 assert_eq!((stats.resolved_functions, stats.reindexed_edges), (1, 1023));

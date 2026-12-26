@@ -4,7 +4,7 @@
 //! Code has separate keys at lowering and specialization.
 //! See QualifiedExecution.Incremental.Code.sound.
 use super::super::super::{
-    branch::recursion::Objects,
+    branch::recursion::{ObjectCache, Objects},
     modules::FileNames,
     surface::{Change, Surface, Update},
 };
@@ -77,6 +77,8 @@ pub struct InferenceStats {
     /// First-order objects eligible for reuse before relocation.
     pub generated_objects: usize,
     pub reused_objects: usize,
+    /// First-order bodies reused under a new logical symbol numbering.
+    pub reindexed_objects: usize,
     /// Specialized stack bodies, including the entry and initializers.
     pub generated_bodies: usize,
     pub reused_bodies: usize,
@@ -189,6 +191,7 @@ impl Incremental {
         self.stats.direct_image = revision.next.bodies.is_straight();
         self.stats.generated_objects = revision.next.objects.generated;
         self.stats.reused_objects = revision.next.objects.reused;
+        self.stats.reindexed_objects = revision.next.objects.reindexed;
         self.stats.reused_dictionaries = revision.next.evidence.finish();
         if result.is_ok() {
             let Revision {
@@ -320,9 +323,12 @@ impl Revision<'_> {
             .then_some((&self.old.bodies, &mut self.next.bodies))
     }
 
-    pub(in super::super) fn objects(&mut self) -> Option<(&Objects, &mut Objects)> {
-        self.reuse_code
-            .then_some((&self.old.objects, &mut self.next.objects))
+    pub(in super::super) fn objects(&mut self) -> Option<ObjectCache<'_>> {
+        self.reuse_code.then_some(ObjectCache {
+            old: &self.old.objects,
+            next: &mut self.next.objects,
+            fresh: matches!(self.change, Some(Change::Declaration { fresh: true, .. })),
+        })
     }
 
     pub(in super::super) fn prepare(

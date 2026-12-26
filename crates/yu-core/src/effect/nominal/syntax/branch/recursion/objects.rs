@@ -1,81 +1,146 @@
 //! First-order functions still use logical symbols here. A cached
 //! object has no source locations, runtime addresses or lifted arms.
-use super::super::super::{K, children, one};
+use super::super::super::{K, children, one, script::same_tree};
 use super::{Function, Node, Parameter, Rc, Union, calls};
 use rowan::GreenNode;
+use smallvec::SmallVec;
 
 #[derive(Default)]
 pub(in super::super::super) struct Objects {
     names: Rc<Vec<String>>,
-    slots: Vec<Option<Rc<Lowered>>>,
+    slots: Vec<Option<Saved>>,
     pub generated: usize,
     pub reused: usize,
+    pub reindexed: usize,
+}
+
+pub(in super::super::super) struct Cache<'a> {
+    pub old: &'a Objects,
+    pub next: &'a mut Objects,
+    // Local parsing certified one new binding, with no occurrence of its
+    // name anywhere in the old flat script (including prelude reads).
+    pub fresh: bool,
 }
 
 pub(super) struct Edits<'a> {
-    old: &'a [Option<Rc<Lowered>>],
+    old: &'a [Option<Saved>],
     next: &'a mut Objects,
+    gap: Option<usize>,
 }
 
 pub(super) enum Object {
     Owned(Function, Option<Union>),
-    Shared(Rc<Lowered>),
+    Shared(Saved),
 }
 
-pub(super) struct Lowered {
+// The code carries the call operands from its original lowering. Both
+// graph construction and linking use the current row in calls() order.
+#[derive(Clone)]
+pub(super) struct Saved {
+    body: Rc<Lowered>,
+    targets: Targets,
+}
+
+pub(super) type Targets = SmallVec<[usize; 2]>;
+
+struct Lowered {
     header: GreenNode,
     param: Parameter,
     rhs: GreenNode,
     code: Function,
-    targets: Vec<usize>,
 }
 
-impl Objects {
+impl<'a> Cache<'a> {
     // A type alias can change independently of the header. Resolve typed
     // headers again and compare the resulting parameter before reusing IR.
     pub(super) fn header(&self, i: usize, item: &Node) -> Option<(String, Parameter, Node)> {
-        let entry = self.slots.get(i)?.as_ref()?;
-        if entry.param.annotated() {
+        // Binding ordinals are only hints. A shifted header must pass
+        // exactly the same check as a hit at its original position.
+        let lookup = |i: usize| {
+            let entry = &self.old.slots.get(i)?.as_ref()?.body;
+            (!entry.param.annotated()).then_some((i, entry))
+        };
+        let first = lookup(i);
+        let shifted = if self.fresh {
+            i.checked_sub(1).and_then(lookup)
+        } else {
+            None
+        };
+        if first.is_none() && shifted.is_none() {
             return None;
         }
         let [head, body] = children(item, [K::BindingHeader, K::BindingBody]).ok()?;
-        if &*entry.header != head.green().as_ref() {
-            return None;
-        }
+        let (slot, entry) = first
+            .into_iter()
+            .chain(shifted)
+            .find(|(_, entry)| same_tree(&entry.header, &head.green()))?;
+        let name = self.old.names[slot].clone();
+        let param = entry.param.clone();
         let rhs = one(&body, K::OperatorChain).ok()?;
-        Some((self.names[i].clone(), entry.param.clone(), rhs))
+        Some((name, param, rhs))
     }
 
-    pub(super) fn start<'a>(
-        &'a mut self,
-        old: &'a Self,
-        candidates: &[(String, Parameter, Node)],
-    ) -> Edits<'a> {
-        self.slots.resize(candidates.len(), None);
-        let old = if old
+    pub(super) fn start(self, candidates: &[(String, Parameter, Node)]) -> Edits<'a> {
+        let Self { old, next, fresh } = self;
+        next.slots.resize(candidates.len(), None);
+        let mut gap = None;
+        let slots = if old
             .names
             .iter()
             .eq(candidates.iter().map(|(name, ..)| name))
         {
-            self.names = old.names.clone();
+            next.names = old.names.clone();
             &old.slots[..]
         } else {
-            self.names = Rc::new(candidates.iter().map(|(name, ..)| name.clone()).collect());
-            &[]
+            let names: Vec<_> = candidates.iter().map(|(name, ..)| name.clone()).collect();
+            if fresh {
+                gap = insertion(&old.names, &names);
+            }
+            next.names = Rc::new(names);
+            if gap.is_some() { &old.slots[..] } else { &[] }
         };
-        Edits { old, next: self }
+        Edits {
+            old: slots,
+            next,
+            gap,
+        }
     }
+}
+
+// Private shadows, values and unsupported parameters can all disappear
+// during candidate selection. Only compare the filtered, unique names.
+fn insertion(old: &[String], new: &[String]) -> Option<usize> {
+    if new.len() != old.len() + 1 {
+        return None;
+    }
+    let at = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    (old[at..] == new[at + 1..]).then_some(at)
 }
 
 impl Edits<'_> {
     pub(super) fn load(&mut self, i: usize, param: &Parameter, rhs: &Node) -> Option<Object> {
-        let entry = self.old.get(i)?.as_ref()?;
-        if &entry.param != param || &*entry.rhs != rhs.green().as_ref() {
+        let prev = match self.gap {
+            Some(at) if i == at => return None,
+            Some(at) if i > at => i - 1,
+            _ => i,
+        };
+        let entry = self.old.get(prev)?.as_ref()?;
+        if &entry.body.param != param || !same_tree(&entry.body.rhs, &rhs.green()) {
             return None;
         }
-        self.next.slots[i] = Some(entry.clone());
-        self.next.reused += 1;
-        Some(Object::Shared(entry.clone()))
+        let mut saved = entry.clone();
+        if let Some(at) = self.gap {
+            // Remap the last successful row, even when its code has
+            // already survived several insertions.
+            for t in &mut saved.targets {
+                *t += usize::from(*t >= at);
+            }
+            self.next.reindexed += 1;
+        } else {
+            self.next.reused += 1;
+        }
+        self.next.slots[i] = Some(saved.clone());
+        Some(Object::Shared(saved))
     }
 
     pub(super) fn save(
@@ -85,20 +150,22 @@ impl Edits<'_> {
         rhs: &Node,
         mut code: Function,
     ) -> Object {
-        let mut targets = Vec::new();
+        let mut targets = Targets::new();
         if !calls(&mut code, None, |t| targets.push(*t)) {
             return Object::Owned(code, param.input);
         }
         let Some(head) = rhs.parent().and_then(|body| body.prev_sibling()) else {
             return Object::Owned(code, param.input);
         };
-        let entry = Rc::new(Lowered {
-            header: head.green().into_owned(),
-            param,
-            rhs: rhs.green().into_owned(),
-            code,
+        let entry = Saved {
+            body: Rc::new(Lowered {
+                header: head.green().into_owned(),
+                param,
+                rhs: rhs.green().into_owned(),
+                code,
+            }),
             targets,
-        });
+        };
         self.next.generated += 1;
         self.next.slots[i] = Some(entry.clone());
         Object::Shared(entry)
@@ -106,7 +173,7 @@ impl Edits<'_> {
 }
 
 impl Object {
-    pub(super) fn dependencies(&mut self, edges: &mut Vec<usize>) -> bool {
+    pub(super) fn dependencies(&mut self, edges: &mut Targets) -> bool {
         match self {
             Self::Owned(f, _) => calls(f, None, |target| edges.push(*target)),
             Self::Shared(e) => {
@@ -117,10 +184,72 @@ impl Object {
     }
 
     // Only reachable objects need a private copy for address patching.
-    pub(super) fn relocatable(self) -> (Function, Option<Union>) {
+    pub(super) fn relocate(self, mut address: impl FnMut(usize) -> usize) -> Option<Function> {
         match self {
-            Self::Owned(f, input) => (f, input),
-            Self::Shared(e) => (e.code.clone(), e.param.input),
+            Self::Owned(mut f, input) => calls(&mut f, input, |t| *t = address(*t)).then_some(f),
+            Self::Shared(e) => {
+                let mut f = e.body.code.clone();
+                let input = e.body.param.input;
+                let mut targets = e.targets.iter();
+                let linked = calls(&mut f, input, |t| {
+                    *t = address(*targets.next().expect("saved call operand"));
+                });
+                debug_assert!(targets.next().is_none());
+                linked.then_some(f)
+            }
         }
+    }
+}
+
+#[test]
+fn split_a_recursive_pair_then_link_in_a_different_order() {
+    use super::Prelude;
+    let lib = Prelude::standard().unwrap();
+    let mut old = Objects::default();
+    for (step, source) in [
+        "our a x = b (b (a x))\nour b x = a x",
+        "our a x = b (b (a x))\nour mid x = x\nour b x = a x",
+        "our top x = x\nour a x = b (b (a x))\nour mid x = x\nour b x = a x",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let root = lib.parse(source.into()).unwrap();
+        let mut next = Objects::default();
+        let mut library = lib
+            .recursive_library(
+                root.children(),
+                &lib.exports,
+                Some(Cache {
+                    old: &old,
+                    next: &mut next,
+                    fresh: step > 0,
+                }),
+            )
+            .unwrap();
+        let a = usize::from(step == 2);
+        let b = step + 1;
+        if step > 0 {
+            assert_eq!(next.reindexed, step + 1);
+            let prev = old.slots.last().unwrap().as_ref().unwrap();
+            let now = next.slots[b].as_ref().unwrap();
+            assert!(Rc::ptr_eq(&prev.body, &now.body));
+        }
+        assert_eq!(
+            next.slots[a].as_ref().unwrap().targets.as_slice(),
+            [b, b, a]
+        );
+        assert_eq!(next.slots[b].as_ref().unwrap().targets.as_slice(), [a]);
+        assert_eq!(library.compiled.iter().filter(|&&yes| yes).count(), 2);
+        assert!(library.compiled[a] && library.compiled[b]);
+        assert_eq!(library.activate(b).unwrap(), 1);
+        assert_eq!(library.activate(a).unwrap(), 2);
+        assert_eq!(library.functions.len(), 2);
+        for (f, expected) in library.functions.iter_mut().zip([&[2][..], &[1, 1, 2]]) {
+            let mut actual = Vec::new();
+            assert!(calls(f, None, |t| actual.push(*t)));
+            assert_eq!(actual, expected);
+        }
+        old = next;
     }
 }

@@ -1989,7 +1989,7 @@ fn single(n: &Node) -> Check<Node> {
 
 // Derived GreenNode equality recurses through the entire tree. Keep
 // just the current pair of paths for deep bodies and patterns.
-fn same_tree(left: &rowan::GreenNodeData, right: &rowan::GreenNodeData) -> bool {
+pub(super) fn same_tree(left: &rowan::GreenNodeData, right: &rowan::GreenNodeData) -> bool {
     use rowan::NodeOrToken::{Node, Token};
     if std::ptr::eq(left, right) {
         return true;
