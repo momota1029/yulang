@@ -1,7 +1,7 @@
 // Logical drawing units, seconds and equal masses. Gravity points down
 // for a positive y component. The caller chooses a small fixed time step.
 use std::mark::drawing::{point, pt, offset}
-use std::stats::numeric::{finite, magnitude, root}
+use std::stats::numeric::{finite, root}
 
 pub struct bounds {lo:point, hi:point, gravity:point, restitution:float}
 pub struct body {center:point, radius:float, velocity:point, fixed:bool}
@@ -37,17 +37,17 @@ my integrate(box:bounds, dt:float, b:body) =
         if not (valid p and valid v): builtin::abort "physics: motion overflow"
         ball p b.radius v
 
-// Cancel a slow approach due to gravity without bouncing or emitting
-// another impact at every step of a resting contact.
-my response(speed:float, gravity:float, restitution:float) =
+// Only acceleration into the contact can cause repeated resting hits.
+// Gravity cancels in the relative velocity of two falling balls.
+my response(speed:float, closing_gain:float, restitution:float) =
     if not (speed > 0): (0.0,0.0)
-    else if speed > 2*magnitude(gravity):
+    else if speed > 2*closing_gain:
         (speed*(1+restitution), speed)
     else: (speed, 0.0)
 
 my wall(lo:float, hi:float, x:float, v:float, r:float, gravity:float, restitution:float) =
     if not (x > lo+r):
-        my (kick,speed) = response(-v,gravity,restitution)
+        my (kick,speed) = response(-v,-gravity,restitution)
         (lo+r,v+kick,speed,lo)
     else if not (x < hi-r):
         my (kick,speed) = response v gravity restitution
@@ -67,14 +67,16 @@ my shift(p:point, axis:point, d:float) = offset(p,d*axis.x,d*axis.y)
 my correct(b:body, axis:point, travel:float, kick:float) =
     ball(shift b.center axis travel, b.radius, shift b.velocity axis kick)
 
-// A single ordered pass. A peg takes no impulse, two moving disks
-// split the correction and the change in relative velocity equally.
-pub advance(box:bounds, dt:float, bodies:list body) =
+my check_step(box:bounds, dt:float) =
     if not (valid box.lo and valid box.hi and box.lo.x < box.hi.x and box.lo.y < box.hi.y):
         builtin::abort "physics: expected ordered finite arena corners"
     if not (valid box.gravity and finite box.restitution) or box.restitution < 0 or box.restitution > 1:
         builtin::abort "physics: expected finite gravity and restitution in [0,1]"
     if not finite dt or dt < 0: builtin::abort "physics: expected nonnegative finite seconds"
+
+// A single ordered pass. A peg takes no impulse, two moving disks
+// split the correction and the change in relative velocity equally.
+my integrate_step(box:bounds, dt:float, bodies:list body) =
     if dt == 0: motion {bodies, impacts:[]}
     else:
         my gx = dt*box.gravity.x
@@ -97,7 +99,8 @@ pub advance(box:bounds, dt:float, bodies:list body) =
                 my vx = a.velocity.x-b.velocity.x
                 my vy = a.velocity.y-b.velocity.y
                 my axis = normal dx dy vx vy distance
-                my (kick,speed) = response(-vx*axis.x-vy*axis.y, gx*axis.x+gy*axis.y, box.restitution)
+                my gain = if b.fixed: -gx*axis.x-gy*axis.y else: 0.0
+                my (kick,speed) = response(-vx*axis.x-vy*axis.y, gain, box.restitution)
                 my share = if b.fixed: 1.0 else: 0.5
                 my travel = (r-distance)*share
                 my moved = correct a axis travel (kick*share)
@@ -114,3 +117,22 @@ pub advance(box:bounds, dt:float, bodies:list body) =
             if sx > 0: &hits += [impact {a:i,b:-1,position:pt edge_x y,speed:sx}]
             if sy > 0: &hits += [impact {a:i,b:-1,position:pt x edge_y,speed:sy}]
         motion {bodies:$out, impacts:$hits}
+
+pub advance(box:bounds, dt:float, bodies:list body) =
+    check_step box dt
+    integrate_step box dt bodies
+
+// dt is the duration of one step. Keep intermediate impacts in order,
+// even if a ball has already left its contact by the end of the frame.
+pub advance_steps(box:bounds, dt:float, steps:int, bodies:list body) =
+    check_step box dt
+    if steps < 0: builtin::abort "physics: expected a nonnegative step count"
+    if steps == 0 or dt == 0: motion {bodies, impacts:[]}
+    else:
+        my $current = bodies
+        my $hits:list impact = []
+        for _ in 0..<steps:
+            my step = integrate_step box dt $current
+            &current = step.bodies
+            if builtin::length step.impacts > 0: &hits += step.impacts
+        motion {bodies:$current, impacts:$hits}

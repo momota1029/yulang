@@ -20,27 +20,43 @@ my start x =
     my lane = if x < 54: 54.0 else if x > 746: 746.0 else: x
     pins + [ball(pt lane 126,14,pt 0 0)]
 
-my board(lit:list bool, count:int) =
+struct tally {lit:list bool, count:int, drops:int, gained:int}
+my first = tally {lit:[false,false,false,false,false], count:0, drops:1, gained:0}
+
+my credit(score:tally, pin:int) =
+    if score.lit[pin]: score
+    else:
+        my $on = score.lit
+        &on[pin] = true
+        tally {lit:$on, count:score.count+1, drops:score.drops, gained:score.gained+1}
+
+my board(score:tally) =
     drawing 800 520:
         fill dark: rect(pt 0 0,pt 800 520)
         label mint 40 35 13 "YULANG    /    02"
         label cream 38 79 38 "CHIMES"
+        label mint 370 36 13 "THIS DROP"
+        label gold 370 78 32: "+" + score.gained.show
+        label mint 510 36 13 "DROPS"
+        label cream 510 78 32 score.drops.show
         label mint 628 36 13 "PINS"
-        label cream 628 78 32: count.show + " / 5"
+        label cream 628 78 32: score.count.show + " / 5"
         fill bed: rect(room.lo,room.hi)
         for i in 0..<5:
             my p = pins[i].center
             paint pen(width=1,dash=4,gap=7,line_ink): line(pt p.x 142,p)
             fill line_ink: circle(pt p.x 125,3)
             fill dark: circle(offset p 0 5,30)
-            my color = if lit[i]: mint else: gold
+            my color = if score.lit[i]: mint else: gold
             ring color 2 p 28
             fill color: circle p 21
             fill bed: circle p 6
             label color (p.x-5) (p.y+55) 15 (i+1).show
         fill gold: rect(pt 40 448,pt 760 451)
-        if count == 5: label mint 40 488 19 "All five lit!    Click to play again."
-        else: label cream 40 488 18 "Click to drop a marble.    Light all five pins."
+        if score.count == 5:
+            my unit = if score.drops == 1: "drop" else: "drops"
+            label mint 40 488 19 "All five lit in %{score.drops} %{unit}!    Click to play again."
+        else: label cream 40 488 18 "Click to drop a marble.    Light all five pins in as few drops as you can."
 
 // The two pictures share one coordinate system. Reuse the pin drawing
 // between hits and append only the contact ring and marble each frame.
@@ -57,37 +73,30 @@ my sound(hit:impact) =
     if hit.b < 0: tone(gain=level*0.6,pan=side,145,90)
     else: tone(gain=level,pan=side,pitches[hit.b],320)
 
-my dark_pins = [false,false,false,false,false]
-my initial = board dark_pins 0
-my play last_time remainder disks lit count background pulse age =
+my play last_time remainder disks score background pulse age =
     my now = next_frame()
     my elapsed = now-last_time
     // Carry the fraction of a step. Limit catch-up after a long pause.
     my budget = remainder + (if elapsed > 50: 50 else: elapsed)
-    my $balls = disks
-    my $on = lit
-    my $score = count
+    my step = advance_steps room 0.01 std::int::div(budget,10) disks
+    my $current = score
     my $flash = pulse
     my $since = age+elapsed
-    for _ in 0..<std::int::div(budget,10):
-        my step = advance room 0.01 $balls
-        &balls = step.bodies
-        for hit in step.impacts:
-            if hit.speed < 55: next
-            sound hit
-            &flash = hit.position
-            &since = 0
-            if hit.b < 0: next
-            if not $on[hit.b]:
-                &on[hit.b] = true
-                &score += 1
-    my back = if $score == count: background else: board $on $score
-    present: frame back $balls[5].center $flash $since
+    for hit in step.impacts:
+        if hit.b < 0 and hit.speed < 55: next
+        if not (hit.b < 0): &current = credit $current hit.b
+        sound hit
+        &flash = hit.position
+        &since = 0
+    my back = if $current.count == score.count: background else: board $current
+    present: frame back step.bodies[5].center $flash $since
     case poll_click():
-        nil -> play now std::int::mod(budget,10) $balls $on $score back $flash $since
+        nil -> play now std::int::mod(budget,10) step.bodies $current back $flash $since
         just p ->
-            if $score == 5: play(now,0,start p.x,dark_pins,0,initial,p,180)
-            else: play(now,0,start p.x,$on,$score,back,p,180)
+            my next_score =
+                if $current.count == 5: first
+                else: tally {lit:$current.lit, count:$current.count, drops:$current.drops+1, gained:0}
+            play(now,0,start p.x,next_score,board next_score,p,180)
 
 window 800 520:
-    play(next_frame(),0,start 389,dark_pins,0,initial,pt 0 0,180)
+    play(next_frame(),0,start 389,first,board first,pt 0 0,180)

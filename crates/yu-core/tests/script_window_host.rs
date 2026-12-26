@@ -334,3 +334,55 @@ fn a_pin_rings_once_on_impact_even_when_presenting_the_same_instant_again() {
     );
     assert!(closed.get());
 }
+
+#[test]
+fn one_drop_can_light_three_pins_including_a_quiet_glancing_hit() {
+    use std::{cell::Cell, rc::Rc};
+    let script = compile(include_str!("../../../examples/window/chimes.yu"));
+    let closed = Rc::new(Cell::new(false));
+    let done = closed.clone();
+    let mut elapsed = 0;
+    let mut dropped = false;
+    let mut pins = Vec::new();
+    let mut last = String::new();
+    with_window_host(
+        move |message| {
+            let reply = match message {
+                "open 800 520" => "",
+                "frame" => {
+                    elapsed += 50;
+                    assert!(elapsed < 2300);
+                    return Ok(elapsed.to_string());
+                }
+                "poll" if !dropped => {
+                    dropped = true;
+                    "174 120"
+                }
+                "poll" if elapsed >= 2000 => "closed",
+                "poll" => "-1 -1",
+                "close" => {
+                    assert!(last.contains(" 3 / 5"));
+                    assert!(last.contains(" +3"));
+                    assert_eq!(pins, [392.0, 740.0, 587.0]);
+                    done.set(true);
+                    ""
+                }
+                req if req.starts_with("tone ") => {
+                    let hz: f32 = req.split_whitespace().nth(1).unwrap().parse().unwrap();
+                    if hz != 145.0 {
+                        pins.push(hz);
+                    }
+                    ""
+                }
+                req => {
+                    assert!(req.starts_with("present 800.0 520.0\t"));
+                    last = req.to_owned();
+                    ""
+                }
+            };
+            Ok(reply.into())
+        },
+        || assert!(output(&script, Host::Native).unwrap().is_empty()),
+    );
+    assert!(closed.get());
+}

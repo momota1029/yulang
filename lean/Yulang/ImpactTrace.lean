@@ -66,4 +66,27 @@ theorem replay (s : State World Sound) (a b : List (Event Input))
     a.foldl (step advance select) s = b.foldl (step advance select) s := by
   rw [accounting, accounting, same]
 
+private theorem simulate_append (w : World) (xs ys : List Input) :
+    let a := simulate advance w xs
+    let b := simulate advance a.1 ys
+    simulate advance w (xs ++ ys) = (b.1, a.2 ++ b.2) := by
+  induction xs generalizing w with
+  | nil => simp [simulate]
+  | cons x xs ih => simp [simulate, ih, List.append_assoc]
+
+private theorem flatten_steps (w : World) (frames : List (List Input)) :
+    simulate (simulate advance) w frames = simulate advance w frames.flatten := by
+  induction frames generalizing w with
+  | nil => rfl
+  | cons xs rest ih => simp [simulate, ih, simulate_append]
+
+/-- A frame may take any number of steps, including zero. Emitting its
+ordered impacts together preserves the final state and the request log
+of the individual ticks, provided their inputs agree in order. -/
+theorem batching (s : State World Sound) (frames : List (Event (List Input)))
+    (ticks : List (Event Input))
+    (same : (frames.filterMap Event.input?).flatten = ticks.filterMap Event.input?) :
+    frames.foldl (step (simulate advance) select) s = ticks.foldl (step advance select) s := by
+  simp only [accounting, flatten_steps, same]
+
 end Yulang.ImpactTrace

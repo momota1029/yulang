@@ -117,3 +117,51 @@ say: builtin::length pause.impacts
         );
     }
 }
+
+#[test]
+fn shared_gravity_cannot_dampen_a_free_fall_collision_or_a_ceiling_hit() {
+    let output = run(r#"
+my box = arena(pt 0 0, pt 100 100, pt 0 32, 1)
+my pair = [ball(pt 50 20,5,pt 0 4), ball(pt 50 30.5,5,pt 0 0)]
+my step = advance box 0.125 pair
+for b in step.bodies:
+    say b.velocity.y
+for hit in step.impacts:
+    say "%{hit.position.y} %{hit.speed}"
+my rising = ball(pt 50 5.5,5,pt(0,-8))
+my ceiling = advance box 0.125 [rising]
+say ceiling.bodies[0].velocity.y
+say: builtin::length ceiling.impacts
+my under = advance box 0.125 [ball(pt 50 60.5,5,pt(0,-8)), peg(pt 50 50,5)]
+say under.bodies[0].velocity.y
+say: builtin::length under.impacts
+my above = advance box 0.125 [ball(pt 50 40,5,pt 0 0), peg(pt 50 50,5)]
+say above.bodies[0].velocity.y
+say: builtin::length above.impacts
+"#)
+    .unwrap();
+    assert_eq!(output, "4.0\n8.0\n26.0 4.0\n4.0\n1\n4.0\n1\n0.0\n0\n");
+}
+
+#[test]
+fn fixed_steps_keep_intermediate_peg_and_wall_hits_in_order() {
+    let output = run(r#"
+my disks = [ball(pt 20 50,5,pt 320 0), peg(pt 50 50,5)]
+my pause = advance_steps room 0.015625 0 disks
+say pause.bodies[0].center.x
+say: builtin::length pause.impacts
+my frame = advance_steps room 0.015625 12 pause.bodies
+for hit in frame.impacts:
+    say "%{hit.b} %{hit.position.x} %{hit.speed}"
+say frame.bodies[0].center.x
+say frame.bodies[0].velocity.x
+"#)
+    .unwrap();
+    assert_eq!(output, "20.0\n0\n1 45.0 320.0\n-1 0.0 320.0\n10.0\n320.0\n");
+    assert!(
+        matches!(run("advance_steps room 0.01 (-1) []"), Err(RunError::Abort(msg)) if msg.contains("step count"))
+    );
+    assert!(
+        matches!(run("advance_steps room (-0.01) 0 []"), Err(RunError::Abort(msg)) if msg.contains("seconds"))
+    );
+}
