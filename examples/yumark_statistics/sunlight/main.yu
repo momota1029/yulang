@@ -33,14 +33,6 @@ my summary data = case data.means:
         my longest = plants.hours.fold 0: \x y -> if x > y: x else: y
         "該当する株はない（0 株）。下限を %{longest} 時間以下にすると比較できる"
 
-my compare cutoff =
-    my data = sample cutoff
-    my label = cutoff.show
-    fragment '{日照 \label; 時間以上。\summary(data)。
-
-\weights(plants, data)
-}
-
 write_japanese(running="日照と肥料", em=12, chars=36, lines=31, leading=21, manuscript::get())
 
 ...
@@ -48,6 +40,13 @@ write_japanese(running="日照と肥料", em=12, chars=36, lines=31, leading=21,
 \title: どちらの株が重い？
 
 日照時間ごとに 2 株ずつ、肥料 A と B に分けて育てた。架空の 8 株から日当たりのよい株だけを選ぶと、平均の重さはどう変わるだろうか。
+
+\my compare cutoff:
+    \my data = sample cutoff;
+    \my label = cutoff.show;
+    日照 \label; 時間以上。\summary(data)。
+
+    \weights(plants, data)
 
 \compare(hours)
 

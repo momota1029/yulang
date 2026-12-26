@@ -17,7 +17,7 @@ Status: Draft
 ### 二つの書き方を残す理由
 
 - **段落と図をまとめて繰り返す。** `\compare(2)` は原稿で定義した関数の呼び出し。
-  `sample` を一度呼び、得たレコードを本文と作図に渡す。`fragment` が印刷用の段落列に組む。
+  描くたびに `sample` を一度呼び、得たレコードを本文と作図に渡す。
 - **文章の流れに合わせて配置する。** `\my data = sample 2;` と束縛し、文中に `\summary(data)`、
   別の段落に `\weights(plants, data)` と書く。間に解釈を挟める。
   [文書内の定義](../../spec/yumark.md#文書内の定義と作図方針確定)は描画ごとに評価する。
@@ -34,40 +34,45 @@ Status: Draft
 一方、ボタンの指定が「強い日差し」なら、原稿の作成者に入力と記入例「2 時間以上」を示して組版を止める。
 条件を読み取れなかったときに「該当なし」と報告すると、読み手がデータの性質だと取り違えてしまう。
 
-### 波括弧で文書を返す関数〔評価時点は確定、実行用の記法は未実装〕
+### 字下げで文書を作り、置いたところで描く〔2026-12-26 のユーザー決定〕
 
-2026-12-26 のユーザー決定。`\my compare h { … }` を定義したとき、
-`my d = compare 2` は文書値を返す。本体に書いた集計はこの時点では走らない。
-`d` を二度描けば、集計も二度走る。[引用と評価](../../spec/yumark.md#引用と評価確定)と同じ扱いである。
-
-[8 株の原稿](../../examples/yumark_statistics/sunlight/main.yu)の `compare` は、呼び出したときに
-集計と組版を行う。描画のたびに集計する形を既存の Yulang で試すには、同じ原稿で
-`compare` の定義を次のように置き換え、末尾の `\compare(hours)` を空行で区切った
-二つの `\fragment(d)` に置き換える。
+[8 株の原稿](../../examples/yumark_statistics/sunlight/main.yu)では、一段落と一枚の図を
+関数の本文にまとめる。行末の `:` と字下げで、[波括弧と同じ文書](../../spec/yumark.md#字下げで渡す文書確定実行用の文書)を書ける。
 
 ```yulang
-my compare h (format: paper) =
-    my data = sample h
-    my body = '{\summary(data)。
+\my compare cutoff:
+    \my data = sample cutoff;
+    \my label = cutoff.show;
+    日照 \label; 時間以上。\summary(data)。
 
-\weights(plants, data)}
-    body format
+    \weights(plants, data)
 
-my d = compare 2
+\compare(hours)
 ```
 
-ここでは印刷用の描画先を明示した。`compare 2` は描画先を待つ関数であり、
-`\fragment(d)` ごとに `sample 2` を一度呼ぶ。各段落の「A が 8.0 g、B が 8.5 g」と
-その下の図は同じ集計結果を使う。この例で描画先を `paper` に絞ることは、
-波括弧形の要件には含めない。
+`\my d = compare 2;` は文書値を束縛する。この時点では集計しない。
+空行で区切った二段落にそれぞれ `\d` と書けば、[周囲の描画先で二度描く](../design/yumark-typesetting.md#文書を返す局所関数2026-12-26)。
+一度描くごとに `sample 2` を一度呼ぶ。その段落の「A が 8.0 g、B が 8.5 g」と
+下に続く図は同じ集計結果を使う。
+
+[LaTeX の取り込み](../../crates/yu-core/src/yumark/tex_draft.rs)でも、定理や証明の本文が
+次の行から始まるときは `\theorem:odd:` や `\proof:` の下に本文を字下げする。
+同じ行から始まる場合と空の文書には波括弧を使う。
+[往復の検査](../../crates/yu-core/tests/tex_draft.rs)では、参照先、数式とマクロの原稿位置、
+LaTeX に書き出したときの本文を調べる。
 
 ### 次に比べる案〔未決〕
 
-1. **文書値を本文に置く。** 文書値を返す関数を `\compare(2)` と単独の段落に書いたとき、
-   周囲の描画先でそのまま描く案と、描画を明示する案を比べる。
-   [停止距離の原稿](../../examples/yumark_statistics/main.yu)でも、時速 14 マイルで 4 件、
-   25 マイルで 1 件、5 マイルで 0 件の説明と図をそれぞれ一つの式から出せるかを見る。
-2. **テストを例として読めるようにする。** [テストモジュールの仕様](../../spec/02-declarations.md)（§2.3）では
+1. **同じ定義を別のデータで試す。** [停止距離の原稿](../../examples/yumark_statistics/main.yu)でも、
+   時速 14 マイルで 4 件、25 マイルで 1 件、5 マイルで 0 件の説明と図をそれぞれ一つの式から出せるかを見る。
+2. **列の式を短くする。** [列のレコードの試作](../ideas/2026-12-23-statistical-expressions.md)で、
+   同じ 8 株を `my {y, x, group} = data` と分解する。現在の `model y (x * group)` と候補の
+   `y ~ x * group` を並べ、どの列で選び、重さを何で説明するか読み取れるか比べる。
+3. **エラーから書き直せるようにする。** 0 件は本文と図で表す。条件の読み違いなら入力箇所と記入例を示す。
+   空の標本を集計関数自身がどう伝えるか、どの段で回復するかは未決。
+   原稿で `\my compare h:` の直後に字下げがない場合も、開始行と本文を置く位置を
+   一緒に示せるかを試す。診断には短い原稿の修正例を添える案がある。
+4. **テストを例として読めるようにする。** [テストモジュールの仕様](../../spec/02-declarations.md)（§2.3）では
    中の束縛がそれぞれ一件になる。[現行の実行器](../../crates/yu-core/src/effect/nominal/syntax/script/test_runner.rs)は
    関数の束縛も本体を呼ばずに一件と数える。作例では補助関数を外に置き、
    `my tie = expect 1 (6, 7.0, 7.0)` と `my no_plants = expect_empty 4` を並べた。
