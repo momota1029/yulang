@@ -49,9 +49,9 @@ pub email(d: _ -> [typography] _) = article_tail "contact" (article_summary "ema
 pub heading level key title =
     my align = if level == 1: "center" else: "left"
     paragraph(article_heading level key title, para {align:align,indent:0,before:0})
-my rich_heading depth {ref = "", numbered = false} (d: _ -> [typography] phrase) =
+my rich_heading depth {ref = "", numbered = false, toc = false, toc_title = ""} (d: _ -> [typography] phrase) =
     my head = heading depth ref ""
-    composed_heading(head,numbered,d(paper {site:"",}))
+    composed_heading(head,numbered,toc,toc_title,d(paper {site:"",}))
 pub section_title = rich_heading 1
 pub subsection_title = rich_heading 2
 pub subsubsection_title = rich_heading 3

@@ -559,10 +559,7 @@ impl Scene {
                 }
             } else if let Some(style) = line.strip_prefix("style ") {
                 let mut fields = style.split_whitespace();
-                face = fields
-                    .next()
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .ok_or_else(|| fail("invalid body font"))?;
+                let name = fields.next().ok_or_else(|| fail("missing body font"))?;
                 let pt = fields
                     .next()
                     .and_then(|s| s.parse::<f32>().ok())
@@ -571,7 +568,16 @@ impl Scene {
                 if fields.next().is_some() {
                     return Err(fail("extra style arguments"));
                 }
-                size = Some(point_fonts.current().map_or(pt, |s| s.size));
+                let effective = point_fonts.current().map_or(pt, |s| s.size);
+                size = Some(effective);
+                face = if name == "mono" {
+                    // Older font bundles and custom body pairs still render
+                    // the literal with their ordinary face.
+                    fonts.mono.map_or(0, |m| m.at(effective))
+                } else {
+                    name.parse::<usize>()
+                        .map_err(|_| fail("invalid body font"))?
+                };
             } else if let Some(text) = line.strip_prefix("intertext ") {
                 let mut p = Paragraph::default();
                 p.set_ink(ink);
@@ -1575,6 +1581,14 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn inline_code_accepts_a_body_pair_without_optional_fonts() {
+        let (_, p) = Scene::flow("paragraph\nstyle mono 11\ntext --flag_i\n", &[], 8).unwrap();
+        assert_eq!(p.len(), 1);
+        assert!(Scene::flow("paragraph\nstyle mono -1\ntext x\n", &[], 8).is_err());
+        assert!(Scene::flow("paragraph\nstyle mono1 9\ntext x\n", &[], 8).is_err());
     }
 
     #[test]

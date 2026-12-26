@@ -3,6 +3,15 @@ use std::fmt::Write;
 
 // Naked text must work anywhere in the draft, including immediately after
 // a command or on the first line of a block quotation.
+// The TeX punctuation following an inline command must stay in prose.
+// In particular, a colon can introduce an indented body after the
+// paragraph splitter has put a display on a separate line.
+fn end_command(out: &mut String, tail: &str) {
+    if tail.starts_with(['(', ';', ':']) {
+        out.push(';');
+    }
+}
+
 pub(super) fn plain(s: &str) -> bool {
     let start = s.trim_start();
     let marker = start.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -204,6 +213,7 @@ impl Renderer<'_> {
                         r"\glue(2000)"
                     });
                     s = tail.trim_start();
+                    end_command(out, s);
                     continue;
                 }
                 if command == "cite" {
@@ -249,6 +259,8 @@ impl Renderer<'_> {
                                 self.literal_with_math(out, extra, "citation locator");
                             }
                             out.push(if self.english { ')' } else { '）' });
+                        } else {
+                            end_command(out, after);
                         }
                         self.review.insert("bibliography placeholder");
                         s = after;
@@ -286,9 +298,7 @@ impl Renderer<'_> {
                         write!(out, r#"\missing("{command}","{key}")"#).unwrap();
                         // Punctuation such as (a) belongs to the manuscript,
                         // not to another argument list of the missing link.
-                        if after.starts_with(['(', ';']) {
-                            out.push(';');
-                        }
+                        end_command(out, after);
                         s = after;
                         continue;
                     }

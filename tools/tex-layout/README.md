@@ -34,6 +34,20 @@ Beamer の `[label=key]` またはフレームタイトルに隣接する `\labe
 
 フレーム内で変換できた `equation` には出現順に `texeq1` などの名前を付ける。式の先頭・末尾の `\label` と生成名の対応は各フレームの `equations` に残す。後続のフレームへの参照にも対応し、式番号のみ、括弧付き、ページ番号を区別する。重複キーや変換に失敗した式には参照を結び付けない。
 
+### 見出しと文字の大きさ
+
+`\section_title[補足]` は番号なしの見出しを作る。
+`\section_title(toc=true)[補足]` は同じ題を目次にも明示的に追加する。
+目次の表記だけを短くする場合は `\section_title(toc_title="補足")[第1章の補足]` と書く。
+LaTeX への出力では `\section*` と `\addcontentsline{toc}{section}{...}` に分ける。
+`amsart` が番号なしの節を自動で目次に載せる場合、さらに明示的に追加すれば TeX と同様に二つの項目になる。
+
+`amsart(size=11, ...)` の `\small[例]` は 10 ポイント、`\large[例]` は 12 ポイントになる。
+入れ子でも基準はクラスの本文サイズとする。
+`\code("WiWi")` は周囲の大きさに合わせ、等幅の Latin Modern Mono を使う。
+書体一式には `lmmono8-regular.otf`、`lmmono9-regular.otf`、
+`lmmono10-regular.otf`、`lmmono12-regular.otf` を含める。
+
 ## 編集後の LaTeX 出力
 
 Beamer では、エディターで組版が成功した版の `beamer-v1`・`slide-v1` 指示と、その版を書き出す際の段落の指示を照合する。一致したときは、段組みや折り返しの後の位置を PDF ポイントで `\yuAt` に渡す。段階表示、色、文字サイズ、上下の帯、ブロックの背景を保持し、本文と数式は TeX で編集できる。

@@ -53,6 +53,35 @@ mod spelling;
 use runs::{Content, Run, prepare};
 pub use slides::{Panel, Slide, SlideFonts, slide_pages};
 
+/// First face of a complete Latin Modern Mono family. A class can adjust
+/// the physical size after parsing the initial, nominal style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Typewriter(pub usize);
+
+impl Typewriter {
+    pub fn at(self, design: f32) -> usize {
+        self.0 + [8.5, 9.5, 11.5].partition_point(|size| design >= *size)
+    }
+
+    fn resize(self, face: usize, design: f32) -> Option<usize> {
+        (self.0..self.0 + 4)
+            .contains(&face)
+            .then(|| self.at(design))
+    }
+}
+
+#[test]
+fn typewriter_size_changes_keep_the_family_optional_and_local() {
+    let family = Typewriter(22);
+    assert_eq!(family.at(8.), 22);
+    assert_eq!(family.at(9.), 23);
+    assert_eq!(family.at(10.95), 24);
+    assert_eq!(family.resize(24, 12.), Some(25));
+    assert_eq!(family.resize(22, 10.), Some(24));
+    assert_eq!(family.resize(21, 9.), None);
+    assert_eq!(family.resize(26, 9.), None);
+}
+
 /// Select the em for quarter spacing when the two sides have different sizes.
 #[derive(Default, Clone, Copy, PartialEq)]
 pub enum QuarterEm {

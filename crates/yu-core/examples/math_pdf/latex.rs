@@ -622,13 +622,8 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
         )));
     }
     if let (Some(n), Some(metrics)) = (s.article_size, index.metrics) {
-        if index.class_front {
+        if index.class_front || named_size(s, index).is_some() {
             return Ok(Some(body));
-        }
-        if metrics.native_mag.is_some()
-            && let Some(name) = article::size_command(n)
-        {
-            return Ok(Some(format!(r"{{\{name} {body}}}")));
         }
         let (size, pitch) = metrics.font(n);
         return Ok(Some(format!(
@@ -637,6 +632,43 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
     }
     Ok(Some(body))
 }
+fn named_size(s: &Span, index: &Index) -> Option<&'static str> {
+    if !matches!(s.kind, "text" | "inline")
+        || s.points.is_some()
+        || index.class_front
+        || index.metrics.is_some_and(|m| m.native_mag.is_none())
+    {
+        return None;
+    }
+    article::size_command(s.article_size?)
+}
+
+// Keep one class declaration for adjacent text, code and inline math.
+// End the group at a style boundary, link marker or paragraph. A TeX
+// control word eats a leading space, so delimit it before that space.
+fn inline_run(
+    first: &Span,
+    tail: &mut &[Span],
+    index: &mut Index,
+) -> Result<Option<String>, String> {
+    let Some(name) = named_size(first, index) else {
+        return inline(first, index);
+    };
+    let mut text = inline(first, index)?.ok_or("missing sized text")?;
+    while let Some((part, rest)) = tail.split_first()
+        && named_size(part, index) == Some(name)
+    {
+        text.push_str(&inline(part, index)?.ok_or("missing sized text")?);
+        *tail = rest;
+    }
+    let gap = if text.starts_with(char::is_whitespace) {
+        "{}"
+    } else {
+        " "
+    };
+    Ok(Some(format!(r"{{\{name}{gap}{text}}}")))
+}
+
 fn japanese_letter(c: char) -> bool {
     matches!(c, '々' | '〇' | '〆' | 'ぁ'..='ゖ' | 'ァ'..='ヺ' | 'ー' | '\u{3400}'..='\u{9fff}')
 }
@@ -662,8 +694,8 @@ fn push_inline(out: &mut String, s: &Span, next: &[Span], part: &str, index: &In
 
 fn take_text(spans: &mut &[Span], index: &mut Index) -> Tex {
     let mut out = String::new();
-    while let Some((first, tail)) = spans.split_first() {
-        let Some(part) = inline(first, index)? else {
+    while let Some((first, mut tail)) = spans.split_first() {
+        let Some(part) = inline_run(first, &mut tail, index)? else {
             break;
         };
         push_inline(&mut out, first, tail, &part, index);
@@ -1139,20 +1171,21 @@ impl Paper {
                         short_appendices.push(body.len());
                     }
                 }
-                "section" | "division" => {
+                "section" | "listed-section" | "division" => {
                     let label = index.label(part.name, part.family, "")?;
                     let role = heading.take();
                     let (cmd, mut star) = article::heading(role, part, page.as_ref())?;
                     if cmd == "chapter" && std::mem::take(&mut interlude) {
                         body.push_str("\n\\endgroup\n");
                     }
-                    if role.is_none() && kind == "section" && data.is_empty() {
+                    let listed = kind == "listed-section";
+                    if listed || (role.is_none() && kind == "section" && data.is_empty()) {
                         star = "*";
                     }
                     // A rich title carries an empty heading marker and its
                     // inline spans. Keep math and styling inside the TeX
                     // heading, letting the class choose its own type size.
-                    let text = if data.is_empty() {
+                    let text = if listed || data.is_empty() {
                         let metrics = index.metrics.take();
                         let title = take_text(&mut spans, index)?;
                         index.metrics = metrics;
@@ -1161,6 +1194,14 @@ impl Paper {
                         escape(data)?
                     };
                     writeln!(body, "\\{cmd}{star}{{{text}}}{label}").unwrap();
+                    if listed {
+                        let entry = if data.is_empty() {
+                            &text
+                        } else {
+                            &escape(data)?
+                        };
+                        writeln!(body, r"\addcontentsline{{toc}}{{{cmd}}}{{{entry}}}").unwrap();
+                    }
                     if let Some(mark) = page
                         .as_mut()
                         .and_then(|p| p.lesson_heading(role, cmd, kind == "division"))
@@ -1395,7 +1436,7 @@ impl Paper {
                     }
                 }
                 _ => {
-                    let mut encoded = inline(part, index)?
+                    let mut encoded = inline_run(part, &mut spans, index)?
                         .ok_or_else(|| format!("unsupported manuscript element {kind}"))?;
                     if part.kind == "text"
                         && spans.first().is_none_or(|p| p.kind == "paragraph")

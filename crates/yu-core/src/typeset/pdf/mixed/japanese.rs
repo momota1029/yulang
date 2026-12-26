@@ -143,6 +143,12 @@ struct ContentsLine {
 impl ContentsLine {
     fn read(spec: &str) -> Result<Self, &'static str> {
         let (inset, width, primary) = match spec {
+            // Standard article.cls uses em and a bold Roman top level.
+            // jsclasses measures the title stops in Japanese full widths.
+            "plain part" | "article part" | "book part" => (0., 4., true),
+            "plain 1" => (0., 1.5, true),
+            "plain 2" => (1.5, 2.3, false),
+            "plain 3" => (3.8, 3.2, false),
             "article 1" => (0., 4., true),
             "article 2" => (1., 3., false),
             "article 3" => (2., 4., false),
@@ -181,6 +187,7 @@ pub struct BlockStyle {
     pub(super) enabled: bool,
     pub(super) ink_metrics: bool,
     pub(super) italic: Option<usize>,
+    mono: Option<super::Typewriter>,
     pub(super) italic_ends: Vec<usize>,
     pub(super) xe: bool,
     // LuaTeX-ja's JFM allows the space after 。 to contract. Its
@@ -770,6 +777,10 @@ impl Layout {
             "summary" => Role::Summary,
             "summary-column" => Role::SummaryColumn,
             "chapter" => Role::Chapter,
+            "part" => {
+                b.front = Some((20, 28));
+                Role::Section
+            }
             "section" => Role::Section,
             "subsection" => Role::Subsection,
             "subsubsection" => Role::SmallSection,
@@ -923,6 +934,7 @@ impl Layout {
             b.parskip = parskip;
             b.enabled = true;
             b.italic = fonts.italic;
+            b.mono = fonts.mono;
             b.ink_metrics = js.bx_xe || js.xe > 0;
             b.xe = js.xe > 0;
             if p.display_math && b.cell.is_none() {
@@ -1126,8 +1138,9 @@ impl Layout {
                 p.block.align = Alignment::Left;
             }
             if let Some(entry) = &mut b.contents {
-                b.indent = Some(entry.inset * js.zw);
-                entry.width *= js.zw;
+                let unit = if js.xe > 0 { js.article_quad() } else { js.zw };
+                b.indent = Some(entry.inset * unit);
+                entry.width *= unit;
                 p.block.align = Alignment::Left;
             }
             if b.role == Role::Box {
@@ -1304,7 +1317,7 @@ impl PageStyle {
                 Subtitle if small_subtitle => 12,
                 Title | Subtitle => 17,
                 Author | Date | Subsection => 12,
-                Section => 14,
+                Section => front.map_or(14, |(size, _)| u32::from(size)),
                 _ => n as u32,
             })
         } else if let Some((size, _)) = front {
@@ -1466,7 +1479,7 @@ impl PageStyle {
                 };
                 let face = if roman && matches!(r.content, Content::Page(_)) {
                     if self.extra && p.composition.contents.is_some_and(|line| line.primary) {
-                        10
+                        if self.xe > 0 { 3 } else { 10 }
                     } else if self.extra && role == Index {
                         if ratio == 0.9 { 9 } else { 10 }
                     } else if self.extra && matches!(role, Claim | Sub) {
@@ -1502,6 +1515,7 @@ impl PageStyle {
             }
             let next = old.get(i + 1);
             let end = next.map_or(p.text.len(), |next| next.start);
+            let mono = p.composition.mono.and_then(|m| m.resize(r.face, design));
             if r.face == 2 && next.is_none_or(|n| n.face != 2) {
                 // Japanese and Western letters may alternate within a single
                 // emphasis. A change of script does not end the italic group.
@@ -1537,7 +1551,7 @@ impl PageStyle {
                         || matches!(c, ' ' | '\u{a0}')
                         || self.xe > 0 && c == '§'
                         || super::spacing::western(c))
-                    && c != '\\';
+                    && (c != '\\' || mono.is_some());
                 let bold = matches!(
                     role,
                     Section
@@ -1551,10 +1565,14 @@ impl PageStyle {
                         | Headline
                 ) || r.face == 1
                     || p.composition.contents.is_some_and(|line| line.primary);
-                let id = if western {
+                let id = if let Some(id) = mono.filter(|_| western) {
+                    id
+                } else if western {
                     if self.extra {
                         match role {
-                            _ if p.composition.contents.is_some_and(|line| line.primary) => 10,
+                            _ if p.composition.contents.is_some_and(|line| line.primary) => {
+                                if self.xe > 0 { 3 } else { 10 }
+                            }
                             Index if ratio == 0.9 => 9,
                             Index => 10,
                             Section | Subsection if self.xe > 0 => 15,

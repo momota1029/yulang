@@ -116,9 +116,9 @@ our write_article_with_equations continuous manuscript =
     grid_output "pdf" output_path() manuscript base article_block page_defaults layout.leading continuous false "" (grid_info layout)
 pub write_article manuscript =
     write_article_with_equations false manuscript
-my rich_heading depth {ref = "", numbered = false} (d: _ -> [typography] phrase) =
+my rich_heading depth {ref = "", numbered = false, toc = false, toc_title = ""} (d: _ -> [typography] phrase) =
     my head = heading depth ref ""
-    composed_heading(head,numbered,d(paper {site:"",}))
+    composed_heading(head,numbered,toc,toc_title,d(paper {site:"",}))
 pub section_title = rich_heading 1
 pub subsection_title = rich_heading 2
 pub subsubsection_title = rich_heading 3

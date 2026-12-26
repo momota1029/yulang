@@ -313,13 +313,20 @@ pub(super) const ITALIC: [(&str, &str); 5] = [
     ("lmroman12-italic.otf", "LMRoman12-Italic"),
 ];
 // These two fonts are also useful for literal math characters in prose.
-// Append them last so all existing class slots retain their indices.
 const MATH_TEXT: [(&str, &str); 2] = [
     ("latinmodern-math.otf", "LatinModernMath-Regular"),
     ("STIXTwoMath-Regular.otf", "STIXTwoMath-Regular"),
 ];
 const REGULAR: [(&str, &str); 1] = [("HaranoAjiGothic-Regular.otf", "HaranoAjiGothic-Regular")];
-pub(super) const OPTIONAL: [&[(&str, &str)]; 7] = [
+// Append new optional families so older native and Wasm font lists
+// retain every existing slot. Keep each design family in ascending order.
+const MONO: [(&str, &str); 4] = [
+    ("lmmono8-regular.otf", "LMMono8-Regular"),
+    ("lmmono9-regular.otf", "LMMono9-Regular"),
+    ("lmmono10-regular.otf", "LMMono10-Regular"),
+    ("lmmono12-regular.otf", "LMMono12-Regular"),
+];
+pub(super) const OPTIONAL: [&[(&str, &str)]; 8] = [
     &IPA,
     &SLIDES,
     &LIBERATION,
@@ -327,6 +334,7 @@ pub(super) const OPTIONAL: [&[(&str, &str)]; 7] = [
     &ITALIC,
     &REGULAR,
     &MATH_TEXT,
+    &MONO,
 ];
 use yu_core::typeset::pdf::mixed::SlideFonts;
 
@@ -343,6 +351,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         italic,
         gothic_regular,
         _math,
+        mono,
     ] = OPTIONAL.map(|family| {
         let fonts = faces.get(index..index + family.len())?;
         if !matches_family(fonts, family) {
@@ -360,6 +369,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         liberation,
         symbols,
         italic,
+        mono: mono.map(yu_core::typeset::pdf::mixed::Typewriter),
     })
 }
 
@@ -377,6 +387,7 @@ pub(super) fn extended(commands: &str) -> bool {
                         | "article-part email"
                         | "article-part keywords"
                 )))
+            || s.starts_with("style mono ")
             || s.starts_with("layout js-v1 ")
             || s.starts_with("layout slide-v1 ")
             || s.starts_with("layout beamer-v1 ")
@@ -477,6 +488,8 @@ mod tests {
         ));
         assert!(!super::english_article("language-start en\n"));
         assert!(!super::english_article("paragraph\ntext english-article\n"));
+        assert!(super::extended("paragraph\nstyle mono 10\ntext path\n"));
+        assert!(!super::extended("paragraph\ntext style mono 10\n"));
     }
 
     #[test]

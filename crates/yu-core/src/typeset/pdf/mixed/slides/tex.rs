@@ -23,6 +23,7 @@ pub struct SlideFonts {
     pub liberation: Option<usize>,
     pub symbols: Option<usize>,
     pub italic: Option<usize>,
+    pub mono: Option<super::super::Typewriter>,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub(in super::super) struct Format {
@@ -327,6 +328,7 @@ impl Paragraph {
                 |n| n.size * PT,
             );
             let ja = pt * ja_scale;
+            let mono = fonts.mono.and_then(|m| m.resize(r.face, pt / PT));
             if !matches!(r.content, Content::Text) {
                 let size = if item && r.start == marker_len && matches!(r.content, Content::Glue(_))
                 {
@@ -352,6 +354,8 @@ impl Paragraph {
                     || super::super::spacing::western(c);
                 let id = if let Some(face) = symbol.filter(|_| r.start + offset == label_start) {
                     face
+                } else if let Some(id) = mono.filter(|_| western) {
+                    id
                 } else if western {
                     if let Some(slot) = fonts.liberation.filter(|_| style.liberation) {
                         slot + usize::from(bold) + if r.face == 2 { 2 } else { 0 }

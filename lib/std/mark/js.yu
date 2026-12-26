@@ -224,9 +224,9 @@ my japanese family engine {
         my thm_gap = nearest((1000.0 * nearest(5000.0*pt))/one)
         my proof_gap = if engine == "xe": thm_gap else: nearest((1000.0 * nearest(500.0*zw))/one)
         my content = body.items.map: \p ->
-            if p.target.family == "depth" and not editor_latex and not (engine == "xe"):
+            if p.target.family == "depth" and not editor_latex:
                 my title = if english: "Contents" else: "目次"
-                my kind = if family == "article": "article" else: "book"
+                my kind = if engine == "xe": "plain" else if family == "article": "article" else: "book"
                 span {font:p.font,kind:p.kind,content:p.content,target:cite_at "depth" (kind+" "+title) p.target.level}
             else: front_matter line pt thm_gap proof_gap p
         rows {items:start+content,}
@@ -278,21 +278,26 @@ pub next_page(d: _ -> [typography] rows) =
 
 // A heading with a formula has the same counter and keep as #. Compose the
 // title directly as an inline document, so the manuscript needs no dummy #.
-my rich_heading tag depth {ref = "", numbered = false, page = false} (d: _ -> [typography] phrase) =
+my rich_heading tag depth {ref = "", numbered = false, page = false, toc = false, toc_title = ""} (d: _ -> [typography] phrase) =
     my head = heading depth ref ""
     my text = with_size(d(paper {site:"",}),13)
     case head.items:
         [p,h,w,k] ->
             my font = if page: change p.font {paragraph:para {align:"left",indent:0,before:842},} else: p.font
-            my title = if numbered: h else: span {font:h.font,kind:"section",content:"",target:h.target}
+            my title = heading_anchor h numbered toc toc_title
+            my anchor = if tag == "part" or tag == "chapter":
+                span {font:title.font,kind:title.kind,content:title.content,target:cite_at tag ref depth}
+            else: title
             my name = if numbered: tag else: tag+"-star"
             my start = span {font:font,kind:p.kind,content:p.content,target:cite "layout" name}
-            rows {items:[start,title] + text.items + [w,k],}
+            rows {items:[start,anchor] + text.items + [w,k],}
         _ -> head
 pub section_title = rich_heading "section" 1
 pub subsection_title = rich_heading "subsection" 2
 pub subsubsection_title = rich_heading "subsubsection" 3
 pub chapter_title = rich_heading "chapter" 1
+pub part_title {ref = "", page = false, toc = false, toc_title = ""} (d: _ -> [typography] phrase) =
+    rich_heading "part" 1 {ref,page,toc,toc_title} d
 
 // Structured paragraphs. The renderer consumes the style separately from
 // the text and keeps counters, links and source ranges on the original spans.

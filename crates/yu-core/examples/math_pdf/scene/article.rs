@@ -146,8 +146,16 @@ impl<'a> Article<'a> {
     }
 
     fn physical_size(n: f32) -> f32 {
-        // LaTeX's nominal 11pt class selects \@xipt = 10.95pt.
-        if n == 11. { 10.95 * PT } else { n * PT }
+        // Fractional sizes of LaTeX's named optical designs (ltfsstrc).
+        let size = match n {
+            11. => 10.95,
+            14. => 14.4,
+            17. => 17.28,
+            21. => 20.74,
+            25. => 24.88,
+            _ => n,
+        };
+        size * PT
     }
 
     pub fn page_style(&self, face: usize, size: Option<f32>) -> (usize, Option<f32>) {

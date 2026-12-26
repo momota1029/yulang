@@ -201,6 +201,7 @@ pub(super) fn heading(
         "chapter"
     } else {
         match kind {
+            "part" => "part",
             "section" => "section",
             "subsection" => "subsection",
             "subsubsection" => "subsubsection",

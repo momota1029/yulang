@@ -115,6 +115,38 @@ See \cite[Thm.~2--3]{abc} and \cite[$x$]{abc}.
 }
 
 #[test]
+fn punctuation_after_a_citation_never_opens_an_indented_argument() {
+    let tex = r"\documentclass[11pt]{article}
+\begin{document}
+\section{Test}
+By \cite[Introduction]{paper}:
+\[x=y\]
+
+Also \cite{second}:
+
+Another \cite{third}; then \cite{fourth}.
+\end{document}";
+    let result = draft(tex);
+    let source = result["source"].as_str().unwrap();
+    for part in [
+        r#"\bib_at("paper", "Introduction");:"#,
+        r#"\bib("second");:"#,
+        r#"\bib("third");;"#,
+        r#"\bib("fourth")."#,
+    ] {
+        assert!(source.contains(part), "missing {part}\n{source}");
+    }
+    let tex = render_latex(source);
+    for fragment in [
+        r"\cite[Introduction]{paper}:",
+        r"\cite{second}:",
+        r"\cite{third};",
+    ] {
+        assert!(tex.contains(fragment), "missing {fragment}\n{tex}");
+    }
+}
+
+#[test]
 fn locators_render_only_plain_text_and_inline_formulas() {
     let tex = r"\newcommand{\R}{\mathbb{R}}
 \begin{document}
@@ -1059,6 +1091,117 @@ jsarticle(manuscript::get())
     assert!(tex.contains(r"\theoremstyle{remark}"), "{tex}");
     assert!(tex.contains(r"\begin{lemma}\label{first}"), "{tex}");
     assert_eq!(tex.matches("[lemma]").count(), 2, "{tex}");
+}
+
+#[test]
+fn ams_named_sizes_survive_markup_and_formulas() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::theorem::*
+use std::mark::ams::article::*
+use std::mark::print::*
+
+amsart(size=11, manuscript::get())
+...
+
+\small[Smaller \code("WiWi") and $ x $.]
+
+\Large[Larger \small[inside] end.] Normal again.
+
+\Huge[Final]
+"#,
+    );
+    for part in [
+        r"{\small Smaller \texttt{WiWi} and $",
+        r"{\Large Larger ",
+        r"{\small inside}",
+        r"{\Large{} end.} Normal again.",
+        r"{\Huge Final}",
+    ] {
+        assert!(tex.contains(part), "missing {part}\n{tex}");
+    }
+}
+
+#[test]
+fn an_explicit_contents_entry_does_not_number_the_heading() {
+    let body = r#"
+\contents(depth=2)()
+
+\section_title(toc=true, ref="preface")[Preface]
+
+\section_title[Aside]
+
+# Introduction
+
+\subsection_title(toc=true)[A map $ f $]
+
+\subsection_title(numbered=true)[Next]
+"#;
+    for (imports, class) in [
+        ("use std::mark::js::*", "jsarticle"),
+        (
+            "use std::mark::ams::theorem::*\nuse std::mark::ams::article::*",
+            "amsart",
+        ),
+    ] {
+        let yu = format!(
+            "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::*\n{imports}\nuse std::mark::print::*\n\n{class}(manuscript::get())\n...\n{body}"
+        );
+        let tex = render_latex(&yu);
+        for fragment in [
+            r"\section*{Preface}\label{preface}",
+            r"\addcontentsline{toc}{section}{Preface}",
+            r"\section*{Aside}",
+            r"\section{Introduction}",
+            r"\subsection*{A map $ f $}",
+            r"\addcontentsline{toc}{subsection}{A map $ f $}",
+            r"\subsection{Next}",
+        ] {
+            assert!(tex.contains(fragment), "missing {fragment}\n{tex}");
+        }
+        assert_eq!(tex.matches(r"\addcontentsline{").count(), 2, "{tex}");
+        assert_eq!(tex.matches(r"\label{preface}").count(), 1, "{tex}");
+        assert!(!tex.contains("@contents/"));
+    }
+}
+
+#[test]
+fn contents_titles_can_differ_from_the_printed_part_and_section() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(manuscript::get())
+...
+
+\contents(depth=2)()
+
+\part_title(toc=true)[Overview]
+
+\section_title(toc_title="Maps and spaces")[Maps between $ X $ and $ Y $]
+
+\subsection_title(toc_title="A & B")[First comparison]
+
+# Introduction
+"#;
+    let tex = render_latex(yu);
+    for fragment in [
+        r"\part*{Overview}",
+        r"\addcontentsline{toc}{part}{Overview}",
+        r"\section*{Maps between $ X $ and $ Y $}",
+        r"\addcontentsline{toc}{section}{Maps and spaces}",
+        r"\subsection*{First comparison}",
+        r"\addcontentsline{toc}{subsection}{A \& B}",
+        r"\section{Introduction}",
+    ] {
+        assert!(tex.contains(fragment), "missing {fragment}\n{tex}");
+    }
+    assert_eq!(tex.matches(r"\addcontentsline{").count(), 3, "{tex}");
+    assert!(!tex.contains("@contents/"));
 }
 
 #[test]

@@ -50,16 +50,21 @@ pub fontsize({leading=0.0},n:float,d: _ -> [typography] _) =
         else: &out = $out+[part]
     if $inside: &out = $out+[end]
     sized_fragment {items:$out,block:$block,font:current()}
-pub tiny = size 6
-pub scriptsize = size 7
-pub footnotesize = size 8
-pub small = size 9
-pub normalsize = size 10
-pub large = size 12
-pub Large = size 14
-pub LARGE = size 17
-pub huge = size 20
-pub Huge = size 22
+// In an English article, keep the author's named choice until the
+// enclosing class supplies its base size. Positive sizes are explicit,
+// zero is local to fontsize, negative values are unresolved class steps.
+my named_size(n:int,d: _ -> [typography] _) =
+    with_size(fragment d, if current().english: 0-n else: n)
+pub tiny = named_size 6
+pub scriptsize = named_size 7
+pub footnotesize = named_size 8
+pub small = named_size 9
+pub normalsize = named_size 10
+pub large = named_size 12
+pub Large = named_size 14
+pub LARGE = named_size 17
+pub huge = named_size 20
+pub Huge = named_size 22
 pub HUGE = size 30
 // Preserve the scope of the author's command in LaTeX, including links,
 // nested emphasis and inline math. A theorem's default face is independent
@@ -104,11 +109,11 @@ pub slide_link(key:str,d: _ -> [typography] phrase) = hyperlink "text-link" key 
 pub graphic({width=100.0, points=0.0, height=0.0}, name: str) =
     my spec = width.show+" "+points.show+" "+height.show+" 0 0 "+name
     rows {items:[span {font:current(),kind:"graphic",content:spec,target:cite "" ""}],}
-pub code({size=9},s: str) =
-    if editor_latex:
-        my face = change current() {size:size,}
-        phrase {items:[span {font:face,kind:"text",content:s,target:cite "literal" ""}],}
-    else: with_size(literal s,size)
+// Inline code inherits its surroundings, including class-specific size steps.
+// Fences may still request a smaller size explicitly.
+pub code({size=0},s: str) =
+    my face = if size == 0: current() else: change current() {size:size,}
+    phrase {items:[span {font:face,kind:"text",content:s,target:cite "literal" ""}],}
 // Fences are inert text, including embedded dollars and control words.
 // The optional first= number is the line number in the original listing.
 pub code_block(info: str, source: str) =
