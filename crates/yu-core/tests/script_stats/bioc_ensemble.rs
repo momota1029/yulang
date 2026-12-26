@@ -136,3 +136,93 @@ fn inconsistent_partitions_and_invalid_weights_stop_before_voting() {
         );
     }
 }
+
+#[test]
+fn heatmap_ids_and_values_move_together_on_both_axes() {
+    let code = r#"use std::stats::cluster::*
+my ids = ["A","B","C","D"]
+my fields = ["M","N","E"]
+my x = [[2.0,7,1],[7.0,1,8],[3.0,8,2],[8.0,2,9]]
+my auto = x.cluster_matrix ids fields
+(auto.row_ids,auto.col_ids,auto.values.realize)
+my both = (sparsify x).cluster_matrix_by diana hclust_average ids fields
+(both.row_order,both.col_order,both.values.realize)
+my r = diana x
+my c = hclust_average [[0.0],[5.0],[1.0]]
+(x.order_by_trees r c ids fields).values.realize
+(x.order_rows_by_tree r ids fields).values.realize
+(x.order_cols_by_tree c ids fields).values.realize
+([[10.0]].cluster_matrix ["X"] ["T"]).values.realize"#;
+    assert_eq!(
+        roots(&format!("{USE}{code}")),
+        [
+            r#"(["A", "C", "B", "D"], ["N", "M", "E"], [[7.0, 2.0, 1.0], [8.0, 3.0, 2.0], [1.0, 7.0, 8.0], [2.0, 8.0, 9.0]])"#,
+            "([0, 2, 1, 3], [1, 0, 2], [[7.0, 2.0, 1.0], [8.0, 3.0, 2.0], [1.0, 7.0, 8.0], [2.0, 8.0, 9.0]])",
+            "[[7.0, 2.0, 1.0], [8.0, 3.0, 2.0], [1.0, 7.0, 8.0], [2.0, 8.0, 9.0]]",
+            "[[2.0, 7.0, 1.0], [3.0, 8.0, 2.0], [7.0, 1.0, 8.0], [8.0, 2.0, 9.0]]",
+            "[[7.0, 2.0, 1.0], [1.0, 7.0, 8.0], [8.0, 3.0, 2.0], [2.0, 8.0, 9.0]]",
+            "[[10.0]]",
+        ]
+    );
+}
+
+#[test]
+fn supplied_trees_select_lazily_while_fitted_trees_share_one_pass() {
+    let code = r#"use std::stats::cluster::*
+my $reads = 0
+my read i j =
+    &reads += 1
+    1.0*(10*i+j)
+my x = delayed 4 3 read
+my ids = ["A","B","C","D"]
+my fields = ["M","N","E"]
+my row = diana [[0.0],[7.0],[1.0],[8.0]]
+my col = hclust_average [[0.0],[5.0],[1.0]]
+my given = x.order_by_trees row col ids fields
+$reads
+given.values.matrix_region 1 0 1 2
+$reads
+my fitted = x.cluster_matrix ids fields
+$reads
+my values = fitted.values.realize
+$reads"#;
+    assert_eq!(
+        roots(&format!("{USE}{code}")),
+        ["0", "[[21.0, 20.0]]", "2", "14", "14"]
+    );
+}
+
+#[test]
+fn heatmaps_check_ids_and_tree_dimensions_before_reading_cells() {
+    let setup = r#"use std::stats::cluster::*
+my read i j = if i < 0: 0.0 else: builtin::abort "unexpected read"
+my x = delayed 2 2 read
+my ids = ["A","B"]
+my wrong = diana [[0.0],[1.0],[2.0]]
+"#;
+    for (call, reason) in [
+        (
+            "x.cluster_matrix ids [\"a\"]",
+            "wrong number of axis labels",
+        ),
+        ("x.cluster_matrix [\"A\",\"A\"] ids", "duplicate identifier"),
+        ("x.cluster_matrix ids [\"a\",\"\"]", "empty identifier"),
+        (
+            "x.order_rows_by_tree wrong ids ids",
+            "tree size does not match axis",
+        ),
+        (
+            "x.order_cols_by_tree wrong ids ids",
+            "tree size does not match axis",
+        ),
+    ] {
+        let result = execute(
+            &format!("{USE}{setup}my model = {call}\nmodel.row_ids"),
+            &mut Vec::new(),
+        );
+        assert!(
+            matches!(&result, Err(RunError::Abort(msg)) if msg.contains(reason)),
+            "{call}\n{result:?}"
+        );
+    }
+}

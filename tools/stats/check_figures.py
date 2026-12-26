@@ -289,6 +289,64 @@ def cluster_panels(panels):
         assert math.isclose(ys[4] - ys[3], expected)
 
 
+def matrix_panels(panels):
+    tree, heat = panels
+    sites = ["B01", "B04", "B07", "B02", "B08", "B05", "B03", "B06", "B09"]
+    times = ["06:00", "09:00", "18:00", "21:00", "12:00", "15:00"]
+    raw = [
+        [8, 6, -3, -4, 1, -2], [-2, -1, 7, 8, -3, -2], [-3, -3, -1, 2, 9, 6],
+        [9, 5, -4, -4, 0, -2], [-3, -2, 9, 6, -3, 0], [-4, -4, -2, 1, 7, 8],
+        [6, 7, -3, -3, -1, -3], [-2, 0, 5, 8, -2, -2], [-5, -3, 0, 1, 8, 7],
+    ]
+    labels = tree.findall("text")
+    assert [t.text for t in labels[1:18:2]] == sites
+    assert [t.text for t in labels[:18:2]] == [str(i // 3) for i in range(9)]
+    ticks = sorted(labels[18:], key=lambda t: float(t.get("x")))
+    assert [t.text for t in ticks] == ["21.8", "16.3", "10.9", "5.45", "0", "Height"]
+    assert len(tree.findall("path[@stroke-width='86']")) == 8
+
+    # The row and column trees should terminate at the centers of the
+    # labeled cells. Match endpoints independently of branch draw order.
+    labels = heat.findall("text")
+    assert [t.text for t in labels[:6]] == times
+    assert [t.text for t in labels[6:-3:7]] == sites
+    assert [t.text for t in labels[-3:]] == ["−8", "0", "8"]
+    xs = [float(t.get("x")) for t in labels[:6]]
+    ys = [float(t.get("y")) for t in labels[6:-3:7]]
+    branches = heat.findall("path[@fill='none']")
+    assert len(branches) == 8 + 5
+    leaves_x, leaves_y = [], []
+    for edge in branches:
+        coords = list(map(float, re.findall(r"[\d.]+", edge.get("d"))))
+        for x, y in (coords[:2], coords[-2:]):
+            if x == 6450:
+                leaves_y.append(y)
+            if y == 4550:
+                leaves_x.append(x)
+    for tips, centers in ((leaves_x, xs), (leaves_y, ys)):
+        assert len(tips) == len(centers)
+        assert all(math.isclose(t, c) for t, c in zip(sorted(tips), centers))
+
+    # Recover every value in input coordinates, including the three
+    # nines outside the color scale. Check text, extent and ink separately.
+    tiles = [p for p in heat.findall("path") if p.get("fill") != "none"]
+    assert len(tiles) == 54 + 9
+    for i, name in enumerate(sites):
+        for j, time in enumerate(times):
+            expected = raw[int(name[1:]) - 1][int(time[:2]) // 3 - 2]
+            value = labels[7 + 7 * i + j]
+            assert int(value.text.replace("−", "-")) == expected
+            assert math.isclose(float(value.get("x")), xs[j])
+            assert math.isclose(float(value.get("y")), ys[i])
+            tile = tiles[6 * i + j]
+            x0, y0, x1, _, _, y1, _, _ = map(float, re.findall(r"[\d.]+", tile.get("d")))
+            assert math.isclose((x0 + x1) / 2, xs[j]) and math.isclose((y0 + y1) / 2, ys[i])
+            index = sum(abs(expected) >= cut * 8 for cut in (0.1, 0.35, 0.6, 0.85))
+            band = 4 + (index if expected > 0 else -index)
+            assert tile.get("fill") == tiles[54 + band].get("fill")
+            assert value.get("fill") == ("#ffffff" if index >= 3 else "#1e364d")
+
+
 def rendered(binary, renderer, folder):
     from pypdf import PdfReader
 
@@ -300,6 +358,7 @@ def rendered(binary, renderer, folder):
         ("pcatools_groups", "地点と時間帯の違いを見分ける"),
         ("pcatools_profile", "部屋の響きを三つの主成分で比べる"),
         ("pcatools_clusters", "通行量から地点を分ける"),
+        ("clustered_matrix", "人通りが増えたのは何時か"),
         ("pcatools_files", "第 3 主成分で見分ける二つの地点"),
     ]:
         src = EXAMPLES / f"{name}.yu"
@@ -308,7 +367,7 @@ def rendered(binary, renderer, folder):
         pages = PdfReader(pdf).pages
         npages, nfigures = {
             "pcatools": (2, 5), "pcatools_groups": (2, 4), "pcatools_profile": (2, 4),
-            "pcatools_clusters": (2, 4),
+            "pcatools_clusters": (2, 4), "clustered_matrix": (1, 2),
         }.get(name, (1, 3))
         assert len(pages) == npages, (name, len(pages))
         text = "\n".join(page.extract_text() for page in pages)
@@ -349,6 +408,8 @@ def rendered(binary, renderer, folder):
             profile_panels(panels)
         if name == "pcatools_clusters":
             cluster_panels(panels)
+        if name == "clustered_matrix":
+            matrix_panels(panels)
         if name == "pcatools":
             labels = [[t.text for t in g.findall("text")] for g in panels]
             assert "Cumulative  (%)" in labels[0] and "44.7%" in labels[0]

@@ -597,13 +597,26 @@ my draws = [[0,0,2,3,4,5],[5,3,2,1],[2,1,0]]
     check("ensemble", "links.cluster_consensus_at 0.3", suffix=".counts")
     check("ensemble", "m.recluster_centers b split")
     check("ensemble", "x.two_step_clusters initial split")
+    check("ensemble", "ordered.show", '"clustered_matrix(6 x 2)"')
+    for call in ("x.cluster_matrix ids fields",
+                 "m.cluster_matrix_by diana hclust_average ids fields",
+                 "m.order_by_trees rows columns ids fields",
+                 "x.order_rows_by_tree rows ids fields",
+                 "m.order_cols_by_tree columns ids fields"):
+        check("ensemble", call, suffix=".values.realize")
     yield "ensemble", clusters + r"""
 use std::bioc::ensemble::*
+use std::bioc::delayed::*
+use std::stats::cluster::*
 my runs = [a,b,a]
 my links = runs.link_clusterings
 my labels = [-2,1,-2,-2,1,-2,1]
 my initial rows = b
 my split centers = centers.map: \x -> if x[0] < 2.0: -2 else: 1
+my fields = ["X","Y"]
+my rows = diana x
+my columns = hclust_average [[1.0],[2.0]]
+my ordered = x.order_by_trees rows columns ids fields
 """, checks
 
     checks = []
@@ -616,6 +629,21 @@ my split centers = centers.map: \x -> if x[0] < 2.0: -2 else: 1
 use std::mark::clusters::*
 use std::bioc::pcatools::*
 my fit = pca_tools(transposed=true,x)
+""", checks
+
+    checks = []
+    for call in ("tree.dendrogram", "tree.named_dendrogram ids", "tree.cut_dendrogram 2 ids",
+                 "m.clustered_heatmap", "m.clustered_heatmap_at 2.0", "m.heatmap_values",
+                 "m.heatmap_values_at 3.0"):
+        check("graphics", call)
+    yield "matrix_pictures", """
+use std::mark::clusters::*
+use std::bioc::ensemble::*
+use std::stats::cluster::*
+my x = [[1.0,-3.0],[0.0,4.0],[2.0,-4.0]]
+my ids = ["P","Q","R"]
+my tree = diana x
+my m = x.order_rows_by_tree tree ids ["M","E"]
 """, checks
 
     checks = []

@@ -210,3 +210,21 @@ python3 -B tools/stats/check_methods.py "$cli"
 python3 -B tools/bioc/compare_hierarchy.py "$cli"
 python3 -B tools/bioc/check_hierarchy.py "$cli"
 ```
+
+## 行と列の木を同じ表に使う
+
+- [二つの軸の例](../../examples/bioc/heatmaps.md)では、元の軸の番号と ID の対応を保つ。
+  [R との比較](../../tools/bioc/compare_hierarchy.py)は上記の 5 組について、
+  `diana(x)` と `diana(t(x))` の葉の順で `x` を取り出した。両軸の順 10 件と 296 マスを照合した。
+- [行列のテスト](../../crates/yu-core/tests/script_stats/bioc_ensemble.rs)は
+  4 行 3 列の読み出しを数える。二つの木を渡すと並べる時点では 0 回、そこから 2 マスを取ると 2 回。
+  両軸を新しく分ける場合は 12 回で、並べ替えた全体を表示しても元の読み手は呼び直されない。
+  新しく分ける場合と作図時には、表示する行列全体の記憶域が必要になる。
+- [図のテスト](../../crates/yu-core/tests/script_stats/bioc_cluster_graphics.rs)に
+  高さがすべて 0 の木、単一のマス、`1.0e-320` と `1.0e308`、色の打ち切り、軸の不整合を加えた。
+  [9 地点の原稿](../../examples/yumark_statistics/clustered_matrix.yu)は A4 で 1 ページ、図は 2 点。
+  [SVG の検査](../../tools/stats/check_figures.py)では葉の位置、群番号、両軸のラベル、
+  54 マスの位置と数値、凡例との色の対応を調べた。`8` と `9` は同じ背景色で異なる数値を表示する。
+- [Lean](../../lean/Yulang/BiocClusters.lean)の `original_cell` は、元の位置に戻す写像が
+  行と列でそれぞれ右逆になっていれば、対応する元の ID と値を取り出せることを示す。
+  `transpose_cell` は転置時の軸と ID の対応を記述する。描画器や Yulang 実装全体の検証は含まない。

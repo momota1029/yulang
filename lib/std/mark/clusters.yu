@@ -2,14 +2,17 @@
 // Numerical functions and label validation live in std::bioc.
 use std::mark::drawing::*
 use std::mark::plot::*
-use std::mark::stats::{*, lower_index, tick_text, caption_size, axis_grid}
+use std::mark::stats::{*, lower_index, tick_text, caption_size, axis_grid, cell_color}
 use std::mark::pcatools::{*, axis_name, color, marker}
 use std::bioc::{*, unique_ids, check_index}
 use std::bioc::communities::{*, check_graph, groups_for}
 use std::bioc::bluster::{*, intersections, check_separation}
+use std::bioc::ensemble::{*, check_axis_ids}
+use std::bioc::stability::{*, coordinates}
 use std::bioc::pcatools::*
 use std::bioc::sparse::*
 use std::stats::*
+use std::stats::cluster::{*, tree_layout}
 use std::stats::numeric::*
 use std::stats::group::{*, grouped_codes}
 
@@ -22,6 +25,13 @@ pub role ClusterPictures 'm:
     pub m.separation_plot purity = separation_plot purity m
     pub m.named_separation_plot ids purity = named_separation_plot ids purity m
     pub m.cluster_flow alt = cluster_flow m alt
+    pub m.dendrogram = dendrogram m
+    pub m.named_dendrogram ids = named_dendrogram ids m
+    pub m.cut_dendrogram k ids = cut_dendrogram k ids m
+    pub m.clustered_heatmap = clustered_heatmap m
+    pub m.clustered_heatmap_at limit = clustered_heatmap_at limit m
+    pub m.heatmap_values = heatmap_values m
+    pub m.heatmap_values_at limit = heatmap_values_at limit m
 impl ClusterPictures 'm
 
 my width = 38000.0
@@ -262,3 +272,190 @@ pub cluster_flow reference alternative =
                 &to[j] += height
         flow_axis true 7200.0 a left step
         flow_axis false 30800.0 b right step
+
+// Three significant digits for labels. Scale only the mantissa so
+// neither very large nor subnormal measurements need a power-of-ten factor.
+my compact_number(value:float) =
+    if value == 0.0: "0"
+    else:
+        my $m = magnitude value
+        my $e = 0
+        for _ in 0..<328:
+            if $m < 100.0:
+                &m *= 10.0
+                &e -= 1
+            else if not ($m < 1000.0):
+                &m /= 10.0
+                &e += 1
+            else: last
+        my $k = lower_index($m+0.5)
+        for _ in 0..<3:
+            if not (builtin::int_mod($k,10) == 0): last
+            &k = builtin::int_div($k,10)
+            &e += 1
+        tick_text (if value < 0.0: -$k else: $k) $e
+
+my branch_ink c = if c < 0: muted else: color c
+
+// Both heatmap axes and the standalone plot use leaf centers in slot
+// units. A branch spans the centers of its children at its merge height.
+my branches(t:cluster_tree, positions:array int, groups:array int, place, stroke:float) =
+    my n = t.size
+    my $middle:array float = [..(0..<(2*n-1)).map: \_ -> 0.0]
+    my $tag:array int = [..(0..<(2*n-1)).map: \_ -> -1]
+    for i in 0..<n:
+        &middle[i] = positions[i]+0.5
+        if builtin::length groups > 0: &tag[i] = groups[i]
+    my high = t.heights[n-2]
+    my level i = if i < n or high == 0.0: 0.0 else: t.heights[i-n]/high
+    for j in 0..<(n-1):
+        my node = n+j
+        my a = t.left[j]
+        my b = t.right[j]
+        my x = $middle[a]
+        my y = $middle[b]
+        my h = level node
+        &middle[node] = 0.5*(x+y)
+        if $tag[a] == $tag[b]: &tag[node] = $tag[a]
+        my tone = branch_ink $tag[node]
+        paint pen(width=stroke, tone): polyline [place (level a) x,place h x,place h y,place (level b) y]
+
+my tree_panel k ids (t:cluster_tree) =
+    my info = tree_layout t
+    my names = check_axis_ids t.size ids
+    my labels:array int = if k == 0: [] else: [..cut_tree k t]
+    my high = t.heights[t.size-2]
+    my step = maximum [1000.0,minimum([1750.0,13900.0/t.size])]
+    my bottom = 650.0+t.size*step
+    my base = bottom+300.0
+    my place h i = pt (29200.0-27300.0*h) (650.0+i*step)
+    drawing width (base+1950):
+        for i in 0..<t.size:
+            my j = info.order[i]
+            my p = place 0.0 (i+0.5)
+            my tone = if k == 0: navy else: color labels[j]
+            if k > 0:
+                fill tone: rect (pt 29700 (p.y-0.396*step)) (pt 30000 (p.y+0.396*step))
+                text_at(size=752, ink=tone, align="end", pt 37300 p.y, labels[j].show)
+            text_at(size=caption_size(5360,names[j]), ink=navy, align="start", pt 30400 p.y, names[j])
+        if high > 0.0:
+            for j in 0..4:
+                my u = j/4.0
+                my p = place u 0.0
+                paint pen(width=34, dash=115, gap=132, faint): line p (pt p.x base)
+                my name = compact_number (u*high)
+                text_at(size=caption_size(3990,name), ink=muted, pt p.x (base+834), name)
+        else:
+            text_at(size=810, ink=muted, pt 29200 (base+834), "0")
+        text_at(size=800, ink=navy, align="start", pt 30400 (base+834), "Height")
+        branches t info.positions labels place 86.0
+
+-- 葉に行番号を付け、左側に高さの大きな枝を置く。
+pub dendrogram(t:cluster_tree) = named_dendrogram ((0..<t.size).map: \i -> i.show) t
+
+pub named_dendrogram ids t = tree_panel 0 ids t
+
+-- 木を k 群に切り、群内の枝と行名の横の印を同じ色で示す。
+pub cut_dendrogram(k:int, ids, t:cluster_tree) =
+    if k < 1: builtin::abort "stats: invalid cluster count"
+    tree_panel k ids t
+
+// The public record can be constructed by hand. Check the order before
+// drawing even the first branch and before forcing a delayed selection.
+my axis_positions(n:int, order:array int, tree:opt cluster_tree):array int =
+    if not (builtin::length order == n): builtin::abort "plot: wrong axis order length"
+    case tree:
+        nil ->
+            for i in 0..<n:
+                if not (order[i] == i): builtin::abort "plot: unexpected permutation without a tree"
+            []
+        just t ->
+            if not (t.size == n): builtin::abort "bioc: tree size does not match axis"
+            my info = tree_layout t
+            for i in 0..<n:
+                if not (order[i] == info.order[i]): builtin::abort "plot: axis order does not match tree"
+            info.positions
+
+my color_limit(values:array (array float)) =
+    my $peak = 0.0
+    for row in values:
+        for v in row:
+            if magnitude v > $peak: &peak = magnitude v
+    $peak
+
+my shade(v:float, limit:float) =
+    if limit == 0.0: 0.0
+    else if v > limit: 1.0
+    else if v < -limit: -1.0
+    else: v/limit
+
+my heat_key x y limit =
+    if limit == 0.0:
+        fill (cell_color 0.0): rect (pt (x-1240) y) (pt (x+1240) (y+690))
+        text_at(size=815, ink=navy, pt x (y+1420), "0")
+    else:
+        my stops = [-1.0,-0.85,-0.6,-0.35,-0.1,0.1,0.35,0.6,0.85,1.0]
+        my at v = x+9200.0*v
+        for i in 0..<9:
+            my a = stops[i]
+            my b = stops[i+1]
+            fill (cell_color ((a+b)*0.5)): rect (pt (at a) y) (pt (at b) (y+690))
+        for j in [-1,0,1]:
+            my label = compact_number (j*limit)
+            text_at(size=caption_size(6110,label), ink=navy, pt (at j) (y+1420), label)
+
+my matrix_panel(numbers:bool, bound:opt float, m:clustered_matrix) =
+    my n = m.values.rows
+    my p = m.values.cols
+    my ids = check_axis_ids n m.row_ids
+    my fields = check_axis_ids p m.col_ids
+    my r = axis_positions n m.row_order m.row_tree
+    my c = axis_positions p m.col_order m.col_tree
+    my values = coordinates m.values
+    my limit = case bound:
+        nil -> color_limit values
+        just x -> x
+    my left = if builtin::length r > 0: 6750.0 else: 570.0
+    my top = if builtin::length c > 0: 4850.0 else: 340.0
+    my right = 31100.0
+    my dx = (right-left)/p
+    my dy = maximum [1030.0,minimum([2210.0,14200.0/n])]
+    my gap = minimum [dx*0.021,dy*0.028,46.0]
+    my bottom = top+n*dy
+    my row_point h i = pt (left-300.0-5870.0*h) (top+dy*i)
+    my col_point h i = pt (left+dx*i) (top-300.0-4170.0*h)
+    drawing width (bottom+4120):
+        case m.row_tree:
+            just t -> branches t r [] row_point 68.0
+            nil -> ()
+        case m.col_tree:
+            just t -> branches t c [] col_point (minimum [68.0,0.15*dx])
+            nil -> ()
+        for j in 0..<p:
+            my size = minimum [850.0,dx/(1.0+fields[j].len)]
+            text_at(size=size, ink=navy, pt (left+dx*(j+0.5)) (bottom+690), fields[j])
+        for i in 0..<n:
+            my y = top+i*dy
+            my label = pt (right+590) (y+0.5*dy)
+            text_at(size=minimum([830.0,6280.0/(1.0+ids[i].len)]), ink=navy, align="start", label, ids[i])
+            for j in 0..<p:
+                my x = left+j*dx
+                my v = values[i][j]
+                my z = shade v limit
+                fill (cell_color z): rect (pt (x+gap) (y+gap)) (pt (x+dx-gap) (y+dy-gap))
+                if numbers:
+                    my text = compact_number v
+                    my tone = if magnitude z < 0.6: navy else: white
+                    my size = minimum [dy*0.75,caption_size(dx-2.0*gap,text)]
+                    text_at(size=size, ink=tone, pt (x+0.5*dx) (y+0.5*dy), text)
+        heat_key ((left+right)*0.5) (bottom+1830) limit
+
+-- ゼロを中心に、絶対値の最大を両端とする色で測定表を描く。
+pub clustered_heatmap m = matrix_panel false nil m
+
+-- 複数の表に共通の色の範囲を指定する。
+pub clustered_heatmap_at limit m = matrix_panel false (just (positive limit)) m
+
+-- 各マスに元の測定値を有効数字 3 桁で添える。
+pub heatmap_values m = matrix_panel true nil m
+pub heatmap_values_at limit m = matrix_panel true (just (positive limit)) m

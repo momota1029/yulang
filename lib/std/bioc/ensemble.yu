@@ -1,11 +1,12 @@
 // The label of a vertex is meaningful within one partition. Keep both
 // coordinates, so a label reused across partitions never aliases a vertex.
-use std::bioc::{*, check_index}
+use std::bioc::{*, check_index, unique_ids}
 use std::bioc::bluster::{*, location, overlap_counts, overlap_weights, partition_width}
 use std::bioc::communities::{*, groups_for}
 use std::bioc::delayed::{*, checked_value}
 use std::bioc::sparse::*
 use std::bioc::stability::{*, assignments, coordinates}
+use std::stats::cluster::*
 use std::stats::group::{*, grouped_codes}
 
 pub role ClusterEnsemble 'm:
@@ -13,6 +14,11 @@ pub role ClusterEnsemble 'm:
     pub m.link_clusterings_by weight = link_clusterings_by weight m
     pub m.recluster_centers labels fit = recluster_centers labels fit m
     pub m.two_step_clusters first second = two_step_clusters first second m
+    pub m.order_by_trees rows cols ids fields = order_by_trees rows cols ids fields m
+    pub m.order_rows_by_tree tree ids fields = order_rows_by_tree tree ids fields m
+    pub m.order_cols_by_tree tree ids fields = order_cols_by_tree tree ids fields m
+    pub m.cluster_matrix ids fields = cluster_matrix ids fields m
+    pub m.cluster_matrix_by rows cols ids fields = cluster_matrix_by rows cols ids fields m
 impl ClusterEnsemble 'm
 
 pub struct cluster_links {
@@ -157,3 +163,54 @@ pub two_step_clusters first second data =
     my labels = assignments (builtin::length x): first x
     my fit = recluster_centers labels second x
     {first:labels,levels:fit.levels,sizes:fit.sizes,centers:fit.centers,second:fit.second,labels:fit.labels}
+
+// Keep the display labels, the paths back to the original rows and
+// columns, and the delayed selection together (BiocClusters.original_cell).
+pub struct clustered_matrix {
+    row_ids:array str, col_ids:array str, row_order:array int, col_order:array int,
+    row_tree:opt cluster_tree, col_tree:opt cluster_tree, values:delayed_matrix
+} with:
+    impl Display:
+        pub x.show = "clustered_matrix(%{x.values.rows} x %{x.values.cols})"
+
+our check_axis_ids(n:int, labels:list str) =
+    if n < 1 or not (builtin::length labels == n): builtin::abort "bioc: wrong number of axis labels"
+    unique_ids labels
+
+my axis_order(n:int, tree:opt cluster_tree) = case tree:
+    nil -> [..(0..<n)]
+    just t ->
+        if not (t.size == n): builtin::abort "bioc: tree size does not match axis"
+        leaf_order t
+
+my ordered rows cols ids fields (m:delayed_matrix) =
+    my r = axis_order m.rows rows
+    my c = axis_order m.cols cols
+    clustered_matrix {row_ids:[..r.map: \i -> ids[i]],col_ids:[..c.map: \j -> fields[j]],
+        row_order:r,col_order:c,row_tree:rows,col_tree:cols,values:delayed_subset r c m}
+
+my by_trees rows cols ids fields data =
+    my m = data.numeric_view
+    ordered rows cols (check_axis_ids m.rows ids) (check_axis_ids m.cols fields) m
+
+-- 作成済みの木を使い、遅延行列と両軸の ID を同じ順に並べる。
+pub order_by_trees rows cols ids fields data = by_trees (just rows) (just cols) ids fields data
+pub order_rows_by_tree tree ids fields data = by_trees (just tree) nil ids fields data
+pub order_cols_by_tree tree ids fields data = by_trees nil (just tree) ids fields data
+
+-- 各軸を別々の方法で階層化する。元の読み手から値を取得するのは一度だけ。
+pub cluster_matrix_by rows cols ids fields data =
+    my m = data.numeric_view
+    my names = check_axis_ids m.rows ids
+    my labels = check_axis_ids m.cols fields
+    my x = coordinates m
+    my r = if m.rows == 1: nil else: just (rows x)
+    my c = if m.cols == 1: nil else:
+        my column(j:int):array float = [..x.map: \row -> row[j]]
+        my y:array (array float) = [..(0..<m.cols).map column]
+        just (cols y)
+    ordered r c names labels (delayed_array x)
+
+-- 両軸ともユークリッド距離と最長距離法を使う。
+pub cluster_matrix ids fields data =
+    cluster_matrix_by hclust_complete hclust_complete ids fields data

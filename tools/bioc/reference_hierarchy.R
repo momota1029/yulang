@@ -24,6 +24,7 @@ tree <- function(fit, coefficient, k) {
 measure <- function(n, p, k) {
     x <- matrix(rnorm(n*p),ncol=p)
     top <- diana(x)
+    columns <- diana(t(x))$order
     city <- diana(x,metric="manhattan")
     bottom <- agnes(x,method="average")
     params <- list(DianaParam(cut.params=list(k=k)),
@@ -31,7 +32,8 @@ measure <- function(n, p, k) {
     labels <- lapply(params, function(z) codes(clusterRows(x,z)))
     ks <- c(1L,k,n-1L,n)
     list(x=x,k=ks,divisive=tree(top,top$dc,ks),average=tree(bottom,bottom$ac,ks),
-         city=tree(city,city$dc,ks),labels=labels)
+         city=tree(city,city$dc,ks),labels=labels,columns=columns-1L,
+         reordered=x[top$order,columns,drop=FALSE])
 }
 
 cases <- list(measure(9L,2L,2L),measure(12L,3L,4L),measure(21L,4L,5L),

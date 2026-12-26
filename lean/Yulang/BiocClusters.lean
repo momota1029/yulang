@@ -199,4 +199,21 @@ theorem two_step (label : Nat → Int) (codes : List Nat) (i j : Nat)
     (codes.map label)[i]'(by simpa using hi) = (codes.map label)[j]'(by simpa using hj) := by
   simp [same]
 
+-- A heatmap reorders a matrix and both ID vectors by the same maps.
+-- Reading at the inverse positions recovers the original labelled cell.
+def orderedCell (x : Nat → Nat → V) (name : Nat → A) (field : Nat → B)
+    (rows cols : Nat → Nat) (i j : Nat) :=
+  (name (rows i), field (cols j), x (rows i) (cols j))
+
+theorem original_cell (x : Nat → Nat → V) (name : Nat → A) (field : Nat → B)
+    (rows cols p q : Nat → Nat) (hr : Function.RightInverse p rows)
+    (hc : Function.RightInverse q cols) (i j : Nat) :
+    orderedCell x name field rows cols (p i) (q j) = (name i, field j, x i j) := by
+  simp [orderedCell, hr i, hc j]
+
+theorem transpose_cell (x : Nat → Nat → V) (name : Nat → A) (field : Nat → B)
+    (rows cols : Nat → Nat) (i j : Nat) :
+    orderedCell (fun a b => x b a) field name cols rows j i =
+      (field (cols j), name (rows i), x (rows i) (cols j)) := rfl
+
 end Yulang.BiocClusters

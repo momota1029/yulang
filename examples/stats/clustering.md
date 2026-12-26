@@ -156,6 +156,9 @@ say: t.cut_height 1.0
 の木では分割係数、[AGNES](https://stat.ethz.ch/R-manual/R-devel/library/cluster/html/agnes.object.html)
 の木では凝集係数に対応する。[照合範囲と同じ高さの例](../../notes/verification/2026-12-27-bioc-clusters.md)も参照。
 
+木と群を描くには `t.cut_dendrogram k ids` を使う。行の木と列の木を
+[ヒートマップ](../bioc/heatmaps.md)に添え、同じ順で別の測定表を並べることもできる。
+
 ### 密度で群を作る
 
 `dbscan radius min_samples rows` と `density_clusters radius min_samples space` は
