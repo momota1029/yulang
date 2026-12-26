@@ -13,9 +13,7 @@ pub factor(keys: list str) =
     my $count = 0
     for i in 0..<n:
         my key = keys[i]
-        my bytes = std::text::str::to_bytes key
-        my mix h j = std::int::mod(257*h+std::text::bytes::index_raw bytes j,size)
-        my $slot = (0..<bytes.len).fold 0 mix
+        my $slot = factor_slot size key
         for _ in 0..<size:
             my first = $slots[$slot]
             if first < 0:
@@ -33,6 +31,13 @@ pub factor(keys: list str) =
     my add a i = if codes[i] == builtin::length a: a+[keys[i]] else: a
     my levels = if $count == n: keys else: (0..<n).fold [] add
     {levels:levels, codes:codes}
+
+// The hash selects a candidate slot only. Typed keys also include the
+// prefix code of any preceding columns before probing.
+our factor_slot size (key: str) =
+    my bytes = std::text::str::to_bytes key
+    my mix h j = std::int::mod(257*h+std::text::bytes::index_raw bytes j,size)
+    (0..<bytes.len).fold 0 mix
 
 pub counts keys =
     my f = factor keys

@@ -442,3 +442,39 @@ my s = train.model_sample 0 [1] [2]"#,
         ],
     );
 }
+
+#[test]
+fn heavily_colliding_buckets_still_assign_dense_codes_in_input_order() {
+    // At n=96 all multiples of 193 start at slot 0. At n=128 the
+    // 257-based string hash sees only the last byte modulo 257.
+    let source = r#"use std::stats::dataframe::*
+use std::stats::frame_groups::*
+use std::stats::frame_join::*
+my xs = (0..<96).map: \i -> (builtin::int_mod(i,32)-16)*193
+my live = (0..<96).map: \i -> not (builtin::int_mod(i,19) == 0)
+my d = dataframe [masked_int_column "idx" xs live]
+my index = d.grouped [0]
+index.sizes[0]
+index.first[32]
+(d.distinct_on [0]).nrows
+index.indices[1]
+index.indices[0]
+my a = (0..<128).map: \i -> "v%{builtin::int_mod(i,64)}x"
+my b = dataframe [str_column "code" a]
+(b.grouped [0]).keys.nrows
+(b.grouped [0]).indices[12]
+(b.join_inner [0] [0] b).nrows"#;
+    assert_eq!(
+        roots(source),
+        [
+            "6",
+            "51",
+            "33",
+            "[1, 33, 65]",
+            "[0, 19, 38, 57, 76, 95]",
+            "64",
+            "[12, 76]",
+            "256",
+        ]
+    );
+}

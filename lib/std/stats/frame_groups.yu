@@ -1,7 +1,7 @@
 // Reusable row positions and exact, first-seen keys for typed tables.
 use std::stats::*
 use std::stats::dataframe::{*, check_columns, frame_numbers, gather_field, true_positions}
-use std::stats::group::{*, grouped_codes}
+use std::stats::group::{*, factor_slot, grouped_codes}
 use std::stats::order::{*, stable_order}
 use std::stats::numeric::*
 
@@ -68,19 +68,49 @@ my float_codes(c: frame_column) =
         &ranks[rows[i]] = $level
     $ranks
 
+my same_key(previous: array int, mask: array bool, xs: list 'a, i: int, j: int) =
+    previous[i] == previous[j] and mask[i] == mask[j] and (not mask[i] or xs[i] == xs[j])
+
+// Bound probing even if all hashes are identical. Stable sorting by
+// value, then by prefix, puts equal rows together with the first source
+// index at the head of each run. Number those heads in encounter order.
+my sorted_refine(previous: array int, mask: array bool, xs: list 'a) =
+    my n = builtin::length previous
+    my skip a i = if mask[i]: a else: a+[i]
+    my live = ordered xs: true_positions mask
+    my by_value = (0..<n).fold live skip
+    my rows = ordered previous by_value
+    my $head = 0
+    my $codes:array int = [..((0..<n).map: \_ -> 0)]
+    for j in 0..<n:
+        my i = rows[j]
+        my h = $head
+        if j == 0 or not (same_key previous mask xs i h):
+            &head = i
+        &codes[i] = $head
+    my $count = 0
+    for i in 0..<n:
+        my h = $codes[i]
+        if h == i:
+            &codes[i] = $count
+            &count += 1
+        else: &codes[i] = $codes[h]
+    {codes:$codes,count:$count}
+
 // Each table entry points to the first row in its group. A hash collision
 // always compares the prefix, presence and exact key again. A missing
 // component is a group of its own, distinct from every present value.
-my refine(previous: array int, mask: array bool, xs: list int) =
+my refine hash (previous: array int) (mask: array bool) (xs: list 'a) =
     my n = builtin::length previous
     my size = 2*n+1
     my $slots:array int = [..((0..<size).map: \_ -> -1)]
     my $codes:array int = [..((0..<n).map: \_ -> 0)]
     my $count = 0
+    my $budget = 4*n
     for i in 0..<n:
         my prefix = previous[i]
         my ok = mask[i]
-        my key = if ok: xs[i] else: 0
+        my key = if ok: hash size xs[i] else: 0
         my raw = builtin::int_mod(key+65536*prefix,size)
         my $slot = if raw < 0: raw+size else: raw
         for _ in 0..<size:
@@ -90,18 +120,25 @@ my refine(previous: array int, mask: array bool, xs: list int) =
                 &codes[i] = $count
                 &count += 1
                 last
-            if previous[j] == prefix and mask[j] == ok and (not ok or xs[j] == key):
+            if same_key previous mask xs i j:
                 &codes[i] = $codes[j]
                 last
+            &budget -= 1
+            if $budget == 0: last
             &slot += 1
             if $slot == size: &slot = 0
-    {codes:$codes,count:$count}
+        if $budget == 0: last
+    if $budget == 0: sorted_refine previous mask xs
+    else:
+        {codes:$codes,count:$count}
+
+my int_hash _ (x: int) = x
 
 my extend(c: frame_column, prior: array int) =
-    if c.kind == int_type: refine prior c.present c.int_data
-    else if c.kind == bool_type: refine prior c.present (flags c.bool_data)
-    else if c.kind == str_type: refine prior c.present (factor c.str_data).codes
-    else: refine prior c.present (float_codes c)
+    if c.kind == int_type: refine int_hash prior c.present c.int_data
+    else if c.kind == bool_type: refine int_hash prior c.present (flags c.bool_data)
+    else if c.kind == str_type: refine factor_slot prior c.present c.str_data
+    else: refine int_hash prior c.present (float_codes c)
 
 // All callers have checked that the key list is nonempty. Stop as soon
 // as every prefix is unique. Later columns cannot merge distinct groups.
@@ -117,9 +154,9 @@ our code_fields(fields: list frame_column) =
     {codes:$codes,count:$count}
 
 pub struct frame_groups {
-    source:data_frame, keys:data_frame, codes:array int, first:array int, sizes:array int
+    source:data_frame, keys:data_frame, codes:array int,
+    indices:array (list int), first:array int, sizes:array int
 } with:
-    pub g.indices = grouped_codes g.keys.nrows g.codes
     pub g.counts j = frame_counts j g
     pub g.broadcast col = broadcast_frame col g
     pub g.summary j = summarize_frame j g
@@ -128,16 +165,19 @@ pub struct frame_groups {
 pub group_frame(ids: list int, d: data_frame) =
     my keys = select_frame_columns ids d
     my index = code_fields keys.columns
-    my $first:array int = [..((0..<index.count).map: \_ -> 0)]
-    my $sizes:array int = [..((0..<index.count).map: \_ -> 0)]
-    my codes = index.codes
-    for i in 0..<d.nrows:
-        my j = codes[i]
-        if $sizes[j] == 0: &first[j] = i
-        &sizes[j] += 1
-    frame_groups {source:d,keys:take_frame_rows $first keys,codes:codes,first:$first,sizes:$sizes}
+    // Construct the partition once. All later reductions share these
+    // positions without carrying a second copy of the table's values.
+    my indices = grouped_codes index.count index.codes
+    my first:array int = [..indices.map(\rows -> rows[0])]
+    my sizes:array int = [..indices.map(\rows -> builtin::length rows)]
+    frame_groups {source:d,keys:take_frame_rows first keys,codes:index.codes,
+        indices:[..indices],first:first,sizes:sizes}
 
-pub distinct_frame_rows ids d = take_frame_rows (group_frame ids d).first d
+pub distinct_frame_rows ids (d: data_frame) =
+    // Dense first-seen codes let us skip building the full partition.
+    my codes = (code_fields (select_frame_columns ids d).columns).codes
+    my add a i = if codes[i] == builtin::length a: a+[i] else: a
+    take_frame_rows ((0..<d.nrows).fold [] add) d
 
 pub frame_counts j (g: frame_groups) =
     my mask = (frame_column_at j g.source).present
