@@ -101,7 +101,7 @@ impl Insertion {
     }
 }
 
-fn added_name<'a>(
+pub(super) fn added_name<'a>(
     parts: impl Iterator<Item = NodeOrToken<&'a GreenNodeData, &'a rowan::GreenTokenData>>,
     mut appended: bool,
 ) -> Option<&'a str> {
@@ -162,6 +162,14 @@ fn bare_name(part: &GreenNodeData) -> Option<&str> {
 // every occurrence of the new name, even in a parameter. Do not infer
 // independence of implicit method, operator, pattern or document reads.
 fn lexical(root: &GreenNodeData, forbidden: Option<&str>) -> bool {
+    lexical_tokens(root, forbidden, |_| true)
+}
+
+pub(super) fn lexical_tokens(
+    root: &GreenNodeData,
+    forbidden: Option<&str>,
+    accept: impl Fn(&rowan::GreenTokenData) -> bool,
+) -> bool {
     let mut stack = smallvec::SmallVec::<[_; 12]>::new();
     stack.push(root.children());
     while let Some(parts) = stack.last_mut() {
@@ -170,7 +178,10 @@ fn lexical(root: &GreenNodeData, forbidden: Option<&str>) -> bool {
                 stack.pop();
             }
             Some(NodeOrToken::Token(t)) => {
-                if Some(t.text()) == forbidden || t.kind() == K::SigilIdentifier.into() {
+                if Some(t.text()) == forbidden
+                    || t.kind() == K::SigilIdentifier.into()
+                    || !accept(t)
+                {
                     return false;
                 }
             }

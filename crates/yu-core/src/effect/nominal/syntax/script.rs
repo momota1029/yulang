@@ -1978,6 +1978,9 @@ fn single(n: &Node) -> Check<Node> {
 // just the current pair of paths for deep bodies and patterns.
 fn same_tree(left: &rowan::GreenNodeData, right: &rowan::GreenNodeData) -> bool {
     use rowan::NodeOrToken::{Node, Token};
+    if std::ptr::eq(left, right) {
+        return true;
+    }
     let mut path = smallvec::SmallVec::<[_; 8]>::new();
     let mut pair = (left, right);
     loop {

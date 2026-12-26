@@ -1,7 +1,7 @@
 use super::super::super::super::yumark::{self, Document, Leaf};
 use super::*;
 
-fn compare(s: &mut Incremental, source: &str) -> String {
+pub(super) fn compare(s: &mut Incremental, source: &str) -> String {
     let lib = Prelude::standard().unwrap();
     let (script, types) = s
         .inspect_script(source.into())

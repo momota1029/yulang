@@ -14,6 +14,8 @@ pub(in super::super) enum Change {
     // Identical source, or a text run with unchanged blank/nonblank status.
     Text(Option<SyntaxToken>),
     Literal,
+    // A locally parsed declaration can change every lexical reference.
+    Declaration { bytes: usize },
     // The new IdentifierExpression. Lexical edges may have changed.
     Reference(Node),
 }
@@ -24,7 +26,17 @@ impl Surface {
         Some(self.compare(old, new)?.surface)
     }
 
+    #[cfg(test)]
     pub(in super::super) fn compare(&self, old: &str, new: &str) -> Option<Update> {
+        self.compare_or(old, new, |_| None)
+    }
+
+    pub(in super::super) fn compare_or(
+        &self,
+        old: &str,
+        new: &str,
+        fallback: impl FnOnce(usize) -> Option<Update>,
+    ) -> Option<Update> {
         u32::try_from(new.len()).ok()?;
         let first = common_prefix(old.as_bytes(), new.as_bytes());
         if first == old.len() && first == new.len() {
@@ -40,6 +52,7 @@ impl Surface {
             let text = new.get(start..)?.strip_suffix(tail)?;
             self.replace(token, text)
         })
+        .or_else(|| fallback(first))
     }
 
     // On a hit, inspect and copy only the old token and its ancestor path.

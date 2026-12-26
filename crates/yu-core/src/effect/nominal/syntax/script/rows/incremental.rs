@@ -18,6 +18,7 @@ mod edit;
 mod edit_tests;
 mod evidence;
 mod insertion;
+mod local;
 pub use edit::EditError;
 #[cfg(test)]
 mod front_tests;
@@ -40,6 +41,9 @@ pub struct Incremental {
 pub struct InferenceStats {
     /// The previous checked surface could be updated without a full parse.
     pub reused_syntax: bool,
+    /// Bytes given to the parser for the accepted surface. Zero on token edits.
+    /// A discarded local attempt is excluded when a full parse is needed.
+    pub parsed_bytes: usize,
     /// Checked quotation initializers whose type inputs survived the edit.
     pub reused_quotes: usize,
     /// Direct reference edits located without rescanning the quote for type inputs.
@@ -105,7 +109,9 @@ impl Incremental {
                         &flat
                     }
                 };
-                s.compare(before, &text)
+                s.compare_or(before, &text, |first| {
+                    self.previous.line_change(s, before, &text, first)
+                })
             })
         } else {
             None
@@ -146,6 +152,14 @@ impl Incremental {
             recordable: false,
         };
         revision.stats.reused_syntax = revision.change.is_some();
+        revision.stats.parsed_bytes = match &revision.change {
+            Some(Change::Declaration { bytes }) => {
+                revision.next.flat = std::cell::OnceCell::from(true);
+                *bytes
+            }
+            Some(_) => 0,
+            None => usize::from(surface.root.text_range().end()),
+        };
         if reuse_front {
             revision.next.surface = Some((text.clone(), surface.clone()));
         }
@@ -177,6 +191,8 @@ impl Incremental {
 
 #[derive(Default)]
 struct Snapshot {
+    // Checked on demand only when an edit could splice whole declarations.
+    flat: std::cell::OnceCell<bool>,
     surface: Option<(Option<Arc<str>>, Surface)>,
     quotes: HashMap<usize, quote::Checked>,
     names: FileNames,
