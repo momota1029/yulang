@@ -94,6 +94,12 @@ my read_and_parse path =
 文字列参照用の `lines` と `replace_once` を定義する場所に限る。型注釈には使えない。
 文字列参照の型は `ref 'e str` と書く（確定、2026-12-17 の[ユーザー決定](../notes/questions/text-reference-companion.md)）。
 
+標準環境の `char` は書記素一個を表す不透明な型である。
+`std::text::str::index_raw : str -> int -> char` は 0 から数えた添字で一個を取り出す。
+負の添字と末尾以降は `index_range_raw` と同じ範囲外エラーになる。
+[パーサの `item()`](09-parser-dsl.md) も同じ型を返す。文字列には `.to_string` で戻せる。
+〔確定、2026-12-27 のユーザー決定、[§6.2](06-roles.md) と固定版 Y2 の `lib/std/text/str.yu`〕
+
 ### `std::control::task` の協調実行　〔確定、2026-12-26〕
 
 出典は 2026-12-26 の設計者の決定と [第5章](05-effects.md) の継続、効果の保護。

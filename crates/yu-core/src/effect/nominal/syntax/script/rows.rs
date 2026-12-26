@@ -447,6 +447,8 @@ impl Nominal {
     fn projected(name: &str, id: usize) -> Self {
         if name == text::REF_LINES {
             Self::Opaque(text::REF_LINES)
+        } else if let Some(key) = text::opaque(name) {
+            Self::Opaque(key)
         } else {
             Self::Projected(id)
         }

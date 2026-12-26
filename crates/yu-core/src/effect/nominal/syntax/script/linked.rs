@@ -356,7 +356,7 @@ impl<'link> Driver<'link> {
             return Ok(());
         }
         let catalog = &self.effects.catalog;
-        let bundled = self.bundled.annotation(spelling, ty);
+        let bundled = self.annotated_layout(ty, spelling);
         if (bundled != spelling && self.attached.layouts.contains_key(bundled))
             || self.bundled.may_export_annotation(spelling)
             || catalog.error_family(spelling, ty).is_some()
@@ -376,7 +376,10 @@ impl<'link> Driver<'link> {
     pub(super) fn annotated_layout<'a>(&'a self, ty: &Node, name: &'a str) -> &'a str {
         self.link
             .and_then(|link| link.endpoint_structure(ty))
-            .unwrap_or_else(|| self.bundled.annotation(name, ty))
+            .unwrap_or_else(|| {
+                self.attached
+                    .standard_name(self.bundled.annotation(name, ty))
+            })
     }
 
     /// The structure that a type without arguments names.

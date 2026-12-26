@@ -62,7 +62,10 @@ impl Source<'_, '_> {
             *args = rest;
             self.actual(&single(arg).ok()?, now)?
         };
-        if layout.fields.is_none() && layout.arity == 0 && !layout.arrows {
+        if (layout.fields.is_none() || text::opaque(name).is_some())
+            && layout.arity == 0
+            && !layout.arrows
+        {
             return products::construct_closed(self.d, self.g, name, record);
         }
         if layout.nested() {

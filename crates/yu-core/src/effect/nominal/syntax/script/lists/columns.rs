@@ -77,6 +77,7 @@ pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data, site: &Node) ->
 
 pub(in super::super) fn opaque_shape(name: &str) -> Option<RowShape> {
     match name {
+        text::CHAR => Some(RowShape::Char),
         text::BYTES => Some(RowShape::Bytes),
         text::PATH => Some(RowShape::Path),
         _ => None,
@@ -109,6 +110,9 @@ fn visit(tree: &RowShape, value: &Data, f: &mut impl FnMut(Data)) -> Option<()> 
         ) => f(value.clone()),
         (RowShape::Unit, Data::Tuple(xs)) if xs.is_empty() => {
             f(Data::Scalar(Base::Bool, Expr::Literal(Value::Bit(false))))
+        }
+        (RowShape::Char, Data::Record(Some(owner), items)) if owner == text::CHAR => {
+            f(items.get("text")?.clone())
         }
         (ty @ (RowShape::Bytes | RowShape::Path), value) => f(octets(ty, value)?.clone()),
         (RowShape::Tuple(fields), Data::Tuple(xs)) if fields.len() == xs.len() => {
@@ -148,7 +152,9 @@ fn visit_slots(
     f: &mut impl FnMut(&LengthPath, usize),
 ) {
     match tree {
-        RowShape::Leaf | RowShape::Unit => f(path, slots.next().expect("one register per leaf")),
+        RowShape::Leaf | RowShape::Unit | RowShape::Char => {
+            f(path, slots.next().expect("one register per leaf"))
+        }
         RowShape::Tuple(fields) => {
             for field in fields.iter() {
                 visit_slots(field, slots, path, f);
@@ -277,7 +283,7 @@ impl Columns {
                 slots.next().expect("one register per leaf")
             }
             Ok(match tree {
-                RowShape::Unit | RowShape::Leaf => {
+                RowShape::Unit | RowShape::Leaf | RowShape::Char => {
                     let src = slot(slots);
                     let index = Expr::Read(key + 1);
                     let item = if walk {
@@ -285,10 +291,10 @@ impl Columns {
                     } else {
                         driver.list_index(src, index)
                     };
-                    if matches!(tree, RowShape::Unit) {
-                        Data::unit()
-                    } else {
-                        item
+                    match tree {
+                        RowShape::Unit => Data::unit(),
+                        RowShape::Char => text::character(item),
+                        _ => item,
                     }
                 }
                 RowShape::Tuple(xs) => Data::Tuple(
@@ -649,11 +655,12 @@ fn annotation(
         let (module, leaf) = linked::member(label, path, parts)?;
         format!("{module}::{}", identifier(&leaf)?)
     } else {
-        d.bundled.annotation(&label, ty).to_owned()
+        d.annotated_layout(ty, &label).to_owned()
     };
     if let Some(shape) = opaque_shape(&name) {
-        fields.push(None);
-        fields.push(None);
+        for _ in 0..shape.width() {
+            fields.push(None);
+        }
         return Ok(shape);
     }
     if d.column_record(&name).is_some() {

@@ -258,6 +258,12 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                     {
                         qualified.push(rowan::TextSize::from((offset - t.text().len()) as u32));
                     }
+                    if t.text() == "char"
+                        && kind == K::TypeExpression.into()
+                        && !sites.local_libraries.contains(&"std::text::str")
+                    {
+                        sites.local_libraries.push("std::text::str");
+                    }
                     math_type |= t.text() == "math" && kind == K::TypeExpression.into();
                     config |= t.text() == "config"
                         && (kind == K::PathTail.into() || kind == K::TypePathTail.into());

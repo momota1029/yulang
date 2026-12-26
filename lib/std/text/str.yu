@@ -1,5 +1,9 @@
 // Text operations and public result types from Yulang2 std::text::str.
 -- 文字列を行に分ける、部分文字列を置き換えるなどの操作を提供する。
+pub type char with:
+    struct self { text: str }
+    pub c.to_string = c.text
+
 pub type ref with:
     pub r.lines = std::text::str::line_view r
     pub r.replace_once pattern replacement =
@@ -59,6 +63,8 @@ pub concat(s: str, t: str) = s + t
 pub eq(s: str, t: str) = s == t
 -- 文字列の長さを書記素の数で返す。
 pub len s = builtin::str_len s
+-- 0 から数えた位置の書記素を一個取り出す。
+pub index_raw(s:str, i:int) = char {text:builtin::str_index_range_raw s i (i + 1),}
 pub index_range_raw s start end = builtin::str_index_range_raw s start end
 pub word_prefix_at source start = builtin::str_word_prefix_at source start
 pub trim s = builtin::str_trim s

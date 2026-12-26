@@ -90,6 +90,8 @@ pub(crate) enum RowShape {
     // identities distinct from each other and from a list of integers.
     Bytes,
     Path,
+    // A private grapheme carries a single string column.
+    Char,
     // One length per outer row followed by concatenated child columns.
     List(Rc<RowShape>),
     // The same offsets as a list, but the length is the tag (0 or 1).
@@ -99,7 +101,7 @@ pub(crate) enum RowShape {
 impl RowShape {
     pub(crate) fn width(&self) -> usize {
         match self {
-            Self::Leaf | Self::Unit => 1,
+            Self::Leaf | Self::Unit | Self::Char => 1,
             Self::Bytes | Self::Path => 2,
             Self::Tuple(xs) => xs.iter().map(Self::width).sum(),
             Self::Record(_, xs) => xs.iter().map(|(_, x)| x.width()).sum(),
@@ -109,7 +111,7 @@ impl RowShape {
 
     pub(crate) fn flat(&self) -> bool {
         match self {
-            Self::Leaf | Self::Unit => true,
+            Self::Leaf | Self::Unit | Self::Char => true,
             Self::Tuple(xs) => xs.iter().all(Self::flat),
             Self::Record(_, xs) => xs.iter().all(|(_, x)| x.flat()),
             Self::List(_) | Self::Opt(_) | Self::Bytes | Self::Path => false,
@@ -118,7 +120,7 @@ impl RowShape {
 
     pub(crate) fn renderable(&self, mode: Rendering) -> bool {
         match self {
-            Self::Bytes => false,
+            Self::Bytes | Self::Char => false,
             Self::Path => mode != Rendering::Display,
             Self::Leaf | Self::Unit => true,
             Self::List(item) => item.renderable(mode),
@@ -139,7 +141,7 @@ impl RowShape {
     ) -> Option<bool> {
         let mut row = columns;
         match self {
-            Self::Bytes => None,
+            Self::Bytes | Self::Char => None,
             Self::Path => {
                 let (lengths, items) = row.split_first_mut()?;
                 let size = lengths.next()?;

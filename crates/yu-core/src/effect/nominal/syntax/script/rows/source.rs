@@ -1215,7 +1215,7 @@ fn annotate_value_with_result(
         g.flow(id, demand);
     } else if parts.peek().is_none()
         && let Some(name) = type_name
-        && let Some(key) = text::opaque(d.bundled.annotation(name, ty))
+        && let Some(key) = text::opaque(d.annotated_layout(ty, name))
     {
         let demand = products::opaque(g, key, false);
         g.flow(id, demand);
@@ -1224,10 +1224,10 @@ fn annotate_value_with_result(
         && let Some(layout) = d
             .attached
             .layouts
-            .get(d.bundled.annotation(name, ty))
+            .get(d.annotated_layout(ty, name))
             .filter(|l| l.arity == 0)
     {
-        let name = d.bundled.annotation(name, ty);
+        let name = d.annotated_layout(ty, name);
         let args = g.port();
         g.product(args, Product::new(), false);
         let head = Head {
@@ -1540,6 +1540,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 {
                     return Some(Reference::Port(self.g.numeric(f)));
                 }
+                // A type visible in annotations need not export its
+                // constructor. Check even a dormant, uncalled function.
                 if !self.d.lib.exports.opens_constructor(name)
                     && !self.d.lib.escapes.handlers.contains_key(name)
                     && !self
@@ -1550,7 +1552,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     let missing = self
                         .d
                         .locate(site, error(site, Cause::Unknown(name.into())));
-                    if self.position.is_some() && self.d.link.is_some_and(|l| !l.flat) {
+                    let owner = self.d.annotated_layout(site, name);
+                    if !self.d.bundled.visible(owner, site)
+                        || self.position.is_some() && self.d.link.is_some_and(|l| !l.flat)
+                    {
                         self.schedule.invalid = Some(missing);
                     } else {
                         self.schedule.missing.get_or_insert(missing);

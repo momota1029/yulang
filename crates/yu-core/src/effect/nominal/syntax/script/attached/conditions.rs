@@ -16,11 +16,27 @@ pub(in super::super) enum PremiseKey {
 }
 
 impl Catalog {
+    // A local declaration has priority over the standard type spelling.
+    pub(in super::super) fn standard_name<'a>(&self, name: &'a str) -> &'a str {
+        if name == "char"
+            && !self.layouts.contains_key(name)
+            && self.layouts.contains_key(text::CHAR)
+        {
+            text::CHAR
+        } else {
+            name
+        }
+    }
+
     /// The key of the structure that a type names. Its own module decides.
     pub(super) fn owner_name(&self, ty: &Node) -> Check<String> {
         match self.annotations.get(ty).and_then(|a| a.owner()) {
             Some(owner) => Ok(owner.to_owned()),
-            None => identifier(ty),
+            None => {
+                let name = identifier(ty)?;
+                let owner = self.standard_name(&name);
+                Ok(if owner == name { name } else { owner.to_owned() })
+            }
         }
     }
 

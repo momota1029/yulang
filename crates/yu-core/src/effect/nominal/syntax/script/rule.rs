@@ -74,6 +74,7 @@ mod action;
 impl Driver<'_> {
     pub(super) fn load_parse(&mut self, open: bool) -> Check<()> {
         const PATH: &str = "std::text::parse";
+        self.load_library(text::STRINGS)?;
         let module = self.lib.bundled(super::super::prelude::Module::Parse)?;
         let mut items = module.children();
         let act = items

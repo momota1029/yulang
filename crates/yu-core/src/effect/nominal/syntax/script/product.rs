@@ -1557,7 +1557,7 @@ impl Driver<'_> {
                     owned = identifier(ty)?;
                     &owned
                 };
-                self.bundled.annotation(aliases.canonical_at(ty, name), ty)
+                self.annotated_layout(ty, aliases.canonical_at(ty, name))
             }
         };
         if arg.nominal() == Some(to) {

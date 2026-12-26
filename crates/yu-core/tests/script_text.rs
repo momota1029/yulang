@@ -1049,3 +1049,50 @@ say: result::ok paths"#;
         assert!(compile(&format!("{prefix}\n{expr}")).is_err(), "{expr}");
     }
 }
+
+#[test]
+fn indexing_and_parsing_share_the_opaque_grapheme_type() {
+    let src = r#"use std::text::parse::*
+pub letter (c:char) = c.to_string
+my get = std::text::str::index_raw "が👩‍🚀"
+say: letter (get 0)
+say: letter (get 1)
+say: read_prefix "🍒!" (\() -> letter (parse::item()))"#;
+    assert_eq!(run(src).1, "が\n👩‍🚀\nok {rest: \"!\", value: \"🍒\"}\n");
+    for index in ["(-1)", "1", "9223372036854775808"] {
+        let src = format!("say: (std::text::str::index_raw \"が\" {index}).to_string");
+        assert!(
+            matches!(
+                compile(&src).unwrap().run(&mut vec![], 32),
+                Err(RunError::Abort(_))
+            ),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn grapheme_columns_preserve_identity_and_keep_their_contents_private() {
+    let src = r#"pub take(s:str, i:int):char = std::text::str::index_raw s i
+my xs:list char = [0,1].map (take "が👩‍🚀")
+say xs[0].to_string
+say xs[1].to_string
+say: xs.map (\c -> c.to_string)"#;
+    assert_eq!(run(src).1, "が\n👩‍🚀\n[が, 👩‍🚀]\n");
+    let src = r#"struct char {value:int}
+my a:char = char {value:1}
+my b = std::text::str::index_raw "a" 0
+say (a.value,b.to_string)"#;
+    assert_eq!(run(src).1, "(1, a)\n");
+    for bad in [
+        r#"my f () = char {text:"ab",}"#,
+        r#"my f(c:char) = c.text"#,
+        r#"my a:char = "abc""#,
+        r#"struct char {text:str}
+my a:char = std::text::str::index_raw "a" 0"#,
+        r#"my xs:list char = ["a"]"#,
+        r#"my xs:list str = [std::text::str::index_raw "abc" 0]"#,
+    ] {
+        assert!(compile(bad).is_err(), "{bad}");
+    }
+}

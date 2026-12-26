@@ -29,6 +29,7 @@ pub(super) fn combine(left: &RowShape, right: &RowShape) -> Option<RowShape> {
         (Unit, Unit) => Unit,
         (Bytes, Bytes) => Bytes,
         (Path, Path) => Path,
+        (Char, Char) => Char,
         (List(a), List(b)) => List(Rc::new(combine(a, b)?)),
         (Opt(a), Opt(b)) => Opt(Rc::new(combine(a, b)?)),
         (Tuple(a), Tuple(b)) if a.len() == b.len() => Tuple(
@@ -61,7 +62,7 @@ fn expand(
 ) -> Option<()> {
     use RowShape::*;
     match (source, target) {
-        (Leaf, Leaf) | (Unit, Unit) => out.push(slots.next()?),
+        (Leaf, Leaf) | (Unit, Unit) | (Char, Char) => out.push(slots.next()?),
         (Bytes, Bytes) | (Path, Path) => out.extend([slots.next()?, slots.next()?]),
         (Leaf, _) if mode.accepts(d, slots.next()?) => {
             out.extend(

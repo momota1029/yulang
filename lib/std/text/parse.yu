@@ -14,10 +14,6 @@ pub act parse 'item 'err 'pos 'snap:
     pub column: () -> int
     pub expected: str -> never
 
-pub type char with:
-    struct self { text: str }
-    pub c.to_string = c.text
-
 pub struct str_error { line: int, column: int, unexpected: opt char, expected: list str, message: list str }
 
 pub run_prefix_str(
@@ -28,11 +24,11 @@ pub run_prefix_str(
 ) = catch parser:
     parse::item(), _ if input.len == 0 -> result::err:str_error {line:line, column:column, unexpected:nil, expected:[], message:[]}
     parse::item(), k ->
-        my head = std::text::str::index_range_raw input 0 1
+        my head = std::text::str::index_raw input 0
         my tail = std::text::str::index_range_raw input 1 input.len
-        my (lines, width) = builtin::str_line_extent head
+        my (lines, width) = builtin::str_line_extent head.to_string
         my start = if lines == 0: column else: 1
-        run_prefix_str(tail, line + lines, start + width): k:char {text:head,}
+        run_prefix_str(tail, line + lines, start + width): k head
     parse::fail e, _ -> result::err e
     parse::eof(), k -> run_prefix_str input line column: k: input.len == 0
     parse::pos(), k -> run_prefix_str input line column: k (line, column)

@@ -86,7 +86,7 @@ impl Driver<'_> {
             let layout = self
                 .attached
                 .layouts
-                .get(self.bundled.annotation(&name, arg))
+                .get(self.annotated_layout(arg, &name))
                 .filter(|l| l.arity == 0)
                 .ok_or_else(|| unsupported(arg))?;
             if !reply {

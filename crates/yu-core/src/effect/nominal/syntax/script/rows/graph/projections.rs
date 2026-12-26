@@ -460,12 +460,12 @@ impl Graph {
                     self.flow(actual, item);
                 }
                 ValueOf::Nominal(id) => {
+                    let actual = self.nominal_output(id, true)?;
                     if let Some((head, _)) = self.variants.get(&item)
-                        && head.owner != Nominal::Projected(id)
+                        && head.owner != self.variants.get(&actual)?.0.owner
                     {
                         return Some(Discharge::Conflict);
                     }
-                    let actual = self.nominal_output(id, true)?;
                     self.flow(actual, item);
                     structural = true;
                 }

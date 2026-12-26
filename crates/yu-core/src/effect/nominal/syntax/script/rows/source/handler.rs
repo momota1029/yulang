@@ -1674,6 +1674,20 @@ pub(super) fn solve_body(
                 projected = true;
                 continue;
             }
+            // A closed private representation cannot turn into an open
+            // record demand in an unused function. A method with this
+            // spelling remains eligible under the ordinary dot rules.
+            if let Some(owner) = solved.declared_owner(dot.value)
+                && !d.bundled.visible(owner, &dot.node)
+                && d.shapes
+                    .get(owner)
+                    .is_some_and(|shape| shape.types.contains_key(name))
+                && !value_method(d, name, &dot.node)
+                && !d.effects.catalog.has_method(name)
+            {
+                schedule.invalid = Some(d.locate(&dot.node, mismatch(&dot.node)));
+                return Some(false);
+            }
             // Assignment selects storage, never a method. Wait for
             // enclosing projections before demanding a structural field.
             if write {

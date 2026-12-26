@@ -55,7 +55,7 @@ impl<'a> Lookup<'a> {
 
     pub(in super::super) fn get(&self, key: &str) -> Option<&'a Interface> {
         let path = match key {
-            STR_REF | LINES | REF_LINES => STRINGS,
+            STR_REF | LINES | REF_LINES | CHAR => STRINGS,
             other => other,
         };
         let i = GROUPS
@@ -116,7 +116,7 @@ fn prepare(lib: &Prelude, group: Group) -> Check<Exports> {
         exports.insert(path, driver.infer_interface(path, owner)?);
         if path == STRINGS {
             // String views share the solve, but use distinct method tables.
-            for ty in [LINES, REF_LINES, STR_REF] {
+            for ty in [LINES, REF_LINES, STR_REF, CHAR] {
                 exports.insert(
                     ty,
                     Interface {

@@ -776,6 +776,7 @@ impl Names {
                 }
                 text
             }
+            Ty::Enum(head, _) if head.owner == Nominal::Opaque(text::CHAR) => "char".into(),
             Ty::Enum(head, args) if head.layout.is_some() => {
                 let Ty::Product(items, _) = args.as_ref() else {
                     return head.name.to_string();

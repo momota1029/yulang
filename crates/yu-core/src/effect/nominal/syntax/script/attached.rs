@@ -857,7 +857,7 @@ impl Driver<'_> {
             }
             key
         } else {
-            self.bundled.annotation(&name, ty).to_owned()
+            self.annotated_layout(ty, &name).to_owned()
         };
         if parts.peek()?.kind() != K::TypeApplyArgument {
             return None;

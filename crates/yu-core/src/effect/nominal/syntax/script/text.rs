@@ -237,14 +237,24 @@ pub(super) const RESULT: &str = "std::data::result";
 
 // These declarations cross both the standard interface cache and
 // the VM boundary. An importing driver's layout indices are local.
+pub(super) const CHAR: &str = "std::text::str::char";
 pub(super) const BYTES: &str = "std::text::bytes::bytes";
 pub(super) const STR_REF: &str = "ref";
 pub(super) const REF_LINES: &str = "std::text::str::ref_lines";
 pub(super) const LINES: &str = "std::text::str::lines";
 pub(super) const PATH: &str = "std::text::path::path";
 
+pub(super) fn character(value: Data) -> Data {
+    Data::Record(
+        Some(CHAR.into()),
+        Rc::new(Fields::from([("text".to_owned(), value)])),
+    )
+}
+
 pub(super) fn opaque(name: &str) -> Option<&'static str> {
-    [BYTES, PATH, LINES].into_iter().find(|&key| key == name)
+    [BYTES, PATH, LINES, CHAR]
+        .into_iter()
+        .find(|&key| key == name)
 }
 
 // Infer the actual Yulang wrappers in the defining environment. Only

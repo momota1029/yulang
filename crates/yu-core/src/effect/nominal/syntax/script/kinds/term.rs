@@ -54,7 +54,7 @@ impl Constructor {
         if let Some(base) = scope.aliases.primitive_at(ty, &key) {
             return Some(Self::Scalar(base));
         }
-        let name = d.bundled.annotation(&key, ty);
+        let name = d.annotated_layout(ty, &key);
         if let Some(layout) = d.attached.layouts.get(name) {
             return Some(Self::Structure(layout.id));
         }
