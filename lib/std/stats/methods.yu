@@ -634,6 +634,7 @@ pub role Distances 'data:
     pub data.jaccard_distance other = jaccard_distance data other
     pub data.distances_to metric other = distances_to metric data other
     pub data.with_metric metric = with_metric metric data
+    pub data.indexed_distances metric = indexed_distances data metric
     pub data.precomputed = precomputed data
     pub data.pairwise_distances = pairwise_distances data
     pub data.distance i j = distance data i j

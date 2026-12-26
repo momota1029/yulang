@@ -2909,6 +2909,8 @@ run_cmd do
 #print axioms Yulang.Statistics.Bayes.precision
 #print axioms Yulang.Statistics.Bayes.completeSquare
 #print axioms Yulang.Statistics.Bayes.predictive
+#print axioms Yulang.Statistics.Clustering.indexed_diag
+#print axioms Yulang.Statistics.Clustering.indexed_pair
 #print axioms Yulang.Statistics.Clustering.coarsen
 #print axioms Yulang.Statistics.Clustering.pairs
 #print axioms Yulang.Statistics.Clustering.average

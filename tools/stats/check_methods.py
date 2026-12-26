@@ -902,6 +902,7 @@ my terms = [gower_ordered 2 ["S","M","L"],gower_symmetric 1]
     compare("rows", "pam_from", "[0,1]", apply=".history")
     compare("space", "assign_medoids", "[0,1]", apply=".distances")
     compare("space", "pam_distances", "2", apply=".labels")
+    compare("size", "indexed_distances", after="between", apply=".condensed_distances")
     compare("space", "pcoa", "2", apply=".coordinates")
     compare("space", "pcoa_lingoes", "2", apply=".correction")
     compare("space", "weighted_pcoa", "[2,1,3,5,4,6] 2", apply=".stress")
@@ -924,6 +925,8 @@ my terms = [gower_ordered 2 ["S","M","L"],gower_symmetric 1]
     setup = """
 my rows = [[0.0,1],[0.3,2],[1.0,1],[6.0,3],[8.0,2],[9.0,0]]
 my space = rows.with_metric manhattan
+my size = builtin::length rows
+my between i j = manhattan rows[i] rows[j]
 my samples = [[0,1,3,4],[1,2,4,5]]
 """
     batches.append((setup, checks))

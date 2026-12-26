@@ -109,6 +109,12 @@ pub with_metric(f, rows: list (list float)) =
 
 our points rows = with_metric l2 rows
 
+// Keep the inferred callback in a closure, as in with_metric. Building
+// the source neither materializes indices nor probes the given function.
+pub indexed_distances(n:int, metric) =
+    if n < 1: builtin::abort "stats: empty distance space"
+    distance_space {size:n, metric:\i j -> metric i j}
+
 pub precomputed(rows: list (list float)) =
     my (n,p) = matrix_dimensions rows
     if not (n == p): builtin::abort "stats: expected a square distance matrix"

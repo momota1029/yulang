@@ -33,11 +33,12 @@ say: labels.adjusted_rand_score fit.labels
 | 行列 x の各行から行列 y の各行まで | `distances_to f x y`。SciPy の cdist に対応する |
 | 全行間のユークリッド距離 | `pairwise_distances rows` |
 | 行に対する距離関数を固定 | `with_metric f rows`。自作関数も使える |
+| 行番号から距離を求める | `indexed_distances n f`。点数と関数だけを渡す |
 | 距離行列を再利用 | `precomputed matrix`。対称で対角が 0 の正方行列を受け取る |
 
 コサイン距離はノルムが正の列、相関距離は分散が正の列を使う。Canberra 距離で
 両方の成分が 0 ならその項は 0。数値行列には有限の値を使い、列数を揃える。
-`with_metric` と `precomputed` は `distance_space` を返す。
+`with_metric`、`indexed_distances` と `precomputed` は `distance_space` を返す。
 
 ```yulang
 use std::stats::methods::*
@@ -57,6 +58,33 @@ say: rows.distances_to euclidean [[1,1],[5,4]]
 (0,3)、(1,2)、(1,3)、(2,3) の順で、SciPy の pdist と R の dist に対応する。
 
 ### 自作の距離を渡す
+
+行番号から距離を計算できるなら、`indexed_distances n f` または `n.indexed_distances f` を使える。
+点数 n は 1 以上。作るときには f を呼ばず、行番号を並べた配列も作らない。
+`distance` で問い合わせるときに 0 ≤ i < j < n の順で呼び、距離が有限で非負かを調べる。
+対角は f を呼ばずに 0 を返す。各組では同じ距離を返す関数を使う。
+
+```yulang
+use std::stats::distance::*
+use std::stats::methods::*
+use std::stats::ordination::*
+
+my $reads = 0
+my between i j =
+    &reads += 1
+    1.0*(j-i)
+my n = 1000000000
+my source = n.indexed_distances between
+my model = source.landmark_pcoa [100,500000000,0] 1
+say $reads
+my xy = model.project_landmarks [1,999999999,100] source
+say $reads
+say: euclidean xy[0] xy[1]
+```
+
+10 億点が 1 ずつ離れている直線に[代表点を三つ置く](ordination.md#代表点で軸を決め必要な行だけを投影する)。
+3 組で軸を決め、代表点以外の 2 点を加えると読み取りは累計 9 回になる。
+`distance_matrix` を指定すればこの場合も全点の正方行列を作るので、必要な範囲を選んで使う。
 
 `Dissimilarity` を実装した型は `point_count` と `distance_of pair` を提供する。
 `pair` は添字を 2 個並べた `list int` で、ライブラリからは 0 ≤ i < j < point_count

@@ -4,6 +4,23 @@ import Std
     Heights and formulas below are interpreted in exact arithmetic. -/
 namespace Yulang.Statistics.Clustering
 
+-- An indexed source receives just the strict upper triangle. The
+-- symmetric extension never evaluates a diagonal using the source.
+def indexed (d : Nat → Nat → Nat) (i j : Nat) :=
+  if i = j then 0 else if i < j then d i j else d j i
+
+theorem indexed_diag (d : Nat → Nat → Nat) (i : Nat) :
+    indexed d i i = 0 := by simp [indexed]
+
+theorem indexed_pair (d : Nat → Nat → Nat) (i j n : Nat)
+    (hi : i < n) (hj : j < n) (hne : i ≠ j) :
+    ∃ a b, a < b ∧ b < n ∧ indexed d i j = d a b ∧ indexed d j i = d a b := by
+  by_cases h : i < j
+  · exact ⟨i, j, h, hj, by simp [indexed, hne, h],
+      by simp [indexed, Ne.symm hne, Nat.not_lt.mpr (Nat.le_of_lt h)]⟩
+  · have rev : j < i := by omega
+    exact ⟨j, i, rev, hi, by simp [indexed, hne, h], by simp [indexed, Ne.symm hne, rev]⟩
+
 -- Cutting a dendrogram at a later stage composes the old assignments
 -- with a relabelling. Two leaves of a cluster cannot become separated.
 theorem coarsen (labels : I → J) (next : J → K) (i j : I)

@@ -153,6 +153,14 @@ PAM の追加前後の両方で確かめた。観測の行を引数に取る `wi
 独自の型に `Dissimilarity` を実装する方法はそれぞれ回帰テストで検査した。
 関数フィールドの推論や効果の規則に変更はない。
 
+この制約に対して、後から [`indexed_distances`](../../examples/stats/clustering.md#自作の距離を渡す)
+を追加した。型を省いた名前付きの距離関数、外の表を参照する関数、呼び出し回数を記録する
+関数を渡して[検査した](../../crates/yu-core/tests/script_stats/clustering.rs)。
+10 億点のうち 3 点を選んで主座標分析を行うときに 3 回、さらに 2 点の投影に 6 回だけ
+距離関数を呼んだ。これはライブラリの構築関数で扱える範囲であり、上記の直接の構造体式の
+制約は残る。Lean の `indexed_diag` と `indexed_pair` は自然数値の距離源について
+対角の値と、交換した添字が範囲内の同じ上三角の組を選ぶことを扱う。
+
 ```sh
 python3 -B tools/bioc/compare_medoids.py "$cli"
 python3 -B tools/bioc/check_medoids.py "$cli"

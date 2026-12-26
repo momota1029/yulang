@@ -269,3 +269,73 @@ my make left right heights counts =
         );
     }
 }
+
+#[test]
+fn indexed_distances_accept_inferred_and_counting_callbacks_without_an_index_table() {
+    let code = r#"use std::stats::distance::*
+use std::stats::methods::*
+my f i j = if i < j: 1.0 else: 2.0
+my source = indexed_distances 2 f
+(source.distance 1 0,source.distance 0 1)
+my $reads = 0
+my measured i j =
+    &reads += 1
+    if not (i < j): builtin::abort "unexpected query"
+    1.0*(j-i)
+my n = 1000000000
+my space = n.indexed_distances measured
+(space.point_count,space.distance 4 4)
+$reads
+my model = space.landmark_pcoa [100,500000000,0] 1
+$reads
+my xy = model.project_landmarks [1,999999999,100] space
+$reads
+my width = euclidean xy[0] xy[1]
+(width > 999999997.999 and width < 999999998.001)
+my km = [1.0,4.0,8.0]
+my route i j = km[j]-km[i]
+(indexed_distances 3 route).condensed_distances"#;
+    assert_eq!(
+        roots(code),
+        [
+            "(1.0, 1.0)",
+            "(1000000000, 0.0)",
+            "0",
+            "3",
+            "9",
+            "true",
+            "[3.0, 7.0, 4.0]"
+        ]
+    );
+}
+
+#[test]
+fn indexed_distances_check_size_indices_and_only_requested_values() {
+    let setup = r#"use std::stats::distance::*
+my bad i j = if i == 0: -1.0 else: 1.0/0.0
+"#;
+    for (call, reason) in [
+        (
+            "distance (indexed_distances 0 bad) 0 0",
+            "empty distance space",
+        ),
+        (
+            "distance (indexed_distances 3 bad) 3 0",
+            "invalid point index",
+        ),
+        (
+            "distance (indexed_distances 3 bad) 2 0",
+            "nonnegative distance",
+        ),
+        (
+            "distance (indexed_distances 3 bad) 1 2",
+            "nonnegative distance",
+        ),
+    ] {
+        let result = execute(&format!("{setup}{call}"), &mut Vec::new());
+        assert!(
+            matches!(&result, Err(RunError::Abort(msg)) if msg.contains(reason)),
+            "{call}\n{result:?}"
+        );
+    }
+}
