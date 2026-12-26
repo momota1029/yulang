@@ -111,10 +111,16 @@ impl Port {
 }
 
 #[derive(Clone)]
+pub(super) enum ShapeWitness {
+    Callee(Node),
+    Argument(Node),
+}
+
+#[derive(Clone)]
 pub(super) enum ProductError {
     Arity,
     Type,
-    Shape(Box<ShapeMismatch>, Option<Node>),
+    Shape(Box<ShapeMismatch>, Option<ShapeWitness>),
     ClosureResult(Bound, Option<Box<(Node, DemandSite)>>),
 }
 
@@ -123,11 +129,20 @@ impl ProductError {
         match self {
             Self::Arity => error(site, Cause::Arity),
             Self::Type => mismatch(site),
-            Self::Shape(shape, callee) => Diagnostic {
-                origins: callee.and_then(|n| origins::application(d, &n, &shape)),
-                shape: Some(shape),
-                ..mismatch(site)
-            },
+            Self::Shape(shape, witness) => {
+                let mut issue = mismatch(site);
+                match witness {
+                    Some(ShapeWitness::Callee(node)) => {
+                        issue.origins = origins::application(d, &node, &shape);
+                    }
+                    Some(ShapeWitness::Argument(arg)) if arg.ancestors().any(|n| n == *site) => {
+                        issue = mismatch(&arg);
+                    }
+                    _ => {}
+                }
+                issue.shape = Some(shape);
+                issue
+            }
             conflict @ Self::ClosureResult(..) => {
                 let mut issue = mismatch(site);
                 conflict.explain_closure_result(d, &mut issue);

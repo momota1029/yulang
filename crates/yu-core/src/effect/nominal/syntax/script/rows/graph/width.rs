@@ -878,7 +878,7 @@ impl Graph {
                 } else if self.enum_sites.get(&i) == Some(&false)
                     && actual != Shape::Enum(self.variants[&i].0.owner)
                 {
-                    Some(self.variants[&i].0.name.to_string())
+                    Some(self.variant_name(i))
                 } else if actual != Shape::List && self.list_sites.get(&i) == Some(&false) {
                     Some("list".to_string())
                 } else if actual != Shape::Scalar
@@ -891,7 +891,7 @@ impl Graph {
                 let supplied = match actual {
                     Shape::Tuple(_) | Shape::Record => self.product_name(origin),
                     Shape::List => "list".to_owned(),
-                    Shape::Enum(_) => self.variants[&origin].0.name.to_string(),
+                    Shape::Enum(_) => self.variant_name(origin),
                     Shape::Scalar => self.ports[origin].lower.to_string(),
                 };
                 let detail = required.filter(|name| *name != supplied).map(|required| {
@@ -903,12 +903,16 @@ impl Graph {
                 });
                 conflict = Some(match (conflict, detail) {
                     (None, Some(pair)) => {
-                        let callee = if p.needs_arrow && origin == i {
-                            self.origins.expressions.get(&origin).cloned()
+                        let witness = if p.needs_arrow && origin == i {
+                            self.origins
+                                .expressions
+                                .get(&origin)
+                                .cloned()
+                                .map(ShapeWitness::Callee)
                         } else {
-                            None
+                            self.direct_argument(origin, i).map(ShapeWitness::Argument)
                         };
-                        ProductError::Shape(pair, callee)
+                        ProductError::Shape(pair, witness)
                     }
                     (Some(ProductError::Shape(prev, _)), Some(pair)) if prev == pair => {
                         ProductError::Shape(prev, None)
@@ -921,19 +925,39 @@ impl Graph {
         conflict
     }
 
+    // The shape graph uses a private nominal head for all structural
+    // tags. A diagnostic must describe the actual set at this endpoint.
+    fn variant_name(&self, port: Id) -> String {
+        let (head, payload) = &self.variants[&port];
+        if head.owner != Nominal::Symbols {
+            return head.name.to_string();
+        }
+        match self
+            .arrow_input(*payload)
+            .and_then(|id| self.products.get(&id))
+        {
+            Some(fields) => format!("polymorphic variant {{{}}}", Self::field_names(fields)),
+            None => "polymorphic variant".to_owned(),
+        }
+    }
+
     fn product_name(&self, port: Id) -> String {
         let fields = &self.products[&port];
         if product::tuple(fields) {
             return format!("tuple({})", fields.len());
         }
-        let keys = fields
+        format!("record {{{}}}", Self::field_names(fields))
+    }
+
+    fn field_names(fields: &Product<Id>) -> String {
+        fields
             .keys()
             .filter_map(|field| match field {
                 Field::Name(name) => Some(name.as_str()),
                 Field::Index(_) => None,
             })
-            .collect::<Vec<_>>();
-        format!("record {{{}}}", keys.join(", "))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     pub(super) fn requires(&self, id: Id, key: &Field) -> bool {

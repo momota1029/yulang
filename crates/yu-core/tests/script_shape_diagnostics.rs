@@ -84,6 +84,39 @@ fn directed_argument_conflicts_reach_both_cli_renderers() {
 }
 
 #[test]
+fn a_tag_conflict_shows_the_labels_and_the_direct_argument() {
+    for (src, tags) in [
+        ("my f(p:int) = p\nf (:some 2)", "{some}"),
+        (
+            "my f(p:int) = p\nmy g b = if b: :z else: :a 2\nf (g true)",
+            "{a, z}",
+        ),
+    ] {
+        let output = cli("check", src);
+        let err = String::from_utf8(output.stderr).unwrap();
+        let range = format!("{}..{}", src.rfind('(').unwrap(), src.len());
+        assert!(!output.status.success());
+        assert!(
+            err.contains(&format!("type shape `polymorphic variant {tags}`")),
+            "{err}"
+        );
+        assert!(
+            err.contains(&format!("{range}: InconsistentTypes")),
+            "{err}"
+        );
+    }
+    for (ty, tags) in [(":{some int, ready}", "{ready, some}"), (":{}", "{}")] {
+        let output = cli("check", &format!("my f(p: {ty}) = 0\nf 1"));
+        let err = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success());
+        assert!(
+            err.contains(&format!("required shape `polymorphic variant {tags}`")),
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn scalar_field_demands_retain_their_name_and_required_record() {
     for (src, actual, field) in [
         ("1.a", "int", "a"),

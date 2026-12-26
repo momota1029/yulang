@@ -84,6 +84,22 @@ impl Graph {
         }
     }
 
+    // A mismatch on a direct value-to-parameter edge has a unique
+    // argument span. Do not guess across wrappers, joins or more than
+    // one call sharing those ports.
+    pub(super) fn direct_argument(&self, from: Id, to: Id) -> Option<Node> {
+        let mut matches = self
+            .origins
+            .calls_at
+            .iter()
+            .filter(|&&(a, b, _)| a == from && b == to);
+        let (_, _, tail) = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        single(tail).ok()
+    }
+
     // The solver has already met all upper bounds. Follow the same
     // incoming edges, once per port, before annotation cuts disappear.
     pub(super) fn trace_demands(&mut self) {
