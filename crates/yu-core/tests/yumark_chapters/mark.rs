@@ -322,10 +322,14 @@ output manuscript::get()
 fn only_bundled_templates_can_decode_the_private_reference_rows() {
     let book = Book::new("private-references");
     let preamble = "use std::mark::format::*\nuse std::mark::typeset::*\n";
-    let call = r#"my xs = builtin::reference_rows "refs.bib" "" "#;
-    assert!(book.compile(&format!("{preamble}{call}")).is_err());
-    book.write("child.yu", call);
-    assert!(book.compile(&format!("{preamble}mod child")).is_err());
+    for call in [
+        r#"my xs = builtin::reference_rows "refs.bib" "" "#,
+        r#"my xs = builtin::reference_parts "refs.bib" "$x$" "#,
+    ] {
+        assert!(book.compile(&format!("{preamble}{call}")).is_err());
+        book.write("child.yu", call);
+        assert!(book.compile(&format!("{preamble}mod child")).is_err());
+    }
 }
 
 #[test]

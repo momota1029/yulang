@@ -790,6 +790,9 @@ impl Driver<'_> {
         if name == "reference_rows" && self.link?.in_bundled_program(site) {
             return Some(Primitive::ReferenceRows);
         }
+        if name == "reference_parts" && self.link?.in_bundled_program(site) {
+            return Some(Primitive::ReferenceParts);
+        }
         if name == "str_decimals" && self.link?.in_bundled_program(site) {
             return Some(Primitive::Decimals);
         }

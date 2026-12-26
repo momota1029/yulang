@@ -1,6 +1,6 @@
 // Keep these spellings within the standard math font repertoire and the
 // reverse mappings used by the LaTeX writer.
-pub(super) fn atom(name: &str) -> Option<&'static str> {
+pub(crate) fn atom(name: &str) -> Option<&'static str> {
     Some(match name {
         "sharp" => "♯",
         "flat" => "♭",
@@ -303,9 +303,24 @@ pub(super) fn atom(name: &str) -> Option<&'static str> {
     })
 }
 
+pub(crate) fn family(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "mathcal" => "cal",
+        "mathbb" => "bb",
+        "mathfrak" => "frak",
+        "mathbf" => "bold",
+        "mathsf" => "sans",
+        "mathtt" => "mono",
+        "mathit" => "italic",
+        "mathnormal" => "normal",
+        "mathscr" => "scr",
+        _ => return None,
+    })
+}
+
 // Non-contiguous alphabets and the alternate Greek glyphs have their
 // own code points rather than a fixed offset from the Latin/Greek base.
-pub(super) fn letter(name: &str, c: char) -> Option<char> {
+pub(crate) fn letter(name: &str, c: char) -> Option<char> {
     let (input, output) = match (name, c) {
         ("mathbb", 'A'..='Z') => {
             return "𝔸𝔹ℂ𝔻𝔼𝔽𝔾ℍ𝕀𝕁𝕂𝕃𝕄ℕ𝕆ℙℚℝ𝕊𝕋𝕌𝕍𝕎𝕏𝕐ℤ"

@@ -1,5 +1,6 @@
 //! Private input codec for std::mark. Neither citation order nor the printed
 //! form belongs here. The VM passes one immutable string per source entry.
+pub(super) mod parts;
 use biblatex::{Bibliography, ChunksExt, Date, DateValue, Person, RawBibliography, RawChunk};
 use std::{
     collections::{HashMap, HashSet},
@@ -226,7 +227,7 @@ fn bib(source: &str) -> Result<Vec<String>, Error> {
                     {
                         return Ok(Some(date.year.to_string()));
                     }
-                    Ok(chunks.map(|cs| cs.format_verbatim()))
+                    Ok(chunks.map(|cs| parts::field(source, cs)))
                 },
             )
         })

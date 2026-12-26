@@ -51,35 +51,24 @@ impl Formula<'_, '_> {
         if arg.is_empty() || !arg.bytes().all(|b| b.is_ascii_alphanumeric()) {
             return Err(invalid());
         }
+        if let Some(family) = symbols::family(name) {
+            for c in arg.bytes() {
+                if family == "scr" {
+                    if !c.is_ascii_uppercase() {
+                        return Err(invalid());
+                    }
+                } else {
+                    crate::typeset::alphabet::styled(family, c).ok_or_else(invalid)?;
+                }
+            }
+            self.emit(&format!("{family}({arg})"));
+            return Ok(());
+        }
         match name {
             "begin" if matches!(arg, "array" | "subarray") => self.array(arg, depth)?,
             "begin" => self.grid(arg, depth)?,
             "operatorname" => self.emit(&format!("op(\"{arg}\")")),
             "mathrm" => self.emit(&format!("\"{arg}\"")),
-            "mathcal" | "mathbb" | "mathfrak" | "mathbf" | "mathsf" | "mathtt" | "mathscr"
-            | "mathit" | "mathnormal" => {
-                let family = match name {
-                    "mathcal" => "cal",
-                    "mathbb" => "bb",
-                    "mathfrak" => "frak",
-                    "mathbf" => "bold",
-                    "mathsf" => "sans",
-                    "mathtt" => "mono",
-                    "mathit" => "italic",
-                    "mathnormal" => "normal",
-                    _ => "scr",
-                };
-                for c in arg.bytes() {
-                    if family == "scr" {
-                        if !c.is_ascii_uppercase() {
-                            return Err(invalid());
-                        }
-                    } else {
-                        crate::typeset::alphabet::styled(family, c).ok_or_else(invalid)?;
-                    }
-                }
-                self.emit(&format!("{family}({arg})"));
-            }
             _ => {
                 if arg.len() > 1 {
                     self.emit("lr(");

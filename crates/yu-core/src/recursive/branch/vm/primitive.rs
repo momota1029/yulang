@@ -94,6 +94,8 @@ pub(crate) enum Op {
     Numbers,
     #[cfg(feature = "syntax")]
     Required,
+    #[cfg(feature = "syntax")]
+    ReferenceParts,
 }
 
 impl Op {
@@ -154,6 +156,7 @@ impl Op {
         #[cfg(feature = "syntax")]
         match self {
             Self::ReferenceRows
+            | Self::ReferenceParts
             | Self::Cells
             | Self::Levels
             | Self::Numbers
@@ -200,7 +203,7 @@ impl Op {
             Self::WordPrefix | Self::Repeat => (&[Str, Int], &[Str]),
             Self::LineExtent => (&[Str], &[Int, Int]),
             #[cfg(feature = "syntax")]
-            Self::ReferenceRows => (&[Str, Str], &[Str]),
+            Self::ReferenceRows | Self::ReferenceParts => (&[Str, Str], &[Str]),
             Self::Split | Self::Join => (&[Str, Str], &[Str]),
             Self::Partition => (&[Str, Str], &[Bool, Str, Str]),
             Self::IntDiv | Self::IntMod => (&[Int, Int], &[Int]),
@@ -386,6 +389,13 @@ impl Call {
                     out.push_str(item);
                 }
                 Value::Text(out.into())
+            }
+            #[cfg(feature = "syntax")]
+            Op::ReferenceParts => {
+                let pieces = references::parts::read(&text(0)?, &text(1)?);
+                let items = pieces.into_iter().map(|s| Value::Text(s.into())).collect();
+                put(0, Slot::List(List::leaf(items)))?;
+                return Some(Ok(()));
             }
             #[cfg(feature = "syntax")]
             Op::ReferenceRows => {
