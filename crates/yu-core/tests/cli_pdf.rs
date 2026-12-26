@@ -261,6 +261,43 @@ fn movie_music_interprets_notes_and_scores_without_audio_or_pdf() {
 }
 
 #[test]
+fn movie_improvisation_branches_and_rates_independent_scores() {
+    let book = Book::new("movie-improvisation");
+    book.source(include_str!("fixtures/movie-improv.yu"));
+    let run = book
+        .cli()
+        .env("PATH", "")
+        .args(["test", "src/main.yu"])
+        .output()
+        .unwrap();
+    assert_eq!(stdout(run), "test result: 11 passed; 0 failed\n");
+}
+
+#[test]
+fn movie_improvisation_rejects_missing_handlers_and_incomplete_searches() {
+    let book = Book::new("movie-improvisation-errors");
+    for (expr, reason) in [
+        ("transcribe: solo()", "Unhandled"),
+        ("seeded 0: solo()", "seed outside"),
+        ("seeded 1: note (choose []) 1", "choose needs at least one"),
+        ("takes 1 0: solo()", "takes needs a positive count"),
+        ("all_takes 0: solo()", "all_takes needs a positive limit"),
+        ("all_takes 3: solo()", "all_takes exceeds its limit"),
+        ("best_by (\\p -> 0) []", "best_by needs at least one take"),
+    ] {
+        book.source(&format!(
+            "use std::mark::music::*\nuse std::mark::improv::*\nmy solo() =\n    for _ in 0..<2: note (choose [0,7]) 1\nmy result = {expr}\n"
+        ));
+        let run = book.cli().args(["run", "src/main.yu"]).output().unwrap();
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            !run.status.success() && err.contains(reason),
+            "{expr}: {err}"
+        );
+    }
+}
+
+#[test]
 fn movie_music_rejects_unhandled_requests_and_invalid_parts() {
     let book = Book::new("movie-music-errors");
     for (action, reason) in [

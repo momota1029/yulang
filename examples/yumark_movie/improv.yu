@@ -1,0 +1,93 @@
+use std::mark::improv::*
+use std::mark::music::*
+use std::mark::score::*
+use std::mark::performance::*
+use std::mark::movie::*
+use std::mark::drawing::*
+
+my solo n =
+    note 0 1
+    for _ in 0..<n:
+        note (choose [2,4,7,9]) 1
+    note 12 2
+    pause 2
+
+// Same pool, opposite tastes. The first and last notes stay put.
+my jumps(part:score) =
+    my steps = part.events.map: \e -> e.tones[0].step
+    my $total = 0
+    for i in 1..<builtin::length steps:
+        my gap = steps[i]-steps[i-1]
+        &total += gap*gap
+    $total
+my close part = 0-jumps(part)
+my short = all_takes 64: solo 3
+my long = takes 62 12: solo 11
+my bell part = mark "旋律": reverb 30: track(gain=64,"tines",part)
+
+// One point per attack, shared by the printed line and the moving light.
+my pitch_y(step:int) = 25200.0-1340.0*step
+my path_of(part:score) =
+    my final_cell = part.events[builtin::length(part.events)-1].start
+    part.events.map: \e -> pt(7600.0+48800.0*e.start/final_cell,pitch_y(e.tones[0].step))
+
+my chart(label:str, group:list score, winner:score) = drawing 62000 34000:
+    my plum = ink 33 18 45
+    my rule = ink 71 49 87
+    my violet = ink 128 94 156
+    my mist = ink 203 182 216
+    my gold = ink 255 196 84
+    my ivory = ink 255 246 228
+    my points = path_of winner
+    my notes = winner.events
+    fill plum: rect(pt(0,0),pt(62000,34000))
+    text_at(size=3230,ink=ivory,align="start",pt(3500,3900),label)
+    text_at(size=1450,ink=mist,align="start",pt(21100,3900),"二乗和 %{jumps(winner)}")
+    paint pen(width=135,violet): line(pt(31700,3950),pt(34100,3950))
+    text_at(size=1470,ink=mist,align="start",pt(35100,3900),"候補 %{builtin::length(group)} 通り")
+    paint pen(width=274,gold): line(pt(47700,3950),pt(50100,3950))
+    text_at(size=1470,ink=gold,align="start",pt(51100,3900),"選んだ旋律")
+
+    for step in [0,3,6,9,12]:
+        my y = pitch_y step
+        paint pen(width=63,rule): line(pt(6750,y),pt(57250,y))
+        text_at(size=1330,ink=mist,pt(4300,y),step.show)
+    for p in points:
+        paint pen(width=45,rule): line(pt(p.x,8480),pt(p.x,25840))
+    for part in group:
+        paint pen(width=88,violet): polyline: path_of part
+    paint pen(width=630,plum): polyline points
+    paint pen(width=310,gold): polyline points
+    for p in points:
+        fill plum: circle(p,764)
+        fill gold: circle(p,567)
+
+    text_at(size=1320,ink=mist,pt(4800,29600),"半音差")
+    for i in 1..<builtin::length notes:
+        my delta = notes[i].tones[0].step-notes[i-1].tones[0].step
+        my value = if delta > 0: "+"+delta.show else: delta.show
+        my x = (points[i-1].x+points[i].x)/2.0
+        text_at(size=1580,ink=gold,pt(x,29600),value)
+
+write_movie(bpm=100,hosts=false,manuscript::get())
+
+...
+
+\my play_one label group winner:
+    \scene:
+        \chart(label,group,winner)
+
+    \cover()
+
+    \hits("旋律"):
+        \hop(ink=ink(255,251,232),radius=6,path_of(winner))
+
+    \conduct(bell winner)
+
+\play_one("小さく進む",short,best_by close short)
+
+\play_one("大きく跳ぶ",short,best_by jumps short)
+
+\play_one("小さく進む",long,best_by close long)
+
+\play_one("大きく跳ぶ",long,best_by jumps long)

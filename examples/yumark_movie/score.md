@@ -115,6 +115,74 @@ yulang run -o garden.pdf examples/yumark_movie/garden.yu
 yulang movie examples/yumark_movie/garden.yu --score -o garden.mp4
 ~~~
 
+### 即興を自分の関数で採点する
+
+[聴き比べの動画](previews/improv.mp4?raw=true) では、紫の線が候補、金色の線が選んだ旋律を示す。
+最初の 2 回は、低いドから高いドまでの間に 3 音を挟む。各音の候補がレ・ミ・ソ・ラなので、全部で 64 通りある。
+
+~~~text
+use std::mark::improv::*
+use std::mark::music::*
+use std::mark::score::*
+use std::mark::movie::*
+
+my solo n =
+    note 0 1
+    for _ in 0..<n:
+        note (choose [2,4,7,9]) 1
+    note 12 2
+    pause 2
+
+my jumps(part:score) =
+    my steps = part.events.map: \e -> e.tones[0].step
+    my $total = 0
+    for i in 1..<builtin::length steps:
+        my gap = steps[i]-steps[i-1]
+        &total += gap*gap
+    $total
+my close part = 0-jumps(part)
+my short = all_takes 64: solo 3
+write_audio 100
+perform(sound="tines",best_by close short)
+~~~
+
+`jumps` は隣り合う音の半音差を二乗して足す。最後の行の `close` を `jumps` に変えて聴いてみよう。
+`best_by` は各譜面を一度ずつ採点し、最高点の譜面を返す。同点なら先に出た方を選ぶ。
+`close` は符号を反転させるので、二乗和が最小の譜面を選べる。
+
+| 動画の開始 | 候補 | 選ぶ基準 | 二乗和 |
+| ---: | --- | --- | ---: |
+| 0 秒 | 全 64 通り | 小さく進む | 38 |
+| 2.4 秒 | 同じ 64 通り | 大きく跳ぶ | 230 |
+| 4.8 秒 | 12 テイク | 小さく進む | 90 |
+| 9.6 秒 | 同じ 12 テイク | 大きく跳ぶ | 382 |
+
+[動画原稿](improv.yu) の後半では、間に挟む音を 11 音に増やす。全 4,194,304 通りから
+`my long = takes 62 12: solo 11` で 12 回だけ演奏する。62 は乱数の種で、同じ種から同じ順序で候補を取り出せる。
+同じ候補を別の基準で採点するには、`best_by close long` と `best_by jumps long` のようにリストを共有する。
+
+| 呼び出し | 結果 |
+| --- | --- |
+| `all_takes 64: solo 3` | 候補の記述順にすべて探索した譜面のリスト。64 は上限で、超えたら診断が出る |
+| `takes 62 12: solo 11` | 乱数列を引き継いで作った 12 枚の譜面。重複する場合もある |
+| `seeded 62: solo 11` | 上のリストの最初の譜面 |
+| `improvise: solo 11` | 現在時刻から種を決めて作った譜面 1 枚 |
+
+`choose` は空でないリストから一つの値を選ぶ。同じ値が複数あるときも位置ごとに選ぶ。
+`phrase: choose [riff,answer]` でフレーズを丸ごと選んでもよい。
+試行ごとに同じ条件で比べるには、表示やファイル出力を選択後に置き、選んだ譜面を図と音に共用する。
+
+[16 音の即興](solo.yu) は実行時に `fresh_seed()` で決めた数字を表示する。
+気に入ったら、表示された数字を 62 の代わりに渡す。種は 1〜2,147,483,646 の整数。
+時計を使う `fresh_seed()` と `improvise` はネイティブ CLI で使える。
+
+~~~sh
+yulang wav examples/yumark_movie/solo.yu -o solo.wav
+yulang play examples/yumark_movie/solo.yu -- 62
+yulang wav examples/yumark_movie/solo.yu -o saved.wav -- 62
+yulang movie examples/yumark_movie/improv.yu --score -o improv.mp4
+~~~
+
 ### こだまと余韻を重ねる
 
 [鈴の音を聴き比べる](previews/rooms.mp4?raw=true) ・ [原稿](rooms.yu)

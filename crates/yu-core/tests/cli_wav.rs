@@ -71,6 +71,31 @@ say "end"
 }
 
 #[test]
+fn an_improvised_take_can_be_replayed_with_its_printed_seed() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    fs::write(
+        dir.join("solo.yu"),
+        include_str!("../../../examples/yumark_movie/solo.yu"),
+    )
+    .unwrap();
+    let first = wav(dir).arg("solo.yu").output().unwrap();
+    assert!(first.status.success(), "{first:?}");
+    let text = std::str::from_utf8(&first.stdout).unwrap().trim();
+    let seed = text.strip_prefix("seed = ").unwrap();
+    assert!((1..=2147483646).contains(&seed.parse::<i32>().unwrap()));
+    let again = wav(dir)
+        .args(["solo.yu", "-o", "again.wav", "--", seed])
+        .output()
+        .unwrap();
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(first.stdout, again.stdout);
+    let original = samples(&dir.join("solo.wav"), 5 * 48_000);
+    assert!(original.iter().any(|f| f[0] != 0));
+    assert!(original == samples(&dir.join("again.wav"), original.len()));
+}
+
+#[test]
 fn a_movie_score_can_be_rendered_without_pdf_or_fonts() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();

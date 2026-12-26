@@ -1,0 +1,74 @@
+use std::mark::score::{score}
+use std::mark::music::{playing,transcribe}
+use std::stats::sample::{draw,draw_sequence,validate}
+use std::time::{instant}
+
+pub act improvising:
+    pub index: int -> int
+
+-- 候補から一つを選ぶ。何番目を使うかは演奏を受け取るハンドラが決める。
+pub choose(options:list 'a) =
+    my n = builtin::length options
+    if n == 0: builtin::abort "choose needs at least one option"
+    my i = improvising::index n
+    if i < 0 or not (i < n): builtin::abort "choice index outside the options"
+    options[i]
+
+my record(state:int, body:[improvising] _) = catch body:
+    improvising::index size, k ->
+        my (next_seed,i) = draw state size
+        record next_seed: k i
+    part -> (state,part)
+
+-- 指定した乱数の種から一つの譜面を作る。
+pub seeded(seed:int, song:[improvising,playing] _) =
+    validate seed 1
+    my (_,part) = record seed: transcribe song
+    part
+
+-- 現在時刻から即興用の種を一つ作る。
+pub fresh_seed() =
+    my t:instant = std::time::clock::now()
+    1+builtin::int_mod(t.epoch_nanos,2147483646)
+
+-- 時刻から種を決めて一度演奏し、できた譜面を返す。
+pub improvise(song:[improvising,playing] _) =
+    seeded fresh_seed() song
+
+-- 指定した種から乱数列を引き継いで演奏を繰り返し、譜面のリストを返す。
+pub takes(seed:int, count:int, song:[improvising,playing] _) =
+    if count < 1: builtin::abort "takes needs a positive count"
+    validate seed count
+    my play state _ = record state: transcribe song
+    (draw_sequence seed count play).values
+
+// Capture inside each branch so that its continuation owns the score so far.
+my explore(room:int, body:[improvising] _) = catch body:
+    improvising::index size, k ->
+        if size < 1: builtin::abort "choose needs at least one option"
+        if size > room: builtin::abort "all_takes exceeds its limit. Raise it or use takes"
+        // Every sibling still needs at least one completed score.
+        my $parts:list score = []
+        for i in 0..<size:
+            my available = room-builtin::length($parts)-(size-i-1)
+            &parts += explore available: k i
+        $parts
+    part -> [part]
+
+-- 分岐を候補の順にすべてたどる。指定した件数を超える場合は診断を出す。
+pub all_takes(limit:int, song:[improvising,playing] _) =
+    if limit < 1: builtin::abort "all_takes needs a positive limit"
+    explore limit: transcribe song
+
+-- 各譜面を一度ずつ採点し、最高点の譜面を返す。同点では最初の譜面を選ぶ。
+pub best_by(rate, parts:list score) =
+    if builtin::length parts == 0: builtin::abort "best_by needs at least one take"
+    my $best = parts[0]
+    my $high = rate $best
+    for i in 1..<builtin::length parts:
+        my candidate = parts[i]
+        my value = rate candidate
+        if value > $high:
+            &best = candidate
+            &high = value
+    $best
