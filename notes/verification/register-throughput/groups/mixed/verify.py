@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[5]
 IMPORTS = "use std::stats::table::*\nuse std::stats::group::*\n"
@@ -164,12 +165,38 @@ say t[1]"""
         yield op, source + f"say: builtin::{op} {args}", "", None
 
 
-def run(binary, source):
+def run(binary, *args):
     result = subprocess.run(
-        [binary, "run", "-e", IMPORTS + source], cwd=ROOT, capture_output=True,
+        [binary, "run", *args], cwd=ROOT, capture_output=True,
         stdin=subprocess.DEVNULL, timeout=30, env=dict(os.environ, YULANG_CACHE="off"),
     )
     return result.returncode, result.stdout, result.stderr
+
+
+def check_sales(before, after):
+    # Keep the multiply and add separate. The second product for "X"
+    # rounds to 2**54 before cancellation; a fused operation gives -1.
+    rows = [
+        ("猫", "0.1", "0.3"), ("X", "-134217728", "134217728"),
+        ("", ".2", "3"), ("猫", "-.4", "1.2e-1"), ("NA", "7", "-0"),
+        ("X", "134217729", "134217727"), ("猫", "+.5", "0.7"), ("", "2", "3.1"),
+    ]
+    groups = {}
+    for key, price, units in rows:
+        n, qty, total = groups.get(key, (0, 0.0, 0.0))
+        product = float(price) * float(units)
+        groups[key] = n + 1, qty + float(units), total + product
+    expected = "".join(f"({key}, {n}, {number(qty)}, {number(total)})\n"
+                       for key, (n, qty, total) in groups.items()).encode()
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "sales.csv"
+        path.write_text("shop,price,units\n" + "".join(
+            f"{key},{price},{units}\n" for key, price, units in rows), encoding="utf-8")
+        for binary in (before, after):
+            actual = run(binary, Path(__file__).with_name("table.yu").resolve(), "--", path)
+            if actual != (0, expected, b""):
+                raise ValueError(f"sales {binary} got {actual!r}, expected {expected!r}")
+    print("rounded-sales ok", flush=True)
 
 
 def main():
@@ -178,8 +205,9 @@ def main():
     parser.add_argument("after", type=Path)
     args = parser.parse_args()
     before, after = args.before.resolve(), args.after.resolve()
+    check_sales(before, after)
     for name, source, out, err in cases():
-        old = run(before, source)
+        old = run(before, "-e", IMPORTS + source)
         if err is None:
             if old[:2] != (1, b"") or not old[2].startswith(b"<eval>.yu:"):
                 raise ValueError(f"{name} expected a compiler error, got {old!r}")
@@ -187,7 +215,7 @@ def main():
             expected = (int(bool(err)), out.encode(), err.encode())
             if old != expected:
                 raise ValueError(f"{name} {before} got {old!r}, expected {expected!r}")
-        new = run(after, source)
+        new = run(after, "-e", IMPORTS + source)
         if new != old:
             raise ValueError(f"{name} {after} got {new!r}, expected {old!r}")
         print(f"{name} ok", flush=True)
