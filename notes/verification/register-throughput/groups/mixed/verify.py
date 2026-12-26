@@ -191,6 +191,27 @@ def check_sales(before, after):
     ] for key in order]
     check_file(before, after, "many-keys", rows, newline="\r\n \t\r\n", end="")
 
+    # Exercise plain adjacent boundaries through the file host, just
+    # below and on either side of its direct-read threshold. Include
+    # empty keys and signs next to the final unterminated field.
+    prefix = [("a9", "-0.125", "+.375"), ("", "1.2e-3", "12345678")] * 1900
+    used = len("shop,price,units\n") + sum(len(",".join(row)) + 1 for row in prefix)
+    assert used + len(",12,-0") < 65535
+    for size in (65535, 65536, 65537):
+        tail = ("x" * (size - used - len(",12,-0")), "12", "-0")
+        check_file(before, after, f"plain-{size}", [*prefix, tail], end="")
+    check_file(before, after, "late-unicode", [*prefix, *prefix, ("猫", "1.25", "2")])
+
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "invalid.csv"
+        source = Path(__file__).with_name("table.yu").resolve()
+        for name, end in [("invalid-utf8", b"a,\xf0\x9f"), ("irregular-width", b"a,2")]:
+            path.write_bytes(b"shop,price,units\n" + b"a,1,2\n" * 11000 + end)
+            old = run(before, source, "--", path)
+            if old[0] != 1 or old[1] or not old[2] or run(after, source, "--", path) != old:
+                raise ValueError(f"{name} expected matching errors, before={old!r}")
+            print(f"{name} ok", flush=True)
+
 
 def check_file(before, after, case, rows, newline="\n", end="\n"):
     groups = {}
