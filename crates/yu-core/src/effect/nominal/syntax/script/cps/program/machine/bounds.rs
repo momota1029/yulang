@@ -4,6 +4,7 @@
 use super::*;
 use batch::Source;
 use smallvec::smallvec;
+mod rows;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn skip_silent_loop(&mut self) {
@@ -67,7 +68,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let body = Frame {
             start: item,
             slots: smallvec![Fact::Finite],
-            up: &[],
+            up: Up::Values(&[]),
         };
         let mut analysis = Analysis::new(self);
         let Fact::Silent = analysis.run(body, self.pc + 2, 0, exit)? else {
@@ -95,31 +96,11 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         Some(())
     }
 
-    // One row variable and one invariant vector. These are the only
-    // possible operands of a Dot fact, even across strict call frames.
-    pub(super) fn map_dots(&mut self, id: u32, up: &[V], seq: Src) -> Option<V> {
-        let [V::Dense(fixed)] = up else { return None };
-        let mut analysis = Analysis::new(self);
-        let Fact::Dot = analysis.call(id, up, smallvec![Fact::Row], 0)? else {
-            return None;
-        };
-        let (result, n) = fixed.dot_rows(&self.read(seq).ok()?)?;
-        if TRACE {
-            let (calls, tails, primitives) = (analysis.calls, analysis.tails, analysis.primitives);
-            self.report.calls += (calls + primitives) * n;
-            self.report.primitives += primitives * n;
-            self.report.tails += tails * n;
-            self.report.mapped += n;
-            self.report.grouped_steps += n;
-        }
-        Some(result)
-    }
-
     fn silent_interval(&self, item: u32, exit: usize, span: Span) -> Option<usize> {
         let body = Frame {
             start: item,
             slots: smallvec![Fact::Number(span)],
-            up: &[],
+            up: Up::Values(&[]),
         };
         let mut analysis = Analysis::new(self);
         // Only placed before a Step whose next instruction enters the
@@ -147,7 +128,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             smallvec![Fact::Prefix, input]
         };
         let mut analysis = Analysis::new(self);
-        let result = analysis.call(id, up, slots, 0)?;
+        let result = analysis.call(id, Up::Values(up), slots, 0)?;
         let Span(lo, hi) = match (MAP, result) {
             (true, Fact::Number(span)) | (false, Fact::Appended(span)) => span,
             _ => return None,
@@ -207,6 +188,10 @@ enum Fact {
     Vector,
     Fixed,
     Dot,
+    Rows,
+    DotCallback(u32),
+    Empty,
+    Products,
     Truth(bool),
     Prefix,
     One(Span),
@@ -258,10 +243,19 @@ impl Fact {
 
 type Slots = SmallVec<[Fact; 8]>;
 
+// A dot callback has exactly one captured vector, either concrete
+// or constructed from the current row of the enclosing map.
+#[derive(Clone, Copy)]
+enum Up<'a> {
+    Values(&'a [V]),
+    Fixed,
+    Rows(usize),
+}
+
 struct Frame<'a> {
     start: u32,
     slots: Slots,
-    up: &'a [V],
+    up: Up<'a>,
 }
 
 struct Analysis<'a, 'p, const TRACE: bool> {
@@ -270,6 +264,7 @@ struct Analysis<'a, 'p, const TRACE: bool> {
     calls: usize,
     tails: usize,
     primitives: usize,
+    inner: usize,
 }
 
 impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
@@ -280,6 +275,7 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
             calls: 0,
             tails: 0,
             primitives: 0,
+            inner: 0,
         }
     }
 
@@ -294,8 +290,12 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
                 Fact::of(&self.vm.read(src).ok()?)
             }
             Src::Up(_) if frame.start > 1 => Fact::of(&self.vm.read(src).ok()?),
-            Src::Up(0) if matches!(frame.up, [V::Dense(_)]) => Some(Fact::Fixed),
-            Src::Up(i) => Fact::of(frame.up.get(i as usize)?),
+            Src::Up(i) => match frame.up {
+                Up::Values(values) => Fact::of(values.get(i as usize)?),
+                Up::Fixed if i == 0 => Some(Fact::Fixed),
+                Up::Rows(_) if i == 0 => Some(Fact::Rows),
+                _ => None,
+            },
             Src::Const(i) => Fact::of(self.vm.constants.get(i as usize)?),
             Src::Small(i) => Some(Fact::constant(i.into())),
             Src::Bit(b) => Some(Fact::Truth(b)),
@@ -304,7 +304,7 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
         }
     }
 
-    fn call(&mut self, id: u32, up: &[V], slots: Slots, depth: u8) -> Option<Fact> {
+    fn call(&mut self, id: u32, up: Up<'_>, slots: Slots, depth: u8) -> Option<Fact> {
         let f = self.vm.p.functions.get(id as usize)?;
         if depth >= 8
             || f.strict != Some(id)
@@ -387,6 +387,51 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
                     pc = target;
                     continue;
                 }
+                Closure(d, id, args) if matches!(frame.up, Up::Rows(_)) => {
+                    let &[arg] = args.slice(p) else { return None };
+                    let Fact::Vector = read(arg)? else {
+                        return None;
+                    };
+                    (d, Fact::DotCallback(id))
+                }
+                Map(fun, acc) if self.inner == 0 => {
+                    let Up::Rows(n) = frame.up else { return None };
+                    let Fact::DotCallback(id) = read(fun)? else {
+                        return None;
+                    };
+                    let Step(_, seq, pos, exit) = *p.code.get(pc + 1)? else {
+                        return None;
+                    };
+                    if !matches!(read(Src::Local(acc))?, Fact::Empty)
+                        || !matches!(read(pos)?, Fact::Number(Span(0, 0)))
+                        || !matches!(read(seq)?, Fact::Rows)
+                        || exit <= pc + 1
+                    {
+                        return None;
+                    }
+                    // Map certifies a complete Step loop. Its callback
+                    // shares the outer budget but runs n times per row.
+                    let mut inner = Analysis::new(self.vm);
+                    inner.fuel = self.fuel;
+                    let Fact::Dot = inner.call(id, Up::Fixed, smallvec![Fact::Row], depth)? else {
+                        return None;
+                    };
+                    self.fuel = inner.fuel;
+                    self.inner = n;
+                    if TRACE {
+                        self.calls += n * inner.calls;
+                        self.tails += n * inner.tails;
+                        self.primitives += n * inner.primitives;
+                    }
+                    pc = exit - 1;
+                    (acc, Fact::Products)
+                }
+                Build(d, i)
+                    if matches!(frame.up, Up::Rows(_))
+                        && matches!(&p.products[i as usize], Product::List(xs) if xs.is_empty()) =>
+                {
+                    (d, Fact::Empty)
+                }
                 Build(d, i) => {
                     let Product::List(xs) = &p.products[i as usize] else {
                         return None;
@@ -413,7 +458,7 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
                         .map(read)
                         .collect::<Option<_>>()?;
                     self.tails += usize::from(tail);
-                    (dest, self.call(id, &[], values, depth)?)
+                    (dest, self.call(id, Up::Values(&[]), values, depth)?)
                 }
                 _ => return None,
             };

@@ -73,7 +73,7 @@ impl V {
         Self::List(0, Rc::new(Sequence::Packed(Packed { base, storage })))
     }
 
-    pub(super) fn real_rows(&self) -> Option<(usize, &[i64])> {
+    pub(in super::super) fn real_rows(&self) -> Option<(usize, &[i64])> {
         let Self::List(skip, sequence) = self else {
             return None;
         };

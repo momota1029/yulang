@@ -346,3 +346,80 @@ say: run [[1.0],[3.0]]"#,
         "3.0\n[1.0, 3.0]\n",
     );
 }
+
+#[test]
+fn nested_row_products_preserve_slices_and_the_order_of_rectangular_results() {
+    let src = r#"my checked(x: vec float, y: vec float) =
+    my s = dot x y
+    if not (s-s == 0.0): builtin::abort "overflow"
+    s
+my middle xs = case xs:
+    [_, ..inside, _] -> inside
+    _ -> []
+my run(x: list (list float), y: list (list float)) =
+    x.map: \a ->
+        my u = vec a
+        y.map: \b -> checked u: vec b
+my x = (0..<18).map: \i -> (0..<9).map: \j -> 1.0*(i+j)
+my y = (0..<21).map: \i -> (0..<9).map: \j -> 1.0*(2*i-j)
+say: run (middle x) (middle y)
+say x[0]"#;
+    let mut expected = Vec::new();
+    for i in 1..17 {
+        let row = (1..20)
+            .map(|j| {
+                let sum: i32 = (0..9).map(|k| (i + k) * (2 * j - k)).sum();
+                format!("{sum}.0")
+            })
+            .collect::<Vec<_>>();
+        expected.push(format!("[{}]", row.join(", ")));
+    }
+    let stats = check(
+        src,
+        &format!(
+            "[{}]\n[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]\n",
+            expected.join(", ")
+        ),
+    );
+    assert_eq!(
+        stats.grouped_steps,
+        18 * 9 + 21 * 9 + 16 * (19 + 1),
+        "{stats:?}"
+    );
+}
+
+#[test]
+fn a_nonfinite_tile_keeps_the_first_failing_dot_and_prior_output() {
+    let src = r#"my run(x: list (list float), y: list (list float)) =
+    x.map: \a ->
+        my u = vec a
+        y.map: \b ->
+            my s = dot u: vec b
+            if not (s-s == 0.0):
+                if s > 0.0: builtin::abort "second"
+                builtin::abort "first"
+            s
+my x = (0..<20).map: \i -> (0..<8).map: \j ->
+    if j==1 and i>9: 1e200 else: i*1.0
+my y = (0..<18).map: \i -> (0..<8).map: \j ->
+    if j==1 and i==4: -1e200
+    else if j==1 and i>4: 1e200
+    else: i*1.0
+say 5
+say: run x y"#;
+    let (script, p) = Prelude::standard()
+        .unwrap()
+        .compile_cps_at(src.into(), None)
+        .unwrap();
+    let (mut first, mut next) = (Vec::new(), Vec::new());
+    for result in [
+        script
+            .run_with_host(&mut first, 65536, Host::Preview)
+            .map(drop),
+        p.run_to(&mut next, 65536),
+    ] {
+        assert!(matches!(result, Err(RunError::Abort(m)) if m.as_ref()=="first"));
+    }
+    assert_eq!(first, b"5\n");
+    assert_eq!(first, next);
+}
