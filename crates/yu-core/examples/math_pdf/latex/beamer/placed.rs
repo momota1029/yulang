@@ -143,6 +143,7 @@ fn styled(out: &mut String, style: &Style, part: &Span, text: &str) {
 struct Piece<'a> {
     part: Span<'a>,
     origin: Option<f32>,
+    rules: Vec<&'static str>,
 }
 
 fn length(part: &Span, line: &SlideLine, start: usize) -> Option<usize> {
@@ -260,7 +261,19 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
     }
     let mut rows: Vec<Vec<Piece>> = (0..lines.len()).map(|_| Vec::new()).collect();
     let (mut cursor, mut i) = (0usize, 0usize);
+    // Inline style boundaries have no width and consume no bytes in the
+    // measured paragraph. Each positioned piece owns a balanced argument,
+    // even if a UTF-8 run crosses a row or a makebox boundary.
+    let mut rules = Vec::new();
     for part in parts {
+        if part.kind == "inline-rule" {
+            if part.name == "end" {
+                rules.pop()?;
+            } else {
+                rules.push(super::super::text_rule(part.name)?);
+            }
+            continue;
+        }
         let end = cursor.checked_add(length(part, &lines[0], cursor)?)?;
         // A filename or source excerpt can wrap just like prose. Split
         // the original UTF-8, then escape each piece in its own typewriter
@@ -312,12 +325,13 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
             rows[i].push(Piece {
                 part: section,
                 origin: anchor(line, at),
+                rules: rules.clone(),
             });
             at = b;
         }
         cursor = end;
     }
-    if lines.last()?.end > cursor || rows.iter().any(Vec::is_empty) {
+    if !rules.is_empty() || lines.last()?.end > cursor || rows.iter().any(Vec::is_empty) {
         return None;
     }
     Some(rows)
@@ -559,6 +573,7 @@ pub(super) fn write(
             !matches!(
                 p.kind,
                 "text"
+                    | "inline-rule"
                     | "glue"
                     | "inline"
                     | "ref"
@@ -581,13 +596,14 @@ pub(super) fn write(
         vec![vec![]]
     } else if let Some(rows) = wrapped(parts, lines) {
         rows
-    } else if lines.len() == 1 {
+    } else if lines.len() == 1 && !parts.iter().any(|p| p.kind == "inline-rule") {
         vec![
             parts
                 .iter()
                 .map(|part| Piece {
                     part: part.clone(),
                     origin: None,
+                    rules: Vec::new(),
                 })
                 .collect(),
         ]
@@ -635,7 +651,15 @@ pub(super) fn write(
             styled(&mut body, &style, head, &format!(r"$\displaystyle {expr}$"));
         }
         let (mut from, mut offset) = (0, 0.);
-        for (i, Piece { part, origin }) in row.iter().enumerate() {
+        for (
+            i,
+            Piece {
+                part,
+                origin,
+                rules,
+            },
+        ) in row.iter().enumerate()
+        {
             // Bound the advance, leaving the formula or prose itself intact.
             // In particular XeCJK cannot infer the gap across a color group.
             if let Some(left) = origin.filter(|&x| x > offset)
@@ -673,6 +697,9 @@ pub(super) fn write(
                     .map(super::super::escape)
                     .collect::<Result<Vec<_>, _>>()?
                     .join(quad);
+            }
+            if !rules.is_empty() && !tex.is_empty() {
+                tex = format!("{}{}{}", rules.concat(), tex, "}".repeat(rules.len()));
             }
             if part.kind == "glue" {
                 body.push_str(&tex);

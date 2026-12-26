@@ -433,6 +433,22 @@ impl Index {
     }
 }
 
+// These arguments may be closed and reopened at an actual line break.
+// Frames and width-constrained boxes instead have to stay in one piece.
+fn text_rule(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "emph" => r"\emph{",
+        "strong" => r"\textbf{",
+        "italic" => r"\textit{",
+        "sans" => r"\textsf{",
+        "under" => r"\uline{",
+        "double" => r"\uuline{",
+        "wave" => r"\uwave{",
+        "strike" => r"\sout{",
+        _ => return None,
+    })
+}
+
 fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
     if s.kind == "inline-rule" {
         if let Some(tag) = s.name.strip_prefix("box ") {
@@ -454,16 +470,8 @@ fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
         return Ok(Some(
             match s.name {
                 "frame" => r"\fbox{",
-                "emph" => r"\emph{",
-                "strong" => r"\textbf{",
-                "italic" => r"\textit{",
-                "sans" => r"\textsf{",
-                "under" => r"\uline{",
-                "double" => r"\uuline{",
-                "wave" => r"\uwave{",
-                "strike" => r"\sout{",
                 "end" => "}",
-                _ => return Err("unknown inline rule".into()),
+                name => text_rule(name).ok_or("unknown inline rule")?,
             }
             .into(),
         ));

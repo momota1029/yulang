@@ -73,6 +73,31 @@ fn measured_rows_cut_only_at_utf8_boundaries_and_never_drop_text() {
 }
 
 #[test]
+fn styled_runs_stay_in_their_panel_across_lines_and_measured_boxes() {
+    let input = format!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\n\
+         text 1 \n\n|前\ninline-rule 0 rule\nstrong\n|\ninline-rule 0 rule\nemph\n|\n\
+         text 1 \n\n|春夏 秋冬\ninline-rule 0 rule\nend\n|\n\
+         text 1 \n\n|。\ninline-rule 0 rule\nend\n|\ntext 1 \n\n|後\nslide-end 1 \n\n|\n"
+    );
+    let mut first = at(20., 85., 0, 9);
+    first.anchors = vec![(3, 9.), (6, 18.)];
+    let lines = [first, at(20., 96., 10, 22)];
+    let tex = placed(&input, &[(FLOW, &lines)]).unwrap();
+    let (_, body) = tex.split_once(r"\begin{document}").unwrap();
+    let (top, bottom) = body.split_once(r"\yuAt{20.000}{96.000}").unwrap();
+    assert!(top.contains(r"\yuAt{20.000}{85.000}"));
+    assert!(top.contains(r"\textbf{\emph{春}}") && top.contains(r"\textbf{\emph{夏}}"));
+    assert!(bottom.contains(r"\textbf{\emph{秋冬}}"));
+    assert!(bottom.contains(r"\textbf{。}"));
+    assert_eq!(body.matches("後").count(), 1);
+    assert!(!body.contains(r"\yuParagraph{") && !body.contains(r"\textbf{後}"));
+    for line in body.lines().filter(|s| s.contains(r"\yuAt{")) {
+        assert_eq!(line.matches('{').count(), line.matches('}').count());
+    }
+}
+
+#[test]
 fn a_wrapped_path_keeps_its_font_and_measured_baselines() {
     let input = format!(
         "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\ntext 1 literal\n\n|src/式_1.py\nslide-end 1 \n\n|\n"
