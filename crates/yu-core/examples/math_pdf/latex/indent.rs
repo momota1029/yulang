@@ -141,11 +141,10 @@ pub(super) fn document(out: &mut String, body: &str) {
         }
         blank = false;
         let depth = line_depth(line, &mut levels);
-        let line = if depth == 0 {
-            line
-        } else {
-            line.trim_start_matches([' ', '\t'])
-        };
+        // A display may leave a TeX source space before its continuation.
+        // The empty outer margin needs normalising too. Escaped spaces,
+        // ideographic spaces and all literal lines above remain intact.
+        let line = line.trim_start_matches([' ', '\t']);
         for _ in 0..depth {
             out.push_str(UNIT);
         }
@@ -223,6 +222,19 @@ Next.";
             document(&mut out, input);
             assert_eq!(out, expected);
         }
+    }
+
+    #[test]
+    fn outer_prose_returns_to_column_zero_after_a_display() {
+        let mut out = String::new();
+        document(
+            &mut out,
+            "  \\begin{equation}\na=b\n \\end{equation}\n Then.\n\t\\ Next.\n　字下げ。\n",
+        );
+        assert_eq!(
+            out,
+            "\\begin{equation}\n  a=b\n\\end{equation}\nThen.\n\\ Next.\n　字下げ。\n"
+        );
     }
 
     #[test]
