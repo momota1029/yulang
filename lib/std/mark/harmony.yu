@@ -1,0 +1,261 @@
+// Named and functional chords share semitone offsets from middle C.
+use std::mark::score::{score, attack, tune, score_grid, source_root}
+use std::stats::order::{stable_order}
+use std::text::str::{index_range_raw}
+
+pub chord(name:str) =
+    my (steps,_) = parse_chord name 0
+    score {cells:1,events:[attack {start:0,stop:1,tones:sound 60 steps,accent:false}]}
+
+pub chords(line:str) = symbols false line
+
+pub enum tonic:
+    c
+    d
+    e
+    f
+    g
+    a
+    b
+    c_sharp
+    d_sharp
+    e_sharp
+    f_sharp
+    g_sharp
+    a_sharp
+    b_sharp
+    c_flat
+    d_flat
+    e_flat
+    f_flat
+    g_flat
+    a_flat
+    b_flat
+
+my tonic_step(key:tonic) = case key:
+    tonic::c -> 0
+    tonic::d -> 2
+    tonic::e -> 4
+    tonic::f -> 5
+    tonic::g -> 7
+    tonic::a -> 9
+    tonic::b -> 11
+    tonic::c_sharp -> 1
+    tonic::d_sharp -> 3
+    tonic::e_sharp -> 5
+    tonic::f_sharp -> 6
+    tonic::g_sharp -> 8
+    tonic::a_sharp -> 10
+    tonic::b_sharp -> 12
+    tonic::c_flat -> -1
+    tonic::d_flat -> 1
+    tonic::e_flat -> 3
+    tonic::f_flat -> 4
+    tonic::g_flat -> 6
+    tonic::a_flat -> 8
+    tonic::b_flat -> 10
+
+// A progression is a list of functions. Transposition adds the same
+// interval to every chord, even when a root crosses an octave boundary.
+pub progression(key:tonic, changes) =
+    my root = tonic_step key
+    my cells = builtin::length changes
+    if cells == 0: builtin::abort "progression needs at least one chord"
+    my $events:list attack = []
+    for build in changes:
+        my i = builtin::length $events
+        my steps = chord_tones: build root
+        &events += [attack {start:i,stop:i+1,tones:sound 60 steps,accent:false}]
+    score {cells,events:$events}
+
+// Keep the first pitch separate so a chord cannot be empty.
+pub struct sonority {first:int, rest:list int}
+pub stack first rest = sonority {first,rest}
+pub chord_tones(x:sonority) = [x.first]+x.rest
+
+pub chord_shape(above:list int, offset:int, tonic:int) =
+    my root = tonic+offset
+    stack root: above.map: \n -> root+n
+
+pub maj = chord_shape [4,7]
+pub min = chord_shape [3,7]
+pub dim = chord_shape [3,6]
+pub aug = chord_shape [4,8]
+pub sus2 = chord_shape [2,7]
+pub sus4 = chord_shape [5,7]
+pub maj6 = chord_shape [4,7,9]
+pub m6 = chord_shape [3,7,9]
+pub dom7 = chord_shape [4,7,10]
+pub maj7 = chord_shape [4,7,11]
+pub m7 = chord_shape [3,7,10]
+pub m7b5 = chord_shape [3,6,10]
+pub dim7 = chord_shape [3,6,9]
+pub add9 = chord_shape [4,7,14]
+pub dom9 = chord_shape [4,7,10,14]
+pub maj9 = chord_shape [4,7,11,14]
+pub m9 = chord_shape [3,7,10,14]
+
+my sound(root:int, steps:list int) = steps.map: \s -> tune(root=root,s)
+my pc n = builtin::int_mod(builtin::int_mod(n,12)+12,12)
+
+my invalid(symbol:str, i:int) =
+    builtin::abort "Invalid chord '%{symbol}' at cell %{i}. Try C, Dm7 or G7/B"
+
+my split_note(name:str, symbol:str, i:int) =
+    if name.len == 0: invalid symbol i
+    my base = case index_range_raw name 0 1:
+        "C" -> tonic_step tonic::c
+        "D" -> tonic_step tonic::d
+        "E" -> tonic_step tonic::e
+        "F" -> tonic_step tonic::f
+        "G" -> tonic_step tonic::g
+        "A" -> tonic_step tonic::a
+        "B" -> tonic_step tonic::b
+        _ -> invalid symbol i
+    my tail = index_range_raw name 1 name.len
+    if tail.starts_with "#" or tail.starts_with "♯": (base+1,index_range_raw name 2 name.len)
+    else if tail.starts_with "b" or tail.starts_with "♭": (base-1,index_range_raw name 2 name.len)
+    else: (base,tail)
+
+my note_name(name:str, symbol:str, i:int) =
+    my (key,suffix) = split_note name symbol i
+    if not (suffix == ""): invalid symbol i
+    key
+
+my quality(suffix:str, symbol:str, i:int) = case suffix:
+    "" -> maj
+    "maj" -> maj
+    "m" -> min
+    "min" -> min
+    "dim" -> dim
+    "aug" -> aug
+    "sus2" -> sus2
+    "sus4" -> sus4
+    "6" -> maj6
+    "m6" -> m6
+    "7" -> dom7
+    "maj7" -> maj7
+    "M7" -> maj7
+    "m7" -> m7
+    "min7" -> m7
+    "m7b5" -> m7b5
+    "m7♭5" -> m7b5
+    "dim7" -> dim7
+    "add9" -> add9
+    "9" -> dom9
+    "maj9" -> maj9
+    "m9" -> m9
+    _ -> invalid symbol i
+
+// Choose a bass from the chord when possible. An external bass goes
+// immediately below the root and leaves every chord tone in place.
+my parse_chord(symbol:str, i:int) =
+    my (slash,name,bottom) = builtin::str_partition symbol "/"
+    my label = if slash: name else: symbol
+    my (root,suffix) = split_note label symbol i
+    my build = quality suffix symbol i
+    my steps = chord_tones: build 0 root
+    if not slash: (steps,false)
+    else:
+        my bass = note_name bottom symbol i
+        my inside = steps.fold false: \found s -> found or pc(s) == pc(bass)
+        if pc(bass) == pc(root): (steps,true)
+        else if inside: (inversion bass steps,true)
+        else: ([root-pc(root-bass)]+steps,true)
+
+my symbols(close:bool, line:str) =
+    my $prev:list int = []
+    score_grid line: \i symbol ->
+        my (steps,pinned) = parse_chord symbol i
+        my voiced = if close: nearest_voicing 60 $prev steps pinned else: steps
+        &prev = voiced
+        sound 60 voiced
+
+my ascending(xs:list int) = (stable_order xs).map: \i -> xs[i]
+
+my inversion bass steps =
+    my low = steps[0]+pc(bass-steps[0])
+    ascending: steps.map: \s -> low+pc(s-low)
+
+my distance x = if x < 0: 0-x else: x
+
+// Compare voices from low to high. Split each chord into equally wide
+// ranks so a voice can split or merge when the chord size changes.
+my movement(before:list int, after:list int, shift:int) =
+    my m = builtin::length before
+    my n = builtin::length after
+    my $total = 0
+    if m == n:
+        for i in 0..<n:
+            &total += distance(before[i]-after[i]-shift)
+    else:
+        // In m*n equal slots, the two ranks change every n and m slots.
+        // Count a run of identical pairs just once.
+        my $slot = 0
+        for _ in 0..<m+n:
+            if $slot == m*n: last
+            my i = builtin::int_div($slot,n)
+            my j = builtin::int_div($slot,m)
+            my a = (i+1)*n
+            my b = (j+1)*m
+            my stop = if a < b: a else: b
+            &total += (stop-$slot)*distance(before[i]-after[j]-shift)
+            &slot = stop
+    $total
+
+// Move one note above the top, retaining octave doublings and open voicings.
+my rotate_up(xs:list int) = case xs:
+    [low,..rest] ->
+        my high = xs[builtin::length(xs)-1]
+        rest+[low+12*(1+builtin::int_div(high-low,12))]
+    _ -> xs
+
+my nearest_voicing(root:int, prev:list int, steps:list int, pinned:bool) =
+    my n = builtin::length steps
+    if n < 2 or builtin::length prev == 0: steps
+    else:
+        my $shape = ascending steps
+        my $best = $shape
+        my $cost = -1
+        my count = if pinned: 1 else: n
+        for _ in 0..<count:
+            // MIDI pitches 12 through 131 are within tune's 16..16000 Hz.
+            my bass = pc(root+$shape[0])
+            for octave in 1..10:
+                my shift = bass+12*octave-root-$shape[0]
+                if root+$shape[n-1]+shift > 131: last
+                my cost = movement prev $shape shift
+                if $cost < 0 or cost < $cost:
+                    &best = $shape.map: \s -> s+shift
+                    &cost = cost
+            &shape = rotate_up $shape
+        $best
+
+my smooth_score(part:score) =
+    my root = source_root part
+    my $prev:list int = []
+    my events = part.events.map: \e ->
+        my steps = e.tones.map: \p -> p.step
+        my voiced = nearest_voicing root $prev steps false
+        if builtin::length voiced > 0: &prev = ascending voiced
+        if voiced == steps: e
+        else: attack {start:e.start,stop:e.stop,tones:sound root voiced,accent:e.accent}
+    score {cells:part.cells,events}
+
+// Only the textual input still carries a slash-bass constraint.
+struct chord_input {line:str, part:opt score}
+role ChordSource 'a:
+    type input
+    our a.chord_source: input
+impl ChordSource str:
+    type input = chord_input
+    our a.chord_source = chord_input {line:a,part:nil}
+impl ChordSource score:
+    type input = chord_input
+    our a.chord_source = chord_input {line:"",part:just a}
+
+my choose_chords(src:chord_input) = case src.part:
+    just part -> smooth_score part
+    nil -> symbols true src.line
+
+pub smooth music = choose_chords music.chord_source

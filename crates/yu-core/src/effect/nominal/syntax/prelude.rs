@@ -144,6 +144,7 @@ impl ScriptModule {
         ("std::mark::notes", Self::ResearchNotes),
         ("std::mark::slides", Self::Slides),
         ("std::mark::score", Self::MarkScore),
+        ("std::mark::harmony", Self::MarkHarmony),
         ("std::mark::compose", Self::MarkCompose),
         ("std::mark::score_view", Self::ScoreView),
         ("std::mark::movie", Self::Movie),

@@ -1,6 +1,46 @@
 // Pitches, rhythms and complete phrases all use the score grid. A single
 // event may hold a chord. Separate voices keep their own attack times.
 use std::mark::score::{score, attack, tune, augment, diminish}
+use std::mark::harmony::{
+    tonic, sonority, stack, chord_tones, chord, chords, progression, chord_shape,
+    maj, min, dim, aug, sus2, sus4,
+    maj6, m6, dom7, maj7, m7, m7b5, dim7, add9, dom9, maj9, m9, smooth
+}
+
+pub use tonic
+pub use sonority
+pub use stack
+pub use chord_tones
+pub use chord
+pub use chords
+pub use progression
+pub use chord_shape
+pub use maj
+pub use min
+pub use dim
+pub use aug
+pub use sus2
+pub use sus4
+pub use maj6
+pub use m6
+pub use dom7
+pub use maj7
+pub use m7
+pub use m7b5
+pub use dim7
+pub use add9
+pub use dom9
+pub use maj9
+pub use m9
+pub use smooth
+
+pub c = tonic::c
+pub d = tonic::d
+pub e = tonic::e
+pub f = tonic::f
+pub g = tonic::g
+pub a = tonic::a
+pub b = tonic::b
 
 pub struct mode {root:int, intervals:list int}
 pub major root = mode {root,intervals:[0,2,4,5,7,9,11]}

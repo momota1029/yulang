@@ -81,14 +81,18 @@ my offset(cell:str, token:str) =
 
 pub read_score({root=60, edo=12, steps=false}, line:str) =
     my note = resolve root edo steps
+    score_grid line: \_ cell ->
+        (cell.split ",").map: \s -> note: offset cell s
+
+// Numeric notes and named chords share the same rests and tied cells.
+our score_grid(line:str, tones_at) =
     my cells = tokens line false
     my n = builtin::length cells
     my $events:list attack = []
     my $stop = 0
     for i in 0..<n:
         if i < $stop or cells[i] == ".": next
-        my cell = cells[i]
-        my tones = (cell.split ",").map: \s -> note: offset cell s
+        my tones = tones_at i cells[i]
         &stop = i+1
         for j in i+1..<n:
             if not (cells[j] == "-"): last
@@ -201,7 +205,7 @@ pub adaptive_all(parts:list score) =
 
 // Read the original MIDI tonic once, even when the first attack is a chord
 // below it. A silent or percussion-only score needs no pitch reference.
-my source_root(part:score) =
+our source_root(part:score) =
     my $root = 60
     my $seen = false
     for e in part.events:

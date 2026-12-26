@@ -248,9 +248,52 @@ fn movie_composes_patterns_and_sections_without_python_or_pdf() {
 }
 
 #[test]
-fn movie_composition_rejects_invalid_grids_and_voice_kinds() {
+fn movie_chord_functions_and_voice_leading_without_python_or_pdf() {
+    let book = Book::new("movie-harmony");
+    book.source(include_str!("fixtures/movie-harmony.yu"));
+    let run = book
+        .cli()
+        .env("YUMARK_MOVIE_PYTHON", book.0.join("missing-python"))
+        .args(["test", "src/main.yu"])
+        .output()
+        .unwrap();
+    assert_eq!(stdout(run), "test result: 34 passed; 0 failed\n");
+}
+
+#[test]
+fn movie_chord_types_reject_bad_inputs_before_running() {
+    let book = Book::new("movie-harmony-check");
+    for (expr, message) in [
+        (r#"progression "Cm" [maj7 0]"#, "required shape `tonic`"),
+        ("progression 60 [maj7 0]", "required shape `tonic`"),
+        ("progression c [42]", "InconsistentTypes"),
+        ("progression f [maj7]", "InconsistentTypes"),
+        (r"progression c [\t -> []]", "InconsistentTypes"),
+        (r"progression c [\t -> [t,t+7]]", "InconsistentTypes"),
+        (r"progression c [\t -> stack [] []]", "required shape `int`"),
+    ] {
+        book.source(&format!("use std::mark::compose::*\nmy part = {expr}\n"));
+        let output = book.cli().args(["check", "src/main.yu"]).output().unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && error.contains(message),
+            "{expr}: {error}"
+        );
+    }
+}
+
+#[test]
+fn movie_composition_rejects_invalid_inputs() {
     let book = Book::new("movie-compose-errors");
     for (expr, message) in [
+        (r#"chords "C | . Am77""#, "Invalid chord 'Am77' at cell 2"),
+        (r#"smooth "C . -""#, "Invalid chord '-' at cell 2"),
+        (r#"chord "G7/B/C""#, "Invalid chord 'G7/B/C'"),
+        (r#"chord "C/""#, "Invalid chord 'C/'"),
+        (
+            r#"smooth: retune 53: chords "C G""#,
+            "Expected a 12-EDO score",
+        ),
         ("euclid 9 8", "0..cells hits"),
         ("spans [1,0,2]", "nonzero lengths"),
         (
@@ -272,7 +315,9 @@ fn movie_composition_rejects_invalid_grids_and_voice_kinds() {
             "separate voices",
         ),
     ] {
-        book.source(&format!("use std::mark::compose::*\nmy part = {expr}\n"));
+        book.source(&format!(
+            "use std::mark::compose::*\nuse std::mark::score::*\nmy part = {expr}\n"
+        ));
         let run = book.cli().args(["run", "src/main.yu"]).output().unwrap();
         let error = String::from_utf8_lossy(&run.stderr);
         assert!(

@@ -75,6 +75,113 @@ say: band.map: \s -> s.cells
 [音の時計](score.md)には `\clock(band)` と渡す。楽器を分ける場合は図と同じ順で
 `\perform(sound = "keys",band[0])` などを並べる。全声部で同じ音色を使うなら `\perform_all` も使える。
 
+## 関数を並べてコード進行を作る
+
+[16 秒の聴き比べ](previews/harmony.mp4?raw=true) ・ [原稿](harmony.yu) ・ [和音の実装](../../lib/std/mark/harmony.yu) ・ [テスト](../../crates/yu-core/tests/fixtures/movie-harmony.yu)
+
+進行を一度書いて、主音だけを変えてみよう。主音には `tonic` 型の音名を渡す。
+幹音は `c`、`d`、`e`、`f`、`g`、`a`、`b`、臨時記号付きなら `tonic::f_sharp` や `tonic::b_flat` と書ける。
+
+~~~text
+use std::mark::compose::*
+
+my ii_v_i = [m7 2, dom7 7, maj7 0]
+my in_c = progression c ii_v_i
+my in_f = progression f ii_v_i
+
+say: in_c.events.map: \e -> e.tones.map: \p -> p.step
+say: in_f.events.map: \e -> e.tones.map: \p -> p.step
+~~~
+
+| 主音 | 2 半音上の短七 | 7 半音上の属七 | 主音の長七 |
+|---|---|---|---|
+| C | Dm7 `[2,5,9,12]` | G7 `[7,11,14,17]` | Cmaj7 `[0,4,7,11]` |
+| F | Gm7 `[7,10,14,17]` | C7 `[12,16,19,22]` | Fmaj7 `[5,9,12,16]` |
+
+数値は中央のド（C4、MIDI 60）からの半音差。主音の F は 5 で、`dom7 7` に 5 を渡すと
+根音は 5 + 7 = 12。上のドから積むので、4 声とも 5 半音ずつ上がる。
+`progression` は各関数に同じ主音を渡し、返った和音を 1 マスずつ並べる。
+
+### 最後の和音を自分で書く
+
+~~~text
+use std::mark::compose::*
+
+my fifths t = stack t [t+7,t+14]
+my changes = [m7 2, dom7 7, fifths]
+my pulse = spans [4,4,8]
+my part = pattern (progression f changes) pulse
+my picking = arp [0,2,1,2]: smooth part
+say: picking.events.map: \e -> e.tones[0].step
+~~~
+
+動画の 12 秒からはこの形。最後はファ・ド・ソを、ファ・ソ・ド・ソの順で弾く。
+`stack` が作る `sonority` 型は、最初の 1 音と残りの音を分けて持つ。
+`stack t []` は単音になる。`chord_tones (fifths 5)` で構成音を取り出すと `[5,12,19]`。
+`fifths` は `chord_shape [7,14] 0` とも書ける。第 1 引数は根音に追加する音の半音差、
+第 2 引数は主音から根音までの半音差。負の値も使える。
+
+| `yulang check` で止まる式 | 書き直した例 |
+|---|---|
+| `progression "Cm" [maj7 0]`。主音に文字列を渡している | `progression c [maj7 0]` |
+| `progression c [maj7]`。根音の位置がない | `progression c [maj7 0]` |
+| `progression c [\t -> []]`。和音を返していない | `progression c [\t -> stack t [t+7]]` |
+
+和音を作る関数を受け取って、別の関数を返すこともできる。
+最後の Cmaj7 だけを 1 オクターブ上げてみよう。
+
+~~~text
+use std::mark::compose::*
+
+my octave_up build t = build(t+12)
+my answer = [m7 2, dom7 7, octave_up (maj7 0)]
+my part = progression c answer
+say: part.events[2].tones.map: \p -> p.step
+~~~
+
+`octave_up (maj7 0)` が主音を受け取ると、12 を足してから `maj7 0` に渡す。
+結果は `[12,16,19,23]`。進行全体を 2 回繰り返すときは `times 2 part` と書ける。
+現時点では関数のリスト同士を `ii_v_i + ii_v_i` とつなぐと型検査で止まる。
+違う進行を続けて演奏するときは、譜面にして `chain [in_c,in_f]` とつなぐ。
+
+### コード名で書く
+
+~~~text
+use std::mark::compose::*
+
+my one = chord "Dm7"
+my line = chords "Dm7 - | G7/B . | Cmaj7 - - -"
+my fixed = smooth "C F/A"
+my free = smooth (chords "C F/A")
+say: fixed.events[1].tones.map: \p -> p.step
+say: free.events[1].tones.map: \p -> p.step
+~~~
+
+`chord` は 1 和音、`chords` は空白か `|` で区切った進行を読む。`.` は 1 マス休み、`-` は直前の音を
+1 マス伸ばす。コード名の誤記は実行時にコードと 0 始まりのマス番号を添えて報告する。
+音名は大文字の A〜G で、直後に `#`、`♯`、`b`、`♭` のどれか一つを付けられる。
+`G7/B` はシを一番下に置く。`C/D` のレのように和音に含まれない音は根音の下に足す。
+
+| コード名の例 | 主音から 0 半音の関数 |
+|---|---|
+| C、Cm、Cdim、Caug | `maj 0`、`min 0`、`dim 0`、`aug 0` |
+| Csus2、Csus4、C6、Cm6 | `sus2 0`、`sus4 0`、`maj6 0`、`m6 0` |
+| C7、Cmaj7、Cm7、Cm7b5、Cdim7 | `dom7 0`、`maj7 0`、`m7 0`、`m7b5 0`、`dim7 0` |
+| Cadd9、C9、Cmaj9、Cm9 | `add9 0`、`dom9 0`、`maj9 0`、`m9 0` |
+
+### 近い転回形を選ぶ
+
+動画の冒頭では Dm7 → G7 → Cmaj7 を 2 回弾く。低い声から順に移動した半音数を足すと、
+根音から積んだときは 21 + 27 = 48。4 秒からの `smooth` では 3 + 3 = 6 になる。
+真ん中の G7 で、レとファが同じ高さに残るところを聴いてみよう。
+
+- `smooth "C F/A"` は指定したラを最低音に保ち、2 番目の和音を `[-3,0,5]` にする。
+- `smooth (chords "C F/A")` に渡る譜面には音だけが残る。転回するとドが一番下に残り、`[0,5,9]` になる。
+
+最初の和音を保ち、次の和音ごとに直前の響きに近い転回形とオクターブを選ぶ。
+発音の位置、長さ、強弱の印は変えない。譜面を渡すときは基準音が一定の 12 平均律を使い、
+`retune 53` や `adaptive` を後からかける。
+
 ## 作曲の道具
 
 `std::mark::compose` の関数は有限の譜面を作る。時間の単位は整数のマス。
