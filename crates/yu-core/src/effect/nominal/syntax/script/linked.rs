@@ -411,7 +411,11 @@ impl Driver<'_> {
         let mut headers = Vec::with_capacity(items.len());
         let mut entry_literals = Vec::new();
         let mut has_initializers = false;
-        let mut open = Vec::new();
+        let hint = revision.as_ref().map_or(0, |(rev, _)| {
+            rev.previous_components().min(link.file_binding_count())
+        });
+        self.globals.names.reserve(hint);
+        let mut open = Vec::with_capacity(hint);
         for (i, item) in items.iter().enumerate() {
             if let Some(name) = super::super::yumark::anchor_name(item) {
                 let at = link.at(i);

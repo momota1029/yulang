@@ -249,6 +249,7 @@ fn paired_declaration_parse() {
                     // generation start with the same ordinary snapshot.
                     s.previous.flat.set(None).unwrap();
                 }
+                Declaration::take_opened_lists();
                 let start = Instant::now();
                 let (script, types) = s.inspect_edit(at..at, insert).unwrap();
                 let elapsed = start.elapsed().as_nanos();
@@ -260,6 +261,7 @@ fn paired_declaration_parse() {
                         (1, 1024)
                     );
                     assert_eq!(stats.reused_components, 1024);
+                    assert_eq!(Declaration::take_opened_lists(), (2, 0));
                     assert_eq!(
                         (stats.generated_objects, stats.reindexed_objects),
                         (1, 1024)

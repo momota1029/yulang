@@ -1,3 +1,4 @@
+use super::super::super::bindings::Declaration;
 use super::*;
 mod declarations;
 mod edges;

@@ -338,11 +338,13 @@ impl Link {
     ) -> Result<Self, Diagnostic> {
         let mut frame = Scope::default();
         if let Some((old, next, count)) = cache {
+            let mut bindings = 0;
             next.headers = items
                 .iter()
                 .map(|n| {
                     if n.kind() == K::BindingStatement {
-                        n.first_child().map(|h| h.green().into_owned())
+                        bindings += 1;
+                        binding_header(&n.green()).map(ToOwned::to_owned)
                     } else {
                         None
                     }
@@ -352,11 +354,15 @@ impl Link {
                 *count = old.names.len();
                 next.names = old.names.clone();
             } else {
-                next.names = Rc::new(Self::binders(items, saved_name)?);
+                next.names = Rc::new(Self::binders(
+                    items,
+                    saved_name,
+                    old.names.len().min(bindings),
+                )?);
             }
             frame.local = next.names.clone();
         } else {
-            frame.local = Rc::new(Self::binders(items, saved_name)?);
+            frame.local = Rc::new(Self::binders(items, saved_name, 0)?);
         }
         Ok(Self {
             entry: items.first().and_then(|n| n.ancestors().last()),
@@ -368,6 +374,14 @@ impl Link {
         })
     }
 
+    pub(super) fn file_binding_count(&self) -> usize {
+        if self.flat {
+            self.scopes[0].local.len()
+        } else {
+            0
+        }
+    }
+
     pub(super) fn file_binding(&self, name: &str) -> bool {
         self.flat && self.scopes[0].local.contains_key(name)
     }
@@ -375,8 +389,9 @@ impl Link {
     fn binders<'a>(
         items: &[Node],
         saved_name: impl Fn(usize) -> Option<&'a str>,
+        capacity: usize,
     ) -> Result<Locals, Diagnostic> {
-        let mut local = Locals::new();
+        let mut local = Locals::with_capacity(capacity);
         for (position, item) in items.iter().enumerate() {
             if let Some(name) = super::yumark::anchor_name(item) {
                 let ids = local
@@ -1299,6 +1314,10 @@ impl Link {
     }
 
     fn qualified_name(&self, mut current: usize, name: &str, public: bool) -> Option<String> {
+        if self.flat {
+            // file_scope has one unnamed root and no module segments.
+            return Some(name.to_owned());
+        }
         let mut path = vec![name];
         while let Some(parent) = self.scopes[current].parent {
             if let Some((segment, exported)) = &self.scopes[current].segment {
@@ -1498,13 +1517,20 @@ impl PathScope<'_> {
     }
 }
 
+// Header classification needs only the kinds. Creating cursors for
+// the same pattern on every lexical lookup would retain no new data.
+pub(super) fn binding_header(item: &rowan::GreenNodeData) -> Option<&rowan::GreenNodeData> {
+    item.children().find_map(rowan::NodeOrToken::into_node)
+}
+
 pub(super) fn function(item: &Node) -> bool {
-    // Header classification needs only the kinds. Creating cursors for
-    // the same pattern on every lexical lookup would retain no new data.
-    let root = item.green();
-    root.children()
+    binding_header(&item.green()).is_some_and(function_header)
+}
+
+pub(super) fn function_header(header: &rowan::GreenNodeData) -> bool {
+    header
+        .children()
         .find_map(rowan::NodeOrToken::into_node)
-        .and_then(|h| h.children().find_map(rowan::NodeOrToken::into_node))
         .is_some_and(|p| {
             p.children()
                 .filter_map(rowan::NodeOrToken::into_node)

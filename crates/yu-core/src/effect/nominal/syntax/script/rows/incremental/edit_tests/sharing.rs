@@ -47,6 +47,31 @@ fn shifted_parameters_repeated_reads_and_diagnostics_belong_to_the_new_file() {
 }
 
 #[test]
+fn a_shifted_function_needs_no_sites_until_it_is_used() {
+    let mut s = Incremental::default();
+    let src = "our café x = 7\nour relay été = café (café été)\nsay 1";
+    assert_eq!(compare(&mut s, src), "1\n");
+    Declaration::take_opened_lists();
+    let mut shifted = format!("our extra y = false\n{src}");
+    assert_eq!(compare(&mut s, &shifted), "1\n");
+    counts(&s, 1, 2);
+    assert_eq!(Declaration::take_opened_lists(), (0, 0));
+
+    // Changing a declaration body must resolve the names again.
+    assert_eq!(
+        change(
+            &mut s,
+            &mut shifted,
+            "our extra y = false\n",
+            "our extra y = relay y\n"
+        ),
+        "1\n"
+    );
+    counts(&s, 1, 2);
+    assert_eq!(Declaration::take_opened_lists(), (0, 1));
+}
+
+#[test]
 fn shared_inputs_do_not_carry_recursion_between_revisions() {
     let mut s = Incremental::default();
     let mut src = "our a x = b x\nour b x = x\nsay 4".to_owned();

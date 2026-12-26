@@ -1,6 +1,6 @@
 //! §7.1. Keep the resolved declaration order. Inspection and execution
 //! share the same schemes, including after the module closes weak ports.
-use super::super::binders;
+use super::super::{binders, modules};
 use super::*;
 
 pub(super) enum Export {
@@ -53,7 +53,7 @@ impl Data {
 pub(in super::super) fn public_name(
     item: &Node,
     name: &str,
-    at: Option<super::super::modules::At<'_>>,
+    at: Option<modules::At<'_>>,
 ) -> Option<String> {
     if name == "_" || !public(item) {
         return None;
@@ -66,11 +66,8 @@ pub(in super::super) fn public_name(
 
 pub(in super::super) fn public(item: &Node) -> bool {
     item.kind() == K::BindingStatement
-        && item.first_child().is_some_and(|header| {
-            matches!(
-                tokens(&header).next().map(|t| t.kind()),
-                Some(K::PubKw | K::OurKw)
-            )
+        && modules::binding_header(&item.green()).is_some_and(|header| {
+            matches!(spellings(header).next(), Some((K::PubKw | K::OurKw, _)))
         })
 }
 

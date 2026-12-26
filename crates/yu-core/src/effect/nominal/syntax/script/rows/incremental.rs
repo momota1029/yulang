@@ -5,7 +5,7 @@
 //! See QualifiedExecution.Incremental.Code.sound.
 use super::super::super::{
     branch::recursion::{ObjectCache, Objects},
-    modules::FileNames,
+    modules::{self, FileNames},
     surface::{Change, Surface, Update},
 };
 use super::*;
@@ -271,6 +271,10 @@ impl Revision<'_> {
         }
     }
 
+    pub(in super::super) fn previous_components(&self) -> usize {
+        self.old.entries.len()
+    }
+
     // Save only the initial lexical candidates. Actual method edges
     // discovered during solving must be recomputed in each revision.
     pub(super) fn references(
@@ -350,19 +354,21 @@ impl Revision<'_> {
         let mut functions = 0;
         let mut values = false;
         let mut roles = false;
-        for n in root.children() {
-            let key = match n.kind() {
+        use rowan::Language;
+        let root = root.green();
+        for n in root.children().filter_map(rowan::NodeOrToken::into_node) {
+            let key = match yu_syntax::YulangLanguage::kind_from_raw(n.kind()) {
                 K::BindingStatement => {
-                    if super::super::super::modules::function(&n) {
+                    let Some(header) = modules::binding_header(n) else {
+                        return false;
+                    };
+                    if modules::function_header(header) {
                         functions += 1;
                     } else {
                         // A computed value can export weak coordinates.
                         // Only the independently validated role table is safe.
                         values = true;
                     }
-                    let Some(header) = n.first_child() else {
-                        return false;
-                    };
                     header
                 }
                 K::OperatorChain | K::PostfixIfExpression | K::ForStatement => continue,
@@ -372,7 +378,7 @@ impl Revision<'_> {
                 }
                 _ => return false,
             };
-            self.next.environment.push(key.green().into_owned());
+            self.next.environment.push(key.to_owned());
         }
         self.compatible = self.old.environment == self.next.environment;
         if roles {
@@ -393,6 +399,11 @@ impl Revision<'_> {
                     .get(f.position.unwrap())
                     .is_some_and(|n| n.kind() == K::BindingStatement)
             });
+        if eligible {
+            self.next
+                .entries
+                .reserve(self.previous_components().min(group.len()));
+        }
         if eligible && !roles && !self.compatible {
             self.insertion =
                 insertion::Insertion::between(self.old, &self.next, self.change.as_ref(), group);

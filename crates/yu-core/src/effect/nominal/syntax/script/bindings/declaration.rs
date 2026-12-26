@@ -5,6 +5,9 @@ use super::{Data, Definition, Driver, K, Node, Param, ParameterShape, Rc};
 use arrayvec::ArrayVec;
 use rowan::{GreenNode, TextRange, TextSize};
 
+mod sites;
+pub(super) use sites::Sites;
+
 pub(in super::super) struct Declaration {
     syntax: GreenNode,
     name: Box<str>,
@@ -76,49 +79,25 @@ impl Declaration {
 
     // Caller has checked the flat grammar and the identity of the item.
     pub(in super::super) fn open(
-        &self,
+        self: &Rc<Self>,
         d: &Driver<'_>,
         position: usize,
         item: &Node,
     ) -> Option<(String, Data)> {
         debug_assert!(self.matches(item));
-        let base = item.text_range().start();
-        let at = |offset: TextSize| item.covering_element(TextRange::at(base + offset, 1.into()));
         let body = item.last_child()?.first_child()?;
-        let mut params = Vec::with_capacity(self.params.len());
-        for &offset in &self.params {
-            let Some(offset) = offset else {
-                params.push(Param::Unit);
-                continue;
-            };
-            let node = at(offset).ancestors().find(|n| n.kind() == K::Pattern)?;
-            if node.text_range().start() != base + offset {
-                return None;
-            }
-            params.push(Param::Pattern {
-                node,
-                effective: ParameterShape::Direct,
-                optional_record: false,
-                computation: false,
-                binds_only: Default::default(),
-            });
-        }
-        let mut references = Vec::with_capacity(self.reads.len());
-        for &offset in &self.reads {
-            references.push(at(offset).into_token()?);
-        }
         let f = Definition {
             inferred: Default::default(),
             lifted: Default::default(),
             scheme: None,
             scalar_duplicate: None,
             recursive: std::cell::Cell::new(self.recursive),
-            references,
+            references: Sites::deferred(self, item),
             has_qualified_reads: false,
             position: Some(position),
             entry: d.library.compiled_symbol(&self.name, &body),
             module_binding: true,
-            params,
+            params: Sites::deferred(self, item),
             clauses: Vec::new(),
             body,
             receiver: None,
