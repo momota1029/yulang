@@ -1450,22 +1450,17 @@ impl Driver<'_> {
             .enumerate()
             .map(|(i, f)| (Rc::as_ptr(f), i))
             .collect();
-        let resolve = || {
-            group
-                .iter()
-                .map(|f| {
-                    self.declaration_reads(f)
-                        .filter_map(|(_, value)| {
-                            let target = value?.row_definition()?;
-                            ids.get(&Rc::as_ptr(target)).copied()
-                        })
-                        .collect()
+        let resolve = |i: usize| -> Candidates {
+            self.declaration_reads(&group[i])
+                .filter_map(|(_, value)| {
+                    let target = value?.row_definition()?;
+                    ids.get(&Rc::as_ptr(target)).copied()
                 })
                 .collect()
         };
         schedule.edges = match revision.as_deref_mut() {
             Some(rev) => rev.references(group.len(), resolve),
-            None => Rc::new(resolve()),
+            None => Rc::new((0..group.len()).map(resolve).collect()),
         };
         schedule.ids = ids;
         let suspend = revision.is_none() && schedule.preview.is_none() && self.suspendable();
@@ -1573,6 +1568,10 @@ impl Driver<'_> {
     }
 }
 
+// Most declarations have zero, one or two local reads. Keep those targets
+// inline, including when an edit has to renumber a whole graph.
+type Candidates = smallvec::SmallVec<[usize; 2]>;
+
 // Only an unresolved component can gain an edge. Reading an unsolved
 // target always suspends the caller, so a published component cannot
 // depend on any suspended definition. Each retry adds a new edge.
@@ -1591,7 +1590,7 @@ struct Schedule {
     requested: bool,
     observed: Option<Vec<usize>>,
     ids: HashMap<*const Definition, usize>,
-    edges: Rc<Vec<Vec<usize>>>,
+    edges: Rc<Vec<Candidates>>,
     changed: bool,
     // Two linked files may have a method at the same byte offset.
     frozen: HashMap<(usize, u32), (usize, Handler)>,

@@ -15,7 +15,14 @@ pub(in super::super) enum Change {
     Text(Option<SyntaxToken>),
     Literal,
     // A locally parsed declaration can change every lexical reference.
-    Declaration { bytes: usize },
+    Declaration {
+        bytes: usize,
+        // Root child ordinals, including the adjacent LF if edited.
+        removed: Range<usize>,
+        added: usize,
+        // Only for a pure insertion with no old occurrence of the new name.
+        fresh: bool,
+    },
     // The new IdentifierExpression. Lexical edges may have changed.
     Reference(Node),
 }

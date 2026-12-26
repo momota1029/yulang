@@ -247,7 +247,7 @@ fn paired_declaration_parse() {
                 if !local {
                     // Disable only the fragment path. Inference and code
                     // generation start with the same ordinary snapshot.
-                    s.previous.flat.set(false).unwrap();
+                    s.previous.flat.set(None).unwrap();
                 }
                 let start = Instant::now();
                 let (script, types) = s.inspect_edit(at..at, insert).unwrap();
@@ -255,6 +255,7 @@ fn paired_declaration_parse() {
                 let stats = s.stats();
                 assert_eq!(stats.reused_syntax, local);
                 assert_eq!((stats.solved, stats.reused), (1, 1024));
+                assert_eq!((stats.resolved_functions, stats.reindexed_edges), (1, 1023));
                 assert!(s.matches_source(&next));
                 assert_eq!(types, expected);
                 assert_eq!(assert_output(&script, &batch), "1\n");
@@ -269,8 +270,19 @@ fn paired_declaration_parse() {
                 };
                 let front = start.elapsed().as_nanos();
                 assert_eq!(surface.root.green(), target.root.green());
+                // Repeat the identical request against the same original
+                // document to isolate the cost of building its name index.
+                let indexed = if local {
+                    let start = Instant::now();
+                    let cached = empty.declaration(&old, at..at, insert).unwrap();
+                    let indexed = start.elapsed().as_nanos();
+                    assert_eq!(cached.surface.root.green(), target.root.green());
+                    indexed
+                } else {
+                    0
+                };
                 println!(
-                    "{label} {round} {position} {local} {} {elapsed} {front}",
+                    "{label} {round} {position} {local} {} {elapsed} {front} {indexed}",
                     stats.parsed_bytes
                 );
             }

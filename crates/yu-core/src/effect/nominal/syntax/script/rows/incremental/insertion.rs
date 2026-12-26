@@ -1,7 +1,9 @@
 //! A single fresh declaration in a flat group of lexical functions.
-//! This remaps only final inference keys. The name table, dependency
-//! edges, role evidence and executable objects keep their own checks.
-use super::{Component, Inputs, K, Snapshot, same_tree, spellings};
+//! Remap the lexical graph and final inference keys. Role evidence and
+//! executable objects keep their own checks.
+use super::{
+    Candidates, Change, Component, Definition, Inputs, K, Rc, Snapshot, same_tree, spellings,
+};
 use rowan::{GreenNodeData, Language, NodeOrToken};
 use std::sync::Arc;
 use yu_syntax::YulangLanguage;
@@ -13,9 +15,26 @@ pub(super) struct Insertion {
 }
 
 impl Insertion {
-    pub(super) fn between(old: &Snapshot, new: &Snapshot) -> Option<Self> {
+    pub(super) fn between(
+        old: &Snapshot,
+        new: &Snapshot,
+        change: Option<&Change>,
+        group: &[Rc<Definition>],
+    ) -> Option<Self> {
         if old.entries.is_empty() || new.environment.len() != old.environment.len() + 1 {
             return None;
+        }
+        if let Some(Change::Declaration { removed, fresh, .. }) = change {
+            if !fresh {
+                return None;
+            }
+            // The splice retained every old child. Each statement before
+            // it has one optional trailing LF. linked_headers built this
+            // function-only group in file order; expressions have no rows.
+            // A REPL separator before the new binding has no row either.
+            let position = removed.start.div_ceil(2);
+            let at = group.partition_point(|f| f.position.unwrap() < position);
+            return (at < group.len()).then_some(Self { at });
         }
         let before = old.surface.as_ref()?.1.root.green();
         let after = new.surface.as_ref()?.1.root.green();
@@ -59,6 +78,29 @@ impl Insertion {
             return None;
         }
         Some(Self { at })
+    }
+
+    // No old read can target the new name. Relative order is unchanged,
+    // so both endpoints move through the same monotone injection. Resolve
+    // the new row in its own scope, including self and forward references.
+    pub(super) fn reindex(
+        self,
+        old: &[Candidates],
+        resolve: impl FnOnce(usize) -> Candidates,
+        copied: &mut usize,
+    ) -> Vec<Candidates> {
+        let mut next = Vec::with_capacity(old.len() + 1);
+        let mut shift = |row: &Candidates| {
+            *copied += row.len();
+            row.iter()
+                .map(|&j| j + usize::from(j >= self.at))
+                .collect::<Candidates>()
+        };
+        let (left, right) = old.split_at(self.at);
+        next.extend(left.iter().map(&mut shift));
+        next.push(resolve(self.at));
+        next.extend(right.iter().map(shift));
+        next
     }
 
     pub(super) fn at_end(self, old: &Snapshot) -> bool {
@@ -162,13 +204,14 @@ fn bare_name(part: &GreenNodeData) -> Option<&str> {
 // every occurrence of the new name, even in a parameter. Do not infer
 // independence of implicit method, operator, pattern or document reads.
 fn lexical(root: &GreenNodeData, forbidden: Option<&str>) -> bool {
-    lexical_tokens(root, forbidden, |_| true)
+    lexical_tokens(root, forbidden, |_| true, |_| {})
 }
 
 pub(super) fn lexical_tokens(
     root: &GreenNodeData,
     forbidden: Option<&str>,
     accept: impl Fn(&rowan::GreenTokenData) -> bool,
+    mut identifier: impl FnMut(&str),
 ) -> bool {
     let mut stack = smallvec::SmallVec::<[_; 12]>::new();
     stack.push(root.children());
@@ -188,9 +231,10 @@ pub(super) fn lexical_tokens(
             Some(NodeOrToken::Node(n)) => {
                 let kind = YulangLanguage::kind_from_raw(n.kind());
                 if matches!(kind, K::IdentifierPattern | K::IdentifierExpression) {
-                    if bare_name(n).is_none_or(|word| Some(word) == forbidden) {
+                    let Some(word) = bare_name(n).filter(|&word| Some(word) != forbidden) else {
                         return false;
-                    }
+                    };
+                    identifier(word);
                     continue;
                 }
                 if !matches!(

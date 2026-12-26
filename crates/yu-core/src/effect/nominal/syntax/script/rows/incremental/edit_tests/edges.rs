@@ -1,0 +1,160 @@
+use super::super::front_tests::compare;
+use super::*;
+
+fn initial(source: &str) -> Incremental {
+    let mut s = Incremental::default();
+    s.inspect_script(source.into()).unwrap();
+    s
+}
+
+// Compare complete ordered rows, including duplicates and empty rows.
+// A program can print the right value despite stale edges.
+fn check(s: &Incremental, source: &str, resolved: usize, copied: usize) {
+    let st = s.stats();
+    assert_eq!(
+        (st.resolved_functions, st.reindexed_edges),
+        (resolved, copied),
+        "{source}\n{st:?}"
+    );
+    let cold = initial(source);
+    assert_eq!(s.previous.edges, cold.previous.edges, "{source}");
+    if let Some(index) = s.previous.flat.get() {
+        let old = &s.previous.surface.as_ref().unwrap().1;
+        assert_eq!(index, &super::super::local::Index::check(old), "{source}");
+    }
+}
+
+#[test]
+fn reindex_incoming_and_outgoing_repeated_reads_then_reuse_the_new_graph() {
+    let base =
+        "our twice x = leaf (leaf (leaf x))\nour leaf x = 7\nour relay x = twice x\nsay (relay 0)";
+    for at in [0, base.find("our leaf").unwrap(), base.len()] {
+        let mut s = initial(base);
+        let mut next = base.to_owned();
+        next.insert_str(
+            at,
+            if at == base.len() {
+                "\nour extra y = relay (twice y)"
+            } else {
+                "our extra y = relay (twice y)\n"
+            },
+        );
+        assert_eq!(compare(&mut s, &next), "7\n");
+        assert!(s.previous.flat.get().is_some());
+        check(&s, &next, 1, 4);
+        let after = next.replace("7", "81");
+        assert_eq!(compare(&mut s, &after), "81\n");
+        check(&s, &after, 0, 0);
+        assert_eq!(s.stats().reused_edges, 6);
+        assert!(s.previous.flat.get().is_some());
+    }
+}
+
+#[test]
+fn retain_cycles_when_the_new_function_is_recursive_and_splits_a_pair() {
+    let base = "our a x = b x\nour b x = a x\nour c x = x";
+    let mut s = initial(base);
+    let src = base.replace("our b", "our looped y = looped y\nour b");
+    assert_eq!(compare(&mut s, &src), "");
+    check(&s, &src, 1, 2);
+    assert_eq!(s.stats().reused, 2);
+    let second = format!("{src}\nour other y = c y");
+    compare(&mut s, &second);
+    let old = initial(&src).previous.edges.unwrap();
+    check(&s, &second, 1, old.iter().map(|row| row.len()).sum());
+}
+
+#[test]
+fn repeated_names_survive_replacements_failures_and_prelude_shadowing() {
+    let mut src =
+        "our leaf x = 1\nour relay x = leaf x\nour twice x = leaf (leaf x)\nsay (relay 0)"
+            .to_owned();
+    let mut s = initial(&src);
+    assert_eq!(
+        change(
+            &mut s,
+            &mut src,
+            "our twice x = leaf (leaf x)\n",
+            "our twice x = x\n"
+        ),
+        "1\n"
+    );
+    check(&s, &src, 3, 0);
+    let invalid = "my tmp x = missing x\n";
+    assert!(matches!(
+        s.inspect_edit(0..0, invalid),
+        Err(EditError::Compile(_))
+    ));
+    assert!(s.matches_source(&src));
+    assert_eq!(change(&mut s, &mut src, "our twice x = x\n", ""), "1\n");
+    check(&s, &src, 2, 0);
+    assert_eq!(change(&mut s, &mut src, "", "\nmy say x = x"), "");
+    check(&s, &src, 3, 0);
+    assert_eq!(s.stats().reused, 0);
+    assert_eq!(change(&mut s, &mut src, "\nmy say x = x", ""), "1\n");
+    check(&s, &src, 2, 0);
+    assert_eq!(
+        change(&mut s, &mut src, "", "\nour twice y = relay y"),
+        "1\n"
+    );
+    check(&s, &src, 1, 1);
+    assert_eq!(
+        change(&mut s, &mut src, "", "\n()\nour tmp z = twice z"),
+        "1\n"
+    );
+    check(&s, &src, 1, 2);
+}
+
+#[test]
+fn a_full_parse_still_requires_the_original_lexical_proof() {
+    let src = "our leaf x = 7\r\nour relay x = leaf x\r\nsay (relay 0)";
+    let mut s = initial(src);
+    let next = format!("our extra y = relay y\r\n{src}");
+    assert_eq!(compare(&mut s, &next), "7\n");
+    assert!(!s.stats().reused_syntax);
+    check(&s, &next, 1, 1);
+    let shadow = format!("{next}\r\nmy say x = x");
+    assert_eq!(compare(&mut s, &shadow), "");
+    check(&s, &shadow, 4, 0);
+}
+
+#[test]
+fn count_functions_across_expressions_private_shadows_and_repl_separators() {
+    let base = "my a x = 7\nsay (a 0)\nmy a x = 2\nour relay x = a x\nsay (relay 0)";
+    let mut s = initial(base);
+    for anchor in ["\nmy a x = 2", "\nour relay"] {
+        let next = base.replace(anchor, &format!("\nour extra y = a y{anchor}"));
+        assert_eq!(compare(&mut s, &next), "7\n2\n");
+        check(&s, &next, 1, 1);
+        assert_eq!(compare(&mut s, base), "7\n2\n");
+        check(&s, base, 3, 0);
+    }
+    let repl = format!("{base}\n()\nour extra y = relay y");
+    assert_eq!(compare(&mut s, &repl), "7\n2\n");
+    check(&s, &repl, 1, 1);
+}
+
+#[test]
+fn never_inherit_a_plain_index_across_an_import_or_annotation() {
+    let mut src = "our a x = 1\nsay (a 0)".to_owned();
+    let mut s = initial(&src);
+    assert_eq!(change(&mut s, &mut src, "", "\nour b x = a x"), "1\n");
+    assert!(matches!(s.previous.flat.get(), Some(Some(_))));
+    for new in [
+        "our b (x: missing_type) = a x",
+        "our b x =\n    my v: missing_type = 1\n    a v",
+        "use unknown_module::*",
+    ] {
+        let broken = src.replace("our b x = a x", new);
+        let expected = Prelude::standard()
+            .unwrap()
+            .inspect_script(broken.as_str().into())
+            .err()
+            .unwrap();
+        assert_eq!(s.inspect_script(broken.into()).err(), Some(expected));
+        assert!(s.matches_source(&src));
+        assert!(!s.stats().reused_syntax);
+    }
+    assert_eq!(change(&mut s, &mut src, "", "\nour c x = b x"), "1\n");
+    check(&s, &src, 1, 1);
+}

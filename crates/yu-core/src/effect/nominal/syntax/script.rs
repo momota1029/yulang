@@ -598,7 +598,11 @@ impl Prelude {
         tests: Option<&mut test_runner::Plan>,
         reuse: Option<Reuse<'_, '_>>,
     ) -> Result<Script, Diagnostic> {
-        let mut link = self.link_script(&surface, entry.path, test, None, None)?;
+        let mut link = if matches!(&reuse, Some(Reuse::Components(rev)) if rev.plain_script()) {
+            None
+        } else {
+            self.link_script(&surface, entry.path, test, None, None)?
+        };
         if tests.is_some()
             && let Some(link) = &mut link
         {
@@ -739,15 +743,18 @@ impl Prelude {
             math_type,
         } = surface;
         let root = root.clone();
+        let plain = revision.as_deref().is_some_and(|rev| rev.plain_script());
         let (aliases, record_sources) = match link {
             Some(link) => (link.type_aliases.clone(), link.alias_records.clone()),
+            None if plain => Default::default(),
             None => super::aliases::Aliases::collect_script(&root)?,
         };
         let imports = |path: &str| {
             // A local glob cannot also activate bundled helpers or roles.
-            !link
-                .as_ref()
-                .is_some_and(|link| link.shadows_entry_library(path))
+            !plain
+                && !link
+                    .as_ref()
+                    .is_some_and(|link| link.shadows_entry_library(path))
                 && root.children().any(|item| {
                     item.kind() == K::UseDeclaration
                         && super::declarations::glob(&item).as_deref() == Ok(path)
@@ -820,7 +827,6 @@ impl Prelude {
         };
         if link.is_none() {
             d.library = self.recursive_library(
-                &root,
                 stream(),
                 &d.types,
                 revision.as_deref_mut().and_then(|r| r.objects()),
@@ -1274,8 +1280,10 @@ impl Prelude {
                 d.check_annotated_formals(item)?;
             }
         }
-        for item in scope.headers.iter().chain(&statements) {
-            d.check_local_written_type_names(item)?;
+        if !plain {
+            for item in scope.headers.iter().chain(&statements) {
+                d.check_local_written_type_names(item)?;
+            }
         }
         let mut group = Vec::new();
         let mut public = Vec::new();
@@ -1435,8 +1443,10 @@ impl Prelude {
         }
         #[cfg(test)]
         let prerequisites = d.prerequisite_table(&report_bodies);
-        for item in &statements {
-            d.require_binding_arrows(item)?;
+        if !plain {
+            for item in &statements {
+                d.require_binding_arrows(item)?;
+            }
         }
         if let Some((site, diagnostic)) = d.effects.unhandled() {
             return Err(d.locate(site, diagnostic));

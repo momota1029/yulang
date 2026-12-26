@@ -4,7 +4,7 @@
 use super::{Change, K, Node, Prelude, Snapshot, Surface, Update, insertion, same_tree};
 use crate::effect::nominal::syntax::binders;
 use rowan::{GreenNodeData, GreenTokenData, Language, NodeOrToken, TextRange, TextSize};
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 use yu_syntax::YulangLanguage;
 
 impl Snapshot {
@@ -56,9 +56,10 @@ impl Snapshot {
         let count = root.children().len();
         let start = boundary(&old.root, range.start, count)?;
         let end = boundary(&old.root, range.end, count)?;
-        if count == 0 || end - start > 2 || !self.flat.get_or_init(|| flat(old)) {
+        if count == 0 || end - start > 2 {
             return None;
         }
+        let index = self.flat.get_or_init(|| Index::check(old)).as_ref()?;
         if start != end {
             insertion::added_name(root.children().skip(start).take(end - start), false)?;
         }
@@ -80,7 +81,7 @@ impl Snapshot {
         }
         let bytes = window.len();
         let parsed = Prelude::standard().ok()?.surface(window.into()).ok()?;
-        if !flat(&parsed) {
+        if !flat(&parsed, |_| {}) {
             return None;
         }
         let fragment = parsed.root.green();
@@ -91,22 +92,96 @@ impl Snapshot {
             return None;
         }
         let middle = fragment.children().skip(prefix).take(added);
-        if !insert.is_empty() {
-            insertion::added_name(middle.clone(), start == count)?;
-        } else if added != 0 {
-            return None;
-        }
+        let check_exports = if insert.is_empty() {
+            if added != 0 {
+                return None;
+            }
+            false
+        } else {
+            let name = insertion::added_name(middle.clone(), start == count)?;
+            !index.absent(name)
+        };
         let root = Node::new_root(root.splice_children(start..end, middle.map(|c| c.to_owned())));
-        // Public binders can conflict across the two untouched regions.
-        // Let the ordinary full parse choose diagnostics and absolute spans.
-        binders::exports(&root).ok()?;
+        // A single bare binder can only conflict at its own spelling. On
+        // any prior occurrence keep the normal check and diagnostic order.
+        if check_exports {
+            binders::exports(&root).ok()?;
+        }
         Some(Update {
             surface: Surface {
                 root,
                 ..old.clone()
             },
-            change: Change::Declaration { bytes },
+            change: Change::Declaration {
+                bytes,
+                removed: start..end,
+                added,
+                fresh: start == end && !insert.is_empty() && !check_exports,
+            },
         })
+    }
+}
+
+// The index is valid only for the checked flat grammar below. Include
+// parameters and uses (even of the prelude), not just exported names.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Index(HashMap<Box<str>, usize>);
+
+impl Index {
+    pub(super) fn check(s: &Surface) -> Option<Self> {
+        let mut index = Self::default();
+        flat(s, |word| index.add(word)).then_some(index)
+    }
+
+    fn absent(&self, name: &str) -> bool {
+        !matches!(name, "my" | "our") && !self.0.contains_key(name)
+    }
+
+    fn add(&mut self, name: &str) {
+        if let Some(n) = self.0.get_mut(name) {
+            *n += 1;
+        } else {
+            self.0.insert(name.into(), 1);
+        }
+    }
+
+    fn remove(&mut self, name: &str) {
+        let n = self.0.get_mut(name).expect("indexed identifier");
+        *n -= 1;
+        if *n == 0 {
+            self.0.remove(name);
+        }
+    }
+}
+
+impl Snapshot {
+    // Called only on publication. Move the old table instead of copying
+    // every key or trying to roll back a failed edit.
+    pub(super) fn inherit_index(&mut self, old: &mut Self, change: Option<Change>) {
+        let Some(Some(mut index)) = old.flat.take() else {
+            return;
+        };
+        match change {
+            Some(Change::Declaration { removed, added, .. }) => {
+                let start = removed.start;
+                old.identifiers(removed, |name| index.remove(name));
+                self.identifiers(start..start + added, |name| index.add(name));
+            }
+            // In this grammar the only replaceable literal is a decimal integer.
+            Some(Change::Literal | Change::Text(None)) => {}
+            _ => return,
+        }
+        self.flat = std::cell::OnceCell::from(Some(index));
+    }
+
+    fn identifiers(&self, range: Range<usize>, mut visit: impl FnMut(&str)) {
+        let root = &self.surface.as_ref().expect("checked document").1.root;
+        for part in root.green().children().skip(range.start).take(range.len()) {
+            if let Some(n) = part.into_node() {
+                let valid = insertion::lexical_tokens(n, None, simple_token, &mut visit);
+                debug_assert!(valid);
+            }
+        }
     }
 }
 
@@ -145,7 +220,7 @@ fn same_parts(a: &GreenNodeData, i: usize, b: &GreenNodeData, j: usize, count: u
 // No imports, operator declarations, projections, comment ownership,
 // indentation, embedded newlines or offset-bearing side tables. The same
 // predicate must hold for the old surface and for the parsed window.
-fn flat(s: &Surface) -> bool {
+fn flat(s: &Surface, mut identifier: impl FnMut(&str)) -> bool {
     if s.sites.infixes.active()
         || s.sites.infixes.has_imports()
         || !s.sites.embeds.is_empty()
@@ -182,7 +257,7 @@ fn flat(s: &Surface) -> bool {
                 i % 2 == 0
                     && (n.kind() == K::BindingStatement.into()
                         || n.kind() == K::OperatorChain.into())
-                    && insertion::lexical_tokens(n, None, simple_token)
+                    && insertion::lexical_tokens(n, None, simple_token, &mut identifier)
             }
         })
 }

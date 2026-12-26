@@ -121,7 +121,6 @@ impl Library {
 impl Prelude {
     pub(in super::super) fn recursive_library(
         &self,
-        root: &Node,
         items: impl Iterator<Item = Node>,
         types: &super::super::declarations::Scope,
         cache: Option<(&Objects, &mut Objects)>,
@@ -130,9 +129,11 @@ impl Prelude {
         let mut shadowed = HashSet::new();
         let mut candidates = Vec::new();
         let mut casts = false;
+        let mut aliases = false;
         for (index, item) in items
             .filter(|n| {
                 casts |= n.kind() == K::CastDeclaration;
+                aliases |= super::super::aliases::declaration(n);
                 n.kind() == K::BindingStatement
             })
             .enumerate()
@@ -168,11 +169,7 @@ impl Prelude {
         // The prelude is fixed for an editor. Local aliases change
         // annotation resolution before the ordinary module link.
         let mut edits = cache
-            .filter(|_| {
-                !root
-                    .children()
-                    .any(|n| super::super::aliases::declaration(&n))
-            })
+            .filter(|_| !aliases)
             .map(|(old, next)| next.start(old, &candidates));
         let mut scope = Scope {
             lib: self,

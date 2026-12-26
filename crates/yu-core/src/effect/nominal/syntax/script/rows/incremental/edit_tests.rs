@@ -1,5 +1,6 @@
 use super::*;
 mod declarations;
+mod edges;
 
 const DOC: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),

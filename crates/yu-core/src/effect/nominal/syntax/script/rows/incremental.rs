@@ -53,7 +53,12 @@ pub struct InferenceStats {
     /// Requests re-keyed in a compatible quote. Full solves count neither.
     pub changed_requests: usize,
     pub reused_names: usize,
+    /// Edges shared with the previous revision as one unchanged graph.
     pub reused_edges: usize,
+    /// Prior lexical edges copied into a graph with new function ordinals.
+    pub reindexed_edges: usize,
+    /// Functions whose lexical reads were resolved in this final pass.
+    pub resolved_functions: usize,
     pub solved: usize,
     pub reused: usize,
     pub shared_nodes: usize,
@@ -153,10 +158,7 @@ impl Incremental {
         };
         revision.stats.reused_syntax = revision.change.is_some();
         revision.stats.parsed_bytes = match &revision.change {
-            Some(Change::Declaration { bytes }) => {
-                revision.next.flat = std::cell::OnceCell::from(true);
-                *bytes
-            }
+            Some(Change::Declaration { bytes, .. }) => *bytes,
             Some(_) => 0,
             None => usize::from(surface.root.text_range().end()),
         };
@@ -181,7 +183,11 @@ impl Incremental {
         self.stats.reused_objects = revision.next.objects.reused;
         self.stats.reused_dictionaries = revision.next.evidence.finish();
         if result.is_ok() {
-            self.previous = revision.next;
+            let Revision {
+                mut next, change, ..
+            } = revision;
+            next.inherit_index(&mut self.previous, change);
+            self.previous = next;
         }
         self.stats.cached = self.previous.entries.len();
         self.pool.sweep();
@@ -192,11 +198,11 @@ impl Incremental {
 #[derive(Default)]
 struct Snapshot {
     // Checked on demand only when an edit could splice whole declarations.
-    flat: std::cell::OnceCell<bool>,
+    flat: std::cell::OnceCell<Option<local::Index>>,
     surface: Option<(Option<Arc<str>>, Surface)>,
     quotes: HashMap<usize, quote::Checked>,
     names: FileNames,
-    edges: Option<Rc<Vec<Vec<usize>>>>,
+    edges: Option<Rc<Vec<Candidates>>>,
     bodies: BodyCache,
     render: render::Saved,
     objects: Objects,
@@ -240,6 +246,18 @@ pub(in super::super) struct Revision<'a> {
 }
 
 impl Revision<'_> {
+    // local::flat verifies every node before publishing a name index.
+    // This excludes imports, type declarations and all written types.
+    pub(in super::super) fn plain_script(&self) -> bool {
+        match self.change {
+            Some(Change::Declaration { .. }) => true,
+            Some(Change::Literal | Change::Text(None)) => {
+                matches!(self.old.flat.get(), Some(Some(_)))
+            }
+            _ => false,
+        }
+    }
+
     pub(in super::super) fn names(&mut self) -> Option<(&FileNames, &mut FileNames, &mut usize)> {
         self.reuse_front.then_some((
             &self.old.names,
@@ -253,20 +271,29 @@ impl Revision<'_> {
     pub(super) fn references(
         &mut self,
         count: usize,
-        resolve: impl FnOnce() -> Vec<Vec<usize>>,
-    ) -> Rc<Vec<Vec<usize>>> {
+        resolve: impl Fn(usize) -> Candidates,
+    ) -> Rc<Vec<Candidates>> {
+        let resolve = |i| {
+            self.stats.resolved_functions += 1;
+            resolve(i)
+        };
         if !self.reuse_front {
-            return Rc::new(resolve());
+            return Rc::new((0..count).map(resolve).collect());
         }
         let edges = if matches!(self.change, Some(Change::Text(_) | Change::Literal))
             && self.compatible
             && let Some(edges) = &self.old.edges
             && edges.len() == count
         {
-            self.stats.reused_edges = edges.iter().map(Vec::len).sum();
+            self.stats.reused_edges = edges.iter().map(Candidates::len).sum();
             edges.clone()
+        } else if let Some(gap) = self.insertion
+            && let Some(old) = &self.old.edges
+            && old.len() + 1 == count
+        {
+            Rc::new(gap.reindex(old, resolve, &mut self.stats.reindexed_edges))
         } else {
-            Rc::new(resolve())
+            Rc::new((0..count).map(resolve).collect())
         };
         self.next.edges = Some(edges.clone());
         edges
@@ -345,7 +372,8 @@ impl Revision<'_> {
                     .is_some_and(|n| n.kind() == K::BindingStatement)
             });
         if eligible && !roles && !self.compatible {
-            self.insertion = insertion::Insertion::between(self.old, &self.next);
+            self.insertion =
+                insertion::Insertion::between(self.old, &self.next, self.change.as_ref(), group);
         }
         eligible
     }
