@@ -1,0 +1,14 @@
+// 1 分間隔の記録。直前と直後がどちらも実測値のときだけ、欠損を補う。
+use std::stats::dataframe::{delimited_frame, int_type, float_type}
+
+my d = delimited_frame "," [int_type,float_type]
+    "minute,value\n0,NA\n1,8\n2,NA\n3,5\n4,0\n5,7\n6,NA\n7,NA\n8,9\n9,NA"
+my x = d.floats 1
+my before = x.lag 1
+my after = x.lead 1
+my midpoint = before.zip_present after: \a b -> a*0.5+b*0.5
+
+// 2 分目は 6.5。4 分目の 0 は観測値なので置き換えない。
+my filled = x.coalesce midpoint
+my report = d.with_column: filled.as_column "filled"
+print: report.format_delimited ","

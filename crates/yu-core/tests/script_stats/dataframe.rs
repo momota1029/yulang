@@ -1,5 +1,7 @@
 use super::{RunError, close, execute, roots};
 
+#[path = "dataframe/examples.rs"]
+mod examples;
 #[path = "dataframe/export.rs"]
 mod export;
 #[path = "dataframe/missing.rs"]

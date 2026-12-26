@@ -60,6 +60,29 @@ say: mean price.observed
   条件か選んだ側の値が欠損なら、もう一方の観測値があっても結果は欠損になる。
   `coalesce` と `if_else` は、左右の系列が同じ要素型で、条件を含む各系列の長さが一致する場合に使える。
 
+### 2 列から新しい列を作る
+
+特価があればそれを使い、欠損のときだけ通常価格を使う。単価が 0 の行でも、数量が分かれば
+金額は 0 になる。数量が欠けた行では、掛け算も後の判定も行わない。
+
+```yulang
+use std::stats::dataframe::{dataframe, opt_int_column, int_column, map_bool, map_str}
+
+my qty = opt_int_column "qty" [just 3,just 2,nil]
+my offer = opt_int_column "offer" [just 0,nil,just 50]
+my d = dataframe [qty,offer,int_column "regular" [90,80,60]]
+my price = (d.ints 1).coalesce: d.ints 2
+my total = (d.ints 0).zip_present price: \n p -> n*p
+my large = map_bool total: \v -> v > 100
+my label = map_str large: \yes -> if yes: "大" else: "小"
+say: total.options
+say: label.options
+```
+
+金額は `[just 0, just 160, nil]`、区分は `[just "小", just "大", nil]` になる。
+[在庫を照合して請求額を決める例](derived_columns.yu)では、`zip_bool` で数量と在庫を比べ、
+`if_else` で出荷分と在庫不足の注文を分ける。出荷できるか分からない注文は金額も空欄になる。
+
 ### 前後の行を比べる
 
 `lag` は現在の行から指定した行数だけ前を、`lead` は後を参照する。出力の行数は変わらない。
@@ -102,6 +125,10 @@ say: falls.options
 全部の列を同じ行から取り出す。差と変化の判定は両方の値がそろった行だけに結果を返す。
 [時系列の `diff k xs`](../../lib/std/stats/series.yu) は `k` 行前の値がある位置から差を並べたリストを返す。
 元の表に列を追加するときは、先頭の `k` 行を欠損として残す `row_diff` を使う。
+
+[前後の値から欠損を補う例](isolated_gaps.yu)では、等間隔の記録で `x.lag 1` と `x.lead 1` を
+`zip_present` で組み合わせ、両隣の平均を求める。元の列の欠損だけを `coalesce` で補うので、
+実測の 0 は変わらない。連続する欠損と両端の欠損はそのまま残る。
 
 ### 列から組み立てる
 
@@ -302,6 +329,13 @@ print: report.format_delimited ","
 行の対応は `g` を作った時点で決まる。入力には元の表と同じ行順、同じ行数の系列や表を渡す。
 行数が違えば中止する。同じ行数のまま順序だけ入れ替えた場合は検出できない。
 抽出や並べ替えを行ったら、その結果からグループを作り直す。
+
+- [計器ごとの前日差](meter_readings.yu)では、日付順に並べてから日数の差も求め、
+  2 日分の使用量を 1 日分として数えないようにする。
+- [状態が変わるまでの時間](state_changes.yu)では、`changed` で同じ状態の繰り返しを除いてから
+  `lead` で次の状態と時刻を一緒に取り出す。最後の状態の継続時間は欠損になる。
+  状態がすべて既知なので、`switched.filled true` で補うのは各機械の先頭行だけになる。
+  状態に欠損があると、その行と次の行の判定も欠損になるので注意する。
 
 ## 複数列で結合する　`std::stats::frame_join`
 

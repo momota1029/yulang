@@ -22,8 +22,18 @@ say: t_interval 0.95 result
 ```
 
 `use std::stats::*` で記述統計と順序統計を読み込む。検定やモデルは必要なモジュールを
-`use std::stats::infer::*` のように追加する。組み込みのスクリプトモジュールを開くときは
-`*` を含める。上の例の `x | quantile 0.9` と `quantile 0.9 x` は同じ計算になる。
+`use std::stats::infer::*` のように追加する。
+上の例の `x | quantile 0.9` と `quantile 0.9 x` は同じ計算になる。
+
+必要な関数だけを選ぶこともできる。次の例では `mean` を `average` という名前で、
+`median` を元の名前で読み込む。出力は `(5.0, 3.0)` になる。
+
+```yulang
+use std::stats::{mean as average, median}
+
+my x = [2,3,10]
+say (average x,median x)
+```
 
 ## メソッドと自作の列　`std::stats::methods`
 
@@ -271,6 +281,10 @@ target/release/yulang run examples/stats/bayes.yu
 target/release/yulang run examples/stats/pairs.yu
 target/release/yulang run examples/stats/preparation.yu
 target/release/yulang run examples/stats/dataframe.yu
+target/release/yulang run examples/stats/derived_columns.yu
+target/release/yulang run examples/stats/isolated_gaps.yu
+target/release/yulang run examples/stats/meter_readings.yu
+target/release/yulang run examples/stats/state_changes.yu
 target/release/yulang run examples/stats/features.yu
 target/release/yulang run examples/stats/glm.yu
 target/release/yulang run examples/stats/anova.yu
@@ -330,6 +344,10 @@ target/release/yulang run examples/stats/fit.yu
 | [事前分布からの更新](bayes.yu) | 観測を順に加えて、母数の信用区間と新しい観測の予測区間を求める |
 | [列ごとに違う欠測](pairs.yu) | 気温、風速、日照時間から相関を求め、各組の件数を確認する |
 | [型付きの売上表](dataframe.yu) | 営業日を抽出して地区を結合し、地区ごとの集計と交互作用を含む回帰から翌週の売上を予測する |
+| [注文ごとの請求額](derived_columns.yu) | 特価の 0 円と未設定を区別し、数量と在庫を比べて請求額を計算する |
+| [前後の値から欠損を補う](isolated_gaps.yu) | 等間隔の記録で、両隣に実測値がある欠損だけを補間する |
+| [計器ごとの前日差](meter_readings.yu) | 計器別に累積値の差を取り、記録のない日をまたぐ差を除く |
+| [状態が変わるまでの時間](state_changes.yu) | 同じ状態の繰り返しを除き、機械ごとに次の変更時刻までの分数を求める |
 | [店舗別の評価](preparation.yu) | 店舗表を結合し、訓練店舗の価格の中央値で欠損を補って別の店舗を予測する |
 | [群の計算と前処理](features.yu) | 群内の順位を元の行へ戻し、頑健な尺度変換と主成分分析を組み合わせる |
 | [群ごとに傾きを変える](design.yu) | 対比と交互作用を学習時と同じ順に並べて予測区間を出す |
