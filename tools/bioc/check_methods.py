@@ -655,7 +655,9 @@ my fit = pca_tools(transposed=true,x)
 
     checks = []
     for call in ("layout.pcoa_plot 0 1 a", 'layout.pcoa_plot_at [(0,"a")] 0 1 a',
-                 "layout.pcoa_shepard ids space", "gap.gap_plot", "gap.gap_plot_at 2",
+                 "layout.pcoa_shepard ids space", "held.landmark_plot 0 1",
+                 'held.landmark_plot_at [(1,"e")] 0 1', 'held.landmark_shepard ["d","e","f"]',
+                 "gap.gap_plot", "gap.gap_plot_at 2",
                  "x.gap_reference_plot 31 0 1"):
         check("graphics", call)
     yield "ordination_pictures", clusters + """
@@ -665,6 +667,7 @@ use std::stats::ordination::*
 use std::stats::gap::*
 my space = with_metric euclidean x
 my layout = pcoa 2 space
+my held = (landmark_pcoa [0,1,2] 2 space).validate_landmarks [3,4,5] space
 my gap = gap_summary [1.0,0.0] [[1.1,0.6],[1.3,0.7]]
 """, checks
 
