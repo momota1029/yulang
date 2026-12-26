@@ -100,6 +100,8 @@ impl Diagnostic {
                 "Give one operator in the cycle explicit binding powers or refer to an infix outside the cycle.".into()),
             Cause::ShallowStringLine { .. } => return Some(
                 "Indent each nonblank line at least as far as the closing quotes, or move the closing quotes to the left.".into()),
+            Cause::RefutableParameter => return Some(
+                "This pattern can fail. Use a case expression with an arm for the remaining values.".into()),
             Cause::MissingYumarkBody { header, .. } => {
                 return Some(format!(
                     "Indent the first nonblank line more than the command line.\n{}",

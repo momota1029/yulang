@@ -1,6 +1,6 @@
-//! §2.1, §3.4, §3b.1, §4.2, §4.6. A written argument type fixes the public domain,
+//! §2.1, §3.4, §3b.1, §3b.5, §4.2, §4.6. A written argument type fixes the public domain,
 //! even when a function is unused or is later passed at a smaller domain.
-use super::super::branch::decision::pattern::Atom;
+use super::super::branch::decision::pattern::{Atom, ungroup};
 use super::*;
 
 // Grouping is transparent, but a tuple component, record field, or
@@ -32,11 +32,61 @@ fn whole_formal(annotation: &Node) -> Option<Node> {
 }
 
 impl Driver<'_> {
-    pub(super) fn check_annotated_formals(&self, item: &Node) -> Check<()> {
+    // §3b.5. Only the whole head of a value binding is inspected
+    // here. An application at the outer level defines a function,
+    // even when its name is also an opened constructor.
+    fn check_destructuring(&self, head: &Node) -> Check<()> {
+        let Some(pat) = head.parent().filter(|n| n.kind() == K::Pattern) else {
+            return Ok(());
+        };
+        let Some(item) = pat
+            .parent()
+            .filter(|n| n.kind() == K::BindingHeader)
+            .and_then(|header| header.parent())
+            .filter(|n| n.kind() == K::BindingStatement)
+        else {
+            return Ok(());
+        };
+        if super::super::modules::function(&item) {
+            return Ok(());
+        }
+        let pat = ungroup(&pat);
+        let Some(first) = pat.first_child() else {
+            return Ok(());
+        };
+        let refutable = match first.kind() {
+            // The empty pattern misses nonempty lists. Any fixed
+            // element misses the empty list. [..xs] binds every list.
+            K::ListPattern => {
+                first.first_child().is_none()
+                    || first.children().any(|item| item.kind() == K::Pattern)
+            }
+            K::IdentifierPattern => matches!(
+                self.nested_constructor(&pat),
+                Ok(Some(patterns::Constructor { tag: Tag::Enum(key), .. }))
+                    if self.types_at(&first).count(key.owner) > 1
+            ),
+            _ => false,
+        };
+        if refutable {
+            return Err(self.locate(&pat, error(&pat, Cause::RefutableParameter)));
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_binding_patterns(&self, item: &Node) -> Check<()> {
         super::super::surface::visit_selected(
             item,
-            |kind, _| kind == K::PatternTypeAnnotation,
+            |kind, _| {
+                matches!(
+                    kind,
+                    K::PatternTypeAnnotation | K::ListPattern | K::ParenthesizedPattern
+                )
+            },
             |annotation, _| {
+                if annotation.kind() != K::PatternTypeAnnotation {
+                    return self.check_destructuring(&annotation);
+                }
                 let Some(pat) = whole_formal(&annotation) else {
                     return Ok(());
                 };

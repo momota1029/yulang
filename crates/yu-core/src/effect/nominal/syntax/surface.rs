@@ -38,7 +38,7 @@ pub(super) struct Sites {
     pub anchors: Vec<rowan::TextSize>,
     pub control_names: bool,
     pub local_libraries: Vec<&'static str>,
-    pub annotated_scalar_patterns: bool,
+    pub needs_pattern_checks: bool,
     pub parser_actions: bool,
 }
 
@@ -134,9 +134,9 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 }
                 if node.kind() == K::Pattern.into() && frame.node.kind() == K::BindingHeader.into()
                 {
-                    check_product_binders(node, offset)?;
+                    sites.needs_pattern_checks |= check_binding_head(node, offset)?;
                 }
-                if !sites.annotated_scalar_patterns
+                if !sites.needs_pattern_checks
                     && node.kind() == K::PatternTypeAnnotation.into()
                     && frame.node.kind() == K::Pattern.into()
                     && frame
@@ -153,7 +153,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                                         .any(|(_, word)| matches!(word, "true" | "false"))
                         })
                 {
-                    sites.annotated_scalar_patterns = true;
+                    sites.needs_pattern_checks = true;
                 }
                 if node.kind() == K::UseTree.into() && frame.node.kind() == K::YmInlineRef.into() {
                     sites.embeds.push(rowan::TextSize::from(offset as u32));
@@ -435,7 +435,8 @@ fn binding_pattern(stack: &[Frame<'_>]) -> bool {
 // §3b.1 / Fresh.Binders.exact_scan: a product binding introduces a set of
 // distinct keys even in a body that is never called. Only the binding head
 // is one pattern path; formal stages and separate bindings have their own scopes.
-fn check_product_binders(pattern: &GreenNodeData, start: usize) -> Result<(), Diagnostic> {
+// Return whether the head also needs a §3b.5 check in its own scope.
+fn check_binding_head(pattern: &GreenNodeData, start: usize) -> Result<bool, Diagnostic> {
     let head = pattern.children().find_map(NodeOrToken::into_node);
     if head.is_some_and(|h| {
         h.kind() == K::ParenthesizedPattern.into() || h.kind() == K::RecordPattern.into()
@@ -446,7 +447,11 @@ fn check_product_binders(pattern: &GreenNodeData, start: usize) -> Result<(), Di
         error.range = start + error.range.start..start + error.range.end;
         return Err(error);
     }
-    Ok(())
+    Ok(head.is_some_and(|h| {
+        h.kind() == K::ListPattern.into()
+            || h.kind() == K::ParenthesizedPattern.into()
+                && !super::spellings(h).any(|(kind, _)| kind == K::Comma)
+    }))
 }
 
 // §3.7. Only the checked, unlabeled form has exactly the case keyword

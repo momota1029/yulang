@@ -14,6 +14,46 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn destructuring_distinguishes_bindings_from_constructor_named_functions() {
+    for (src, result) in [
+        (
+            "my some_opt = opt::just 1\nmy just x = some_opt\nsay: just 2",
+            "just 1\n",
+        ),
+        ("my just(x) = x + 1\nsay: just(3)", "4\n"),
+        ("my [..xs] = [1,2]\nsay xs", "[1, 2]\n"),
+        ("my [..xs] = []\nsay xs", "[]\n"),
+        ("my (x,y) = (1,2)\nsay (x,y)", "(1, 2)\n"),
+        ("case opt::just 2: just x -> say x, nil -> say 0", "2\n"),
+    ] {
+        assert_eq!(run(src).1, result, "{src}");
+    }
+    let lib = Prelude::standard().unwrap();
+    for (src, at) in [
+        (
+            "my some_opt = opt::just 1\nmy (just x) = some_opt",
+            "just x",
+        ),
+        ("my ((opt::just x)) = opt::just 1", "opt::just x"),
+        ("my (just(x)) = opt::just 1", "just(x)"),
+        ("enum e = a int | b\nmy (e::a x) = e::a 1", "e::a x"),
+        ("enum e = a int | b\nuse e::*\nmy (a x) = e::a 1", "a x"),
+        ("my f z = {my (just x) = nil; z}\n3", "just x"),
+        ("my [] = []", "[]"),
+        ("my [first, ..rest] = [1]", "[first, ..rest]"),
+        ("my f z = {my [..init, end] = [1]; z}\n3", "[..init, end]"),
+    ] {
+        for e in [
+            lib.compile_script(src.into()).err().expect(src),
+            lib.inspect_script(src.into()).err().expect(src),
+        ] {
+            assert_eq!(e.cause, Cause::RefutableParameter, "{src}: {e:?}");
+            assert_eq!(&src[e.range], at, "{src}");
+        }
+    }
+}
+
+#[test]
 fn public_names_survive_private_shadowing_for_duplicate_detection() {
     for source in [
         "pub a=1\npub a=2\na",

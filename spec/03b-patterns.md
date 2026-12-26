@@ -87,7 +87,7 @@ my read_port(config: {port?: int}): int = case config:
 
 ```yulang
 my outer = 10
-case { x: 3 }:
+case { x: 3, }:
     { x: outer, y: result = outer } -> result    // y が無いので、default の outer は x の束縛 3。結果は 3
 ```
 
@@ -144,8 +144,12 @@ my [first, ..rest] = some_list
 
 ```yulang
 my (a, b) = (1, 2)       // 反駁不能: OK
-my just x = some_opt     // 反駁可能: エラー
+my (just x) = some_opt   // 反駁可能: エラー
 ```
+
+構成子と同じ名前でも、`my just x = some_opt` と `my just(x) = x + 1` は
+どちらも関数の定義である。適用の形をしたパターンで分割代入を表すときは
+この例のようにパターン全体を括弧で囲む。〔確定、2026-12-26 のユーザー決定〕
 
 出典: `main:web/docs/ja/reference/patterns.md` §my の pattern
 

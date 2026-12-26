@@ -111,7 +111,7 @@ impl Loader<'_> {
         self.link.program_roots.insert(root.clone(), id);
         let sites = Sites {
             control_names: program.control_names,
-            annotated_scalar_patterns: program.annotated_scalar_patterns,
+            needs_pattern_checks: program.needs_pattern_checks,
             parser_actions: program.parser_actions,
             ..Default::default()
         };

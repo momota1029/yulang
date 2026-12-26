@@ -1271,13 +1271,11 @@ impl Prelude {
         d.attached.index_outputs();
         defaults.install(&mut d)?;
         d.infer_equalities()?;
-        if sites.annotated_scalar_patterns
-            || link.as_ref().is_some_and(|l| l.annotated_scalar_patterns)
-        {
-            // The active declaration stream includes unused bodies. The
-            // written formal domain is independent of specializing calls.
+        if sites.needs_pattern_checks || link.as_ref().is_some_and(|l| l.needs_pattern_checks) {
+            // The active declaration stream includes unused bodies. Even there,
+            // a binding must be total independently of specializing calls.
             for item in scope.headers.iter().chain(&statements) {
-                d.check_annotated_formals(item)?;
+                d.check_binding_patterns(item)?;
             }
         }
         if !plain {

@@ -76,7 +76,7 @@ pub(super) struct Link {
     // The body of each module, in a file or in an indented block.
     module_bodies: HashMap<Node, usize>,
     pub control_names: bool,
-    pub annotated_scalar_patterns: bool,
+    pub needs_pattern_checks: bool,
     pub parser_actions: bool,
     pub args: bool,
     pub float_rows: bool,
@@ -1535,7 +1535,7 @@ impl Loader<'_> {
         }
         // Inline modules are covered by their enclosing file's projection.
         self.link.control_names |= sites.control_names;
-        self.link.annotated_scalar_patterns |= sites.annotated_scalar_patterns;
+        self.link.needs_pattern_checks |= sites.needs_pattern_checks;
         self.link.parser_actions |= sites.parser_actions;
         self.collect_chapters(id, root, folder, &sites.embeds)?;
         for n in root.children() {
