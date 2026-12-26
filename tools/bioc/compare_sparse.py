@@ -15,6 +15,7 @@ def compare_sparse(args, ref):
     i, j, x = ref["triples"]
     rows, cols = map(literal, ref["selection"])
     program = f"""use std::bioc::sparse::*
+use std::bioc::delayed::*
 my m = sparse_matrix {len(data)} {len(data[0])} {literal(i)} {literal(j)} {literal(x)}
 say m.col_ptr
 say m.row_index
@@ -30,10 +31,16 @@ say: (m.sparse_transpose.sparse_product m).realize
 say: (m.sparse_add m).realize
 say: (m.sparse_cbind m).realize
 say: (m.sparse_rbind m).realize
+say: m.matrix_region 3 2 6 5
+say: m.delayed_sparse.matrix_region 3 2 6 5
+my merged = m.sparse_add (sparsify {literal(ref["rhs"])})
+say merged.col_ptr
+say merged.row_index
+say merged.values
 """
     expected = [ref[key] for key in ("ptr", "rows", "values", "subset", "transpose")]
     close("sparse storage", run(args, "sparse_algebra", program),
-          expected + ref["counts"] + ref["products"])
+          expected + ref["counts"] + ref["products"] + [ref["region"]]*2 + ref["combined"])
 
     methods = {
         "Sums2": "sums", "Means2": "means", "Mins": "mins", "Maxs": "maxs",
@@ -60,7 +67,7 @@ say: (m.sparse_rbind m).realize
     actual = run(args, "sparse_summaries", "\n".join(program) + "\n")
     for name, value in zip(names, actual, strict=True):
         close(name, value, ref["summaries"][name])
-    print(f"CSC, selection, products, joins and {len(names)} summaries matched")
+    print(f"CSC, merged columns, regions, selection, products, joins and {len(names)} summaries matched")
 
 
 def compare_files(args, directory):

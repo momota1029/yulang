@@ -65,6 +65,8 @@ products <- list(as.vector(x %*% seq_len(ncol(x))),
                  as.vector(crossprod(x, seq_len(nrow(x)))),
                  dense(tcrossprod(x)), dense(crossprod(x)), dense(x+x),
                  dense(cbind(x,x)), dense(rbind(x,x)))
+rhs <- -x[,rev(seq_len(ncol(x))),drop=FALSE]
+combined <- Matrix::drop0(x + rhs)
 pkgs <- c("Matrix","sparseMatrixStats","SparseArray")
 versions <- setNames(lapply(pkgs,function(p) as.character(packageVersion(p))),pkgs)
 out <- list(versions=versions, input=a, ptr=x@p, rows=x@i, values=x@x,
@@ -72,5 +74,6 @@ out <- list(versions=versions, input=a, ptr=x@p, rows=x@i, values=x@x,
             selection=list(ii-1L,jj-1L), subset=dense(y[ii,jj]),
             transpose=dense(t(y)), summaries=means,
             counts=list(as.integer(rowSums(y != 0)),as.integer(colSums(y != 0))),
-            products=products)
+            products=products, region=dense(y[4:9,3:7]),
+            rhs=dense(rhs), combined=list(combined@p,combined@i,combined@x))
 cat(jsonlite::toJSON(out, digits=NA, null="null", na="null"))
