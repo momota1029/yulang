@@ -355,7 +355,6 @@ struct Names {
     alternatives: HashSet<Id>,
     site: usize,
     packet_visits: usize,
-    recursive_row: Option<Id>,
     pure: HashSet<Id>,
     cooccur: HashMap<Id, Id>,
     residual: HashMap<Id, bool>,
@@ -508,16 +507,20 @@ impl Names {
                 } else {
                     usize::from(self.consumers.contains(&i) && !self.inputs.contains(&i))
                 };
-                let initial = ["'e", "'d", "'r"][kind];
-                let n = &mut self.next[kind];
-                *n += 1;
-                if *n == 1 {
-                    initial.into()
-                } else {
-                    format!("{initial}{}", *n - 1)
-                }
+                Self::tail_name(&mut self.next, kind)
             })
             .clone()
+    }
+
+    fn tail_name(next: &mut [usize; 3], kind: usize) -> String {
+        let initial = ["'e", "'d", "'r"][kind];
+        let n = &mut next[kind];
+        *n += 1;
+        if *n == 1 {
+            initial.into()
+        } else {
+            format!("{initial}{}", *n - 1)
+        }
     }
 
     fn granted<'a>(
@@ -591,43 +594,46 @@ impl Names {
         format!("_[{}]", parts.join("]["))
     }
 
-    fn row_items<'a>(
+    fn row_parts<'a>(
         &mut self,
         row: impl Iterator<Item = &'a Atom>,
         sites: impl Iterator<Item = &'a Exchange<Ty>> + Clone,
-        packets: &[LatentPacket],
-        depth: usize,
-    ) -> Vec<String> {
-        let mut items = Vec::new();
-        let mut concrete = Vec::new();
+    ) -> families::Row<'a> {
+        let mut parts = families::Row::default();
+        let mut last = None;
         for atom in row {
             #[cfg(test)]
-            let start = items.len();
+            let start = parts.variables.len();
             match atom {
                 Atom::Import(i, ..) if self.pure.contains(i) => continue,
                 Atom::Return(i, ..) if self.pure.contains(i) => {}
-                Atom::Import(i, grant, _) => items.push(self.granted(*i, grant, sites.clone())),
+                Atom::Import(i, grant, _) => {
+                    parts.variables.push(self.granted(*i, grant, sites.clone()))
+                }
                 Atom::Return(i, _, _, plan) => {
                     if let Some(p) = plan
                         && p.conditional(*i)
                     {
                         if p.needs_release(*i) {
-                            items.push(format!("{}?", self.tail(*i)));
+                            parts.variables.push(format!("{}?", self.tail(*i)));
                         }
                     } else {
-                        items.push(self.tail(*i));
+                        parts.variables.push(self.tail(*i));
                     }
                 }
                 Atom::Op(op, _) => {
-                    let name = self.family(
+                    // All operations of a parent carry the same merged
+                    // arguments. Expand them only once, even in a nested row.
+                    if last == Some((op.parent, &op.name)) {
+                        continue;
+                    }
+                    last = Some((op.parent, &op.name));
+                    parts.family(
                         &op.name,
                         sites
                             .clone()
                             .filter(|q| q.action.is_none() && q.key.0 == op.parent),
-                        packets,
-                        depth,
                     );
-                    concrete.push(name);
                 }
             }
             #[cfg(test)]
@@ -636,29 +642,21 @@ impl Names {
                     *i,
                     plan.as_deref(),
                     self.pure.contains(i),
-                    &items[start..],
+                    &parts.variables[start..],
                 );
             }
         }
-        items.sort_by(|a, b| (a.len(), a).cmp(&(b.len(), b)));
-        items.dedup();
-        concrete.sort();
-        concrete.dedup();
-        items.extend(concrete);
-        items
+        parts
     }
 
     fn row(&mut self, row: &ArrowRows) -> String {
-        let binder = row.self_reference();
-        let outer = std::mem::replace(&mut self.recursive_row, binder);
-        let items = self.row_items(row.result.iter(), row.families.iter(), &row.packets, 0);
-        self.recursive_row = outer;
+        let (items, binder) = self.row_items(row, true);
         if items.is_empty() {
             return String::new();
         }
         let row = items.join(", ");
         match binder {
-            Some(id) => format!("[{row}] as {} ", self.tail(id)),
+            Some(name) => format!("[{row}] as {name} "),
             None => format!("[{row}] "),
         }
     }
@@ -674,8 +672,7 @@ impl Names {
                 let Ty::Arrow(input, row, output) = item.as_ref() else {
                     unreachable!("reference shape")
                 };
-                let effects =
-                    self.row_items(row.result.iter(), row.families.iter(), &row.packets, 0);
+                let effects = self.row_items(row, false).0;
                 let latent = match effects.as_slice() {
                     [v] if v.starts_with('\'') => v.clone(),
                     _ => format!("'[{}]", effects.join(", ")),
@@ -759,12 +756,7 @@ impl Names {
                         } else if layout.rows.get(slot) == Some(&true)
                             && let Ty::Arrow(_, row, _) = arg
                         {
-                            let items = self.row_items(
-                                row.result.iter(),
-                                row.families.iter(),
-                                &row.packets,
-                                0,
-                            );
+                            let items = self.row_items(row, false).0;
                             params.push(match items.as_slice() {
                                 [v] if v.starts_with('\'') => v.clone(),
                                 _ => format!("'[{}]", items.join(", ")),

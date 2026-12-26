@@ -48,7 +48,7 @@ impl<'a> Interval<'a> {
             }
         }
         if parts.is_empty() {
-            return "_".into();
+            return " _".into();
         }
         let mut text = parts.join(" | ");
         if let Some(b) = self.upper {
@@ -115,124 +115,187 @@ impl Names {
             .names
             .iter()
             .map(|name| {
-                self.family(
+                let (mut text, slots) = family(
                     name,
                     sites.clone().filter(|s| {
                         s.action == Some(id)
                             && name.split_whitespace().next() == Some(s.family.name.as_str())
                     }),
-                    &[],
-                    0,
-                )
+                );
+                for slot in slots {
+                    if let Some(&id) = slot.rows.first() {
+                        text.push(' ');
+                        text.push_str(&self.tail(id));
+                    } else {
+                        text.push_str(&slot.render(self));
+                    }
+                }
+                text
             })
             .collect::<Vec<_>>()
             .join(", ")
     }
 
-    pub(super) fn family<'a>(
+    // §5.1a, §7.3b. A callback argument is the union of the packets
+    // in this parent slot. An explicit stack lets us follow deep finite
+    // chains. Repeated packet sets introduce a binder only when they
+    // are on the active path, so siblings can still share a child.
+    pub(super) fn row_items(
         &mut self,
-        fallback: &str,
-        mut sites: impl Iterator<Item = &'a Exchange<Ty>>,
-        packets: &[LatentPacket],
-        depth: usize,
-    ) -> String {
-        let Some(first) = sites.next() else {
-            return fallback.to_owned();
-        };
-        let mut slots: Vec<_> = (0..first.family.arity)
-            .map(|_| Interval::default())
-            .collect();
-        for s in std::iter::once(first).chain(sites) {
-            for (i, ty) in s.payload.iter().chain(&s.reply) {
-                slots[*i].add(ty);
-            }
-            for &(slot, id) in &s.callbacks {
-                slots[slot].rows.push(id);
-            }
-        }
-        let mut text = first.family.name.clone();
-        for slot in slots {
-            if let Some(&id) = slot.rows.first() {
-                if first.action.is_some() {
-                    text.push(' ');
-                    text.push_str(&self.tail(id));
-                } else {
-                    text.push_str(&self.row_argument(&slot.rows, packets, depth));
+        row: &ArrowRows,
+        bind_root: bool,
+    ) -> (Vec<String>, Option<String>) {
+        let mut current = self.row_parts(row.result.iter(), row.families.iter());
+        let packets: HashMap<_, _> = row.packets.iter().map(|p| (p.id, p)).collect();
+        let mut stack: Vec<(Row, usize)> = Vec::new();
+        loop {
+            let Some((index, slot)) = current.slots.pop_front() else {
+                let (items, binder) = current.finish();
+                let Some((mut parent, index)) = stack.pop() else {
+                    return (items, binder);
+                };
+                let text = &mut parent.concrete[index];
+                match (items.as_slice(), binder) {
+                    (_, Some(name)) => {
+                        text.push_str(&format!("([{}] as {name})", items.join(", ")))
+                    }
+                    ([v], None) if v.starts_with('\'') && !v.ends_with('?') => {
+                        text.push(' ');
+                        text.push_str(v);
+                    }
+                    _ => text.push_str(&format!(" '[{}]", items.join(", "))),
                 }
+                current = parent;
+                continue;
+            };
+            if slot.rows.is_empty() {
+                current.concrete[index].push_str(&slot.render(self));
                 continue;
             }
-            let arg = slot.render(self);
-            if arg == "_" {
-                text.push(' ');
+            let mut ids = slot.rows;
+            ids.sort_unstable();
+            ids.dedup();
+            if let Some(active) = stack
+                .iter_mut()
+                .map(|(parent, _)| parent)
+                .chain(std::iter::once(&mut current))
+                .find(|r| r.ids == ids)
+            {
+                let name = active.bind(self, &ids);
+                current.concrete[index].push_str(&format!(" {name}"));
+                continue;
             }
-            text.push_str(&arg);
+            if self.packet_visits >= TREE_LIMIT {
+                current.concrete[index].push_str(" …");
+                continue;
+            }
+            self.packet_visits += 1;
+            let selected = ids.iter().filter_map(|id| packets.get(id).copied());
+            if selected.clone().next().is_none() {
+                current.concrete[index].push_str(" _");
+                continue;
+            }
+            let mut atoms: Vec<_> = selected.clone().flat_map(|p| &p.atoms).collect();
+            atoms.sort_unstable();
+            atoms.dedup();
+            let sites = selected.flat_map(|p| &p.sites);
+            if bind_root && row.same_row(&atoms, sites.clone()) {
+                let root = stack.first_mut().map_or(&mut current, |(r, _)| r);
+                let name = root.bind(self, &ids);
+                current.concrete[index].push_str(&format!(" {name}"));
+                continue;
+            }
+            stack.push((current, index));
+            current = self.row_parts(atoms.into_iter(), sites);
+            current.ids = ids;
         }
-        text
-    }
-
-    // Merge the exposed rows before rendering, so two sends carrying
-    // the same nested parent also contribute just one entry. The packet
-    // graph can be cyclic; bound expansion as for large types (§7.4).
-    fn row_argument(&mut self, ids: &[Id], packets: &[LatentPacket], depth: usize) -> String {
-        if let Some(id) = self.recursive_row
-            && ids.iter().all(|&i| i == id)
-        {
-            return format!(" {}", self.tail(id));
-        }
-        if depth >= 10 || self.packet_visits >= TREE_LIMIT {
-            return " …".into();
-        }
-        self.packet_visits += 1;
-        let selected = packets.iter().filter(|packet| ids.contains(&packet.id));
-        if selected.clone().next().is_none() {
-            return " _".into();
-        }
-        // §7.3b. The row inside an argument can be recursive even
-        // when its surrounding row contains different operations.
-        let binder = selected
-            .clone()
-            .next()
-            .filter(|packet| {
-                ids.iter().all(|&id| id == packet.id)
-                    && packet
-                        .sites
-                        .iter()
-                        .any(|site| site.callbacks.iter().any(|&(_, id)| id == packet.id))
-            })
-            .map(|packet| packet.id);
-        let outer = std::mem::replace(&mut self.recursive_row, binder);
-        let atoms = selected.clone().flat_map(|packet| &packet.atoms);
-        let sites = selected.flat_map(|packet| &packet.sites);
-        let mut items = self.row_items(atoms, sites, packets, depth + 1);
-        self.recursive_row = outer;
-        if let Some(id) = binder {
-            return format!("([{}] as {})", items.join(", "), self.tail(id));
-        }
-        if items.len() == 1 && items[0].starts_with('\'') && !items[0].ends_with('?') {
-            return format!(" {}", items.pop().unwrap());
-        }
-        format!(" '[{}]", items.join(", "))
     }
 }
 
-impl ArrowRows {
-    // §7.3b. A direct self-reference must have the same operations
-    // *and* the same outgoing parameter edges. An equal list of
-    // operation names alone would identify distinct nested rows.
-    pub(super) fn self_reference(&self) -> Option<Id> {
-        let [packet] = &*self.packets else {
-            return None;
-        };
-        if self.result != packet.atoms || self.families.len() != packet.sites.len() {
-            return None;
+#[derive(Default)]
+pub(super) struct Row<'a> {
+    pub(super) variables: Vec<String>,
+    concrete: Vec<String>,
+    slots: std::collections::VecDeque<(usize, Interval<'a>)>,
+    ids: Vec<Id>,
+    binder: Option<String>,
+}
+
+impl<'a> Row<'a> {
+    pub(super) fn family(&mut self, fallback: &str, sites: impl Iterator<Item = &'a Exchange<Ty>>) {
+        let (name, slots) = family(fallback, sites);
+        let index = self.concrete.len();
+        self.concrete.push(name);
+        self.slots.extend(slots.into_iter().map(|s| (index, s)));
+    }
+
+    fn bind(&mut self, names: &mut Names, ids: &[Id]) -> String {
+        self.binder
+            .get_or_insert_with(|| match ids {
+                [id] => names.tail(*id),
+                // A merged row does not stand for any individual source.
+                _ => Names::tail_name(&mut names.next, 0),
+            })
+            .clone()
+    }
+
+    fn finish(mut self) -> (Vec<String>, Option<String>) {
+        self.variables
+            .sort_by(|a, b| (a.len(), a).cmp(&(b.len(), b)));
+        self.variables.dedup();
+        self.concrete.sort();
+        self.concrete.dedup();
+        self.variables.extend(self.concrete);
+        (self.variables, self.binder)
+    }
+}
+
+fn family<'a>(
+    fallback: &str,
+    mut sites: impl Iterator<Item = &'a Exchange<Ty>>,
+) -> (String, Vec<Interval<'a>>) {
+    let Some(first) = sites.next() else {
+        return (fallback.to_owned(), Vec::new());
+    };
+    let mut slots: Vec<_> = (0..first.family.arity)
+        .map(|_| Interval::default())
+        .collect();
+    for s in std::iter::once(first).chain(sites) {
+        for (i, ty) in s.payload.iter().chain(&s.reply) {
+            slots[*i].add(ty);
         }
-        let same = self.families.iter().zip(&packet.sites).all(|(a, b)| {
-            a.key == b.key
-                && a.callbacks == b.callbacks
-                && [a, b].iter().all(|s| {
-                    !s.consumed && s.action.is_none() && s.payload.is_none() && s.reply.is_none()
-                })
-        });
-        same.then_some(packet.id)
+        for &(slot, id) in &s.callbacks {
+            slots[slot].rows.push(id);
+        }
+    }
+    (first.family.name.clone(), slots)
+}
+
+impl ArrowRows {
+    // The enclosing arrow has no packet ID. Only bind it when both
+    // its operations and its outgoing parameter edges match the union.
+    fn same_row<'a>(&self, atoms: &[&Atom], sites: impl Iterator<Item = &'a Exchange<Ty>>) -> bool {
+        if !self.result.iter().eq(atoms.iter().copied()) {
+            return false;
+        }
+        fn edges<'a>(
+            sites: impl Iterator<Item = &'a Exchange<Ty>>,
+        ) -> Option<Vec<(Key, &'a [(usize, Id)])>> {
+            let mut edges = Vec::new();
+            for site in sites {
+                if site.consumed
+                    || site.action.is_some()
+                    || site.payload.is_some()
+                    || site.reply.is_some()
+                {
+                    return None;
+                }
+                edges.push((site.key, &*site.callbacks));
+            }
+            edges.sort_unstable();
+            edges.dedup();
+            Some(edges)
+        }
+        edges(self.families.iter()).is_some_and(|outer| edges(sites) == Some(outer))
     }
 }

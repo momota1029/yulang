@@ -536,3 +536,61 @@ act observe 'e:
 pub check () = observe::ask (\_ -> if true: query::get() else: check())"#;
     check_row(src, "() -> [observe([observe 'e, query] as 'e)] int");
 }
+
+#[test]
+fn merged_callback_rows_bind_their_common_recurrence() {
+    for op in ["ask", "inspect"] {
+        let src = format!(
+            r"act observe 'e:
+    our ask: (() -> ['e] int) -> int
+    our inspect: (() -> ['e] int) -> int
+pub check () = if true: observe::ask (\_ -> check()) else: observe::{op} (\_ -> check())"
+        );
+        check_row(&src, "() -> [observe 'e] as 'e int");
+    }
+}
+
+#[test]
+fn merged_callback_rows_keep_extra_operations_inside_the_binder() {
+    let src = r#"act query:
+    our get: () -> int
+act observe 'e:
+    our ask: (() -> ['e] int) -> int
+pub check () = if true: observe::ask (\_ -> check()) else: observe::ask (\_ -> query::get())"#;
+    check_row(src, "() -> [observe([observe 'e, query] as 'e)] int");
+}
+
+#[test]
+fn finite_callback_rows_retain_the_innermost_request() {
+    let mut src = String::from(
+        "act query:
+    our get: () -> int
+act observe 'e:
+    our ask: (() -> ['e] int) -> int
+my f0 () = query::get()\n",
+    );
+    let mut row = "[query]".to_owned();
+    for i in 0..32 {
+        src.push_str(&format!("my f{} () = observe::ask f{i}\n", i + 1));
+        row = format!("[observe '{row}]");
+    }
+    src.push_str("pub check () = f32()");
+    check_row(&src, &format!("() -> {row} int"));
+}
+
+#[test]
+fn merged_callback_rows_distinguish_the_ambient_row_from_the_recursive_one() {
+    let recursive = r"observe::ask (\_ -> check g)";
+    let ambient = "observe::ask g";
+    for (yes, no) in [(recursive, ambient), (ambient, recursive)] {
+        let src = format!(
+            "act observe 'e:
+    our ask: (() -> ['e] int) -> int
+pub check g = if true: {yes} else: {no}"
+        );
+        check_row(
+            &src,
+            "(() -> ['e] int) -> [observe(['e, observe 'e1] as 'e1)] int",
+        );
+    }
+}
