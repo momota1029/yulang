@@ -4,6 +4,8 @@ The `game` function in [`std::game`](https://github.com/momota1029/yulang/blob/m
 To control when to read input and show the picture, use `window` from [`std::window`](https://github.com/momota1029/yulang/blob/main/lib/std/window.yu).
 Hit detection and replay also work without opening a window.
 
+Tutorial · [Build a game about photographing an eclipse](./first-game.md).
+
 ## Run the games with the `window` feature
 
 Build the desktop [CLI](./cli.md) from the repository root.

@@ -7,12 +7,14 @@ Yulang 0.2.0-previewの書き方と標準ライブラリを、目的、記号、
 
 ## 作りたいものから探す
 
+[作品集](./gallery.md)から完成例を見て、作り方を一つずつ試せる。
+
 | 作りたいもの | 最初に試すこと | 必要な環境 |
 | --- | --- | --- |
-| [文書・スライド](./documents.md) | Yumarkの原稿に計算結果を入れてPDFにする | [ブラウザ版Yumark](https://yulang.momota.pw/yumark/)で原稿を試せる。手元での組版にはフォントが必要。 |
-| [ゲーム](./games.md) | クリックを読み取り、次の画面を描く | 窓を開くには`window`機能付きのデスクトップ版。 |
-| [音楽](./music.md) | 譜面を検査し、`yulang wav`で書き出す | WAVにはネイティブ版のCLI。直接再生には`playback`機能も必要。 |
-| [動画](./video.md) | 一場面の長さを拍数で決め、`yulang movie`でMP4にする | 組版環境と動画用のPython環境、FFmpegなど。台詞には音声合成も必要。 |
+| [文書・スライド](./documents.md) | [自転車旅の距離を集計し、図入りのPDFにする](./first-document.md) | [ブラウザ版Yumark](https://yulang.momota.pw/yumark/)で原稿を試せる。手元での組版にはフォントが必要。 |
+| [ゲーム](./games.md) | [日食を狙ってシャッターを切るゲームを作る](./first-game.md) | 窓を開くには`window`機能付きのデスクトップ版。 |
+| [音楽](./music.md) | [和音の音色を聴き比べ、WAVにする](./first-music.md) | WAVにはネイティブ版のCLI。直接再生には`playback`機能も必要。 |
+| [動画](./video.md) | [蛍の飛ぶ様子を3秒のMP4にする](./first-video.md) | 組版環境と動画用のPython環境、FFmpegなど。台詞には音声合成も必要。 |
 
 ## 目的から探す
 

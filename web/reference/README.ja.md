@@ -64,3 +64,16 @@ cargo run --locked -q -p yu-syntax --example reference_index
 Pagesでは`GITHUB_SHA`を使ってビルド元の行にリンクする。
 ローカルビルドのリンク先は既定で`main`になる。
 [ビルド](./build.mjs)が生成する`lookup.json`と節の対応表`alternate.json`は編集しない。
+
+## 作品集を更新する
+
+[各作品の入門記事](./ja/reference/gallery.md)では、完成版のプログラムを一つの`yulang-fragment`ブロックに収める。
+[ビルド](./build.mjs)は各言語の公開先にある`examples/`に、[projects.mjs](./projects.mjs)で指定したファイル名で原稿を出力する。
+入門記事と作品集から同じ原稿をダウンロードできる。
+途中の短い例はほかの章と同様に`yulang`ブロックに入れ、出力を添える。
+
+プログラムを変更したときは、ダウンロードしたファイルを記事の手順で実行し、[previews](./previews/)の対応するファイルを更新する。
+PDFとその縮小画像は言語ごとに用意し、ゲーム画面、音声、無音動画は日英で共有する。
+『Solar Snap』の画面にはキーを押さずに1.28秒進めた時点の描画を使った。
+音声の図は`chord.wav`の波形で、動画の表紙は`scene.mp4`の1.86秒の時点から取り出した。
+ビルド後に両言語で再生とダウンロードを確かめる。

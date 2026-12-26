@@ -1,6 +1,7 @@
 // Verify the final Pages artifact, including generated IDs and clean URLs.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { projects } from "./projects.mjs";
 import { lookup, prepareIndex } from "./lookup.mjs";
 
 const read = url => readFileSync(url, "utf8");
@@ -57,6 +58,28 @@ function checkEdition(lang, base) {
     const entry = lookup(index, symbol).declarations.find(row => row.name === symbol);
     assert.ok(entry?.doc, lang + " " + symbol);
     assert.equal(/[ぁ-んァ-ヶ一-龯]/u.test(entry.doc), ja, lang + " " + symbol);
+  }
+  const gallery = pages.get("gallery.html");
+  assert.equal(lookup(index, ja ? "作品集" : "gallery").topics[0]?.link, "gallery.html");
+  for (const [chapter, name] of Object.entries(projects)) {
+    const link = base + chapter + ".html";
+    const listing = "examples/" + name;
+    assert.ok(gallery.includes('href="' + link + '"'), link);
+    const page = pages.get(chapter + ".html");
+    for (const html of [gallery, page]) {
+      assert.ok(html.includes('href="' + base + listing + '"'), listing);
+      assert.ok(html.includes('download="' + name + '"'), name);
+    }
+    const source = read(new URL("./" + lang + "/reference/" + chapter + ".md", import.meta.url));
+    assert.ok(source.includes("```yulang-fragment\n" + file(listing) + "```"), listing);
+    assert.ok(page.includes('href="' + base + 'gallery.html"'), chapter);
+    const media = new Set([...page.matchAll(/(?:src|href|poster)="(\/reference\/previews\/[^"]+)"/g)]
+      .map(match => match[1]));
+    assert.ok(media.size, chapter);
+    for (const path of media) {
+      assert.ok(gallery.includes('"' + path + '"'), path);
+      assert.ok(readFileSync(new URL("../dist" + path, import.meta.url)).length, path);
+    }
   }
   const split = lookup(index, "STD::text::str::split_once").declarations[0];
   assert.equal(split.name, "split_once");

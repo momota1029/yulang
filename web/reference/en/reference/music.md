@@ -4,6 +4,8 @@ Use `std::mark::score` to specify pitch and duration and `std::mark::performance
 Inspect a score with `yulang run`, export a WAV file with `yulang wav`, or listen with `yulang play`.
 You can inspect a score without speakers or video tools.
 
+Tutorial · [Compare two timbres on a single chord](./first-music.md).
+
 ## Read chords and rests with `read_score`
 
 This example holds one chord for two cells and rests for two more.

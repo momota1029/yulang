@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { projects } from "../projects.mjs";
 import yulang from "../../docs/.vitepress/yulang-grammar";
 
 const ja = process.env.YULANG_REFERENCE_LANG === "ja";
@@ -8,6 +9,7 @@ const base = ja ? "/ja/reference/" : "/reference/";
 const sections = new Map();
 const chapters = [
   [ja ? "使い方" : "Getting started", ["index", "cli"]],
+  [ja ? "作品集と入門" : "Gallery and tutorials", ["gallery", ...Object.keys(projects)]],
   [ja ? "作りたいものから探す" : "Projects", ["documents", "games", "music", "video"]],
   [ja ? "言語" : "Language", ["syntax", "functions", "operators", "types", "control", "modules", "roles", "effects"]],
   [ja ? "標準ライブラリ" : "Standard library", ["collections", "errors", "text", "parsers", "numeric", "library"]],

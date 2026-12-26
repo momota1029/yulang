@@ -3,6 +3,8 @@
 Yumark is a markup language for combining prose, equations, and figures with the results of Yulang calculations.
 A single `.yu` file can hold both the manuscript and the code that produces HTML or PDF.
 
+Tutorial · [Make an illustrated PDF of a bike ride](./first-document.md).
+
 ## Read a manuscript with `...` and `manuscript::get()`
 
 Put `...` on a line of its own with no indentation.

@@ -4,6 +4,8 @@
 入力を読む順序や絵を表示する時点を自分で決めるには、[`std::window`](https://github.com/momota1029/yulang/blob/main/lib/std/window.yu)の`window`を使う。
 当たり判定やリプレイは、ウィンドウを開かずに試せる。
 
+[入門「日食を撮る『Solar Snap』」](./first-game.md)では、スペースキーでシャッターを切るゲームを作る。
+
 ## `window`を有効にしてゲームを起動する
 
 リポジトリのルートで、デスクトップ用の[CLI](./cli.md)をビルドする。

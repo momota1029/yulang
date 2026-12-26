@@ -7,12 +7,14 @@ Combine search terms with spaces, as in `map list`.
 
 ## Choose a project
 
+Visit the [project gallery](./gallery.md) to see the results and download the programs.
+
 | Project | First task | What you need |
 | --- | --- | --- |
-| [Documents and slides](./documents.md) | Insert a calculated value into a Yumark manuscript and export a PDF. | Try [Yumark in the browser](https://yulang.momota.pw/yumark/). Local typesetting needs fonts. |
-| [Games](./games.md) | Read a click and draw the next frame. | A desktop build with the `window` feature to open a window. |
-| [Music](./music.md) | Check a score and export it with `yulang wav`. | The native CLI for WAV files. Direct playback also needs the `playback` feature. |
-| [Video](./video.md) | Set the duration of a scene in beats and render an MP4 with `yulang movie`. | A typesetting setup, Python with the video dependencies, FFmpeg and related tools. Dialogue also needs speech synthesis. |
+| [Documents and slides](./documents.md) | [Chart a bike ride in an illustrated PDF.](./first-document.md) | Try [Yumark in the browser](https://yulang.momota.pw/yumark/). Local typesetting needs fonts. |
+| [Games](./games.md) | [Photograph an eclipse in Solar Snap.](./first-game.md) | A desktop build with the `window` feature to open a window. |
+| [Music](./music.md) | [Compare two timbres in a WAV file.](./first-music.md) | The native CLI for WAV files. Direct playback also needs the `playback` feature. |
+| [Video](./video.md) | [Animate a firefly in a three-second MP4.](./first-video.md) | A typesetting setup, Python with the video dependencies, FFmpeg and related tools. Dialogue also needs speech synthesis. |
 
 ## Find a task
 

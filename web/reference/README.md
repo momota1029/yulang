@@ -66,3 +66,16 @@ cargo run --locked -q -p yu-syntax --example reference_index
 On Pages, source links point to the revision identified by `GITHUB_SHA`.
 Local builds link to `main` by default.
 The [build script](./build.mjs) generates `lookup.json` and the section mapping in `alternate.json` for both editions.
+
+## Update a project in the gallery
+
+Each [tutorial](./en/reference/gallery.md) has a single `yulang-fragment` block with the full program.
+[The build](./build.mjs) writes it to `examples/` under each edition's base URL, using the filename in [projects.mjs](./projects.mjs).
+The same download appears on the tutorial and gallery pages.
+Keep the other examples short and pair each `yulang` block with its output as usual.
+
+When the program changes, run the downloaded file following the tutorial and refresh the corresponding files in [previews](./previews/).
+The PDF and its thumbnail use the edition's language. The game frame, audio, and silent video are shared.
+For Solar Snap, the preview shows the drawing at 1.28 seconds with no keys pressed.
+The audio image shows the waveform of `chord.wav`, and the video poster comes from `scene.mp4` at 1.86 seconds.
+Check playback and downloads in both editions after building.

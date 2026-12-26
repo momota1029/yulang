@@ -1,7 +1,8 @@
 // Build each edition under its own base so VitePress never overwrites
 // the guide's router or the other edition's assets.
 import { execFileSync } from "node:child_process";
-import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { projects } from "./projects.mjs";
 
 const read = url => JSON.parse(readFileSync(url, "utf8"));
 const write = (dir, file, data) => writeFileSync(new URL(file, dir), JSON.stringify(data));
@@ -33,6 +34,15 @@ for (const [lang, dir] of Object.entries(editions)) {
     env: { ...process.env, YULANG_REFERENCE_LANG: lang },
     stdio: "inherit",
   });
+  // Serve exactly the listing shown in each translation, including its final newline.
+  const examples = new URL("examples/", dir);
+  mkdirSync(examples, { recursive: true });
+  for (const [name, file] of Object.entries(projects)) {
+    const source = new URL("./" + lang + "/reference/" + name + ".md", import.meta.url);
+    const listings = [...readFileSync(source, "utf8").matchAll(/^```yulang-fragment\n([\s\S]*?\n)```$/gm)];
+    if (listings.length !== 1) throw new Error("Expected one complete program in " + source.pathname);
+    writeFileSync(new URL(file, examples), listings[0][1]);
+  }
   const path = new URL("topics.json", dir);
   const all = read(path);
   unlinkSync(path);
@@ -40,6 +50,9 @@ for (const [lang, dir] of Object.entries(editions)) {
   const topics = all.filter(topic => !topic.link.startsWith("index.html"));
   write(dir, "lookup.json", { topics, declarations: lang === "en" ? english : declarations, revision });
 }
+
+// The two editions share the same media files.
+cpSync(new URL("./previews/", import.meta.url), new URL("previews/", editions.en), { recursive: true });
 
 // Chapters are sorted by filename, then sections follow document order.
 // Each edition uses its own readable fragment IDs.
