@@ -320,6 +320,15 @@ say: required_column_at 1 sub.main.row_data
 say: required_column_at 1 sub.main.col_data
 say: sub.reduced_dim_at 0
 say: sub.alt_exp_at(0).assay_at 0
+my keyed = ((matrix_experiment m).annotate_samples meta).annotate_features rd
+my dims = v.with_reduced_dim_at 0 ["2","1","3","0"] [[3,7],[2,6],[4,8],[1,5]]
+my chosen = (dims.with_alt_exp_at 0 alt).subset_ids ["4","2","0"] ["3","1"]
+say: chosen.reduced_dim_at 0
+say: chosen.alt_exp_at(0).assay_at 0
+my part = keyed.subset_ids ["4","2","0"] ["3","1"]
+say: part.assay_at 0
+say: required_column_at 1 part.feature_annotations
+say: required_column_at 1 part.sample_annotations
 my a = summarized ["x","y"] ["a","b","c","d"] [[1,3,5,7],[2,4,6,8]]
 my b = summarized ["x","y"] ["e","f","g"] [[1,3,5],[2,4,6]]
 my data = [["id","score"],["p0","5"],["p1","3"],["p2","4"],["p3","9"]]
@@ -334,9 +343,18 @@ say: ordered.experiment_at(1).assay_at 0
 my merged = multi.intersect_columns.merge_replicates
 say: merged.experiment_at(0).assay_at 0
 say: merged.experiment_at(1).assay_at 0
+my labels = [["key"],["p0"],["p1"],["p2"],["p3"]]
+my primary = (multi.with_primary_data labels).annotate_primaries data
+my scores i = required_column_at 1 (primary.annotated_experiment_at i).sample_annotations
+say: scores(0)+scores(1)
+my by_id = primary.select_primary_ids ["p2","p1"]
+say: by_id.experiment_at(0).assay_at 0
+say: by_id.experiment_at(1).assay_at 0
 """
     expected = [refs["subset"][k] for k in ("first", "second", "features", "samples", "view", "alternative")]
+    expected += [refs["subset"][k] for k in ("view", "alternative", "first", "features", "samples")]
     expected += [refs["multi"][k] for k in ("complete", "counts", "first", "second", "merged_a", "merged_b")]
+    expected += [refs["multi"][k] for k in ("scores", "first", "second")]
     close("experiments", run(args, "experiments", src), expected)
 
 
@@ -475,7 +493,7 @@ def main():
     check_selection(args, refs, signs[0])
     print("Component selection, permutations and annotation tests matched")
     check_experiments(args, refs)
-    print("Experiment subsetting, reductions and many-to-one maps matched")
+    print("Position and ID subsets, aligned annotations, reductions and repeated primary fields matched")
     check_views(args, refs)
     print("Mixed sparse and delayed assays matched after selection and joins")
     check_matrix(args, refs)

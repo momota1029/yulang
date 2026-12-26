@@ -149,6 +149,7 @@ collapsed <- function(i) {
 multi_data <- list(complete=unname(complete.cases(multi)),
                    counts=matrix_only(table(factor(mapping$primary,levels=rownames(primary)), mapping$assay)),
                    first=matrix_only(assays(ordered)[[1]]), second=matrix_only(assays(ordered)[[2]]),
+                   scores=unname(primary[as.character(sampleMap(multi)$primary), "score"]),
                    merged_a=collapsed(1), merged_b=collapsed(2))
 
 delayed <- DelayedArray(x)
