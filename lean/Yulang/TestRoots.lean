@@ -16,6 +16,29 @@ open RecursiveRows (SetRow)
 
 variable {n : Nat} {Key Atom A : Type}
 
+/-- Resolved bindings of a test module, in declaration order. A value
+binding may itself hold a function. A helper has a parameter list. -/
+inductive Binding
+  | value (position : Nat)
+  | helper (position : Nat)
+
+def roots (bindings : List Binding) : List Nat :=
+  bindings.filterMap fun
+    | .value i => some i
+    | .helper _ => none
+
+theorem mem_roots (bindings : List Binding) (i : Nat) :
+    i ∈ roots bindings ↔ .value i ∈ bindings := by
+  unfold roots
+  induction bindings with
+  | nil => simp
+  | cons b bs ih => cases b <;> simp only [List.filterMap_cons, List.mem_cons,
+      Binding.value.injEq, ih, reduceCtorEq, false_or]
+
+theorem roots_insert_helper (before after : List Binding) (i : Nat) :
+    roots (before ++ .helper i :: after) = roots (before ++ after) := by
+  simp [roots]
+
 /-- The graph can contain vertices with no initializer, including helpers
 in a recursive group. Only initializer positions occur in order. -/
 def select (g : Graph) (order : List Nat) (root : Nat) :=
@@ -29,6 +52,13 @@ theorem selected (g : Graph) (order : List Nat) (root i : Nat) :
 theorem selected_once (g : Graph) (order : List Nat) (root : Nat) (one : order.Nodup) :
     (select g order root).Nodup ∧ (select g order root).Sublist order :=
   ⟨one.filter _, List.filter_sublist⟩
+
+/-- Test 2 reads initializer 0 through helper 1. The helper has no
+initializer and gets no test run of its own. -/
+theorem through_helper :
+    (roots [.value 0, .helper 1, .value 2]).map (select [(2,1), (1,0)] [0,2]) =
+      [[0], [0,2]] := by
+  simp [roots, select, reach, walk, next, Scan.bump]
 
 inductive Step (Atom : Type)
   | answer (value : Atom)
@@ -83,6 +113,11 @@ theorem reported (run : Nat → Option (Failure n Key Atom)) (roots : List Nat)
     (root : Nat) (f : Failure n Key Atom) :
     (root,f) ∈ failures run roots ↔ root ∈ roots ∧ run root = some f := by
   simp [failures, List.mem_filterMap, Option.map_eq_some_iff]
+
+theorem reported_value (run : Nat → Option (Failure n Key Atom)) (bindings : List Binding)
+    (root : Nat) (f : Failure n Key Atom) :
+    (root, f) ∈ failures run (roots bindings) ↔ .value root ∈ bindings ∧ run root = some f := by
+  rw [reported, mem_roots]
 
 theorem counted (run : Nat → Option (Failure n Key Atom)) (roots : List Nat) :
     (roots.filter (fun i => (run i).isNone)).length + (failures run roots).length =

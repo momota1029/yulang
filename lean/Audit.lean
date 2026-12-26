@@ -4036,11 +4036,15 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.Rule.attempt_bound
 #print axioms Yulang.UnifiedInference.Rule.attempt_least
 #print axioms Yulang.UnifiedInference.Rule.inferred_attempt
+#print axioms Yulang.UnifiedInference.TestRoots.mem_roots
+#print axioms Yulang.UnifiedInference.TestRoots.roots_insert_helper
 #print axioms Yulang.UnifiedInference.TestRoots.selected
 #print axioms Yulang.UnifiedInference.TestRoots.selected_once
+#print axioms Yulang.UnifiedInference.TestRoots.through_helper
 #print axioms Yulang.UnifiedInference.TestRoots.failure_bound
 #print axioms Yulang.UnifiedInference.TestRoots.isolate
 #print axioms Yulang.UnifiedInference.TestRoots.reported
+#print axioms Yulang.UnifiedInference.TestRoots.reported_value
 #print axioms Yulang.UnifiedInference.TestRoots.counted
 #print axioms Yulang.UnifiedInference.TestRoots.separate_outputs
 #print axioms Yulang.UnifiedInference.TestRoots.independent
