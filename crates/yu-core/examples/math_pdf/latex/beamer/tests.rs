@@ -354,9 +354,15 @@ fn pauses_share_one_frame_and_reserve_future_panels() {
     ])
     .unwrap();
     assert_eq!(tex.matches(r"\begin{frame}").count(), 1);
-    assert!(tex.contains("\\only<2->{%\n  \\begin{textblock*}"));
+    // In the frame, the second step encloses a positioned text
+    // block. The third is nested inside the main text block.
     assert!(
-        tex.contains("\\only<3->{%\n    \\yuParagraph{Three}"),
+        tex.contains("\n  \\only<2->{%\n    \\begin{textblock*}")
+            && tex.contains("\n    \\end{textblock*}\n  }%"),
+        "{tex}"
+    );
+    assert!(
+        tex.contains("\n    \\only<3->{%\n      \\yuParagraph{Three}\n    }%"),
         "{tex}"
     );
     assert!(tex.find("\\yuWindow{76}").unwrap() < tex.find("\\yuParagraph{One}").unwrap());
