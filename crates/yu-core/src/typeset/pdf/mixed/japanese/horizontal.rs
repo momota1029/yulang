@@ -303,7 +303,10 @@ fn choose(
     p: &Paragraph,
 ) -> Option<Vec<Choice>> {
     let justify = p.block.align == Alignment::Justify;
-    let ragged = p.slide_format.is_some() && !justify;
+    // Paragraph columns with explicit left, right or center alignment
+    // use infinite margin stretch too. A short line costs less than
+    // splitting an inline formula at a relation to fill that margin.
+    let ragged = (p.slide_format.is_some() || p.composition.cell.is_some()) && !justify;
     let n = points.len() - 1;
     let mut choices = vec![
         Choice {
@@ -359,7 +362,7 @@ fn choose(
             let badness = if hard && slack >= 0. {
                 0.
             } else if ragged {
-                // Beamer uses raggedright (rightskip has infinite stretch).
+                // A ragged margin can absorb all positive slack.
                 // Short lines have no badness. Squeezing punctuation into
                 // the margin still incurs TeX's ordinary shrink demerits.
                 optimum::badness((-ratio).max(0.))

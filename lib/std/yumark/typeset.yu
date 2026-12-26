@@ -3125,6 +3125,8 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
     my $final_dot = false
     my $frame_number = 0
     my $tex_metrics = (0,0,"")
+    my $body_design = em
+    my $table_em = 0
     // Negative indices visit the class defaults first. Keep document indices
     // unchanged for headings and first_item, and compile write_part only once.
     for i in (0-count)..<(builtin::length document.items):
@@ -3168,6 +3170,13 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
         if (block or item or kind == "paper" or kind == "statement-end") and part.target.family == "layout":
             print_command: "layout " + field part.target.name
             if kind == "paper" or beamer: &tex_metrics = design_scale part.target.name
+            if kind == "statement-end" and not web:
+                case part.target.name.split " ":
+                    ["body", pt, _] -> &body_design = number pt
+                    ["tabular", pt, .._] -> &table_em = number pt
+                    ["table", "measured", _, _, pt, .._] -> &table_em = number pt
+                    ["endtable"] -> &table_em = 0
+                    _ -> ()
             if kind == "paper":
                 my (book,_,_) = builtin::str_partition part.target.name "js-v1 class=book "
                 my (report,_,_) = builtin::str_partition part.target.name "js-v1 class=report "
@@ -3264,7 +3273,18 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
         else if kind == "statement-end": ()
         else:
             my size = if initial: 0 else: body_em
-            write_part english leading size part $tex_metrics
+            // The host selects the body or cell size later. Use its
+            // design while boxing the math so script sizes and glyph
+            // advances are known before line breaking. Preserve local
+            // size overrides and restore the body design after a table.
+            my formula = kind == "inline" or kind == "display"
+            my design = if $table_em > 0: $table_em else: $body_design
+            my effective =
+                if formula and not (design == em) and part.font.size == em:
+                    my font = change part.font {size:design,}
+                    span {font:font,kind:part.kind,content:part.content,target:part.target}
+                else: part
+            write_part english leading size effective $tex_metrics
     if $listing: print_job::line "list-end"
     else: ()
 }

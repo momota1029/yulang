@@ -603,3 +603,85 @@ jsarticle(size=11, manuscript::get())
         .join()
         .unwrap();
 }
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn table_script_designs_follow_the_cell_and_restore_the_body_size() {
+    const ARTICLE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(size=11, manuscript::get())
+
+...
+
+Start $ x_2 $
+
+\body_font(9)
+
+Body $ x_2 $
+
+\table(size=8, grid=true)[l:60%]{
+
+\row[Text $ x_2 $ and \scriptsize[$ x_2 $]]
+
+}
+
+After $ x_2 $
+
+\body_font(10)
+
+End $ x_2 $
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let changes = [(PathBuf::from("main.yu"), Some(Arc::<str>::from(ARTICLE)))];
+            assert_eq!(session.build(1, changes, false, None).unwrap().count, 1);
+            let page = session.page(1, 0).unwrap();
+            // The canvas reserves face 2 for mathematics. jsarticle magnifies
+            // all sizes equally here. Compare optical designs in that unit.
+            let sizes: Vec<_> = page
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Glyph(key, _, _, size, _) if key >> 16 == 2 => Some(*size),
+                    _ => None,
+                })
+                .collect();
+            // Each pair is x and its subscript. The table selects 8pt,
+            // the explicit scriptsize inside it 7pt. Both 8pt and 9pt
+            // use 6pt scripts; the enclosing 10pt text uses 7pt scripts.
+            let expected = [10., 7., 9., 6., 8., 6., 7., 5., 9., 6., 10., 7.];
+            assert_eq!(sizes.len(), expected.len());
+            let unit = sizes[0] / 10.;
+            for (size, pt) in sizes.iter().zip(expected) {
+                assert!((size / unit - pt).abs() < 0.01, "{sizes:?}");
+            }
+
+            // Left-aligned paragraph cells can leave slack on the right.
+            // A relation at the margin must not split off the final digit.
+            let head = ARTICLE.split_once("...").unwrap().0;
+            let text = format!("{head}...\n\n{}", r#"\table(size=8, padding=3, left=0, right=0, grid=true)[l:31%]{
+
+\row[ある場合は $ cal(P)_("Gauss") $。fixed $ 0<epsilon<1 $ では $ sqrt(tau_(n,beta))slash (1+2 tau_(n,beta)) -> 0 $ なら $ cal(P)_("Gauss") $、$ tau_(n,beta) -> theta in (0,+oo) $ なら $ cal(P)_(theta,epsilon) $]
+
+}
+"#);
+            let path = Path::new("main.yu");
+            let changes = [(path.to_owned(), Some(Arc::<str>::from(text.as_str())))];
+            session.build(2, changes, false, None).unwrap();
+            let row = |needle: &str| {
+                session.locate(2, path, text.find(needle).unwrap()).unwrap().unwrap().placement.row
+            };
+            assert!(row("fixed") < row("0<"));
+            assert_eq!(row("0<"), row("では"));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
