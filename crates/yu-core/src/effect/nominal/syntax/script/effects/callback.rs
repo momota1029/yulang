@@ -1888,7 +1888,7 @@ impl Driver<'_> {
     }
 
     fn has_cast(&self, from: &str, to: &str, site: &Node) -> bool {
-        self.casts.get(self.boundary(site), from, to).is_some()
+        self.casts.connects(self.boundary(site), from, to)
     }
 
     fn callback_value(
@@ -1905,7 +1905,7 @@ impl Driver<'_> {
             && let Some(to) = self.endpoint_name(ty)
             && let Some(from) = value.nominal()
             && from != to
-            && self.casts.get(module, from, &to).is_some()
+            && self.casts.connects(module, from, &to)
         {
             self.convert_in(module, value, &to, true, site)?
         } else {

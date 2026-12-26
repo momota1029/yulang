@@ -489,7 +489,8 @@ impl Driver<'_> {
                 Ok(result)
             }
             Some(ty) if identifier(ty).ok().as_deref() != Some("_") => {
-                self.writes(ty, |d| d.expect(result, ty, site))
+                let body = spec.definition.as_ref().map_or(ty, |f| &f.body);
+                self.writes(ty, site, body, |d| d.expect(result, ty, site))
             }
             _ => Ok(result),
         }

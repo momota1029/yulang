@@ -68,6 +68,12 @@ enum Side {
     Operand(Id),
 }
 
+enum Applied {
+    Converted,
+    Structural,
+    Disjoint,
+}
+
 enum Domain {
     Scalar(Base),
     Struct(Head),
@@ -172,6 +178,9 @@ impl Graph {
         if let Some(name) = self.expected_name(target) {
             let casts = self.casts.as_ref().unwrap();
             return casts.rules.mentions(casts.module, name);
+        }
+        if self.applied_target(target).is_some() {
+            return true;
         }
         if let Some(a) = self.ports[target].arrow {
             return self.convertible(a.input, depth) || self.convertible(a.output, depth);
@@ -428,6 +437,18 @@ impl Graph {
             .or_else(|| self.ground_name(id, false))
     }
 
+    fn applied_target(&self, target: Id) -> Option<kinds::Term> {
+        let casts = self.casts.as_ref()?;
+        if !casts.rules.applied(casts.module) {
+            return None;
+        }
+        let term = self.cast_term(self.written(target), None)?;
+        let kinds::Head::Known(c) = term.head else {
+            return None;
+        };
+        casts.rules.accepts_head(casts.module, c).then_some(term)
+    }
+
     fn enter(&mut self, value: Id, target: Id) -> Id {
         self.settle(value);
         if let Some(to) = self.ground_name(target, true) {
@@ -449,6 +470,10 @@ impl Graph {
                 value
             };
         }
+        if self.applied_target(target).is_some() {
+            self.delay(value, target, Side::Result);
+            return target;
+        }
         if !self.convertible(target, DEPTH) {
             return value;
         }
@@ -465,6 +490,10 @@ impl Graph {
         let Some(fields) = self.fields(target) else {
             return value;
         };
+        self.enter_fields(value, target, fields)
+    }
+
+    fn enter_fields(&mut self, value: Id, target: Id, fields: Product<Id>) -> Id {
         // Demanding the parts of the join would equate its branches first.
         if let Some(&[left, right]) = self.casts.as_ref().unwrap().branches.get(&value) {
             let left = self.enter(left, target);
@@ -588,7 +617,7 @@ impl Graph {
             || !self
                 .casts
                 .as_ref()
-                .is_some_and(|c| c.rules.get(module, from, to).is_some()))
+                .is_some_and(|c| c.rules.connects(module, from, to)))
     }
 
     fn direct_cast(&self, value: Id, from: &str, to: &str) -> Option<Domain> {
@@ -615,20 +644,29 @@ impl Graph {
 
     // Solve the producers independently of their consuming boundaries.
     // A single snapshot serves all delayed sites, including nested calls.
-    pub(super) fn resolve_casts(&mut self) {
-        let pending = std::mem::take(&mut self.casts.as_mut().unwrap().pending);
-        if pending.is_empty() {
-            return;
+    pub(super) fn resolve_casts(&mut self) -> bool {
+        // A rule can target a product as a whole. When it cannot fire,
+        // its covariant components still have smaller written expectations.
+        while !self.casts.as_ref().unwrap().pending.is_empty() {
+            let pending = std::mem::take(&mut self.casts.as_mut().unwrap().pending);
+            if !self.resolve_boundaries(pending) {
+                return false;
+            }
         }
+        true
+    }
+
+    fn resolve_boundaries(&mut self, pending: Vec<Pending>) -> bool {
         let mut evidence = self.snapshot();
         if evidence.solve_constraints(None) != Some(true) {
             for p in pending {
                 self.connect(p);
             }
-            return;
+            return true;
         }
         let open = evidence.open_sources();
         let outer = self.casts.as_ref().unwrap().module;
+        let mut compatible = true;
         for p in pending {
             let Pending {
                 module,
@@ -658,6 +696,21 @@ impl Graph {
                     continue;
                 }
                 Side::Result | Side::Operand(_) => {
+                    // The producer graph has no edges from the consumer.
+                    // Never instantiate a rule with an open formal, even if
+                    // the expectation would close the missing parameter.
+                    if let Some(to) = self.applied_target(target) {
+                        match evidence.applied_boundary(value, &open, &to) {
+                            Applied::Converted => continue,
+                            Applied::Disjoint => compatible = false,
+                            Applied::Structural => {}
+                        }
+                        if let Some(fields) = self.fields(target) {
+                            let checked = self.enter_fields(value, target, fields);
+                            self.flow(checked, target);
+                            continue;
+                        }
+                    }
                     if let (Some(from), Some(to)) = (
                         evidence.ground_name(value, false),
                         self.ground_name(target, true),
@@ -672,6 +725,76 @@ impl Graph {
             self.connect(p);
         }
         self.casts.as_mut().unwrap().module = outer;
+        compatible
+    }
+
+    // Preserve ordinary checking for identical heads, including every
+    // covariant field. A failed conversion between two different closed
+    // heads cannot be repaired by subsequent shape decomposition.
+    fn applied_boundary(&self, value: Id, open: &HashSet<Id>, to: &kinds::Term) -> Applied {
+        use kinds::{Constructor::Scalar, Head::Known};
+        let Some(sources) = self.cast_sources(value, open) else {
+            return Applied::Structural;
+        };
+        let casts = self.casts.as_ref().unwrap();
+        let mut converted = false;
+        let mut structural = false;
+        // As in each_member, multiple scalar alternatives have no tag.
+        let tagged = sources
+            .iter()
+            .filter(|t| matches!(t.head, Known(Scalar(_))))
+            .count()
+            <= 1;
+        for from in &sources {
+            if from == to
+                || matches!((&from.head, &to.head),
+                (Known(Scalar(a)), Known(Scalar(b))) if a.below(*b))
+            {
+                continue;
+            }
+            if (tagged || !matches!(from.head, Known(Scalar(_))))
+                && casts.rules.path(casts.module, from, to).is_some()
+            {
+                converted = true;
+            } else if from.head == to.head {
+                structural = true;
+            } else {
+                return Applied::Disjoint;
+            }
+        }
+        if converted && !structural {
+            Applied::Converted
+        } else {
+            Applied::Structural
+        }
+    }
+
+    // A scalar lower bound can represent only part of a union. Include
+    // nominal arrivals before concluding anything about an applied rule.
+    fn cast_sources(&self, value: Id, open: &HashSet<Id>) -> Option<HashSet<kinds::Term>> {
+        let mut seen = HashSet::from([value]);
+        let mut work = vec![value];
+        let mut sources = HashSet::new();
+        while let Some(id) = work.pop() {
+            if open.contains(&id) {
+                return None;
+            }
+            let lower = self.ports[id].lower;
+            if lower.range {
+                return None;
+            }
+            if lower.unit {
+                sources.insert(kinds::Term::known(kinds::Constructor::Unit));
+            }
+            for atom in lower.scalars.atoms() {
+                sources.insert(kinds::Term::known(kinds::Constructor::Scalar(atom)));
+            }
+            if !self.leaf(id) {
+                sources.insert(self.cast_term(id, Some(open))?);
+            }
+            work.extend(self.arrivals(id).filter(|&from| seen.insert(from)));
+        }
+        Some(sources)
     }
 
     /// Quotients, whose type follows from the numerator at the end.

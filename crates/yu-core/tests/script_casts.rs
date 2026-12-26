@@ -1,7 +1,10 @@
 #![cfg(feature = "syntax")]
-//! §6.5. Direct conversions at argument boundaries use the same
+//! §6.5. Conversions at argument boundaries use the same
 //! constraints as annotations, even after the callee's scheme is opened.
 use yu_core::effect::nominal::syntax::{Cause, Prelude};
+
+#[path = "script_casts/parametric.rs"]
+mod parametric;
 
 const RULES: &str = "struct user_id {raw:int}
 cast(x:user_id): int = x.raw

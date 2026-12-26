@@ -46,9 +46,9 @@ def cases(book):
     ch('use_int y').reject('InconsistentTypes', before='my c = false\nmy use_int(n:int) = n+1')
     shrink = ch("cast(x: box 'a)")
     box, _, unwrap, wrap, _ = shrink.code.splitlines()
-    variable = Gap('cast', 'Unsupported(TypeExpression)', "'a")
-    shrink.add(part=unwrap, before=box, gap=variable)
-    shrink.reject('InconsistentTypes', part=wrap, before=box, gap=variable)
+    shrink.run('1\n2\n', part=unwrap, before=box,
+               after='my one:int = box {value:1}\nmy two:int = box {value:box {value:2}}\nsay one\nsay two')
+    shrink.reject('InconsistentTypes', part=wrap, before=box)
     shrink.note = '末尾の二つの型引数を持つ cast は宣言と本体を省いた模式例。'
     ch('my apply_to_id').roots('4', before=USER)
     ch('my p = (id_value').roots('(3, "a")', before=USER, after='q')

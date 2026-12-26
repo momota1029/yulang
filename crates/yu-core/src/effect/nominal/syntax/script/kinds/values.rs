@@ -6,6 +6,11 @@ use super::*;
 type Vars = HashMap<String, Term>;
 
 impl Driver<'_> {
+    pub(in super::super) fn cast_type(&self, value: &Data, site: &Node) -> Option<Term> {
+        let mut left = 4096;
+        self.represented_type(value, site, Budget::new(&mut left))
+    }
+
     fn represented_type(&self, value: &Data, site: &Node, budget: Budget<'_>) -> Option<Term> {
         use Constructor as C;
         let mut budget = budget;

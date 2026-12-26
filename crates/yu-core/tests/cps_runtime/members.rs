@@ -1174,3 +1174,29 @@ say: get 2"#,
         "9\n0\n3\n",
     );
 }
+
+#[test]
+fn every_cast_step_runs_after_its_input_and_on_the_correct_side_of_the_call() {
+    check(
+        r#"struct box 'a {value:'a}
+cast(x: box 'a): 'a = x.value
+my make v =
+    say v
+    box {value:box {value:v}}
+my take (n:int) = n + 1
+my f (): int = make 4
+say: take (make 6)
+say: f ()
+say: f()
+say: (f ()) + 1"#,
+        "6\n7\n4\n4\n4\n4\n4\n5\n",
+    );
+    check(
+        r#"struct user_id {raw:int}
+cast(x:user_id): int = x.raw
+my f (): int = user_id {raw:8}
+my k = f ()
+say k"#,
+        "8\n",
+    );
+}

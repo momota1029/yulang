@@ -1221,6 +1221,27 @@ impl Driver<'_> {
         if let Data::Choice(i) = arg {
             return self.each_member(i, site, |d, v| d.expect(v, ty, site));
         }
+        if !self.casts.is_empty()
+            && self.casts.applied(self.boundary(site))
+            && (!bare || arg.nominal().is_none())
+            && !ty.children().any(|n| n.kind() == K::TypeArrowTail)
+            && let Ok(to) = kinds::Term::read(self, ty)
+            && let Some(from) = self.cast_type(&arg, site)
+        {
+            if matches!(
+                to.head,
+                kinds::Head::Known(kinds::Constructor::Structure(_))
+            ) && !to.args.is_empty()
+                && from == to
+                && to.concrete()
+            {
+                self.unconverted(site, annotation_component(ty));
+                return Ok(arg);
+            }
+            if let Some(path) = self.casts.path(self.boundary(site), &from, &to) {
+                return self.run_casts(arg, path, annotation_component(ty), site);
+            }
+        }
         // A grouping does not change the value category. Unwrap before
         // choosing the list, variant or reference checks; tuples keep commas.
         if !bare && let Some(inner) = transparent_type_group(ty, false) {
@@ -1253,7 +1274,7 @@ impl Driver<'_> {
         {
             return match arg.nominal() {
                 Some(name) if name == owner => {
-                    self.unconverted(site);
+                    self.unconverted(site, annotation_component(ty));
                     Ok(arg)
                 }
                 Some(_) => self.convert_named(arg, owner, annotation_component(ty), site),
@@ -1520,8 +1541,8 @@ impl Driver<'_> {
         self.expect_named(arg, NameSource::Named(ty), site)
     }
 
-    // §6.5. An expected type sees the members of a union one by one. The
-    // CPS image has one conversion for a site, so it declines this one.
+    // §6.5. An expected type sees the members of a union one by one.
+    // A CPS site needs a single static path. This choice is dynamic.
     pub(super) fn each_member(
         &mut self,
         choice: usize,
@@ -1560,16 +1581,16 @@ impl Driver<'_> {
                 self.annotated_layout(ty, aliases.canonical_at(ty, name))
             }
         };
+        let (NameSource::StandardStr(ty) | NameSource::Bare(ty) | NameSource::Named(ty)) = source;
         if arg.nominal() == Some(to) {
-            self.unconverted(site);
+            self.unconverted(site, annotation_component(ty));
             return Ok(arg);
         }
         let to = to.to_owned();
-        let (NameSource::StandardStr(ty) | NameSource::Bare(ty) | NameSource::Named(ty)) = source;
         self.convert_named(arg, &to, annotation_component(ty), site)
     }
 
-    /// §6.5. Enter a named type, by one declared conversion at most.
+    /// §6.5. Enter a named type through a visible sequence of declarations.
     /// A component of a larger expected type shares the site of its
     /// container, which the CPS compiler must know (`component`).
     pub(super) fn convert_named(
@@ -1596,45 +1617,67 @@ impl Driver<'_> {
         }
         let arg = match self.enter_named(arg, to, site)? {
             Named::Member(value) => {
-                self.unconverted(site);
+                self.unconverted(site, component);
                 return Ok(value);
             }
             Named::Other(arg) => arg,
         };
-        let from = arg.nominal().ok_or_else(|| arg.incompatible(site, to))?;
-        let casts::Rule {
-            param,
-            body,
-            position,
-        } = self
-            .casts
-            .get(module, from, to)
-            .cloned()
+        let from = self
+            .cast_type(&arg, site)
+            .ok_or_else(|| arg.incompatible(site, to))?;
+        let target = Base::from_name(to)
+            .map(kinds::Constructor::Scalar)
+            .or_else(|| {
+                self.attached
+                    .layouts
+                    .get(to)
+                    .map(|l| kinds::Constructor::Structure(l.id))
+            })
             .ok_or_else(|| mismatch(site))?;
+        let path = self
+            .casts
+            .path(module, &from, &kinds::Term::known(target))
+            .ok_or_else(|| mismatch(site))?;
+        self.run_casts(arg, path, component, site)
+    }
+
+    fn run_casts(
+        &mut self,
+        mut value: Data,
+        path: Vec<casts::Step>,
+        component: bool,
+        site: &Node,
+    ) -> Check<Data> {
         if let Some(facts) = &mut self.cps {
-            facts.cast(site, (!component).then_some(&body));
+            facts.cast(site, (!component).then_some(&path));
         }
-        let to = to.to_owned();
-        let mut local = Env::at(position);
-        local.insert(param, arg);
-        let writer = self.writer.take();
-        let value = self.call_body(&mut local, &body);
-        self.writer = writer;
-        let mut value = value?;
-        // The argument of a restricted function keeps its scalars open.
-        if matches!(value, Data::Inferred(_, None))
-            && let Named::Member(result) = self.enter_named(value.clone(), &to, site)?
-        {
-            value = result;
-        }
-        if value.nominal() != Some(&to) {
-            return Err(mismatch(site));
+        for casts::Step { rule, target } in path {
+            let mut local = Env::at(rule.position);
+            local.insert(rule.param.clone(), value);
+            let writer = self.writer.take();
+            let result = self.call_body(&mut local, &rule.body);
+            self.writer = writer;
+            value = result?;
+            if let kinds::Head::Known(kinds::Constructor::Scalar(base)) = target.head {
+                let Named::Member(actual) = self.enter_named(value, base.name(), site)? else {
+                    return Err(mismatch(site));
+                };
+                value = actual;
+            } else if !self
+                .cast_type(&value, site)
+                .is_some_and(|actual| target.constrain(&actual, &mut HashMap::new()))
+            {
+                return Err(mismatch(site));
+            }
         }
         Ok(value)
     }
 
-    fn unconverted(&mut self, site: &Node) {
-        if !self.casts.is_empty()
+    fn unconverted(&mut self, site: &Node, component: bool) {
+        // A field checked without a cast says nothing about the conversion of
+        // the containing expression, even when both checks share a source node.
+        if !component
+            && !self.casts.is_empty()
             && let Some(facts) = &mut self.cps
         {
             facts.uncast(site);

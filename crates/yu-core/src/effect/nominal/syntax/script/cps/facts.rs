@@ -19,6 +19,9 @@ pub(in super::super) struct Capture {
     facts: Facts,
     // Sites where a value entered a named type without a conversion.
     uncast: rustc_hash::FxHashSet<Node>,
+    // Diagnostics still point to the invocation. The conversion is
+    // performed after evaluating the definition, never on its final actual.
+    pub(in super::super) cast_result: Option<(Node, Node)>,
     formulas: std::cell::RefCell<FxHashMap<Node, std::rc::Rc<[math::Part]>>>,
     pub(in super::super) active: Option<usize>,
     pub(in super::super) comparison: precision::Comparison,
@@ -91,7 +94,7 @@ pub(in super::super) struct Facts {
     pub(super) signatures: FxHashMap<Node, Signature>,
     pub(super) selections: FxHashMap<Node, Selection>,
     pub(super) displays: FxHashMap<Node, Selection>,
-    pub(super) casts: FxHashMap<Node, Option<Node>>,
+    pub(super) casts: FxHashMap<Node, Option<Box<[Node]>>>,
     pub(super) types: declarations::Scope,
     pub(super) equal_tags: FxHashMap<String, Node>,
     pub(super) equal_elements: FxHashMap<String, Node>,
@@ -571,21 +574,35 @@ impl Capture {
 
     // A site holds one conversion of its whole value, applied to every
     // value which arrives there. None stands for any other combination.
-    pub(in super::super) fn cast(&mut self, site: &Node, body: Option<&Node>) {
-        let body = body.filter(|_| !self.uncast.contains(site)).cloned();
-        let old = self
-            .facts
-            .casts
-            .entry(site.clone())
-            .or_insert_with(|| body.clone());
+    fn cast_site(&self, site: &Node) -> Node {
+        match &self.cast_result {
+            Some((call, body)) if call == site => body.clone(),
+            _ => site.clone(),
+        }
+    }
+
+    pub(in super::super) fn cast(
+        &mut self,
+        site: &Node,
+        path: Option<&[super::super::casts::Step]>,
+    ) {
+        let site = self.cast_site(site);
+        let body = path.filter(|_| !self.uncast.contains(&site)).map(|steps| {
+            steps
+                .iter()
+                .map(|step| step.rule.body.clone())
+                .collect::<Box<[_]>>()
+        });
+        let old = self.facts.casts.entry(site).or_insert_with(|| body.clone());
         if *old != body {
             *old = None;
         }
     }
 
     pub(in super::super) fn uncast(&mut self, site: &Node) {
+        let site = self.cast_site(site);
         self.uncast.insert(site.clone());
-        if let Some(old) = self.facts.casts.get_mut(site) {
+        if let Some(old) = self.facts.casts.get_mut(&site) {
             *old = None;
         }
     }

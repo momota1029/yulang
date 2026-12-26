@@ -1,31 +1,89 @@
-//! §6.5. The conversions that each module can see. They follow the names
-//! of the module: its own, the public ones that a `*` import brings in, and
-//! those of the modules around it that these do not hide.
-use super::super::children;
+//! §6.5. A scope sees its own conversions, public ones opened by a
+//! star import and those of its parent. A conversion is identified by
+//! both fully applied endpoints and its declaration site.
+use super::super::{children, modules::Link};
 use super::*;
-
-#[derive(Clone)]
-pub(super) struct Rule {
-    pub param: String,
-    pub body: Node,
-    /// The place of the declaration in a linked program.
-    pub position: Option<usize>,
-}
-
-// Index the visible rules by target, then source. A known expectation
-// can rule out any conversion before the producer's type is available.
-type Rules = HashMap<String, HashMap<String, Rule>>;
-
-/// A module of this program. A bundled source has none and sees no rule.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct Module(Option<usize>);
+use kinds::{Constructor, Head, Term};
+use pattern::Pattern;
+mod pattern;
+mod search;
+pub(super) use search::Step;
 
 #[derive(Clone, Default)]
 pub(super) struct Casts {
-    // The modules of a linked program, by the root of their declarations.
-    // A single file is one module and needs no lookup.
     roots: HashMap<Node, usize>,
     visible: Vec<Rc<Rules>>,
+    // A declaration cannot justify its own implementation.
+    checking: Option<Node>,
+}
+
+pub(super) struct Rule {
+    pub pattern: Pattern,
+    pub param: String,
+    pub body: Node,
+    pub position: Option<usize>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Module(Option<usize>);
+
+#[derive(Default, Clone)]
+struct Rules {
+    ordered: Vec<Rc<Rule>>,
+    sources: HashMap<Constructor, Vec<usize>>,
+    wildcard: bool,
+    any_target: bool,
+    applied: bool,
+    names: HashMap<String, Constructor>,
+    targets: HashMap<String, Constructor>,
+}
+
+impl Rules {
+    fn insert(&mut self, header: &Header) {
+        let index = self.ordered.len();
+        let rule = &header.rule;
+        self.applied |=
+            !rule.pattern.source.args.is_empty() || !rule.pattern.target.args.is_empty();
+        if let Head::Known(c) = rule.pattern.source.head {
+            self.sources.entry(c).or_default().push(index);
+            self.names.insert(header.from.clone(), c);
+        } else {
+            self.wildcard = true;
+        }
+        if let Head::Known(c) = rule.pattern.target.head {
+            self.targets.insert(header.to.clone(), c);
+            self.names.insert(header.to.clone(), c);
+        } else {
+            self.any_target = true;
+        }
+        self.ordered.push(rule.clone());
+    }
+
+    // Later layers have priority only at an identical instantiated edge.
+    fn starting(&self, source: &Term) -> impl Iterator<Item = usize> {
+        let (count, indices) = match source.head {
+            Head::Known(c) if !self.wildcard => {
+                (0, self.sources.get(&c).map_or(&[][..], Vec::as_slice))
+            }
+            _ => (self.ordered.len(), &[][..]),
+        };
+        (0..count).chain(indices.iter().copied()).rev()
+    }
+
+    fn overlap(&self, start: usize, header: &Header) -> Option<&Rule> {
+        let pattern = &header.rule.pattern;
+        self.starting(&pattern.source)
+            .take_while(|&i| i >= start)
+            .map(|i| self.ordered[i].as_ref())
+            .find(|old| old.pattern.overlaps(pattern))
+    }
+
+    fn named(&self, name: &str) -> Option<Term> {
+        let c = Base::from_name(name)
+            .map(Constructor::Scalar)
+            .or_else(|| self.names.get(name).copied())?;
+        Some(Term::known(c))
+    }
 }
 
 impl Casts {
@@ -33,7 +91,7 @@ impl Casts {
         self.visible.is_empty()
     }
 
-    /// The module that contains `site`.
+    /// A bundled source has no user scope.
     pub fn module(&self, site: &Node) -> Module {
         Module(if self.roots.is_empty() {
             Some(0)
@@ -46,39 +104,40 @@ impl Casts {
         self.visible.get(module.0?).map(|rules| &**rules)
     }
 
-    pub fn get(&self, module: Module, from: &str, to: &str) -> Option<&Rule> {
-        self.rules(module)?.get(to)?.get(from)
+    pub fn needs_parameters(&self) -> bool {
+        self.visible.iter().any(|r| r.applied)
+    }
+
+    pub fn applied(&self, module: Module) -> bool {
+        self.rules(module).is_some_and(|rules| rules.applied)
+    }
+
+    pub fn accepts_head(&self, module: Module, head: Constructor) -> bool {
+        self.rules(module)
+            .is_some_and(|rules| rules.any_target || rules.targets.values().any(|&c| c == head))
     }
 
     pub fn enters(&self, module: Module, to: &str) -> bool {
-        self.rules(module).is_some_and(|r| r.contains_key(to))
+        self.rules(module)
+            .is_some_and(|r| r.any_target || r.targets.contains_key(to))
     }
 
-    /// Some rule starts or ends at `name`.
     pub fn mentions(&self, module: Module, name: &str) -> bool {
         self.rules(module)
-            .is_some_and(|r| r.contains_key(name) || r.values().any(|from| from.contains_key(name)))
+            .is_some_and(|r| r.wildcard || r.any_target || r.names.contains_key(name))
     }
 
     pub fn targets(&self, module: Module) -> impl Iterator<Item = &str> {
         self.rules(module)
             .into_iter()
-            .flat_map(|r| r.keys().map(String::as_str))
+            .flat_map(|r| r.targets.keys().map(String::as_str))
     }
 
-    /// The body of each rule with the place of its declaration.
     pub fn positions(&self) -> impl Iterator<Item = (Node, usize)> {
-        let rules = self.visible.iter().flat_map(|rules| rules.values());
-        rules
-            .flat_map(|from| from.values())
+        self.visible
+            .iter()
+            .flat_map(|r| r.ordered.iter())
             .filter_map(|rule| Some((rule.body.clone(), rule.position?)))
-    }
-
-    fn insert(&mut self, module: usize, header: &Header) -> Option<Rule> {
-        Rc::make_mut(&mut self.visible[module])
-            .entry(header.to.clone())
-            .or_default()
-            .insert(header.from.clone(), header.rule.clone())
     }
 }
 
@@ -88,11 +147,11 @@ pub(super) struct Header {
     to: String,
     input: Node,
     output: Node,
-    rule: Rule,
+    rule: Rc<Rule>,
 }
 
 impl Header {
-    pub fn read(d: &Driver<'_>, node: &Node, position: usize) -> Check<Self> {
+    pub fn read(d: &Driver<'_>, node: &Node, position: Option<usize>) -> Check<Self> {
         let [pat, target, body] = children(node, [K::CastPattern, K::CastTarget, K::CastBody])?;
         let [p, ty] = children(
             &one(&pat, K::Pattern)?,
@@ -100,27 +159,18 @@ impl Header {
         )?;
         let input = one(&ty, K::TypeExpression)?;
         let output = one(&target, K::TypeExpression)?;
-        let name = |ty: &Node| -> Check<String> {
-            let declared = d.types_at(ty).aliases.declared_at(ty);
-            let ty = declared.as_ref().unwrap_or(ty);
-            if let Some(name) = d.link.and_then(|link| link.structure_annotation(ty)) {
-                return Ok(name.to_owned());
-            }
-            Ok(d.types_at(ty)
-                .aliases
-                .canonical_at(ty, &identifier(ty)?)
-                .to_owned())
-        };
+        let pattern = Pattern::read(d, &input, &output)?;
         Ok(Self {
-            from: name(&input)?,
-            to: name(&output)?,
+            from: pattern.source.text(d),
+            to: pattern.target.text(d),
             input,
             output,
-            rule: Rule {
+            rule: Rc::new(Rule {
+                pattern,
                 param: identifier(&p)?,
                 body: single(&body)?,
-                position: d.link.map(|_| position),
-            },
+                position,
+            }),
         })
     }
 
@@ -131,17 +181,11 @@ impl Header {
         )
     }
 
-    // Publish each signature before solving the function SCCs. Check the
-    // body in its declaration environment without its own rule.
     pub fn validate(self, d: &mut Driver<'_>, item: &Node) -> Check<()> {
-        let module = d.casts.module(item).0.expect("a declared conversion");
-        Rc::make_mut(&mut Rc::make_mut(&mut d.casts).visible[module])
-            .get_mut(&self.to)
-            .and_then(|rules| rules.remove(&self.from))
-            .expect("registered cast");
-        d.check_cast(item, &self.rule, &self.input, &self.output)?;
-        Rc::make_mut(&mut d.casts).insert(module, &self);
-        Ok(())
+        Rc::make_mut(&mut d.casts).checking = Some(self.rule.body.clone());
+        let result = d.check_cast(item, &self.rule, &self.input, &self.output);
+        Rc::make_mut(&mut d.casts).checking = None;
+        result
     }
 }
 
@@ -152,21 +196,52 @@ impl Driver<'_> {
     }
 
     /// Check a boundary at a call for the function that wrote `annotation`.
-    pub(super) fn writes<T>(&mut self, annotation: &Node, check: impl FnOnce(&mut Self) -> T) -> T {
+    pub(super) fn writes<T>(
+        &mut self,
+        annotation: &Node,
+        site: &Node,
+        body: &Node,
+        check: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let module = self.casts.module(annotation);
         let outer = self.writer.replace(module);
+        let emitting = self.cps.is_some() && !self.casts.is_empty();
+        let previous = if emitting {
+            self.cps
+                .as_mut()
+                .unwrap()
+                .cast_result
+                .replace((site.clone(), body.clone()))
+        } else {
+            None
+        };
         let result = check(self);
+        if emitting {
+            self.cps.as_mut().unwrap().cast_result = previous;
+        }
         self.writer = outer;
         result
     }
 
-    /// Install the declared conversions before any function is checked.
-    pub(super) fn install_casts(&mut self, headers: &[(usize, Header)]) -> Check<()> {
-        if headers.is_empty() {
-            return Ok(());
+    pub(super) fn declare_casts(
+        &mut self,
+        nodes: Vec<(usize, Node)>,
+        link: Option<&Link>,
+    ) -> Check<Vec<(usize, Header)>> {
+        let mut headers = Vec::with_capacity(nodes.len());
+        if nodes.is_empty() {
+            return Ok(headers);
         }
-        let Some(link) = self.link else {
-            return headers.iter().try_for_each(|(_, h)| self.install_cast(h));
+        for (position, node) in nodes {
+            let header = Header::read(self, &node, link.map(|_| position))
+                .map_err(|e| self.locate(&node, e))?;
+            if link.is_none() {
+                self.install_cast(&header)?;
+            }
+            headers.push((position, header));
+        }
+        let Some(link) = link else {
+            return Ok(headers);
         };
         let mut casts = Casts::default();
         let declared: HashMap<_, _> = headers.iter().map(|(i, h)| (*i, h)).collect();
@@ -175,43 +250,45 @@ impl Driver<'_> {
             casts.roots.insert(scope.root.clone(), module);
             let outer = scope.parent.map(|i| casts.visible[i].clone());
             casts.visible.push(outer.unwrap_or_default());
-            // A rule of this module hides the same one around it.
-            let mut here = HashMap::new();
+            let start = casts.visible[module].ordered.len();
+            let mut seen = std::collections::HashSet::new();
             for (position, import) in scope.added {
-                let header = declared[&position];
-                casts.insert(module, header);
-                let Some(old) = here.insert((&header.from, &header.to), position) else {
-                    continue;
-                };
-                // One declaration can arrive along several imports.
-                if old == position {
+                // One declaration may arrive along several imports.
+                if !seen.insert(position) {
                     continue;
                 }
-                return Err(match import {
-                    None if link.declares(module, old) => {
-                        self.locate(&header.output, header.duplicate())
-                    }
-                    _ => {
-                        let site = import.unwrap_or(header.output.parent().unwrap());
-                        let issue = Cause::Ambiguous(format!("{} -> {}", header.from, header.to));
-                        self.locate(&site, error(&site, issue))
-                    }
-                });
+                let header = declared[&position];
+                let table = Rc::make_mut(&mut casts.visible[module]);
+                if let Some(old) = table.overlap(start, header) {
+                    return Err(match import {
+                        None if old.position.is_some_and(|p| link.declares(module, p)) => {
+                            self.locate(&header.output, header.duplicate())
+                        }
+                        _ => {
+                            let site = import.unwrap_or(header.output.parent().unwrap());
+                            let issue =
+                                Cause::Ambiguous(format!("{} -> {}", header.from, header.to));
+                            self.locate(&site, error(&site, issue))
+                        }
+                    });
+                }
+                table.insert(header);
             }
         }
         self.casts = Rc::new(casts);
-        Ok(())
+        Ok(headers)
     }
 
-    /// Install a rule of a program that is one module.
     pub(super) fn install_cast(&mut self, header: &Header) -> Check<()> {
         let casts = Rc::make_mut(&mut self.casts);
         if casts.visible.is_empty() {
             casts.visible.push(Rc::default());
         }
-        match casts.insert(0, header) {
-            None => Ok(()),
-            Some(_) => Err(header.duplicate()),
+        let rules = Rc::make_mut(&mut casts.visible[0]);
+        if rules.overlap(0, header).is_some() {
+            return Err(header.duplicate());
         }
+        rules.insert(header);
+        Ok(())
     }
 }

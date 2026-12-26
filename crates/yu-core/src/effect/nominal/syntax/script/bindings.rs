@@ -690,7 +690,7 @@ impl Driver<'_> {
                 self.structure(node, identifier(node)?, None)?
             }
             K::CastDeclaration => {
-                let header = casts::Header::read(self, node, 0)?;
+                let header = casts::Header::read(self, node, self.link.map(|_| 0))?;
                 self.install_cast(&header)?;
                 header.validate(self, node)?;
             }

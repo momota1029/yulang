@@ -974,7 +974,7 @@ impl Prelude {
         let mut preamble = super::modules::Preamble::default();
         let mut structures = Vec::new();
         let mut sums = Vec::new();
-        let mut cast_headers = Vec::new();
+        let mut cast_nodes = Vec::new();
         let mut implementations = attached::Implementations::default();
         let mut anchors = Vec::new();
         let headers = link.iter().flat_map(|l| l.headers.iter().cloned());
@@ -1073,8 +1073,7 @@ impl Prelude {
                 K::UseDeclaration if link.is_none() && d.open_enum(&item)? => {}
                 K::CastDeclaration => {
                     let position = statements.len();
-                    let header = casts::Header::read(&d, &item, position);
-                    cast_headers.push((position, header.map_err(|e| d.locate(&item, e))?));
+                    cast_nodes.push((position, item.clone()));
                     statements.push(item);
                 }
                 K::RoleDeclaration => roles.push(item),
@@ -1095,7 +1094,6 @@ impl Prelude {
                 _ => statements.push(item),
             }
         }
-        d.install_casts(&cast_headers)?;
         if let Some(link) = link {
             d.import_linked_enums(link)?;
         } else {
@@ -1278,7 +1276,11 @@ impl Prelude {
         } else {
             kinds::install(&mut d, stream)?;
         }
-        d.attached.list_keys |= d.attached.kinds.active;
+        // A cast can refer to a later type or applied alias. Resolve both
+        // endpoints only after assigning nominal identities and kinds,
+        // and publish every signature before inferring any body.
+        let cast_headers = d.declare_casts(cast_nodes, link.as_ref())?;
+        d.attached.list_keys |= d.attached.kinds.active || d.casts.needs_parameters();
         for role in &roles {
             d.declare_results(role)?;
         }

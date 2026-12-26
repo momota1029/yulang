@@ -116,7 +116,7 @@ impl Driver<'_> {
         input: &Node,
         output: &Node,
     ) -> Check<()> {
-        let signature = (rule.param.as_str(), input, output);
+        let signature = (rule, input, output);
         let body = rule.body.clone();
         self.check_expression(item, rule.position, body, Some(signature), None)
     }
@@ -126,20 +126,23 @@ impl Driver<'_> {
         item: &Node,
         position: Option<usize>,
         root: Node,
-        cast: Option<(&str, &Node, &Node)>,
+        cast: Option<(&casts::Rule, &Node, &Node)>,
         prefix: Option<stored::Prefix>,
     ) -> Check<()> {
         let mut g = Graph::with_casts(self, item);
         let now = g.row();
         let mut params = HashMap::new();
         let mut demand = None;
-        if let Some((name, input, output)) = cast {
-            let arg = g.port();
-            let result = g.port();
-            annotate_value(self, &mut g, arg, input, true).ok_or_else(|| unsupported(input))?;
-            annotate_value(self, &mut g, result, output, false)
+        if let Some((rule, input, output)) = cast {
+            let mut vars = HashMap::new();
+            let boundary = g.port();
+            let arg = g
+                .term_port(self, &rule.pattern.source, &mut vars, true, Some(boundary))
+                .ok_or_else(|| unsupported(input))?;
+            let result = g
+                .term_port(self, &rule.pattern.target, &mut vars, false, Some(boundary))
                 .ok_or_else(|| unsupported(output))?;
-            params.insert(name.to_owned(), arg);
+            params.insert(rule.param.clone(), arg);
             demand = Some(result);
         }
         let mut schedule = Schedule::default();
@@ -1236,6 +1239,18 @@ fn annotate_value_with_result(
             layout: Some(layout.clone()),
         };
         g.annotate_variant(id, head, args);
+    } else if d.casts.needs_parameters()
+        && let Ok(term) = kinds::Term::read(d, ty)
+        && matches!(
+            term.head,
+            kinds::Head::Known(kinds::Constructor::Structure(_))
+        )
+        && term.concrete()
+        && !term.args.is_empty()
+    {
+        // Nested closed applications do not fit the scalar-only fast path
+        // of closed_structure. Keep the actual head and every argument.
+        g.annotate_structure(d, id, &term)?;
     } else if named_result && explicit_bottom_result(d, ty) {
         // §4.1. Only after ordinary alias and nominal resolution, put
         // the written bottom cap on the final result. The absence of

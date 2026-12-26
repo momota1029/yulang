@@ -73,7 +73,7 @@ impl Wave {
             1 if printed(d, name)
                 && !others
                     .iter()
-                    .all(|x| d.casts.get(module, x, &owners[0]).is_some()) =>
+                    .all(|x| d.casts.connects(module, x, &owners[0])) =>
             {
                 Choice::Keep
             }

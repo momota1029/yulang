@@ -211,7 +211,7 @@ impl<'a> Compiler<'a> {
             Selection::Method(body) => Some(body),
             _ => None,
         }));
-        bodies.extend(facts.casts.values().flatten());
+        bodies.extend(facts.casts.values().flatten().flatten());
         bodies.extend(facts.methods.values().flat_map(|m| m.calls.values()));
         // Derived bodies are checked syntax trees with their own root.
         // Their individual comparisons can select more Eq members.
@@ -330,14 +330,18 @@ impl<'a> Compiler<'a> {
         let Some(body) = self.facts.casts.get(site) else {
             return Ok(x);
         };
-        let id = body
-            .as_ref()
-            .and_then(|n| self.members.entries.get(n))
-            .copied()
-            .ok_or_else(|| unsupported(site))?;
+        let mut value = x;
+        for step in body.as_deref().ok_or_else(|| unsupported(site))? {
+            let id = *self
+                .members
+                .entries
+                .get(step)
+                .ok_or_else(|| unsupported(site))?;
+            self.dependency(id);
+            value = self.call(dst, Src::Function(id), &[value]);
+        }
         self.members.applied.insert(site.clone());
-        self.dependency(id);
-        Ok(self.call(dst, Src::Function(id), &[x]))
+        Ok(value)
     }
 
     pub(super) fn operator(&self, site: &Node, pos: u32) -> Check<Option<u32>> {

@@ -1118,10 +1118,11 @@ impl Graph {
         if !self.indexed_writes.is_empty() && !self.resolve_writes()? {
             return Some(false);
         }
-        if self.casts.is_some() {
-            self.resolve_casts();
-        }
-        self.solve_constraints(prefix)
+        let compatible = self.casts.is_none() || self.resolve_casts();
+        let result = self.solve_constraints(prefix);
+        // Keep shape diagnostics. Even when shape comparison itself is
+        // unsupported, disjoint closed heads are a definite contradiction.
+        if compatible { result } else { Some(false) }
     }
 
     // Select the writable Index contract from independent evidence.
