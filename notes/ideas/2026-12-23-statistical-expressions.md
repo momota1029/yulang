@@ -2,7 +2,7 @@
 
 Status は相談中。2026-12-23 の設計者の相談に対する [実行できる試作](2026-12-23-statistical-expressions.yu)。
 下の試作は既存のレコード、射影、分解、演算子のメソッドを使う。
-[12 月 26 日の作例](2026-12-26-model-formula/main.yu)では `~` もライブラリから取り込める。
+[12 月 26 日の作例](2026-12-26-model-formula/main.yu)では `~` を取り込み、二つの式を比較する。
 
 ## この表で何を調べるか
 
@@ -41,7 +41,7 @@ say fit.coefficients
    元の data には x が残る。表示順まで指定するなら `data.(group, y)` はその順の組を返す。
 3. **列を変数に束縛する。** `my {y, x, group} = data` で、式の中の x は `data.x` を指す。
    変数の有効範囲も同名の変数の扱いも通常の Yulang と同じ。列を探すための特別なスコープは要らない。
-4. **モデルを作る。** `model y (x * group)` が、提案中の式 `y ~ x * group` に対応する。
+4. **モデルを作る。** `model y (x * group)` が、後の作例の `y ~ x * group` に対応する。
    左側の y が説明したい量。右側には x の効果、群による差、群による傾きの差を含める。
 
 出力は `[3.0, 2.0, -2.0, 1.0]`。最初の 2 項で A の直線 `3 + 2x` を作る。
@@ -71,6 +71,35 @@ say: data.map: \r -> r.(group,y,x)
 この場合、`r.x` は 1 株の日照時間。列のレコードなら `data.x` が日照時間の列全体になる。
 統計関数には列を渡すことが多く、列のレコードなら射影と分解でそのまま取り出せる。
 
+## 同じ 8 株に二通りの直線を当てはめる（12 月 26 日の試作）
+
+[式とデータ](2026-12-26-model-formula/plants.yu)で `x` は `numeric`、`group` は `categorical` で作る。
+どちらも説明変数の列をまとめた値で、`y` は重さのリストのまま渡す。
+
+```yulang
+pub parallel {y, x, group} = y ~ x + group
+pub separate {y, x, group} = y ~ x * group
+```
+
+日照 3 時間の推定値は、傾きをそろえると A が 9.75 g、B が 9.25 g。
+肥料ごとに傾きを求めると A が 9 g、B が 10 g になり、重さの順が逆になる。
+[原稿](2026-12-26-model-formula/paper.yu)では `\compare(plants)` が各式に一度ずつ `lm` を適用し、
+その結果を[左右の図](2026-12-26-model-formula/chart.yu)と本文で共有する。
+
+```sh
+dir=notes/ideas/2026-12-26-model-formula
+yulang test "$dir/main.yu"
+yulang run "$dir/main.yu"
+yulang -o formula.pdf "$dir/paper.yu"
+```
+
+[演算子の定義](2026-12-26-model-formula/models.yu)では `like (==)` で `~` の左右の結合力を指定した。
+`+` は列を並べ、`*` はさらに積の列を加える。`~` は応答と行列を持つ値を返す。
+`my varying = separate plants` とすれば、同じ値を `varying.fit lm` と `varying.fit: ridge 1.0` に使える。
+別の表には `parallel` や `separate` を適用し直す。
+本文と端末の表示には `std::mark::stats::cell_label` を使い、線は丸める前の値で描く。
+核では既存のメソッドの選択、関数適用とレコード構築に対応する。
+
 ## 試作の範囲と次の相談
 
 - この例の `filter` は 3 項目を明記している。列を増やしたとき、レコードの全項目へ
@@ -78,6 +107,5 @@ say: data.map: \r -> r.(group,y,x)
 - `model` の対象は欠測のない数値列 1 本と因子 1 本の組。実行時に見出しが分かる CSV を
   どの宣言からレコードに変換するかは別に考える。欠測の扱い、学習時の水準や予測時の列の対応は
   [model_frame と table_design](../../lib/std/stats/model_data.yu) が既に持っており、試作には移していない。
-- `y ~ x * group` を導入するなら、応答と説明項を一つの値にして、推定器を後から選べる形を検討したい。
-  `x + group` は傾きが共通のモデル、`x * group` は傾きの差も許すモデル、と読み分けられる。
-  `~` や項の和の仕様、逐次検定に使う項の順序は未決定。
+- 作図と日照 3 時間の比較には、この 8 行を A、B の順に並べた表を使う。
+  同じ項を繰り返したときの扱いや逐次検定の項の順序は未決定。

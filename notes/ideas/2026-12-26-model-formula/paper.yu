@@ -1,0 +1,32 @@
+use std::mark::stats::cell_label
+use std::stats::design::*
+use std::stats::group::*
+use std::stats::model::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::drawing::*
+use mod plants::*
+use mod chart::slopes
+
+write_japanese(running="日照と肥料", em=12, chars=36, lines=30, leading=21, manuscript::get())
+
+...
+
+\title: 日照 3 時間で、どちらが重い？
+
+日照 0、1、2、3 時間の各条件で、肥料 A と B の株を 1 株ずつ育てた。架空の 8 株の重さを点で示し、同じ点に二通りの直線を当てはめた。
+
+\my compare data:
+    \my left = (parallel data).fit lm;
+    \my right = (separate data).fit lm;
+    \slopes(data.y, left, right)
+
+    左図では直線の傾きをそろえた。日照 3 時間の推定値は \summary(left)。
+
+    右図では肥料ごとに傾きを求めた。日照 3 時間の推定値は \summary(right)。
+
+\compare(plants)
+
+日照 2 時間で二つの点は 7 g に重なる。その前後で重さの順が入れ替わる様子は、平行な二本の直線では表せない。

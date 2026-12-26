@@ -1,0 +1,37 @@
+// Each hour has two rows, A followed by B. Both panels use the same scales.
+pub slopes observed left right = drawing 35000 24000:
+    my teal = ink 0 109 106
+    my rust = ink 185 69 25
+    my navy = ink 27 50 74
+    my slate = ink 78 100 119
+    my white = ink 255 255 255
+    my dot p = fill teal: circle p 205
+    my diamond p =
+        paint pen(width=85, fill=just white, rust): polygon [
+            offset p 0 (-350), offset p 350 0, offset p 0 350, offset p (-350) 0
+        ]
+    text_at(align="start", ink=slate, pt 0 800, "重さ（g）")
+    dot: pt 21800 800
+    text_at(align="start", ink=teal, pt 22400 800, "肥料 A")
+    diamond: pt 28000 800
+    text_at(align="start", ink=rust, pt 28600 800, "肥料 B")
+    my panel start label fitted =
+        my x h = start + 2350 + h*4150
+        my y weight = 20400 - 1520*weight
+        fill ink(237, 244, 247): rect(pt(start, 2100), pt(start+17000, 4200))
+        text_at(ink=navy, size=1230, pt(start+8500, 3150), label)
+        for w in [0, 2, 4, 6, 8, 10]:
+            paint pen(width=36, ink 208 221 228): line(pt(start+1880, y w), pt(start+15300, y w))
+            text_at(align="end", ink=slate, size=880, pt(start+1350, y w), w.show)
+        my trend color i =
+            paint pen(width=105, color): line(pt(x 0, y fitted[i]), pt(x 3, y fitted[i+6]))
+        trend teal 0
+        trend rust 1
+        for h in 0..<4:
+            my i = 2*h
+            diamond: pt(x h, y observed[i+1])
+            dot: pt(x h, y observed[i])
+            text_at(ink=slate, pt(x h, 21500), h.show)
+        text_at(ink=navy, pt(start+8500, 23200), "日照（時間）")
+    panel 0 "y ~ x + group" left.fitted
+    panel 18000 "y ~ x * group" right.fitted

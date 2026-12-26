@@ -1,27 +1,36 @@
+use std::mark::stats::cell_label
 use std::stats::design::*
 use std::stats::group::*
 use std::stats::model::*
 use std::stats::regularized::*
-use mod models::{(~), numeric}
+use mod plants::*
 
-// Eight plants from ../2026-12-23-statistical-expressions.md.
-my plants = {
-    y:[3.0, 1, 5, 4, 7, 7, 9, 10],
-    x:numeric [0.0, 0, 1, 1, 2, 2, 3, 3],
-    group:["A", "B", "A", "B", "A", "B", "A", "B"]
-}
+my common = parallel plants
+my varying = separate plants
+my left = common.fit lm
+my right = varying.fit lm
 
-my relation {y, x, group} = y ~ x * group
-my model = relation plants
-
-my fit = model.fit lm
-say fit.fitted
+say "y ~ x + group　%{summary left}"
+say "y ~ x * group　%{summary right}"
 
 mod test sunlight:
-    my group_b_at_three_hours = [3.0, 1.0, 3.0] assert_eq model.rows[7]
+    my close expected actual =
+        my delta = actual - expected
+        if delta < 0.000001 and delta > -0.000001: ()
+        else: expected assert_eq actual
+
+    my expect fit a b =
+        my (x, y) = at_three fit
+        close a x
+        close b y
+
+    my common_slope = [3.0, 1.0] assert_eq common.rows[7]
+    my group_b_at_three_hours = [3.0, 1.0, 3.0] assert_eq varying.rows[7]
+    my parallel_lines = expect left 9.75 9.25
+    my crossing_lines = expect right 9.0 10.0
     my smaller_interaction =
-        my penalized = model.fit: ridge 1.0
-        assert (penalized.coefficients[3] < fit.coefficients[3])
+        my penalized = varying.fit: ridge 1.0
+        assert (penalized.coefficients[3] < right.coefficients[3])
     my different_plants =
-        my other = relation {y:[2.0, 3], x:numeric [1.0, 4], group:["A", "B"]}
+        my other = separate {y:[2.0, 3], x:numeric [1.0, 4], group:categorical ["A", "B"]}
         [4.0, 1.0, 4.0] assert_eq other.rows[1]
