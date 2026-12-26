@@ -70,6 +70,32 @@ def source(a, b, values):
         + f"my keys:list (list int) = {KEYS}\n"
     )
     return setup + r"""
+my id = a.ints 1
+my x = a.floats 2
+my flag = a.bools 4
+my reading = a.floats 5
+my step = map_int flag: \b -> if b: 1 else: 0
+my index = zip_int id step: \v i -> v+i
+my title = map_str index: \k -> "%{k}"
+my label = zip_str title (a.strings 3): \s name -> s+"/"+name
+my negative = map_bool id: \v -> v < 0
+my active = zip_bool negative flag: \neg yes -> neg or yes
+my scale = map_float step: \k -> k+0.5
+my adjusted = zip_float reading scale: \v r -> v*r
+my fallback = coalesce x reading
+my selected = if_else active adjusted fallback
+say: index.present
+say: index.filled 0
+say: label.present
+say: label.filled "∅"
+say: active.present
+say: active.filled false
+say: adjusted.present
+say: adjusted.filled 0.0
+say: fallback.present
+say: fallback.filled 0.0
+say: selected.present
+say: selected.filled 0.0
 for js in keys:
     my ks = js.map: \j -> 5-j
     my k = builtin::length js
@@ -102,6 +128,29 @@ for js in keys:
     say: ((a.join_semi js ks b).ints 0).required
     say: ((a.join_anti js ks b).ints 0).required
 """
+
+
+def derived(rows, values):
+    # Compute each row independently. In particular an absent flag is
+    # different from False, and a measured zero wins over the fallback.
+    columns = {k: [] for k in ("index", "label", "active", "adjusted", "fallback", "selected")}
+    for (key, x, name, flag), y in zip(rows, values, strict=True):
+        live = key is not None and flag is not None
+        index = key + int(flag) if live else None
+        label = f"{index}/{name}" if live and name is not None else None
+        active = (key < 0 or flag) if live else None
+        adjusted = y * (1.5 if flag else 0.5) if y is not None and flag is not None else None
+        fallback = x if x is not None else y
+        selected = None if active is None else (adjusted if active else fallback)
+        for col, cell in zip(
+            columns.values(), [index, label, active, adjusted, fallback, selected], strict=True
+        ):
+            col.append(cell)
+    for name, xs in columns.items():
+        yield f"{name} mask", [x is not None for x in xs]
+        pad = {"index": 0, "label": "∅", "active": False}.get(name, 0.0)
+        filled = [pad if x is None else x for x in xs]
+        yield name, ("[" + ", ".join(filled) + "]" if name == "label" else filled)
 
 
 def reference(a, b, values, js):
@@ -215,12 +264,19 @@ say: wide.format_delimited "\\t"
 def verify(binary, write_yu=None):
     a, b, values = tables()
     output = run(binary, source(a, b, values), write_yu, "dataframe_keys.yu")
-    cases = [(js, label, x) for js in KEYS for label, x in reference(a, b, values, js)]
+    cases = [("derived", label, x) for label, x in derived(a, values)]
+    cases.extend((js, label, x) for js in KEYS for label, x in reference(a, b, values, js))
     for line, (js, label, expected) in zip(output.splitlines(), cases, strict=True):
         actual = line if isinstance(expected, str) else json.loads(line)
         if label in ("means", "deviations"):
             ok = all(
                 math.isclose(x, y, rel_tol=2e-12, abs_tol=2e-12)
+                for x, y in zip(actual, expected, strict=True)
+            )
+        elif js == "derived" and not isinstance(expected, str):
+            # Equality alone would accept True as 1 and lose the sign of zero.
+            ok = all(
+                type(x) is type(y) and (x.hex() == y.hex() if isinstance(y, float) else x == y)
                 for x, y in zip(actual, expected, strict=True)
             )
         else:

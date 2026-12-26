@@ -144,6 +144,20 @@ my series_map f c =
         if c.present[i]: &out[i] = f c.values[i]
     $out
 
+// The output type fixes the padding even for an empty column. Missing
+// inputs never reach the callback (Statistics.DataFrame.cell_map).
+my mapped_values pad c f =
+    my mask = c.present
+    my xs = c.values
+    my n = same_length xs mask
+    my read i = if mask[i]: f xs[i] else: pad
+    [..(0..<n).map read]
+
+pub map_int c f = int_series {values:mapped_values 0 c f,present:c.present}
+pub map_float c f = float_series {values:mapped_values 0.0 c f,present:c.present}
+pub map_bool c f = bool_series {values:mapped_values false c f,present:c.present}
+pub map_str c f = str_series {values:mapped_values "" c f,present:c.present}
+
 my paired_length a b =
     my n = same_length a.values a.present
     my m = same_length b.values b.present

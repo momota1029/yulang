@@ -1,6 +1,44 @@
 use super::{aborts, execute, roots};
 
 #[test]
+fn mapping_to_a_predicate_keeps_an_unknown_row_out_of_both_branches() {
+    let source = r#"use std::stats::dataframe::*
+my d = dataframe [
+    masked_int_column "x" [0,-99,4,7] [true,false,true,true],
+    str_column "yes" ["A","B","C","D"],
+    str_column "no" ["a","b","c","d"]]
+my x = d.ints 0
+my positive i = if i < 0: builtin::abort "hidden" else: i > 0
+my active = map_bool x positive
+my scaled = map_float x: \n -> n*0.5
+my labels = map_str active: \b -> if b: "on" else: ""
+my sizes = map_int labels: \s -> s.len
+my result = active.if_else (d.strings 1) (d.strings 2)
+my skip _ = builtin::abort "unexpected call"
+my absent = map_str ((d.take_rows [1,1]).ints 0) skip
+my empty:float_series = map_float ((d.take_rows []).ints 0) skip
+active.options
+x.matching positive
+scaled.options
+labels.options
+sizes.options
+result.options
+(absent.options,empty.required)"#;
+    assert_eq!(
+        roots(source),
+        [
+            "[opt::just false, opt::nil, opt::just true, opt::just true]",
+            "[false, false, true, true]",
+            "[opt::just 0.0, opt::nil, opt::just 2.0, opt::just 3.5]",
+            r#"[opt::just "", opt::nil, opt::just "on", opt::just "on"]"#,
+            "[opt::just 0, opt::nil, opt::just 2, opt::just 2]",
+            r#"[opt::just "a", opt::nil, opt::just "C", opt::just "D"]"#,
+            "([opt::nil, opt::nil], [])",
+        ]
+    );
+}
+
+#[test]
 fn every_boolean_choice_and_fallback_agrees_with_optional_cells() {
     fn cells(values: &[Option<bool>]) -> String {
         let cells = values
@@ -242,18 +280,23 @@ my fail _ _ = builtin::abort "called before validation""#,
             ("x.zip_present w fail", "unequal column lengths"),
             ("zip_int y x fail", "unequal column lengths"),
             ("zip_bool x z fail", "unequal column lengths"),
+            (
+                r#"map_str z: \_ -> builtin::abort "called too early""#,
+                "unequal column lengths",
+            ),
         ],
     );
 }
 
 #[test]
-fn result_type_is_checked_even_when_both_operands_are_missing() {
+fn result_type_is_checked_even_when_all_inputs_are_missing() {
     use yu_core::effect::nominal::syntax::{Cause, Prelude};
     use yu_core::recursive::branch::Error;
     let lib = Prelude::standard().unwrap();
     for expression in [
         r#"x.zip_present x: \a b -> "wrong""#,
         r#"zip_bool x x: \a b -> a+b"#,
+        r#"map_str x: \a -> a"#,
     ] {
         let source = format!(
             "use std::stats::dataframe::*\nmy d = dataframe [opt_int_column \"n\" [nil]]\nmy x = d.ints 0\n{expression}"

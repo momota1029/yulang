@@ -44,6 +44,9 @@ say: mean price.observed
 - `c.required` は欠損があれば中止する。`c.filled x` は同じ型の値で補い、`c.observed` は観測値だけを元の順で返す。
 - `c.matching f` は観測値だけを判定し、欠損位置を偽にしたマスクを返す。
   `c.map_present f` は観測値だけを同じ型に変換する。`c.as_column name` でマスクごと表の列に戻せる。
+- 型を変えるときは `map_int c f`、`map_float c f`、`map_bool c f`、`map_str c f` で
+  結果の要素型を指定する。いずれも元の欠損位置を保つ。`map_bool` で作った真偽値の系列は
+  判定できない行を欠損のまま `if_else` に渡せる。
 - `c.zip_present other f` は同じ位置の 2 値を左から順に引数として渡し、`c` と同じ型の系列を返す。
   片方でも欠損ならその位置は欠損とし、両方を観測した行だけを先頭から 1 回ずつ計算する。
   入力の要素型は互いに異なってもよい。長さが違う場合は計算の前に中止する。

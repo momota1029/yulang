@@ -67,6 +67,24 @@ theorem cell_if_else (test : Column I Bool) (a b : Column I A) (i : I) :
       (cell test i).bind (fun c => if c then cell a i else cell b i) := by
   cases ht : test.present i <;> cases hv : test.values i <;> simp [cell, ifElse, ht, hv]
 
+/-- The output element type can change without changing the set of
+observed rows. The value used for padding is unobservable via cell. -/
+def mapPresent {B : Type} (a : Column I A) (f : A → B) (pad : B) : Column I B :=
+  ⟨fun i => if a.present i then f (a.values i) else pad, a.present⟩
+
+theorem cell_map {B : Type} (a : Column I A) (f : A → B) (pad : B) (i : I) :
+    cell (mapPresent a f pad) i = (cell a i).map f := by
+  cases h : a.present i <;> simp [cell, mapPresent, h]
+
+/-- A missing input to the predicate cannot silently choose the false
+branch. Each observed row is tested using its own value. -/
+theorem mapped_condition {B : Type} (x : Column I B) (p : B → Bool)
+    (a b : Column I A) (pad : Bool) (i : I) :
+    cell (ifElse (mapPresent x p pad) a b) i =
+      (cell x i).bind (fun v => if p v then cell a i else cell b i) := by
+  rw [cell_if_else, cell_map]
+  cases cell x i <;> rfl
+
 /-- Presence itself is always known, even when the payload is absent. -/
 def coalesce (a b : Column I A) : Column I A :=
   ifElse ⟨a.present, fun _ => true⟩ a b
