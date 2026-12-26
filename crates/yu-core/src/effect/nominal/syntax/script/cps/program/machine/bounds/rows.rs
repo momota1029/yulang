@@ -66,9 +66,15 @@ fn multiply(a: &[i64], b: &[i64], k: usize, m: usize, n: usize) -> Option<V> {
     let mut result = Vec::new();
     result.try_reserve_exact(m * n).ok()?;
     result.resize(m * n, 0.0);
-    dense::product(&mut result, a, &right, k, n);
-    if !result.iter().all(|v| v.is_finite()) {
-        return None;
+    // Check between groups of complete tiles. An early failure must
+    // not speculate an entire large product before replaying the map.
+    // Each group has at most 4 * MAX_CELLS multiply/add pairs.
+    let rows = 4 * (lanes::MAX_CELLS / right.len());
+    for (dst, src) in result.chunks_mut(rows * n).zip(a.chunks(rows * k)) {
+        dense::product(dst, src, &right, k, n);
+        if !dst.iter().all(|v| v.is_finite()) {
+            return None;
+        }
     }
     let words = result.into_iter().map(|v| v.to_bits() as i64).collect();
     Some(V::packed(Base::Float, words, Some(NonZeroUsize::new(n)?)))
