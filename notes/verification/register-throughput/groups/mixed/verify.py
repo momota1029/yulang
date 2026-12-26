@@ -181,6 +181,18 @@ def check_sales(before, after):
         ("", ".2", "3"), ("猫", "-.4", "1.2e-1"), ("NA", "7", "-0"),
         ("X", "134217729", "134217727"), ("猫", "+.5", "0.7"), ("", "2", "3.1"),
     ]
+    check_file(before, after, "rounded-sales", rows)
+
+    # More short names than direct slots. Repeat in both directions,
+    # mixing in a long key, empty fields, blank lines and a final tail.
+    keys = [f"item-{i}" for i in range(5000)] + ["", "key-longer-than-sixteen"]
+    rows = [(key, price, units) for order, price, units in [
+        (keys, "+.1", "-2.50"), (reversed(keys), "-.5", "7."), (keys, "2e-1", "3")
+    ] for key in order]
+    check_file(before, after, "many-keys", rows, newline="\r\n \t\r\n", end="")
+
+
+def check_file(before, after, case, rows, newline="\n", end="\n"):
     groups = {}
     for key, price, units in rows:
         n, qty, total = groups.get(key, (0, 0.0, 0.0))
@@ -190,13 +202,17 @@ def check_sales(before, after):
                        for key, (n, qty, total) in groups.items()).encode()
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / "sales.csv"
-        path.write_text("shop,price,units\n" + "".join(
-            f"{key},{price},{units}\n" for key, price, units in rows), encoding="utf-8")
+        lines = ["shop,price,units", *(f"{key},{price},{units}" for key, price, units in rows)]
+        path.write_bytes((newline.join(lines) + end).encode("utf-8"))
         for binary in (before, after):
             actual = run(binary, Path(__file__).with_name("table.yu").resolve(), "--", path)
             if actual != (0, expected, b""):
-                raise ValueError(f"sales {binary} got {actual!r}, expected {expected!r}")
-    print("rounded-sales ok", flush=True)
+                status, out, err = actual
+                i = next((i for i, (a, b) in enumerate(zip(out, expected)) if a != b),
+                         min(len(out), len(expected)))
+                raise ValueError(f"{case} {binary} exit={status} stderr={err[:512]!r} "
+                                 f"byte {i}: got {out[i:i+128]!r}, expected {expected[i:i+128]!r}")
+    print(f"{case} ok", flush=True)
 
 
 def main():
