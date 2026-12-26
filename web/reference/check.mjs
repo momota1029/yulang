@@ -65,6 +65,14 @@ function checkEdition(lang, base) {
     assert.ok(entry?.doc, lang + " " + symbol);
     assert.equal(/[ぁ-んァ-ヶ一-龯]/u.test(entry.doc), ja, lang + " " + symbol);
   }
+  for (const [file, name] of [
+    ["io/net.yu", "accept"], ["text/bytes.yu", "bytes"], ["text/config.yu", "section"],
+    ["text/parse.yu", "parse"], ["text/str.yu", "ref"],
+  ]) {
+    const entry = index.declarations.find(row => row.file === file && row.name === name);
+    assert.ok(entry?.doc, file);
+    assert.equal(/[ぁ-んァ-ヶ一-龯]/u.test(entry.doc), ja, lang + " " + file);
+  }
   const gallery = pages.get("gallery.html");
   assert.equal(lookup(index, ja ? "作品集" : "gallery").topics[0]?.link, "gallery.html");
   for (const [chapter, name] of Object.entries(projects)) {

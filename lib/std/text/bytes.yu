@@ -1,4 +1,4 @@
--- Only the conversion from str constructs bytes outside this module.
+-- このモジュールの外からbytesを直接作るには、strから変換する。
 pub type bytes with:
     struct self:
         data: list int

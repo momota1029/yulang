@@ -1,4 +1,5 @@
--- Text operations and public result types from Yulang2 std::text::str.
+// Text operations and public result types from Yulang2 std::text::str.
+-- 文字列を行に分ける、部分文字列を置き換えるなどの操作を提供する。
 pub type ref with:
     pub r.lines = std::text::str::line_view r
     pub r.replace_once pattern replacement =

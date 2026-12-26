@@ -116,5 +116,10 @@
   "指定した正のマス数だけ休符を置く。": "Insert a rest lasting a positive number of cells.",
   "和音や調律、休符を保ったまま手持ちの譜面を演奏に送る。": "Send a score to the performance, preserving its chords, tuning and rests.",
   "演奏で受け取った音符、休符、譜面を順につなぎ、一つの譜面にする。": "Collect notes, rests and phrases from a performance into one score in order.",
-  "音符、休符、譜面を受け取るたびに集計値を更新し、最後の値を返す。": "Update an accumulator once per note, rest or phrase and return its final value."
+  "音符、休符、譜面を受け取るたびに集計値を更新し、最後の値を返す。": "Update an accumulator once per note, rest or phrase and return its final value.",
+  "ホストは同じacceptの継続を複数回再開し、リクエストを順に渡せる。": "The host may resume the same accept continuation for several requests.",
+  "このモジュールの外からbytesを直接作るには、strから変換する。": "Outside this module, construct bytes by converting a str.",
+  "設定ファイルのキーと値を入力順に保持する。同じ節を開き直しても前のキーは残る。": "Keep key-value pairs in file order. Reopening a section preserves its keys.",
+  "文字列の先頭から入力を読み、位置の記録や復元、失敗の報告を行う。": "Parse a string from the start, save and restore positions, and report failures.",
+  "文字列を行に分ける、部分文字列を置き換えるなどの操作を提供する。": "View a string as lines, replace a substring, and perform other text operations."
 }

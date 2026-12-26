@@ -1,4 +1,5 @@
--- Prefix parsers for strings. See Yulang2 lib/std/text/parse.yu and §9.
+// Prefix parsers for strings. See Yulang2 lib/std/text/parse.yu and §9.
+-- 文字列の先頭から入力を読み、位置の記録や復元、失敗の報告を行う。
 pub act parse 'item 'err 'pos 'snap:
     pub item: () -> 'item
     pub fail: 'err -> never
