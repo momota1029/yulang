@@ -356,3 +356,63 @@ fn documented_examples_keep_later_declarations_and_members() {
         }
     }
 }
+
+#[test]
+fn dedented_leading_docs_return_to_their_statement_sequence() {
+    use crate::SyntaxKind::*;
+    for previous in [
+        "my f =\n    x",
+        "pub type list 'a with:\n    pub xs.len = length xs",
+        "pub f r = case r:\n    ok x -> x\n    err e -> e",
+        "pub f r = catch r:\n    x -> x",
+        "pub f =\n    if cond:\n        x\n    else:\n        y",
+        "pub act a:\n    pub f x = x",
+    ] {
+        let source = format!("{previous}\n\n// ordinary\n-- leading\npub next x = x\n");
+        let tree = clean(&source);
+        let docs: Vec<_> = tree
+            .children()
+            .filter(|n| n.kind() == DocCommentDeclaration)
+            .collect();
+        assert_eq!(docs.len(), 1, "{source:?}");
+        assert_eq!(docs[0].to_string(), "-- leading");
+        assert_eq!(docs[0].next_sibling().unwrap().kind(), BindingStatement);
+    }
+}
+
+#[test]
+fn nested_dedent_hands_the_block_doc_to_the_enclosing_statement() {
+    use crate::SyntaxKind::*;
+    let tree = clean(
+        "my outer =\n    my inner =\n        x\n    ---\n    body\n    ---\n    my later = y\n    later\n",
+    );
+    let doc = tree
+        .descendants()
+        .find(|n| n.kind() == DocCommentDeclaration)
+        .unwrap();
+    assert_eq!(doc.parent().unwrap().kind(), Statement);
+    assert_eq!(
+        doc.parent().unwrap().parent().unwrap().kind(),
+        IndentedStatementBlock
+    );
+    assert_eq!(doc.to_string(), "---\n    body\n    ---");
+}
+
+#[test]
+fn dedented_dash_comments_in_expressions_are_not_documents() {
+    use crate::SyntaxKind::*;
+    for source in [
+        "my f = g(case x:\n    x -> x\n-- argument\n)\n",
+        "my f = case x:\n    x -> x\n    -- arm\n    y -> y\n",
+        "my f =\n    x\n  -- between baselines\nmy g = y\n",
+        "my f = g(if c:\n    x\n-- argument\n)\n",
+    ] {
+        let tree = clean(source);
+        assert!(
+            !tree
+                .descendants()
+                .any(|n| n.kind() == DocCommentDeclaration),
+            "{source:?}"
+        );
+    }
+}

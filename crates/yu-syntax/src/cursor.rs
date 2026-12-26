@@ -233,7 +233,7 @@ impl<'a, 'source, 'operators> SyntaxIn<'a, 'source, 'operators> {
         item: &mut crate::lexical::item::Item,
         origin: usize,
     ) {
-        if self.recover.statement_depth == 0 {
+        if self.recover.statement_bases.is_empty() {
             return;
         }
         let baseline = self.recover.statement_indent;
@@ -261,15 +261,16 @@ impl<'a, 'source, 'operators> SyntaxIn<'a, 'source, 'operators> {
     pub(crate) fn with_statement(
         mut self,
         indentation: usize,
+        baseline: usize,
         body: impl FnOnce(SyntaxIn<'_, 'source, 'operators>) -> crate::handoff::NormalizedExit,
     ) -> crate::handoff::NormalizedExit {
         let previous = self.recover.statement_indent;
         self.recover.statement_indent = indentation;
-        self.recover.statement_depth += 1;
+        self.recover.statement_bases.push(baseline);
         let mut exit = body(self.rb());
-        self.recover.statement_depth -= 1;
+        self.recover.statement_bases.pop();
         self.recover.statement_indent = previous;
-        let boundary = if self.recover.statement_depth == 0 {
+        let boundary = if self.recover.statement_bases.is_empty() {
             // A resource-limit handoff survives every nested owner, then becomes
             // an ordinary unread statement again at the root sequence.
             self.recover.nesting_boundary = None;
@@ -326,14 +327,14 @@ impl<'a, 'source, 'operators> SyntaxIn<'a, 'source, 'operators> {
         });
         self.recover.delimiter = DelimiterScope {
             baseline: unmatched.then_some(self.recover.statement_indent),
-            statement_depth: Some(self.recover.statement_depth),
+            statement_depth: Some(self.recover.statement_bases.len()),
         };
         let mut exit = body(self.rb(), previous);
         self.recover.delimiter = previous;
         // A matched parent in the same statement shields its contents. Across
         // statement nesting, retain the boundary until that statement returns;
         // otherwise its expression tail could consume the declaration again.
-        if previous.statement_depth == Some(self.recover.statement_depth) {
+        if previous.statement_depth == Some(self.recover.statement_bases.len()) {
             exit.restore_delimiter_boundary(self.recover.nesting_boundary.or(previous.baseline));
         }
         exit
@@ -352,10 +353,21 @@ impl<'a, 'source, 'operators> SyntaxIn<'a, 'source, 'operators> {
         &mut self,
         operation: impl FnOnce(LexIn<'_, 'source, '_, 'operators>) -> Option<O>,
     ) -> Option<O> {
+        self.token_with_statement_bases(|lex, _| operation(lex))
+    }
+
+    // A dedent can return to any enclosing statement sequence, but
+    // a delimiter shields all statements outside the current argument.
+    pub(crate) fn token_with_statement_bases<O>(
+        &mut self,
+        operation: impl FnOnce(LexIn<'_, 'source, '_, 'operators>, &[usize]) -> Option<O>,
+    ) -> Option<O> {
+        let depth = self.recover.delimiter.statement_depth.unwrap_or(0);
+        let bases = &self.recover.statement_bases[depth..];
         let mut view = LexRecover::new(self.recover.operators);
         view.unmatched_baseline = self.recover.delimiter.baseline;
         let mut i: LexIn = In::new(self.source, &mut view, ());
-        i.token(operation)
+        i.token(|lex| operation(lex, bases))
     }
 
     pub(crate) fn map<P, F, O1, O2>(self, parser: P, map: F) -> Option<O2>
@@ -402,7 +414,7 @@ pub(crate) struct Recover<'operators> {
     unmatched: Option<crate::lexical::unmatched::UnmatchedOpeners>,
     delimiter: DelimiterScope,
     statement_indent: usize,
-    statement_depth: usize,
+    statement_bases: Vec<usize>,
     nesting_boundary: Option<usize>,
 }
 
@@ -464,7 +476,7 @@ impl<'operators> Recover<'operators> {
             unmatched: None,
             delimiter: DelimiterScope::default(),
             statement_indent: 0,
-            statement_depth: 0,
+            statement_bases: Vec::new(),
             nesting_boundary: None,
         }
     }
