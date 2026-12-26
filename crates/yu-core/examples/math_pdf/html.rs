@@ -32,7 +32,9 @@ p math[display=inline]{margin-inline:0}
    The browser discards it at either edge of a wrapped line. */
 [data-math-gap]{word-spacing:.25em;line-height:0}
 [data-math-gap]::before{content:' ';white-space:normal;font-size:0;word-spacing:inherit}
-[data-formula]{display:inline-block;position:relative;line-height:0;white-space:nowrap}
+/* A formula starts a new inline formatting context. Only the paragraph
+   takes a first-line indent, never the SVG or its selection overlay. */
+[data-formula]{display:inline-block;position:relative;line-height:0;white-space:nowrap;text-indent:0}
 [data-formula]>svg{display:inline;margin:0;overflow:visible;max-width:none;pointer-events:none;-webkit-user-select:none;user-select:none}
 /* Even an empty MathML box can contribute a minimum width in Firefox. */
 [data-formula]>math{position:absolute;left:0;top:0;display:inline-block;width:0;height:0;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;pointer-events:none;-webkit-user-select:none;user-select:none}
