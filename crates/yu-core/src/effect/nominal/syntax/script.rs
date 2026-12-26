@@ -1678,6 +1678,7 @@ struct Driver<'a> {
     record_arms: patterns::RecordArms,
     tagged_product_annotations: patterns::TaggedProductAnnotations,
     chains: expression::Chains,
+    single_arms: rustc_hash::FxHashMap<Node, control::SingleArm>,
     strings: rustc_hash::FxHashMap<Node, Rc<[super::format::Chunk]>>,
     statements: rustc_hash::FxHashMap<Node, bindings::LocalStep>,
     lambda_references: bindings::LambdaReferences,

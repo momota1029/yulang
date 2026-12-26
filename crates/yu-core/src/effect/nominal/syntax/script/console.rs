@@ -30,6 +30,7 @@ impl Prelude {
             record_arms: Default::default(),
             tagged_product_annotations: Default::default(),
             chains: Default::default(),
+            single_arms: Default::default(),
             strings: Default::default(),
             statements: Default::default(),
             lambda_references: Default::default(),

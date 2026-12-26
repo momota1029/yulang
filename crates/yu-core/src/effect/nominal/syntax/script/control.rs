@@ -89,15 +89,67 @@ impl Prelude {
     }
 }
 
+// An if without elsif has a fixed set of sites. Its conditions, values
+// and jump targets must still be compiled in each caller's environment.
+#[derive(Clone)]
+pub(super) struct SingleArm {
+    condition: Node,
+    body: Node,
+    fallback: Option<Node>,
+}
+
 impl Driver<'_> {
+    fn conditional_arms<T>(
+        &mut self,
+        n: &Node,
+        mut arm: impl FnMut(&mut Self, &Node, &Node) -> Check<T>,
+    ) -> Check<(Arms<T>, Option<Node>)> {
+        if self.depth == 0 || n.text_range().is_empty() {
+            return branches(n, |test, body| arm(self, &test, &body));
+        }
+        if let Some((site, saved)) = self.single_arms.get_key_value(n)
+            // Equal green nodes at the same offset can have different roots.
+            && site.ancestors().last() == n.ancestors().last()
+        {
+            let SingleArm {
+                condition,
+                body,
+                fallback,
+            } = saved.clone();
+            let result = arm(self, &condition, &body)?;
+            return Ok((std::iter::once(result).chain(Vec::new()), fallback));
+        }
+        // Preserve the order of diagnostics even on malformed later arms.
+        // Store only after the original traversal has succeeded.
+        let mut pair = None;
+        let (pending, fallback) = branches(n, |condition, body| {
+            let result = arm(self, &condition, &body)?;
+            pair = Some((condition, body));
+            Ok(result)
+        })?;
+        if pending.size_hint().1 == Some(1)
+            && let Some((condition, body)) = pair
+        {
+            // Keep the original key and its sites together on a root collision.
+            self.single_arms
+                .entry(n.clone())
+                .or_insert_with(|| SingleArm {
+                    condition,
+                    body,
+                    fallback: fallback.clone(),
+                });
+        }
+        Ok((pending, fallback))
+    }
+
     pub(super) fn conditional(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         // Keep a flat sequence even for a long elsif chain. A taken
         // arm skips all the remaining tests and their merge code.
         // Borrow the caller's names for a plain arm. Blocks, closures
         // and with clauses already copy the scope in expr.
-        let (pending, fallback) = branches(n, |condition, body| {
-            let bit = self.condition_expr(env, &condition)?;
-            self.begin_choice(bit, n, |d| d.expr(env, &body))
+        let (pending, fallback) = self.conditional_arms(n, |d, condition, body| {
+            let bit = d.condition_expr(env, condition)?;
+            d.begin_choice(bit, n, |d| d.expr(env, body))
         })?;
         let (just, mut value) = match fallback {
             Some(other) => (None, self.expr(env, &other)?),
@@ -675,4 +727,48 @@ pub(super) fn boolean_arm_bodies(block: &Node) -> Option<[Node; 2]> {
     }
     let [no, yes] = bits;
     Some([no?, yes?])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_conditionals_keep_their_own_root_and_revisit_the_arm() {
+        let lib = Prelude::standard().unwrap();
+        let mut driver = lib.driver().unwrap();
+        driver.depth = 1;
+        let original = lib.surface("if true { 3 } else { 5 }".into()).unwrap().root;
+        let conditional = original
+            .descendants()
+            .find(|n| n.kind() == K::IfExpression)
+            .unwrap();
+        // Deliberately share a green subtree at the same offset in two roots.
+        let wrap = || {
+            Node::new_root(rowan::GreenNode::new(
+                K::Root.into(),
+                [conditional.green().into_owned().into()],
+            ))
+        };
+        let left = wrap();
+        let right = wrap();
+        assert_ne!(left, right);
+        assert_eq!(left.first_child(), right.first_child());
+        let mut visits = 0;
+        for root in [&left, &left, &right, &left] {
+            let n = root.first_child().unwrap();
+            let (arms, fallback) = driver
+                .conditional_arms(&n, |_, test, body| {
+                    visits += 1;
+                    assert_eq!(test.ancestors().last().as_ref(), Some(root));
+                    assert_eq!(body.ancestors().last().as_ref(), Some(root));
+                    Ok(visits)
+                })
+                .unwrap();
+            assert!(arms.eq([visits]));
+            assert_eq!(fallback.unwrap().ancestors().last().as_ref(), Some(root));
+        }
+        assert_eq!(visits, 4);
+        assert_eq!(driver.single_arms.len(), 1);
+    }
 }
