@@ -3,9 +3,20 @@ pub infix (within) 4.0.0 4.0.1 = \center -> \radius ->
 
 pub infix (matches) 3.0.0 3.0.1 = \actual -> \target -> target.accepts actual
 
-pub lazy infix (should_match) 1.0.0 1.0.1 = \a -> \b -> assertion::assert: \() -> case (a(), b()):
-    (actual, target) ->
-        if actual matches target: true
-        else:
-            say "expected %{target.label}, got %{actual}"
-            false
+pub lazy infix (should_match) 1.0.0 1.0.1 = \actual -> \expected ->
+    assertion::assert: \() -> check actual() expected()
+
+pub lazy infix (raises) 1.0.0 1.0.1 = \(action: () -> [_] _) -> \expected ->
+    assertion::assert: \() ->
+        my target = expected()
+        case (target.wrap: action()):
+            err issue -> check issue target
+            ok _ ->
+                say "expected %{target.label}, but the call returned normally"
+                false
+
+my check actual target =
+    if actual matches target: true
+    else:
+        say "expected %{target.label}, got %{actual}"
+        false

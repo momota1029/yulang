@@ -11,6 +11,32 @@ Status: Draft
 `10 within 2` が返すレコードには、判定関数と失敗時に使う文字列が入る。
 `should_match` はテストの実行時に両辺を一度ずつ評価する。この三語は作例内の定義である。
 
+## エラーの期待値
+
+[鍵の作例](../../examples/infix/errors.yu)は `yulang test examples/infix/errors.yu` で試せる。
+2026-12-26 のユーザー決定に従い、捕まえるエラー型を期待値の定義に置く。
+
+```yulang
+use mod checks::raises
+
+my missing key =
+    my accepts issue = case issue:
+        key_err::missing actual -> key == actual
+        _ -> false
+    {wrap: key_err::wrap, accepts, label: "missing %{key.debug}"}
+
+mod test keys:
+    my unknown = lookup "lost" raises missing "lost"
+```
+
+`missing "lost"` は名前を付けて再利用できる。`raises` は作例の遅延中置演算子で、
+通常実行では両辺を評価しない。テストでは先に右辺を一度評価し、得た `wrap` の中で左辺を一度実行する。
+正常終了なら失敗、エラーなら `accepts` で種類と引数を調べる。`label` は失敗時の表示に使う。
+
+同じ作例の `with_default` は `catch` で `missing` だけを 0 に置き換える。
+`denied` は呼び出し側に残るので、`with_default "root" raises denied "root"` も試せる。
+正常な戻り値を調べる補助関数 `expect_value` では `key_err::wrap` で結果を値にする。
+
 ## 処理の範囲
 
 ファイル先頭の `infix` と `lazy infix` の宣言、およびファイル直下の `use` で直接の子ファイルから
@@ -26,3 +52,9 @@ Status: Draft
 左右を結合力でまとめた後の `a op b` は、通常なら `(f a) b`、遅延なら
 `(f (\() -> a)) (\() -> b)` に対応する。後者で引数の計算が走るのは本体がその関数を呼ぶときである。
 必要な計算は既存の関数抽象と適用で表せる。構文木からの変換、結合力の選択、Rust の評価との対応は未証明。
+
+`raises` の左辺を受ける `() -> [_] _` は[章5.4–5.5](../../spec/05-effects.md)の
+コールバックの指定である。実際に処理する操作は期待値が選んだ `E::wrap` で決まる。
+[ErrorEffects](../../lean/Yulang/ErrorEffects.lean) の `wrap` は該当する要求をエラー値に変え、
+それ以外の要求を外に送る。`from` で結んだ型を含む場合は `wrapFrom` に対応する。
+この作例のために核の操作は追加しない。

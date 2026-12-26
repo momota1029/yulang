@@ -255,30 +255,31 @@ mod test group:
     assert!(out.stderr.is_empty());
 }
 
-#[test]
-fn imported_assertion_keeps_the_expected_value_and_the_failing_test_line() {
-    let dir = std::env::temp_dir().join(format!("yu-check-infix-{}", std::process::id()));
-    fs::create_dir(&dir).unwrap();
-    let entry = dir.join("main.yu");
+fn with_checks(command: &str, src: &str) -> Output {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("main.yu");
     fs::write(
-        dir.join("checks.yu"),
+        dir.path().join("checks.yu"),
         include_str!("../../../examples/infix/checks.yu"),
     )
     .unwrap();
-    fs::write(
-        &entry,
+    fs::write(&entry, src).unwrap();
+    Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .arg(command)
+        .arg(entry)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn imported_assertion_keeps_the_expected_value_and_the_failing_test_line() {
+    let out = with_checks(
+        "test",
         concat!(
             include_str!("../../../examples/infix/main.yu"),
             "    my too_far = 13 should_match target\n"
         ),
-    )
-    .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_yulang"))
-        .arg("test")
-        .arg(&entry)
-        .output()
-        .unwrap();
-    fs::remove_dir_all(dir).unwrap();
+    );
     let text = String::from_utf8(out.stderr).unwrap();
     assert_eq!(out.status.code(), Some(1), "{text}");
     assert_eq!(out.stdout, b"test result: 3 passed; 1 failed\n", "{text}");
@@ -290,4 +291,91 @@ fn imported_assertion_keeps_the_expected_value_and_the_failing_test_line() {
     ] {
         assert!(text.contains(message), "{text}");
     }
+}
+
+const ERRORS: &str = include_str!("../../../examples/infix/errors.yu");
+
+#[test]
+fn raises_checks_the_variant_and_payload_and_requires_an_error() {
+    let cases = r#"    my wrong_key = lookup "else" raises absent
+    my denied_key = lookup "root" raises absent
+    my returned = lookup "home" raises absent
+    my fatal = {builtin::abort "bug"; 42} raises absent
+"#;
+    let out = with_checks("test", &format!("{ERRORS}{cases}"));
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert_eq!(out.stdout, b"test result: 5 passed; 4 failed\n", "{text}");
+    let mut failures = text.split("FAIL keys::").skip(1);
+    for (line, message) in cases.lines().zip([
+        r#"expected missing "lost", got missing "else""#,
+        r#"expected missing "lost", got denied "root""#,
+        r#"expected missing "lost", but the call returned normally"#,
+        "runtime error: bug",
+    ]) {
+        let failure = failures.next().unwrap();
+        assert!(
+            failure.contains(line) && failure.contains(message),
+            "{failure}"
+        );
+    }
+}
+
+#[test]
+fn raises_selects_the_handler_before_forcing_the_call_and_skips_both_in_run() {
+    let expr = r#"{say "call"; lookup "else"} raises {say "target"; missing "lost"}"#;
+    let run = with_checks(
+        "run",
+        &format!("{ERRORS}\nmy skipped = {expr}\nsay \"done\""),
+    );
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(run.stdout, b"done\n");
+
+    let test = with_checks("test", &format!("{ERRORS}    my traced = {expr}\n"));
+    let text = String::from_utf8(test.stderr).unwrap();
+    assert_eq!(test.status.code(), Some(1), "{text}");
+    assert!(text.ends_with(
+        "  captured stdout:\n    target\n    call\n    expected missing \"lost\", got missing \"else\"\n"
+    ), "{text}");
+}
+
+#[test]
+fn raises_uses_the_selected_family_and_keeps_unrelated_errors_visible() {
+    let db = r#"
+error db_err:
+    timeout int
+
+my delayed n = if n == 0: 42 else: fail db_err::timeout n
+my timed_out limit =
+    my accepts issue = case issue:
+        db_err::timeout n -> n == limit
+    {wrap: db_err::wrap, accepts, label: "timeout %{limit}"}
+
+mod test db:
+    my timeout = delayed 1 raises timed_out 1
+    my outer = case (db_err::wrap: delayed 1 raises absent):
+        err(db_err::timeout n) -> 1 assert_eq n
+        _ -> assert false
+"#;
+    let src = format!("{ERRORS}{db}");
+    let out = with_checks("test", &src);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, b"test result: 7 passed; 0 failed\n");
+
+    let leaked = "    my unhandled = delayed 1 raises absent";
+    let out = with_checks("test", &format!("{src}{leaked}"));
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert!(!out.status.success() && out.stdout.is_empty(), "{text}");
+    assert!(
+        text.contains(r#"Unhandled("db_err::timeout")"#) && text.contains(leaked),
+        "{text}"
+    );
 }

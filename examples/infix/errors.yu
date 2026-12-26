@@ -1,0 +1,42 @@
+use mod checks::raises
+
+error key_err:
+    missing str
+    denied str
+
+my lookup key = case key:
+    "home" -> 42
+    "root" -> fail key_err::denied key
+    _ -> fail key_err::missing key
+
+my with_default key = catch lookup key:
+    key_err::missing _, _ -> 0
+    value -> value
+
+my missing key =
+    my accepts issue = case issue:
+        key_err::missing actual -> key == actual
+        _ -> false
+    {wrap: key_err::wrap, accepts, label: "missing %{key.debug}"}
+
+my denied key =
+    my accepts issue = case issue:
+        key_err::denied actual -> key == actual
+        _ -> false
+    {wrap: key_err::wrap, accepts, label: "denied %{key.debug}"}
+
+my absent = missing "lost"
+
+mod test keys:
+    my unknown = lookup "lost" raises missing "lost"
+    my propagated = (lookup "lost" + 1) raises absent
+
+    my expect_value key expected = case (key_err::wrap: with_default key):
+        ok value -> expected assert_eq value
+        err issue ->
+            say "expected %{expected}, got %{issue}"
+            assert false
+
+    my found = expect_value "home" 42
+    my fallback = expect_value "lost" 0
+    my still_denied = with_default "root" raises denied "root"
