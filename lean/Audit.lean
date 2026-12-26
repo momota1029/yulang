@@ -4756,6 +4756,9 @@ run_cmd do
 #print axioms Yulang.ParametricCasts.Rule.check_exact
 #print axioms Yulang.ParametricCasts.Rule.substitution_nonincrease
 #print axioms Yulang.ParametricCasts.Rule.fire_exact
+#print axioms Yulang.ParametricCasts.uniqueDirect_iff
+#print axioms Yulang.ParametricCasts.Rule.overlaps_ground_iff
+#print axioms Yulang.ParametricCasts.Examples.specialized_unbox_overlaps
 #print axioms Yulang.ParametricCasts.path_size
 #print axioms Yulang.ParametricCasts.path_over
 #print axioms Yulang.ParametricCasts.boundedTerms_exact

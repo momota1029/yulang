@@ -231,6 +231,43 @@ theorem Rule.fire_exact (rule : Rule) (valid : rule.Valid) (source target : Term
     rule.fire source = some target ↔ rule.Instantiates source target :=
   ⟨rule.fire_sound source target, rule.fire_complete valid source target⟩
 
+/-- §6.5. Independent substitutions for distinct declarations must agree on
+both ends of one ground edge. This says nothing about indirect paths. -/
+def Rule.Overlaps (a b : Rule) : Prop :=
+  ∃ s t, Ground s ∧ Ground t ∧ a.Instantiates s t ∧ b.Instantiates s t
+
+/-- Even two syntactically equal declarations occupy different slots. A
+re-export of one declaration uses the same slot as the original. -/
+def UniqueDirect (rules : List Rule) : Prop :=
+  ∀ i j : Fin rules.length, (rules.get i).Overlaps (rules.get j) → i = j
+
+theorem uniqueDirect_iff (rules : List Rule) (valid : Valid rules) :
+    UniqueDirect rules ↔
+      ∀ (i j : Fin rules.length) (s t : Term), Ground s → Ground t →
+        (rules.get i).fire s = some t → (rules.get j).fire s = some t → i = j := by
+  have exactAt (i : Fin rules.length) (s t : Term) :=
+    (rules.get i).fire_exact (valid _ (List.get_mem rules i)) s t
+  constructor
+  · intro unique i j s t gs gt hi hj
+    exact unique i j ⟨s, t, gs, gt, (exactAt i s t).mp hi, (exactAt j s t).mp hj⟩
+  · rintro unique i j ⟨s, t, gs, gt, hi, hj⟩
+    exact unique i j s t gs gt ((exactAt i s t).mpr hi) ((exactAt j s t).mpr hj)
+
+/-- The common case of a generic rule and a fully specialized one can
+be decided by a single forward match, before checking any use. -/
+theorem Rule.overlaps_ground_iff (a b : Rule) (valid : a.Valid)
+    (gs : Ground b.source) (gt : Ground b.target) :
+    a.Overlaps b ↔ a.fire b.source = some b.target := by
+  rw [a.fire_exact valid]
+  constructor
+  · rintro ⟨s, t, _, _, ha, σ, hs, ht⟩
+    rw [ground_subst _ gs] at hs
+    rw [ground_subst _ gt] at ht
+    exact hs.symm ▸ ht.symm ▸ ha
+  · intro ha
+    exact ⟨b.source, b.target, gs, gt, ha, fun _ => b.source,
+      ground_subst _ gs _, ground_subst _ gt _⟩
+
 def Step (rules : List Rule) (source target : Term) : Prop :=
   ∃ rule ∈ rules, rule.Instantiates source target
 
