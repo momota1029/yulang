@@ -1099,11 +1099,22 @@ impl Prelude {
             d.attached.declare(&role, &d.effects.catalog, &d.types)?;
         }
         d.attached.validate_parents()?;
-        for (node, name, position, repr) in structures {
+        for (node, name, position, repr) in &structures {
             if let Some(repr) = repr {
-                d.structure_members(&node, &repr, &name, position)?;
+                d.structure_members(node, repr, name, *position)?;
             } else {
-                d.structure(&node, name, position)?;
+                let repr = d.structure_header(node, name)?;
+                d.structure_members(node, &repr, name, *position)?;
+            }
+        }
+        // All nominal identities are now available, even in a flat
+        // script without the linked module annotation table. Check the
+        // user's field declarations, not synthesized or bundled shapes.
+        for (node, name, _, _) in structures {
+            if node.ancestors().last().as_ref() == Some(&root)
+                || link.as_ref().is_some_and(|l| l.source_of(&node).is_some())
+            {
+                d.check_structure_field_names(&node, &name)?;
             }
         }
         for (name, sum) in sums {

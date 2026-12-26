@@ -63,6 +63,148 @@ fn compound_arrow_names_are_checked_by_both_machines() {
 }
 
 #[test]
+fn a_missing_operation_is_rejected_before_translation() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let library = Prelude::standard().unwrap();
+    let prefix = "act ask:\n    our get: () -> int\n";
+    for (header, tail) in [
+        ("our f()=ask::missing()", "say 1"),
+        ("our f(): [ask] int=ask::missing()", "say 1"),
+        ("our f()=ask::missing()", "say: f()"),
+    ] {
+        let source = format!("{prefix}{header}\n{tail}");
+        let issue = library
+            .compile_script(source.clone().into())
+            .err()
+            .expect(&source);
+        let start = source.find("ask::missing").unwrap();
+        assert_eq!(issue.cause, Cause::Unknown("missing".into()), "{source}");
+        assert_eq!(issue.range, start..start + 3, "{source}");
+        let Err(Error::Script(cps)) = library.compile_cps_program_at(source.clone().into(), None)
+        else {
+            panic!("expected a source diagnostic for {source}");
+        };
+        assert_eq!(cps.cause, issue.cause, "{source}");
+        assert_eq!(cps.range, issue.range, "{source}");
+    }
+    let good = format!(
+        "{prefix}our f()=ask::get()\nsay: catch f():\n    ask::get(), k -> k 7\n    v -> v"
+    );
+    check(&good, "7\n");
+}
+
+#[test]
+fn missing_enum_constructors_precede_cps_translation() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let library = Prelude::standard().unwrap();
+    for (header, name, first_tail) in [
+        ("enum e:\n    c\n", "e", "::missing"),
+        ("mod o:\n    our enum e:\n        c\n", "o::e", "::e"),
+        (
+            "mod o:\n    our enum e:\n        c\nuse o::e as k\n",
+            "k",
+            "::missing",
+        ),
+    ] {
+        for tail in ["say 1", "say: f()"] {
+            let source = format!("{header}our f()={name}::missing()\n{tail}");
+            let issue = library
+                .compile_script(source.clone().into())
+                .err()
+                .expect(&source);
+            let start = source.rfind(&format!("{name}::missing")).unwrap()
+                + name.find("::").unwrap_or(name.len());
+            assert_eq!(issue.cause, Cause::Unknown("missing".into()), "{source}");
+            assert_eq!(issue.range, start..start + first_tail.len(), "{source}");
+            let Err(Error::Script(cps)) =
+                library.compile_cps_program_at(source.clone().into(), None)
+            else {
+                panic!("expected a source diagnostic for {source}");
+            };
+            assert_eq!(cps.cause, issue.cause, "{source}");
+            assert_eq!(cps.range, issue.range, "{source}");
+        }
+    }
+    check(
+        "enum e:\n    c\nour f()=case e::c: e::c -> 7\nsay: f()",
+        "7\n",
+    );
+}
+
+#[test]
+fn closed_structure_field_names_precede_cps_translation() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let library = Prelude::standard().unwrap();
+    for source in [
+        "struct s {x:missing}\nsay 1",
+        "struct s (missing)\nsay 1",
+        "struct s {x:list missing}\nsay 1",
+        "struct s {f: () -> missing}\nsay 1",
+        "struct s {f: missing -> int}\nsay 1",
+        "type s with:\n    struct self {x:missing}\nsay 1",
+    ] {
+        let issue = library.compile_script(source.into()).err().expect(source);
+        let start = source.rfind("missing").unwrap();
+        assert_eq!(issue.cause, Cause::Unknown("missing".into()), "{source}");
+        assert_eq!(issue.range, start..start + 7, "{source}");
+        let Err(Error::Script(cps)) = library.compile_cps_program_at(source.into(), None) else {
+            panic!("expected a source diagnostic for {source}");
+        };
+        assert_eq!(cps.cause, issue.cause, "{source}");
+        assert_eq!(cps.range, issue.range, "{source}");
+    }
+    check("struct s {x:int}\nsay: (s {x:7}).x", "7\n");
+}
+
+#[test]
+fn a_type_alias_is_not_a_value_namespace_before_cps_translation() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let library = Prelude::standard().unwrap();
+    for tail in ["say 1", "say: f()"] {
+        let source = format!("enum e:\n    c\ntype te=e\nour f()=te::c\n{tail}");
+        let start = source.rfind("te::c").unwrap();
+        let issue = library
+            .compile_script(source.clone().into())
+            .err()
+            .expect(&source);
+        assert_eq!(issue.cause, Cause::Unknown("te".into()));
+        assert_eq!(issue.range, start..start + 2);
+        let Err(Error::Script(cps)) = library.compile_cps_program_at(source.into(), None) else {
+            panic!("expected a type-alias namespace error");
+        };
+        assert_eq!(cps.cause, issue.cause);
+        assert_eq!(cps.range, issue.range);
+    }
+}
+
+#[test]
+fn enum_payload_type_names_precede_cps_translation() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let library = Prelude::standard().unwrap();
+    for source in [
+        "enum e:\n    c missing\nsay 1",
+        "enum e:\n    c list missing\nsay 1",
+        "enum e:\n    c {x:missing}\nsay 1",
+        "enum e:\n    c int missing\nsay 1",
+        "mod o:\n    my missing=7\n    our enum e:\n        c missing\nsay 1",
+    ] {
+        let issue = library.compile_script(source.into()).err().expect(source);
+        let start = source.rfind("missing").unwrap();
+        assert_eq!(issue.cause, Cause::Unknown("missing".into()), "{source}");
+        assert_eq!(issue.range, start..start + 7, "{source}");
+        let Err(Error::Script(cps)) = library.compile_cps_program_at(source.into(), None) else {
+            panic!("expected a source diagnostic for {source}");
+        };
+        assert_eq!(cps.cause, issue.cause, "{source}");
+        assert_eq!(cps.range, issue.range, "{source}");
+    }
+    check(
+        "type t=int\nenum e:\n    c t\nsay: case e::c 7:\n    e::c n -> n",
+        "7\n",
+    );
+}
+
+#[test]
 fn positional_pattern_type_names_are_checked_by_both_machines() {
     check(
         include_str!("fixtures/positional-type-names.yu"),

@@ -389,6 +389,10 @@ impl Catalog {
         Some((&role.signature, role.methods.get(method)?))
     }
 
+    pub(super) fn names_role(&self, name: &str) -> bool {
+        self.roles.contains_key(name) || self.type_roles.contains(name)
+    }
+
     pub fn needs_document_role(&self) -> bool {
         self.type_roles.has_block_output()
             && !self.roles.contains_key("Render")
