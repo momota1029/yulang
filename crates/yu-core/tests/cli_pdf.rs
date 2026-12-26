@@ -248,6 +248,57 @@ fn movie_composes_patterns_and_sections_without_python_or_pdf() {
 }
 
 #[test]
+fn movie_music_interprets_notes_and_scores_without_audio_or_pdf() {
+    let book = Book::new("movie-music-effect");
+    book.source(include_str!("fixtures/movie-music.yu"));
+    let run = book
+        .cli()
+        .env("PATH", "")
+        .args(["test", "src/main.yu"])
+        .output()
+        .unwrap();
+    assert_eq!(stdout(run), "test result: 13 passed; 0 failed\n");
+}
+
+#[test]
+fn movie_music_rejects_unhandled_requests_and_invalid_parts() {
+    let book = Book::new("movie-music-errors");
+    for (action, reason) in [
+        ("note 7 2", "Unhandled"),
+        (
+            "transcribe: note 7 0",
+            "note needs a positive number of cells",
+        ),
+        (
+            "transcribe: pause (-1)",
+            "pause needs a positive number of cells",
+        ),
+        ("transcribe: phrase 42", "score"),
+        ("transcribe: ()", "transcribe needs at least one"),
+        (
+            "transcribe: playing::hit (0,1,false,[0],[])",
+            "one frequency per pitch",
+        ),
+        (
+            "transcribe: playing::hit (0,1,false,[],[])",
+            "missing playing::advance",
+        ),
+        (
+            "transcribe:\n    playing::hit (0,2,false,[],[])\n    playing::advance 1",
+            "extends beyond the phrase",
+        ),
+    ] {
+        book.source(&format!("use std::mark::music::*\nmy part = {action}\n"));
+        let run = book.cli().args(["run", "src/main.yu"]).output().unwrap();
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            !run.status.success() && err.contains(reason),
+            "{action}: {err}"
+        );
+    }
+}
+
+#[test]
 fn movie_timbre_is_a_yulang_value_without_python_or_pdf() {
     let book = Book::new("movie-timbre-values");
     book.source(include_str!("fixtures/movie-timbre.yu"));

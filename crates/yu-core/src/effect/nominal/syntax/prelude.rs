@@ -146,6 +146,7 @@ impl ScriptModule {
         ("std::mark::score", Self::MarkScore),
         ("std::mark::harmony", Self::MarkHarmony),
         ("std::mark::compose", Self::MarkCompose),
+        ("std::mark::music", Self::MarkMusic),
         ("std::mark::performance", Self::MarkPerformance),
         ("std::mark::score_view", Self::ScoreView),
         ("std::mark::timbre", Self::MarkTimbre),

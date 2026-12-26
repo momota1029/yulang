@@ -39,6 +39,64 @@ yulang wav examples/yumark_movie/retune.yu -o retune.wav
 動画版とは少し異なる。台詞、録音、外部音源を含む原稿は `yulang movie --score` で書き出す。
 現在の `wav` は曲全体をメモリ上で混ぜるため、上限は約 23 分 18 秒。
 
+### 演奏をエフェクトで書く
+
+[短い原稿](sprout.yu) では、最初にソを 2 マス伸ばし、ミ・ドの譜面を差し込む。
+後半はレ、休符、ド・ミ・ソの和音で合計 8 マス。ここでは `division=1` なので 1 マスが 1 拍になる。
+
+~~~text
+use std::mark::music::*
+use std::mark::score::*
+use std::mark::movie::*
+
+my riff = read_score("4 0")
+my song() =
+    note 7 2
+    phrase riff
+    note 2 1
+    pause 1
+    phrase: read_score("0,4,7 -")
+
+my part = transcribe: song()
+write_audio 100
+perform(division=1,sound="tines",part)
+~~~
+
+| 呼び出し | 送る内容 |
+| --- | --- |
+| `note 7 2` | 中央のドから 7 半音上の音を 2 マス。高さは `tune(7)` と同じ |
+| `pause 1` | 1 マスの休符 |
+| `phrase riff` | 手持ちの `score`。和音、強弱、調律済みの周波数、前後の休符も保つ |
+
+曲を関数にすると、呼び出す場所で演奏の受け取り方を決められる。
+`transcribe: song()` は演奏を順につないで一つの `score` を返す。
+これを `track`、`perform`、`piano_roll` などに渡せる。
+音符と休符は正のマス数で指定する。空の演奏と、音高のある声部に打楽器を直列につなぐ指定には診断が出る。
+
+[音の庭](previews/garden.mp4?raw=true) では、同じ 4 小節を五線譜に書き、花に見立て、音にする。
+[原稿](garden.yu) の `note 7 2` を `note 2 2` に変えると、最初の音と符頭が下がり、茎も短くなる。
+この作例の五線譜は 4 分の 4 拍子、4 小節、C4〜C5 の白鍵を使う。
+小節をまたがない四分音符・二分音符、四分休符、最大 3 音の和音を描く。
+
+~~~text
+my count(total:int, piece:score) = total+piece.cells
+my cells = fold_music 0 count: song()
+~~~
+
+`fold_music` は初期値、受け取り方を決める関数、演奏を受け取る。
+`note`、`pause`、`phrase` の呼び出しごとに、直前の値と今回の譜面を関数に渡し、最後の値を返す。
+`phrase` に和音が何個あっても関数は 1 回呼ばれる。各譜面の開始位置は 0 から数える。
+「音の庭」では経過したマス数と花の列を持ち、受け取った音の高さから茎の長さを、音の長さから花の大きさを決めている。
+`transcribe` と `fold_music` で 1 回ずつ呼ぶと `song()` も 2 回走る。抽選などの結果を共有したいときは、
+一度 `transcribe` で受け取り、その譜面を `phrase` で送り直す。
+
+~~~sh
+yulang test examples/yumark_movie/sprout.yu
+yulang wav examples/yumark_movie/sprout.yu -o sprout.wav
+yulang run -o garden.pdf examples/yumark_movie/garden.yu
+yulang movie examples/yumark_movie/garden.yu --score -o garden.mp4
+~~~
+
 ## 演奏を組み立てて聴く
 
 [band.yu](band.yu) を開き、次のコマンドで繰り返し聴いてみよう。音色を変えるなら

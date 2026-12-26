@@ -1,0 +1,184 @@
+use std::mark::score::*
+use std::mark::music::*
+use std::mark::movie::*
+use std::mark::performance::*
+use std::mark::drawing::*
+
+// Each cell is one beat. The same two-note phrase comes back reversed.
+my riff = read_score("4 0")
+my song() =
+    note 7 2
+    phrase riff
+
+    note 2 1
+    pause 1
+    phrase: read_score("4 5")
+
+    note 9 2
+    phrase: retrograde riff
+
+    phrase: read_score("2 5 0,4,7 -")
+
+my part = transcribe: song()
+my band = mark "庭": track(division=1,gain=62,"tines",part)
+
+// The second handler reads each gesture as a little patch of garden.
+struct flower {cell:int, height:int, duration:int, shift:int}
+struct garden {cells:int, flowers:list flower}
+my plant(g:garden, piece:score) =
+    my $flowers = g.flowers
+    for e in piece.events:
+        my n = builtin::length e.tones
+        if n < 1 or n > 3: builtin::abort "Use one to three pitched notes per flower cluster"
+        for j in 0..<n:
+            &flowers += [flower {
+                cell:g.cells+e.start, height:e.tones[j].step,
+                duration:e.stop-e.start, shift:1390*j
+            }]
+    garden {cells:g.cells+piece.cells,flowers:$flowers}
+my seeds = garden {cells:0,flowers:[]}
+my bed = fold_music seeds plant: song()
+
+my cream = ink 254 248 228
+my night = ink 18 50 56
+my line_ink = ink 60 79 75
+my red = ink 216 76 42
+my stem = ink 103 184 142
+my gold = ink 255 209 93
+my blooms = [ink(255,132,100),gold,ink(150,223,188),ink(187,181,252)]
+my x cell = 11600+3000*cell
+my tip(f:flower) = pt(x(f.cell)+f.shift,27000-770*f.height)
+
+// The curl surrounds G4. All distances are in staff spaces.
+my violin(x:float, y:float, gap:float, shade) =
+    my p(a:float,b:float) = pt(x+gap*a,y+gap*b)
+    fill shade: path [
+        move_to: p(-0.10,0.47),
+        curve_to(p(-1.08,0.05),p(-0.59,-1.04),p(0.22,-1.04)),
+        curve_to(p(1.72,-1.04),p(1.55,1.09),p(-0.02,1.09)),
+        curve_to(p(-0.76,1.09),p(-1.30,0.52),p(-1.30,-0.25)),
+        curve_to(p(-1.30,-1.79),p(0.81,-2.48),p(0.38,-4.06)),
+        curve_to(p(0.28,-4.04),p(-0.47,-3.42),p(-0.31,-2.26)),
+        curve_to(p(-0.58,-3.45),p(-0.19,-4.20),p(0.28,-4.53)),
+        curve_to(p(1.46,-3.05),p(-1.03,-1.61),p(-1.03,-0.14)),
+        curve_to(p(-1.03,0.59),p(-0.58,0.94),p(0.00,0.94)),
+        curve_to(p(1.08,0.94),p(1.22,-0.62),p(0.21,-0.62)),
+        curve_to(p(-0.28,-0.62),p(-0.54,0.05),p(-0.10,0.47)),
+        close_path
+    ]
+    paint pen(width=0.13*gap,shade): path [
+        move_to: p(-0.37,-2.80),
+        line_to: p(0.37,1.58),
+        curve_to(p(0.56,2.57),p(-0.72,2.72),p(-0.67,1.90))
+    ]
+    fill shade: circle(p(-0.43,1.90),0.30*gap)
+
+// Four bars of 4/4 in C4..C5, white keys only. Use quarter rests and
+// quarter or half notes in clusters of up to three, within a single bar.
+my staff_y step =
+    my degrees = [0,-1,1,-1,2,3,-1,4,-1,5,-1,6,7]
+    if step < 0 or step > 12 or degrees[step] < 0:
+        builtin::abort "This garden uses the white keys C4 to C5"
+    12800-600*degrees[step]
+
+my quarter_rest at =
+    my p a b = pt(at+a,9200+b)
+    paint pen(width=220,night): polyline [
+        p(-360,-1750),p(380,-750),p(-330,210),p(380,860)
+    ]
+    fill night: path [
+        move_to: p(380,-820),line_to: p(-525,150),
+        line_to: p(-240,340),line_to: p(460,-640),close_path
+    ]
+    paint pen(width=245,night): bezier(p(380,860),p(-650,370),p(-680,1200),p(-110,1660))
+
+my staff() =
+    if not (part.cells == 16): builtin::abort "This study has four bars of four beats"
+    for i in 0..4:
+        my y = 6800+1200*i
+        paint pen(width=76,line_ink): line(pt(2980,y),pt(58600,y))
+    violin 5100 10400 1200 night
+    for y in [8000,10400]:
+        text_at(ink=night,size=2410,pt(8130,y),"4")
+    for i in 1..4:
+        my dx = 10100+12000*i
+        paint pen(width=104,night): line(pt(dx,6800),pt(dx,11600))
+    paint pen(width=320,night): line(pt(58600,6800),pt(58600,11600))
+    my $until = 0
+    for e in part.events:
+        for j in $until..<e.start: quarter_rest(x j)
+        my at = x e.start
+        my held = e.stop-e.start
+        if held > 2 or not (builtin::int_div(e.start,4) == builtin::int_div(e.stop-1,4)):
+            builtin::abort "Use quarter and half notes within a bar"
+        my ys = e.tones.map: \p -> staff_y p.step
+        my top = ys.fold ys[0]: \a b -> if a < b: a else: b
+        my bottom = ys.fold ys[0]: \a b -> if a > b: a else: b
+        paint pen(width=120,night): line(pt(at+700,bottom),pt(at+700,top-4000))
+        for y in ys:
+            if y == 12800:
+                paint pen(width=110,night): line(pt(at-1100,y),pt(at+1100,y))
+            my center = pt(at,y)
+            scope around(center,rotate(-22)):
+                fill night: ellipse(center,805,562)
+                if held == 2: fill cream: ellipse(center,605,255)
+        &until = e.stop
+    for j in $until..<16: quarter_rest(x j)
+
+my blossom(f:flower) =
+    my p = tip f
+    my radius = 740+270*f.duration
+    my tint = blooms[builtin::int_mod(f.height,4)]
+    my left = f.shift == 0 and builtin::int_mod(f.cell,2) == 0
+    my lean = if left: -1 else: 1
+    paint pen(width=112,stem): line(pt(p.x,30100),p)
+    my leaf = pt(p.x+lean*440,28600-250*f.height)
+    scope around(leaf,rotate(lean*(-38))):
+        fill stem: ellipse(leaf,630,225)
+    for i in 0..<6:
+        my v = polar (0.58*radius) (60*i+11*f.cell)
+        fill tint: circle(offset(p,v.x,v.y),0.44*radius)
+    fill night: circle(p,radius*0.38)
+    fill gold: circle(p,radius*0.19)
+
+my plate() = drawing 62000 34000:
+    fill cream: rect(pt(0,0),pt(62000,34000))
+    text_at(ink=night,size=2860,align="start",pt(3040,3100),"音の庭")
+    text_at(ink=red,size=1330,align="end",pt(58600,3210),"Yulang   /   100 BPM")
+    staff()
+    fill night: rect(pt(0,16000),pt(62000,34000))
+    text_at(ink=cream,size=1270,align="start",pt(3080,18200),"音が高いほど、茎が伸びる。")
+    text_at(ink=gold,size=1270,align="end",pt(58600,18200),"長い音ほど、大きな花。")
+    for f in bed.flowers: blossom f
+    paint pen(width=86,stem): line(pt(10000,30100),pt(58600,30100))
+    for i in 0..<16:
+        my v = if builtin::int_mod(i,4) == 0: 345 else: 165
+        fill stem: circle(pt(x i,31700),v)
+    text_at(ink=cream,size=1240,align="start",pt(3080,31600),"拍")
+
+my cursor = part.events.map: \e -> pt(x(e.start),14640)
+my lights = part.events.map: \e ->
+    my last = bed.flowers.fold nil: \found f ->
+        if f.cell == e.start: just(tip f) else: found
+    case last:
+        just p -> p
+        nil -> builtin::abort "missing flower"
+
+my ruler = [pt(11600,31700),pt(59600,31700)]
+write_movie(bpm=100,hosts=false,manuscript::get())
+
+...
+
+\scene:
+    \plate()
+
+\cover()
+
+\conduct(band)
+
+\hits("庭"):
+    \hop(ink=red,radius=5,cursor)
+
+    \hop(ink=cream,radius=5,lights)
+
+\trace(width=2,ink=gold,ruler)

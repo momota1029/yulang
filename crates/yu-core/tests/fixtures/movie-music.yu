@@ -1,0 +1,58 @@
+use std::mark::music::*
+use std::mark::score::*
+use std::mark::compose::{chain}
+
+my riff = read_score(edo=53,root=65,". 0,4,7 - .")
+my play_riff() =
+    note 7 2
+    pause 1
+    phrase riff
+    note (-5) 1
+my take = transcribe: play_riff()
+my lengths(xs:list int, part:score) = xs + [part.cells]
+my count(total:int, part:score) = total + builtin::length part.events
+my slots(part:score) = part.events.fold []: \xs e -> xs+[e.start,e.stop]
+
+// An independent handler can skip all pitch data and keep just the clock.
+my elapsed(song:[playing] _) = catch song:
+    playing::hit _, k -> elapsed: k()
+    playing::advance n, k -> n+elapsed(k())
+    _ -> 0
+
+mod test music:
+    my clock = 8 assert_eq elapsed(play_riff())
+    my span = 8 assert_eq take.cells
+    my intervals = [0,2,4,6,7,8] assert_eq slots take
+    my named_pitch = tune(7).hz assert_eq take.events[0].tones[0].hz
+    my lower = -5 assert_eq take.events[2].tones[0].step
+    my chord = 3 assert_eq builtin::length(take.events[1].tones)
+    my frequencies =
+        for i in 0..<3:
+            my a = riff.events[0].tones[i]
+            my b = take.events[1].tones[i]
+            a.hz assert_eq b.hz
+            a.step assert_eq b.step
+    my silence =
+        my p = transcribe: pause 3
+        3 assert_eq p.cells
+        0 assert_eq builtin::length p.events
+    my percussion =
+        my p = transcribe:
+            pause 2
+            phrase: read_drums "X.x."
+        [2,3,4,5] assert_eq slots p
+        true assert_eq p.events[0].accent
+        false assert_eq p.events[1].accent
+    my separate_calls = [2,1,4,1] assert_eq fold_music [] lengths play_riff()
+    my attacks = 3 assert_eq fold_music 0 count play_riff()
+    my repeats =
+        my p = transcribe:
+            for _ in 0..<2: play_riff()
+        slots(chain [take,take]) assert_eq slots p
+    my nested =
+        my p = transcribe:
+            note 0 2
+            my inside = transcribe: play_riff()
+            phrase: retrograde inside
+        10 assert_eq p.cells
+        [0,2,2,3,4,6,8,10] assert_eq slots p

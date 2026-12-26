@@ -1,0 +1,58 @@
+use std::mark::score::{score,attack,tune,pitch}
+use std::mark::compose::{rest,chain}
+
+// A phrase sends its attacks in local cells, then advances the clock once.
+// Keep the tuned frequencies and chord order alongside the written offsets.
+pub act playing:
+    pub hit: (int,int,bool,list int,list float) -> ()
+    pub advance: int -> ()
+
+pub phrase(part:score) =
+    if part.cells < 1: builtin::abort "phrase needs a nonempty score"
+    for e in part.events:
+        my steps = e.tones.map: \p -> p.step
+        my hz = e.tones.map: \p -> p.hz
+        playing::hit (e.start,e.stop,e.accent,steps,hz)
+    playing::advance part.cells
+
+pub note(offset:int, cells:int) =
+    if cells < 1: builtin::abort "note needs a positive number of cells"
+    my event = attack {start:0,stop:cells,tones:[tune(offset)],accent:false}
+    phrase: score {cells,events:[event]}
+
+pub pause(cells:int) =
+    if cells < 1: builtin::abort "pause needs a positive number of cells"
+    phrase: rest cells
+
+// One callback per phrase, including a wholly silent one.
+pub fold_music(initial, step, song:[playing] _) =
+    my $events:list attack = []
+    my $state = initial
+    my loop(body:[playing] _) = catch body:
+        playing::hit (start,stop,accent,steps,hz), k ->
+            if not (builtin::length steps == builtin::length hz):
+                builtin::abort "playing::hit needs one frequency per pitch"
+            if start < 0 or not (start < stop):
+                builtin::abort "playing::hit needs a nonnegative start before its stop"
+            my tones = (0..<builtin::length steps).map: \i ->
+                pitch {step:steps[i],hz:hz[i]}
+            &events += [attack {start,stop,accent,tones}]
+            loop: k()
+        playing::advance cells, k ->
+            if cells < 1: builtin::abort "playing::advance needs a positive number of cells"
+            for e in $events:
+                if e.stop > cells: builtin::abort "playing::hit extends beyond the phrase"
+            my part = score {cells,events:$events}
+            &events = []
+            &state = step $state part
+            loop: k()
+        _ ->
+            if builtin::length $events > 0: builtin::abort "missing playing::advance after playing::hit"
+            $state
+    loop song
+
+pub transcribe(song:[playing] _) =
+    my append(xs:list score, part:score) = xs+[part]
+    my parts = fold_music [] append song
+    if builtin::length parts == 0: builtin::abort "transcribe needs at least one note, phrase or pause"
+    chain parts
