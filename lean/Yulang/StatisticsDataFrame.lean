@@ -132,4 +132,27 @@ theorem training_positions (responses predictors : List (I → Bool)) (rows : Li
   unfold complete
   simp [List.filter_filter, Bool.and_comm]
 
+/-- An imputer estimates one constant from the observed training positions.
+Changing cells outside these positions cannot affect the fitted constant. -/
+def fitFill (stat : List A → A) (c : Column I A) (rows : List I) : A :=
+  stat (rows.filterMap (cell c))
+
+theorem fit_on_training (stat : List A → A) (c d : Column I A) (train : List I)
+    (agree : ∀ i ∈ train, cell c i = cell d i) :
+    fitFill stat c train = fitFill stat d train := by
+  apply congrArg stat
+  induction train with
+  | nil => rfl
+  | cons i is ih =>
+    simp only [List.filterMap_cons, agree i List.mem_cons_self,
+      ih (fun j h => agree j (List.mem_cons_of_mem i h))]
+
+/-- Row assembly may gather a repeated or reordered test position before
+or after applying its column's fitted constant. -/
+def filled (c : Column I A) (fill : A) (i : I) : A := (cell c i).getD fill
+
+theorem fill_positions (c : Column I A) (fill pad : A) (ids : J → I) (j : J) :
+    filled (gather c (fun k => some (ids k)) pad) fill j = filled c fill (ids j) := by
+  simp [filled, cell_gather]
+
 end Yulang.Statistics.DataFrame

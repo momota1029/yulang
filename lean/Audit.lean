@@ -2826,6 +2826,8 @@ run_cmd do
 #print axioms Yulang.Statistics.DataFrame.indexed_probe
 #print axioms Yulang.Statistics.DataFrame.unstack_cell
 #print axioms Yulang.Statistics.DataFrame.training_positions
+#print axioms Yulang.Statistics.DataFrame.fit_on_training
+#print axioms Yulang.Statistics.DataFrame.fill_positions
 #print axioms Yulang.Statistics.Regression.influence
 #print axioms Yulang.Statistics.Regression.deleted
 #print axioms Yulang.Statistics.Regression.downdate
