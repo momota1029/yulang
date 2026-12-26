@@ -76,6 +76,22 @@ impl Driver<'_> {
             || self.attached.results.has_owner(name)
     }
 
+    // §4.6. A transparent type name supplies no value namespace.
+    // Only ask at failed regular member lookup; an independent module,
+    // role, constructor, host namespace or prelude act can share its name.
+    pub(super) fn alias_only_qualifier(&self, owner: &str, site: &Node) -> Option<Diagnostic> {
+        if owner.contains("::")
+            || matches!(owner, "builtin" | "std" | "result" | "net")
+            || self.implicit_namespace(owner, site)
+            || self.attached.names_role(owner)
+            || self.lib.exports.acts.contains_key(owner)
+            || !self.types_at(site).aliases.contains_at(site, owner)
+        {
+            return None;
+        }
+        Some(error(site, Cause::Unknown(owner.to_owned())))
+    }
+
     // A module may shadow an implicit path. Otherwise let constructors,
     // host operations and effects keep their ordinary path resolution.
     pub(super) fn module_path(

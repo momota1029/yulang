@@ -735,6 +735,23 @@ impl Driver<'_> {
         Ok(repr)
     }
 
+    // §§4.4, 4.6. A structure without declaration parameters has
+    // written field types regardless of whether its constructor is used.
+    // Reuse ordinary signature name checking at the original field site,
+    // including arrows whose quantified variables remain field-local.
+    pub(super) fn check_structure_field_names(&self, node: &Node, name: &str) -> Check<()> {
+        let shape = self.shapes.get(name).ok_or_else(|| unsupported(node))?;
+        if shape.variables().next().is_none() {
+            for (_, ty) in &shape.ordered {
+                if let Some(ty) = ty {
+                    self.check_ordinary_signature_name(ty)
+                        .map_err(|e| self.locate(ty, e))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn structure_members(
         &mut self,
         node: &Node,

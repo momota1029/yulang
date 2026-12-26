@@ -57,6 +57,45 @@ fn unused_ordinary_signatures_reject_undeclared_type_names() {
 }
 
 #[test]
+fn closed_structure_field_names_keep_the_declaring_file_and_scope() {
+    let root = tempfile::tempdir().unwrap();
+    let main = root.path().join("main.yu");
+    let outer = root.path().join("o.yu");
+    let child = root.path().join("p.yu");
+    let source = "mod o;\nmod p;\nsay 1";
+    fs::write(&main, source).unwrap();
+    fs::write(&outer, "my struct hidden {n:int}").unwrap();
+    let body = "our struct s {x:hidden}";
+    fs::write(&child, body).unwrap();
+    let library = Prelude::standard().unwrap();
+    let issue = library
+        .compile_at(source.into(), Some(&main), false)
+        .err()
+        .unwrap();
+    assert_eq!(issue.cause, Cause::Unknown("hidden".into()));
+    let start = body.find("hidden").unwrap();
+    assert_eq!(issue.range, start..start + "hidden".len());
+    assert_eq!(
+        issue.source.as_deref().and_then(|p| p.file_name()).unwrap(),
+        "p.yu"
+    );
+
+    for body in [
+        "my struct hidden {n:int}\nour struct s {x:hidden}",
+        "our struct s {x:hidden}\nmy struct hidden {n:int}",
+        "our struct s {x:s}",
+    ] {
+        fs::write(&child, body).unwrap();
+        let program = library
+            .compile_at(source.into(), Some(&main), false)
+            .unwrap_or_else(|issue| panic!("{body}: {issue:?}"));
+        let mut output = Vec::new();
+        program.run(&mut output, 64).unwrap();
+        assert_eq!(output, b"1\n", "{body}");
+    }
+}
+
+#[test]
 fn ordinary_signature_names_preserve_type_variables_and_declarations() {
     for src in [
         "pub f(x:_)=x\npub id(x:'a):'a=x\nf 42\nid 42",
@@ -1957,6 +1996,44 @@ fn a_closed_standard_member_is_checked_in_the_original_child_file() {
         .compile_at(use_child.into(), Some(&entry), false)
         .unwrap();
     assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["8"]);
+}
+
+#[test]
+fn an_operation_name_in_a_child_is_checked_in_the_defining_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("main.yu");
+    let child = dir.path().join("piece.yu");
+    let source = "act ask:\n    our get: () -> int\nmod piece;\nsay 1";
+    let imported = "our f()=ask::missing()";
+    fs::write(&entry, source).unwrap();
+    fs::write(&child, imported).unwrap();
+    let prelude = Prelude::standard().unwrap();
+    let issue = prelude
+        .compile_at(source.into(), Some(&entry), false)
+        .err()
+        .unwrap();
+    assert_eq!(issue.cause, Cause::Unknown("missing".into()));
+    assert_eq!(issue.source.as_deref(), Some(child.as_path()));
+    let start = imported.find("ask::missing").unwrap();
+    assert_eq!(issue.range, start..start + 3);
+
+    // The same spelling can be an ordinary exported member or an enum
+    // constructor, with precedence over a parent's effect family.
+    for (header, body) in [
+        ("mod ask:\n    our missing()=7", "our f()=ask::missing()"),
+        (
+            "enum ask:\n    missing int",
+            "our f()=case ask::missing 7:\n    ask::missing n -> n",
+        ),
+    ] {
+        fs::write(&child, format!("{header}\n{body}")).unwrap();
+        let source = source.replace("say 1", "piece::f()");
+        fs::write(&entry, &source).unwrap();
+        let script = prelude
+            .compile_at(source.into(), Some(&entry), false)
+            .unwrap();
+        assert_eq!(script.run(&mut Vec::new(), 100).unwrap(), ["7"]);
+    }
 }
 
 #[test]

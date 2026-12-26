@@ -653,6 +653,132 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn a_missing_operation_in_an_unused_function_blocks_the_edited_image() {
+        let mut engine = Playground::new();
+        let source = "act ask:\n    our get: () -> int\nour f()=ask::get()\nsay 1";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "1\n");
+        assert_eq!(
+            initial
+                .types
+                .iter()
+                .find(|(name, _)| name == "f")
+                .unwrap()
+                .1,
+            Some("() -> [ask] int".into())
+        );
+        let invalid = source.replace("get()", "missing()");
+        let out = engine.evaluate(&invalid);
+        assert!(out.stdout.is_empty() && out.roots.is_empty());
+        let error = out.error.unwrap();
+        assert_eq!(error.message, "Unknown(\"missing\")");
+        let start = invalid.find("ask::missing").unwrap();
+        assert_eq!(error.start, Some(start));
+        assert_eq!(error.end, Some(start + 3));
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "1\n");
+    }
+
+    #[test]
+    fn a_missing_enum_constructor_blocks_an_unused_function() {
+        let mut engine = Playground::new();
+        let source = "enum e:\n    c\nour f()=e::c\nsay 1";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "1\n");
+        let invalid = source.replace("e::c", "e::missing()");
+        let out = engine.evaluate(&invalid);
+        assert!(out.stdout.is_empty() && out.roots.is_empty());
+        let issue = out.error.unwrap();
+        assert_eq!(issue.message, "Unknown(\"missing\")");
+        let start = invalid.find("::missing").unwrap();
+        assert_eq!(issue.start, Some(start));
+        assert_eq!(issue.end, Some(start + "::missing".len()));
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "1\n");
+    }
+
+    #[test]
+    fn an_undeclared_structure_field_type_blocks_the_edited_image() {
+        let mut engine = Playground::new();
+        let source = "// 日本語 🦋\nstruct s {x:list int}\nsay 1";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "1\n");
+        let invalid = source.replace("list int", "list missing");
+        let out = engine.evaluate(&invalid);
+        assert!(out.stdout.is_empty() && out.roots.is_empty());
+        let issue = out.error.unwrap();
+        assert_eq!(issue.message, "Unknown(\"missing\")");
+        let start = invalid.find("missing").unwrap();
+        assert_eq!(issue.start, Some(start));
+        assert_eq!(issue.end, Some(start + 7));
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "1\n");
+    }
+
+    #[test]
+    fn a_type_alias_used_as_a_value_namespace_blocks_the_edited_image() {
+        let mut engine = Playground::new();
+        let source = "enum e:\n    c\ntype te=e\nour f()=e::c\nsay 1";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "1\n");
+        let invalid = source.replace("e::c", "te::c");
+        let out = engine.evaluate(&invalid);
+        assert!(out.stdout.is_empty() && out.roots.is_empty());
+        let issue = out.error.unwrap();
+        assert_eq!(issue.message, "Unknown(\"te\")");
+        let start = invalid.rfind("te::c").unwrap();
+        assert_eq!(issue.start, Some(start));
+        assert_eq!(issue.end, Some(start + 2));
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "1\n");
+    }
+
+    #[test]
+    fn an_undeclared_enum_payload_type_blocks_the_edited_image() {
+        let mut engine = Playground::new();
+        let source = "// 編集 🦋\nenum e:\n    c list int\nsay 1";
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(initial.stdout, "1\n");
+        let invalid = source.replace("list int", "list missing");
+        let out = engine.evaluate(&invalid);
+        assert!(out.stdout.is_empty() && out.roots.is_empty());
+        let issue = out.error.unwrap();
+        assert_eq!(issue.message, "Unknown(\"missing\")");
+        let start = invalid.find("missing").unwrap();
+        assert_eq!(issue.start, Some(start));
+        assert_eq!(issue.end, Some(start + 7));
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(repaired.stdout, "1\n");
+    }
+
+    #[test]
+    fn missing_declared_operation_is_rejected_after_an_edit() {
+        let mut p = Playground::new();
+        let source = "act ask:\n    our get: () -> int\nour f()=ask::get()\nsay 3";
+        let good = p.evaluate(source);
+        assert!(good.error.is_none());
+        assert_eq!(good.stdout, "3\n");
+        let start = source.rfind("get").unwrap();
+        let bad: serde_json::Value =
+            serde_json::from_str(&p.run_edit(start, start + 3, "missing")).unwrap();
+        let owner = source.rfind("ask::get").unwrap();
+        assert_eq!(bad["error"]["message"], "Unknown(\"missing\")");
+        assert_eq!(bad["error"]["start"], owner);
+        assert_eq!(bad["error"]["end"], owner + 3);
+        assert_eq!(bad["stdout"], "");
+    }
+
+    #[test]
     fn invalid_edits_cannot_execute_a_previous_image() {
         let mut engine = Playground::new();
         assert_eq!(engine.evaluate("say 42").stdout, "42\n");
