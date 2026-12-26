@@ -130,7 +130,9 @@ pub(super) fn key(id: &Node) -> Option<String> {
     let (K::SigilIdentifier, text) = spellings(&green).next()? else {
         return None;
     };
-    text.strip_prefix('&').map(|s| format!("${s}"))
+    super::super::surface::reference::sigil(text)
+        .strip_prefix('&')
+        .map(|s| format!("${s}"))
 }
 
 // This owner is created only by the standard reference constructor.

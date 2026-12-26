@@ -6,6 +6,7 @@ use rowan::{Children, GreenNode, GreenNodeData, GreenToken, NodeOrToken};
 
 mod edit;
 mod infix;
+pub(super) mod reference;
 pub(super) use infix::infix_bindings;
 mod sparse;
 pub(super) use edit::{Change, Update};
@@ -111,6 +112,9 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 offset = end;
             }
             Some(NodeOrToken::Node(node)) => {
+                if node.kind() == K::PathTail.into() && !frame.run_call {
+                    frame.run_call = reference::candidate(frame, node);
+                }
                 if node.kind() == K::StringEscape.into()
                     && frame.node.kind() == K::StringLiteral.into()
                     && node
@@ -337,6 +341,9 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                         parent.replace(super::yumark::embed(current.finish(), command).into());
                     } else if kind == K::CaseExpression.into() && subjectless_case(current.node) {
                         parent.replace(case_function(current.finish()).into());
+                    } else if current.run_call {
+                        let text = &source[current.start..offset];
+                        parent.replace(reference::project(current.finish(), text).into());
                     } else if !current.edits.is_empty() {
                         parent.replace(current.finish().into());
                     }
@@ -556,6 +563,7 @@ struct Frame<'a> {
     rest: Children<'a>,
     edits: Vec<(usize, Element)>,
     start: usize,
+    run_call: bool,
 }
 
 impl<'a> Frame<'a> {
@@ -565,6 +573,7 @@ impl<'a> Frame<'a> {
             rest: node.children(),
             edits: Vec::new(),
             start,
+            run_call: false,
         }
     }
 

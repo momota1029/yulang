@@ -150,7 +150,7 @@ impl Source<'_, '_> {
         let operation = Operation {
             parent,
             op: 0,
-            name: format!("&{name}").into(),
+            name: crate::effect::nominal::syntax::surface::reference::label(head, name).into(),
         };
         self.g.emit(operation, effect);
         let reference = self.g.reference_shape(center, effect, true);

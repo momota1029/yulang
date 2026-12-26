@@ -1,6 +1,82 @@
 use super::*;
 
 #[test]
+fn explicit_handler_applies_the_supplied_function_to_a_fresh_reference() {
+    let src = r#"pub read &r = $r + 1
+pub incremented() = &a::run 0 (\&a ->
+    &a = $a + 1
+    $a)
+pub two x = &left::run x (\&b -> &right::run $b (\&r -> {&b = "left"; $r}))
+incremented()
+&a::run 7 read
+&count::run(7, read)
+&unit::run() (\&r -> $r)
+&count::run 7: \&other -> {$other + 1}
+two "right"
+{my $a = 12; &a::run 7 (\&r -> $a + $r)}"#;
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 100).unwrap(),
+        ["1", "8", "8", "()", "8", "\"right\"", "19"]
+    );
+}
+
+#[test]
+fn explicit_handler_evaluates_each_argument_once_and_keeps_outer_operations() {
+    let src = r#"act ask:
+    our get: () -> int
+my initial() = {say "init"; 8}
+my choose() = {say "choose"; \&r -> {say "body"; &r += 1; $r}}
+pub inner() = &a::run 7 (\&r -> $r + ask::get())
+say: &a::run (initial()) (choose())
+say: catch inner(): ask::get(), k -> k 2
+say: 1 + &長い名前 ::run(2, \&a -> $a) + &b::run 3 (\&b -> $b)
+say: &a::run 7:
+    \&item -> $item"#;
+    check(src, &[("inner", "() -> [ask] int")]);
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 100).unwrap();
+    assert_eq!(out, b"init\nchoose\nbody\n9\n9\n6\n7\n");
+}
+
+#[test]
+fn explicit_handler_keeps_the_label_and_only_masks_the_local_row() {
+    check(
+        r"pub leak() = &here::run 7 (\&r -> &r)
+pub later() = &n::run 7 (\&r -> \x -> $r)
+pub value() = &a::run 7 (\&r -> $r)",
+        &[
+            ("leak", "() -> ref '[&here] int"),
+            ("later", "() -> any -> [&n] int"),
+            ("value", "() -> int"),
+        ],
+    );
+    for src in [
+        r"my &outside = &a::run 4 (\&r -> &r)
+say $outside",
+        r"my read = &a::run 4 (\&r -> \() -> $r)
+say: &a::run 8 (\&a -> read())",
+    ] {
+        let lib = Prelude::standard().unwrap();
+        let err = lib.compile_script(src.into()).err().expect(src);
+        assert_eq!(err.cause, Cause::UnhandledReference, "{src}");
+    }
+    // Preserve the original lambda's diagnostic including the ordinary
+    // leading trivia owned by its IdentifierExpression.
+    let lib = Prelude::standard().unwrap();
+    let direct = r"my f = \&r -> $missing";
+    let expected = lib.inspect_script(direct.into()).err().expect(direct);
+    assert_eq!(expected.cause, Cause::Unknown("$missing".into()));
+    for src in [
+        r"my n = &長い名前::run 1 (\&r -> $missing)",
+        r"my n = &長い名前::run(1, \&r -> $missing)",
+    ] {
+        let error = lib.inspect_script(src.into()).err().expect(src);
+        assert_eq!(error.cause, expected.cause);
+        assert_eq!(&src[error.range], &direct[expected.range.clone()]);
+    }
+}
+
+#[test]
 fn reads_expose_the_reference_row_and_local_aliases_discharge_it() {
     let src = "pub read &r = $r
 pub alias x = {my $a=x; my &r = &a; read &r}

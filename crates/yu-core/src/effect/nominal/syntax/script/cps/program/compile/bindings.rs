@@ -196,12 +196,15 @@ pub(super) fn binding_name(node: &Node) -> Check<String> {
     let mut ts = tokens(node);
     let sigil = ts
         .next()
-        .filter(|t| t.kind() == K::SigilIdentifier && t.text().starts_with(['$', '&']))
+        .filter(|t| {
+            t.kind() == K::SigilIdentifier
+                && (t.text().is_empty() || t.text().starts_with(['$', '&']))
+        })
         .ok_or_else(|| unsupported(node))?;
     if ts.next().is_some() {
         return Err(unsupported(node));
     }
-    Ok(sigil.text().to_string())
+    Ok(crate::effect::nominal::syntax::surface::reference::sigil(sigil.text()).to_owned())
 }
 
 pub(super) fn visible(row: &Node) -> Check<Vec<String>> {
