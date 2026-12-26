@@ -2,6 +2,8 @@ use super::{RunError, close, execute, roots};
 
 #[path = "dataframe/reshape.rs"]
 mod reshape;
+#[path = "dataframe/responses.rs"]
+mod responses;
 
 #[test]
 fn csv_decodes_once_with_exact_identifiers_and_typed_missing_cells() {
@@ -442,6 +444,10 @@ my s = train.model_sample 0 [1] [2]"#,
                 "unknown column site",
             ),
             ("train.design_for s.design", "unknown factor level C"),
+            (
+                r#"(typed_frame [int_type,int_type] [["y","x"],["1","1e400"]]).model_sample 0 [1] []"#,
+                "nonfinite conversion in x at row 1",
+            ),
         ],
     );
 }

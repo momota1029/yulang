@@ -224,6 +224,7 @@ impl ScriptModule {
         ("std::stats::frame_join", Self::StatsFrameJoin),
         ("std::stats::frame_model", Self::StatsFrameModel),
         ("std::stats::frame_reshape", Self::StatsFrameReshape),
+        ("std::stats::frame_responses", Self::StatsFrameResponses),
         ("std::stats::glm", Self::StatsGlm),
         ("std::stats::gof", Self::StatsGof),
         ("std::stats::group", Self::StatsGroup),

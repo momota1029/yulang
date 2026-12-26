@@ -95,6 +95,39 @@ def discrete_frames(suite):
         ("(t.integer_column_at 1).missing_count", 1),
     ]
     suite.run(["::methods", "::glm"], SETUP, cases)
+    typed = f"""
+my t = typed_frame [int_type,int_type,str_type,float_type,int_type] {json.dumps(TABLE)}
+my test = typed_frame [float_type,str_type,int_type] {json.dumps(TEST)}
+my u = t.take_rows [0,1,2,3,4,5,6,7,8,9,10]
+my counts = (u.count_sample 0 [1] [2]).interact 1 2
+my rates = (t.exposure_sample 0 3 [1] [2]).interact 1 2
+my trials = (t.trial_sample 0 4 [1] [2]).interact 1 2
+my m = counts.fit (poisson_glm 60)
+my r = rates.fit (poisson_exposure 60)
+my b = trials.fit (binomial_glm 60)
+my p = test.predict_with_exposure r rates
+"""
+    suite.run(
+        ["::dataframe", "::frame_model", "::frame_responses", "::glm"],
+        typed,
+        [
+            ("counts.indices", keep),
+            ("rates.indices", keep),
+            ("trials.indices", keep),
+            ("counts.y", y),
+            ("trials.trials", n),
+            ("rates.exposure", time),
+            ("m.fitted", np.tile(sums / 2, 2)),
+            ("r.fitted", aligned[keep]),
+            ("b.fitted", np.tile(probs, 2)),
+            ("p.indices", [0, 2, 4, 5]),
+            ("p.values", preds),
+            ("(test.exposures_for rates).exposure", [5, 3, 1, 2.5]),
+            ("(test.predict_using m counts.design).indices", [0, 1, 2, 4, 5]),
+            ("(test.predict_using b trials.design).values", probs[[3, 0, 0, 1, 2]]),
+            ("(rates.aligned r.fitted).values", aligned),
+        ],
+    )
 
 
 def r_discrete_frames(suite):
@@ -166,6 +199,27 @@ my q = s.probabilities_on ordered t
             ("q.values", p[:, [2, 0, 1]]),
             ("(s.predict_on ordered t).ids", [1, 2]),
             ("ordered.coefficients", [-np.log(3), -np.log(3), 0]),
+        ],
+        atol=2e-8,
+        rtol=2e-8,
+    )
+    typed = """
+my x = opt_int_column "x" [just 0,just 0,just 0,just 0,just 0,nil,just 1,just 1,just 1,just 1,just 2]
+my y = opt_str_column "label" [just "B",nil,just "A",just "A",just "C",just "Z",just "A",just "B",just "C",just "C",nil]
+my s = (dataframe [x,y]).label_sample 1 [0] []
+my t = dataframe [opt_int_column "x" [just 0,nil,just 1]]
+my m = s.fit_in [1,0,2] (multinomial_logit 100)
+my ordered = s.fit_in [2,0,1] (ordinal_logit 100)
+"""
+    suite.run(
+        ["::dataframe", "::frame_responses", "::categorical"],
+        typed,
+        [
+            ("s.indices", [0, 2, 3, 4, 6, 7, 8, 9]),
+            ("(t.predict_probabilities m s).values", p[:, [1, 0, 2]]),
+            ("(t.predict_labels m s).ids", [1, 2]),
+            ("(t.predict_probabilities ordered s).values", p[:, [2, 0, 1]]),
+            ("(t.predict_labels ordered s).ids", [1, 2]),
         ],
         atol=2e-8,
         rtol=2e-8,

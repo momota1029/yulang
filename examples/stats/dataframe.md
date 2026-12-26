@@ -212,3 +212,42 @@ say: (wide.ints 1).options
   見出しには `key` 列の空でない文字列を使う。見出しの欠損や識別子列名との衝突はエラーになる。
   入力が 0 行なら見出しを得られないため、識別子列だけが残る。
   対応する値がなければ欠損。識別子と見出しの組が重複すると、最初の測定値が欠損でも中止する。
+
+## 件数・試行数・観測時間・分類ラベル　`std::stats::frame_responses`
+
+`FrameResponses` は [件数とラベルのモデル](responses.md) の標本を作る。
+`xs` が数値の説明変数、`gs` がカテゴリの説明変数。応答・分母・説明変数がそろった行だけを使い、
+その行からカテゴリの水準を学習する。件数、試行数、観測時間については、ほかの列が欠損している行でも観測値を検査する。
+
+| メソッド | 関数 | 応答と分母 |
+| --- | --- | --- |
+| `d.count_sample y xs gs` | `frame_count_sample y xs gs d` | 件数は 0 以上 2⁵³ 以下の整数列 |
+| `d.exposure_sample y time xs gs` | `frame_exposure_sample y time xs gs d` | 件数と正の観測時間の数値列 |
+| `d.trial_sample hits n xs gs` | `frame_trial_sample hits n xs gs d` | 成功数と正の試行数。どちらも件数の範囲内で、成功数が試行数以下 |
+| `d.label_sample y xs gs` | `frame_label_sample y xs gs d` | 学習に使う行で 2 水準以上ある文字列列 |
+
+`frame_count_contrasts`、`frame_exposure_contrasts`、`frame_trial_contrasts`、`frame_label_contrasts` は、
+それぞれ上の関数の先頭に対比を作る関数を追加して呼ぶ。
+
+```yulang
+use std::stats::dataframe::*
+use std::stats::frame_model::*
+use std::stats::frame_responses::*
+use std::stats::glm::*
+
+my t = delimited_frame "," [int_type,float_type,int_type] "hits,x,trials\n1,0,2\n1,1,3\nNA,2,6\n3,1,4\n5,0,NA"
+my s = t.trial_sample 0 2 [1] []
+my model = s.fit (binomial_glm 60)
+my test = dataframe [int_column "x" [0,1]]
+say: s.indices
+say: (test.predict_using model s.design).values
+```
+
+試行数を使ったこの例では、0 と 1 に対する推定成功確率はそれぞれ 1/2 と 4/7 になる。
+件数と試行数のモデルには `predict_using` が使える。観測時間と分類ラベルを使う場合は、学習時の標本 `s` を渡す。
+
+- `test.exposures_for s` と `frame_exposure_rows s test` は、新しい表の観測時間、行番号、設計行列を返す。
+  `test.predict_with_exposure m s` と `frame_exposure_predictions m s test` は、新しい観測時間に対する予測件数を返す。
+- `test.predict_labels m s` と `frame_label_predictions m s test` は行番号、ラベル ID、ラベルを返す。
+  `test.predict_probabilities m s` と `frame_label_probabilities m s test` では、確率の列順を `levels` で確認できる。
+  `s.fit_in` で指定した順序を反映する。

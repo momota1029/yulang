@@ -144,7 +144,10 @@ our frame_numbers(c: frame_column): array float =
     else if c.kind == int_type:
         my xs = c.int_data
         my mask = c.present
-        my value i = if mask[i]: 1.0*xs[i] else: 0.0
+        my value i =
+            my x = if mask[i]: 1.0*xs[i] else: 0.0
+            if not finite x: builtin::abort "stats: nonfinite conversion in %{c.name} at row %{i+1}"
+            x
         [..(0..<builtin::length mask).map value]
     else: builtin::abort "stats: expected a numeric column for %{c.name}"
 

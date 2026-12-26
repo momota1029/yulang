@@ -25,34 +25,43 @@ my predictors ids (numeric: list int) (categorical: list int) (d: data_frame) =
         ids.map: \i -> xs[i]
     {columns:numeric.map(\j -> numbers ids j d),labels:categorical.map label}
 
-pub frame_contrasts coding (response: int) (numeric: list int) (categorical: list int) (d: data_frame) =
+our frame_training coding (required: list int) (numeric: list int) (categorical: list int) (d: data_frame) =
     my inputs = numeric+categorical
-    my ids = true_positions: frame_complete_mask ([response]+inputs) d
+    my ids = true_positions: frame_complete_mask (required+inputs) d
     my n = builtin::length ids
     if n == 0: builtin::abort "stats: no complete model rows"
-    my y = numbers ids response d
     my x = predictors ids numeric categorical d
     my names = inputs.map: \j -> d.columns[j].name
     my design = learn_design coding names numeric categorical x.labels
     my rows = assemble_design design n x.columns x.labels
-    model_sample {design:design,total:d.nrows,indices:ids,rows:rows,y:y}
+    {indices:ids,design:design,rows:rows}
+
+our frame_reference _ k = treatment_contrasts 0 k
+
+pub frame_contrasts coding (response: int) numeric categorical d =
+    my b = frame_training coding [response] numeric categorical d
+    model_sample {design:b.design,total:d.nrows,indices:b.indices,rows:b.rows,
+        y:numbers b.indices response d}
 
 pub frame_sample response numeric categorical d =
-    frame_contrasts (\_ k -> treatment_contrasts 0 k) response numeric categorical d
+    frame_contrasts frame_reference response numeric categorical d
 
 // Match the training headers, not their old positions. An intercept-only
 // model uses every row of the new frame without asking for a response.
-pub frame_design_rows(design: table_design, d: data_frame) =
+our frame_selected_rows(required: list int, design: table_design, d: data_frame) =
     my js = frame_positions design.names d
     my width = builtin::length js
+    my columns = required+js
     my ids:list int =
-        if width == 0: [..(0..<d.nrows)]
-        else: true_positions: frame_complete_mask js d
+        if builtin::length columns == 0: [..(0..<d.nrows)]
+        else: true_positions: frame_complete_mask columns d
     my numeric = (0..<design.numeric).map: \j -> js[j]
     my categorical = (design.numeric..<width).map: \j -> js[j]
     my x = predictors ids numeric categorical d
     my rows = assemble_design design (builtin::length ids) x.columns x.labels
     {indices:ids,rows:rows}
+
+pub frame_design_rows design d = frame_selected_rows [] design d
 
 pub frame_predictions model design d =
     my block = frame_design_rows design d

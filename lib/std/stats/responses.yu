@@ -57,8 +57,9 @@ my collected coding skip names numeric categorical present counts table =
     count_sample {design:b.design,total:(builtin::length table)-1,indices:b.indices,
         rows:b.rows,y:gather b.indices counts}
 
-my duration name table =
-    my t = numeric_column name table
+my duration name table = validate_exposure_column: numeric_column name table
+
+our validate_exposure_column t =
     for i in 0..<builtin::length t.values:
         if t.present[i] and not (t.values[i] > 0.0):
             builtin::abort "stats: expected positive exposure at row %{i+1}"
@@ -82,12 +83,15 @@ pub contrasted_trial_frame coding hits trials numeric categorical table =
     my y = count_cells names[0] table
     my n = count_cells names[1] table
     my keep = complete_cases [y.present,n.present]
-    for i in 0..<builtin::length keep:
-        if n.present[i] and n.values[i] == 0:
-            builtin::abort "stats: expected positive trial count at row %{i+1}"
-        if keep[i]: validate_trials y.values[i] n.values[i]
+    validate_trial_columns y n
     my s = collected coding 2 names numeric categorical keep y.values table
     grouped_trial_sample {sample:s,trials:gather s.indices n.values}
+
+our validate_trial_columns y n =
+    for i in 0..<builtin::length n.present:
+        if n.present[i]:
+            if n.values[i] == 0: builtin::abort "stats: expected positive trial count at row %{i+1}"
+            if y.present[i]: validate_trials y.values[i] n.values[i]
 
 my reference _ k = treatment_contrasts 0 k
 
@@ -140,16 +144,19 @@ pub contrasted_label_frame coding response numeric categorical table =
     my y = column names[0] table
     my mask = y.map: \v -> not (is_missing v)
     my b = training_design coding 1 names numeric categorical mask table
+    encode_response_labels ((builtin::length table)-1) b y
+
+our encode_response_labels total b y =
     my f = factor: gather b.indices y
     if builtin::length f.levels < 2: builtin::abort "stats: expected at least two response labels"
-    my s = count_sample {design:b.design,total:(builtin::length table)-1,indices:b.indices,
+    my s = count_sample {design:b.design,total:total,indices:b.indices,
         rows:b.rows,y:f.codes}
     label_sample {sample:s,levels:f.levels}
 
 pub label_frame response numeric categorical table =
     contrasted_label_frame reference response numeric categorical table
 
-my ordered_labels (ids: list int) (s: label_sample) =
+our ordered_labels (ids: list int) (s: label_sample) =
     my k = builtin::length s.levels
     if not (builtin::length ids == k): builtin::abort "stats: wrong number of response labels"
     my $seen = (0..<k).fold [] (\a _ -> a+[false])

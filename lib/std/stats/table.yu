@@ -245,11 +245,12 @@ my integer_cells name table =
     my (xs,mask) = (0..<builtin::length fields).fold ([],[]) append
     {values:xs,present:mask}
 
-our count_cells name table =
-    my col = integer_cells name table
+our count_cells name table = validate_count_column name: integer_cells name table
+
+our validate_count_column name col =
     for i in 0..<builtin::length col.values:
         my value = col.values[i]
-        if value < 0 or value > 9007199254740992:
+        if col.present[i] and (value < 0 or value > 9007199254740992):
             builtin::abort "stats: expected a count in 0..2^53 in %{name} at row %{i+1}"
     col
 

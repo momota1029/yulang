@@ -1,0 +1,83 @@
+// Adapt the typed columns to the same response samples, validation and
+// estimators as std::stats::responses. Count columns stay integer-valued.
+use std::stats::*
+use std::stats::categorical::*
+use std::stats::dataframe::{*, frame_numbers, frame_positions}
+use std::stats::frame_model::{*, frame_reference, frame_selected_rows, frame_training}
+use std::stats::glm::*
+use std::stats::responses::{*, encode_response_labels, ordered_labels, validate_exposure_column, validate_trial_columns}
+use std::stats::table::{*, validate_count_column}
+
+pub role FrameResponses 'd:
+    pub d.count_sample y xs labels = frame_count_sample y xs labels d
+    pub d.exposure_sample y time xs labels = frame_exposure_sample y time xs labels d
+    pub d.trial_sample hits trials xs labels = frame_trial_sample hits trials xs labels d
+    pub d.label_sample y xs labels = frame_label_sample y xs labels d
+    pub d.exposures_for sample = frame_exposure_rows sample d
+    pub d.predict_with_exposure model sample = frame_exposure_predictions model sample d
+    pub d.predict_labels model sample = frame_label_predictions model sample d
+    pub d.predict_probabilities model sample = frame_label_probabilities model sample d
+
+impl FrameResponses 'd
+
+pub frame_count_sample y xs labels d = frame_count_contrasts frame_reference y xs labels d
+pub frame_exposure_sample y time xs labels d = frame_exposure_contrasts frame_reference y time xs labels d
+pub frame_trial_sample hits trials xs labels d = frame_trial_contrasts frame_reference hits trials xs labels d
+pub frame_label_sample y xs labels d = frame_label_contrasts frame_reference y xs labels d
+
+my counts_at j (d: data_frame) =
+    my col = frame_ints j d
+    validate_count_column d.columns[j].name col
+
+my duration_at j d =
+    my c = frame_column_at j d
+    validate_exposure_column {values:frame_numbers c,present:c.present}
+
+my training_counts coding response xs labels y (d: data_frame) =
+    my b = frame_training coding response xs labels d
+    count_sample {design:b.design,total:d.nrows,indices:b.indices,rows:b.rows,
+        y:gather b.indices y.values}
+
+pub frame_count_contrasts coding y xs labels d =
+    training_counts coding [y] xs labels (counts_at y d) d
+
+pub frame_exposure_contrasts coding y time xs labels d =
+    my counts = counts_at y d
+    my t = duration_at time d
+    my s = training_counts coding [y,time] xs labels counts d
+    exposure_sample {sample:s,exposure:gather s.indices t.values,exposure_name:d.columns[time].name}
+
+pub frame_trial_contrasts coding hits trials xs labels d =
+    my y = counts_at hits d
+    my n = counts_at trials d
+    validate_trial_columns y n
+    my s = training_counts coding [hits,trials] xs labels y d
+    grouped_trial_sample {sample:s,trials:gather s.indices n.values}
+
+pub frame_label_contrasts coding y xs labels (d: data_frame) =
+    my col = frame_strings y d
+    my b = frame_training coding [y] xs labels d
+    encode_response_labels d.nrows b col.values
+
+// Require the new observation time before applying the training contrasts.
+// A category seen only in a row with missing time never reaches the model.
+pub frame_exposure_rows(s: exposure_sample, d: data_frame) =
+    my time = frame_positions [s.exposure_name] d
+    my t = duration_at time[0] d
+    my b = frame_selected_rows time s.design d
+    {indices:b.indices,rows:b.rows,exposure:gather b.indices t.values}
+
+pub frame_exposure_predictions model s d =
+    my b = frame_exposure_rows s d
+    {indices:b.indices,values:model.predict_exposure b.exposure b.rows}
+
+pub frame_label_predictions(model: categorical_model, s: label_sample, d: data_frame) =
+    my labels = ordered_labels model.levels s
+    my b = frame_design_rows s.design d
+    my ids = predict_categories model b.rows
+    {indices:b.indices,ids:ids,values:gather ids s.levels}
+
+pub frame_label_probabilities(model: categorical_model, s: label_sample, d: data_frame) =
+    my labels = ordered_labels model.levels s
+    my b = frame_design_rows s.design d
+    {indices:b.indices,levels:labels,values:category_probabilities model b.rows}
