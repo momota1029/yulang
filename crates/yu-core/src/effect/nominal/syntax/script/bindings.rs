@@ -1,5 +1,6 @@
 use super::super::{binders, children, modules::Link};
 use super::*;
+use rowan::GreenNodeData;
 
 mod dependencies;
 mod parameter_shape;
@@ -45,16 +46,47 @@ pub(super) fn named_value_annotation(pattern: &Node) -> Option<Node> {
 // Discarding the value is not the same as discarding its annotation.
 // Keep the name-dependent storage and owner decisions on the stricter reader.
 fn value_annotation(pattern: &Node, include_discarded: bool) -> Option<Node> {
-    let [head, annotation] =
-        children(pattern, [K::IdentifierPattern, K::PatternTypeAnnotation]).ok()?;
-    if !has_tokens(&head, [K::Identifier]) {
+    let green = pattern.green();
+    let (name, Some(_)) = identifier_binding(&green)? else {
+        return None;
+    };
+    if matches!(name, "true" | "false") || (!include_discarded && name == "_") {
         return None;
     }
-    let name = identifier(&head).ok()?;
-    if matches!(name.as_str(), "true" | "false") || (!include_discarded && name == "_") {
+    pattern.last_child()?.first_child()
+}
+
+// Only a single identifier, optionally followed by one type annotation.
+// Alias and application tails must go through the full pattern reader.
+fn identifier_binding(pattern: &GreenNodeData) -> Option<(&str, Option<&GreenNodeData>)> {
+    let mut parts = pattern.children().filter_map(|c| c.into_node());
+    let head = parts.next()?;
+    if head.kind() != K::IdentifierPattern.into() {
         return None;
     }
-    one(&annotation, K::TypeExpression).ok()
+    let annotation = if let Some(ann) = parts.next() {
+        if ann.kind() != K::PatternTypeAnnotation.into() || parts.next().is_some() {
+            return None;
+        }
+        Some(single_child(ann).filter(|ty| ty.kind() == K::TypeExpression.into())?)
+    } else {
+        None
+    };
+    Some((single_name(head)?, annotation))
+}
+
+fn single_child(green: &GreenNodeData) -> Option<&GreenNodeData> {
+    let mut nodes = green.children().filter_map(|c| c.into_node());
+    let first = nodes.next()?;
+    nodes.next().is_none().then_some(first)
+}
+
+fn single_name(green: &GreenNodeData) -> Option<&str> {
+    let mut words = spellings(green);
+    let (K::Identifier, name) = words.next()? else {
+        return None;
+    };
+    words.next().is_none().then_some(name)
 }
 
 impl Driver<'_> {
@@ -379,29 +411,32 @@ pub(super) fn scalar_initializer_alias(pat: &Node) -> Option<BindingShape> {
 }
 
 pub(in super::super) fn parameter_pattern(mut node: Node) -> Option<Node> {
-    while let Ok(group) = one(&node, K::ParenthesizedPattern) {
-        group.first_child()?;
-        if product::comma(&group) {
+    while apply::argument_shape(&node, [K::ParenthesizedPattern]) {
+        let group = node.first_child()?;
+        let inner = group.first_child()?;
+        if product::comma(&group) || !apply::argument_shape(&group, [K::Pattern]) {
             break;
         }
-        let Ok(inner) = one(&group, K::Pattern) else {
-            break;
-        };
         node = inner;
     }
     Some(node)
 }
 
 fn primitive_scalar_annotation(ty: &Node) -> bool {
-    ty.first_child().is_none()
-        && has_tokens(ty, [K::Identifier])
-        && identifier(ty).is_ok_and(|name| Base::from_name(&name).is_some())
+    primitive_scalar_type(&ty.green())
+}
+
+fn primitive_scalar_type(ty: &GreenNodeData) -> bool {
+    ty.children().all(|c| c.into_node().is_none())
+        && single_name(ty).is_some_and(|name| Base::from_name(name).is_some())
 }
 
 impl Param {
     // §2.1. Independently written scalar stages are lambda binders;
     // two names in a product or a shared call tail are not separate stages.
-    fn scalar_stage(&self) -> Option<(Node, bool)> {
+    // Return the original pattern. Only a duplicate diagnostic needs
+    // a cursor for the identifier itself.
+    fn scalar_stage(&self) -> Option<(&Node, bool)> {
         let Self::Pattern {
             node,
             optional_record: false,
@@ -411,23 +446,15 @@ impl Param {
         else {
             return None;
         };
-        let mut parts = node.children();
-        let head = parts.next()?;
-        if head.kind() != K::IdentifierPattern || !has_tokens(&head, [K::Identifier]) {
-            return None;
-        }
-        let annotation = parts.next();
-        if let Some(ann) = &annotation
-            && (ann.kind() != K::PatternTypeAnnotation
-                || parts.next().is_some()
-                || !one(ann, K::TypeExpression).is_ok_and(|ty| primitive_scalar_annotation(&ty)))
-        {
+        let green = node.green();
+        let (_, annotation) = identifier_binding(&green)?;
+        if annotation.is_some_and(|ty| !primitive_scalar_type(ty)) {
             return None;
         }
         node.ancestors()
             .find(|n| matches!(n.kind(), K::PatternMlApplicationTail | K::PatternCallTail))
-            .filter(|stage| stage.children().count() == 1)?;
-        Some((head, annotation.is_some()))
+            .filter(|stage| single_child(&stage.green()).is_some())?;
+        Some((node, annotation.is_some()))
     }
 
     pub(super) fn is_single_scalar_stage(&self) -> bool {
@@ -957,11 +984,15 @@ impl Driver<'_> {
         let mut result = None;
         for part in parts {
             match part.kind() {
-                K::PatternCallTail if part.children().next().is_none() => params.push(Param::Unit),
                 K::PatternCallTail | K::PatternMlApplicationTail => {
+                    let mut patterns = part.children().peekable();
+                    if part.kind() == K::PatternCallTail && patterns.peek().is_none() {
+                        params.push(Param::Unit);
+                        continue;
+                    }
                     // A written argument group has a single binder path.
                     // Separate stages retain lexical shadowing.
-                    for pat in part.children() {
+                    for pat in patterns {
                         let open = OpenParameter::read(pat.clone());
                         let shape = open.as_ref().and_then(|p| p.shape.as_ref());
                         // Single-pattern groups and annotations contribute
@@ -1100,7 +1131,10 @@ impl Driver<'_> {
                         // Let the actual SCC and ordinary result check decide.
                         let mut duplicate_site = None;
                         for param in &params {
-                            let Some((site, true)) = param.scalar_stage() else {
+                            let Some((pattern, true)) = param.scalar_stage() else {
+                                return Err(e);
+                            };
+                            let Some(site) = pattern.first_child() else {
                                 return Err(e);
                             };
                             if error(&site, Cause::Duplicate(name.clone())).range == e.range {
