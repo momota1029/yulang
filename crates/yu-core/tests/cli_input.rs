@@ -13,6 +13,36 @@ fn cli(args: &[&str]) -> Output {
 }
 
 #[test]
+fn declared_operation_names_are_checked_in_dormant_bodies() {
+    let effect = "act ask:\n    our get: () -> int\n";
+    for signature in ["our f()=", "our f(): [ask] int="] {
+        let source = format!("{effect}{signature}ask::missing()\nsay 3");
+        let start = source.rfind("ask::missing").unwrap();
+        let diagnostic = format!("<eval>.yu:{start}..{}: Unknown(\"missing\")", start + 3);
+        let out = cli(&["run", "-e", &source]);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&diagnostic),
+            "{out:?}"
+        );
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("direct.yu");
+        std::fs::write(&path, &source).unwrap();
+        let out = cli(&["check", path.to_str().unwrap()]);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .contains(&diagnostic.replace("<eval>.yu", "direct.yu")),
+            "{out:?}"
+        );
+    }
+    let good = format!("{effect}our f()=ask::get()\nsay 3");
+    let out = cli(&["run", "-e", &good]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"3\n");
+}
+
+#[test]
 fn directly_tagged_nested_positional_payloads() {
     let source = include_str!("fixtures/tagged-nested-tuple.yu");
     let output = cli(&["run", "-e", source]);

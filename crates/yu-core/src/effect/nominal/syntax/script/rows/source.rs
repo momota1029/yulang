@@ -3116,7 +3116,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let callee = self.error_helper(handler)?;
                 return self.arguments(callee, parts, now);
             }
-            let Some(id) = catalog.operation(&owner, &name, head).ok()? else {
+            let Some(id) = catalog
+                .operation(&owner, &name, head)
+                .map_err(|e| self.schedule.invalid = Some(self.d.locate(head, e)))
+                .ok()?
+            else {
                 return self.escape_path(&owner, &name, parts, now);
             };
             let (op, input, output) = catalog.strict_operation(id, &owner, head)?;

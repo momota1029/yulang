@@ -500,6 +500,23 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn missing_declared_operation_is_rejected_after_an_edit() {
+        let mut p = Playground::new();
+        let source = "act ask:\n    our get: () -> int\nour f()=ask::get()\nsay 3";
+        let good = p.evaluate(source);
+        assert!(good.error.is_none());
+        assert_eq!(good.stdout, "3\n");
+        let start = source.rfind("get").unwrap();
+        let bad: serde_json::Value =
+            serde_json::from_str(&p.run_edit(start, start + 3, "missing")).unwrap();
+        let owner = source.rfind("ask::get").unwrap();
+        assert_eq!(bad["error"]["message"], "Unknown(\"missing\")");
+        assert_eq!(bad["error"]["start"], owner);
+        assert_eq!(bad["error"]["end"], owner + 3);
+        assert_eq!(bad["stdout"], "");
+    }
+
+    #[test]
     fn scalar_result_rejects_an_unsaturated_named_function() {
         let mut p = Playground::new();
         let source = "pub keep x y = y\npub f(): int = keep 1 3\nsay: f()";

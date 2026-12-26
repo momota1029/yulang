@@ -35,6 +35,30 @@ fn check(src: &str, expected: &str) -> Report {
 }
 
 #[test]
+fn dormant_declared_operation_names_are_checked_by_both_compilers() {
+    use yu_core::effect::nominal::syntax::{Cause, script::cps::Error};
+    let lib = Prelude::standard().unwrap();
+    let source = "act ask:\n    our get: () -> int\nour f()=ask::missing()\nsay 3";
+    let start = source.rfind("ask::missing").unwrap();
+    let issue = lib
+        .compile_script(source.into())
+        .err()
+        .expect("unknown operation");
+    let Err(Error::Script(cps)) = lib.compile_cps_program_at(source.into(), None) else {
+        panic!("expected a source diagnostic");
+    };
+    let Err(Error::Script(combined)) = lib.compile_cps_at(source.into(), None) else {
+        panic!("expected a source diagnostic");
+    };
+    assert_eq!(issue.cause, Cause::Unknown("missing".into()));
+    assert_eq!(issue.range, start..start + 3);
+    assert_eq!(cps.cause, issue.cause);
+    assert_eq!(cps.range, issue.range);
+    assert_eq!(combined.cause, issue.cause);
+    assert_eq!(combined.range, issue.range);
+}
+
+#[test]
 fn directly_tagged_nested_positional_payloads() {
     check(
         include_str!("fixtures/tagged-nested-tuple.yu"),
