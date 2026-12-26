@@ -491,3 +491,6 @@ impl<'operators> Recover<'operators> {
         self.operators
     }
 }
+
+#[cfg(test)]
+mod declarations;
