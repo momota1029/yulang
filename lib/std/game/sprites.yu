@@ -1,0 +1,61 @@
+use std::mark::drawing::*
+use std::mark::typeset::rgb
+
+// Each layer is a filled shape in local coordinates around the origin.
+pub struct sprite {layers:list (brush,shape)}
+
+pub pixels(palette:list (str,rgb), rows:list str) =
+    my height = builtin::length rows
+    if height == 0: builtin::abort "pixels: empty image"
+    my width = builtin::str_len rows[0]
+    if width == 0: builtin::abort "pixels: empty row"
+    my count = builtin::length palette
+    my $codes:list str = []
+    for entry in palette:
+        my (code,_) = entry
+        if not (builtin::str_len code == 1) or code == ".":
+            builtin::abort "pixels: expected a single character other than ."
+        for previous in $codes:
+            if previous == code: builtin::abort "pixels: duplicate color"
+        &codes += [code]
+    my empty:list step = []
+    my $runs = palette.map: \_ -> empty
+    for y in 0..<height:
+        my row = rows[y]
+        if not (builtin::str_len row == width): builtin::abort "pixels: uneven rows"
+        my $start = 0
+        my $code = "."
+        // A transparent sentinel flushes the last run of each row.
+        for x in 0..width:
+            my here = if x == width: "." else: builtin::str_index_range_raw(row,x,x+1)
+            if not (here == $code):
+                if not ($code == "."):
+                    my $slot = -1
+                    for i in 0..<count:
+                        if $codes[i] == $code: &slot = i
+                    if $slot < 0: builtin::abort "pixels: unknown color"
+                    my a = pt($start-width/2,y-height/2)
+                    my b = pt(x-width/2,y+1-height/2)
+                    &runs[$slot] = $runs[$slot] + rect(a,b).steps
+                &start = x
+                &code = here
+    my $layers:list (brush,shape) = []
+    for i in 0..<count:
+        if builtin::length $runs[i] > 0:
+            my (_,color) = palette[i]
+            &layers += [(solid color,path $runs[i])]
+    sprite {layers:$layers,}
+
+pub sprite_at({angle=0.0, zoom=1.0}, p:point, image:sprite) =
+    if not (zoom > 0 and zoom-zoom == 0): builtin::abort "sprite: expected positive finite zoom"
+    my local = compose(rotate angle,scale zoom zoom)
+    scope compose(translate p.x p.y,local):
+        for layer in image.layers:
+            my (tool,item) = layer
+            paint tool item
+
+pub animation_frame(elapsed_ms:int, period_ms:int, frames:list sprite) =
+    my n = builtin::length frames
+    if elapsed_ms < 0 or period_ms < 1 or n < 1:
+        builtin::abort "animation: expected nonnegative time, positive period and at least one sprite"
+    frames[std::int::mod(std::int::div elapsed_ms period_ms,n)]

@@ -205,3 +205,25 @@ game 300 180: \f ->
         "true true false\nfalse true true\nfalse\nfalse false true\nfalse false false\nfalse\n"
     );
 }
+
+#[test]
+fn animation_uses_game_time_and_draws_centered_pixels_in_local_axes() {
+    let output = play(
+        r#"use std::game::*
+use std::mark::drawing::drawing
+my sun = ink 240 112 7
+my sky = ink 20 40 70
+my a = pixels [("o",sun)] ["oo.","..o"]
+my b = pixels [("x",sky)] ["x"]
+my pic = drawing 90 80:
+    sprite_at(angle=90,zoom=2,pt 10 20,animation_frame 200 100 [a,b])
+    sprite_at(pt 30 30,animation_frame 100 100 [a,b])
+say pic.contents"#,
+        |_| panic!("building a picture contacted the window"),
+    );
+    let (a, b) = output.trim().split_once('\t').unwrap();
+    assert!(a.contains(" 240 112 7 "));
+    assert!(a.ends_with("M 12.0 17.0 L 12.0 21.0 L 10.0 21.0 L 10.0 17.0 Z M 10.0 21.0 L 10.0 23.0 L 8.0 23.0 L 8.0 21.0 Z"));
+    assert!(b.contains(" 20 40 70 "));
+    assert!(b.ends_with("M 29.5 29.5 L 30.5 29.5 L 30.5 30.5 L 29.5 30.5 Z"));
+}

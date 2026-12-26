@@ -25,6 +25,7 @@ scripts! {
     Window => "window.yu",
     Physics => "physics.yu",
     Game => "game.yu",
+    GameSprites => "game/sprites.yu",
     Beamer => "mark/beamer.yu",
     Page => "mark/page.yu",
     CommutativeDiagram => "mark/cd.yu",

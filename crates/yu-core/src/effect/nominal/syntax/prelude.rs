@@ -153,6 +153,7 @@ impl ScriptModule {
         ("std::window", Self::Window),
         ("std::physics", Self::Physics),
         ("std::game", Self::Game),
+        ("std::game::sprites", Self::GameSprites),
         ("std::mark::beamer", Self::Beamer),
         ("std::mark::page", Self::Page),
         ("std::mark::cd", Self::CommutativeDiagram),

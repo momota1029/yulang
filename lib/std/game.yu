@@ -4,6 +4,7 @@ use std::mark::drawing::{
 }
 use std::window::{*, tone, play_wav, key_state}
 use std::physics::{*, body, bounds, impact, arena, ball, peg}
+use std::game::sprites::{sprite, pixels, sprite_at, animation_frame}
 pub use point
 pub use pt
 pub use offset
@@ -26,6 +27,10 @@ pub use impact
 pub use arena
 pub use ball
 pub use peg
+pub use sprite
+pub use pixels
+pub use sprite_at
+pub use animation_frame
 
 // time_ms is the window clock. dt is the admitted interval in seconds.
 // steps counts whole ticks, including time carried from previous frames.
