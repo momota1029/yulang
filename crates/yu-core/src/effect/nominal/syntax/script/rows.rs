@@ -1154,13 +1154,28 @@ impl Instance<'_> {
             }
             Ty::List(i, item, upper, kind) => {
                 let center = if let Some(&id) = self.lists.get(i) {
+                    // The same center may first occur in the domain and
+                    // then in the result. Its negative view limits tags,
+                    // but cannot supply untouched alternatives on return.
+                    if matches!(&**item, Ty::List(..))
+                        || pos
+                            && matches!(&**item, Ty::Enum(head, _) if head.owner == Nominal::Symbols)
+                    {
+                        let view = self.open(g, item, pos);
+                        if pos {
+                            g.flow(view, id);
+                        } else {
+                            g.flow(id, view);
+                        }
+                    }
                     id
                 } else {
-                    // Preserve the negative view of each tuple component
-                    // through further generalizations of this reader.
-                    let tuple_input =
-                        !pos && matches!(&**item, Ty::Product(fields, _) if product::tuple(fields));
-                    let id = self.open(g, item, !tuple_input);
+                    // Preserve the negative view through nested lists
+                    // and tuples when this reader is generalized again.
+                    let structured_input = !pos
+                        && (matches!(&**item, Ty::List(..))
+                            || matches!(&**item, Ty::Product(fields, _) if product::tuple(fields)));
+                    let id = self.open(g, item, !structured_input);
                     // A projected list can expose its own invariant center
                     // again (e.g. list a -> opt a). Reconnect that variable
                     // in both directions, without reversing lower bounds
@@ -1178,13 +1193,14 @@ impl Instance<'_> {
                     id
                 };
                 // A list center supplies values to every reader. At
-                // a negative occurrence its fixed enum owner is also
-                // required of the caller, including an unused call.
+                // a negative occurrence its fixed enum owner or closed
+                // tag set also constrains the caller, even in dead code.
                 let fixed = match item.as_ref() {
                     Ty::Packed(_) => true,
                     Ty::Enum(head, args) => {
-                        matches!(head.owner, Nominal::MultiEnum(_))
-                            && matches!(args.as_ref(), Ty::Product(fields, _) if fields.is_empty())
+                        head.owner == Nominal::Symbols
+                            || (matches!(head.owner, Nominal::MultiEnum(_))
+                                && matches!(args.as_ref(), Ty::Product(fields, _) if fields.is_empty()))
                     }
                     _ => false,
                 };

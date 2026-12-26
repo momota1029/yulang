@@ -23,6 +23,29 @@ fn compare(session: &mut Incremental, s: &str) -> (Types, String) {
 }
 
 #[test]
+fn closed_tag_edits_recheck_unused_calls_and_restore_the_public_type() {
+    let mut session = Incremental::default();
+    let source = "pub keep(xs:list (:a | :b int)) = xs\nmy dead () = keep [:b 2]\n7";
+    let (expected, _) = compare(&mut session, source);
+    for replacement in [":{}", "(:a | :a int)", "(:a | :b str)"] {
+        let bad = source.replace("(:a | :b int)", replacement);
+        let batch = Prelude::standard()
+            .unwrap()
+            .inspect_script(bad.clone().into())
+            .err()
+            .expect(&bad);
+        let err = session
+            .inspect_script(bad.clone().into())
+            .err()
+            .expect(&bad);
+        assert_eq!(err, batch, "{bad}");
+        assert_eq!(compare(&mut session, source).0, expected);
+    }
+    let edited = source.replace("(:a | :b int)", "(:{b int, a})");
+    assert_eq!(compare(&mut session, &edited).0, expected);
+}
+
+#[test]
 fn an_edit_cannot_reuse_a_scheme_with_an_overflowing_float_literal() {
     use yu_core::effect::nominal::syntax::Cause;
 

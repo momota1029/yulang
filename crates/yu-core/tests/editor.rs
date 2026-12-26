@@ -102,6 +102,27 @@ fn private_type_and_shadowing() {
 }
 
 #[test]
+fn closed_tag_annotations_have_the_same_hover_in_both_spellings() {
+    let text = "pub keep(x: :{some int, ready}) = x
+pub pass(x: :ready | :some int) = keep x
+pub empty(x: :{}) = x";
+    let a = analyze(text);
+    let f = &a.files[0];
+    assert!(
+        f.problems.is_empty(),
+        "{}",
+        serde_json::to_string(&a).unwrap()
+    );
+    let tags = "(:ready | :some int) -> :ready | :some int";
+    for (name, expected) in [("keep", tags), ("pass", tags), ("empty", ":{} -> :{}")] {
+        for (offset, _) in text.match_indices(name) {
+            let id = f.token_at(offset).unwrap().symbol.unwrap();
+            assert_eq!(a.symbols[id].ty.as_deref(), Some(expected), "{name}");
+        }
+    }
+}
+
+#[test]
 fn local_hovers_follow_the_declaring_pattern_through_shadowing() {
     let text = r#"my f n =
     my (x, y) = (2, "name")

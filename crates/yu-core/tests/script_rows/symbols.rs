@@ -56,6 +56,40 @@ values []";
 }
 
 #[test]
+fn unused_calls_keep_the_tag_limit_of_list_elements() {
+    let decls = "pub empty(xs:list :{}) = xs
+pub keep(xs:list (:a | :b int)) = xs
+my forward xs = keep xs
+my nested(xs:list (list (:a | :b int))) = xs";
+    let src = format!("{decls}\npub one () = forward [:a]\nempty []");
+    check(
+        &src,
+        &[
+            ("empty", "list (:{}) -> list (:{})"),
+            ("keep", "list (:a | :b int) -> list (:a | :b int)"),
+            ("one", "() -> list (:a | :b int)"),
+        ],
+    );
+    assert_eq!(compile(&src).run(&mut Vec::new(), 100).unwrap(), ["[]"]);
+
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "empty [:a]",
+        "keep [:other]",
+        "keep [1]",
+        "forward [:a, :b false]",
+        "nested [[:a], [:b false]]",
+    ] {
+        let src = format!("{decls}\nmy dead () = {body}\n0");
+        let compiled = lib.compile_script(src.clone().into()).err().expect(&src);
+        let inspected = lib.inspect_script(src.clone().into()).err().expect(&src);
+        for err in [compiled, inspected] {
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}
+
+#[test]
 fn only_fully_handled_tags_leave_the_closed_remainder() {
     let src = r"pub convert (x: :{flag bool, num int}) = case x:
     :flag true -> :num 1
