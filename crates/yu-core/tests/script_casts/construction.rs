@@ -30,6 +30,19 @@ fn a_later_expectation_reaches_each_original_element() {
 
 #[test]
 fn each_branch_must_enter_the_same_expected_type() {
+    // A one-way cast is sufficient, even when the expectation first
+    // reaches an alias of a list containing both alternatives.
+    check(
+        r#"struct user_id {raw:int}
+cast(x:user_id): int = x.raw
+my f b = if b: user_id {raw:7} else: 1
+my xs = [f true, f false]
+my alias = xs
+my ys:list int = alias
+ys"#,
+        &[],
+        &["[7, 1]"],
+    );
     mixed("my xs:list int = [f true, f false]\nxs", "[7, 1]");
     mixed(
         "my xs:list user_id = [f true, f false]\n(xs[0].raw, xs[1].raw)",
@@ -272,6 +285,32 @@ fn a_conversion_supplies_the_closed_parameter_in_the_original_public_type() {
             &[],
         );
     }
+}
+
+#[test]
+fn an_unrelated_whole_value_rule_preserves_nested_element_boundaries() {
+    let list = "cast(x:list 'a): int = 99";
+    for (body, expected) in [
+        ("my xs:list (list int) = [[u]]\nxs", "[[7]]"),
+        (
+            "my xs = [[[u]]]\nmy ys:list (list (list int))=xs\nys",
+            "[[[7]]]",
+        ),
+        (
+            "my xs=([[u]],[2])\nmy ys:(list (list int),list int)=xs\nys",
+            "([[7]], [2])",
+        ),
+        ("my xs:list int=[[1],[2]]\nxs", "[99, 99]"),
+        (
+            "enum t 'a:\n    leaf\n    node 'a (t 'a)\ncast(x:t 'a): int = 1\nmy v=[t::node u t::leaf]\nmy vs:list (t int)=v\ncase vs[0]: t::node x _ -> x, t::leaf -> 0",
+            "7",
+        ),
+    ] {
+        results(&format!("{list}\n{body}"), expected);
+    }
+    refused(&format!(
+        "{list}\nmy x:list user_id=[u]\nmy xs=[x]\nmy ys:list (list int)=xs"
+    ));
 }
 
 #[test]

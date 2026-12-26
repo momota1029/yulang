@@ -1,7 +1,7 @@
 //! §6.5. LiteralCasts.finish. Ask the consumer for the invariant element
 //! type before attaching the original elements to their common center.
 use super::*;
-use kinds::{Head as TypeHead, Term};
+use kinds::{Constructor as C, Head as TypeHead, Term};
 
 #[derive(Clone)]
 struct Element {
@@ -120,12 +120,26 @@ impl Graph {
     ) {
         // Preserve structural links to nested literals if the enclosing
         // value cannot itself start a conversion.
-        use kinds::Constructor as C;
-        let Some(casts) = &mut self.casts else {
+        let Some(casts) = &self.casts else {
             self.flow(value, center);
             return;
         };
-        let head = if self.lists.contains_key(&value) {
+        let head = self.construction_head(value);
+        if head.is_none_or(|h| casts.rules.starts_at(casts.module, h)) {
+            let casts = self.casts.as_mut().unwrap();
+            casts.construction.pending.push(Element {
+                value,
+                center,
+                site: site.clone(),
+                module: casts.module,
+            });
+        } else {
+            self.flow(value, center);
+        }
+    }
+
+    fn construction_head(&self, value: Id) -> Option<C> {
+        if self.lists.contains_key(&value) {
             Some(C::List)
         } else if let Some(fields) = self.products.get(&value) {
             Some(C::Tuple(fields.len()))
@@ -137,16 +151,55 @@ impl Graph {
             }
         } else {
             None
-        };
-        if head.is_none_or(|h| casts.rules.starts_at(casts.module, h)) {
-            casts.construction.pending.push(Element {
-                value,
-                center,
-                site: site.clone(),
-                module: casts.module,
+        }
+    }
+
+    // A rule may start at the enclosing type and end somewhere else.
+    // Preserve the consumer's path into nested constructions when both
+    // sides have the same head. A different head still requires a cast
+    // of the whole value. Never commit these provisional edges.
+    fn align_constructions(&mut self, parts: &[Element]) {
+        if parts.len() < 2 {
+            return;
+        }
+        let mut pending = parts
+            .iter()
+            .filter_map(|p| {
+                let head = self.construction_head(p.value)?;
+                // A closed record has no inner argument to determine. It
+                // can still participate in an ordinary whole-value cast.
+                if matches!(head, C::Structure(_))
+                    && self
+                        .variants
+                        .get(&p.value)?
+                        .0
+                        .layout
+                        .as_ref()
+                        .is_some_and(|l| l.arity == 0)
+                {
+                    return None;
+                }
+                Some((head, p.value, p.center))
+            })
+            .collect::<smallvec::SmallVec<[_; 4]>>();
+        while !pending.is_empty() {
+            let mut aligned = None;
+            pending.retain(|&mut (head, value, center)| {
+                let Some(target) = self.construction_head(center) else {
+                    return true;
+                };
+                if head == target && self.cast_term(value, None).is_none() {
+                    aligned
+                        .get_or_insert_with(|| self.probe())
+                        .flow(value, center);
+                }
+                false
             });
-        } else {
-            self.flow(value, center);
+            let Some(mut next) = aligned else { return };
+            if next.solve_constraints(None) != Some(true) {
+                return;
+            }
+            *self = next;
         }
     }
 
@@ -207,16 +260,21 @@ impl Graph {
         let parts = std::mem::take(&mut casts.construction.pending);
         let mut probe = self.probe();
         let _ = probe.solve();
+        probe.align_constructions(&parts);
         // Ask for one type per weak parameter. No producer can force
         // another element to convert in the absence of an expectation.
         let mut centers = HashMap::new();
         let mut future = None;
-        for part in parts {
+        for part in &parts {
             let target = centers.entry(part.center).or_insert_with(|| {
                 let ty = probe.cast_term(part.center, None).or_else(|| {
                     let (position, bindings) = binding?;
                     future
-                        .get_or_insert_with(|| self.later_constraints(d, position, bindings))
+                        .get_or_insert_with(|| {
+                            let mut future = self.later_constraints(d, position, bindings)?;
+                            future.align_constructions(&parts);
+                            Some(future)
+                        })
                         .as_ref()?
                         .cast_term(part.center, None)
                 })?;
@@ -243,7 +301,7 @@ impl Graph {
                 .unwrap()
                 .construction
                 .plans
-                .push((part.site, ty.clone()));
+                .push((part.site.clone(), ty.clone()));
         }
     }
 
