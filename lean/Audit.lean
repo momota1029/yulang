@@ -2822,6 +2822,10 @@ run_cmd do
 #print axioms Yulang.Statistics.DataFrame.refine
 #print axioms Yulang.Statistics.DataFrame.probe
 #print axioms Yulang.Statistics.DataFrame.key_origin
+#print axioms Yulang.Statistics.DataFrame.bucket
+#print axioms Yulang.Statistics.DataFrame.indexed_probe
+#print axioms Yulang.Statistics.DataFrame.unstack_cell
+#print axioms Yulang.Statistics.DataFrame.training_positions
 #print axioms Yulang.Statistics.Regression.influence
 #print axioms Yulang.Statistics.Regression.deleted
 #print axioms Yulang.Statistics.Regression.downdate

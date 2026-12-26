@@ -88,4 +88,48 @@ theorem key_origin (a : Column L A) (b : Column R A) (l : L) (r : R) :
     mergedKey a b (some l) (some r) = cell a l := by
   exact ⟨rfl, rfl, rfl⟩
 
+/-- An abstract head table. Visiting the right input from the end and
+prepending each present row preserves input order within each bucket. -/
+def rightIndex [DecidableEq K] (key : R → Option K) (rs : List R) : K → List R :=
+  rs.foldr (fun r tail k =>
+    if matchesKey (some k) (key r) then r :: tail k else tail k) (fun _ => [])
+
+theorem bucket [DecidableEq K] (key : R → Option K) (rs : List R) (k : K) :
+    rightIndex key rs k = rs.filter (fun r => matchesKey (some k) (key r)) := by
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    simp only [rightIndex, List.foldr_cons, List.filter_cons] at *
+    rw [ih]
+
+theorem indexed_probe [DecidableEq K] (left : L → Option K) (right : R → Option K)
+    (ls : List L) (rs : List R) (keep : Bool) :
+    ls.flatMap (fun l => emit keep l (((left l).map (rightIndex right rs)).getD [])) =
+      ls.flatMap (fun l => emit keep l (rs.filter (fun r => matchesKey (left l) (right r)))) :=
+  probe left right ls rs (rightIndex right rs) (bucket right rs) keep
+
+/-- The measurement column varies fastest in the stacked layout. -/
+def stacked (width : Nat) (cols : Nat → Column Nat A) : Column Nat A :=
+  ⟨fun p => (cols (p % width)).values (p / width),
+   fun p => (cols (p % width)).present (p / width)⟩
+
+/-- Widening a unique identifier/key cell looks up its position in the
+stacked data. This recovers the original observation, including absence. -/
+theorem unstack_cell (cols : Nat → Column Nat A) (width i j : Nat) (hj : j < width) :
+    cell (stacked width cols) (width * i + j) = cell (cols j) i := by
+  have hw : 0 < width := Nat.lt_of_le_of_lt (Nat.zero_le _) hj
+  simp [cell, stacked, Nat.mul_add_div hw, Nat.mod_eq_of_lt hj,
+    Nat.div_eq_of_lt hj]
+
+def complete (masks : List (I → Bool)) (i : I) : Bool :=
+  masks.all (fun mask => mask i)
+
+/-- The same ordered training positions arise whether response and
+exposure masks are applied before predictor masks or in a single pass. -/
+theorem training_positions (responses predictors : List (I → Bool)) (rows : List I) :
+    rows.filter (complete (responses ++ predictors)) =
+      (rows.filter (complete responses)).filter (complete predictors) := by
+  unfold complete
+  simp [List.filter_filter, Bool.and_comm]
+
 end Yulang.Statistics.DataFrame
