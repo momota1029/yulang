@@ -7,19 +7,24 @@ use std::stats::numeric::*
 my empty: list (list float) = []
 my zeros n = (0..<n).map: \_ -> 0.0
 
-our inner(x: list float, y: list float) =
-    my s = dot (vec x) (vec y)
+my checked_dot(x: vec float, y: vec float) =
+    my s = dot x y
     if not finite s: builtin::abort "stats: dot product overflow"
     s
+
+our inner(x: list float, y: list float) = checked_dot(vec x, vec y)
 
 pub matvec(rows: list (list float), y: list float) =
     my (n,p) = matrix_dimensions rows
     if not (p == builtin::length y): builtin::abort "stats: incompatible matrix dimensions"
     check_values y
-    rows.map: \x -> inner x y
+    my v = vec y
+    rows.map: \x -> checked_dot (vec x) v
 
 my multiply_rows(x: list (list float), y: list (list float)) =
-    x.map: \a -> y.map: \b -> inner a b
+    x.map: \a ->
+        my u = vec a
+        y.map: \b -> checked_dot u: vec b
 
 pub matmul(x: list (list float), y: list (list float)) =
     my (_,p) = matrix_dimensions x
