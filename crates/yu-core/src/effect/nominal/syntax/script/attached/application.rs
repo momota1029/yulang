@@ -257,6 +257,18 @@ impl Driver<'_> {
         text.require(Base::Str, site)
     }
 
+    fn unary_receiver(&self, value: &Data) -> Option<ReceiverKey> {
+        Some(match value {
+            Data::Record(Some(owner), _) => {
+                ReceiverKey::Nominal(self.attached.layouts.get(owner)?.id, owner.as_str().into())
+            }
+            Data::Sequence(_) | Data::Columns(_) => {
+                ReceiverKey::List(self.list_element_key(value)?)
+            }
+            _ => ReceiverKey::Scalar(value.upper_tag()?),
+        })
+    }
+
     fn selected_unary(
         &mut self,
         scope: apply::CallScope<'_>,
@@ -268,21 +280,7 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let env = scope.body;
         let value = self.fixed_input(site, value);
-        let input = match &value {
-            Data::Record(Some(owner), _) => {
-                let layout = self
-                    .attached
-                    .layouts
-                    .get(owner)
-                    .ok_or_else(|| mismatch(site))?;
-                ReceiverKey::Nominal(layout.id, owner.as_str().into())
-            }
-            Data::Sequence(_) | Data::Columns(_) => ReceiverKey::List(
-                self.list_element_key(&value)
-                    .ok_or_else(|| mismatch(site))?,
-            ),
-            _ => ReceiverKey::Scalar(value.upper_tag().ok_or_else(|| mismatch(site))?),
-        };
+        let input = self.unary_receiver(&value).ok_or_else(|| mismatch(site))?;
         let instance = signature.unary_instance(&input).map_err(|err| {
             if let Some(member) = MemberSite::read(site) {
                 signature.unary_error(&input, &member, err, site)
@@ -342,7 +340,43 @@ impl Driver<'_> {
                     }
                 }
             }
-            UnaryArgs::None if body.second.is_none() && body.ordinary.is_none() => (),
+            UnaryArgs::None
+                if body.second.is_none() && body.ordinary.is_none() && !body.receiver_input =>
+            {
+                ()
+            }
+            UnaryArgs::One(value) if body.receiver_input => {
+                let value = match (&input, value) {
+                    (ReceiverKey::List(element), Data::Sequence(i))
+                        if self.known_empty(i) && self.fixed_list(i).is_none() =>
+                    {
+                        match element {
+                            Upper::Scalar(b) => Data::Sequence(self.pin_list(i, *b, call_end)?),
+                            Upper::Nominal(id) => {
+                                let (name, _) = self
+                                    .attached
+                                    .layout_by_id(*id)
+                                    .ok_or_else(|| mismatch(call_end))?;
+                                self.empty_record_list(name.to_string(), call_end)?
+                            }
+                        }
+                    }
+                    (ReceiverKey::Nominal(_, name), v) if !self.casts.is_empty() => self
+                        .enter_inferred(v, &rows::Expected::Name(name.clone()), false, call_end)?,
+                    (_, v) => v,
+                };
+                // Even an ignored argument must have the selected receiver
+                // type. The specialized script can see a closed input where
+                // the generic method retained a dictionary demand.
+                if !matches!(value, Data::Never(_))
+                    && self.unary_receiver(&value).as_ref() != Some(&input)
+                {
+                    return Err(mismatch(call_end));
+                }
+                if body.argument != "_" {
+                    local.insert(body.argument.clone(), value);
+                }
+            }
             UnaryArgs::One(value) => {
                 let input = body.ordinary.as_ref().ok_or_else(|| unsupported(site))?;
                 let arg = input.bind(self, scope.argument, value, call_end)?;

@@ -96,6 +96,7 @@ pub(super) struct Body {
     pub receiver: String,
     pub argument: String,
     pub second: Option<String>,
+    pub receiver_input: bool,
     pub ordinary: Option<Rc<effects::MethodArgument>>,
     pub input: Input,
     pub wrapper: Option<Rc<Command>>,
@@ -528,10 +529,14 @@ impl Catalog {
             .find(|n| n.kind() == K::PatternTypeAnnotation)
             .ok_or_else(|| unsupported(pat))?;
         let first = one(&annotation, K::TypeExpression)?;
-        let pos = if projection.is_some() {
+        let is_receiver = |ty: &Node| {
+            key.is_none() && projection.is_none() && acts::variable(ty).as_ref() == Ok(&owner)
+        };
+        let result = result_type(first)?.1;
+        let pos = if projection.is_some() || is_receiver(&result) {
             None
         } else {
-            let value = identifier(&result_type(first)?.1)?;
+            let value = identifier(&result)?;
             outputs
                 .iter()
                 .position(|t| identifier(t).is_ok_and(|s| s == value))
@@ -579,7 +584,10 @@ impl Catalog {
             } else {
                 result
             };
-            let value = if let Some((_, variable)) = &projection {
+            let receiver_result = is_receiver(&result);
+            let value = if receiver_result {
+                owner.clone()
+            } else if let Some((_, variable)) = &projection {
                 if wrapper.is_some() || acts::variable(&result)? != *variable {
                     return Err(unsupported(&result));
                 }
@@ -597,12 +605,15 @@ impl Catalog {
             let mut declared = Contract::signature(effects, &sig, &result, &rows)?;
             declared.wrapper = wrapper;
             declared.projected_pair = pair;
-            if key.is_none() && !pair && sig != result {
+            declared.receiver_result = receiver_result;
+            if sig != result && is_receiver(&sig) && one(&sig, K::TypeArrowTail).is_ok() {
+                declared.receiver_input = true;
+            } else if key.is_none() && !pair && sig != result {
                 declared.ordinary = Some(Rc::new(effects::MethodArgument::read(
                     types, effects, &sig,
                 )?));
             }
-            if output.is_none() && projection.is_none() {
+            if output.is_none() && projection.is_none() && !receiver_result {
                 declared.value = Some(
                     self.aliases
                         .primitive_at(&result, &value)

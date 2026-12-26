@@ -154,6 +154,11 @@ impl Driver<'_> {
                 .is_some_and(|layout| layout.id == id)
         };
         let shape_ok = match body.output {
+            Output::Receiver => match body.input {
+                attached::Input::Nominal => g.declared_owner(out) == Some(body.owner.as_str()),
+                attached::Input::List(_) => g.list_center(out).is_some(),
+                _ => false,
+            },
             Output::Nominal(id) => nominal(id),
             Output::Child(j) => match body.needs[j].upper {
                 Some(attached::Upper::Nominal(id)) => nominal(id),
@@ -226,6 +231,11 @@ impl Driver<'_> {
             attached::Input::List(element) => {
                 let center = products::element(self, &mut g, element)
                     .ok_or_else(|| unsupported(&body.expr))?;
+                // An impl for a fixed list element must not admit a
+                // wider element via another occurrence of the receiver.
+                if let attached::Upper::Scalar(b) = element {
+                    g.require(center, Bound::scalar(b));
+                }
                 (Vec::new(), Vec::new(), g.list(center, true))
             }
             attached::Input::Nominal | attached::Input::Key(_) => {
@@ -273,6 +283,9 @@ impl Driver<'_> {
                 params.insert(name.clone(), value);
             }
         }
+        if body.receiver_input && body.argument != "_" {
+            params.insert(body.argument.clone(), receiver);
+        }
         if let Some(argument) = &body.ordinary
             && body.argument != "_"
         {
@@ -305,6 +318,7 @@ impl Driver<'_> {
                     None
                 } else {
                     Some(match body.output {
+                        Output::Receiver => receiver,
                         Output::Direct(Column::Parameter(i)) => parameters[i],
                         Output::Direct(Column::Fixed(b)) => g.literal(Bound::scalar(b)),
                         Output::Child(j) => children[j],
@@ -341,6 +355,7 @@ impl Driver<'_> {
         };
         g.settle(out);
         match body.output {
+            Output::Receiver => g.flow(out, receiver),
             Output::Direct(Column::Parameter(i)) => g.flow(out, parameters[i]),
             Output::Direct(Column::Fixed(base)) => g.require(out, Bound::scalar(base)),
             Output::Child(j) => g.flow(out, children[j]),

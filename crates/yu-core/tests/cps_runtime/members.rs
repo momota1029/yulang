@@ -1092,3 +1092,19 @@ say (score true,score 3)"#,
         "(7, 4)\n",
     );
 }
+
+#[test]
+fn the_receiver_parameter_carries_the_numeric_width_and_the_method_row() {
+    check(
+        "role Forward 't:
+    our t.forward: 't -> [out] 't
+impl Forward float:
+    our x.forward y =
+        say x
+        y
+my later = (1.0).forward
+say 0
+say: later 2",
+        "0\n1.0\n2.0\n",
+    );
+}

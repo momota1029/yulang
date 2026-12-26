@@ -211,6 +211,10 @@ impl Graph {
         Some(true)
     }
 
+    pub(in super::super) fn list_center(&self, id: Id) -> Option<Id> {
+        self.lists.get(&id).copied()
+    }
+
     pub fn list(&mut self, center: Id, provided: bool) -> Id {
         let id = self.port();
         self.bind_list(id, center, provided);

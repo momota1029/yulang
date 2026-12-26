@@ -1481,7 +1481,7 @@ impl Driver<'_> {
             .attached
             .signature(key)
             .filter(|(s, _)| s.unary.is_some())
-            .map(|(_, c)| (c.ordinary.is_some(), c.projected_pair));
+            .map(|(_, c)| (c.ordinary.is_some() || c.receiver_input, c.projected_pair));
         let standard_debug = |d: &Self| d.lib.standard_entry && d.has_debug(&v);
         let member = if self.decisions.keyed_plans.contains(t) {
             if self.attached.has(key) {

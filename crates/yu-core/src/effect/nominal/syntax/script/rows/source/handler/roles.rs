@@ -18,6 +18,7 @@ impl<'a> Source<'a, '_> {
             return Some(self.project(field, key, action, value, now));
         };
         let output = match (contract.value, instance.output) {
+            _ if contract.receiver_result => value,
             (Some(b), _) | (None, Some(Output::Direct(Column::Fixed(b)))) => {
                 self.g.literal(Bound::scalar(b))
             }
@@ -27,7 +28,20 @@ impl<'a> Source<'a, '_> {
         self.g.representation_site(value, field);
         self.g.keyed_sites.push(field.clone());
         self.g.include(action, now);
-        let (result, latent) = if let Some(arg) = &contract.ordinary {
+        let (result, latent) = if contract.receiver_input {
+            // The receiver is a closed nullary nominal. Check the second
+            // occurrence against its identity, without joining two heads.
+            let attached::ReceiverKey::Nominal(id, _) = instance.input else {
+                return None;
+            };
+            let demand = self.g.nominal_output(id, false)?;
+            let result = self.g.port();
+            let method = self.g.parameter_arrow(result, None, Some(output));
+            self.g.flow(method.input, demand);
+            self.g.await_method(result);
+            self.g.select_formal(result, demand, None);
+            (result, method.latent)
+        } else if let Some(arg) = &contract.ordinary {
             let result = self.g.port();
             let method = self.g.parameter_arrow(result, None, Some(output));
             let demand = method_input(self.g, method, arg)?;

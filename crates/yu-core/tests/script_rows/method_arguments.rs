@@ -307,3 +307,75 @@ fn callback_constraints_are_checked_in_unused_members_and_clients() {
         }
     }
 }
+
+#[test]
+fn unary_role_occurrences_share_the_parameter_without_an_associated_output() {
+    let src = "role Add 'a:
+    our a.add: 'a -> 'a
+impl Add int:
+    our x.add y = std::int::add x y
+pub twice x = x.add x
+my increment = (1).add
+(twice 4, increment 7)";
+    check(src, &[("twice", "'a -> 'a where 'a: Add")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["(8, 8)"]);
+    let src = "role Same 'v:
+    our v.keep: 'v
+    our v.matches: 'v -> bool
+impl Same int:
+    our x.keep = x
+    our x.matches y = x == y
+pub reflexive x = x.matches x
+((1).keep.matches 2, reflexive 3)";
+    check(src, &[("reflexive", "'a -> bool where 'a: Same")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["(false, true)"]
+    );
+}
+
+#[test]
+fn a_receiver_argument_preserves_the_entire_nominal_or_list() {
+    let src = "role Carry 't:
+    our t.follow: 't -> 't
+struct holder 'a {v:'a}
+impl Carry (holder 'x):
+    our x.follow y = y
+impl Carry (list int):
+    our x.follow y = y
+my h = holder {v:7,}
+((h.follow (holder {v:9,})).v, [1].follow [2], [3].follow [])";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["(9, [2], [])"]
+    );
+    let lib = Prelude::standard().unwrap();
+    for bad in [
+        src.replace("x.follow y = y\nimpl", "x.follow y = holder {v:1,}\nimpl"),
+        src.replace("x.follow y = y\nmy", "x.follow y = [true]\nmy"),
+        src.replace("[1].follow [2]", "[1].follow [true]"),
+    ] {
+        assert!(lib.compile_script(bad.as_str().into()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn dormant_calls_and_unused_receiver_results_are_checked() {
+    let lib = Prelude::standard().unwrap();
+    let base = "role Join 't:
+    our t.mix: 't -> 't
+impl Join int:
+    our x.mix y = x";
+    for bad in [
+        format!("{base}\nmy bad () = (1).mix false"),
+        format!("{base}\nmy bad (): bool = (1).mix 2"),
+        base.replace("y = x", "y = false"),
+    ] {
+        for e in [
+            lib.inspect_script(bad.as_str().into()).err(),
+            lib.compile_script(bad.as_str().into()).err(),
+        ] {
+            assert_eq!(e.expect(&bad).cause, Cause::InconsistentTypes, "{bad}");
+        }
+    }
+}

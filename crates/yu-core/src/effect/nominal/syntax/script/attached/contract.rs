@@ -43,6 +43,10 @@ impl Command {
 #[derive(Clone, Default)]
 pub(in super::super) struct Contract {
     pub value: Option<Base>,
+    // Occurrences of the role's own parameter are shared with the
+    // receiver, even while its dictionary remains open.
+    pub receiver_input: bool,
+    pub receiver_result: bool,
     // Both ordinary inputs and the output use one receiver projection.
     pub projected_pair: bool,
     pub ordinary: Option<Rc<effects::MethodArgument>>,

@@ -5,6 +5,8 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum Output {
+    // The whole input, with all its parameters, as a member result.
+    Receiver,
     Direct(Column),
     Nominal(usize),
     Child(usize),
@@ -185,6 +187,7 @@ impl<'a, T: Copy> Frame<'a, T> {
 
     fn finish(&self, env: &impl Inputs<T>) -> Result<Answer<T>, Selection> {
         let value = match self.rule.output {
+            Some(Output::Receiver) => Some(ValueOf::Input(self.input)),
             Some(Output::Direct(Column::Fixed(b))) => Some(ValueOf::Fixed(b)),
             Some(Output::Nominal(id)) => Some(ValueOf::Nominal(id)),
             Some(Output::Direct(Column::Parameter(i))) => {

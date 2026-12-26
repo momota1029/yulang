@@ -538,6 +538,7 @@ impl Catalog {
                     argument,
                     second: None,
                     input: Input::Key(key),
+                    receiver_input: false,
                     ordinary: None,
                     wrapper: declared.wrapper.clone(),
                     output,
@@ -733,7 +734,7 @@ impl Catalog {
                 None
             };
             let argument = match (
-                declared.ordinary.is_some() || declared.projected_pair,
+                declared.ordinary.is_some() || declared.receiver_input || declared.projected_pair,
                 parts.next(),
             ) {
                 (false, None) => "_".into(),
@@ -757,17 +758,33 @@ impl Catalog {
             }
             let site = MemberSite::read(&method).ok_or_else(|| unsupported(&method))?;
             methods.push((site, self.bodies.len()));
-            let result = declared
-                .value
-                .map(|b| Output::Direct(Column::Fixed(b)))
-                .or(output)
-                .ok_or_else(|| unsupported(head))?;
+            let result = if declared.receiver_result {
+                match input {
+                    ReceiverKey::Scalar(b) => Output::Direct(Column::Fixed(b)),
+                    _ => Output::Receiver,
+                }
+            } else {
+                declared
+                    .value
+                    .map(|b| Output::Direct(Column::Fixed(b)))
+                    .or(output)
+                    .ok_or_else(|| unsupported(head))?
+            };
+            // Keep the usual numeric conversions in both machines. A
+            // parameterized receiver instead shares the complete value.
+            let ordinary = match input {
+                ReceiverKey::Scalar(b) if declared.receiver_input => {
+                    Some(Rc::new(effects::MethodArgument::scalar(b)))
+                }
+                _ => declared.ordinary.clone(),
+            };
             self.bodies.push(Rc::new(Body {
                 owner: input.name().into(),
                 receiver,
                 argument,
                 second,
-                ordinary: declared.ordinary.clone(),
+                receiver_input: declared.receiver_input && ordinary.is_none(),
+                ordinary,
                 input: match input {
                     ReceiverKey::Scalar(b) => Input::Receiver(b),
                     ReceiverKey::List(element) => Input::List(element),

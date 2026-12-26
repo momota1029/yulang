@@ -41,6 +41,13 @@ fn split(sig: &Node) -> Check<(Option<Node>, Node)> {
 }
 
 impl MethodArgument {
+    pub(in super::super) fn scalar(base: Base) -> Self {
+        Self {
+            parameter: Ty::Scalar(base),
+            call: None,
+        }
+    }
+
     pub(in super::super) fn read(
         types: &declarations::Scope,
         effects: &Catalog,

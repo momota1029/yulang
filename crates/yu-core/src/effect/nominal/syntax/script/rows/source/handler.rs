@@ -161,6 +161,11 @@ impl Dot {
                 let last = g.callable(first.output);
                 projected = Some([first.input, last.input]);
                 (last.output, last.latent)
+            } else if contract.receiver_input {
+                let method = g.callable(self.result);
+                g.flow(method.input, self.value);
+                g.select_formal(self.result, self.value, None);
+                (method.output, method.latent)
             } else if let Some(arg) = &contract.ordinary {
                 let method = g.callable(self.result);
                 let demand = method_input(g, method, arg)?;
@@ -172,7 +177,10 @@ impl Dot {
             // A concrete result belongs to the method signature even
             // while the receiver dictionary is still open. Its demand
             // has no associated value to constrain or share.
-            let item = if let Some(value) = contract.value {
+            let item = if contract.receiver_result {
+                g.flow(self.value, result);
+                g.port()
+            } else if let Some(value) = contract.value {
                 g.supply(result, Bound::scalar(value));
                 g.port()
             } else {
