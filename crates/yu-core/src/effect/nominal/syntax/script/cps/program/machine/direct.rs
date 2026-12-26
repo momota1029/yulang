@@ -104,9 +104,28 @@ impl Word {
         {
             return Self::whole(a, op, b);
         }
+        Self::mixed_binary(regs, base, constants, x, op, y)
+    }
+
+    // Keep float conversion and rounding out of the integer dispatch loop.
+    #[inline(never)]
+    fn mixed_binary(
+        regs: &[Self],
+        base: usize,
+        constants: &[V],
+        x: Src,
+        op: Arithmetic,
+        y: Src,
+    ) -> Option<Self> {
         let a = Self::operand(regs, base, constants, x)?;
         let b = Self::operand(regs, base, constants, y)?;
         a.binary(op, b)
+    }
+
+    // A callback may need an activation in the full entry.
+    #[inline(always)]
+    fn can_pass(self, p: &Program, slot: usize) -> bool {
+        !matches!(self, Word::Function(_)) || matches!(p.permissions[slot], Permission::Glob)
     }
 
     pub(super) fn number(v: &V) -> Option<Self> {
@@ -271,56 +290,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                         return Err(RuntimeError::Depth);
                     }
                     let next = if tail { base } else { base + dest as usize };
-                    let arg = |regs: &[Word], i: usize| {
-                        let x = self.p.operands[args.first as usize + i];
-                        let v = Word::operand(regs, base, &self.constants, x)?;
-                        // A callback may need an activation in the full entry.
-                        if matches!(v, Word::Function(_))
-                            && !matches!(self.p.permissions[callee.grants + i], Permission::Glob)
-                        {
-                            return None;
+                    if args.count == 1 {
+                        // Keep both the unary read and the two-slot write in the dispatch loop.
+                        let x = read!(self.p.operands[args.first as usize]);
+                        if !x.can_pass(self.p, callee.grants) {
+                            break;
                         }
-                        Some(v)
-                    };
-                    // Snapshot small calls before overwriting any source.
-                    // Tail calls can permute the entire parameter window.
-                    let f = Word::Function(id);
-                    match args.count {
-                        1 => {
-                            let Some(x) = arg(regs, 0) else { break };
-                            regs.truncate(next);
-                            regs.extend([f, x]);
-                        }
-                        2 => {
-                            let (Some(x), Some(y)) = (arg(regs, 0), arg(regs, 1)) else {
-                                break;
-                            };
-                            regs.truncate(next);
-                            regs.extend([f, x, y]);
-                        }
-                        3 => {
-                            let (Some(x), Some(y), Some(z)) =
-                                (arg(regs, 0), arg(regs, 1), arg(regs, 2))
-                            else {
-                                break;
-                            };
-                            regs.truncate(next);
-                            regs.extend([f, x, y, z]);
-                        }
-                        n => {
-                            let start = regs.len();
-                            regs.push(f);
-                            for i in 0..n as usize {
-                                let Some(value) = arg(regs, i) else { break };
-                                regs.push(value);
-                            }
-                            if regs.len() != start + 1 + n as usize {
-                                regs.truncate(start);
-                                break;
-                            }
-                            regs.copy_within(start.., next);
-                            regs.truncate(next + 1 + n as usize);
-                        }
+                        regs.truncate(next);
+                        regs.extend_from_slice(&[Word::Function(id), x]);
+                    } else if !place_arguments(self.p, &self.constants, regs, base, next, id, args)
+                    {
+                        break;
                     }
                     if TRACE {
                         self.report.direct += 1;
@@ -382,4 +362,57 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         self.base += base;
         Ok(())
     }
+}
+
+// Snapshot all arguments before overwriting any source. A tail call
+// may permute the entire parameter window. A miss leaves it intact.
+#[inline(never)]
+fn place_arguments(
+    p: &Program,
+    constants: &[V],
+    regs: &mut Vec<Word>,
+    base: usize,
+    next: usize,
+    id: u32,
+    args: Args,
+) -> bool {
+    let grants = p.functions[id as usize].grants;
+    let arg = |regs: &[Word], i: usize| {
+        let x = p.operands[args.first as usize + i];
+        let v = Word::operand(regs, base, constants, x)?;
+        v.can_pass(p, grants + i).then_some(v)
+    };
+    let f = Word::Function(id);
+    match args.count {
+        2 => {
+            let (Some(x), Some(y)) = (arg(regs, 0), arg(regs, 1)) else {
+                return false;
+            };
+            regs.truncate(next);
+            regs.extend_from_slice(&[f, x, y]);
+        }
+        3 => {
+            let (Some(x), Some(y), Some(z)) = (arg(regs, 0), arg(regs, 1), arg(regs, 2)) else {
+                return false;
+            };
+            regs.truncate(next);
+            regs.extend_from_slice(&[f, x, y, z]);
+        }
+        n => {
+            let start = regs.len();
+            regs.push(f);
+            for i in 0..n as usize {
+                let Some(value) = arg(regs, i) else { break };
+                regs.push(value);
+            }
+            if regs.len() != start + 1 + n as usize {
+                regs.truncate(start);
+                return false;
+            }
+            regs.copy_within(start.., next);
+            regs.truncate(next + 1 + n as usize);
+        }
+    }
+
+    true
 }
