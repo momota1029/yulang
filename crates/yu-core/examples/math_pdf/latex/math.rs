@@ -15,7 +15,16 @@ pub(super) fn text_symbol(c: char) -> Tex {
 }
 
 pub(super) fn formula(xml: &str) -> Result<String, String> {
-    let wrapped = format!("<formula>{xml}</formula>");
+    convert(xml, false)
+}
+
+pub(super) fn display_cell(xml: &str) -> Tex {
+    convert(xml, true)
+}
+
+fn convert(xml: &str, display: bool) -> Tex {
+    let mode = if display { " display='block'" } else { "" };
+    let wrapped = format!("<formula{mode}>{xml}</formula>");
     let doc = Document::parse(&wrapped).map_err(|e| format!("invalid MathML: {e}"))?;
     let root = doc.root_element();
     for node in root.descendants().skip(1) {

@@ -9,7 +9,7 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
     if !root.has_tag_name("mtable") {
         let mut row = Row::default();
         let content = row.fragment(xml, root)?;
-        row.cells.push(math::formula(&content)?);
+        row.cells.push(math::display_cell(&content)?);
         row.check(false, false)?;
         if row.aside.is_some() {
             return Err("intertext must be between equation rows".into());
@@ -55,7 +55,7 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
             for n in elements(td)? {
                 content.push_str(&row.fragment(xml, n)?);
             }
-            row.cells.push(math::formula(&content)?);
+            row.cells.push(math::display_cell(&content)?);
             if row.cells.len() == 1
                 && td.next_sibling_element().is_none()
                 && content.contains("<mtext")

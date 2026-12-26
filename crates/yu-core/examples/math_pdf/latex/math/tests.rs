@@ -203,6 +203,44 @@ fn accents_and_notes_use_tex_argument_order() {
 }
 
 #[test]
+fn display_tables_break_between_rows_without_splitting_inline_math() {
+    let table = concat!(
+        "<mtable columnalign='left'>",
+        "<mtr><mtd><mi>a</mi></mtd></mtr>",
+        "<mtr><mtd><mi>b</mi></mtd></mtr>",
+        "</mtable>"
+    );
+    let cases = format!("<mo>{{</mo>{table}");
+    assert_eq!(
+        super::display_cell(&cases).unwrap(),
+        r"\begin{cases}
+{a} \\
+{b}
+\end{cases}"
+    );
+    assert_eq!(
+        formula(&cases).unwrap(),
+        r"\begin{cases}{a} \\ {b}\end{cases}"
+    );
+    let matrix = format!(
+        "<mo>(</mo>{}<mo>)</mo>",
+        table.replace(" columnalign='left'", "")
+    );
+    assert_eq!(
+        super::display_cell(&matrix).unwrap(),
+        r"\begin{pmatrix}
+{a} \\
+{b}
+\end{pmatrix}"
+    );
+    let subscript = table.replace("'left'", "'center' scriptlevel='1'");
+    assert_eq!(
+        super::display_cell(&subscript).unwrap(),
+        r"\substack{{a} \\ {b}}"
+    );
+}
+
+#[test]
 fn left_aligned_stack_exports_as_an_array_and_only_a_bare_table_forms_cases() {
     let table = concat!(
         "<mtable columnalign='left'>",

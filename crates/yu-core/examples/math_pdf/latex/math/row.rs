@@ -311,8 +311,8 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
         tex.push_str(r"\end{array}");
         return Ok(tex);
     }
-    let body = rows.join(" \\\\ ");
     if n.attribute("scriptlevel") == Some("1") {
+        let body = rows.join(" \\\\ ");
         if width != 1 || env == "cases" {
             return Err("substack requires a single column".into());
         }
@@ -322,6 +322,15 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
             _ => Err("invalid script alignment".into()),
         };
     }
+    // Inside a display, keep the rows of each nested matrix or
+    // cases environment on separate source lines. The document writer
+    // applies the outer margin later. Keep prose and subscripts compact.
+    let body =
+        if rows.len() > 1 && n.document().root_element().attribute("display") == Some("block") {
+            format!("\n{}\n", rows.join(" \\\\\n"))
+        } else {
+            rows.join(" \\\\ ")
+        };
     if n.attribute("columnalign") == Some("right left") {
         if env != "matrix" || width != 2 {
             return Err("aligned requires two cells per row".into());
