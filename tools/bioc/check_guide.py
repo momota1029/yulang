@@ -55,6 +55,7 @@ def programs(guide, expected_by_name):
         ("neighborhood_figures", MARK.with_name("neighborhoods.yu"), ["maps", "table"], ""),
         ("isomap_figures", MARK.with_name("isomap.yu"), ["profiles", "detail"], ""),
         ("embedding_figures", MARK.with_name("embeddings.yu"), ["maps", "scores"], ""),
+        ("procrustes_figures", MARK.with_name("procrustes.yu"), ["raw", "comparison"], ""),
     ]:
         setup, writer, _ = article.read_text(encoding="utf-8").partition("write_japanese(")
         if not writer:

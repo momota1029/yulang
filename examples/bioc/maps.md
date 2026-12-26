@@ -69,3 +69,29 @@ true
 同じ母集団の同じ行を、重複も含めて同じ順で調べた結果を渡す。
 比較する二つの報告には同じ k が必要。k の順序は自由で、
 同じ k と同じ指標値が繰り返された場合は一度だけ描く。
+
+## 向きと大きさを合わせて一枚に重ねる
+
+[位置合わせ](procrustes.md)をした後の `procrustes_plot` は基準の点を白丸、
+変換した点を塗り丸で描く。`procrustes_plot_at` には全点の一意な名前を渡す。
+指定する 2 軸の番号は 0 始まり。右表には全軸で測ったずれの大きい順に
+最大 5 点を示し、重みが 0 の行には `Fit` の列に `No` と記す。
+3 軸以上の表では、図で重なる点にも表示していない軸のずれが残り得る。
+
+```yulang
+use std::bioc::procrustes::*
+use std::mark::manifold::*
+my x = [[0.0,0],[1.0,0],[0.0,1],[1.0,1],[2.0,2]]
+my target = [[10.0,18],[10.0,20],[12.0,18],[12.0,20],[19.0,22]]
+my fit = x.procrustes_at [0,1,2,3] target
+my names = ["A","B","C","D","E"]
+my a = fit.procrustes_plot 0 1
+my b = fit.procrustes_plot_at names 0 1
+say: not (a.contents == b.contents)
+say: [a.height,b.width]
+```
+
+```text
+true
+[16480.0, 38000.0]
+```

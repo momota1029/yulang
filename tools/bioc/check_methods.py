@@ -841,10 +841,13 @@ my gap = gap_summary [1.0,0.0] [[1.1,0.6],[1.3,0.7]]
         'delta.rank_plot_at ids',
         'scores.preservation_plot',
         'scores.retention_comparison "X" "Y" strict',
+        "matched.procrustes_plot 0 1",
+        "matched.procrustes_plot_at ids 1 0",
     ):
         check("graphics", call)
     yield "manifold_pictures", """
 use std::bioc::manifold::*
+use std::bioc::procrustes::*
 use std::mark::manifold::*
 my x = [[0.0,0],[1.0,0],[2.0,0.5],[4.0,1],[9.0,1],[10.0,1.5],[11.0,2]]
 my y = [[0.0,0],[1.0,0],[10.0,1.5],[4.0,1],[2.0,0.5],[9.0,1],[11.0,2]]
@@ -854,6 +857,7 @@ my pairs = [(0,1),(1,2),(3,4)]
 my delta = x.neighborhood_changes 2 0 y
 my scores = x.embedding_sweep [2,1,3] y
 my strict = x.embedding_sweep [3,1,2] x
+my matched = x.procrustes y
 """, checks
 
     checks = []

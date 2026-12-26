@@ -175,6 +175,7 @@ ORDINATION_CASES = {
 
 MANIFOLD_SETUP = """
 use std::bioc::manifold::*
+use std::bioc::procrustes::*
 use std::mark::manifold::*
 my x = [[0.0,0],[1.0,0],[2.0,0.5],[4.0,1],[9.0,1],[10.0,1.5],[11.0,2]]
 my y = [[0.0,0],[1.0,0],[10.0,1.5],[4.0,1],[2.0,0.5],[9.0,1],[11.0,2]]
@@ -184,6 +185,7 @@ my pairs = [(0,1),(1,2),(3,4)]
 my delta = x.neighborhood_changes 2 0 y
 my scores = x.embedding_sweep [2,1,3] y
 my strict = x.embedding_sweep [3,1,2] x
+my matched = x.procrustes y
 """
 MANIFOLD_CASES = {
     "map_comparison": ("x", '"X" "Y" labels y', ""),
@@ -194,6 +196,8 @@ MANIFOLD_CASES = {
     "rank_plot_at": ("delta", 'ids', ""),
     "preservation_plot": ("scores", '', ""),
     "retention_comparison": ("scores", '"X" "Y" strict', ""),
+    "procrustes_plot": ("matched", "0 1", ""),
+    "procrustes_plot_at": ("matched", "ids 1 0", ""),
 }
 
 
@@ -691,6 +695,31 @@ def neighborhood_panels(panels):
             assert y == v and math.isclose((u-x)/1978, diff)
 
 
+def procrustes_panels(panels):
+    trials, fitted = panels
+    assert len(trials.findall("path[@stroke='#8ea6b0']")) == 36
+    assert [t.text for t in trials.findall("text")][:2] == ["Seed 13", "Seed 29"]
+    labels = [t.text for t in fitted.findall("text")]
+    assert labels[6:] == [
+        "L", "Yes", "0.692", "C", "Yes", "0.641", "J", "Yes", "0.611",
+        "D", "Yes", "0.583", "E", "Yes", "0.579", "RMSE  (fit)", "0.432"
+    ]
+    # The highlighted displacement joins the hollow and filled markers.
+    link, reference = fitted.findall("path[@stroke='#b7451b']")
+    aligned, longest = fitted.findall("path[@fill='#b7451b']")
+    endpoints = path_numbers(link)
+    assert math.dist(endpoints[:2], circle_center(reference, 338)) < 1e-6
+    assert math.dist(endpoints[2:], circle_center(aligned, 338*.64)) < 1e-6
+    links = fitted.findall("path[@stroke='#516677']") + [link]
+    distances = [math.dist(path_numbers(t)[:2], path_numbers(t)[2:]) for t in links]
+    assert len(distances) == 18 and max(distances) == distances[-1]
+    bars = [longest] + fitted.findall("path[@fill='#bdced6']")
+    assert len(bars) == 5
+    for bar, dist in zip(bars, sorted(distances, reverse=True)):
+        a, _, b, _ = path_numbers(bar)[:4]
+        assert math.isclose((b-a)/16290, dist/max(distances))
+
+
 def rendered(binary, renderer, folder):
     from pypdf import PdfReader
 
@@ -710,6 +739,7 @@ def rendered(binary, renderer, folder):
         ("isomap", "丸めた紙を点の位置から広げる"),
         ("embeddings", "同じ三つの群でも、隣の駅は同じか"),
         ("neighborhoods", "川向こうの店へは歩いて何メートルか"),
+        ("procrustes", "向きの違いを除くと何が残るか"),
         ("pcatools_files", "第 3 主成分で見分ける二つの地点"),
     ]:
         src = EXAMPLES / f"{name}.yu"
@@ -721,6 +751,7 @@ def rendered(binary, renderer, folder):
             "pcatools_clusters": (2, 4), "clustered_matrix": (1, 2), "som": (1, 2),
             "ordination": (1, 2), "landmarks": (1, 2),
             "isomap": (1, 2), "embeddings": (1, 2), "neighborhoods": (1, 2),
+            "procrustes": (1, 2),
         }.get(name, (1, 3))
         assert len(pages) == npages, (name, len(pages))
         text = "\n".join(page.extract_text() for page in pages)
@@ -775,6 +806,8 @@ def rendered(binary, renderer, folder):
             map_comparison_panels(panels, name)
         if name == "neighborhoods":
             neighborhood_panels(panels)
+        if name == "procrustes":
+            procrustes_panels(panels)
         if name == "pcatools":
             labels = [[t.text for t in g.findall("text")] for g in panels]
             assert "Cumulative  (%)" in labels[0] and "44.7%" in labels[0]

@@ -67,6 +67,36 @@ first.contents == a.preservation_plot.contents"#;
 }
 
 #[test]
+fn two_display_axes_do_not_remove_a_held_out_third_axis_error() {
+    let src = r#"use std::mark::manifold::*
+use std::bioc::procrustes::*
+my x = [[0.0,0,0],[1.0,0,0],[0.0,1,0],[1.0,1,0],[2.0,1,0]]
+my y = [[0.0,0,0],[1.0,0,0],[0.0,1,0],[1.0,1,0],[2.0,1,9]]
+my same = x.procrustes_at [0,1,2,3] x
+my changed = x.procrustes_at [0,1,2,3] y
+same.coordinates == changed.coordinates
+changed.residuals[4]
+my a = same.procrustes_plot 0 1
+my b = changed.procrustes_plot 0 1
+a.contents == b.contents"#;
+    assert_eq!(roots(src), ["true", "9.0", "false"]);
+    for (call, reason) in [
+        ("changed.procrustes_plot 0 0", "two distinct"),
+        ("changed.procrustes_plot 0 3", "out of bounds"),
+        (
+            r#"changed.procrustes_plot_at ["u","v"] 0 2"#,
+            "number of axis labels",
+        ),
+    ] {
+        let result = execute(&format!("{src}\n{call}"), &mut Vec::new());
+        assert!(
+            matches!(&result, Err(RunError::Abort(msg)) if msg.contains(reason)),
+            "{call}\n{result:?}"
+        );
+    }
+}
+
+#[test]
 fn reject_wrong_rows_invalid_edges_and_contradictory_sweeps() {
     let broken = r#"my ids2 = ["a","a","b","c","d","e","f"]
 my wrong = x.embedding_sweep_at [1,2,3] [4,5,6] y

@@ -17,6 +17,7 @@
 [川向こうの店](neighborhoods.yu)では、道のりと直線距離でどの店が駅から近いかを比べる。
 [丸めた紙](isomap.yu)では、近くの点をたどる距離から元の並びを再現する。
 [駅の混み方](embeddings.yu)では、t-SNE と UMAP の図で近所に残った駅を数える。
+[二つの輪](procrustes.yu)では、t-SNE の初期位置を変えたときにどの点が動くかを調べる。
 [新しい地点の射影](pcatools_files.yu)では CSV で学習し、列数も行の順番も違う TSV の地点を加える。
 
 <img src="stopping.png" width="540" alt="停止距離の回帰結果。速度とともに停止距離が伸び、残差の正規 Q–Q 図では右端の 2 点が基準線の上方に離れている。">
@@ -93,7 +94,7 @@ PDF では、作業ディレクトリに `yumark-choice.txt` がなければ 8 �
 cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
 out=${CARGO_TARGET_DIR:-target}
 for file in main groups series pcatools pcatools_groups pcatools_profile pcatools_clusters \
-  clustered_matrix som ordination landmarks gap neighborhoods isomap embeddings pcatools_files; do
+  clustered_matrix som ordination landmarks gap neighborhoods isomap embeddings procrustes pcatools_files; do
   src="examples/yumark_statistics/$file.yu"
   "$out/release/yulang" -o "$out/$file.pdf" "$src"
   "$out/release/examples/math_pdf" --html "$src" "$out/$file.html"
@@ -223,6 +224,13 @@ G 館と H 館は図の上では近いが、立地も週末の開館日も違う
 
 <img src="embeddings.png" width="540" alt="朝、昼、夕方に混む 3 群が両方の図で見える。最寄りの 1 駅が一致したのは t-SNE で 20 駅、UMAP で 11 駅。">
 
+[二つの輪の原稿](procrustes.yu)では、共通の近傍表を使い、
+乱数の種を変えて Barnes–Hut 法による t-SNE を二度実行する。
+[プロクラステス分析](../bioc/procrustes.md)で回転・反転・平行移動と縮尺の違いを除き、
+30 回更新したときのずれを図で読み、さらに 85 回続けたときと比べる。
+
+<img src="procrustes.png" width="540" alt="輪を構成する 18 点の近い 2 点はどちらでも同じ。二つの輪を重ねると、L のずれが約 0.69 で最も大きい。">
+
 ## 別のファイルの地点を同じ軸に置く
 
 [原稿](pcatools_files.yu)は [4 地点の CSV](../bioc/files/channels.csv) を読み、
@@ -288,7 +296,7 @@ pdftoppm -singlefile -scale-to 1360 -png "$out/som.pdf" examples/yumark_statisti
 pdftoppm -singlefile -scale-to 1360 -png "$out/ordination.pdf" examples/yumark_statistics/ordination
 pdftoppm -singlefile -scale-to 1360 -png "$out/landmarks.pdf" examples/yumark_statistics/landmarks
 pdftoppm -singlefile -scale-to 1360 -png "$out/gap.pdf" examples/yumark_statistics/gap
-for file in neighborhoods isomap embeddings; do
+for file in neighborhoods isomap embeddings procrustes; do
     pdftoppm -singlefile -scale-to 1360 -png "$out/$file.pdf" "examples/yumark_statistics/$file"
 done
 ```

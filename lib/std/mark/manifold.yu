@@ -2,11 +2,12 @@
 // translation and uniform scale, even for collapsed or very narrow maps.
 use std::mark::drawing::*
 use std::mark::plot::*
-use std::mark::stats::{*, caption_size, tick_labels, y_grid}
+use std::mark::stats::{*, caption_size, tick_labels, y_grid, compact_number}
 use std::mark::pcatools::{*, color, marker}
 use std::bioc::{*, check_index}
 use std::bioc::ensemble::{*, check_axis_ids}
 use std::bioc::manifold::*
+use std::bioc::procrustes::*
 use std::stats::*
 use std::stats::group::*
 use std::stats::multivariate::{*, matrix_dimensions}
@@ -22,6 +23,8 @@ pub role ManifoldPictures 'm:
     pub m.rank_plot_at names = rank_plot_at names m
     pub m.preservation_plot = preservation_plot m
     pub m.retention_comparison left right other = retention_comparison left right other m
+    pub m.procrustes_plot x y = procrustes_plot x y m
+    pub m.procrustes_plot_at names x y = procrustes_plot_at names x y m
 impl ManifoldPictures 'm
 
 my width = 38000.0
@@ -321,3 +324,71 @@ pub retention_comparison left right other scores =
         trace_curve g a.ks chance 2 "Chance" muted
         trace_curve g a.ks a.retention 0 left teal
         trace_curve g a.ks b.retention 1 right orange
+
+// Overlay both coordinate tables using a common extent. Rank errors
+// over all axes, even if the picture shows just two of them.
+my aligned_panel name x y (f:procrustes_fit) =
+    my n = same_length f.reference f.coordinates
+    my d = builtin::length f.rotation
+    if n == 0 or not (n == same_length f.residuals f.weights):
+        builtin::abort "plot: inconsistent Procrustes rows"
+    if x == y: builtin::abort "plot: choose two distinct map axes"
+    check_index x d
+    check_index y d
+    my selected (row:array float) =
+        if not (builtin::length row == d): builtin::abort "plot: inconsistent Procrustes axes"
+        [row[x],row[y]]
+    my combined = f.reference.map(selected)+f.coordinates.map(selected)
+    my points = sites 11800.0 10040.0 combined
+    my priority value =
+        if value < 0.0 or not finite value: builtin::abort "plot: invalid map residual"
+        -value
+    my order = stable_order: f.residuals.map priority
+    my first = order[0]
+    my peak = f.residuals[first]
+    my r = if n > 100: 163.0 else: 338.0
+    my count = if n < 5: n else: 5
+    my ring p tone radius = paint pen(width=0.21*radius,fill=just white,tone): circle p radius
+    my label side side_width u v tone text =
+        text_at(size=caption_size(side_width,text),ink=tone,align=side,pt u v,text)
+    drawing width 16480:
+        fill mist: rounded_rect (pt 650 1560) (pt 19430 15440) 311
+        ring (pt 1440 758) navy 336.0
+        label "start" 4800 2090 758 navy "Reference"
+        fill teal: circle (pt 7640 758) 227
+        label "start" 4430 8200 758 navy "Aligned"
+        label "end" 6470 19270 758 muted "Axes  %{x+1}, %{y+1}"
+        for h in 0..<n:
+            my i = order[n-h-1]
+            if f.residuals[i] > 0.0:
+                my style = if i == first: pen(width=110,orange) else: pen(width=66,muted)
+                paint style: line points[i] points[n+i]
+        for h in 0..<n:
+            my i = order[n-h-1]
+            my high = i == first and peak > 0.0
+            ring points[i] (if high: orange else: navy) r
+            fill (if high: orange else: teal): circle points[n+i] (r*0.64)
+        label "start" 5760 21050 758 navy "Row"
+        label "center" 3480 29800 758 navy "Fit"
+        label "end" 6130 37340 758 navy "Distance"
+        for h in 0..<count:
+            my i = order[h]
+            my pos = 2320.0+2480.0*h
+            my tone = if h == 0 and peak > 0.0: orange else: navy
+            my value = f.residuals[i]
+            my used = if f.weights[i] == 0.0: "No" else: "Yes"
+            label "start" 6500 21050 pos tone (name i)
+            label "center" 3480 29800 pos muted used
+            label "end" 5540 37340 pos tone (compact_number value)
+            fill mist: rect (pt 21050 (pos+670)) (pt 37340 (pos+1010))
+            if value > 0.0:
+                my tip = 21050.0+16290.0*(value/peak)
+                fill (if h == 0: orange else: rule): rect (pt 21050 (pos+670)) (pt tip (pos+1010))
+        paint pen(width=40,rule): line (pt 21050 14300) (pt 37340 14300)
+        label "start" 8100 21050 15220 navy "RMSE  (fit)"
+        label "end" 6510 37340 15220 navy (compact_number f.rmse)
+
+pub procrustes_plot x y fit = aligned_panel (\i -> i.show) x y fit
+pub procrustes_plot_at names x y (f:procrustes_fit) =
+    my ids = check_axis_ids (builtin::length f.reference) names
+    aligned_panel (\i -> ids[i]) x y f

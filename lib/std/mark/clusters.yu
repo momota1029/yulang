@@ -2,7 +2,7 @@
 // Numerical functions and label validation live in std::bioc.
 use std::mark::drawing::*
 use std::mark::plot::*
-use std::mark::stats::{*, lower_index, tick_text, caption_size, axis_grid, indexed_grid, cell_color}
+use std::mark::stats::{*, compact_number, tick_text, caption_size, axis_grid, indexed_grid, cell_color}
 use std::mark::pcatools::{*, axis_name, color, marker}
 use std::bioc::{*, unique_ids, check_index}
 use std::bioc::communities::{*, check_graph, groups_for}
@@ -292,28 +292,6 @@ pub cluster_flow reference alternative =
                 &to[j] += height
         flow_axis true 7200.0 a left step
         flow_axis false 30800.0 b right step
-
-// Three significant digits for labels. Scale only the mantissa so
-// neither very large nor subnormal measurements need a power-of-ten factor.
-my compact_number(value:float) =
-    if value == 0.0: "0"
-    else:
-        my $m = magnitude value
-        my $e = 0
-        for _ in 0..<328:
-            if $m < 100.0:
-                &m *= 10.0
-                &e -= 1
-            else if not ($m < 1000.0):
-                &m /= 10.0
-                &e += 1
-            else: last
-        my $k = lower_index($m+0.5)
-        for _ in 0..<3:
-            if not (builtin::int_mod($k,10) == 0): last
-            &k = builtin::int_div($k,10)
-            &e += 1
-        tick_text (if value < 0.0: -$k else: $k) $e
 
 // Label only the requested rows. Like the graph panel, the two data
 // axes have identical scales so that distances can be read directly.
