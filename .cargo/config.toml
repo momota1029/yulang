@@ -8,3 +8,11 @@ yumark-web = [
     "-C", "link-arg=--export=__stack_low",
     "-C", "link-arg=--export=__stack_high", "-C", "link-arg=--compress-relocations",
 ]
+yumark-paper = [
+    "rustc", "--locked", "--profile", "yumark-web", "--target", "wasm32-unknown-unknown",
+    "--message-format=json-render-diagnostics", "-p", "yu-core", "--features", "syntax,pdf,yu-syntax/playground-stack", "--example", "yumark_paper",
+    "--", "-C", "link-arg=-z", "-C", "link-arg=stack-size=16777216",
+    "-C", "link-arg=--stack-first", "-C", "link-arg=--export=__stack_pointer",
+    "-C", "link-arg=--export=__stack_low",
+    "-C", "link-arg=--export=__stack_high", "-C", "link-arg=--compress-relocations",
+]

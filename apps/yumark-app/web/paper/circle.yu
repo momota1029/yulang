@@ -1,0 +1,77 @@
+// Parameterize the unit circle by the slope through A = (-1, 0).
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::jlreq::{*, figure}
+
+my read(name: str) = case (resource::read name).trim.to_int:
+    just n if n > 0 and n < 100 -> n
+    _ -> builtin::abort "分子と分母には、それぞれ 1 から 99 までの整数を入力してください。"
+
+my p = read "p.txt"
+my q = read "q.txt"
+my a = q*q - p*p
+my b = 2*p*q
+my c = q*q + p*p
+
+my number(n: int) =
+    if n < 0: math {mathml:"<mrow><mo>−</mo><mn>%{0-n}</mn></mrow>",}
+    else: math {mathml:"<mn>%{n}</mn>",}
+my top = number p
+my bottom = number q
+my first = number a
+my second = number b
+my norm = number c
+my leg = if a < 0: number(0-a) else: first
+
+my picture() =
+    my grey = ink 175 190 200
+    my blue = ink 29 62 91
+    my rust = ink 181 78 30
+    my jade = ink 0 115 105
+    my left = pt(1900,8100)
+    my at(r: int) = pt(8400 + (r*a)/c, 8100 - (r*b)/c)
+    my moving = at 6500
+    my dx = if a < 0: -540 else: 540
+    my dy = if 2*b < c: -670 else: 0
+    my label = offset(at 7220, dx, dy)
+    my foot = pt(8400 + (6500*a)/c, 8100)
+    drawing 16800 15600:
+        paint pen(width=38, grey):line(pt(500,8100),pt(16300,8100))
+        paint pen(width=38, grey):line(pt(8400,400),pt(8400,15100))
+        paint pen(width=72, blue): ellipse(pt(8400,8100),6500,6500)
+        paint pen(width=55, dash=155, gap=110, jade):line(foot, moving)
+        paint pen(width=90, rust):line(left,moving)
+        paint solid(blue): ellipse(left,175,175)
+        paint solid(jade): ellipse(moving,195,195)
+        text_at(ink=blue, size=910, pt(1090,8990), "A")
+        text_at(ink=jade, size=960, label, "P")
+        text_at(ink=blue, size=780, pt(8970,9090), "O")
+
+write_japanese(em=12, leading=21, chars=36, lines=31, manuscript::get())
+
+...
+
+単位円の上に、二つの座標がどちらも有理数になる点を取ってみよう。手がかりは、円の左端$A=(-1,0)$を通る直線の傾きだ。
+
+いま、傾きを$t=\top;/\bottom;$とする。直線$y=t(x+1)$が円ともう一度交わる点を$P$と書く。
+
+\figure:circle[単位円と直線の交点]{\picture()}
+
+円の式$x^2+y^2=1$に直線の式を代入する。点$A$に対応する解は$x=-1$なので、$x+1$をくくり出せる。
+
+$$(x+1)((1+t^2)x+t^2-1)=0$$
+
+残った一次式を解けば、点$P$の座標が分かる。
+
+$$
+x &= (1-t^2)/(1+t^2) = \first;/\norm; \
+y &= (2t)/(1+t^2) = \second;/\norm;
+$$
+
+ここでは分母をそろえるために約分せずに書いた。円の式に戻って分母を払えば、整数だけの等式が一つ得られる。
+
+$\leg;^2+\second;^2=\norm;^2$
+
+傾きの分子と分母を入れ替えてみよう。点$P$は縦軸に関して対称な位置に移る。最後の等式が変わらないのはなぜだろう。

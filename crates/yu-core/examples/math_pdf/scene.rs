@@ -20,6 +20,26 @@ use yu_core::typeset::pdf::mixed::{
     book::{Book, Columns, Heading, PageStyle},
 };
 
+/// The scene parser only needs bounds for checked slot indices and
+/// work per shaped text run. The HTML reader carries these measurements
+/// without holding any of the original font files.
+pub(super) trait Slots {
+    fn measured(&self, face: usize, slot: usize) -> bool;
+    fn glyph_count(&self, run: usize) -> Option<usize>;
+}
+
+impl Slots for (&[Table], Option<&Texts>) {
+    fn measured(&self, face: usize, slot: usize) -> bool {
+        self.0
+            .get(face)
+            .is_some_and(|table| slot < table.glyphs.len())
+    }
+
+    fn glyph_count(&self, run: usize) -> Option<usize> {
+        Some(self.1?.runs.get(run)?.2.glyphs.len())
+    }
+}
+
 /// Sizes in points nest just like the phrases that introduced them.
 /// Keep the same bounds and scope check in all three export formats.
 #[derive(Default)]
@@ -191,7 +211,7 @@ impl Scene {
         let mut scene = Self::default();
         for (i, line) in commands.lines().enumerate() {
             scene
-                .push(line, tables, limit, None)
+                .push(line, &(tables, None), limit)
                 .map_err(|msg| format!("drawing command {}: {msg}", i + 1))?;
         }
         if scene.roots.is_empty() {
@@ -225,17 +245,23 @@ impl Scene {
         texts: &Texts,
         bodies: &[impl AsRef<[u8]>],
     ) -> Result<(Self, Vec<Paragraph>, references::Index<'a>), String> {
-        Self::flow_with_objects(commands, tables, limit, mapping, texts, bodies, |_| {})
+        Self::flow_with_objects(
+            commands,
+            &(tables, Some(texts)),
+            limit,
+            mapping,
+            bodies,
+            |_| {},
+        )
     }
 
     // HTML collects the intact boxes before paragraph wrapping. Keep the
     // validation of command operands, alternatives and budgets in one place.
     pub(super) fn flow_with_objects<'a>(
         commands: &'a str,
-        tables: &[Table],
+        slots: &impl Slots,
         limit: usize,
         mut mapping: Option<(&str, &mut Origins)>,
-        texts: &Texts,
         bodies: &[impl AsRef<[u8]>],
         mut observe: impl FnMut(Object),
     ) -> Result<(Self, Vec<Paragraph>, references::Index<'a>), String> {
@@ -1111,7 +1137,7 @@ impl Scene {
             } else if line.split_whitespace().next() == Some("put") {
                 return Err(fail("absolute placement in flow"));
             } else {
-                scene.push(line, tables, limit, Some(texts)).map_err(fail)?;
+                scene.push(line, slots, limit).map_err(fail)?;
             }
             if line.starts_with("display ")
                 && let Some(p) = paragraphs.last_mut()
@@ -1232,13 +1258,7 @@ impl Scene {
         Ok(())
     }
 
-    fn push(
-        &mut self,
-        line: &str,
-        tables: &[Table],
-        limit: usize,
-        texts: Option<&Texts>,
-    ) -> Result<(), &'static str> {
+    fn push(&mut self, line: &str, slots: &impl Slots, limit: usize) -> Result<(), &'static str> {
         let mut words = line.split_whitespace();
         let op = words.next().ok_or("empty command")?;
         let mut number = || {
@@ -1308,10 +1328,9 @@ impl Scene {
                     } else {
                         1000
                     };
-                    tables
-                        .get(face)
-                        .and_then(|t| t.glyphs.get(slot))
-                        .ok_or("unmeasured glyph")?;
+                    if !slots.measured(face, slot) {
+                        return Err("unmeasured glyph");
+                    }
                     Node {
                         item: Item::Leaf(Mark::Glyph(face, slot, size)),
                         leaves: 1,
@@ -1323,13 +1342,11 @@ impl Scene {
                         .ok()
                         .filter(|n| *n > 0)
                         .ok_or("invalid text size")?;
-                    let (_, _, run) = texts
-                        .and_then(|t| t.runs.get(i))
-                        .ok_or("unmeasured formula text")?;
+                    let count = slots.glyph_count(i).ok_or("unmeasured formula text")?;
                     Node {
                         item: Item::Leaf(Mark::Text(i, size)),
                         // Account for every glyph even if a shared subtree is repeated.
-                        leaves: run.glyphs.len().max(1),
+                        leaves: count.max(1),
                     }
                 }
                 "stroke" => {

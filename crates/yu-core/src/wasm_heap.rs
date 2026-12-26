@@ -4,7 +4,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Installed explicitly by the two single-threaded Wasm publishers.
+/// Installed explicitly by the single-threaded Wasm publishers.
 /// Outside preparation, all operations delegate to the system allocator.
 #[derive(Default)]
 pub struct SnapshotHeap(AtomicBool);
@@ -60,4 +60,33 @@ unsafe impl GlobalAlloc for SnapshotHeap {
             new
         }
     }
+}
+
+// A raw pointer is valid only until the next call or memory growth.
+// Keep all storage Rust-owned and turn failed requests into data.
+#[cfg(feature = "syntax")]
+thread_local! {
+    static BUFFER: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(feature = "syntax")]
+pub fn buffer(len: usize) -> *mut u8 {
+    BUFFER.with_borrow_mut(|bytes| {
+        bytes.resize(len, 0);
+        bytes.as_mut_ptr()
+    })
+}
+
+#[cfg(feature = "syntax")]
+pub fn exchange(run: impl FnOnce(&str) -> Result<String, String>) -> usize {
+    BUFFER.with_borrow_mut(|bytes| {
+        let reply = std::str::from_utf8(bytes)
+            .map_err(|e| e.to_string())
+            .and_then(run);
+        *bytes = match reply {
+            Ok(text) => text.into_bytes(),
+            Err(error) => serde_json::to_vec(&serde_json::json!({ "error": error })).unwrap(),
+        };
+        bytes.len()
+    })
 }

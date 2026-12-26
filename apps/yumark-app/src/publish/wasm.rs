@@ -4,7 +4,7 @@ use super::{Assets, WebMode, pack};
 use anyhow::Result;
 use yumark_app::App;
 
-#[cfg(not(yumark_bundled_web))]
+#[cfg(not(all(yumark_bundled_web, yumark_bundled_paper)))]
 mod build;
 mod snapshot;
 
@@ -15,24 +15,53 @@ pub(super) fn loader(
     mode: WebMode,
     external: bool,
 ) -> Result<String> {
-    #[cfg(yumark_bundled_web)]
-    let (wasm, code) = {
-        use base64::{Engine, prelude::BASE64_STANDARD};
-        use std::io::Read;
-        let gzip = include_bytes!(concat!(env!("OUT_DIR"), "/yumark-web.wasm.gz"));
-        let mut wasm = Vec::new();
-        flate2::read::GzDecoder::new(gzip.as_slice()).read_to_end(&mut wasm)?;
-        (wasm, BASE64_STANDARD.encode(gzip))
-    };
-    #[cfg(not(yumark_bundled_web))]
-    let (wasm, code) = {
-        let wasm = std::fs::read(build::compile()?)?;
-        let code = pack(&wasm)?;
-        (wasm, code)
-    };
-
     let frame = app.screen_json().map_err(anyhow::Error::msg)?;
-    let image = snapshot::prepare(&wasm, source, &frame)?;
+    #[cfg(yumark_bundled_web)]
+    let runtime = bundled(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/yumark-web.wasm.gz"
+    )))?;
+    #[cfg(not(yumark_bundled_web))]
+    let runtime = build::compile("yumark-web", "yumark_web")?;
+    publish(runtime, "app", source, &frame, assets, mode, external)
+}
+
+pub(super) fn paper(
+    seed: &str,
+    html: &str,
+    assets: Assets<'_>,
+    mode: WebMode,
+    external: bool,
+) -> Result<String> {
+    #[cfg(yumark_bundled_paper)]
+    let runtime = bundled(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/yumark-paper.wasm.gz"
+    )))?;
+    #[cfg(not(yumark_bundled_paper))]
+    let runtime = build::compile("yumark-paper", "yumark_paper")?;
+    publish(runtime, "paper", seed, html, assets, mode, external)
+}
+
+#[cfg(any(yumark_bundled_web, yumark_bundled_paper))]
+fn bundled(gzip: &[u8]) -> Result<(Vec<u8>, String)> {
+    use base64::{Engine, prelude::BASE64_STANDARD};
+    use std::io::Read;
+    let mut wasm = Vec::new();
+    flate2::read::GzDecoder::new(gzip).read_to_end(&mut wasm)?;
+    Ok((wasm, BASE64_STANDARD.encode(gzip)))
+}
+
+fn publish(
+    (wasm, code): (Vec<u8>, String),
+    part_name: &str,
+    source: &str,
+    frame: &str,
+    assets: Assets<'_>,
+    mode: WebMode,
+    external: bool,
+) -> Result<String> {
+    let image = snapshot::prepare(&wasm, source, frame)?;
     let worker = include_str!("../../web/worker.js");
     let state = pack(&image)?;
     if mode == WebMode::Standalone {
@@ -54,7 +83,7 @@ pub(super) fn loader(
     };
     let files = [
         part("code", code)?,
-        part("app", serde_json::to_string(&state)?)?,
+        part(part_name, serde_json::to_string(&state)?)?,
     ];
     Ok(format!(
         "const runtimeParts = {};\n{}",

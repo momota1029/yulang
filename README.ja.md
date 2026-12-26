@@ -146,6 +146,7 @@ yulang check [--types] FILE                   型検査し、pub な束縛の型
 yulang test FILE                              ファイル内のテストを実行する
 yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] PAGE.html]
 yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o] PAGE.html [CHOICE ...]]
+yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... ARTICLE.yu [[-o] PAGE.html]
 ```
 
 `-` を渡すと標準入力から読み、`-e SOURCE` で一行のプログラムを実行します。
@@ -154,7 +155,7 @@ yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o
 
 この版から作るアーカイブでは、`yulang` と同じ場所に `yumark-app` と `math_pdf` が入ります。
 展開したディレクトリで、次のように同梱の見本を試せます。
-組版用の書体が手元にない場合は、最後の例にフォント同梱版を使います。
+組版用の書体が手元にない場合は、紙面を作る例にフォント同梱版を使います。
 
 ```sh
 bin/yulang web --precompute share/yulang/examples/web/variance.yu -o sphere.html
@@ -164,6 +165,9 @@ bin/yulang run "$logs/errors.yu" -- "$logs/events.txt"
 bin/yulang run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > report.html
 bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
     threshold.html "7 ms" "30 ms" "41 ms" "42 ms" "50 ms" "80 ms"
+article=share/yulang/examples/paper
+bin/yulang paper --strip-source --input "分子=p.txt" --input "分母=q.txt" "$article/circle.yu" circle.html
+bin/yulang paper --strip-source --input "下限（ms）=limit.txt" --input "ログ=requests.txt" "$article/response.yu" response.html
 ```
 
 `errors.yu` は `~"{stamp = ..}|{level = ..}|{message = ..}"` でファイルを 1 行ずつ読み、
@@ -173,14 +177,19 @@ bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/thr
 
 生成した HTML は JavaScript を切って最初の画面を読めます。
 `threshold.html` では応答時間の下限を動かすと、組版済みの棒グラフと分数が切り替わります。
-同じログの本文も編集できる `log.html` は、
-隣にできる `yumark-*.js` 2 つと一緒に配るか、`--standalone` を付けて 1 ファイルにまとめます。
-自由入力版は、コメントや画面に出ない初期値も含め、ソース全体が公開される前提で作ります。
-見本には公開できるデータを使います。読者が書き換えた内容はブラウザ内で処理します。
+`circle.html` で分子の 1 と分母の 2 を入れ替えると、点が縦軸に関して対称な位置に移り、
+横座標は 3/5 から −3/5 に変わります。更新後の分数も選択してコピーできます。
+`response.html` のログに `GET /api/猫 took 68 ms` を 1 行加え、下限を 50 にすると、
+割合は 2/4、合計は 140 ms です。ログ欄には UTF-8 のファイルをドロップすることもできます。
+
+自由入力のページは、隣にできる `yumark-*.js` と一緒に配るか、
+`--standalone` を付けて 1 ファイルにまとめます。
+`--strip-source` で除くのは原稿上の位置情報です。原稿のコメントや初期値も含め、
+公開できるデータを使います。読者が書き換えた内容はブラウザ内で処理します。
 
 配布先でインラインスクリプトを使えない場合は、`paper` や `web --precompute` に
 `--external-js` を付け、HTML と同じ場所に生成された JS も置きます。
-自由入力の `web --external-js` は HTTP(S) で配信し、同一オリジンの Worker で
+自由入力で `--external-js` を使う場合は HTTP(S) で配信し、同一オリジンの Worker で
 WebAssembly を実行できる環境が必要です。`--standalone` とは併用できません。
 
 ソースから組み立てるときは自由入力用に Rust の Wasm ターゲットが必要です。

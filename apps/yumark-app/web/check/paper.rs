@@ -33,17 +33,7 @@ fn exercise(
     let temp = dir()?;
     let root = temp.path();
     let source = Path::new(PROJECT).join(format!("web/paper/{name}.yu"));
-    let renderer = env::var_os("MATH_PDF")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(APP)
-                .parent()
-                .unwrap()
-                .join("examples")
-                .join(format!("math_pdf{}", env::consts::EXE_SUFFIX))
-        })
-        .canonicalize()
-        .context("build math_pdf or set MATH_PDF")?;
+    let renderer = renderer()?;
     let labels = values.map(|n| {
         if name == "threshold" {
             format!("{n} ms")
@@ -174,7 +164,21 @@ fn exercise(
     Ok(())
 }
 
-fn select_fraction(tab: &mut Browser) -> Result<()> {
+pub(super) fn renderer() -> Result<PathBuf> {
+    env::var_os("MATH_PDF")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(APP)
+                .parent()
+                .unwrap()
+                .join("examples")
+                .join(format!("math_pdf{}", env::consts::EXE_SUFFIX))
+        })
+        .canonicalize()
+        .context("build math_pdf or set MATH_PDF")
+}
+
+pub(super) fn select_fraction(tab: &mut Browser) -> Result<()> {
     let target = tab.eval(
         r#"(() => {
             const cell = [...document.querySelectorAll('.rhs[data-formula]')]

@@ -128,10 +128,62 @@ fn invalid_modes_or_inputs_preserve_an_existing_page() {
             "b",
         ],
         &["paper", "book.html"],
+        &["web", "--input", "other.txt", "book.yu"],
+        &["paper", "--standalone", "book.yu"],
+        &["paper", "--input", "input", "--slider", "a", "book.yu"],
+        &["paper", "--slider", "a", "--input", "input", "book.yu"],
+        &["paper", "--input", "input", "book.yu", "book.html", "one"],
+        &[
+            "paper",
+            "--external-js",
+            "--standalone",
+            "--input",
+            "input",
+            "book.yu",
+        ],
     ] {
         let result = app(dir).args(args).output().unwrap();
         assert!(!result.status.success(), "unexpected success {args:?}");
         assert_eq!(fs::read_to_string(&output).unwrap(), "published");
     }
     assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
+}
+
+#[test]
+fn editable_inputs_are_distinct_utf8_siblings_and_never_the_output() {
+    let work = tempfile::tempdir().unwrap();
+    let dir = work.path();
+    fs::write(dir.join("book.yu"), "ignored").unwrap();
+    fs::write(dir.join("book.html"), "published").unwrap();
+    fs::write(dir.join("data"), "first\n").unwrap();
+    fs::write(dir.join("broken"), [0xff]).unwrap();
+    fs::write(dir.join("nul"), [0]).unwrap();
+    for (files, reason) in [
+        (&["book.yu"][..], "distinct"),
+        (&["book.html"], "distinct"),
+        (&["label=book.html"], "distinct"),
+        (&["data", "other=data"], "unique"),
+        (&["missing"], "regular"),
+        (&["other/missing"], "unique"),
+        (&["../outside"], "unique"),
+        (&["..\\outside"], "unique"),
+        (&["=data"], "unique"),
+        (&["broken"], "read input"),
+        (&["nul"], "NUL"),
+    ] {
+        let mut cmd = app(dir);
+        cmd.arg("paper");
+        for file in files {
+            cmd.args(["--input", *file]);
+        }
+        let result = cmd.arg("book.yu").output().unwrap();
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(reason), "{files:?} {error}");
+        assert_eq!(
+            fs::read_to_string(dir.join("book.html")).unwrap(),
+            "published"
+        );
+    }
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 5);
 }

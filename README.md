@@ -163,6 +163,7 @@ yulang check [--types] FILE                   type-check, and print the types of
 yulang test FILE                              run the tests in a file
 yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] PAGE.html]
 yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o] PAGE.html [CHOICE ...]]
+yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... ARTICLE.yu [[-o] PAGE.html]
 ```
 
 `-` reads the program from standard input, and `-e SOURCE` runs a one-liner.
@@ -171,7 +172,7 @@ yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o
 
 An archive built from this revision includes `yumark-app` and `math_pdf`
 beside `yulang`. From the unpacked directory, try the bundled examples
-with the following commands. Use the edition with fonts for the last one
+with the following commands. Use the edition with fonts for the papers
 if you have no local typesetting fonts.
 
 ```sh
@@ -182,6 +183,9 @@ bin/yulang run "$logs/errors.yu" -- "$logs/events.txt"
 bin/yulang run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > report.html
 bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
     threshold.html "7 ms" "30 ms" "41 ms" "42 ms" "50 ms" "80 ms"
+article=share/yulang/examples/paper
+bin/yulang paper --strip-source --input "p=p.txt" --input "q=q.txt" "$article/circle.yu" circle.html
+bin/yulang paper --strip-source --input "ms=limit.txt" --input requests.txt "$article/response.yu" response.html
 ```
 
 `errors.yu` reads the file line by line with `~"{stamp = ..}|{level = ..}|{message = ..}"`.
@@ -190,16 +194,21 @@ keeps any further `|` characters. `report.yu` reads both files and writes a stat
 summary with the slowest request and the first error. Review the message before publishing it.
 
 The first screen is readable without JavaScript. In `threshold.html`, moving
-the slider switches between typeset charts and fractions. In `log.html`,
-you can also edit the log itself. Publish
-`log.html` and its two neighboring `yumark-*.js` files together, or add
-`--standalone` for one file. Anyone who receives a free-input app may be
-able to read its source and initial data, including comments and hidden values.
-Use public sample data. Edits in the browser stay local to the page.
+the slider switches between typeset charts and fractions. In `circle.html`,
+swap 1 and 2. The point reflects across the vertical axis. The fraction
+for its first coordinate changes from 3/5 to −3/5 and remains selectable.
+In `response.html`, append `GET /api/猫 took 68 ms` and set the limit to
+50. The article now shows 2/4 and 140 ms. You can also drop a UTF-8 file
+on the log field. The calculation runs in the browser.
+
+Publish free-input pages with their neighboring `yumark-*.js` files, or
+add `--standalone` to get a single HTML file. Treat the entire manuscript,
+comments and initial data as public. `--strip-source` removes source
+locations only. Use public sample data. Reader edits stay on the device.
 
 If your host blocks inline scripts, add `--external-js` to `paper` or
 `web --precompute` and serve the generated JavaScript beside the HTML.
-For free input, `web --external-js` needs HTTP(S) and permission to run
+For free input, `--external-js` needs HTTP(S) and permission to run
 WebAssembly in a same-origin worker. It cannot be combined with `--standalone`.
 
 Building from source requires the Rust Wasm target for free input.

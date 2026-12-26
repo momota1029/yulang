@@ -82,4 +82,96 @@ theorem resume (initial ready : Fin size → Block)
   rw [restored]
 
 end Memory
+
+/-! An editable paper renders a *complete* input vector, even when only
+one field crosses the worker boundary. A matching reply carries changes relative to the
+printed page. On the next edit we must also revisit old changed cells that
+disappeared from the new changes. An older reply or a rejected edit leaves
+the last successful display intact. No syntax or effects are added here.
+
+The positions are those of a checked fixed layout. We assume the same
+renderer for both views, faithful encoding, fresh request numbers and atomic
+installation. This model does not establish these properties of Rust or the
+browser. -/
+namespace Paper
+
+/-! The sender and worker agree on the last vector *sent*, even when
+rendering that vector failed or its reply was stale. The sender may skip
+intermediate drafts. Each field marked `none` keeps its previous value.
+Fresh workers start at the original vector. -/
+section Inputs
+
+variable {Input : Type} [DecidableEq Input]
+
+def edits (sent draft : Fin size → Input) (i : Fin size) : Option Input :=
+  if sent i = draft i then none else some (draft i)
+
+def dispatch (render : (Fin size → Input) → Option Screen) (sent : Fin size → Input)
+    (update : Fin size → Option Input) : (Fin size → Input) × Option Screen :=
+  let received := fun i => (update i).getD (sent i)
+  (received, render received)
+
+theorem dispatch_exact (render : (Fin size → Input) → Option Screen)
+    (sent draft : Fin size → Input) :
+    dispatch render sent (edits sent draft) = (draft, render draft) := by
+  have received : (fun i => (edits sent draft i).getD (sent i)) = draft := by
+    funext i
+    by_cases h : sent i = draft i <;> simp [edits, h]
+  unfold dispatch
+  rw [received]
+
+end Inputs
+
+variable {Cell : Type}
+
+private theorem untouched (base : Fin size → Cell) (i : Fin size)
+    (changes : List (Fin size × Cell)) (h : i ∉ changes.map Prod.fst) :
+    Memory.read base i changes = base i := by
+  induction changes with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨j, value⟩ := pair
+    simp only [List.map_cons, List.mem_cons, not_or] at h
+    simp [Memory.read, Ne.symm h.1, ih h.2]
+
+def install (base : Fin size → Cell) (previous incoming : List (Fin size × Cell))
+    (i : Fin size) : Cell :=
+  if i ∈ previous.map Prod.fst ∨ i ∈ incoming.map Prod.fst then
+    Memory.read base i incoming
+  else Memory.read base i previous
+
+theorem install_exact (base : Fin size → Cell) (previous incoming : List (Fin size × Cell)) :
+    install base previous incoming = fun i => Memory.read base i incoming := by
+  funext i
+  unfold install
+  split
+  · rfl
+  · rename_i h
+    rw [untouched base i previous (fun hp => h (.inl hp)),
+        untouched base i incoming (fun hn => h (.inr hn))]
+
+variable [DecidableEq Cell]
+
+def receive (base : Fin size → Cell) (previous : List (Fin size × Cell))
+    (current ticket : Nat) (reply : Option (Fin size → Cell)) : Fin size → Cell :=
+  if ticket = current then
+    match reply with
+    | some view => install base previous (Memory.changes base view (List.finRange size))
+    | none => fun i => Memory.read base i previous
+  else fun i => Memory.read base i previous
+
+theorem receive_exact (base : Fin size → Cell) (previous : List (Fin size × Cell))
+    (current ticket : Nat) (reply : Option (Fin size → Cell)) :
+    receive base previous current ticket reply =
+      if ticket = current then reply.getD (fun i => Memory.read base i previous)
+      else fun i => Memory.read base i previous := by
+  by_cases h : ticket = current
+  · cases reply with
+    | none => simp [receive, h]
+    | some view =>
+      funext i
+      simp [receive, h, install_exact, Memory.read_changes]
+  · simp [receive, h]
+
+end Paper
 end Yulang.ScreenPublication

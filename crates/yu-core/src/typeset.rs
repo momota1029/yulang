@@ -9,6 +9,8 @@ use unicode_width::UnicodeWidthStr;
 #[doc(hidden)]
 pub mod alphabet;
 pub mod deferred;
+#[cfg(feature = "syntax")]
+pub mod html;
 mod joint;
 mod policy;
 pub use policy::Policy;

@@ -38,7 +38,7 @@ jobs:
           if-no-files-found: error
 
   runtime:
-    name: build the shared Yumark application runtime
+    name: build the Yumark app and paper runtimes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -49,10 +49,13 @@ jobs:
         run: |
           export RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$PWD=/yulang"
           cargo yumark-web > /dev/null
+          cargo yumark-paper > /dev/null
       - uses: actions/upload-artifact@v7
         with:
           name: yumark-web-runtime
-          path: target/wasm32-unknown-unknown/yumark-web/examples/yumark_web.wasm
+          path: |
+            target/wasm32-unknown-unknown/yumark-web/examples/yumark_web.wasm
+            target/wasm32-unknown-unknown/yumark-web/examples/yumark_paper.wasm
           if-no-files-found: error
 
   editor:
@@ -144,6 +147,7 @@ jobs:
         shell: bash
         env:
           YUMARK_WEB_RUNTIME: ${{ github.workspace }}/runtime/yumark_web.wasm
+          YUMARK_PAPER_RUNTIME: ${{ github.workspace }}/runtime/yumark_paper.wasm
         run: |
           cargo build --release --locked -p yu-core -p yulang-lsp -p yumark-app \
             --features yu-core/syntax,yu-core/pdf --bin yulang --bin yulang-lsp \

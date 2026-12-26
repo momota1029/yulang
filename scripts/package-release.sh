@@ -73,7 +73,7 @@ done
 examples="$stage/share/yulang/examples"
 mkdir -p "$examples/web" "$examples/paper" "$examples/config-file-text"
 cp "$repo_root"/apps/yumark-app/examples/*.yu "$examples/web/"
-cp "$repo_root"/apps/yumark-app/web/paper/*.yu "$examples/paper/"
+cp "$repo_root"/apps/yumark-app/web/paper/{*.yu,limit.txt,requests.txt,p.txt,q.txt} "$examples/paper/"
 cp "$repo_root"/examples/config-file-text/{slowest.yu,access.txt,errors.yu,events.txt,report.yu} "$examples/config-file-text/"
 for f in README.md README.ja.md LICENSE-APACHE LICENSE-MIT; do cp "$repo_root/$f" "$stage/$f"; done
 if [[ -n "$fonts" ]]; then

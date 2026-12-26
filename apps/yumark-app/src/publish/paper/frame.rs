@@ -4,73 +4,32 @@ use anyhow::{Context, Result, ensure};
 use regex::{Captures, Regex};
 use std::{collections::HashMap, sync::LazyLock};
 
+use yu_core::typeset::html::Page;
 pub(super) struct Frame {
-    pub cells: Vec<String>,
-    gaps: Vec<String>,
+    pub page: Page,
 }
 
-const END: &str = "</body></html>";
 impl Frame {
     pub fn read(html: &str, outlines: &mut Outlines) -> Result<Self> {
-        static CELL: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(concat!(
-            r"(?s)<span data-formula=''[^>]*>(?:<span class='yu-text'[^>]*><span>[^<]*</span></span>)?",
-            r"<svg\b.*?</svg><math display='(?:inline|block)'>.*?</math></span>",
-            r"|<svg data-source='[^']+'[^>]*>.*?</svg>",
-            r"|<span data-source='[^']+'[^>]*>[^<]*</span>",
-        )).unwrap()
-        });
-        static EMPTY: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"<math display='(?:inline|block)'[^>]*>(?:<mrow></mrow>)?</math>").unwrap()
-        });
-        ensure!(
-            html.contains("<body>\n") && html.trim_end().ends_with(END),
-            "Expected math_pdf --html output."
-        );
-        let mut cells = Vec::new();
-        let mut gaps = Vec::new();
-        let mut start = 0;
-        for m in CELL.find_iter(html) {
-            gaps.push(html[start..m.start()].to_string());
-            cells.push(if m.as_str().starts_with("<span data-formula=") {
-                outlines.share(m.as_str())?
-            } else {
-                m.as_str().to_owned()
-            });
-            start = m.end();
+        let mut page = Page::parse(html).map_err(anyhow::Error::msg)?;
+        for cell in &mut page.cells {
+            if cell.starts_with("<span data-formula=") {
+                *cell = outlines.share(cell)?;
+            }
         }
-        gaps.push(html[start..].to_owned());
-        for gap in &gaps {
-            ensure!(
-                !gap.contains("<span data-formula=")
-                    && !EMPTY.replace_all(gap, "").contains("<math "),
-                "An equation has no typeset SVG. Check the fonts and math_pdf diagnostics."
-            );
-        }
-        Ok(Self { cells, gaps })
+        Ok(Self { page })
     }
 
     pub fn check_layout(&self, other: &Self) -> Result<()> {
         ensure!(
-            self.gaps == other.gaps
-                && self
-                    .cells
-                    .iter()
-                    .zip(&other.cells)
-                    .all(|(l, r)| l.split('>').next() == r.split('>').next()),
+            self.page.same_layout(&other.page, false),
             "Choices may change formulas, drawings and text only. Keep their enclosing layout fixed."
         );
         Ok(())
     }
 
     pub fn strip_source(&mut self) {
-        static SOURCE: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r" data-(?:source|file)='[^']*'").unwrap());
-        for fragment in self.gaps.iter_mut().chain(&mut self.cells) {
-            if let std::borrow::Cow::Owned(clean) = SOURCE.replace_all(fragment, "") {
-                *fragment = clean;
-            }
-        }
+        self.page.strip_source();
     }
 
     pub fn controls(&mut self, index: usize, bar: &str) -> Result<()> {
@@ -78,34 +37,36 @@ impl Frame {
             Regex::new(r"<(?:div class='(?:equations|multline)|p |h[1-6] )").unwrap()
         });
         // Never insert controls between the left and right sides of a line.
-        if self.cells[index].starts_with("<svg ") {
-            self.gaps[index].push_str(bar);
+        if self.page.cells[index].starts_with("<svg ") {
+            self.page.gaps[index].push_str(bar);
         } else if let Some((i, pos)) = (0..=index).rev().find_map(|i| {
             BLOCK
-                .find_iter(&self.gaps[i])
+                .find_iter(&self.page.gaps[i])
                 .last()
                 .map(|m| (i, m.start()))
         }) {
-            self.gaps[i].insert_str(pos, bar);
+            self.page.gaps[i].insert_str(pos, bar);
         } else {
-            let pos = self.gaps[0].find("<body>\n").context("missing body")? + "<body>\n".len();
-            self.gaps[0].insert_str(pos, bar);
+            let pos =
+                self.page.gaps[0].find("<body>\n").context("missing body")? + "<body>\n".len();
+            self.page.gaps[0].insert_str(pos, bar);
         }
         let style = include_str!("../../../web/paper/choices.css");
-        self.gaps[0] =
-            self.gaps[0].replacen("<body>\n", &format!("<style>{style}</style>\n<body>\n"), 1);
+        self.page.gaps[0] =
+            self.page.gaps[0].replacen("<body>\n", &format!("<style>{style}</style>\n<body>\n"), 1);
         Ok(())
     }
 
     pub fn finish(self, outlines: &Outlines, host: &str) -> Result<String> {
+        let page = self.page;
         let mut body = String::new();
-        let mut gaps = self.gaps.into_iter();
-        for cell in self.cells {
+        let mut gaps = page.gaps.into_iter();
+        for cell in page.cells {
             body.push_str(&gaps.next().context("missing cell boundary")?);
             body.push_str(&cell);
         }
         let last = gaps.next().context("missing closing body")?;
-        let (end, ws) = last.rsplit_once(END).context("missing end")?;
+        let (end, ws) = last.rsplit_once(Page::END).context("missing end")?;
         body.push_str(end);
         if !outlines.paths.is_empty() {
             // Define the paths as soon as the browser reaches the body.
@@ -113,7 +74,7 @@ impl Frame {
             body.insert_str(pos, &format!("<svg aria-hidden='true' focusable='false' style='position:absolute;width:0;height:0;margin:0'><defs>{}</defs></svg>\n",outlines.paths));
         }
         body.push_str(host);
-        body.push_str(END);
+        body.push_str(Page::END);
         body.push_str(ws);
         Ok(body)
     }

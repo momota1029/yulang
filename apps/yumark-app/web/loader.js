@@ -5,18 +5,7 @@ async function loadRuntime() {
         const [[source, code], state] = await Promise.all(runtimeParts.map(loadPart));
         boot(source, [code, state]);
     } catch {
-        // Keep the first event and any newer drafts until the user can
-        // fetch both parts. No worker has committed a change yet.
-        error("計算用ファイルを読み込めません。");
-        statusLine.textContent = "未反映";
-        const retry = element("button", "retry", "再試行");
-        retry.onclick = () => {
-            retry.remove();
-            error("");
-            statusLine.textContent = "準備中";
-            loadRuntime();
-        };
-        alertBox.append(retry);
+        runtimeFailed();
     }
 }
 

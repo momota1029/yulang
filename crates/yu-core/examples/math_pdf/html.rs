@@ -2,6 +2,7 @@
 //! the collected cells. The author's manuscript executes just once.
 mod drawing;
 mod list;
+pub(super) mod reader;
 mod selection;
 mod spacing;
 mod svg;
@@ -81,6 +82,7 @@ mtable[columnalign="right left"]>mtr>mtd:last-child{text-align:left;padding-left
 <body>
 "#;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn render(
     layout: &super::Layout,
     source: &str,
@@ -89,13 +91,27 @@ pub(super) fn render(
     render_commands(&layout.commands, source, entry, &layout.files)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn render_commands(
     commands: &str,
     source: &str,
     entry: &std::path::Path,
     files: &[yu_core::effect::nominal::syntax::SourceFile],
 ) -> Result<String, String> {
+    with_images(commands, source, entry, files, |cells| {
+        Ok(svg::images(cells))
+    })
+}
+
+fn with_images(
+    commands: &str,
+    source: &str,
+    entry: &std::path::Path,
+    files: &[yu_core::effect::nominal::syntax::SourceFile],
+    images: impl FnOnce(&[svg::Formula<'_>]) -> Result<Vec<Option<String>>, String>,
+) -> Result<String, String> {
     let labels = Index::read(commands)?;
+
     let mut out = HEADER.to_string();
     let mut formulas = Formulas::default();
     let mut point_fonts = super::scene::FontSizes::default();
@@ -468,7 +484,11 @@ fn render_commands(
         out.push_str("</aside>");
     }
     out.push_str("</body></html>\n");
-    Ok(formulas.finish(out, svg::images))
+    let rendered = images(&formulas.cells)?;
+    if rendered.len() != formulas.cells.len() {
+        return Err("wrong number of HTML images".into());
+    }
+    Ok(formulas.finish(out, |_| rendered))
 }
 
 fn escape(text: &str) -> String {

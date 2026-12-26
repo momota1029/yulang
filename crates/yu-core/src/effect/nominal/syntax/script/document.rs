@@ -170,6 +170,21 @@ impl ManuscriptSession {
         self.compile_from(text, Some(sources), literal)
     }
 
+    /// Compile a read-only publication, retaining just the checked
+    /// program. No later edit can rebind its source slots. Resolve
+    /// user modules only within the supplied in-memory revision.
+    pub fn compile_immutable(
+        mut self,
+        text: Arc<str>,
+        sources: &HashMap<PathBuf, Arc<str>>,
+    ) -> Result<Script, Diagnostic> {
+        self.compile_with_sources(text, sources, |_| {})?;
+        Ok(self
+            .cached
+            .expect("a successful compile installed its script")
+            .script)
+    }
+
     /// Keep the checked program and its input key, leaving the interactive
     /// parser to open the actual project on the first request.
     #[cfg(feature = "preview-cache")]

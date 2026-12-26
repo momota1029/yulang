@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
-use yu_core::wasm_heap::SnapshotHeap;
+use yu_core::wasm_heap::{SnapshotHeap, buffer, exchange};
 use yumark_app::{App, screen::Patch};
 
 #[global_allocator]
@@ -13,30 +13,13 @@ static HEAP: SnapshotHeap = SnapshotHeap::new();
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
-    static BUFFER: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
 // The host can only copy bytes into a buffer allocated by this instance.
 // Get a fresh address after each call because memory may have grown.
 #[unsafe(no_mangle)]
 pub extern "C" fn yumark_buffer(len: usize) -> *mut u8 {
-    BUFFER.with_borrow_mut(|bytes| {
-        bytes.resize(len, 0);
-        bytes.as_mut_ptr()
-    })
-}
-
-fn exchange(run: impl FnOnce(&str) -> Result<String, String>) -> usize {
-    BUFFER.with_borrow_mut(|bytes| {
-        let reply = std::str::from_utf8(bytes)
-            .map_err(|e| e.to_string())
-            .and_then(run);
-        *bytes = match reply {
-            Ok(text) => text.into_bytes(),
-            Err(error) => serde_json::to_vec(&serde_json::json!({ "error": error })).unwrap(),
-        };
-        bytes.len()
-    })
+    buffer(len)
 }
 
 #[unsafe(no_mangle)]

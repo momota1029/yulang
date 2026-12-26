@@ -1,37 +1,74 @@
-// The publisher has already checked, initialized and compared this
-// instance with the HTML. Only its changed memory travels with the app.
-function inflate(encoded, type) {
-    const bytes = Uint8Array.fromBase64
-        ? Uint8Array.fromBase64(encoded)
-        : Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0));
-    // A worker on a file: page can read the bytes directly. Going
-    // through a Blob stream here fails with NotReadableError on WebKit.
-    const body = new Response(bytes).body.pipeThrough(new DecompressionStream("gzip"));
-    return new Response(body, {headers: {"Content-Type": type}});
+// Decode in base64 groups, then let the consumer pull gzip output.
+// This also works on file: pages where WebKit cannot stream a Blob.
+function inflate(encoded) {
+    let at = 0;
+    return new ReadableStream({
+        pull(controller) {
+            if (at === encoded.length) return controller.close();
+            const block = encoded.slice(at, at + 65536);
+            at += block.length;
+            if (Uint8Array.fromBase64) {
+                controller.enqueue(Uint8Array.fromBase64(block));
+            } else {
+                const s = atob(block);
+                const bytes = new Uint8Array(s.length);
+                for (let i = 0; i < s.length; ++i) bytes[i] = s.charCodeAt(i);
+                controller.enqueue(bytes);
+            }
+        }
+    }).pipeThrough(new DecompressionStream("gzip"));
 }
 
-function restore(memory, image) {
-    const ranges = new DataView(image);
-    const pages = ranges.getUint32(0, true);
-    memory.grow(pages - memory.buffer.byteLength / 65536);
-    const heap = new Uint8Array(memory.buffer);
-    for (let i = 4; i < image.byteLength;) {
-        const offset = ranges.getUint32(i, true);
-        const length = ranges.getUint32(i + 4, true);
-        i += 8;
-        heap.set(new Uint8Array(image, i, length), offset);
-        i += length;
+// Restore directly into Wasm memory. Never collect a second, fully
+// expanded copy of a paper. Both range headers and data can straddle
+// arbitrary chunk boundaries, including the initial 4-byte page count.
+async function restore(memory, stream) {
+    const reader = stream.getReader();
+    const header = new Uint8Array(8);
+    const words = new DataView(header.buffer);
+    let heap, offset = 0, remaining = 0, used = 0;
+    for (;;) {
+        const {value, done} = await reader.read();
+        if (done) break;
+        let i = 0;
+        while (i < value.length) {
+            if (remaining) {
+                const n = Math.min(remaining, value.length - i);
+                heap.set(value.subarray(i, i + n), offset);
+                offset += n;
+                remaining -= n;
+                i += n;
+                continue;
+            }
+            const size = heap ? 8 : 4;
+            const n = Math.min(size - used, value.length - i);
+            header.set(value.subarray(i, i + n), used);
+            i += n;
+            used += n;
+            if (used !== size) continue;
+            used = 0;
+            const first = words.getUint32(0, true);
+            if (!heap) {
+                memory.grow(first - memory.buffer.byteLength / 65536);
+                heap = new Uint8Array(memory.buffer);
+            } else {
+                remaining = words.getUint32(4, true);
+                if (!remaining || first < offset || first + remaining > heap.length)
+                    throw Error("Invalid snapshot range");
+                offset = first;
+            }
+        }
     }
+    if (!heap || used || remaining) throw Error("Incomplete snapshot");
 }
 
 self.onmessage = async ({data: [code, state]}) => {
     try {
-        const [{instance}, image] = await Promise.all([
-            WebAssembly.instantiateStreaming(inflate(code, "application/wasm")),
-            inflate(state, "application/octet-stream").arrayBuffer(),
-        ]);
+        const module = new Response(inflate(code), {headers: {"Content-Type": "application/wasm"}});
+        const image = inflate(state);
+        const {instance} = await WebAssembly.instantiateStreaming(module);
         const {memory, yumark_buffer: buffer, yumark_dispatch: dispatch} = instance.exports;
-        restore(memory, image);
+        await restore(memory, image);
         const encoder = new TextEncoder();
         const decoder = new TextDecoder("utf-8", {fatal: true});
         self.onmessage = ({data}) => {

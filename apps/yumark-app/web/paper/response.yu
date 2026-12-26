@@ -1,0 +1,76 @@
+// The same two resources drive the ordinary PDF, HTML and editable article.
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::jlreq::{*, figure}
+
+my threshold = case (resource::read "limit.txt").trim.to_int:
+    just t if not (t < 0) -> t
+    _ -> builtin::abort "下限には 0 以上の整数を入力してください。"
+
+// The path can contain e.g. "v2/item-7". Do not pass whitespace to text_at.
+my path_segment (s: str) =
+    not (s == "" or s.contains " " or s.contains "\t" or s.contains "\r" or s.contains "\n")
+
+my count (rows, n, slow, total, peak) (line: str) = case line:
+    ~"GET /api/{name = ..} took :duration ms{ending = ..}"
+        if path_segment name and (ending == "" or ending == "\n" or ending == "\r\n") ->
+        case duration.to_int:
+            just ms if not (ms < 0) ->
+                my first = if n < 8: rows + [(name, ms)] else: rows
+                my longest = if ms > peak: ms else: peak
+                if ms < threshold: (first, n + 1, slow, total, longest)
+                else: (first, n + 1, slow + 1, total + ms, longest)
+            _ -> (rows, n, slow, total, peak)
+    _ -> (rows, n, slow, total, peak)
+
+my finish (rows, n, slow, total, peak) =
+    if n == 0: builtin::abort "GET /api/users took 41 ms のような行を一つ以上入力してください。"
+    {rows:rows, n:n, slow:slow, total:total, peak:peak}
+my log = resource::read "requests.txt"
+my stats = finish:log.lines.fold ([], 0, 0, 0, 1) count
+
+my numeral (x: int) = math {mathml:"<mn>%{x}</mn>",}
+my t = numeral threshold
+my n = numeral stats.n
+my k = numeral stats.slow
+my sum = numeral stats.total
+
+my chart() =
+    my navy = ink 24 54 76
+    my green = ink 22 120 114
+    my bound = if threshold > stats.peak: threshold else: stats.peak
+    my x ms = 4900 + (13500*ms)/bound
+    my rows = stats.rows
+    my height = 850 + 1800*builtin::length rows
+    drawing 23000 height:
+        for i in 0..<builtin::length rows:
+            my (name, ms) = rows[i]
+            my y = 1400 + 1800*i
+            my color = if ms < threshold: ink 199 212 218 else: green
+            my caption = if name.len > 7: "#%{i+1}" else: name
+            text_at(size=940, ink=navy, align="end", pt(4400,y+300), caption)
+            if ms > 0:
+                paint pen(width=24, fill=just color, color):rect(pt(x 0,y-430),pt(x ms,y+430))
+            text_at(size=940, ink=navy, align="end", pt(22900,y+300), "%{ms} ms")
+        paint pen(width=90, ink 183 83 27):line(pt(x threshold,350),pt(x threshold,height-180))
+
+write_japanese(em=12, leading=21, chars=36, lines=31, manuscript::get())
+
+...
+
+下限を$41$ミリ秒から$42$ミリ秒に上げると、遅い応答の割合はどう変わるだろう。
+
+応答に$\t;$ミリ秒以上かかったリクエストを緑で示す。橙の線にちょうど届くものも数える。
+
+\figure:time[応答時間（先頭の 8 件まで）]{\chart()}
+
+記録から読み取れた GET リクエストは$\n;$件。そのうち$\k;$件が下限以上だった。全件に占める割合を$S$、下限以上の応答時間の合計を$T$ミリ秒とすると、
+
+$$
+S(\t;) &= \k;/\n; \
+T(\t;) &= \sum;
+$$
+
+末尾に `GET /api/猫 took 68 ms` を一行加えてみよう。下限が$50$ミリ秒のとき、割合と合計はどう変わるだろう。

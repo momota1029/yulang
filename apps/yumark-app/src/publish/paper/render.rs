@@ -80,7 +80,7 @@ pub(super) fn frames(
 
 // Only our companion is known to understand the series protocol.
 // A custom renderer still needs just the original --html interface.
-fn renderer() -> Result<(PathBuf, bool)> {
+pub(super) fn renderer() -> Result<(PathBuf, bool)> {
     let exe = env::current_exe()?;
     let name = format!("math_pdf{}", env::consts::EXE_SUFFIX);
     let mut companion = exe.with_file_name(&name);

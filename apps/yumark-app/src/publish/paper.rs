@@ -5,6 +5,8 @@ use anyhow::{Context, Result, ensure};
 use std::{collections::HashSet, path::Path};
 
 mod frame;
+mod input;
+pub(super) use input::editable;
 mod render;
 use frame::{Frame, Outlines};
 
@@ -62,8 +64,12 @@ fn compose(
     for frame in &frames {
         first.check_layout(frame)?;
     }
-    let indices: Vec<_> = (0..first.cells.len())
-        .filter(|&i| frames.iter().any(|f| f.cells[i] != first.cells[i]))
+    let indices: Vec<_> = (0..first.page.cells.len())
+        .filter(|&i| {
+            frames
+                .iter()
+                .any(|f| f.page.cells[i] != first.page.cells[i])
+        })
         .collect();
     ensure!(
         !indices.is_empty() || frames.len() == 1,
@@ -83,7 +89,7 @@ fn compose(
                 (n != start).then(|| {
                     indices
                         .iter()
-                        .map(|&i| f.cells[i].as_str())
+                        .map(|&i| f.page.cells[i].as_str())
                         .collect::<String>()
                 })
             })
@@ -121,7 +127,7 @@ fn compose(
         let first = &mut frames[start];
         first.controls(index, &bar)?;
         for i in indices {
-            first.cells[i] = first.cells[i].replacen(' ', " data-choice-cell ", 1);
+            first.page.cells[i] = first.page.cells[i].replacen(' ', " data-choice-cell ", 1);
         }
         host = format!("{templates}{}\n", script_tag(scripts, &js)?);
     }

@@ -125,6 +125,12 @@ required-features = ["pdf", "syntax"]
 wasm-bindgen = "=0.2.130"
 
 [[example]]
+name = "yumark_paper"
+path = "examples/math_pdf/live.rs"
+crate-type = ["cdylib"]
+required-features = ["pdf", "syntax"]
+
+[[example]]
 name = "yumark_preview"
 path = "examples/math_pdf/preview.rs"
 crate-type = ["cdylib"]

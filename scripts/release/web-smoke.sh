@@ -16,7 +16,7 @@ cp "$examples/web/variance.yu" "$work/button app.yu"
 cp "$examples/web/latency.yu" "$work/free input.yu"
 cp -R "$examples/paper" "$work/article"
 cd "$work"
-unset YULANG_ROOT WIZER MATH_PDF YUMARK_WEB_RUNTIME
+unset YULANG_ROOT WIZER MATH_PDF YUMARK_WEB_RUNTIME YUMARK_PAPER_RUNTIME
 export YULANG_CACHE=off
 PATH="$work/no-tools" "$bin" --help | grep -F 'yulang web' >/dev/null
 # A bare copy must not run a different version from the search path.
@@ -60,6 +60,15 @@ if [[ -d "$bin_dir/../share/yulang/fonts" ]]; then
   PATH="$work/no-tools" "$bin" paper --strip-source --slider "41 ms" "article/threshold.yu" threshold.html "41 ms" "42 ms"
   grep -Fq 'aria-valuetext="41 ms"' threshold.html
   grep -Fq '<mfrac>' threshold.html
+  mkdir live
+  PATH="$work/no-tools" "$bin" paper --strip-source --input "下限=limit.txt" --input requests.txt article/response.yu live/response.html
+  grep -Fq '<section data-paper-input hidden' live/response.html
+  grep -Fq 'GET /api/users' live/response.html
+  grep -Fq '<mfrac>' live/response.html
+  for script in live/yumark-code-*.js live/yumark-paper-*.js; do
+    test -s "$script"
+    grep -Fq "${script#live/}" live/response.html
+  done
   # Only the checked code is shared. Each run must still read its own file.
   renderer="$bin_dir/math_pdf$ext"
   mkdir -p frames/{0,1}

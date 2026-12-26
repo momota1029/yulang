@@ -6,6 +6,10 @@
 mod browser;
 #[path = "check/external.rs"]
 mod external;
+#[path = "check/heap.rs"]
+mod heap;
+#[path = "check/input.rs"]
+mod input;
 #[path = "check/paper.rs"]
 mod paper;
 #[path = "check/server.rs"]
@@ -34,6 +38,19 @@ fn run(command: &mut Command) -> Result<()> {
         String::from_utf8_lossy(&reply.stderr)
     );
     Ok(())
+}
+
+#[test]
+#[ignore = "requires Chromium"]
+fn stream_boundaries() -> Result<()> {
+    let mut tab = Browser::launch()?;
+    let source = format!(
+        "(async self => {{ {}\n{}\n }})({{}})",
+        include_str!("worker.js"),
+        include_str!("check/worker.js")
+    );
+    ensure!(tab.eval(&source)? == true);
+    tab.check_errors()
 }
 
 fn interact(tab: &mut Browser, case: &str) -> Result<()> {
