@@ -83,7 +83,30 @@ pub(crate) fn product(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize)
         }
         return;
     }
-    for (row, xs) in out.chunks_exact_mut(n).zip(a.chunks_exact(k)) {
+    // Four independent rows share one scan of the right operand.
+    // Each output still rounds every multiply and add in increasing k.
+    let mut rows = out.chunks_exact_mut(n);
+    let mut left = a.chunks_exact(k);
+    while rows.len() >= 4 {
+        let [r0, r1, r2, r3] = std::array::from_fn(|_| rows.next().unwrap());
+        let [a0, a1, a2, a3] = std::array::from_fn(|_| left.next().unwrap());
+        for (i, ys) in b.chunks_exact(n).enumerate() {
+            let (x0, x1, x2, x3) = (a0[i], a1[i], a2[i], a3[i]);
+            for j in 0..n {
+                let v = ys[j];
+                r0[j] += x0 * v;
+                r1[j] += x1 * v;
+                r2[j] += x2 * v;
+                r3[j] += x3 * v;
+            }
+        }
+        for row in [r0, r1, r2, r3] {
+            for y in row {
+                *y = canonical(*y);
+            }
+        }
+    }
+    for (row, xs) in rows.zip(left) {
         for (&x, ys) in xs.iter().zip(b.chunks_exact(n)) {
             for (y, &v) in row.iter_mut().zip(ys) {
                 *y += x * v;

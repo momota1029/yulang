@@ -83,11 +83,13 @@ mod tests {
             let want = reference(Base::Float, aa.slice(), bb.slice().iter()).unwrap();
             assert_eq!(dot(&aa, &bb).unwrap(), want);
             for n in [1, 3, 8, 17] {
-                let mut output = vec![0.0; n];
                 let rhs: Vec<_> = b.iter().flat_map(|&x| std::iter::repeat_n(x, n)).collect();
-                product(&mut output, &a, &rhs, a.len(), n);
-                for x in output {
-                    assert_eq!(Value::float(x), want);
+                for m in [1, 5] {
+                    let mut output = vec![0.0; m * n];
+                    product(&mut output, &a.repeat(m), &rhs, a.len(), n);
+                    for x in output {
+                        assert_eq!(Value::float(x), want);
+                    }
                 }
             }
         }
@@ -106,6 +108,10 @@ mod tests {
             (5, 7, 3),
             (5, 4, 17),
             (2, 13, 13),
+            (4, 13, 2),
+            (7, 13, 17),
+            (8, 9, 32),
+            (9, 13, 129),
         ] {
             let a: Vec<f64> = (0..m * k).map(|i| (i as f64 - 3.0) / 7.0).collect();
             let b: Vec<f64> = (0..k * n)
