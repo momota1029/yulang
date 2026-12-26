@@ -79,6 +79,7 @@ pub plot_loadings index n fit =
 
 // Share a feature order across axes. Keep the sign visible both in
 // the labels and on the diverging colour scale.
+-- 複数の主成分で同じ上位項目を並べ、負荷量の符号と大きさを描く。
 pub loading_map ids n fit =
     my data = loading_profile ids n fit
     my k = builtin::length ids
@@ -119,6 +120,7 @@ my feature_color i =
 
 // Each bar spans the full squared norm of a component, including
 // features that are outside the selected rows.
+-- 各主成分の負荷量の二乗和を100%とし、選んだ項目と残りの項目の内訳を描く。
 pub contribution_plot ids n fit =
     my data = loading_profile ids n fit
     my k = builtin::length ids
@@ -176,6 +178,7 @@ pub biplot_encircled field x y n fit =
 pub biplot_shaped hue symbol x y n fit =
     score_panel (biplot_data x y n fit) (channels (just hue) (just symbol) fit) false no_curves
 
+-- 二つの主成分の得点を描き、注釈の列に応じて色、囲み線、記号を変える。
 pub biplot_layer layer hue symbol x y n fit =
     score_panel (biplot_data x y n fit) (channels (just hue) symbol fit) false (panel_curves layer)
 
@@ -211,6 +214,7 @@ pub struct encircle_layer {s_shape:float, s_open:bool, expand:float, spread:floa
     pub layer.encircle_controls size points = encircle_controls size points layer
     pub layer.encircle_path size points = encircle_path size points layer
 
+-- 点のグループを囲む線の形や余白を指定する。
 pub geom_encircle({s_shape=0.5, s_open=false, expand=0.05, spread=0.1}) =
     checked_layer: encircle_layer {s_shape,s_open,expand,spread}
 

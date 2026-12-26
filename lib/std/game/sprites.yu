@@ -4,6 +4,7 @@ use std::mark::typeset::rgb
 // Each layer is a filled shape in local coordinates around the origin.
 pub struct sprite {layers:list (brush,shape)}
 
+-- パレットと、幅をそろえた文字列の行からスプライトを作る。ピリオドは透明な画素を表す。
 pub pixels(palette:list (str,rgb), rows:list str) =
     my height = builtin::length rows
     if height == 0: builtin::abort "pixels: empty image"
@@ -46,6 +47,7 @@ pub pixels(palette:list (str,rgb), rows:list str) =
             &layers += [(solid color,path $runs[i])]
     sprite {layers:$layers,}
 
+-- 指定した位置を中心にスプライトを描く。拡大率と回転角も指定できる。
 pub sprite_at({angle=0.0, zoom=1.0}, p:point, image:sprite) =
     if not (zoom > 0 and zoom-zoom == 0): builtin::abort "sprite: expected positive finite zoom"
     my local = compose(rotate angle,scale zoom zoom)
@@ -54,6 +56,7 @@ pub sprite_at({angle=0.0, zoom=1.0}, p:point, image:sprite) =
             my (tool,item) = layer
             paint tool item
 
+-- 経過ミリ秒と1コマの長さから、繰り返し表示するスプライトを選ぶ。
 pub animation_frame(elapsed_ms:int, period_ms:int, frames:list sprite) =
     my n = builtin::length frames
     if elapsed_ms < 0 or period_ms < 1 or n < 1:

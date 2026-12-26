@@ -103,6 +103,7 @@ pub game(width:int, height:int, render:game_frame -> [canvas,speaker,loop] _) =
 
 // The center in world coordinates maps to the anchor on the screen.
 pub struct camera {center:point, anchor:point, zoom:float}
+-- 指定したワールド座標を画面の中央に置くカメラを作る。
 pub follow({zoom=1.0}, f:game_frame, center:point) =
     camera {center, anchor:pt(f.width/2,f.height/2), zoom}
 
@@ -118,7 +119,9 @@ my projection(c:camera) =
     my k = magnification c
     matrix(k,0,0,k,c.anchor.x-k*c.center.x,c.anchor.y-k*c.center.y)
 
+-- カメラを通してワールド座標を画面座標に変換する。
 pub on_screen(c:camera, p:point) = transform projection(c) p
+-- クリック位置などの画面座標をワールド座標に戻す。
 pub in_world(c:camera, p:point) =
     my k = magnification c
     offset(c.center,(p.x-c.anchor.x)/k,(p.y-c.anchor.y)/k)

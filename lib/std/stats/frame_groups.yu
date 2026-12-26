@@ -193,6 +193,7 @@ pub struct frame_groups {
     pub g.running_min c = running_min_within c g
     pub g.running_max c = running_max_within c g
 
+-- 指定した列の値の組み合わせで行をグループ分けする。
 pub group_frame(ids: list int, d: data_frame) =
     my keys = select_frame_columns ids d
     my index = code_fields keys.columns

@@ -178,11 +178,14 @@ my linked(mode:str, name:str, d: _ -> [typography] rows) =
     if builtin::length body.items > 0: builtin::abort "use hit effects inside on or hits"
     emit [string "end_mark"]
 
+-- 名前を付けた演奏の開始フレームごとに、指定した演出を1回始める。
 pub on(name:str, d: _ -> [typography] rows) = linked "on" name d
+-- 名前を付けた演奏の各発音に合わせて演出を始める。同じフレームの発音は一つにまとめる。
 pub hits(name:str, d: _ -> [typography] rows) = linked "hits" name d
 
 // Pan and size take the same values as the voice's pan and gain.
 my motion(path:automation) = array [integer path.duration,levels path]
+-- 指定した演奏に合わせ、左右の位置と大きさが曲線に従って変わる玉を描く。
 pub orb({ink=ink(134,255,210),y=180,width=240,radius=36}, name:str, sweep:automation, size:automation) =
     emit [string "orb",string name,color_value ink,integer y,integer width,integer radius,motion sweep,motion size]
 

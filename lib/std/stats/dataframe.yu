@@ -239,6 +239,7 @@ my series_order c =
     my n = builtin::length mask
     (mask,(1,\_ -> (n,\i -> i)))
 
+-- 欠損値を直前の観測値で埋める。最初の観測値より前の欠損は残す。
 pub carry_forward c = carry_by false nil c: series_order c
 pub carry_backward c = carry_by true nil c: series_order c
 pub carry_forward_limit k c = carry_by false (just k) c: series_order c
@@ -261,6 +262,7 @@ our gaps_by (mask,order) =
     int_series {values:gap_lengths order mask,present:all_present: builtin::length mask}
 
 pub interpolate_rows c = interpolate_order c: series_order c
+-- 指定した座標を使って、観測値に挟まれた欠損区間を線形補間する。
 pub interpolate_at t c = interpolate_times t c: series_order c
 
 our interpolate_order c (mask,order) =
@@ -519,6 +521,7 @@ pub opt_str_column(name: str, cells: list (opt str)) =
 
 // Check the rectangular layout once at construction. Unused storage
 // must be empty even when the active array also has length zero.
+-- 長さがそろった名前付きの列からデータフレームを作る。
 pub dataframe(columns: list frame_column) =
     check_table [columns.map: \c -> c.name]
     my n = builtin::length columns[0].present
@@ -543,6 +546,7 @@ pub typed_frame(schema: list column_kind, table: list (list str)) =
     check_table table
     parse_frame schema table
 
+-- 区切り文字と列の型を指定して、見出し付きのテキストをデータフレームに変換する。
 pub delimited_frame separator schema text =
     parse_frame schema: delimited separator text
 

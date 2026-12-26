@@ -26,6 +26,7 @@ my stack_values name (fields: list frame_column) n =
     else if kind == bool_type: masked_bool_column name (stack: \c -> c.bool_data) present
     else: masked_str_column name (stack: \c -> c.str_data) present
 
+-- 識別用の列を保ち、残りの列の名前と値を縦に並べる。
 pub frame_pivot_longer(ids: list int, key: str, value: str, d: data_frame) =
     my identifiers = select_frame_columns ids d
     check_table [identifiers.names+[key,value]]
@@ -45,6 +46,7 @@ pub frame_pivot_longer(ids: list int, key: str, value: str, d: data_frame) =
 
 // Each destination column needs only one row map. A written position
 // stays occupied even when its first value was missing.
+-- 識別用の列で行をまとめ、キーの値ごとに列を作る。
 pub frame_pivot_wider(ids: list int, key: int, value: int, d: data_frame) =
     check_columns (ids+[key,value]) d.ncols
     my labels = (frame_strings key d).required

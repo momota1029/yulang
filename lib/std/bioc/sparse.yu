@@ -121,6 +121,7 @@ my extents(n: int, p: int) =
     if n < 0 or p < 0: builtin::abort "bioc: negative matrix extent"
 
 // For data already in canonical compressed sparse column form.
+-- 列の開始位置と終端、行位置、ゼロ以外の値を検査して圧縮列形式の行列を作る。
 pub sparse_columns(n: int, p: int, ptr: list int, rows: list int, xs: list float) =
     extents n p
     my count = same_length rows xs
@@ -138,6 +139,7 @@ pub sparse_columns(n: int, p: int, ptr: list int, rows: list int, xs: list float
                 builtin::abort "bioc: expected nonzero finite entries"
     compressed_matrix {rows:n,cols:p,col_ptr:[..ptr],row_index:[..rows],values:[..xs]}
 
+-- 圧縮列形式の行列でゼロ以外の要素を数える。
 pub nnzero(m: compressed_matrix) = builtin::length m.values
 
 our lower_bound(xs: array int, lo: int, hi: int, key: int) =
@@ -178,6 +180,7 @@ my sparse_region (m:compressed_matrix) top left height width =
 
 // Classify the order while validating every coordinate, even after a
 // duplicate, explicit zero or inversion makes a direct copy impossible.
+-- 行と列の位置と値から疎行列を作る。重複した位置の値を足し、ゼロを省く。
 pub sparse_matrix(n: int, p: int, rows: list int, cols: list int, xs: list float) =
     extents n p
     my count = same_length rows cols
@@ -433,6 +436,7 @@ pub sparse_row_nonzeros(m: compressed_matrix) =
 
 pub sparse_col_sums m = column_totals false unweighted m
 pub sparse_row_sums m = row_totals false unweighted m
+-- 省略したゼロも含めて疎行列の列ごとの平均を求める。
 pub sparse_col_means m = column_totals true unweighted m
 pub sparse_row_means m = row_totals true unweighted m
 pub sparse_col_vars m = reduce_cols sample_variance m
@@ -663,6 +667,7 @@ pub sparse_product(a: compressed_matrix, b: compressed_matrix) =
         my value (_,x) = x
         (pairs.map index,pairs.map value)
 
+-- 同じ大きさの疎行列を要素ごとに足し、和がゼロの要素を省く。
 pub sparse_add(a: compressed_matrix, b: compressed_matrix) =
     if not (a.rows == b.rows and a.cols == b.cols):
         builtin::abort "bioc: incompatible matrix sum"

@@ -18,6 +18,7 @@ pub struct performance {
 
 // Freeze the extent of this particular group before parallel pads it or
 // sequence moves it. A chord has one attack, including its accent.
+-- 演奏の区間と発音位置に名前を付け、映像の演出から参照できるようにする。
 pub mark(name:str, song:performance) =
     if name.trim == "": builtin::abort "mark needs a nonempty music label"
     my attacks = song.tracks.fold []: \all v ->

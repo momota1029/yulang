@@ -55,6 +55,7 @@ pub pca_tools({center=true, scale=false, rank=nil, remove_var=nil, transposed=fa
 pub pca_array({center=true, scale=false, rank=nil, remove_var=nil}, values: array (array float)) =
     fit_assay center scale rank remove_var 0: array_experiment values
 
+-- 選んだ測定行列で主成分分析を行う。各列を一つの観測として扱う。
 pub assay_pca({center=true, scale=false, rank=nil, remove_var=nil}, index: int, e) =
     e.fit_assay_at (center,scale,rank,remove_var) index
 
@@ -203,6 +204,7 @@ pub top_loadings(component: int, n: int, fit: pca_result) =
 // The denominator for a component includes every retained feature,
 // even when the plot shows only the first few. It does not use the
 // fraction of total variance explained by that component.
+-- 指定した主成分で負荷量の二乗和が大きい項目を選び、負荷量と軸ごとの内訳を返す。
 pub loading_profile(ids: list int, n: int, fit: pca_result) =
     my count = builtin::length ids
     if count == 0: builtin::abort "bioc: choose at least one component"

@@ -14,6 +14,7 @@ pub role FrameJoins 'd:
 impl FrameJoins 'd
 
 pub frame_inner_join left right a b = join_frames false false left right a b
+-- 左の表の行を残し、指定したキーが一致する右の表の行を結び付ける。
 pub frame_left_join left right a b = join_frames true false left right a b
 pub frame_full_join left right a b = join_frames true true left right a b
 pub frame_semi_join left right a b = filter_join true left right a b

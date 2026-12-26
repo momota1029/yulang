@@ -7,6 +7,7 @@ pub act playing:
     pub hit: (int,int,bool,list int,list float) -> ()
     pub advance: int -> ()
 
+-- 和音や調律、休符を保ったまま手持ちの譜面を演奏に送る。
 pub phrase(part:score) =
     if part.cells < 1: builtin::abort "phrase needs a nonempty score"
     for e in part.events:
@@ -15,16 +16,19 @@ pub phrase(part:score) =
         playing::hit (e.start,e.stop,e.accent,steps,hz)
     playing::advance part.cells
 
+-- 中央のドからの半音差とマス数を指定し、1音を演奏に送る。
 pub note(offset:int, cells:int) =
     if cells < 1: builtin::abort "note needs a positive number of cells"
     my event = attack {start:0,stop:cells,tones:[tune(offset)],accent:false}
     phrase: score {cells,events:[event]}
 
+-- 指定した正のマス数だけ休符を置く。
 pub pause(cells:int) =
     if cells < 1: builtin::abort "pause needs a positive number of cells"
     phrase: rest cells
 
 // One callback per phrase, including a wholly silent one.
+-- 音符、休符、譜面を受け取るたびに集計値を更新し、最後の値を返す。
 pub fold_music(initial, step, song:[playing] _) =
     my $events:list attack = []
     my $state = initial
@@ -51,6 +55,7 @@ pub fold_music(initial, step, song:[playing] _) =
             $state
     loop song
 
+-- 演奏で受け取った音符、休符、譜面を順につなぎ、一つの譜面にする。
 pub transcribe(song:[playing] _) =
     my append(xs:list score, part:score) = xs+[part]
     my parts = fold_music [] append song

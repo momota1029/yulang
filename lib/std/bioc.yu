@@ -62,6 +62,7 @@ pub experiment row_data col_data values = experiment_assays row_data col_data [a
 pub assay_array(values): array (array float) =
     [..values.map: \row -> [..row]]
 
+-- 行と列のIDと一つの測定行列から、実験データを作る。
 pub summarized rows cols values = experiment (id_table rows) (id_table cols) values
 
 pub array_experiment(values: array (array float)) =
@@ -93,13 +94,16 @@ pub col_ids e = e.col_ids
 pub feature_annotations e = e.feature_annotations
 pub sample_annotations e = e.sample_annotations
 pub feature_groups_at field e = group_indices: column_at field e.feature_annotations
+-- 指定した注釈の列で測定をグループ分けし、初出順の値と元の位置を返す。
 pub sample_groups_at field e = group_indices: column_at field e.sample_annotations
 
 // Extend an axis without rebuilding the numerical layers. The first
 // column of the right table is a key; only its other fields are new.
+-- 先頭列のIDを照合し、測定項目の行順に注釈を追加する。
 pub annotate_features table e =
     e.attach_annotations (extend_annotations e.feature_annotations table) e.sample_annotations
 
+-- 先頭列のIDを照合し、測定値の列順に注釈を追加する。
 pub annotate_samples table e =
     e.attach_annotations e.feature_annotations (extend_annotations e.sample_annotations table)
 
@@ -171,12 +175,14 @@ my dense_take_samples cols (e: summarized_experiment) =
     experiment_assays e.row_data (take_rows cols e.col_data) [..e.assays.map subset]
 
 pub align_features ids e = take_features (permutation_to ids (row_ids e)) e
+-- すべての列を指定したIDの順に並べ替える。
 pub align_samples ids e = take_samples (permutation_to ids (col_ids e)) e
 
 // Unlike alignment, these gathers may leave entries out. The result
 // still has a unique key on each axis, even for an empty selection.
 pub select_feature_ids ids e = take_features (locate_ids (unique_ids ids) e.row_ids) e
 pub select_sample_ids ids e = take_samples (locate_ids (unique_ids ids) e.col_ids) e
+-- 行と列のIDを順に指定し、すべての測定行列と注釈から対応する部分を取り出す。
 pub subset_ids rows cols e =
     my r = locate_ids (unique_ids rows) e.row_ids
     my c = locate_ids (unique_ids cols) e.col_ids
