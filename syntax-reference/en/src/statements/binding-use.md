@@ -90,6 +90,30 @@ The full `UseGlob` production with suffixes still requires a separator target.
 `ModPath` creates the same `UsePath` CST node as `UsePath`, with an `Identifier` as its first segment.
 `UseAnchorPath` also creates a `UsePath` CST node, but every anchor-path segment is an `Identifier`.
 
+### A `UsePath` starting with a host name
+
+Section 2.7 of `spec/02-declarations.md` extends the lexical rules for a `UsePath` at the start of a `UseDeclaration`.
+Only the path immediately after `use` can start with a `RemoteHead`, which runs from the host name through the public band name.
+
+```text
+RemoteHead := Host [ ":" Port ] Slash LibraryPart (Slash LibraryPart)* Slash Identifier
+Host := DnsLabel ("." DnsLabel)+
+Port := Digit+
+LibraryPart := (AsciiLetter | Digit | "-" | "_" | ".")+
+```
+
+A `DnsLabel` contains 1 to 63 ASCII letters, digits or hyphens and must start and end with a letter or digit.
+A `Host` has at most 253 characters. A `Port` represents a number from 1 to 65535 in ASCII digits.
+A `LibraryPart` must not be `.` or `..`.
+A `RemoteHead` must not contain whitespace.
+An ordinary identifier follows the last `/`.
+
+In `use code.example.org:8443/my-lab/yu.stats/plots::draw v1`, the library is `my-lab/yu.stats` and the band is `plots`.
+The first `Identifier` in `UsePath` retains `code.example.org:8443`, including the port.
+Each `LibraryPart` produces one `Identifier` and each `/` produces a `Slash`.
+There is no separate CST node for `RemoteHead`.
+The existing productions apply to `::draw` and `v1`.
+
 ## Direct Rowan CST
 
 `BindingStatement` has exactly one `BindingHeader` child and zero or one `BindingBody` child.

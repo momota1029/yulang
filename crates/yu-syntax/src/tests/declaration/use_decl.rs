@@ -1,5 +1,7 @@
 use crate::tests::support::*;
 
+mod remote;
+
 #[test]
 fn use_glob_outer_comma_accepts_newline_leading() {
     use SyntaxKind::*;

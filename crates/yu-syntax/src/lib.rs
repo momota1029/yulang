@@ -33,6 +33,7 @@ mod yumark;
 pub use cursor_context::{
     CursorContext, CursorSlot, PartialSigil, Sigil, SigilContext, cursor_context,
 };
+pub use declaration::use_decl::remote_library;
 pub use diagnostics_schema::{
     ExpectedSyntax, GrammarSlot, GrammarSlotRole, SyntaxDiagnosticIdentity, SyntaxDiagnosticKind,
 };

@@ -92,6 +92,30 @@ top-levelの`without` listでは、最初のexclusionの前にinline triviaが�
 `ModPath`は、最初のsegmentが`Identifier`である点を除き、`UsePath`と同じCST nodeを作る。
 `UseAnchorPath`も`UsePath` CST nodeを作るが、anchor pathのすべてのsegmentは`Identifier`である。
 
+### ホスト名で始まる`UsePath`
+
+`spec/02-declarations.md`の§2.7は、`UseDeclaration`の先頭にある`UsePath`の字句規則を拡張する。
+`RemoteHead`は`use`の直後に限り、ホスト名から公開する`band`の名前までを次の形で受理する。
+
+```text
+RemoteHead := Host [ ":" Port ] Slash LibraryPart (Slash LibraryPart)* Slash Identifier
+Host := DnsLabel ("." DnsLabel)+
+Port := Digit+
+LibraryPart := (AsciiLetter | Digit | "-" | "_" | ".")+
+```
+
+`DnsLabel`はASCIIの英数字とハイフンからなる1～63字で、両端は英数字とする。
+`Host`は253字以下とし、`Port`はASCIIの数字で1～65535を表す。
+`LibraryPart`には`.`だけ、または`..`だけを指定してはならない。
+`RemoteHead`の中に空白を挟んではならない。
+最後の`/`の後ろには通常の識別子を置く。
+
+`use code.example.org:8443/my-lab/yu.stats/plots::draw v1`では、ライブラリは`my-lab/yu.stats`、`band`は`plots`である。
+`UsePath`の最初の`Identifier`はポートを含む`code.example.org:8443`を保つ。
+各`LibraryPart`も1個の`Identifier`になり、各`/`は`Slash`になる。
+`RemoteHead`専用のCST nodeは作らない。
+`::draw`と`v1`には従来の生成規則を適用する。
+
 ## 直接Rowan CST
 
 `BindingStatement`は、`BindingHeader`をちょうど1個、`BindingBody`を0個または1個持つ。

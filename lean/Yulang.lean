@@ -339,6 +339,7 @@ import Yulang.LexicalFiles
 import Yulang.Reexports
 import Yulang.BandImports
 import Yulang.RealmLocks
+import Yulang.RemoteRealms
 import Yulang.OpenedNames
 import Yulang.SiblingModules
 import Yulang.SiblingFiles

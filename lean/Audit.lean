@@ -3607,6 +3607,17 @@ run_cmd do
 #print axioms Yulang.RealmLocks.untracked
 #print axioms Yulang.RealmLocks.commitAll
 #print axioms Yulang.RealmLocks.independent
+#print axioms Yulang.RemoteRealms.roundTrip
+#print axioms Yulang.RemoteRealms.parse_iff
+#print axioms Yulang.RemoteRealms.unique
+#print axioms Yulang.RemoteRealms.distinctHosts
+#print axioms Yulang.RemoteRealms.contact_iff
+#print axioms Yulang.RemoteRealms.pinnedMethod
+#print axioms Yulang.RemoteRealms.fallback_iff
+#print axioms Yulang.RemoteRealms.restoreExact
+#print axioms Yulang.RemoteRealms.rejectChangedCache
+#print axioms Yulang.RemoteRealms.offlineIndependent
+#print axioms Yulang.RemoteRealms.fetchPreserves
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.preceding
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.forward
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.named
