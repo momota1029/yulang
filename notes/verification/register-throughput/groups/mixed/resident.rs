@@ -20,6 +20,21 @@ fn cpu_ns() -> i64 {
     t.tv_sec * 1_000_000_000 + t.tv_nsec
 }
 
+fn usage() -> libc::rusage {
+    // SAFETY: Linux rusage contains integer fields and accepts all-zero
+    // initialization. getrusage writes one record into this live buffer.
+    let mut record: libc::rusage = unsafe { std::mem::zeroed() };
+    assert_eq!(
+        unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut record) },
+        0
+    );
+    record
+}
+
+fn timeval_ns(t: libc::timeval) -> i64 {
+    t.tv_sec * 1_000_000_000 + t.tv_usec * 1_000
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [name, input, answer, rest @ ..] = args.as_slice() else {
@@ -36,20 +51,42 @@ fn main() {
         if check { 1 } else { 4 }
     };
     let run = |engine: &str, grouped: &mut dyn FnMut(&mut Vec<u8>)| {
+        if !check {
+            // Resolve the probes before the first sample, including warm-up.
+            let _ = (usage(), cpu_ns(), Instant::now());
+        }
         for sample in 0..count {
             if paired {
                 let mut line = String::new();
                 std::io::stdin().read_line(&mut line).unwrap();
                 assert_eq!(line.trim(), sample.to_string());
             }
+            // The microsecond-resolution usage deltas bracket both clocks.
+            let before = (!check).then(usage);
             let start = (!check).then(|| (cpu_ns(), Instant::now()));
             let mut output = Vec::new();
             grouped(&mut output);
             let stats = start.map(|(cpu, instant)| (instant.elapsed().as_nanos(), cpu_ns() - cpu));
+            let after = (!check).then(usage);
             assert_eq!(output, expected);
-            if let Some((wall, cpu)) = stats {
+            if let (Some((wall, cpu)), Some(a), Some(b)) = (stats, before, after) {
                 println!(
-                    r#"{{"name":"{name}","sample":{sample},"engine":"{engine}","wall_ns":{wall},"cpu_ns":{cpu}}}"#
+                    concat!(
+                        r#"{{"name":"{}","sample":{},"engine":"{}","wall_ns":{},"cpu_ns":{},"#,
+                        r#""user_ns":{},"sys_ns":{},"minor_faults":{},"major_faults":{},"#,
+                        r#""voluntary_switches":{},"involuntary_switches":{}}}"#
+                    ),
+                    name,
+                    sample,
+                    engine,
+                    wall,
+                    cpu,
+                    timeval_ns(b.ru_utime) - timeval_ns(a.ru_utime),
+                    timeval_ns(b.ru_stime) - timeval_ns(a.ru_stime),
+                    b.ru_minflt - a.ru_minflt,
+                    b.ru_majflt - a.ru_majflt,
+                    b.ru_nvcsw - a.ru_nvcsw,
+                    b.ru_nivcsw - a.ru_nivcsw,
                 );
             } else {
                 println!(r#"{{"name":"{name}","sample":0,"engine":"{engine}","checked":true}}"#);
