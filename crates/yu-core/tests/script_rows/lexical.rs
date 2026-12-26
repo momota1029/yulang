@@ -38,6 +38,66 @@ fn local_schemes_reconnect_captures_in_either_order() {
 }
 
 #[test]
+fn local_readers_keep_the_captured_sequence_and_share_its_element() {
+    let source = r#"our both (xs:list 'a) = {my at i=xs[i]; (at 0,at 1)}
+our reader (xs:array str) = {my at i=xs[i]; at}
+our nested (xs:list (list _)) = {my at i j=xs[i][j]; at 0 1}
+our local x = {my xs=[x]; my at i=xs[i]; at 0}
+(both [1,2], both [true,false], reader ["a","b"] 1)
+(nested [[1,2],[3,4]], local true)"#;
+    check(
+        source,
+        &[
+            ("both", "list 'a -> ('a, 'a)"),
+            ("reader", "array str -> int -> str"),
+            ("nested", "list (list 'a) -> 'a"),
+            ("local", "'a -> 'a"),
+        ],
+    );
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        [r#"((1, 2), (true, false), "b")"#, "(2, true)"]
+    );
+}
+
+#[test]
+fn a_local_fold_step_can_index_its_captured_lists_before_any_call() {
+    check(
+        "pub shifted (x:list float) (v:list float) (step:float) =
+    my plus acc i = acc + [x[i]+step*v[i]]
+    (0..<builtin::length x).fold [] plus",
+        &[("shifted", "list float -> list float -> float -> list float")],
+    );
+}
+
+#[test]
+fn a_comparison_in_a_local_function_sees_the_captured_domain() {
+    check(
+        r#"our limit (x:str) = {my above y = x < y; above}
+our under (xs:list float) = {my below n = n < xs[0]; below}
+our from_value () = {my x=1; my above y = x < y; above}"#,
+        &[
+            ("limit", "str -> str -> bool"),
+            ("under", "list float -> float -> bool"),
+            ("from_value", "() -> float -> bool"),
+        ],
+    );
+}
+
+#[test]
+fn captured_inputs_still_check_indices_elements_and_comparison_operands() {
+    let prelude = Prelude::standard().unwrap();
+    for source in [
+        "our bad (xs:list int) = {my at i=xs[i]; at false}",
+        "our bad (xs:list int) = {my at i=xs[i]; if at 0: 2 else: 3}",
+        "our bad (s:str) = {my less x = s < x; less 42}",
+    ] {
+        let err = prelude.compile_script(source.into()).err().unwrap();
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{source}");
+    }
+}
+
+#[test]
 fn mutual_recursion_and_escaping_functions_retain_their_environment() {
     let source = "our f x = {my g n = if n == 0: x else: h (n-1); my h n = if n == 0: x else: g (n-1); h 1000}
 f 8";

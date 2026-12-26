@@ -39,7 +39,9 @@ pub experiment_assays(row_data: list (list str), col_data: list (list str),
     my nr = builtin::length: annotation_ids row_data
     my nc = builtin::length: annotation_ids col_data
     if builtin::length assays == 0: builtin::abort "bioc: missing assay"
-    for values in assays: check_assay nr nc values
+    // As in assay_at, give the checker a list view of each row without
+    // changing the invariant element type of the stored array.
+    for values in assays: check_assay nr nc [..values]
     summarized_experiment {row_data:row_data, col_data:col_data, assays:assays}
 
 pub experiment row_data col_data values = experiment_assays row_data col_data [assay_array values]

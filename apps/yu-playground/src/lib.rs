@@ -565,6 +565,26 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn editing_a_captured_list_updates_the_public_reader_type() {
+        let mut p = Playground::new();
+        let source = "our first (xs:list int) = {my at i=xs[i]; at 0}";
+        let decode = |json: String| serde_json::from_str::<serde_json::Value>(&json).unwrap();
+        let original = decode(p.run(source));
+        assert_eq!(
+            original["types"],
+            serde_json::json!([["first", "list int -> int"]])
+        );
+        let start = source.find("int").unwrap();
+        let edited = decode(p.run_edit(start, start + 3, "str"));
+        assert_eq!(
+            edited["types"],
+            serde_json::json!([["first", "list str -> str"]])
+        );
+        let restored = decode(p.run_edit(start, start + 3, "int"));
+        assert_eq!(restored["types"], original["types"]);
+    }
+
+    #[test]
     fn a_later_private_binding_cannot_change_the_reported_type() {
         let mut p = Playground::new();
         let out = p.evaluate("our id x = x\npub answer = id 42\nmy answer = true\nanswer");

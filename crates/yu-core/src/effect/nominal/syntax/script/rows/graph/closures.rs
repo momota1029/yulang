@@ -15,6 +15,33 @@ struct Scope {
 }
 
 impl Graph {
+    // A lifted input retains the outer value's known shape and bounds.
+    // Local indexing and comparisons need that evidence before the
+    // scheme can be opened against the original capture. Leave open
+    // centers fresh here: the application reconnects them invariantly.
+    pub(in super::super) fn capture_input(&mut self, outer: &Graph, mut value: Id, mut input: Id) {
+        self.capture_callback(outer, value, input);
+        while outer.list_sites.get(&value) == Some(&true) {
+            let kind = outer.family(value);
+            if kind.numeric() {
+                break;
+            }
+            let item = outer.lists[&value];
+            let center = self.port();
+            self.bind_list(input, center, true);
+            self.containers.insert(input, kind);
+            value = item;
+            input = center;
+        }
+        let p = &outer.ports[value];
+        if p.annotated || p.list_pin {
+            self.annotate(input, p.lower);
+        } else if p.lower != Bound::NEVER {
+            // A producer alone contributes a lower bound, never a cap.
+            self.supply(input, p.lower);
+        }
+    }
+
     pub(in super::super) fn begin_lambda(&mut self) -> bool {
         if self.computations.is_empty() && self.rigid.is_empty() {
             return false;

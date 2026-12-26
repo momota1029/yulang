@@ -3,6 +3,34 @@
 use super::{RunError, close, execute, roots};
 
 #[test]
+fn assay_construction_exposes_its_array_input_before_any_call() {
+    let types = std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(|| {
+            let (_, types) = super::Prelude::standard()
+                .unwrap()
+                .inspect_script("use std::bioc::*".into())
+                .unwrap();
+            types
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    for (name, want) in [
+        ("column_at", "int -> list (list str) -> list str"),
+        ("annotation_ids", "list (list str) -> list str"),
+        ("check_assay", "int -> int -> list (list float) -> ()"),
+        (
+            "experiment_assays",
+            "list (list str) -> list (list str) -> array (array (array float)) -> summarized_experiment",
+        ),
+    ] {
+        let (_, ty) = types.iter().find(|(n, _)| n == name).unwrap();
+        assert_eq!(ty.as_deref(), Some(want), "{name}");
+    }
+}
+
+#[test]
 fn native_arrays_and_list_views_preserve_annotations_and_assay_order() {
     let src = r#"use std::bioc::*
 use std::bioc::matrix::*
