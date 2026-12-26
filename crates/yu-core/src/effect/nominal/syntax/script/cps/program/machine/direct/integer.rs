@@ -2,6 +2,10 @@
 //! Scratch values never escape a failing step. Only complete calls
 //! advance the parameter window (RegisterCalls.checked_block).
 use super::*;
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+mod native;
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+pub(in super::super) use native::Cache;
 #[cfg(test)]
 mod tests;
 
@@ -37,18 +41,19 @@ pub(super) fn repeat<const TRACE: bool>(
     end: usize,
     regs: &mut [Word],
     base: usize,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))] lanes: &mut Option<
+        Box<lanes::Engine>,
+    >,
     report: &mut Report,
 ) {
     let [_, params @ ..] = regs else { return };
     let Some(mut path) = Path::read(p, start, end, params) else {
         return;
     };
-    let mut count = 0;
-    while path.advance().is_some() {
-        if TRACE {
-            count += 1;
-        }
-    }
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    let count = native::run::<TRACE>(&mut path, start, end, lanes);
+    #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
+    let count = path.portable::<TRACE>();
     for (word, &x) in params.iter_mut().zip(&path.values) {
         *word = Word::Int(x);
     }
@@ -62,6 +67,16 @@ pub(super) fn repeat<const TRACE: bool>(
 }
 
 impl Path {
+    fn portable<const TRACE: bool>(&mut self) -> usize {
+        let mut count = 0;
+        while self.advance().is_some() {
+            if TRACE {
+                count += 1;
+            }
+        }
+        count
+    }
+
     #[inline]
     fn advance(&mut self) -> Option<()> {
         let values = &mut self.values;

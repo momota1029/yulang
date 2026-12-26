@@ -24,7 +24,16 @@ say: shift 25 1 3"#;
             .unwrap();
     let mut regs = [Word::Function(0), Word::Int(25), Word::Int(1), Word::Int(3)];
     let mut report = Report::default();
-    repeat::<true>(p, f.pc, end, &mut regs, 0, &mut report);
+    repeat::<true>(
+        p,
+        f.pc,
+        end,
+        &mut regs,
+        0,
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        &mut None,
+        &mut report,
+    );
     let (mut x, mut y) = (1, 3);
     for n in (1..=25).rev() {
         (x, y) = (y, x + n / 2);

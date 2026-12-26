@@ -4,7 +4,7 @@
 use super::*;
 
 mod branch;
-mod integer;
+pub(super) mod integer;
 
 #[derive(Clone, Copy)]
 pub(super) enum Word {
@@ -331,6 +331,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                                     pc,
                                     &mut regs[next..],
                                     self.base + next,
+                                    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                                    &mut self.lanes,
                                     self.report,
                                 );
                             }

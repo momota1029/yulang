@@ -10,7 +10,7 @@ mod gather;
 mod loops;
 mod lower;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-mod native;
+pub(super) mod native;
 mod nested;
 mod portable;
 mod stateful;
@@ -216,6 +216,8 @@ pub(super) struct Engine {
     columns: exact::Columns,
     #[cfg(all(feature = "jit", target_pointer_width = "64"))]
     native: native::Cache,
+    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+    pub(super) tails: super::direct::integer::Cache,
 }
 
 pub(super) struct Completed {

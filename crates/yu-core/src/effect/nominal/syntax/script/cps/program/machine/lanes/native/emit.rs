@@ -155,7 +155,7 @@ impl Phase {
     }
 }
 
-pub(in super::super) fn divide(
+pub(in super::super::super) fn divide(
     f: &mut FunctionBuilder,
     fail: Block,
     op: real::IntegerDivision,
@@ -176,13 +176,13 @@ pub(in super::super) fn divide(
     }
 }
 
-pub(in super::super) fn reject(f: &mut FunctionBuilder, fail: Block, test: Reg) {
+pub(in super::super::super) fn reject(f: &mut FunctionBuilder, fail: Block, test: Reg) {
     let next = f.create_block();
     f.ins().brif(test, fail, &[], next, &[]);
     f.switch_to_block(next);
 }
 
-pub(in super::super) fn integer(
+pub(in super::super::super) fn integer(
     f: &mut FunctionBuilder,
     fail: Block,
     op: Arithmetic,
