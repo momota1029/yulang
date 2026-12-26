@@ -117,3 +117,46 @@ python3 -B tools/stats/check_figures.py "$cli" --math-pdf "$out/release/examples
   群の組を格納するときに添字が順序によらず、範囲に収まり、異なる組で重ならないことを確認した。
 
 `python3 -B tools/bioc/compare_stability.py "$cli"` で R と照合できる。
+
+## PAM と CLARA による代表点の選択
+
+`28156add0d` に [`std::stats::medoids`](../../lib/std/stats/medoids.yu) の公開関数 10 個、
+`Clustering` の 9 メソッド、`medoid_fit` の `medoid_values` を加えた。
+[9 駅の例](../../examples/stats/medoids.md)では PAM と CLARA が同じ 3 駅を選び、
+PAM による分割を復元抽出して比較した 12 回のうち 10 回で調整 Rand 指数が 1 になった。
+
+- [R](../../tools/bioc/reference_medoids.R) の `cluster` 2.1.8.2 と `bluster` 1.16.0 による
+  4 種類の座標について、通常の PAM、初期位置を指定した PAM、マンハッタン距離での PAM、
+  全行を使う CLARA、標本を 1 回抽出した CLARA の計 20 件を[照合](../../tools/bioc/compare_medoids.py)した。
+  `PamParam` と `ClaraParam` の `clusterRows` での結果も含む。標本を 1 回抽出する例は
+  `pamLike=TRUE` を指定し、R が選んだ行を Yulang に渡した。
+- 同じ 4 種類について、毎回全候補の費用を計算し直した結果と入れ替え履歴 8 件を比較した。
+  種を指定する CLARA は、既に選んだ代表点を候補から取り除いた配列を作って抽出する場合と
+  20 回分の平均距離、次の種、採用した標本、代表点を照合した。R の乱数列は再現しない。
+- [全列挙](../../tools/bioc/check_medoids.py)は 4 点の 6 組に 0、1、2 のいずれかを置く
+  全 729 通りについて、1～4 群と代表点の初期位置を固定した 2 群を調べた。
+  3,645 件で代表点、割り当て、群の大きさ、距離、平均距離の履歴が一致した。交換は計 350 回。
+  三角不等式の成否を問わず、同じ位置に複数の代表点があるときは各点が自身の群に入る。
+- [回帰テスト](../../crates/yu-core/tests/script_stats/medoids.rs)で距離の評価回数を計数した。
+  20 点から 2 点を選ぶ PAM で 190 回、2 点に固定する割り当てで 38 回。
+  5 点ずつ 3 回選ぶ CLARA で `3 × (10 + 38) = 144` 回だった。実行時間の比較は行っていない。
+- [Lean](../../lean/Yulang/StatisticsClustering.lean) の `medoid_swap` は最小値と
+  その点を除いたときの最小値を仮定して交換後の最小値を扱う。`medoid_total` は基準費用と
+  補正の和への分解、`skip_reserved` と `skip_strict` は予約した位置を一つ飛ばす写像を扱う。
+  浮動小数点の丸めや反復後の大域的最適性は対象外である。
+
+`std::stats::distance` の `distance_space {size:2,metric:f}` を直接組み立てる場合、
+`my f i j = if i < j: 1.0 else: 2.0` で `Unsupported(TypeExpression)` を再現した。
+`my f(i:int,j:int) = if i < j: 1.0 else: 2.0` なら同じ式で `distance s 0 1` が 1 を返す。
+外側の変数を更新する関数をこのフィールドに直接渡す例は型注釈を付けても失敗する。
+PAM の追加前後の両方で確かめた。観測の行を引数に取る `with_metric` と、
+独自の型に `Dissimilarity` を実装する方法はそれぞれ回帰テストで検査した。
+関数フィールドの推論や効果の規則に変更はない。
+
+```sh
+python3 -B tools/bioc/compare_medoids.py "$cli"
+python3 -B tools/bioc/check_medoids.py "$cli"
+python3 -B tools/stats/check_guide.py "$cli"
+python3 -B tools/stats/check_methods.py "$cli"
+"$cli" run examples/stats/medoids.yu
+```

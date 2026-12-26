@@ -2915,6 +2915,10 @@ run_cmd do
 #print axioms Yulang.Statistics.Clustering.ward
 #print axioms Yulang.Statistics.Clustering.relabel
 #print axioms Yulang.Statistics.Clustering.rand
+#print axioms Yulang.Statistics.Clustering.medoid_swap
+#print axioms Yulang.Statistics.Clustering.medoid_total
+#print axioms Yulang.Statistics.Clustering.skip_reserved
+#print axioms Yulang.Statistics.Clustering.skip_strict
 #print axioms Yulang.Statistics.Resampling.aligned
 #print axioms Yulang.Statistics.Resampling.moving
 #print axioms Yulang.Statistics.Resampling.circular

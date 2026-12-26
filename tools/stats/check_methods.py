@@ -868,6 +868,23 @@ my space = rows.pairwise_distances.precomputed
     batches.append((setup, checks))
 
     checks = []
+    compare("rows", "pam", "2", apply=".medoids")
+    compare("rows", "pam_from", "[0,1]", apply=".history")
+    compare("space", "assign_medoids", "[0,1]", apply=".distances")
+    compare("space", "pam_distances", "2", apply=".labels")
+    compare("space", "pam_distances_from", "[3,5]", apply=".swaps")
+    compare("rows", "clara", "174 3 4 2", apply=".fit.labels")
+    compare("rows", "clara_samples", "2 samples", apply=".scores")
+    compare("space", "clara_distances", "174 3 4 2", apply=".sample")
+    compare("space", "clara_distance_samples", "2 samples", apply=".fit.medoids")
+    setup = """
+my rows = [[0.0,1],[0.3,2],[1.0,1],[6.0,3],[8.0,2],[9.0,0]]
+my space = rows.with_metric manhattan
+my samples = [[0,1,3,4],[1,2,4,5]]
+"""
+    batches.append((setup, checks))
+
+    checks = []
     compare("rows", "breusch_pagan breusch_pagan_normal white_test", after="e")
     compare("e", "arch_lm", "3 1")
     compare("e", "arch_test", "2")
@@ -1173,7 +1190,7 @@ def run(binary, program, checks, destination=None):
 
 def verify(binary, write_yu=None):
     source = METHODS.read_text(encoding="utf-8")
-    declarations = re.findall(r"^    pub \w+\.(\w+)[^:\n]* =", source, re.MULTILINE)
+    declarations = re.findall(r"^    pub \w+\.(\w+)[^\n]* =", source, re.MULTILINE)
     expected = set(declarations)
     batches = cases()
     tested = {name for _, checks in batches for name, _, _ in checks}

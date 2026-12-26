@@ -36,6 +36,7 @@ use std::stats::kalman::*
 use std::stats::learners::*
 use std::stats::matrix::*
 use std::stats::mcmc::*
+use std::stats::medoids::*
 use std::stats::metrics::*
 use std::stats::missing::*
 use std::stats::mixed::*
@@ -652,6 +653,15 @@ pub role Clustering 'data:
     pub data.linkage name = linkage name data
     pub data.dbscan radius min_samples = dbscan radius min_samples data
     pub data.density_clusters radius min_samples = density_clusters radius min_samples data
+    pub data.pam k = pam k data
+    pub data.pam_from ids = pam_from ids data
+    pub data.pam_distances k = pam_distances k data
+    pub data.pam_distances_from ids = pam_distances_from ids data
+    pub data.assign_medoids ids = assign_medoids ids data
+    pub data.clara seed times width k = clara seed times width k data
+    pub data.clara_distances seed times width k = clara_distances seed times width k data
+    pub data.clara_samples k (samples:list (list int)) = clara_samples k samples data
+    pub data.clara_distance_samples k (samples:list (list int)) = clara_distance_samples k samples data
     pub data.silhouettes labels = silhouettes data labels
     pub data.silhouette_samples labels = silhouette_samples data labels
     pub data.silhouette_score labels = silhouette_score data labels

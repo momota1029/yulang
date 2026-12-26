@@ -1,0 +1,23 @@
+use std::stats::methods::*
+use std::stats::medoids::*
+use std::bioc::stability::*
+
+// Choose existing stations to represent three neighborhoods.
+my ids = ["A","B","C","D","E","F","G","H","I"]
+my sites = [[0.0,1],[1.0,1],[2.0,1],
+            [8.0,3],[9.0,3],[10.0,3],
+            [5.0,8],[5.0,9],[5.0,10]]
+my fit = sites.pam 3
+say: fit.medoid_values ids
+say fit.labels
+say fit.distances
+
+// Compare them with representatives chosen on smaller samples.
+my sample = sites.clara 39 5 7 3
+say: sample.fit.medoid_values ids
+say: fit.labels.adjusted_rand_score sample.fit.labels
+
+// Resample and refit the rule on each draw.
+my divide rows = (rows.pam 3).labels
+my b = sites.bootstrap_agreement 87 12 fit.labels divide
+say: b.values.fold 0: \count x -> if x == 1.0: count+1 else: count

@@ -43,4 +43,61 @@ theorem rand (both onlyA onlyB neither : R) :
     both + onlyA + onlyB + neither - ((both+onlyA) + (both+onlyB) - 2*both) =
     both + neither := by grind
 
+-- For one observation, the fallback is needed only when its nearest
+-- representative leaves. Distances here are exact nonnegative integers.
+def attains (d : Nat → Nat) (ids : List Nat) (cost : Nat) : Prop :=
+  (∀ j ∈ ids, cost ≤ d j) ∧ ∃ j ∈ ids, cost = d j
+
+theorem medoid_swap (d : Nat → Nat) (ids : List Nat) (winner out incoming backup : Nat)
+    (own : winner ∈ ids) (best : ∀ j ∈ ids, d winner ≤ d j)
+    (fallback : out = winner → attains d (ids.filter (· != out)) backup) :
+    attains d (incoming :: ids.filter (· != out))
+      (min (d incoming) (if out = winner then backup else d winner)) := by
+  have h : attains d (ids.filter (· != out)) (if out = winner then backup else d winner) := by
+    split
+    · exact fallback ‹_›
+    · constructor
+      · intro j hj
+        exact best j (List.mem_filter.mp hj).1
+      · refine ⟨winner, ?_, rfl⟩
+        simp [own, Ne.symm ‹out ≠ winner›]
+  generalize (if out = winner then backup else d winner) = c at h ⊢
+  obtain ⟨lower, i, hi, cost⟩ := h
+  constructor
+  · intro j hj
+    rcases List.mem_cons.mp hj with rfl | hj
+    · omega
+    · have := lower j hj
+      omega
+  · by_cases small : d incoming ≤ c
+    · exact ⟨incoming, by simp, by omega⟩
+    · exact ⟨i, by simp [hi], by omega⟩
+
+-- Each entry records the owner, the cost with the candidate added,
+-- and the cost if that owner is also removed. The shared term is
+-- computed once per candidate, the correction once per owner.
+theorem medoid_total (out : Nat) (rows : List (Nat × R × R)) :
+    (rows.map (fun r => if out = r.1 then r.2.2 else r.2.1)).sum =
+    (rows.map (fun r => r.2.1)).sum +
+    (rows.map (fun r => if out = r.1 then r.2.2 - r.2.1 else 0)).sum := by
+  induction rows with
+  | nil => simp; grind
+  | cons r rows ih =>
+    simp only [List.map_cons, List.sum_cons]
+    split <;> grind
+
+-- Map a sample index past a reserved medoid when drawing a CLARA
+-- sample without replacement from the remaining positions.
+def skipReserved (reserved rank : Nat) := if rank < reserved then rank else rank+1
+
+theorem skip_reserved (reserved rank n : Nat) (h : rank < n) :
+    skipReserved reserved rank ≠ reserved ∧ skipReserved reserved rank < n + 1 := by
+  unfold skipReserved
+  split <;> omega
+
+theorem skip_strict (reserved i j : Nat) (h : i < j) :
+    skipReserved reserved i < skipReserved reserved j := by
+  unfold skipReserved
+  split <;> split <;> omega
+
 end Yulang.Statistics.Clustering

@@ -256,6 +256,7 @@ impl ScriptModule {
         ("std::stats::learners", Self::StatsLearners),
         ("std::stats::matrix", Self::StatsMatrix),
         ("std::stats::mcmc", Self::StatsMcmc),
+        ("std::stats::medoids", Self::StatsMedoids),
         ("std::stats::methods", Self::StatsMethods),
         ("std::stats::metrics", Self::StatsMetrics),
         ("std::stats::missing", Self::StatsMissing),

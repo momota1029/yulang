@@ -168,6 +168,7 @@ say: sample.aligned fit.fitted
 - [共分散の縮小推定・偏相関・Hotelling の検定](covariance.md) ― `covariance`
 - [多変量正規分布・多変量 t 分布・線形と二次の判別分析](vectors.md) ― `vectors`、`discriminant`
 - [距離・階層クラスタ・DBSCAN と評価指標](clustering.md) ― `distance`、`cluster`、`partitions`
+- [群を代表する観測を選ぶ](medoids.md) ― `medoids` の PAM と CLARA
 
 ### 時系列と予測
 
@@ -270,6 +271,7 @@ target/release/yulang run examples/stats/bootstrap.yu
 target/release/yulang run examples/stats/resampling.yu
 target/release/yulang run examples/stats/multivariate.yu
 target/release/yulang run examples/stats/clustering.yu
+target/release/yulang run examples/stats/medoids.yu
 target/release/yulang run examples/stats/survival.yu
 target/release/yulang run examples/stats/cox.yu
 target/release/yulang run examples/stats/weights.yu
@@ -343,6 +345,7 @@ target/release/yulang run examples/stats/fit.yu
 | [区間と全配置の検定](resampling.yu) | 対応のある平均差の BCa 区間、連続する観測の再標本化、全配置の検定を使う |
 | [多変量解析](multivariate.yu) | 訓練時の標準化と主成分を別の観測に適用し、クラスタを割り当てる |
 | [クラスタの作成と評価](clustering.yu) | 行列から群を作って分割を比較する。自作の停車駅の型でも同じ処理を使う |
+| [代表点の選択](medoids.yu) | 9 駅から窓口を置く駅を選び、標本を変えて分け方の安定性を調べる |
 | [生存時間](survival.yu) | 同じ時刻にイベントと打ち切りがあるときのリスク集合を調べる |
 | [Cox 回帰](cox.yu) | 説明変数の差に対するハザード比、予測した生存曲線と順位の一致度を求める |
 | [相対重みと反復回数](weights.yu) | 三通りの分母を比較し、表の度数から共分散を求める |

@@ -102,6 +102,8 @@ mod kalman;
 mod laws;
 #[path = "script_stats/mcmc.rs"]
 mod mcmc;
+#[path = "script_stats/medoids.rs"]
+mod medoids;
 #[path = "script_stats/methods.rs"]
 mod methods;
 #[path = "script_stats/mixed.rs"]
