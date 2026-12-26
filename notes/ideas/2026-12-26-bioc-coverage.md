@@ -72,7 +72,8 @@ R の引数やオブジェクトをそのまま扱えるかという三つの問
 12. [Walktrap](../../examples/bioc/walktrap.md)で近傍グラフの数歩先の到達確率を調べる。
     隣接する群を結合した履歴から群数を指定したり、解像度を変えて分割を選び直したりする。
 
-bluster や igraph の照合対象、ラベルや半径の扱いの違いは
+[bluster の対応表](../../examples/bioc/bluster.md)に 15 種の分割設定と 16 個の計算、
+R のオブジェクト操作 8 個を記載した。bluster や igraph の照合対象、ラベルや半径の扱いの違いは
 [群の分割と比較の検査](../verification/2026-12-27-bioc-clusters.md)に記録した。
 
 ## 境界

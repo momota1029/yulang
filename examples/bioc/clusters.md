@@ -242,6 +242,8 @@ say: [a,c].compare_clusterings_by rand_score
 
 ## R との対応
 
+[bluster の公開名から引く索引](bluster.md)で、分割の手法、グラフ作成、診断と分割の比較を調べられる。
+
 [bluster の手引き](https://www.bioconductor.org/packages/release/bioc/manuals/bluster/man/bluster.pdf)
 の `approxSilhouette`、`clusterRMSD`、`neighborPurity`、`linkClustersMatrix`、`nestedClusters`、
 `pairwiseRand`、`pairwiseModularity`、`compareClusterings` に対応する計算を

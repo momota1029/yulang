@@ -12,7 +12,7 @@ from check_methods import declarations
 
 
 def source_exports(archive, package, pattern):
-    # The two source packages use one roxygen export per line. Never
+    # These source packages use one roxygen export per line. Never
     # evaluate package code or unpack paths from an archive here.
     with tarfile.open(archive, "r:gz") as src:
         def metadata(name):
@@ -26,16 +26,25 @@ def source_exports(archive, package, pattern):
             raise ValueError(f"not a {package} source archive")
         version, = (line[9:].strip() for line in info if line.startswith("Version: "))
         names = []
+        methods = set()
         for raw in metadata("NAMESPACE").splitlines():
             line = raw.strip()
             if not line.startswith("export"):
                 continue
-            match = re.fullmatch(r"export(Methods|Classes)?\((\w+)\)", line)
+            match = re.fullmatch(r'export(Methods|Classes)?\((?:([\w.]+)|"([^"]+)")\)', line)
             if not match:
                 raise ValueError(f"unsupported export in {package}: {line}")
-            kind, name = match.groups()
-            if kind is None and re.search(pattern, name):
+            kind, plain, quoted = match.groups()
+            name = plain or quoted
+            if not re.search(pattern, name):
+                continue
+            if kind is None:
                 names.append(name)
+            elif kind == "Methods" and package == "bluster":
+                # show and updateObject appear only as S4 methods. Other
+                # methods can share a name with a directly exported generic.
+                methods.add(name)
+        names.extend(methods.difference(names))
     return version, Counter(names)
 
 

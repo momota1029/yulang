@@ -359,3 +359,18 @@ python3 -B tools/bioc/compare_dmm.py "$cli"
 python3 -B tools/bioc/check_walktrap.py "$cli"
 python3 -B tools/bioc/compare_walktrap.py "$cli"
 ```
+
+## bluster の対応表を再検査する
+
+[索引](../../examples/bioc/bluster.md)の第 1 列を、インストールした `bluster` 1.16.0 の
+`getNamespaceExports` と、[配布ソース](https://bioconductor.org/packages/3.24/bioc/src/contrib/bluster_1.24.1.tar.gz)
+1.24.1 の `export`、`exportMethods` の和集合に対して別々に照合した。
+英字で始まる 36 個、ドットに小文字が続く 3 個が両版で一致した。
+このうち 15 種の設定と 16 個の計算で、対応先のモジュールに公開関数の定義があることを確認した。
+ほかの 8 個は R のオブジェクト操作として別に示した。S4 のクラス宣言・内部名と演算子は対象外。
+1.24.1 に対して確認したのは公開名で、分割・得点の比較は 1.16.0 を使った。
+
+```sh
+python3 -B tools/bioc/check_bluster.py
+python3 -B tools/bioc/check_bluster.py --source bluster_1.24.1.tar.gz
+```

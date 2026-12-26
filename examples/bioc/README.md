@@ -7,6 +7,9 @@ Yulang の実行例は標準ライブラリを使う。[HDF5](hdf5.md) の実フ
 Rust 版と h5py・NumPy を使う Python 版から選べる。
 R のオブジェクトや S4 の継承関係は移植しない。
 
+R の関数名や分割の設定名から探すには [MatrixGenerics](matrix-generics.md)、
+[PCAtools](pcatools.md)、[bluster](bluster.md) の索引を参照。
+
 実験と PCAtools では **行が特徴量、列がサンプル**。行・列・測定行列の位置は 0 から数える。
 以下は地点 `c` と `a` をこの順に取り、各測定値と地点の注釈を一緒に表示する例。
 
