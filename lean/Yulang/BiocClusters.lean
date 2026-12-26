@@ -120,4 +120,58 @@ theorem cross_pairs (a b : Nat) (cells : List (Nat × Nat))
     rw [Nat.add_mul, Nat.mul_add, Nat.mul_add]
     omega
 
+-- A bootstrap draw may repeat a vertex or omit a group. Use the same
+-- index for the data and the reference code, without deduplication.
+theorem sample_at {α : Type} (data : Nat → α) (code : Nat → Nat)
+    (draws : List Nat) (i : Nat) (h : i < draws.length) :
+    (draws.map data)[i]'(by simpa using h) = data draws[i] ∧
+    (draws.map code)[i]'(by simpa using h) = code draws[i] := by
+  simp
+
+def triangle (n : Nat) : Nat := n * (n + 1) / 2
+
+private theorem triangle_succ (n : Nat) : triangle (n+1) = triangle n + n + 1 := by
+  have h : (n+1)*(n+1+1) = n*(n+1) + 2*n + 2 := by
+    simp only [Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one]
+    omega
+  unfold triangle
+  rw [h]
+  omega
+
+-- Columns of the upper triangle are stored consecutively. Local
+-- first-occurrence order can flip a pair relative to the reference.
+def packed (a b : Nat) := triangle (max a b) + min a b
+
+theorem packed_swap (a b : Nat) : packed a b = packed b a := by
+  simp [packed, Nat.max_comm a b, Nat.min_comm a b]
+
+private theorem triangle_mono {a b : Nat} (h : a ≤ b) : triangle a ≤ triangle b := by
+  induction h with
+  | refl => exact Nat.le_refl _
+  | step _ ih => rw [triangle_succ]; omega
+
+theorem packed_bound {a b k : Nat} (ha : a < k) (hb : b < k) : packed a b < triangle k := by
+  have h := triangle_mono (a := max a b + 1) (b := k) (by omega)
+  rw [triangle_succ] at h
+  unfold packed
+  omega
+
+theorem packed_unique {a b c d : Nat} (h : packed a b = packed c d) :
+    (a = c ∧ b = d) ∨ (a = d ∧ b = c) := by
+  have same : max a b = max c d := by
+    by_cases x : max a b < max c d
+    · have y := packed_bound (a := a) (b := b) (k := max c d) (by omega) (by omega)
+      rw [h] at y
+      unfold packed at y
+      omega
+    by_cases z : max c d < max a b
+    · have y := packed_bound (a := c) (b := d) (k := max a b) (by omega) (by omega)
+      rw [← h] at y
+      unfold packed at y
+      omega
+    omega
+  unfold packed at h
+  rw [same] at h
+  omega
+
 end Yulang.BiocClusters

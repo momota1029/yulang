@@ -329,7 +329,7 @@ pub nested_clusters reference alternative =
 
 // The packed upper triangle holds one count per unordered pair of
 // reference groups. Enumerate co-occurring groups, not point pairs.
-my triangle j = builtin::int_div (j*(j+1)) 2
+our triangle j = builtin::int_div (j*(j+1)) 2
 my choose_two n = 0.5*n*(n-1)
 
 my same_alternative(m: compressed_matrix) =

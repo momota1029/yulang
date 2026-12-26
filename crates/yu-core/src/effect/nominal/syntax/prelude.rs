@@ -203,6 +203,7 @@ impl ScriptModule {
         ("std::bioc::graphs", Self::BiocGraphs),
         ("std::bioc::communities", Self::BiocCommunities),
         ("std::bioc::bluster", Self::BiocBluster),
+        ("std::bioc::stability", Self::BiocStability),
         ("std::bioc::multi_assay", Self::BiocMultiAssay),
         ("std::bioc::single_cell", Self::BiocSingleCell),
         ("std::mark::pcatools", Self::PcaFigures),

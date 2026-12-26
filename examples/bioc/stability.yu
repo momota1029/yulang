@@ -1,0 +1,21 @@
+use std::bioc::stability::*
+use std::stats::cluster::*
+
+// Compare numbers of groups, then refit the two-group rule on each draw.
+my points = [[0.0],[0.8],[1.2],[3.5],[4.2],[6.4],[6.9],[8.0]]
+my divide k rows = (hclust_ward rows).cut k
+my sweep = points.cluster_sweep [2,3,4] divide
+say sweep.partitions
+my groups = sweep.partitions[0]
+my boot = points.bootstrap_stability 37 24 groups (divide 2)
+say boot.summary.levels
+say boot.summary.counts
+
+// Count disagreements, allowing for roundoff near a perfect match.
+my disagreements scores = scores.fold 0: \n score ->
+    if score < 1.0-1.0e-12: n+1 else: n
+say: disagreements boot.summary.scores
+
+// Continue for six more draws, keeping just the overall score on each.
+my more = points.bootstrap_agreement boot.seed 6 groups (divide 2)
+say: disagreements more.values

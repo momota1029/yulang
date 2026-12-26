@@ -3510,6 +3510,10 @@ run_cmd do
 #print axioms Yulang.BiocClusters.split_pairs
 #print axioms Yulang.BiocClusters.vote_total
 #print axioms Yulang.BiocClusters.cross_pairs
+#print axioms Yulang.BiocClusters.sample_at
+#print axioms Yulang.BiocClusters.packed_swap
+#print axioms Yulang.BiocClusters.packed_bound
+#print axioms Yulang.BiocClusters.packed_unique
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

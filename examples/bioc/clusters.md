@@ -215,6 +215,9 @@ say: [a,c].compare_clusterings_by rand_score
 `cluster_graph` と `pairwise_modularity` では元の単位で重みを合計する。
 合計が表現できないほど大きな値を使うときは、先に共通の倍率で重みを小さくする。
 
+複数の設定や引き直した標本で分け方が変わるかを調べるには、
+[分割の安定性](stability.md)の `cluster_sweep` と `bootstrap_stability` を使う。
+
 ## 群をまとめた疎行列を作る
 
 `SparseClusterSummaries` の `m.sparse_sum_samples labels`、`m.sparse_mean_samples labels` は

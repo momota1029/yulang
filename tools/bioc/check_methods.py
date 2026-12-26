@@ -570,6 +570,26 @@ my p = idx.neighbor_purity 2 a
     yield "cluster_diagnostics", clusters, checks
 
     checks = []
+    check("stability", "x.cluster_sweep [1.0,2.5] divide")
+    check("stability", "a.cluster_stability partitions", "cluster_stability a partitions")
+    check("stability", "a.cluster_stability_by unadjusted_pairwise_rand mean partitions",
+          "cluster_stability_by unadjusted_pairwise_rand mean a partitions")
+    for call in ("m.resampled_stability draws a fit",
+                 "idx.resampled_stability_by unadjusted_pairwise_rand mean draws a fit",
+                 "x.bootstrap_stability 17 4 a fit",
+                 "idx.bootstrap_stability_by unadjusted_pairwise_rand mean 17 4 a fit",
+                 "x.bootstrap_agreement 17 4 a fit",
+                 "m.bootstrap_agreement_by rand_score 17 4 a fit"):
+        check("stability", call)
+    yield "stability", clusters + r"""
+use std::bioc::stability::*
+use std::stats::*
+my divide cut rows = rows.map: \row -> if row[0] < cut: 0 else: 1
+my fit = divide 2.0
+my draws = [[0,0,2,3,4,5],[5,3,2,1],[2,1,0]]
+""", checks
+
+    checks = []
     for call in ("g.graph_plot x a", "fit.cluster_map 0 1 g a", "fit.cluster_map_at [0,3] 0 1 g a",
                  "s.silhouette_plot", "s.named_silhouette_plot ids", "s.separation_plot p",
                  "s.named_separation_plot ids p"):

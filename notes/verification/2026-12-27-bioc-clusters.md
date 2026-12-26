@@ -92,3 +92,28 @@ python3 -B tools/bioc/check_guide.py "$cli"
 python3 -B tools/bioc/check_methods.py "$cli"
 python3 -B tools/stats/check_figures.py "$cli" --math-pdf "$out/release/examples/math_pdf"
 ```
+
+## 再標本化による安定性
+
+`3e14f3eb50` に [`std::bioc::stability`](../../lib/std/bioc/stability.yu) を加えた。
+ここまでの対象は 35 モジュール、公開関数 661 個、構造体と role は 79 個。
+設定の列、行位置の列、乱数の種をそれぞれ渡す[例](../../examples/bioc/stability.md)を用意した。
+
+- [R の比較用データ](../../tools/bioc/reference_stability.R)では
+  `bluster` 1.16.0 の `bootstrapStability` が選んだ観測の位置を記録した。
+  R の行抽出と転置後の列抽出が同じ順であることも調べた。
+  [比較器](../../tools/bioc/compare_stability.py)はその位置で Yulang の座標と群を選択し、
+  9 地点で 24 回、17 地点で 21 回、調整 Rand 指数の中央値と通常の Rand 指数の平均を照合した。
+  各組の有効回数、分割全体の各回の指数、その代表値も比較した。
+  R の乱数と Yulang の乱数の一致は仮定しない。
+- 元の群が抽出されなかった場合、群の初出順が逆の場合、同じ地点だけを選んだ場合は
+  [回帰テスト](../../crates/yu-core/tests/script_stats/bioc_stability.rs)でも検査した。
+  全体の調整 Rand 指数の分母が 0 の同一分割については R で `NaN` となる例がある。
+  Yulang は `adjusted_rand_score` と同じく 1 とする。各組の未定義の比は集計に入れない。
+- 両方の座標列で Ward 法の 2、3、4 群を R の `hclust` と `cutree` に照合した。
+  Yulang の復元抽出では同じ種で 3 回と続きの 5 回をつないだ場合、8 回まとめた場合、
+  群ごとの集計を省いた場合で、次の種と各回の一致度を調べた。
+- [追加の Lean 補題](../../lean/Yulang/BiocClusters.lean)では、行と群を同じ添字で選択すること、
+  群の組を格納するときに添字が順序によらず、範囲に収まり、異なる組で重ならないことを確認した。
+
+`python3 -B tools/bioc/compare_stability.py "$cli"` で R と照合できる。

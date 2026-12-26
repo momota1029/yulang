@@ -46,6 +46,8 @@ mod bioc_singular;
 mod bioc_sources;
 #[path = "script_stats/bioc_sparse.rs"]
 mod bioc_sparse;
+#[path = "script_stats/bioc_stability.rs"]
+mod bioc_stability;
 #[path = "script_stats/bioc_storage.rs"]
 mod bioc_storage;
 #[path = "script_stats/bioc_summaries.rs"]

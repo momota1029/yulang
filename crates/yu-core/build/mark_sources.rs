@@ -74,6 +74,7 @@ scripts! {
     BiocGraphs => "bioc/graphs.yu",
     BiocCommunities => "bioc/communities.yu",
     BiocBluster => "bioc/bluster.yu",
+    BiocStability => "bioc/stability.yu",
     BiocMultiAssay => "bioc/multi_assay.yu",
     BiocSingleCell => "bioc/single_cell.yu",
     PcaFigures => "mark/pcatools.yu",
