@@ -318,7 +318,7 @@ YULANG_BIN="$PWD/bin/yulang" bash "$logs/latency/build.sh"
 bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
     threshold.html "7 ms" "30 ms" "41 ms" "42 ms" "50 ms" "80 ms"
 article=share/yulang/examples/paper
-bin/yulang paper --strip-source --external-js --lazy-data "$article/projection.yu" -o projection.html
+bin/yulang paper --strip-source "$article/projection.yu" -o projection.html
 bin/yulang paper --strip-source --input "p=p.txt" --input "q=q.txt" --preset 2,2 --preset 2,1 "$article/circle.yu" circle.html
 bin/yulang paper --strip-source --input "ms=limit.txt" --input requests.txt --preset 42 --preset 50 "$article/response.yu" response.html
 ```
@@ -336,12 +336,16 @@ The first screen is readable without JavaScript. In `threshold.html`, moving
 the slider switches between typeset charts and fractions. In `projection.html`,
 select `(7,3)` in the text and the jump at the center of the graph disappears.
 
-For papers that declare input ranges with `std::mark::inputs`, such as
-`projection.yu`, `--lazy-data` loads the typeset alternatives together on
-the first change. A link that overrides the initial values, such as
-`projection.html#d=7&k=3`, loads them as soon as the page opens.
-Keep `yumark-events-*.js` and `yumark-choices-*.js` beside `projection.html`.
-Omit both `--external-js` and `--lazy-data` to share a single HTML file.
+For input ranges declared with `std::mark::inputs`, the HTML file includes
+all the typeset alternatives. You can save it and use the controls offline.
+In `projection.html`, you can move either slider one step from the initial
+setting, jump to either end or follow an example in the text while the file
+is still loading. Other changes may have to wait for the rest of that file.
+
+To transfer the alternatives only when needed, add `--lazy-data` and keep
+`yumark-choices-*.js` beside the HTML. This makes an extra request on the
+first change or when opening a link such as `projection.html#d=7&k=3`.
+With `--external-js`, also keep `yumark-events-*.js` beside the HTML.
 
 In `circle.html`, swap 1 and 2. The point reflects across the vertical axis.
 The fraction for its first coordinate changes from 3/5 to −3/5 and remains selectable.

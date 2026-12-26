@@ -304,7 +304,7 @@ YULANG_BIN="$PWD/bin/yulang" bash "$logs/latency/build.sh"
 bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
     threshold.html "7 ms" "30 ms" "41 ms" "42 ms" "50 ms" "80 ms"
 article=share/yulang/examples/paper
-bin/yulang paper --strip-source --external-js --lazy-data "$article/projection.yu" -o projection.html
+bin/yulang paper --strip-source "$article/projection.yu" -o projection.html
 bin/yulang paper --strip-source --input "分子=p.txt" --input "分母=q.txt" --preset 2,2 --preset 2,1 "$article/circle.yu" circle.html
 bin/yulang paper --strip-source --input "下限（ms）=limit.txt" --input "ログ=requests.txt" --preset 42 --preset 50 "$article/response.yu" response.html
 ```
@@ -322,11 +322,15 @@ HTML で下限を 41 ms から 42 ms に動かすと、全 20 件のうち該当
 `threshold.html` では応答時間の下限を動かすと、組版済みの棒グラフと分数が切り替わります。
 `projection.html` で本文の `(7,3)` を選ぶと、グラフ中央の段差が消えます。
 
-`projection.yu` のように `std::mark::inputs` で入力範囲を宣言した原稿では、
-`--lazy-data` を付けると、最初に値を変えたときに組版済みの候補をまとめて読み込みます。
-`projection.html#d=7&k=3` のように初期値以外を指定したリンクでは、開いたときに読み込みます。
-上の例では `yumark-events-*.js` と `yumark-choices-*.js` を HTML と同じ場所に置きます。
-`--external-js` と `--lazy-data` を両方外すと、HTML だけで配れます。
+`std::mark::inputs` で入力範囲を宣言した原稿では、組版済みの候補をすべて HTML に収めます。
+このファイルを保存すれば、オフラインでも操作できます。`projection.html` では、受信中でも
+初期値から 1 目盛り動かしたり、左右の端や本文の例を選んだりできます。
+ほかの値を選ぶと、同じファイルの続きが届くまで待つことがあります。
+
+必要になってから候補を転送する場合は `--lazy-data` を付け、
+`yumark-choices-*.js` を HTML と同じ場所に置きます。最初に値を変えたときや、
+`projection.html#d=7&k=3` のように初期値以外を指定したリンクを開いたときに追加の通信が発生します。
+`--external-js` を付けた場合は `yumark-events-*.js` も同じ場所に置きます。
 
 `circle.html` で分子の 1 と分母の 2 を入れ替えると、点が縦軸に関して対称な位置に移り、
 横座標は 3/5 から −3/5 に変わります。更新後の分数も選択してコピーできます。
