@@ -6,8 +6,11 @@ use server::Server;
 use std::{fs, sync::Arc};
 
 fn check(s: &Server, source: &str, access: Access, save: bool) -> String {
+    check_plan(s, source, s.plan(access), save)
+}
+
+fn check_plan(s: &Server, source: &str, mut plan: Lock, save: bool) -> String {
     fs::write(&s.file, source).unwrap();
-    let mut plan = s.plan(access);
     let checked = Prelude::standard()
         .unwrap()
         .check_for_lock(Arc::from(source), &s.file, &mut plan)
@@ -18,6 +21,24 @@ fn check(s: &Server, source: &str, access: Access, save: bool) -> String {
         plan.save(true).unwrap();
     }
     String::from_utf8(output).unwrap()
+}
+
+#[test]
+fn the_first_download_and_later_aliases_share_the_installed_path() {
+    let s = Server::new();
+    s.publish("demo", "1.0.0", "pub item=21\n");
+    let mut plan = s.plan(Access::Missing);
+    // Like a relative YULANG_LIB_DIR, this path canonicalizes only after
+    // the initial installation. Keep the process working directory intact.
+    plan.downloads.get_mut().unwrap().registry = s.dir.path().join("sources/../installed");
+    let host = &s.host;
+    let source = format!(
+        "use {host}/demo/colors::item as a v1\nuse {host}/demo/colors::item as b v1.0\nsay: a+b\n"
+    );
+    assert_eq!(check_plan(&s, &source, plan, true), "42\n");
+    assert_eq!(s.take(), ["/demo/yulang.json", "/demo/1.0.0.json"]);
+    assert_eq!(check(&s, &source, Access::Offline, false), "42\n");
+    assert!(s.take().is_empty());
 }
 
 #[test]

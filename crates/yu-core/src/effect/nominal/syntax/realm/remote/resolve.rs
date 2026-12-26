@@ -87,7 +87,7 @@ impl Library {
         };
         let (selected, expected) = shelf.resolve(lock, session, library, qualifier)?;
         let version = selected.to_string();
-        let root = dir.join(&version);
+        let mut root = dir.join(&version);
         if !shelf.loaded.contains_key(&selected) {
             let snapshot = if shelf.installed.contains(&selected) {
                 Snapshot::read(&root, library, &version, true)?
@@ -120,7 +120,11 @@ impl Library {
                     Some(source),
                 )?;
                 let dest = manifest::subdir(&session.storage(true)?, Path::new(&id), true)?;
-                snapshot.publish(&dest.join(&version), library)?;
+                // A missing registry could not be canonicalized during
+                // discovery. Key the sources by the actual installation
+                // path so the next band sees exactly the same files.
+                root = dest.join(&version);
+                snapshot.publish(&root, library)?;
                 shelf.installed.push(selected.clone());
                 snapshot
             };
