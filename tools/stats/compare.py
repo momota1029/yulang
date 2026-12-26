@@ -29,6 +29,7 @@ from check_concentrated import concentrated_quantiles, integrated
 from check_count_fitting import count_fits, precise_count_fits, r_count_fits
 from check_covariance import correlations, hotelling, shrinkage
 from check_cox import cox_lung, cox_r, matrices, phreg
+from check_dataframe import verify as verify_dataframe
 from check_design import design_matrices, r_design
 from check_discriminant import discriminants, mass_iris, regularized_discriminants
 from check_distributions import (
@@ -136,6 +137,7 @@ def main():
     suite = Suite(args.binary.resolve())
     summaries(suite)
     design_matrices(suite)
+    suite.count += verify_dataframe(suite.binary)
     frame_matrices(suite)
     discrete_frames(suite)
     label_frames(suite)
