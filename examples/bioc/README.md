@@ -65,6 +65,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 近傍を数歩たどったときの到達確率、隣り合う群の結合 | `std::bioc::walktrap` | [Walktrap](walktrap.md) |
 | グラフの分割、群の境目と対応の比較、群別集計 | `std::bioc::communities`、`std::bioc::bluster` | [手引き](clusters.md)、[6 地点の集計](clusters.yu) |
 | 混合表の距離と主座標、距離の再現誤差 | `std::stats::gower`、`std::stats::ordination` | [Gower 距離](../stats/gower.md)、[主座標分析](../stats/ordination.md)、[図書館の図](../yumark_statistics/ordination.yu) |
+| 大きな表で代表点だけを使い、他の点への投影を確かめる | `std::stats::distance`、`std::stats::ordination` | [行番号による距離](../stats/clustering.md#自作の距離を渡す)、[代表点](../stats/ordination.md#代表点で軸を決め必要な行だけを投影する)、[展示室の図](../yumark_statistics/landmarks.yu) |
 | 群数の候補と参照分布の比較 | `std::stats::gap`、`std::mark::clusters` | [Gap 統計量](../stats/gap.md)、[週末の利用者数](../yumark_statistics/gap.yu) |
 | 条件を変えた分割と、行を引き直したときの安定性 | `std::bioc::stability` | [手引き](stability.md)、[Ward 法での比較](stability.yu) |
 | 複数の分割に共通する群、投票と重心の再分割 | `std::bioc::ensemble` | [手引き](ensemble.md)、[8 地点の比較](ensemble.yu) |
@@ -343,8 +344,9 @@ R・Python との照合、k-d 木と全探索の速度、HDF5 の変換、処理
 
 [圧縮列・注釈・主成分の検査](../../notes/verification/2026-12-26-bioc-matrix-pca.md)に、
 公開名の数え方、R と比較した入力、囲み線に同じ頂点が繰り返し現れる場合の違いをまとめた。
-[群の分割と比較の検査](../../notes/verification/2026-12-27-bioc-clusters.md)では、
-グラフの得点と分割の各段階を照合し、近傍の半径ちょうどに点がある場合の違いを示した。
+[群の分割と比較の検査](../../notes/verification/2026-12-27-bioc-clusters.md)には、
+近傍の境界、グラフの分割や混合モデルで R と違いが出た例、主座標の投影誤差と
+[実行手順](../../notes/verification/2026-12-27-bioc-clusters.md#最終版の検査)を記した。
 [ガイドの検査](../../tools/bioc/check_guide.py)では、公開名がそろっているかを調べ、
 掲載したコードを実行して出力例と照合する。
 [メソッドの検査](../../tools/bioc/check_methods.py)では同じ入力に対し、

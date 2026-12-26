@@ -4,6 +4,23 @@
 [前回の検査](2026-12-26-bioc-matrix-pca.md)に続き、架空の観測を用いた。
 [6 地点の集計](../../examples/bioc/clusters.yu)と[18 地点の作図](../../examples/yumark_statistics/pcatools_clusters.yu)が一連の操作の例になる。
 
+## 最終版の範囲
+
+途中で進んだ `origin/main` の変更を取り込み、`f5ab37561a` を基点に検査した。
+最初の `cea46ca41f` からこの基点までの 71 コミットで、以下の基点の件数に変化はなかった。
+対象とした実装は `586f565534` まで、検査用の入力は `a5f2741ec2` までを含む。
+
+| 範囲 | モジュール | 公開関数 | 構造体と role | メソッド | 異なるメソッド名 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `std::bioc` とその下 | 30 → 39 | 575 → 700 | 66 → 96 | 624 → 748 | 440 → 553 |
+| 上記に `std::mark::pcatools` と `std::mark::clusters` を加えたもの | 31 → 41 | 596 → 748 | 68 → 99 | 641 → 792 | 457 → 597 |
+| `std::stats` とその下 | 86 → 91 | 1,246 → 1,314 | 148 → 161 | 1,508 → 1,569 | 1,021 → 1,080 |
+
+公開関数は各ファイルで行頭から始まる `pub` 宣言から構造体、role、再公開を除き、
+メソッドは本体のある公開宣言を受け手ごとに数えた。表の下 2 行で関数が計 220、
+メソッドが計 212 増えた。Yulang 側の操作数であり、R のパッケージ数や移植率とは異なる。
+[最終版の検査](#最終版の検査)にビルドと照合の手順を記した。以下の途中段階の件数は当時の検査記録として残す。
+
 ## グラフと診断を加えた時点の範囲
 
 | 対象 | 基点 | 今回 |
@@ -63,7 +80,7 @@ R の引数やオブジェクトがそのまま使えることや、パッケー
   408 個の結果を MatrixGenerics 1.18.1 と比較した。位置の検査を含む圧縮列の階差 66 件も一致した。
   疎行列の群別集計では、暗黙の 0 と合計の打ち消し、10 億行の少数の格納値を含む。
 
-## 実行と作図
+## グラフと診断を加えた時点の実行と作図
 
 - `cargo fmt --check`、`cargo xtask check-graph`、`cargo check --workspace` を実行。
   リリース版の `script_stats` は 526 件が通った。ガイド 96 件のうち 11 件はローカルファイルを使う。
@@ -517,3 +534,80 @@ python3 -B tools/bioc/compare_ordination.py "$cli"
 下段の比較図は検査用の点だけの全 10 組で、二乗平均平方根誤差は約 2.1084 m。
 天井にも独立の目印を足し、軸数を 3 に変えた例では、同じ 10 組で 10⁻⁶ m 未満となった。
 この例は座標から直接計算した距離を使っており、観測誤差のある測量の精度を表すものではない。
+
+## 最終版の検査
+
+- `cargo fmt --check`、`cargo xtask check-graph`、`cargo check --locked --offline --workspace` が通った。
+  `script_stats` は追加した 98 件を含む 606 件すべてが通った。ほかのテストバイナリの全件実行、
+  任意のホスト機能を有効にした外部ファイル入出力、Pages 公開はこの検査に含まない。
+- [Bioc のガイド](../../tools/bioc/check_guide.py)は 120 件、うちローカルファイルを使うものは 12 件。
+  [同メソッドの検査](../../tools/bioc/check_methods.py)は 792 件、異なる名前は 597 個。
+  [統計ガイド](../../tools/stats/check_guide.py)では 1,314 個の公開値をまとめて取り込む場合と
+  個別に別名を付ける場合、165 例の実行を調べた。
+  [統計の既定メソッド](../../tools/stats/check_methods.py)は `std::stats::methods` の
+  843 名について関数などと照合した。各構造体の固有メソッドまではこの数に含めない。
+- [作図](../../tools/stats/check_figures.py)は 67 メソッドの寸法と描画命令を関数呼び出しと照合。
+  YuMark 13 原稿の PDF 17 ページと HTML 中の SVG 40 点を検査した。
+  今回の 6 原稿から生成した PNG 7 枚はリリース版の再生成とバイト単位で一致した。
+- `lean/` で `lake build --wfail`、`lake env lean --trust=0 Audit.lean`、
+  [Lean CI](../../.github/workflows/lean.yml)の実行例 24 本が通った。
+  [公理監査](../../lean/Audit.lean)に加えた 95 件を個別に確認し、依存する公理は
+  `propext`、`Classical.choice`、`Quot.sound` の範囲だった。補題ごとの仮定と
+  結論の範囲は各節に記した。スクリプトの推論・実行と Lean の核の対応全体は未証明。
+
+実行時はネイティブ版と Wasm 版でビルド先を分け、比較器の入力は検査ごとに別のディレクトリに書いた。
+次はルートから実行する手順で、`out` はこの検査に使う空のディレクトリを指す。
+
+```sh
+out=$(mktemp -d)
+export CARGO_TARGET_DIR="$out/native" YULANG_CACHE=off
+cargo build -p yu-core --locked --offline --release --features syntax,pdf --lib --bin yulang --example math_pdf
+cargo test --locked --release --offline -p yu-core --features syntax,pdf --test script_stats -- --test-threads=2
+cli="$CARGO_TARGET_DIR/release/yulang"
+python3 -B tools/bioc/check_guide.py "$cli" --write-yu "$out/bioc-guide"
+python3 -B tools/bioc/check_methods.py "$cli" --write-yu "$out/bioc-methods"
+python3 -B tools/stats/check_guide.py "$cli" --write-yu "$out/stats-guide"
+python3 -B tools/stats/check_methods.py "$cli" --write-yu "$out/stats-methods"
+python3 -B tools/stats/check_figures.py "$cli" --math-pdf "$CARGO_TARGET_DIR/release/examples/math_pdf"
+```
+
+Wasm の生成には `wasm-bindgen` 0.2.130 を使った。[照合器](../../tools/stats/compare-wasm.mjs)は
+同じソースを CLI、Playground の `run`、`rerun` に渡し、エラーがなく標準出力が同じかを調べる。
+以下は上の 4 組の入力を使う例である。各節の数値比較の入力も `--write-yu` で保存して同じ方法で比較した。
+
+```sh
+export CARGO_TARGET_DIR="$out/wasm"
+cargo rustc --locked --offline -p yu-playground --target wasm32-unknown-unknown --lib --release -- \
+  -C link-arg=-z -C link-arg=stack-size=16777216
+wasm-bindgen --target web --out-dir "$out/pkg" \
+  "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/yu_playground.wasm"
+echo '{"type":"module"}' > "$out/pkg/package.json"
+for group in bioc-guide bioc-methods stats-guide stats-methods
+do
+  node --max-old-space-size=2650 tools/stats/compare-wasm.mjs "$cli" "$out/pkg" "$out/$group/"*.yu
+done
+```
+
+最終版では、保存した入力 703 本すべてで 3 回の標準出力が一致した。
+統計ガイドの実行中に親シェルが終了したため、進行中の 167 本の照合はそのまま最後まで追い、
+後続のメソッド 70 本を別に実行した。保存したファイルの一覧と各照合の成功記録を
+パスで突き合わせ、未実行と二重集計がないことを確認した。
+
+| 入力 | 本数 |
+| --- | ---: |
+| Bioc のガイドとメソッド | 108 + 64 |
+| 統計のガイド・一括取り込み・別名での取り込みとメソッド | 167 + 70 |
+| グラフと診断、連結成分と併合の全列挙、統計側の距離・階層・分割指標 | 10 + 1 + 18 |
+| 行列、集計、グラフ、近傍、疎行列、読み出しと要約の比較器 | 139 |
+| 複数の分割、階層、ミニバッチ、アフィニティ伝播、自己組織化マップ、混合モデル、Walktrap、Gower、Gap、固有値、主座標の比較器と全列挙 | 108 |
+| 再標本化、PAM と CLARA の比較・全列挙・例 | 9 |
+| 極端な値、仮想の距離空間、代表点、検査用の点と作図を抜き出した追加の入力 | 9 |
+
+このうち最後の 9 本は検査時の一時入力である。二つの代表点の距離を s、
+新しい点までの距離を順に x、y とすると、二点の中点から最初の代表点に向かう座標は
+(y² − x²)/(2s) で求まる。s が 10⁻¹⁵⁴、1、10¹⁵⁴ の計 10 例で、入力の浮動小数点数を
+Python の `fractions.Fraction` に直し、最後にだけ丸めた数と照合した。
+非零成分の最大相対誤差は 3.0 × 10⁻¹⁶ 以下、期待値 0 の成分はすべて 0 だった。
+恒久的な回帰例は[主座標](../../crates/yu-core/tests/script_stats/ordination.rs)、
+[添字による距離](../../crates/yu-core/tests/script_stats/clustering.rs)と
+[作図](../../crates/yu-core/tests/script_stats/bioc_cluster_graphics.rs)にある。
