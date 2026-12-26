@@ -255,23 +255,41 @@ stopifnot(b$converged,m$converged)
 cat(sprintf('%.17g',c(coef(b),fitted(b),deviance(b),logLik(b),p,
                      coef(m),fitted(m),deviance(m),logLik(m))),sep='\n')
 """
-    program = """
+    loader = """
 use std::stats::glm::*
-use std::stats::methods::*
-use std::stats::table::*
 my load name =
     my path = std::text::path::of_bytes: std::text::str::to_bytes name
-    delimited ",": std::io::file::read_text path
-my t = load "ucb.csv"
+    std::io::file::read_text path
+"""
+    raw = """
+use std::stats::methods::*
+use std::stats::table::*
+my t = delimited ",": load "ucb.csv"
 my s = t.trial_frame 2 3 [] [0,1]
 my b = s.fit (binomial_glm 80)
+my new = (t.select_columns_at [1,0]).take_rows [11,10,9,8,7,6,5,4,3,2,1,0]
+my p = (s.predict_on b new).values
+my sprays = delimited ",": load "sprays.csv"
+my m = (sprays.count_frame 0 [] [1]).fit (poisson_glm 80)
+"""
+    typed = """
+use std::stats::dataframe::*
+use std::stats::frame_model::*
+use std::stats::frame_responses::*
+my t = delimited_frame "," [str_type,str_type,int_type,int_type]: load "ucb.csv"
+my s = t.trial_sample 2 3 [] [0,1]
+my b = s.fit (binomial_glm 80)
+my new = (t.select_columns_at [1,0]).take_rows [11,10,9,8,7,6,5,4,3,2,1,0]
+my p = (new.predict_using b s.design).values
+my sprays = delimited_frame "," [int_type,str_type]: load "sprays.csv"
+my m = (sprays.count_sample 0 [] [1]).fit (poisson_glm 80)
+"""
+    report = """
 say b.coefficients
 say b.fitted
 say b.deviance
 say b.log_likelihood
-my new = (t.select_columns_at [1,0]).take_rows [11,10,9,8,7,6,5,4,3,2,1,0]
-say: (s.predict_on b new).values
-my m = ((load "sprays.csv").count_frame 0 [] [1]).fit (poisson_glm 80)
+say p
 say m.coefficients
 say m.fitted
 say m.deviance
@@ -281,9 +299,12 @@ say m.log_likelihood
         values = subprocess.check_output(
             ["Rscript", "--vanilla", "-e", script], cwd=tmp, text=True, timeout=30
         )
-        observed = subprocess.check_output(
-            [suite.binary, "run"], input=program, cwd=tmp, text=True, timeout=60
-        )
+        outputs = [
+            subprocess.check_output(
+                [suite.binary, "run"], input=loader + program + report, cwd=tmp, text=True, timeout=60
+            )
+            for program in (raw, typed)
+        ]
     ref = np.array([float(v) for v in values.splitlines()])
     assert ref.shape == (113,)
     expected = [
@@ -297,8 +318,9 @@ say m.log_likelihood
         ref[111],
         ref[112],
     ]
-    for line, want in zip(observed.splitlines(), expected, strict=True):
-        value = ast.literal_eval(line)
-        assert np.shape(value) == np.shape(want)
-        np.testing.assert_allclose(value, want, atol=2e-12, rtol=2e-10)
-        suite.count += 1
+    for observed in outputs:
+        for line, want in zip(observed.splitlines(), expected, strict=True):
+            value = ast.literal_eval(line)
+            assert np.shape(value) == np.shape(want)
+            np.testing.assert_allclose(value, want, atol=2e-12, rtol=2e-10)
+            suite.count += 1
