@@ -155,8 +155,11 @@ fn shift(p: &Program, id: u32, pc: usize, slot: u32) -> Option<(i64, Edge)> {
         return None;
     }
     match (x, op, y) {
-        (Src::Local(1), Arithmetic::Add, Src::Small(n))
-        | (Src::Small(n), Arithmetic::Add, Src::Local(1)) => Some((i64::from(n), edge)),
+        // Last-use marking can consume the parameter on the second add.
+        (Src::Local(1) | Src::Take(1), Arithmetic::Add, Src::Small(n))
+        | (Src::Small(n), Arithmetic::Add, Src::Local(1) | Src::Take(1)) => {
+            Some((i64::from(n), edge))
+        }
         (Src::Local(1), Arithmetic::Sub, Src::Small(n)) => Some((-i64::from(n), edge)),
         _ => None,
     }
@@ -166,12 +169,7 @@ fn shift(p: &Program, id: u32, pc: usize, slot: u32) -> Option<(i64, Edge)> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_compiled_join_uses_the_longest_path_budget() {
-        let source = r#"our branches(n:int):int =
-    if n < 2: n
-    else: branches (n - 4) - branches (n - 2)
-say: branches 6"#;
+    fn compiled(source: &str) -> Body {
         let program = Prelude::standard()
             .unwrap()
             .compile_cps_program_at(source.into(), None)
@@ -186,7 +184,27 @@ say: branches 6"#;
         let Instr::Unless(_, recurse) = p.code[f.pc + 1] else {
             panic!()
         };
-        let body = Body::read(p, id as u32, recurse, f.pc + 2, id as u32).unwrap();
+        Body::read(p, id as u32, recurse, f.pc + 2, id as u32).unwrap()
+    }
+
+    #[test]
+    fn the_last_use_of_an_increasing_argument_is_still_an_integer_shift() {
+        let body = compiled(
+            r#"our rise(n:int):int =
+    if n > 0: n
+    else: rise (n + 1) + rise (n + 3)
+say: rise (-4)"#,
+        );
+        assert_eq!(body.run(-4, Arithmetic::Greater, false, 0, 5), Some(17));
+    }
+
+    #[test]
+    fn a_compiled_join_uses_the_longest_path_budget() {
+        let source = r#"our branches(n:int):int =
+    if n < 2: n
+    else: branches (n - 4) - branches (n - 2)
+say: branches 6"#;
+        let body = compiled(source);
         let run = |budget| body.run(6, Arithmetic::Less, false, 2, budget);
         assert_eq!(run(2), None);
         assert_eq!(run(3), Some(-4));
