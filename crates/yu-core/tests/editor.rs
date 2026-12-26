@@ -571,3 +571,23 @@ fn an_ambiguous_join_is_a_warning_beside_the_problems() {
     assert!(settled.files[0].problems.is_empty());
     assert!(settled.files[0].warnings.is_empty());
 }
+
+#[test]
+fn operator_headers_follow_the_unsaved_module_and_do_not_escape_the_project() {
+    let lib = Prelude::standard().unwrap();
+    let path = Path::new("book/main.yu");
+    let ops = Path::new("book/ops.yu");
+    let code = "use mod ops::{(~), keep}\nmy result = 40 ~ 2\nkeep result";
+    let mut files = HashMap::from([(
+        ops.into(),
+        "pub infix (~) 3.0.0 3.0.1 = \\x -> \\y -> x + y\npub keep n = n".into(),
+    )]);
+    let check = |fs| lib.analyze(path, code.into(), Some(fs));
+    let valid = check(&files);
+    assert_eq!(valid.files.len(), 2);
+    assert!(valid.files.iter().all(|f| f.problems.is_empty()));
+    assert!(!valid.depends_on_disk_path(ops));
+    files.insert(ops.into(), "pub keep n = n".into());
+    let missing = lib.analyze(path, code.into(), Some(&files));
+    assert!(!missing.files[0].problems.is_empty());
+}

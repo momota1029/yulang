@@ -158,6 +158,7 @@ impl ParsedFiles {
     ) -> Result<Surface, Diagnostic> {
         if let Some((old, surface)) = self.0.get(i)
             && old == file
+            && !surface.sites.infixes.has_imports()
         {
             return Ok(surface.clone());
         }

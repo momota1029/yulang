@@ -25,6 +25,9 @@ mod enums;
 #[path = "script_modules/impls.rs"]
 mod impls;
 
+#[path = "script_modules/infix.rs"]
+mod infix;
+
 #[path = "script_modules/types.rs"]
 mod types;
 

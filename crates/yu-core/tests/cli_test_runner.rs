@@ -175,3 +175,39 @@ mod test group:
     assert_eq!(out.stdout, b"test result: 1 passed; 0 failed\n");
     assert!(out.stderr.is_empty());
 }
+
+#[test]
+fn imported_assertion_keeps_the_expected_value_and_the_failing_test_line() {
+    let dir = std::env::temp_dir().join(format!("yu-check-infix-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let entry = dir.join("main.yu");
+    fs::write(
+        dir.join("checks.yu"),
+        include_str!("../../../examples/infix/checks.yu"),
+    )
+    .unwrap();
+    fs::write(
+        &entry,
+        concat!(
+            include_str!("../../../examples/infix/main.yu"),
+            "    my too_far = 13 should_match target\n"
+        ),
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .arg("test")
+        .arg(&entry)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert_eq!(out.stdout, b"test result: 3 passed; 1 failed\n", "{text}");
+    for message in [
+        "FAIL amount::too_far",
+        "expected 10 ± 2, got 13",
+        "my too_far = 13 should_match target",
+    ] {
+        assert!(text.contains(message), "{text}");
+    }
+}

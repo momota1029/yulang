@@ -167,6 +167,24 @@ impl Imports {
     }
 }
 
+fn operator_name(n: &Node) -> Result<String, Diagnostic> {
+    let op = one(n, K::OperatorName)?;
+    tokens(&op)
+        .find(|t| t.kind() == K::Operator)
+        .map(|t| t.text().to_owned())
+        .ok_or_else(|| unsupported(n))
+}
+
+fn import_name(n: &Node) -> Result<String, Diagnostic> {
+    if n.first_child().is_some() && tokens(n).next().is_none() {
+        operator_name(n)
+    } else if n.first_child().is_none() && tokens(n).count() == 1 {
+        identifier(n)
+    } else {
+        Err(unsupported(n))
+    }
+}
+
 pub(super) struct Request {
     pub names: Vec<String>,
     pub glob: Option<Node>,
@@ -180,12 +198,15 @@ impl Request {
         let mut parts = tree.children();
         let path = parts
             .next()
-            .filter(|n| n.kind() == K::UsePath && n.first_child().is_none())
+            .filter(|n| n.kind() == K::UsePath)
             .ok_or_else(|| unsupported(node))?;
         let mut names: Vec<_> = tokens(&path)
             .filter(|t| t.kind() == K::Identifier)
             .map(|t| t.text().to_owned())
             .collect();
+        if path.first_child().is_some() {
+            names.push(operator_name(&path)?);
+        }
         let end = parts.next();
         if parts.next().is_some() {
             return Err(unsupported(node));
@@ -296,10 +317,10 @@ pub(super) fn exclusions(group: &Node) -> Result<HashSet<String>, Diagnostic> {
     group
         .children()
         .map(|excluded| {
-            if excluded.kind() != K::UseExclusion || excluded.first_child().is_some() {
+            if excluded.kind() != K::UseExclusion {
                 return Err(unsupported(&excluded));
             }
-            identifier(&excluded)
+            import_name(&excluded)
         })
         .collect()
 }
@@ -337,11 +358,9 @@ pub(super) fn named_imports(
             let mut parts = item.children();
             let name = parts
                 .next()
-                .filter(|n| {
-                    n.kind() == K::UsePath && n.first_child().is_none() && tokens(n).count() == 1
-                })
+                .filter(|n| n.kind() == K::UsePath)
                 .ok_or_else(|| unsupported(&item))?;
-            bind(identifier(&name)?, parts.next())?;
+            bind(import_name(&name)?, parts.next())?;
             if parts.next().is_some() {
                 return Err(unsupported(&item));
             }

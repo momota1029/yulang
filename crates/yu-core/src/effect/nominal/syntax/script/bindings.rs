@@ -1,4 +1,4 @@
-use super::super::{binders, children};
+use super::super::{binders, children, modules::Link};
 use super::*;
 
 mod dependencies;
@@ -19,12 +19,12 @@ pub(super) struct LambdaReferences(
 );
 
 impl LambdaReferences {
-    pub fn get(&self, node: &Node) -> Rc<[yu_syntax::SyntaxToken]> {
+    pub fn get(&self, link: Option<&Link>, node: &Node) -> Rc<[yu_syntax::SyntaxToken]> {
         debug_assert_eq!(node.kind(), K::LambdaExpression);
         self.0
             .borrow_mut()
             .entry(node.clone())
-            .or_insert_with(|| free_references(node).into())
+            .or_insert_with(|| free_references(link, node).into())
             .clone()
     }
 }
@@ -129,9 +129,9 @@ impl Driver<'_> {
     }
 }
 
-pub(super) fn free_references(node: &Node) -> Vec<yu_syntax::SyntaxToken> {
+pub(super) fn free_references(link: Option<&Link>, node: &Node) -> Vec<yu_syntax::SyntaxToken> {
     let mut reads = dependencies::Reads::default();
-    reads.scan(node, "", &|_| false);
+    reads.scan(link, node, "", &|_| false);
     reads.references
 }
 
@@ -857,7 +857,9 @@ impl Driver<'_> {
                     if !v.is_reference() {
                         return Err(mismatch(&id));
                     }
-                } else if name.starts_with('$') {
+                } else if name.starts_with('$')
+                    && tokens(&id).any(|t| t.kind() == K::SigilIdentifier)
+                {
                     if result.is_none() && self.has_empty_column(&v) {
                         self.plan_linked_cells(
                             env.position,
@@ -972,7 +974,7 @@ impl Driver<'_> {
                             _ => &pat,
                         };
                         binders::extend_with_defaults(binder, &mut stage, |rhs, earlier| {
-                            reads.scan(rhs, &name, &|key| {
+                            reads.scan(self.link, rhs, &name, &|key| {
                                 bound.contains(key) || earlier.contains(key)
                             });
                         })?;
@@ -1038,7 +1040,7 @@ impl Driver<'_> {
             }
             let entry = self.library.compiled_symbol(&name, &body);
             reads.case_choices = Some(dependencies::CaseChoices::default());
-            reads.scan(&body, &name, &|key| bound.contains(key));
+            reads.scan(self.link, &body, &name, &|key| bound.contains(key));
             self.check_closed_module_references(position, &reads.references)?;
             if let Some(choices) = reads.case_choices.take() {
                 for pattern in choices.patterns {
@@ -1162,7 +1164,7 @@ impl Driver<'_> {
                     }
                 }
                 reads.case_choices = Some(dependencies::CaseChoices::default());
-                reads.scan(&lambda, &name, &|_| false);
+                reads.scan(self.link, &lambda, &name, &|_| false);
                 if let Some(choices) = reads.case_choices.take() {
                     for pattern in choices.patterns {
                         self.check_ordinary_choice(&pattern)?;

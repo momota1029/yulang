@@ -2110,7 +2110,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         {
             return Some(*k);
         }
-        if matches!(name, "true" | "false") {
+        if site.kind() != K::InfixOperatorUse && matches!(name, "true" | "false") {
             #[cfg(test)]
             events::bit(self.g, name == "true");
             return Some(self.g.literal(Bound::scalar(Base::Bool)));
@@ -2334,7 +2334,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
 
     fn chain_parts(&mut self, n: &Node, nodes: &[Node], now: Id, whole: bool) -> Option<Id> {
         if let Some((operand, ty)) = expression::ascription(nodes).ok()? {
-            let value = self.group(condition::parse(self.d.lib, operand, n).ok()?, now)?;
+            let value = self.group(
+                condition::parse_in(self.d.lib, self.d.link, operand, n).ok()?,
+                now,
+            )?;
             return self.ascribe(value, &ty);
         }
         if nodes.last().is_some_and(|t| t.kind() == K::AssignmentTail) {
@@ -2350,7 +2353,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
             if rest.first().and_then(labels::name).is_some() {
                 return None;
             }
-            let value = self.group(condition::parse(self.d.lib, rest, n).ok()?, now)?;
+            let value = self.group(
+                condition::parse_in(self.d.lib, self.d.link, rest, n).ok()?,
+                now,
+            )?;
             let key = (mark.parent, mark.op);
             let id = self.leave(key, value, now)?;
             if !n
@@ -2367,12 +2373,24 @@ impl<'a, 'lib> Source<'a, 'lib> {
             .iter()
             .any(|n| matches!(n.kind(), K::InfixOperatorUse | K::PrefixOperatorUse))
         {
-            return self.group(condition::parse(self.d.lib, nodes, n).ok()?, now);
+            return self.group(
+                condition::parse_in(self.d.lib, self.d.link, nodes, n).ok()?,
+                now,
+            );
         }
         if whole && !nodes.is_empty() {
             self.d.chains.operand(n, nodes);
         }
         self.operand(nodes, now)
+    }
+
+    fn lazy_argument(&mut self, f: Id, operand: Group<'_>, now: Id) -> Option<Id> {
+        let input = self.g.port();
+        self.g.require(input, Bound::UNIT);
+        let latent = self.g.row();
+        let output = self.group(operand, latent)?;
+        let thunk = self.g.arrow(input, output, latent);
+        Some(self.g.call(f, thunk, None, now))
     }
 
     fn group(&mut self, group: Group<'_>, now: Id) -> Option<Id> {
@@ -2398,6 +2416,21 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 };
                 Some(self.project(op, Field::Name(method), action, value, now))
             }
+            Group::Declared {
+                op,
+                lazy,
+                left,
+                right,
+            } => {
+                let f = self.name(tokens(op).next()?.text(), op, now)?;
+                if lazy {
+                    let f = self.lazy_argument(f, *left, now)?;
+                    self.lazy_argument(f, *right, now)
+                } else {
+                    let f = self.application(f, now, |s, r| s.group(*left, r))?;
+                    self.application(f, now, |s, r| s.group(*right, r))
+                }
+            }
             Group::Lazy(op, first, second) => {
                 let body = self.d.lib.lazy.body(op)?;
                 let mut f = {
@@ -2408,12 +2441,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     declaration.expr(&body, now)?
                 };
                 for operand in [Some(first), second].into_iter().flatten() {
-                    let input = self.g.port();
-                    self.g.require(input, Bound::UNIT);
-                    let latent = self.g.row();
-                    let output = self.group(*operand, latent)?;
-                    let thunk = self.g.arrow(input, output, latent);
-                    f = self.g.call(f, thunk, None, now);
+                    f = self.lazy_argument(f, *operand, now)?;
                 }
                 Some(f)
             }

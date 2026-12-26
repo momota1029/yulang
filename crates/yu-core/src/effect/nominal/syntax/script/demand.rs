@@ -179,7 +179,9 @@ impl<'a> RunInput<'a> {
             }
             Input::Check(lib) => lib,
         };
-        let surface = lib.surface(text.clone()).map_err(ScriptError::Compile)?;
+        let surface = lib
+            .surface_at(text.clone(), file, None)
+            .map_err(ScriptError::Compile)?;
         let link = lib
             .link_script(&surface, file, false, None, None)
             .map_err(ScriptError::Compile)?;
@@ -197,7 +199,12 @@ impl<'a> RunInput<'a> {
         } else {
             lib
         };
-        let split = Partition::read(&surface.root);
+        // The partitioner has no edges for a file's infix bindings.
+        let split = if surface.sites.infixes.active() {
+            None
+        } else {
+            Partition::read(&surface.root)
+        };
         let compile = |items: Option<&[Node]>, inspection: Option<Inspection<'_>>| {
             let entry = Entry::new(file, Some(text));
             let compiled = lib.compile_body(

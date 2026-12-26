@@ -205,11 +205,12 @@ use noisy::* without debug
 | `use path::name` | 名前を scope に入れる |
 | `use path::name as alias` | 別名で入れる |
 | `use path::*` | 見えているものを全部入れる |
-| `use path::{a, b as c, (+)}` | group。演算子は `(+)` と括弧で書く |
+| `use path::{a, b as c, (+)}` | group。記号の演算子は `(+)` と括弧で書く |
 | `use path::{*, x, y as z}` | 全体を開き、`x` と別名 `z` を明示的に入れる |
 | `use path::* without a, (+)` | glob から除く |
 
 - 上の形（`use path::name`、`as`、`*`、group、`without`、演算子の `(+)` 表記）までを仕様として約束する（確定, 2026-11-04）。
+- 中置演算子を選ぶとき、英単語は `within`、記号は `(~)` と書く。同じ group の中に `use mod ops::{within, matches, (~)}` と並べられる。〔確定、2026-12-26〕出典はユーザーの設計判断。
 - `use mod math::*` は `mod math;` と `use math::*` を順に書く略記。パスの先頭を子 module として章2.3 の規則で読み、残りは通常の `use` と同じ規則で解決する。〔確定、2026-12-15〕 出典はユーザーの決定と `main:examples/realm-band-cache/README.md`。
 - version 付きの import（`use provider/realm/band::path::name v1.0.0`）は realm / band の方針（2.6）とあわせて後で決める（未定）。
 - `use` で入れた名前は、その module の中だけで効く。外から `a::map` のように辿ることはできない（確定, 2026-11-04）。

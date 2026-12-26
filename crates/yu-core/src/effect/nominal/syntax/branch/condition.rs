@@ -1,6 +1,6 @@
 //! The CST keeps an operator chain flat. Group the Boolean conditions
 //! of both ordinary expressions and handler arms using imported fixities.
-use super::super::{SyntaxToken, operators::Infix, tokens, trivia_kind};
+use super::super::{SyntaxToken, modules::Link, operators::Infix, tokens, trivia_kind};
 use super::{Diagnostic, K, Node, Prelude, unsupported};
 use rowan::Direction::{self, Next, Prev};
 
@@ -68,6 +68,12 @@ pub(in super::super) enum Tree<Nodes, Op> {
     Not(Box<Self>),
     Negate(Op, Box<Self>),
     Lazy(Op, Box<Self>, Option<Box<Self>>),
+    Declared {
+        op: Op,
+        lazy: bool,
+        left: Box<Self>,
+        right: Box<Self>,
+    },
     Projection(Op, Box<Self>),
     Binary(Infix, Box<Self>, Box<Self>),
 }
@@ -80,6 +86,7 @@ impl<'a> Group<'a> {
             Self::Not(a)
             | Self::Negate(_, a)
             | Self::Lazy(_, a, _)
+            | Self::Declared { left: a, .. }
             | Self::Projection(_, a)
             | Self::Binary(_, a, _) => a.first(),
         }
@@ -96,6 +103,17 @@ impl<N, P> Tree<N, P> {
             Self::Not(a) => Tree::Not(child(a)),
             Self::Negate(p, a) => Tree::Negate(op(p), child(a)),
             Self::Lazy(p, a, b) => Tree::Lazy(op(p), child(a), b.as_deref().map(child)),
+            Self::Declared {
+                op: p,
+                lazy,
+                left,
+                right,
+            } => Tree::Declared {
+                op: op(p),
+                lazy: *lazy,
+                left: child(left),
+                right: child(right),
+            },
             Self::Projection(p, a) => Tree::Projection(op(p), child(a)),
             Self::Binary(f, a, b) => Tree::Binary(*f, child(a), child(b)),
         }
@@ -112,7 +130,7 @@ impl<N: AsRef<[Node]>, P: std::borrow::Borrow<Node>> Tree<N, P> {
     pub(in super::super) fn first_node(&self) -> &Node {
         match self {
             Self::Operand(nodes) => &nodes.as_ref()[0],
-            Self::Lazy(_, a, Some(_)) => a.first_node(),
+            Self::Lazy(_, a, Some(_)) | Self::Declared { left: a, .. } => a.first_node(),
             Self::Negate(node, _) | Self::Lazy(node, _, None) | Self::Projection(node, _) => {
                 node.borrow()
             }
@@ -188,8 +206,17 @@ pub(in super::super) fn parse<'a>(
     ns: &'a [Node],
     site: &Node,
 ) -> Result<Group<'a>, Diagnostic> {
+    parse_in(lib, None, ns, site)
+}
+
+pub(in super::super) fn parse_in<'a>(
+    lib: &Prelude,
+    link: Option<&Link>,
+    ns: &'a [Node],
+    site: &Node,
+) -> Result<Group<'a>, Diagnostic> {
     let mut rest = ns;
-    let g = group(lib, &mut rest, None, site)?;
+    let g = group(lib, link, &mut rest, None, site)?;
     if let Some(n) = rest.first() {
         return Err(unsupported(n));
     }
@@ -198,6 +225,7 @@ pub(in super::super) fn parse<'a>(
 
 fn group<'a>(
     lib: &Prelude,
+    link: Option<&Link>,
     rest: &mut &'a [Node],
     min: Option<Power<'_>>,
     site: &Node,
@@ -224,7 +252,7 @@ fn group<'a>(
             tight: adjacent(&t, Next),
             declared: right,
         };
-        let argument = Box::new(group(lib, rest, Some(right), head)?);
+        let argument = Box::new(group(lib, link, rest, Some(right), head)?);
         if lib.lazy.prefix(t.text()) {
             Group::Lazy(head, argument, None)
         } else if lib.projections.contains_key(t.text()) {
@@ -248,13 +276,26 @@ fn group<'a>(
     };
     while let Some((site, tail)) = rest.split_first() {
         let token = tokens(site).next().ok_or_else(|| unsupported(site))?;
-        let table = lib.syntax.operators();
-        let def = table
-            .definition(token.text())
-            .ok_or_else(|| unsupported(site))?;
-        let (left, right) = def
-            .infix_binding_powers()
-            .ok_or_else(|| unsupported(site))?;
+        let declared = link.and_then(|link| link.infix(site, token.text()));
+        let table;
+        let def;
+        let (left, right) = if let Some(op) = declared {
+            let powers = op.binding_power();
+            (
+                powers.left().ok_or_else(|| unsupported(site))?.components(),
+                powers
+                    .right()
+                    .ok_or_else(|| unsupported(site))?
+                    .components(),
+            )
+        } else {
+            table = lib.syntax.operators();
+            def = table
+                .definition(token.text())
+                .ok_or_else(|| unsupported(site))?;
+            def.infix_binding_powers()
+                .ok_or_else(|| unsupported(site))?
+        };
         let tight = adjacent(&token, Prev) && adjacent(&token, Next);
         let left = Power {
             tight,
@@ -268,8 +309,15 @@ fn group<'a>(
             break;
         }
         *rest = tail;
-        let rhs = group(lib, rest, Some(right), site)?;
-        lhs = if lib.lazy.infix(token.text()) {
+        let rhs = group(lib, link, rest, Some(right), site)?;
+        lhs = if let Some(op) = declared {
+            Group::Declared {
+                op: site,
+                lazy: op.is_lazy(),
+                left: Box::new(lhs),
+                right: Box::new(rhs),
+            }
+        } else if lib.lazy.infix(token.text()) {
             Group::Lazy(site, Box::new(lhs), Some(Box::new(rhs)))
         } else {
             Group::Binary(lib.binary_operator(site)?, Box::new(lhs), Box::new(rhs))

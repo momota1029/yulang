@@ -36,13 +36,13 @@ impl Format {
             "render_block" => &self.block,
             _ => return None,
         };
-        slot.get_or_init(|| d.attached.closed_text(d.lib, self.owner()?, method))
+        slot.get_or_init(|| d.attached.closed_text(d, self.owner()?, method))
             .as_deref()
     }
 
     pub fn join(&self, d: &Driver<'_>) -> Option<&TextMember> {
         self.join
-            .get_or_init(|| d.attached.closed_join(d.lib, self.owner()?))
+            .get_or_init(|| d.attached.closed_join(d, self.owner()?))
             .as_deref()
     }
 }

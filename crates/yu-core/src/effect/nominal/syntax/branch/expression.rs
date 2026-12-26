@@ -95,7 +95,9 @@ impl<A> Scope<'_, A> {
                 Box::new(Expr::Literal(Value::Num((-1).into()))),
                 Box::new(self.condition(*arg, site)?),
             ),
-            Group::Operand(_) | Group::Lazy(..) => return Err(unsupported(site)),
+            Group::Operand(_) | Group::Lazy(..) | Group::Declared { .. } => {
+                return Err(unsupported(site));
+            }
             Group::Projection(op, arg) => {
                 // A local function can shadow an imported projection.
                 // Leave the actual method call to the script elaborator.

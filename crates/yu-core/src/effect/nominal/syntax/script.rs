@@ -509,7 +509,7 @@ impl Prelude {
         test: bool,
     ) -> Result<Script, Diagnostic> {
         self.compile_reporting(
-            self.surface(text.clone())?,
+            self.surface_at(text.clone(), file, None)?,
             Entry::new(file, Some(&text)),
             test,
             None,
@@ -530,7 +530,7 @@ impl Prelude {
     ) -> Result<(Script, Types), Diagnostic> {
         let mut report = Vec::new();
         let script = self.compile_reporting(
-            self.surface(text.clone())?,
+            self.surface_at(text.clone(), file, None)?,
             Entry::new(file, Some(&text)),
             false,
             Some(&mut report),
@@ -576,9 +576,11 @@ impl Prelude {
     ) -> Check<Option<super::modules::Link>> {
         let root = &surface.root;
         let sites = &surface.sites;
-        (!sites.embeds.is_empty() || root.children().any(super::modules::needs_link))
-            .then(|| super::modules::Link::collect(self, root, file, test, sites, sources, parsed))
-            .transpose()
+        (sites.infixes.active()
+            || !sites.embeds.is_empty()
+            || root.children().any(super::modules::needs_link))
+        .then(|| super::modules::Link::collect(self, root, file, test, sites, sources, parsed))
+        .transpose()
     }
 
     // A session must compile the very same files that supplied its key.

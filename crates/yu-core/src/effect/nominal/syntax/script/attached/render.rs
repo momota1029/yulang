@@ -11,7 +11,7 @@ use crate::effect::nominal::syntax::{
 impl Catalog {
     pub(in super::super) fn closed_text(
         &self,
-        lib: &Prelude,
+        d: &Driver<'_>,
         owner: &str,
         method: &str,
     ) -> Option<Rc<TextMember>> {
@@ -33,12 +33,12 @@ impl Catalog {
         if body.second.is_some() {
             return None;
         }
-        self.direct_text(lib, body)
+        self.direct_text(d, body)
     }
 
     pub(in super::super) fn closed_join(
         &self,
-        lib: &Prelude,
+        d: &Driver<'_>,
         owner: &str,
     ) -> Option<Rc<TextMember>> {
         let layout = self.layouts.get(owner)?;
@@ -52,7 +52,7 @@ impl Catalog {
         let (_, j) = pair.methods.iter().find(|(m, _)| m.name == "join_inline")?;
         let body = self.bodies.get(*j)?;
         body.second.as_ref()?;
-        self.direct_text(lib, body)
+        self.direct_text(d, body)
     }
 
     // The table has fixed the input and projected output. Each operand
@@ -60,7 +60,7 @@ impl Catalog {
     // unknown left to solve, and no call, capture or site to publish.
     pub(in super::super) fn direct_text(
         &self,
-        lib: &Prelude,
+        d: &Driver<'_>,
         body: &Body,
     ) -> Option<Rc<TextMember>> {
         if let Some(checked) = body.checked.get() {
@@ -84,7 +84,7 @@ impl Catalog {
             return None;
         }
         let ns = body.expr.children().collect::<Vec<_>>();
-        let group = condition::parse(lib, &ns, &body.expr).ok()?;
+        let group = condition::parse_in(d.lib, d.link, &ns, &body.expr).ok()?;
         let code = Rc::new(TextMember {
             site: body.expr.clone(),
             code: TextCode::build(group, body)?,

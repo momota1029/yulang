@@ -81,6 +81,7 @@ Adjacent `UseTree` items in a `UseGroup` or `UseExclusionGroup` require a comma 
 In a top-level `without` list, inline trivia is required before the first exclusion, and commas separate later exclusions.
 `UseGroup` is admitted only at spec start or after a separator target.
 A group with a module path also admits a bare `*` as a whole item, in any position.
+In `use mod ops::{within, (~)}`, the word operator uses `UsePath(Identifier)` and the symbolic operator uses `UsePath(OperatorName)`.
 In `use m::{*, x, y as z}`, the star selects all visible members of `m`. Its CST is `UseTree(UseGlob(Star))`.
 A standalone `use *` and a bare star in an exclusion group are outside this rule.
 The full `UseGlob` production with suffixes still requires a separator target.

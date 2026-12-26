@@ -1,0 +1,9 @@
+pub infix (within) 4.0.0 4.0.1 = \center -> \radius ->
+    {accepts: \x -> not (x > center + radius or x < center - radius), label: "%{center} ± %{radius}"}
+
+pub infix (matches) 3.0.0 3.0.1 = \actual -> \target -> target.accepts actual
+
+pub lazy infix (should_match) 1.0.0 1.0.1 = \a -> \b -> assertion::assert: \() -> case (a(), b()):
+    (actual, target) ->
+        if actual matches target: true
+        else: builtin::abort "expected %{target.label}, got %{actual}"

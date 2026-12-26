@@ -143,7 +143,7 @@ impl Driver<'_> {
         if let Some(calls) = body.checked.get() {
             return Ok(calls.clone());
         }
-        if let Some(code) = self.attached.direct_text(self.lib, body) {
+        if let Some(code) = self.attached.direct_text(self, body) {
             return Ok(attached::Calls::Text(code));
         }
         let (mut g, _, now, out) = self.method_graph(body, None)?;
@@ -186,7 +186,7 @@ impl Driver<'_> {
         }
         let calls = self
             .attached
-            .delegate(self.lib, body, &g.keyed_sites)
+            .delegate(self, body, &g.keyed_sites)
             .unwrap_or_else(|| g.method_calls());
         self.publish_plans(&mut g);
         let _ = body.checked.set(calls.clone());

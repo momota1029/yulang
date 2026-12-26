@@ -347,9 +347,16 @@ impl CaseChoices {
 }
 
 impl Reads {
-    pub fn scan(&mut self, body: &Node, name: &str, bound: &dyn Fn(&str) -> bool) {
+    pub fn scan(
+        &mut self,
+        link: Option<&Link>,
+        body: &Node,
+        name: &str,
+        bound: &dyn Fn(&str) -> bool,
+    ) {
         let mut scope = Scope {
             reads: self,
+            link,
             name,
             bound,
             until: HashMap::new(),
@@ -417,7 +424,19 @@ impl Reads {
                 }
                 // §2.4. A local binding can shadow a nullfix operator
                 // from the prelude. Retain that capture for nested bodies.
-                K::IdentifierExpression | K::NullfixOperatorUse | K::PrefixOperatorUse => {
+                K::IdentifierExpression
+                | K::NullfixOperatorUse
+                | K::PrefixOperatorUse
+                | K::InfixOperatorUse => {
+                    // Only a declared infix reads an ordinary lexical binding.
+                    if kind == K::InfixOperatorUse
+                        && !link.is_some_and(|link| {
+                            walk.word()
+                                .is_some_and(|(word, _)| link.infix(walk.node(), word).is_some())
+                        })
+                    {
+                        continue;
+                    }
                     let tail = walk.next_kind();
                     if tail == Some(K::PathTail) {
                         // Qualified paths have their own namespace.
@@ -446,6 +465,7 @@ impl Reads {
 
 struct Scope<'a> {
     reads: &'a mut Reads,
+    link: Option<&'a Link>,
     name: &'a str,
     bound: &'a dyn Fn(&str) -> bool,
     until: HashMap<String, u32>,
@@ -602,7 +622,7 @@ impl Scope<'_> {
         let pc = pat.text_range().start().into();
         self.advance(pc);
         binders::with_defaults(pat, |rhs, earlier| {
-            self.reads.scan(rhs, self.name, &|key| {
+            self.reads.scan(self.link, rhs, self.name, &|key| {
                 earlier.contains(key)
                     || self.until.get(key).is_some_and(|&end| pc < end)
                     || (self.bound)(key)

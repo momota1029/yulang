@@ -82,6 +82,7 @@ UseExclusionGroup :=
 top-levelの`without` listでは、最初のexclusionの前にinline triviaが必要であり、後続のexclusionはcommaで区切る。
 `UseGroup`はspec startまたはseparator targetの後でだけ受理する。
 パスに続く`UseGroup`では、先頭・途中・末尾のどの項にも単独の`*`を書ける。
+`use mod ops::{within, (~)}`で英単語の演算子を選ぶ項は`UsePath(Identifier)`、記号を選ぶ項は`UsePath(OperatorName)`である。
 たとえば`use m::{*, x, y as z}`の`*`は、`m`全体を選ぶ。CSTは`UseTree(UseGlob(Star))`である。
 単独の`use *`や`UseExclusionGroup`の直下は対象外である。
 接尾辞を伴う`UseGlob`は従来どおりseparator targetの後でだけ受理する。

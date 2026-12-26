@@ -79,6 +79,7 @@ impl Compiler<'_> {
     }
 
     fn chain(&mut self, n: &Node, ns: &[Node], d: usize) -> Check<Src> {
+        let link = self.namespace.map(|(link, _)| link);
         if !self.retries.is_empty()
             && let Some(name) = labels::retry(n, ns)
             && let Some((_, _, pc)) = self
@@ -93,7 +94,7 @@ impl Compiler<'_> {
         if let Some((operand, ty)) =
             crate::effect::nominal::syntax::script::expression::ascription(ns)?
         {
-            let tree = condition::parse(self.lib, operand, n)?;
+            let tree = condition::parse_in(self.lib, link, operand, n)?;
             let x = self.group(&tree, n, d + 1)?;
             let shape = self.argument_shape(&ty, 0)?;
             return Ok(self.cast(x, shape));
@@ -112,7 +113,7 @@ impl Compiler<'_> {
             } else {
                 (None, rest)
             };
-            let tree = condition::parse(self.lib, rest, n)?;
+            let tree = condition::parse_in(self.lib, link, rest, n)?;
             let x = self.group(&tree, n, d + 1)?;
             return Ok(self.produce(
                 dst,
@@ -127,7 +128,7 @@ impl Compiler<'_> {
             .filter(|(n, _)| n.kind() == K::SuffixOperatorUse)
         {
             let dst = self.top;
-            let tree = condition::parse(self.lib, head, n)?;
+            let tree = condition::parse_in(self.lib, link, head, n)?;
             let start = self.group(&tree, n, d + 1)?;
             let exclude = match tokens(suffix)
                 .next()
@@ -140,7 +141,7 @@ impl Compiler<'_> {
             };
             return Ok(self.produce(dst, Instr::OpenRange(dst, start, exclude)));
         }
-        let tree = condition::parse(self.lib, ns, n)?;
+        let tree = condition::parse_in(self.lib, link, ns, n)?;
         self.group(&tree, n, d + 1)
     }
 
@@ -158,6 +159,35 @@ impl Compiler<'_> {
             Tree::Negate(_, t) => {
                 let x = self.group(t, site, d + 1)?;
                 Ok(self.produce(dst, Instr::Binary(dst, Arithmetic::Mul, Src::Small(-1), x)))
+            }
+            Tree::Declared {
+                op,
+                lazy,
+                left,
+                right,
+            } => {
+                let scope = self.namespace.ok_or_else(|| unsupported(op))?;
+                let f = match self.module_value(scope, op, &[])? {
+                    Some((f, _)) => f,
+                    None => {
+                        let token = tokens(op).next().ok_or_else(|| unsupported(op))?;
+                        self.read(token.text(), op)?
+                    }
+                };
+                // Only batch a known complete stage. An earlier pattern or
+                // a computation parameter needs the checked script path.
+                let Src::Function(id) = f else {
+                    return Err(unsupported(op));
+                };
+                let fun = &self.p.functions[id as usize];
+                if fun.arity != 2 || fun.delayed != 0 {
+                    return Err(unsupported(op));
+                }
+                let x = self.declared_operand(left, *lazy, site, d + 1)?;
+                let y = self.declared_operand(right, *lazy, site, d + 1)?;
+                let result = self.call(dst, f, &[x, y]);
+                self.mark_edge(if *lazy { op } else { site });
+                Ok(result)
             }
             Tree::Binary(Infix::ShortCircuit { stop, close_right }, a, b) => {
                 let x = self.predicate(d, |c| c.group(a, site, d + 1))?;
@@ -224,6 +254,25 @@ impl Compiler<'_> {
         }
     }
 
+    fn declared_operand(
+        &mut self,
+        operand: &Group<'_>,
+        lazy: bool,
+        site: &Node,
+        d: usize,
+    ) -> Check<Src> {
+        if !lazy {
+            return self.group(operand, site, d);
+        }
+        // The user's thunk is an ordinary function accepting unit.
+        let params = [bindings::Param::name("_")];
+        let id = self.reserve(&params);
+        self.p.functions[id as usize].depth = Depth::Open(Default::default());
+        self.function_code(id, &params, None, None, d, |c| {
+            c.group(operand, site, d + 1)
+        })
+    }
+
     pub(super) fn emit_binary(
         &mut self,
         dst: u32,
@@ -263,12 +312,22 @@ impl Compiler<'_> {
                 operator = identifier(head)?;
                 operator.as_str()
             }
+            K::InfixOperatorUse => {
+                operator = tokens(head)
+                    .next()
+                    .ok_or_else(|| unsupported(head))?
+                    .text()
+                    .to_owned();
+                operator.as_str()
+            }
             _ => return Ok(None),
         };
         let n = tails.iter().take_while(|t| t.kind() == K::PathTail).count();
         let path;
         let key = if n == 0 {
-            if matches!(name, "true" | "false") || self.names.contains_key(name) {
+            if (head.kind() != K::InfixOperatorUse && matches!(name, "true" | "false"))
+                || self.names.contains_key(name)
+            {
                 return Ok(None);
             }
             let prebound = || position.is_none() && self.declarations.contains(name);

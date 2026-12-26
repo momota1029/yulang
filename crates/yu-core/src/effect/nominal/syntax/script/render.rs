@@ -154,7 +154,7 @@ impl Prelude {
     ) -> Result<Script, Diagnostic> {
         let mut lib = self.clone();
         lib.render_site = Some((format, field));
-        let surface = lib.surface(text.clone())?;
+        let surface = lib.surface_at(text.clone(), Some(file), None)?;
         let link = lib.link_script(&surface, Some(file), false, None, None)?;
         math_literals(&surface.root, link.as_ref(), &mut literal);
         lib.compile_linked(

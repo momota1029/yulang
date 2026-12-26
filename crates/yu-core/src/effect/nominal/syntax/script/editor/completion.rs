@@ -24,14 +24,14 @@ impl Prelude {
         let Some(before) = text.get(..start).filter(|s| s.ends_with("::")) else {
             return self.editor_commands(path, path, text, sources, start);
         };
-        let Some(parsed) = scratch(self, before, &text[start..]) else {
+        let Some((parsed, infixes)) = scratch(self, path, sources, before, &text[start..]) else {
             return Vec::new();
         };
         let raw = Node::new_root(parsed.green().clone());
         if let Some(names) = standard::members(self, &raw, start) {
             return names;
         }
-        let Ok(surface) = syntax::surface::project(&parsed) else {
+        let Ok(surface) = syntax::modules::infix::project(&parsed, infixes) else {
             return Vec::new();
         };
         if syntax::binders::exports(&surface.root).is_err() {
@@ -146,7 +146,7 @@ impl Prelude {
         let Some(before) = text.get(..start) else {
             return Vec::new();
         };
-        let Some(parsed) = scratch(self, before, &text[start..]) else {
+        let Some((parsed, infixes)) = scratch(self, path, sources, before, &text[start..]) else {
             return Vec::new();
         };
         let raw = Node::new_root(parsed.green().clone());
@@ -170,7 +170,7 @@ impl Prelude {
             return Vec::new();
         }
 
-        let Ok(active) = syntax::surface::project(&parsed) else {
+        let Ok(active) = syntax::modules::infix::project(&parsed, infixes) else {
             return Vec::new();
         };
         if syntax::binders::exports(&active.root).is_err() {
@@ -302,7 +302,9 @@ impl Prelude {
                 .ok()?;
             Some((active.clone(), link))
         } else {
-            let root = self.surface(sources?.get(entry)?.clone()).ok()?;
+            let root = self
+                .surface_at(sources?.get(entry)?.clone(), Some(entry), sources)
+                .ok()?;
             let mut chapter = Chapter {
                 path: path.into(),
                 surface: active.clone(),
@@ -330,10 +332,10 @@ impl Prelude {
         let Some(before) = text.get(..start).filter(|s| s.ends_with('.')) else {
             return Vec::new();
         };
-        let Some(parsed) = scratch(self, before, &text[start..]) else {
+        let Some((parsed, infixes)) = scratch(self, path, sources, before, &text[start..]) else {
             return Vec::new();
         };
-        let Ok(active) = syntax::surface::project(&parsed) else {
+        let Ok(active) = syntax::modules::infix::project(&parsed, infixes) else {
             return Vec::new();
         };
         let Some(field) = active
@@ -398,28 +400,39 @@ impl syntax::modules::ChildParser for Chapter {
         lib: &Prelude,
         _: usize,
         file: &syntax::SourceFile,
+        sources: Option<&syntax::modules::Sources>,
     ) -> Result<syntax::surface::Surface, Diagnostic> {
         if **file == self.path {
             Ok(self.surface.clone())
         } else {
-            lib.surface(file.0.1.clone())
+            lib.surface_at(file.0.1.clone(), Some(file), sources)
         }
     }
 }
 
 // A normal identifier makes empty tails and partial keywords parseable.
 // Neither the temporary spelling nor the locations escape the query.
-fn scratch(lib: &Prelude, before: &str, after: &str) -> Option<yu_syntax::ParsedFile> {
+fn scratch(
+    lib: &Prelude,
+    path: &Path,
+    sources: Option<&syntax::modules::Sources>,
+    before: &str,
+    after: &str,
+) -> Option<(yu_syntax::ParsedFile, syntax::modules::infix::Infixes)> {
     let text: Arc<str> = format!("{before}candidate{after}").into();
-    let header = Arc::new(scan_header(text.clone()));
-    let parsed = parse_file(text.clone(), header, lib.syntax.clone());
+    let (parsed, infixes) = lib
+        .script_syntax(text.clone(), Some(path), sources, |_| {})
+        .ok()?;
     let errors = syntax::syntax_issues(&parsed).ok()?;
     if errors.is_empty() {
-        return Some(parsed);
+        return Some((parsed, infixes));
     }
     let closed: Arc<str> = close_after(&text, before.len(), &errors)?.into();
-    let header = Arc::new(scan_header(closed.clone()));
-    syntax::checked_file(closed, header, lib.syntax.clone()).ok()
+    let result = lib
+        .script_syntax(closed, Some(path), sources, |_| {})
+        .ok()?;
+    syntax::validate(&result.0).ok()?;
+    Some(result)
 }
 
 // Only insert an unambiguous closer at an existing recovery point beyond

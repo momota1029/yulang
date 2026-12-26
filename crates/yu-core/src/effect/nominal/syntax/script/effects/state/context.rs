@@ -41,11 +41,7 @@ impl Action<&dyn apply::Pipe> {
         {
             return None;
         }
-        let mut reader = Reader {
-            lib: d.lib,
-            env,
-            hole: None,
-        };
+        let mut reader = Reader { d, env, hole: None };
         let expr = match self {
             Self::Argument(n) => reader.chain(&condition::body(n.clone()).ok()?)?,
             Self::Pipe(g, _) => reader.expression(&g.view())?,
@@ -76,7 +72,7 @@ fn continuation<'a>(env: &'a Env, name: &Node, arg: &Node) -> Option<&'a Resumpt
 }
 
 struct Reader<'a, 'b> {
-    lib: &'b Prelude,
+    d: &'b Driver<'b>,
     env: &'a Env,
     hole: Option<(&'a Resumption, Node)>,
 }
@@ -85,7 +81,7 @@ impl Reader<'_, '_> {
     fn chain(&mut self, n: &Node) -> Option<Expr> {
         let chain = strip(n).ok()?;
         let parts = chain.children().collect::<Vec<_>>();
-        self.expression(&condition::parse(self.lib, &parts, &chain).ok()?)
+        self.expression(&condition::parse_in(self.d.lib, self.d.link, &parts, &chain).ok()?)
     }
 
     fn expression(&mut self, g: &Group<'_>) -> Option<Expr> {

@@ -582,7 +582,7 @@ impl Driver<'_> {
                 if !apply::ordinary_lambda(&wrapper) {
                     return None;
                 }
-                lambda = self.lambda_references.get(&wrapper);
+                lambda = self.lambda_references.get(self.link, &wrapper);
                 (lambda.as_ref(), None)
             }
             K::BindingStatement => {

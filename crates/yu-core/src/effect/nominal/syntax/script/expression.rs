@@ -276,7 +276,7 @@ impl Driver<'_> {
             env
         };
         if let Some((operand, ty)) = ascription(&nodes)? {
-            let group = condition::parse(self.lib, operand, n)?;
+            let group = condition::parse_in(self.lib, self.link, operand, n)?;
             let value = self.group(env, &group, n)?;
             return self.expect(value, &ty, n);
         }
@@ -298,7 +298,7 @@ impl Driver<'_> {
         {
             return self.escaped_group(env, n, op, mark, rest);
         }
-        let group = condition::parse(self.lib, &nodes, n)?;
+        let group = condition::parse_in(self.lib, self.link, &nodes, n)?;
         if reusable {
             if matches!(group, Group::Operand(_)) {
                 let chain = Rc::new(Chain::Application {
@@ -350,7 +350,7 @@ impl Driver<'_> {
                 rest,
             )
         };
-        let g = condition::parse(self.lib, rest, n)?;
+        let g = condition::parse_in(self.lib, self.link, rest, n)?;
         let value = self.group(env, &g, n)?;
         self.return_to(id, mark, value, op)
     }
@@ -443,9 +443,7 @@ impl Driver<'_> {
         match g {
             Tree::Negate(op, arg) => self.negated_group(env, site, op.borrow(), arg),
             Tree::Operand(xs) => self.apply(env, xs.as_ref(), site),
-            Tree::Lazy(op, first, second) => {
-                self.lazy_group(env, site, op.borrow(), first, second.as_deref())
-            }
+            Tree::Lazy(..) | Tree::Declared { .. } => self.operator_call(env, site, g),
             Tree::Binary(Infix::Pipe, arg, callee) => self.piped_group(env, site, arg, callee),
             Tree::Binary(Infix::ShortCircuit { stop, close_right }, a, b) => {
                 self.short_circuit_group(env, site, a, b, *stop, *close_right)
@@ -480,16 +478,36 @@ impl Driver<'_> {
         self.binary(minus_one, Infix::Mul, value, op, None)
     }
 
-    fn lazy_group<N: AsRef<[Node]>, P: std::borrow::Borrow<Node>>(
+    fn operator_call<N: AsRef<[Node]>, P: std::borrow::Borrow<Node>>(
         &mut self,
         env: &mut Env,
         site: &Node,
-        op: &Node,
-        first: &Tree<N, P>,
-        second: Option<&Tree<N, P>>,
+        g: &Tree<N, P>,
     ) -> Check<Data> {
-        let body = self.lib.lazy.body(op).ok_or_else(|| unsupported(op))?;
-        let mut callee = self.expr(&mut Env::default(), &body)?;
+        let (op, mut callee, first, second) = match g {
+            Tree::Lazy(op, first, second) => {
+                let op = op.borrow();
+                let body = self.lib.lazy.body(op).ok_or_else(|| unsupported(op))?;
+                let f = self.expr(&mut Env::default(), &body)?;
+                (op, f, first.as_ref(), second.as_deref())
+            }
+            Tree::Declared {
+                op,
+                lazy,
+                left,
+                right,
+            } => {
+                let op = op.borrow();
+                let token = tokens(op).next().ok_or_else(|| unsupported(op))?;
+                let f = self.lookup(env, token.text(), op)?;
+                if !lazy {
+                    let f = self.pipe_call(env, f, left.as_ref(), site)?;
+                    return self.pipe_call(env, f, right.as_ref(), site);
+                }
+                (op, f, left.as_ref(), Some(right.as_ref()))
+            }
+            _ => unreachable!(),
+        };
         let origin = Rc::new(env.clone());
         for operand in [Some(first), second].into_iter().flatten() {
             let thunk = Data::Thunk(origin.clone(), Rc::new(operand.save()), site.clone());

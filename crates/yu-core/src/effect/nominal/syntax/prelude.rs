@@ -666,10 +666,7 @@ impl Prelude {
     }
 
     pub(super) fn surface(&self, text: Arc<str>) -> Result<super::surface::Surface, Diagnostic> {
-        let header = Arc::new(scan_header(text.clone()));
-        let surface = parse(text, header, self.syntax.clone())?;
-        super::binders::exports(&surface.root)?;
-        Ok(surface)
+        self.surface_at(text, None, None)
     }
 
     pub(super) fn num_contract(&self) -> Result<(), Diagnostic> {

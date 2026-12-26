@@ -103,7 +103,7 @@ impl Prelude {
     /// discovery, type inference or execution is needed for local names.
     pub fn editor_tokens(&self, text: Arc<str>) -> Vec<Token> {
         let mut index = Analysis::default();
-        let _ = index.parse(self, Path::new(""), text);
+        let _ = index.parse(self, Path::new(""), text, None);
         index.files.remove(0).tokens
     }
 
@@ -131,7 +131,7 @@ impl Prelude {
         sources: Option<&HashMap<PathBuf, Arc<str>>>,
         previous: Option<&session::Revision>,
     ) -> Result<(syntax::surface::Surface, Option<Link>), Diagnostic> {
-        let mut surface = reader.index.parse(self, path, text)?;
+        let mut surface = reader.index.parse(self, path, text, sources)?;
         if let Some(old) = previous {
             old.share_bindings(&mut surface);
         }
@@ -253,9 +253,10 @@ impl syntax::modules::ChildParser for Analysis {
         lib: &Prelude,
         id: usize,
         file: &syntax::SourceFile,
+        sources: Option<&syntax::modules::Sources>,
     ) -> Result<syntax::surface::Surface, Diagnostic> {
         debug_assert_eq!(self.files.len(), id + 1);
-        let surface = self.parse(lib, file, file.0.1.clone())?;
+        let surface = self.parse(lib, file, file.0.1.clone(), sources)?;
         syntax::binders::exports(&surface.root)?;
         Ok(surface)
     }
@@ -278,12 +279,25 @@ impl Analysis {
         lib: &Prelude,
         path: &Path,
         text: Arc<str>,
+        sources: Option<&syntax::modules::Sources>,
     ) -> Result<syntax::surface::Surface, Diagnostic> {
-        let header = Arc::new(scan_header(text.clone()));
-        let parsed = parse_file(text.clone(), header, lib.syntax.clone());
+        // Even a failed import has a file, tokens, and a place for a diagnostic.
+        let (parsed, infixes) = match lib.script_syntax(text.clone(), Some(path), sources, |p| {
+            self.disk_candidates.insert(p.to_owned());
+        }) {
+            Ok((file, ops)) => (file, Ok(ops)),
+            Err(error) => {
+                let header = Arc::new(scan_header(text.clone()));
+                (
+                    parse_file(text.clone(), header, lib.syntax.clone()),
+                    Err(error),
+                )
+            }
+        };
         let root = Node::new_root(parsed.green().clone());
         let mut problems = Vec::new();
-        let surface = syntax::syntax_issues(&parsed).and_then(|issues| {
+        let surface = infixes.and_then(|infixes| {
+            let issues = syntax::syntax_issues(&parsed)?;
             if let Some(first) = issues.first() {
                 let error = syntax::syntax_issue_error(first, &text);
                 problems = issues
@@ -292,7 +306,7 @@ impl Analysis {
                     .collect();
                 return Err(error);
             }
-            syntax::surface::project(&parsed)
+            syntax::modules::infix::project(&parsed, infixes)
         });
         let id = self.files.len();
         if id == 0 {

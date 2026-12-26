@@ -95,15 +95,17 @@ impl syntax::modules::ChildParser for Reader {
         lib: &Prelude,
         id: usize,
         file: &syntax::SourceFile,
+        sources: Option<&syntax::modules::Sources>,
     ) -> Result<Surface, Diagnostic> {
         let Some(files) = &mut self.files else {
-            return self.index.child(lib, id, file);
+            return self.index.child(lib, id, file, sources);
         };
         debug_assert_eq!(self.index.files.len(), id + 1);
         let first = self.index.symbols.len();
         if let Some(parsed) = files.get(id)
             && parsed.file.path == file.0.0
             && parsed.file.text == file.0.1
+            && !parsed.surface.sites.infixes.has_imports()
         {
             let mut file = parsed.file.clone();
             if parsed.first != first {
@@ -120,7 +122,7 @@ impl syntax::modules::ChildParser for Reader {
             }
             return Ok(parsed.surface.clone());
         }
-        let surface = self.index.child(lib, id, file)?;
+        let surface = self.index.child(lib, id, file, sources)?;
         let parsed = Rc::new(Parsed {
             surface: surface.clone(),
             file: self.index.files[id + 1].clone(),

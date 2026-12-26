@@ -33,6 +33,7 @@ pub(super) trait ChildParser {
         lib: &Prelude,
         id: usize,
         file: &super::SourceFile,
+        sources: Option<&Sources>,
     ) -> Result<super::surface::Surface, Diagnostic>;
     fn finish(&mut self, _count: usize) {}
 }
@@ -43,8 +44,11 @@ impl ChildParser for ParsedFiles {
         lib: &Prelude,
         id: usize,
         file: &super::SourceFile,
+        sources: Option<&Sources>,
     ) -> Result<super::surface::Surface, Diagnostic> {
-        self.read(id, file, || lib.surface(file.0.1.clone()))
+        self.read(id, file, || {
+            lib.surface_at(file.0.1.clone(), Some(file), sources)
+        })
     }
     fn finish(&mut self, count: usize) {
         self.truncate(count);
@@ -54,6 +58,7 @@ impl ChildParser for ParsedFiles {
 mod effects;
 mod enums;
 mod imports;
+pub(super) mod infix;
 mod reexports;
 mod types;
 pub(super) use effects::{Names as EffectNames, Slot as EffectSlot};
@@ -63,6 +68,7 @@ use reexports::{Aliases, Origin, Pending};
 #[derive(Default)]
 pub(super) struct Link {
     entry: Option<Node>,
+    infixes: HashMap<Node, infix::Infixes>,
     programs: HashMap<ScriptModule, usize>,
     program_roots: HashMap<Node, usize>,
     // The body of each module, in a file or in an indented block.
@@ -288,6 +294,16 @@ pub(super) struct FileNames {
 }
 
 impl Link {
+    pub fn infix(&self, site: &Node, symbol: &str) -> Option<&yu_syntax::HeaderOperator> {
+        if self.infixes.is_empty() {
+            return None;
+        }
+        self.infixes
+            .get(&site.ancestors().last()?)?
+            .names
+            .get(symbol)
+    }
+
     pub(super) fn uses_typeset(&self) -> bool {
         self.programs.contains_key(&ScriptModule::Typeset)
     }
@@ -406,6 +422,12 @@ impl Link {
         if let Some(parsed) = loader.parsed {
             parsed.finish(loader.link.sources.len());
         }
+        // The loader now owns every selected source. Keep only the operator
+        // metadata needed for grouping, including the fast path for none.
+        link.infixes.retain(|_, ops| {
+            ops.children.clear();
+            ops.active()
+        });
         // Module segments are installed by mount after each child is
         // collected. Qualify constructors only once the path is complete.
         for i in 0..link.items.len() {
@@ -941,9 +963,9 @@ impl Link {
     }
 
     // A lone reference import may also have a Link. Only separate
-    // namespaces require replacing the original declaration stream.
+    // namespaces or file-specific operators require keeping its context.
     pub fn nested_scopes(&self) -> bool {
-        self.scopes.len() > 1
+        self.scopes.len() > 1 || !self.infixes.is_empty()
     }
 
     // A declaration in a candidate file still needs the ordinary lexical
@@ -1437,6 +1459,11 @@ impl Loader<'_> {
             ..Default::default()
         });
         self.link.module_bodies.insert(root.clone(), id);
+        if sites.infixes.active() || sites.infixes.has_imports() {
+            self.link
+                .infixes
+                .insert(root.clone(), sites.infixes.clone());
+        }
         // Inline modules are covered by their enclosing file's projection.
         self.link.control_names |= sites.control_names;
         self.link.annotated_scalar_patterns |= sites.annotated_scalar_patterns;
@@ -1551,7 +1578,10 @@ impl Loader<'_> {
                     let public = tokens(&head).any(|t| matches!(t.kind(), K::PubKw | K::OurKw));
                     let scope = &mut self.link.scopes[id];
                     for binder in names {
-                        let name = if !public && binder.kind() == K::IdentifierPattern {
+                        let name = if !public
+                            && binder.kind() == K::IdentifierPattern
+                            && tokens(&binder).any(|t| t.kind() == K::SigilIdentifier)
+                        {
                             Local::key_name(super::binders::spelling(&binder)?)
                         } else {
                             identifier(&binder)?
@@ -1676,9 +1706,15 @@ impl Loader<'_> {
         if !self.active.insert(path.clone()) {
             return Err(failure(ModuleError::Cycle(file)));
         }
-        let text = match self.sources {
-            Some(files) => files[&path].clone(),
-            None => fs::read_to_string(&path).map_err(io)?.into(),
+        let preloaded = self
+            .link
+            .infixes
+            .get(&node.ancestors().last().unwrap())
+            .and_then(|ops| ops.children.get(&file));
+        let text = match (preloaded, self.sources) {
+            (Some(text), _) => text.clone(),
+            (_, Some(files)) => files[&path].clone(),
+            _ => fs::read_to_string(&path).map_err(io)?.into(),
         };
         let original = super::SourceFile(std::sync::Arc::new((file.clone(), text.clone())));
         let locate = |mut d: Diagnostic| {
@@ -1690,8 +1726,10 @@ impl Loader<'_> {
         // Selection, cycle detection, linking and name resolution are run
         // for every revision. Only parsing of identical bytes is shared.
         let source = match &mut self.parsed {
-            Some(parser) => parser.child(self.lib, self.link.sources.len(), &original),
-            None => self.lib.surface(text),
+            Some(parser) => {
+                parser.child(self.lib, self.link.sources.len(), &original, self.sources)
+            }
+            None => self.lib.surface_at(text, Some(&file), self.sources),
         }
         .map_err(locate)?;
         self.link

@@ -57,7 +57,7 @@ impl Scope<'_, '_> {
     fn expr(&self, n: &Node) -> Option<String> {
         let n = condition::body(n.clone()).ok()?;
         let ns = strip(&n).ok()?.children().collect::<Vec<_>>();
-        self.group(condition::parse(self.d.lib, &ns, &n).ok()?)
+        self.group(condition::parse_in(self.d.lib, self.d.link, &ns, &n).ok()?)
     }
 
     fn branch(&self, n: &Node) -> Option<String> {
@@ -67,7 +67,9 @@ impl Scope<'_, '_> {
             return None;
         }
         let ns = strip(&test).ok()?.children().collect::<Vec<_>>();
-        let Group::Binary(Infix::Eq, a, b) = condition::parse(self.d.lib, &ns, &test).ok()? else {
+        let Group::Binary(Infix::Eq, a, b) =
+            condition::parse_in(self.d.lib, self.d.link, &ns, &test).ok()?
+        else {
             return None;
         };
         let test = format!("(.sub {} {})", self.group(*a)?, self.group(*b)?);

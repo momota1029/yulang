@@ -47,7 +47,7 @@ pub(super) fn read(d: &Driver<'_>, f: &Definition, graph: &str) -> Option<Box<Re
     };
     let arm = strip(&condition::body(op.arm.body.clone()).ok()?).ok()?;
     let nodes = arm.children().collect::<Vec<_>>();
-    let expr = env.installs(condition::parse(d.lib, &nodes, &arm).ok()?)?;
+    let expr = env.installs(condition::parse_in(d.lib, d.link, &nodes, &arm).ok()?)?;
     let value = match h.values.as_slice() {
         [] => Scalar::Hole,
         [val] if val.guard.is_none() => {
@@ -106,7 +106,10 @@ impl ArmScope<'_, '_> {
 
     fn context_chain(&self, n: &Node, reply: &mut Option<u64>) -> Option<Scalar> {
         let nodes = strip(n).ok()?.children().collect::<Vec<_>>();
-        self.context_group(condition::parse(self.d.lib, &nodes, n).ok()?, reply)
+        self.context_group(
+            condition::parse_in(self.d.lib, self.d.link, &nodes, n).ok()?,
+            reply,
+        )
     }
 
     fn context_group(&self, g: Group<'_>, reply: &mut Option<u64>) -> Option<Scalar> {

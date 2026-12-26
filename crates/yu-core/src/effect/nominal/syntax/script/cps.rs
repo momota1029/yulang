@@ -107,7 +107,9 @@ impl Prelude {
         file: Option<&std::path::Path>,
         target: Option<Target<'_>>,
     ) -> Result<(Option<Script>, Node), Error> {
-        let surface = self.surface(text.clone()).map_err(Error::Script)?;
+        let surface = self
+            .surface_at(text.clone(), file, None)
+            .map_err(Error::Script)?;
         let root = surface.root.clone();
         let link = self
             .link_script(&surface, file, false, None, None)

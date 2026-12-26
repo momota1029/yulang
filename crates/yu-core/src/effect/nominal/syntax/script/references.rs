@@ -127,7 +127,9 @@ fn tag(id: usize) -> Expr {
 // Both spellings address the same binding. Bare names remain separate.
 pub(super) fn key(id: &Node) -> Option<String> {
     let green = id.green();
-    let (_, text) = spellings(&green).next()?;
+    let (K::SigilIdentifier, text) = spellings(&green).next()? else {
+        return None;
+    };
     text.strip_prefix('&').map(|s| format!("${s}"))
 }
 

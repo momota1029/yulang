@@ -427,7 +427,7 @@ enum Pending {
 impl Catalog {
     pub(in super::super) fn delegate(
         &self,
-        lib: &Prelude,
+        d: &Driver<'_>,
         body: &Body,
         sites: &[Node],
     ) -> Option<Calls> {
@@ -443,7 +443,8 @@ impl Catalog {
         if sites.len() != 2 || !body.declared.is_empty() || !body.projected.is_empty() {
             return None;
         }
-        let Group::Binary(op, a, b) = condition::parse(lib, &ns, &body.expr).ok()? else {
+        let Group::Binary(op, a, b) = condition::parse_in(d.lib, d.link, &ns, &body.expr).ok()?
+        else {
             return None;
         };
         match (op, body.output) {

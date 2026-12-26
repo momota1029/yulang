@@ -21,7 +21,7 @@ impl Prelude {
     pub fn compile_tests_at(&self, text: Arc<str>, file: Option<&Path>) -> Check<TestSuite> {
         let mut plan = Plan::default();
         let script = self.compile_reporting(
-            self.surface(text.clone())?,
+            self.surface_at(text.clone(), file, None)?,
             Entry::new(file, Some(&text)),
             true,
             None,

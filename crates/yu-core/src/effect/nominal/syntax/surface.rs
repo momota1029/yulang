@@ -5,6 +5,8 @@ use super::{Cause, Diagnostic, K, Node};
 use rowan::{Children, GreenNode, GreenNodeData, GreenToken, NodeOrToken};
 
 mod edit;
+mod infix;
+pub(super) use infix::infix_bindings;
 mod sparse;
 pub(super) use edit::{Change, Update};
 pub(super) use sparse::visit_selected;
@@ -30,6 +32,7 @@ pub(super) struct Surface {
 
 #[derive(Clone, Default)]
 pub(super) struct Sites {
+    pub infixes: super::modules::infix::Infixes,
     pub embeds: Vec<rowan::TextSize>,
     pub anchors: Vec<rowan::TextSize>,
     pub control_names: bool,

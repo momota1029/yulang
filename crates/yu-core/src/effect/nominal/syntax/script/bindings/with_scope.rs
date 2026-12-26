@@ -146,7 +146,7 @@ fn build(
         } else {
             let body = m.item.last_child().ok_or_else(|| unsupported(&m.item))?;
             edges[i].extend(
-                free_references(&body)
+                free_references(d.link, &body)
                     .iter()
                     .filter(|t| local_name(t))
                     .filter_map(|t| names.get(t.text()).copied()),
