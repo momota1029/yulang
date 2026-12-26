@@ -1,0 +1,5 @@
+examples/yumark_paths/main.yu 1620286 510059 60908830
+examples/yumark_graphics/main.yu 1451083 500660 47126708
+examples/stats/regression.yu 2294316 1101159 50782922
+notes/verification/register-throughput/numeric/gram.yu 147259 71433 2033917
+tools/continuations/cps/workloads/fib.yu 1188 375 31605
