@@ -13,6 +13,7 @@ mod project;
 mod rotation;
 mod row;
 mod scale;
+mod scatter;
 use filtered::Filtered;
 
 #[derive(Clone)]
@@ -37,6 +38,7 @@ enum Reduction {
     Indexed { indices: usize, plan: Filtered },
     Map(project::Map),
     Rotation(rotation::Plan),
+    Scatter(scatter::Plan),
 }
 
 impl Program {
@@ -98,6 +100,14 @@ impl Sum {
                     return Some(());
                 };
                 *choices.destination(cells, *state)? = Slot::scalar(sum);
+            }
+            Reduction::Scatter(plan) => {
+                let Some(outputs) = plan.run(cells, end) else {
+                    return Some(());
+                };
+                for (slot, value) in outputs {
+                    *choices.destination(cells, slot)? = Slot::List(value);
+                }
             }
             Reduction::Rotation(plan) => {
                 let Some(count) = end.checked_add(1) else {
@@ -314,6 +324,11 @@ impl Check<'_> {
                 indices: *indices,
                 plan,
             }
+        } else if let [(key, indices)] = row.as_slice()
+            && handler_value.is_none()
+            && let Some(plan) = self.scatter(rest, *key, *indices, index, bound, *next)
+        {
+            Reduction::Scatter(plan)
         } else {
             Reduction::Filtered(self.filtered(
                 start,

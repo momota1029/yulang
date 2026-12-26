@@ -284,6 +284,7 @@ for x in xs:
 mod filtered;
 mod rotation;
 mod scale;
+mod scatter;
 
 #[test]
 fn handler_hints_preserve_pattern_retry_and_shallow_resumption() {
