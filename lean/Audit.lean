@@ -2833,6 +2833,10 @@ run_cmd do
 #print axioms Yulang.Statistics.DataFrame.offset_bounds
 #print axioms Yulang.Statistics.DataFrame.offset_key
 #print axioms Yulang.Statistics.DataFrame.compare_offset
+#print axioms Yulang.Statistics.DataFrame.edge_rows
+#print axioms Yulang.Statistics.DataFrame.run_head_le
+#print axioms Yulang.Statistics.DataFrame.same_run
+#print axioms Yulang.Statistics.DataFrame.run_code
 #print axioms Yulang.Statistics.DataFrame.refine
 #print axioms Yulang.Statistics.DataFrame.probe
 #print axioms Yulang.Statistics.DataFrame.key_origin

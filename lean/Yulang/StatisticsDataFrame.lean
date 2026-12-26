@@ -155,6 +155,71 @@ theorem compare_offset {B : Type} (c : Column I A) (f : A → A → B)
       (cell c i).bind (fun x => ((source i).bind (cell c)).map (f x)) := by
   simp only [cell_zip, cell_gather]
 
+/-- In each parent group, count from zero at either end. The edge
+selectors test for an absent row, never for an absent cell. -/
+theorem edge_rows (rows : List I) (k p : Nat) (hp : p < rows.length) :
+    (offsetRow rows false k p = none ↔ p < k) ∧
+    (offsetRow rows true k p = none ↔ rows.length - 1 - p < k) := by
+  obtain ⟨front, back⟩ := offset_bounds rows k p hp
+  exact ⟨front, back.trans (by omega)⟩
+
+/-- A local position in one ordered parent group. The first row always
+opens a run. Later rows either start a run or inherit the preceding head.
+For runs of equal keys, start tests inequality of adjacent optional keys. -/
+def runHead (start : Nat → Bool) : Nat → Nat
+  | 0 => 0
+  | p + 1 => if start (p + 1) then p + 1 else runHead start p
+
+theorem run_head_le (start : Nat → Bool) (p : Nat) : runHead start p ≤ p := by
+  induction p with
+  | zero => simp [runHead]
+  | succ p ih =>
+    rw [runHead]
+    split <;> omega
+
+/-- Equal labels after an intervening boundary do not rejoin a run. -/
+theorem same_run (start : Nat → Bool) (p q : Nat) (h : p ≤ q) :
+    runHead start p = runHead start q ↔ ∀ r, p < r → r ≤ q → start r = false := by
+  induction q with
+  | zero =>
+    have : p = 0 := by omega
+    subst p
+    exact iff_of_true rfl (fun _ a b => by omega)
+  | succ q ih =>
+    by_cases last : p = q + 1
+    · subst p
+      exact iff_of_true rfl (fun _ a b => by omega)
+    have prev := ih (by omega)
+    rw [runHead]
+    split
+    · rename_i yesStart
+      have := run_head_le start p
+      exact iff_of_false (by omega) (fun all =>
+        Bool.eq_false_iff.mp (all (q + 1) (by omega) (by omega)) yesStart)
+    · rename_i noStart
+      rw [prev]
+      constructor
+      · intro all r lo hi
+        by_cases hr : r = q + 1
+        · subst r
+          exact Bool.eq_false_iff.mpr noStart
+        · exact all r lo (by omega)
+      · exact fun all r lo hi => all r lo (by omega)
+
+/-- Assigning distinct codes to the heads in all parents makes run
+identity independent of the interleaving of the parent groups. -/
+theorem run_code (start : K → Nat → Bool) (code : K → Nat → Nat)
+    (unique : ∀ k p l q, code k p = code l q → k = l ∧ p = q)
+    (k l : K) (p q : Nat) (h : p ≤ q) :
+    code k (runHead (start k) p) = code l (runHead (start l) q) ↔
+      k = l ∧ ∀ r, p < r → r ≤ q → start k r = false := by
+  constructor
+  · intro eq
+    obtain ⟨rfl, heads⟩ := unique _ _ _ _ eq
+    exact ⟨rfl, (same_run _ _ _ h).mp heads⟩
+  · rintro ⟨rfl, contiguous⟩
+    rw [(same_run _ _ _ h).mpr contiguous]
+
 /-- A join matches only present keys. -/
 def matchesKey [DecidableEq K] (x y : Option K) : Bool :=
   match x, y with

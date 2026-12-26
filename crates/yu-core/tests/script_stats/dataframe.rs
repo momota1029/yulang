@@ -12,6 +12,8 @@ mod offsets;
 mod reshape;
 #[path = "dataframe/responses.rs"]
 mod responses;
+#[path = "dataframe/runs.rs"]
+mod runs;
 #[path = "dataframe/series.rs"]
 mod series;
 

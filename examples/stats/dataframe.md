@@ -253,7 +253,7 @@ say: cv.mean
 
 ## 並べ替えとグループ集計　`std::stats::frame_groups`
 
-`FrameGrouping` を読み込むと、型付きの表に `grouped`、`distinct_on`、`order_by`、`arrange` が使える。
+`FrameGrouping` を読み込むと、型付きの表に `grouped`、`runs`、`distinct_on`、`order_by`、`arrange` が使える。
 同じグループを使い回すときは `frame_groups` を一度作っておく。
 
 ```yulang
@@ -336,6 +336,59 @@ print: report.format_delimited ","
   `lead` で次の状態と時刻を一緒に取り出す。最後の状態の継続時間は欠損になる。
   状態がすべて既知なので、`switched.filled true` で補うのは各機械の先頭行だけになる。
   状態に欠損があると、その行と次の行の判定も欠損になるので注意する。
+
+### 同じ値が続いた区間ごとに集計する
+
+機械 A が「停止、停止、運転、停止」と動いたとき、停止を 2 区間に分けて集計する。
+ほかの機械の行が間にあっても、A の直前の記録と比べる。
+
+```yulang
+use std::stats::dataframe::{dataframe, str_column, int_column}
+use std::stats::frame_groups::*
+
+my d = dataframe [
+    str_column "machine" ["A","B","A","A","B","A"],
+    str_column "state" ["停止","運転","停止","運転","運転","停止"],
+    int_column "minutes" [3,4,5,2,6,1]]
+my by_machine = d.grouped [0]
+my periods = by_machine.runs [1]
+say: periods.codes
+my totals = (periods.summary 2).select_columns_at [0,1,2,4]
+print: totals.format_delimited ","
+```
+
+区間番号は `[0,1,0,2,1,3]`。集計表には区間が始まった順に 4 行が並ぶ。
+A の最初の停止は合計 8 分、最後の停止は 1 分となる。
+
+| メソッド | 関数 | 境目の決め方 |
+| --- | --- | --- |
+| `d.runs js` | `group_runs js d` | 表全体で、指定した列の組が直前の行と異なるとき |
+| `g.runs js` | `runs_within js g` | 同じ群の直前の行と異なるとき。親のキーに指定した列を追加する |
+| `g.split_before mask` | `split_before mask g` | 元の行順で渡した真偽値のうち、真の行から新しい区間を始める。キーは親から引き継ぐ |
+
+先頭行は必ず区間の始まりになる。群があれば各群にこの規則を適用する。
+キーの比較は `grouped` と同じで、欠損から欠損への移動では区切らない。
+欠損と観測値の間はどちら向きでも区切る。`changed` は片方でも欠損なら判定も欠損になるので、
+これを区切りに使う場合は `filled` で扱いを指定する。
+追加するキーには親のキーと異なる列名を使う。`mask` には元の行数だけ真偽値を渡す。
+結果はいずれも `frame_groups` で、`keys` の同じ値が何度も現れうる。
+区間を一意に識別するには `codes`、区間ごとの先頭の行番号を得るには `first` を使う。
+
+### 群や区間の先頭と末尾を取り出す
+
+| メソッド | 関数 | 結果 |
+| --- | --- | --- |
+| `g.row_index` | `index_within g` | 群の先頭から 0, 1, … と数えた位置 |
+| `g.reverse_index` | `reverse_index_within g` | 群の末尾から 0, 1, … と数えた位置 |
+| `g.group_size` | `size_within g` | その行が属する群の行数 |
+| `g.first_rows k` | `first_rows_within k g` | 各群の先頭から最大 `k` 行を取った表 |
+| `g.last_rows k` | `last_rows_within k g` | 各群の末尾から最大 `k` 行を取った表 |
+
+位置と行数は欠損行も含めて数え、元の行に揃った `int_series` として返す。
+例えば `periods.row_index.required` は `[0,0,1,0,1,0]`。
+行を取り出す場合も元の表の順序を保つ。`k` が 0 なら列構成を保った空の表を返し、負なら中止する。
+最初の行と最後の行では群の並びが異なる場合がある。`g.keys` と同じ順序で並ぶのは `g.first_rows 1`。
+末尾の行を `g.keys` に対応させる場合は、各群の最後の行番号を `g.indices` から取って `take_rows` に渡す。
 
 ## 複数列で結合する　`std::stats::frame_join`
 

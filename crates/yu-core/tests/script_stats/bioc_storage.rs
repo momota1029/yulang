@@ -216,6 +216,23 @@ say: ((earlier.ints 0).values[255],later.missing_count,flag.missing_count,flag.o
 }
 
 #[test]
+fn interleaved_runs_and_edges_assign_positions_without_rebuilding_prefixes() {
+    check_storage(
+        r#"use std::stats::dataframe::*
+use std::stats::frame_groups::*
+my parity = ids.map: \i -> builtin::int_mod(i,2)
+my early = ids.map: \i -> i < 128
+my d = dataframe [int_column "key" parity,bool_column "early" early,int_column "value" ids]
+my g = d.grouped [0]
+my r = g.runs [1]
+my s = g.split_before: ids.map: \i -> i == 128 or i == 129
+say: ((d.runs [1]).sizes,r.codes == s.codes,r.row_index.required[255],r.group_size.required[0])
+say: (((r.first_rows 1).ints 2).required,((r.last_rows 1).ints 2).required)"#,
+        "([128, 128], true, 63, 64)\n([0, 1, 128, 129], [126, 127, 254, 255])\n",
+    );
+}
+
+#[test]
 fn quoted_fields_and_rows_do_not_copy_the_full_prefix_for_each_byte_or_cell() {
     check_storage(
         r#"use std::stats::table::*

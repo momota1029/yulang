@@ -10,6 +10,7 @@ use std::stats::numeric::*
 
 pub role FrameGrouping 'd:
     pub d.grouped ids = group_frame ids d
+    pub d.runs ids = group_runs ids d
     pub d.distinct_on ids = distinct_frame_rows ids d
     pub d.order_by keys = order_frame_rows keys d
     pub d.arrange keys = arrange_frame keys d
@@ -168,17 +169,82 @@ pub struct frame_groups {
     pub g.lead k x = lead_within k x g
     pub g.row_diff k c = row_diff_within k c g
     pub g.changed k c = changed_within k c g
+    pub g.runs ids = runs_within ids g
+    pub g.split_before mask = split_before mask g
+    pub g.row_index = index_within g
+    pub g.reverse_index = reverse_index_within g
+    pub g.group_size = size_within g
+    pub g.first_rows k = first_rows_within k g
+    pub g.last_rows k = last_rows_within k g
 
 pub group_frame(ids: list int, d: data_frame) =
     my keys = select_frame_columns ids d
     my index = code_fields keys.columns
-    // Construct the partition once. All later reductions share these
-    // positions without carrying a second copy of the table's values.
+    partition d index: \first -> take_frame_rows first keys
+
+// Construct the partition once. All later reductions share these
+// positions without carrying a second copy of the table's values.
+my partition d index labels =
     my indices = grouped_codes index.count index.codes
     my first:array int = [..indices.map(\rows -> rows[0])]
     my sizes:array int = [..indices.map(\rows -> builtin::length rows)]
-    frame_groups {source:d,keys:take_frame_rows first keys,codes:index.codes,
+    frame_groups {source:d,keys:labels first,codes:index.codes,
         indices:[..indices],first:first,sizes:sizes}
+
+pub group_runs(ids: list int, d: data_frame) =
+    my keys = select_frame_columns ids d
+    my index = run_codes d.nrows 1 (\_ -> 0) (new_key keys.columns)
+    partition d index: \first -> take_frame_rows first keys
+
+pub runs_within(ids: list int, g: frame_groups) =
+    my keys = select_frame_columns ids g.source
+    my index = split_codes g: new_key keys.columns
+    partition g.source index: \first ->
+        my inherited = parent_keys g first
+        bind_frame_columns inherited: take_frame_rows first keys
+
+pub split_before(mask: list bool, g: frame_groups) =
+    if not (builtin::length mask == g.source.nrows): builtin::abort "stats: wrong row mask length"
+    my index = split_codes g: \i _ -> mask[i]
+    partition g.source index: parent_keys g
+
+my parent_keys(g: frame_groups, first: array int) =
+    my ids = first.map: \i -> g.codes[i]
+    take_frame_rows ids g.keys
+
+my split_codes (g: frame_groups) starts =
+    run_codes g.source.nrows g.keys.nrows (\i -> g.codes[i]) starts
+
+// Each parent keeps its own previous position. Visiting rows in source
+// order gives each new head a fresh code in encounter order, even when
+// different parents have identical labels (DataFrame.run_code).
+my run_codes n count parent starts =
+    my $previous:array int = [..((0..<count).map: \_ -> -1)]
+    my $codes:array int = [..((0..<n).map: \_ -> 0)]
+    my $runs = 0
+    for i in 0..<n:
+        my k = parent i
+        my j = $previous[k]
+        if j < 0 or starts i j:
+            &codes[i] = $runs
+            &runs += 1
+        else: &codes[i] = $codes[j]
+        &previous[k] = i
+    {codes:$codes,count:$runs}
+
+// Compare the two masks before touching payloads. In a grouping key,
+// two missing cells agree even when their hidden values differ.
+my new_key (fields: list frame_column) i j =
+    my $same = true
+    for c in fields:
+        if not (c.present[i] == c.present[j]): &same = false
+        else if c.present[i]:
+            if c.kind == int_type: &same = c.int_data[i] == c.int_data[j]
+            else if c.kind == float_type: &same = c.float_data[i] == c.float_data[j]
+            else if c.kind == str_type: &same = c.str_data[i] == c.str_data[j]
+            else: &same = c.bool_data[i] == c.bool_data[j]
+        if not $same: last
+    not $same
 
 pub distinct_frame_rows ids (d: data_frame) =
     // Dense first-seen codes let us skip building the full partition.
@@ -203,21 +269,45 @@ pub lead_within k x g = shift_in_groups k true x g
 pub row_diff_within k c g = subtract_rows c: lag_within k c g
 pub changed_within k c g = compare_rows c: lag_within k c g
 
-// One pair of positions serves either direction (DataFrame.offset_pair).
-// Scatter to the original row, even for interleaved groups.
+pub index_within g = group_positions g: \i _ -> i
+pub reverse_index_within g = group_positions g: \i n -> n-1-i
+pub size_within g = group_positions g: \_ n -> n
+
+my group_positions (g: frame_groups) value =
+    my n = g.source.nrows
+    my $out:array int = [..((0..<n).map: \_ -> 0)]
+    for rows in g.indices:
+        my size = builtin::length rows
+        for i in 0..<size: &out[rows[i]] = value i size
+    int_series {values:$out,present:[..((0..<n).map: \_ -> true)]}
+
+pub first_rows_within k g = edge_rows k false g
+pub last_rows_within k g = edge_rows k true g
+
+// Absence of a neighbouring row locates the edge regardless of the
+// values in that row (DataFrame.edge_rows).
+my edge_rows (k: int) forward (g: frame_groups) =
+    if k < 0: builtin::abort "stats: negative row count"
+    my pos = offset_positions k forward g
+    g.source.filter_rows: pos.map: \i -> i < 0
+
 my shift_in_groups k forward x (g: frame_groups) =
     my n = offset_length k x
     if not (n == g.source.nrows): builtin::abort "stats: unequal column lengths"
     if k == 0: x
-    else:
-        my $pos:array int = [..((0..<n).map: \_ -> -1)]
-        for rows in g.indices:
-            my size = builtin::length rows
-            if k < size:
-                for i in 0..<(size-k):
-                    if forward: &pos[rows[i]] = rows[i+k]
-                    else: &pos[rows[i+k]] = rows[i]
-        x.offset_take $pos
+    else: x.offset_take: offset_positions k forward g
+
+// One pair of positions serves either direction (DataFrame.offset_pair).
+// Scatter to the original row, even for interleaved groups.
+my offset_positions k forward (g: frame_groups) =
+    my $pos:array int = [..((0..<g.source.nrows).map: \_ -> -1)]
+    for rows in g.indices:
+        my size = builtin::length rows
+        if k < size:
+            for i in 0..<(size-k):
+                if forward: &pos[rows[i]] = rows[i+k]
+                else: &pos[rows[i+k]] = rows[i]
+    $pos
 
 my observed_values mask xs (ids: list int) =
     my keep a i = if mask[i]: a+[xs[i]] else: a
