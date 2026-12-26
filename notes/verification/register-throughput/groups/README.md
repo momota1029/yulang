@@ -89,8 +89,17 @@ Python 3.14.4、Polars 2.2.0、DuckDB 2.0.1、R 4.5.2、data.table 1.17.0、Juli
 比較対象のライブラリは 1 スレッドに設定した。マシンは共用で CPU の占有は行っていない。
 
 変更前は `9fa103578f`、変更後は同じ版に今回の実行器の差分のみを適用したもの。
-並行する CLI とテストの変更を計測に含めない。再現するには `9fa103578f` の作業ツリーを 2 つ用意し、
-片方で `git diff caead53153^ caead53153 -- crates/yu-core | git apply` を実行する。
+並行する CLI、標準ライブラリ、依存関係の変更は計測に含めない。
+再現するには `9fa103578f` の作業ツリーを 2 つ用意する。
+今回の変更と計測コードが入った版のリポジトリルートで次の差分を作り、
+変更後に使うツリーだけに適用する。`candidate` はそのツリーのルートを指す。
+
+```sh
+src=crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lines.rs
+impl=$(git log -1 --diff-filter=A --format=%H -- "$src")
+git diff "$impl^" "$impl" -- crates/yu-core | git -C "$candidate" apply
+```
+
 各作業ツリーで別々の Cargo 出力先を指定して次の 2 コマンドを実行する。
 
 ```sh
@@ -98,7 +107,8 @@ cargo build --release --locked -p yu-core --features syntax --lib --bin yulang
 cargo build --release --locked -p yu-syntax --lib
 ```
 
-以下の `before` と `after` は各出力先の `release/yulang` へのパス。
+以下は計測コードが入った版のリポジトリルートから実行する。
+`before` と `after` は各出力先の `release/yulang` へのパス。
 Linux で実行し、Python は Polars と DuckDB を導入した環境を使う。
 Julia が複数ある場合は `--julia` で実行ファイルを指定できる。
 
