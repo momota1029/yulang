@@ -1334,7 +1334,7 @@ impl Prelude {
         let mut inspection = rows::Store::inspection(&statements);
         for (i, item) in statements.iter().enumerate() {
             while let Some((_, label, key)) = aliases.next_if(|(before, _, _)| *before == i) {
-                public.push((label, exports::Export::Global(key)));
+                public.push((label, exports::Export::Global(key.into())));
             }
             if item.kind() == K::TypeDeclaration {
                 let name = identifier(item)?;
@@ -1414,7 +1414,7 @@ impl Prelude {
                         if scope.external_value(i, &key) {
                             external.insert(label.clone());
                         }
-                        public.push((label, exports::Export::Global(key.clone())));
+                        public.push((label, exports::Export::Global(key.clone().into())));
                     }
                     d.globals.insert(key, value);
                 }
@@ -1437,7 +1437,7 @@ impl Prelude {
                 plan.end(i, &mut d.steps);
             }
         }
-        public.extend(aliases.map(|(_, label, key)| (label, exports::Export::Global(key))));
+        public.extend(aliases.map(|(_, label, key)| (label, exports::Export::Global(key.into()))));
         d.define_group(&mut group)?;
         if has_initializers {
             // A computed capture can supply a type after its initializer.

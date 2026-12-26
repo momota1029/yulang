@@ -35,7 +35,7 @@ impl Driver<'_> {
     pub(in super::super) fn capture_frontier(
         &self,
         link: &modules::Link,
-        headers: &linked::Headers,
+        headers: &linked::Headers<'_>,
     ) -> HashMap<usize, Vec<Rc<Definition>>> {
         let pending: Vec<_> = headers
             .iter()

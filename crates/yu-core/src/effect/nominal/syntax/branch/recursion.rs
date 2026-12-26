@@ -38,6 +38,20 @@ impl Library {
         self.compiled[id].then_some(id)
     }
 
+    // The library already opened the sole expression of this binding.
+    // Reuse its current cursors only for this exact occurrence. Names
+    // alone cannot distinguish shadows or identify the current parent.
+    pub fn declaration_body(&self, name: &str, item: &Node) -> Option<(Node, Option<usize>)> {
+        if let Some((site, id)) = self.symbols.get(name)
+            && site.parent().and_then(|p| p.parent()).as_ref() == Some(item)
+        {
+            return Some((site.clone(), self.compiled[*id].then_some(*id)));
+        }
+        let body = item.last_child()?.first_child()?;
+        let entry = self.compiled_symbol(name, &body);
+        Some((body, entry))
+    }
+
     pub fn activate(&mut self, symbol: usize) -> Result<usize, Diagnostic> {
         if self.addresses[symbol] == 0 {
             self.link([symbol])?;

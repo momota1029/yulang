@@ -85,7 +85,7 @@ impl Declaration {
         item: &Node,
     ) -> Option<(String, Data)> {
         debug_assert!(self.matches(item));
-        let body = item.last_child()?.first_child()?;
+        let (body, entry) = d.library.declaration_body(&self.name, item)?;
         let f = Definition {
             inferred: Default::default(),
             lifted: Default::default(),
@@ -95,7 +95,7 @@ impl Declaration {
             references: Sites::deferred(self, item),
             has_qualified_reads: false,
             position: Some(position),
-            entry: d.library.compiled_symbol(&self.name, &body),
+            entry,
             module_binding: true,
             params: Sites::deferred(self, item),
             clauses: Vec::new(),

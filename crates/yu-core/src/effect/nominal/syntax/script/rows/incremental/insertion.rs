@@ -4,8 +4,7 @@
 use super::{
     Candidates, Change, Component, Definition, Inputs, K, Rc, Snapshot, same_tree, spellings,
 };
-use rowan::{GreenNodeData, Language, NodeOrToken};
-use std::sync::Arc;
+use rowan::{GreenNodeData, GreenTokenData, Language, NodeOrToken};
 use yu_syntax::YulangLanguage;
 
 #[derive(Clone, Copy)]
@@ -74,7 +73,7 @@ impl Insertion {
             None => (at, added_name(right, true)?),
             _ => return None,
         };
-        if !lexical(&before, Some(name)) {
+        if !lexical(&before, Some(name.text())) {
             return None;
         }
         Some(Self { at })
@@ -92,9 +91,7 @@ impl Insertion {
         let mut next = Vec::with_capacity(old.len() + 1);
         let mut shift = |row: &Candidates| {
             *copied += row.len();
-            row.iter()
-                .map(|&j| j + usize::from(j >= self.at))
-                .collect::<Candidates>()
+            row.iter().map(|&j| self.shift(j)).collect::<Candidates>()
         };
         let (left, right) = old.split_at(self.at);
         next.extend(left.iter().map(&mut shift));
@@ -103,8 +100,19 @@ impl Insertion {
         next
     }
 
-    pub(super) fn at_end(self, old: &Snapshot) -> bool {
-        self.at == old.environment.len()
+    fn shift(self, i: usize) -> usize {
+        i + usize::from(i >= self.at)
+    }
+
+    // lookup checked the inverse mapping for every member and dependency,
+    // including repeated targets. The old entry is now exclusively ours.
+    pub(super) fn relocate(self, inputs: &mut Inputs) {
+        for (i, _) in &mut inputs.members {
+            *i = self.shift(*i);
+        }
+        for (i, _) in &mut inputs.dependencies {
+            *i = self.shift(*i);
+        }
     }
 
     fn previous(self, i: usize) -> Option<usize> {
@@ -120,8 +128,9 @@ impl Insertion {
         old: &'a Snapshot,
         first: usize,
         inputs: &Inputs,
-    ) -> Option<&'a Arc<Component>> {
-        let hit = old.entries.get(&self.previous(first)?)?;
+    ) -> Option<(usize, &'a Component)> {
+        let key = self.previous(first)?;
+        let hit = old.entries.get(&key)?;
         let previous = &hit.inputs;
         // The whole old statement was checked in between(). Verify the
         // exact ordered component and every external scheme as well.
@@ -139,14 +148,14 @@ impl Insertion {
         {
             return None;
         }
-        Some(hit)
+        Some((key, hit))
     }
 }
 
 pub(super) fn added_name<'a>(
     parts: impl Iterator<Item = NodeOrToken<&'a GreenNodeData, &'a rowan::GreenTokenData>>,
     mut appended: bool,
-) -> Option<&'a str> {
+) -> Option<&'a GreenTokenData> {
     let mut added = None;
     for part in parts {
         match part {
@@ -176,7 +185,7 @@ pub(super) fn added_name<'a>(
             return None;
         }
     }
-    bare_name(part).filter(|name| *name != "_")
+    bare_name(part).filter(|name| name.text() != "_")
 }
 
 fn unit(node: &GreenNodeData) -> bool {
@@ -192,11 +201,11 @@ fn unit(node: &GreenNodeData) -> bool {
         && spellings(group).eq([(K::LParen, "("), (K::RParen, ")")])
 }
 
-fn bare_name(part: &GreenNodeData) -> Option<&str> {
+fn bare_name(part: &GreenNodeData) -> Option<&GreenTokenData> {
     let mut children = part.children();
     let token = children.next()?.into_token()?;
     (children.next().is_none() && token.kind() == K::Identifier.into() && !token.text().is_empty())
-        .then_some(token.text())
+        .then_some(token)
 }
 
 // Only direct lexical names, applications, grouping and integer literals.
@@ -211,7 +220,7 @@ pub(super) fn lexical_tokens(
     root: &GreenNodeData,
     forbidden: Option<&str>,
     accept: impl Fn(&rowan::GreenTokenData) -> bool,
-    mut identifier: impl FnMut(&str),
+    mut identifier: impl FnMut(&GreenTokenData),
 ) -> bool {
     let mut stack = smallvec::SmallVec::<[_; 12]>::new();
     stack.push(root.children());
@@ -231,7 +240,8 @@ pub(super) fn lexical_tokens(
             Some(NodeOrToken::Node(n)) => {
                 let kind = YulangLanguage::kind_from_raw(n.kind());
                 if matches!(kind, K::IdentifierPattern | K::IdentifierExpression) {
-                    let Some(word) = bare_name(n).filter(|&word| Some(word) != forbidden) else {
+                    let Some(word) = bare_name(n).filter(|word| Some(word.text()) != forbidden)
+                    else {
                         return false;
                     };
                     identifier(word);

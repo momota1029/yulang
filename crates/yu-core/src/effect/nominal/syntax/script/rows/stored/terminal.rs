@@ -96,7 +96,7 @@ impl Inspection {
         d: &mut Driver<'_>,
         items: &[Node],
         i: usize,
-        exports: &[(String, exports::Export)],
+        exports: &[(String, exports::Export<'_>)],
         mut revision: Option<&mut Revision<'_>>,
     ) -> Check<()> {
         if i < self.until {

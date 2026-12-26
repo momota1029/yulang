@@ -3,8 +3,8 @@
 use super::super::{binders, modules};
 use super::*;
 
-pub(super) enum Export {
-    Global(String),
+pub(super) enum Export<'a> {
+    Global(std::borrow::Cow<'a, str>),
     Method(Rc<bindings::Definition>),
 }
 
@@ -15,7 +15,7 @@ impl Driver<'_> {
         &self,
         owner: &str,
         item: &Node,
-        exports: &mut Vec<(String, Export)>,
+        exports: &mut Vec<(String, Export<'_>)>,
     ) -> Check<()> {
         let mut members: Vec<_> = self
             .methods

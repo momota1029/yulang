@@ -4,7 +4,7 @@
 use super::{Change, K, Node, Prelude, Snapshot, Surface, Update, insertion, same_tree};
 use crate::effect::nominal::syntax::binders;
 use rowan::{GreenNodeData, GreenTokenData, Language, NodeOrToken, TextRange, TextSize};
-use std::{collections::HashMap, ops::Range};
+use std::ops::Range;
 use yu_syntax::YulangLanguage;
 
 impl Snapshot {
@@ -63,7 +63,10 @@ impl Snapshot {
         if count == 0 || end - start > 2 {
             return None;
         }
-        let index = self.flat.get_or_init(|| Index::check(old)).as_ref()?;
+        let index = self
+            .flat
+            .get_or_init(|| Index::check(old, self.names.distinct_names()))
+            .as_ref()?;
         if start != end {
             insertion::added_name(root.children().skip(start).take(end - start), false)?;
         }
@@ -129,31 +132,37 @@ impl Snapshot {
 // The index is valid only for the checked flat grammar below. Include
 // parameters and uses (even of the prelude), not just exported names.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Index(HashMap<Box<str>, usize>);
+pub(super) struct Index(rustc_hash::FxHashMap<rowan::GreenToken, usize>);
 
 impl Index {
-    pub(super) fn check(s: &Surface) -> Option<Self> {
+    pub(super) fn check(s: &Surface, names: usize) -> Option<Self> {
         let mut index = Self::default();
-        flat(s, |word| index.add(word)).then_some(index)
+        flat(s, |word| {
+            if index.0.is_empty() {
+                index.0.reserve(names);
+            }
+            index.add(word)
+        })
+        .then_some(index)
     }
 
-    fn absent(&self, name: &str) -> bool {
-        !matches!(name, "my" | "our") && !self.0.contains_key(name)
+    // bare_name accepts only Identifier tokens. Green leaves share storage
+    // without retaining their parents and compare by kind and exact text,
+    // even when the new window was parsed independently.
+    fn absent(&self, name: &GreenTokenData) -> bool {
+        !matches!(name.text(), "my" | "our") && !self.0.contains_key(&name.to_owned())
     }
 
-    fn add(&mut self, name: &str) {
-        if let Some(n) = self.0.get_mut(name) {
-            *n += 1;
-        } else {
-            self.0.insert(name.into(), 1);
-        }
+    fn add(&mut self, name: &GreenTokenData) {
+        *self.0.entry(name.to_owned()).or_default() += 1;
     }
 
-    fn remove(&mut self, name: &str) {
-        let n = self.0.get_mut(name).expect("indexed identifier");
+    fn remove(&mut self, name: &GreenTokenData) {
+        let key = name.to_owned();
+        let n = self.0.get_mut(&key).expect("indexed identifier");
         *n -= 1;
         if *n == 0 {
-            self.0.remove(name);
+            self.0.remove(&key);
         }
     }
 }
@@ -178,7 +187,7 @@ impl Snapshot {
         self.flat = std::cell::OnceCell::from(Some(index));
     }
 
-    fn identifiers(&self, range: Range<usize>, mut visit: impl FnMut(&str)) {
+    fn identifiers(&self, range: Range<usize>, mut visit: impl FnMut(&GreenTokenData)) {
         let root = &self.surface.as_ref().expect("checked document").1.root;
         for part in root.green().children().skip(range.start).take(range.len()) {
             if let Some(n) = part.into_node() {
@@ -224,7 +233,7 @@ fn same_parts(a: &GreenNodeData, i: usize, b: &GreenNodeData, j: usize, count: u
 // No imports, operator declarations, projections, comment ownership,
 // indentation, embedded newlines or offset-bearing side tables. The same
 // predicate must hold for the old surface and for the parsed window.
-fn flat(s: &Surface, mut identifier: impl FnMut(&str)) -> bool {
+fn flat(s: &Surface, mut identifier: impl FnMut(&GreenTokenData)) -> bool {
     if s.sites.infixes.active()
         || s.sites.infixes.has_imports()
         || !s.sites.embeds.is_empty()

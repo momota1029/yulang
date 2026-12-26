@@ -6,8 +6,8 @@ use super::super::{children, expressions::strip, modules};
 use super::*;
 
 type Names = smallvec::SmallVec<[String; 1]>;
-type Published = smallvec::SmallVec<[(String, String); 1]>;
-pub(super) type Headers = Vec<Option<(Published, Data)>>;
+type Published<'a> = smallvec::SmallVec<[(String, std::borrow::Cow<'a, str>); 1]>;
+pub(super) type Headers<'a> = Vec<Option<(Published<'a>, Data)>>;
 
 // Expression and operation patterns use distinct path-tail nodes.
 // Split both at the final member, preserving the full companion path.
@@ -398,14 +398,14 @@ impl Driver<'_> {
         standard_type_path(self.lib, self.link, ty, path, applied)
     }
 
-    pub(super) fn linked_headers(
+    pub(super) fn linked_headers<'a>(
         &mut self,
-        link: &modules::Link,
+        link: &'a modules::Link,
         linked_waits: Option<&mut rows::LinkedWaits>,
         items: &[Node],
         mut revision: Option<(&mut rows::Revision<'_>, &Node)>,
         mut editor: Option<&mut rows::CheckedHeaders>,
-    ) -> Check<(Headers, bool)> {
+    ) -> Check<(Headers<'a>, bool)> {
         let mut headers = Vec::with_capacity(items.len());
         let mut entry_literals = Vec::new();
         let mut has_initializers = false;
@@ -417,7 +417,7 @@ impl Driver<'_> {
         for (i, item) in items.iter().enumerate() {
             if let Some(name) = super::super::yumark::anchor_name(item) {
                 let at = link.at(i);
-                let key = at.binding_key(&name);
+                let key = at.declaration_key(&name);
                 let label = at.public_name(&name).map(|label| (label, key.clone()));
                 let fields =
                     Fields::from([("name".into(), Data::literal(Value::Text(name.into())))]);
@@ -426,7 +426,7 @@ impl Driver<'_> {
                     Data::Record(None, Rc::new(fields)),
                     item,
                 )?;
-                self.globals.insert(key, value.clone());
+                self.globals.insert(key.into_owned(), value.clone());
                 headers.push(Some((label.into_iter().collect(), value)));
                 continue;
             }
@@ -463,11 +463,11 @@ impl Driver<'_> {
                 open.push(f.clone());
             }
             for name in names {
-                let key = at.binding_key(&name);
+                let key = at.declaration_key(&name);
                 if let Some(label) = exports::public_name(item, name, at) {
                     published.push((label, key.clone()));
                 }
-                self.globals.insert(key, value.clone());
+                self.globals.insert(key.into_owned(), value.clone());
             }
             headers.push(Some((published, value)));
         }

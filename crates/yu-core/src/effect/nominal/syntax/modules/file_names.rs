@@ -10,6 +10,10 @@ pub(in super::super) struct NameInsertion {
 }
 
 impl FileNames {
+    pub(in super::super) fn distinct_names(&self) -> usize {
+        self.names.len()
+    }
+
     // The local parser has verified the two seams, the complete old file,
     // and a new spelling. A REPL separator can precede the binding.
     pub(in super::super) fn insert(
@@ -89,6 +93,15 @@ impl FileNames {
         let items = root.children().collect::<Vec<_>>();
         let expected = Link::binders(&items, |_| None, 0).unwrap();
         assert_eq!(*self.names, expected);
+        let link = Link::file_frame(&items, self.names.clone());
+        for (name, locals) in &expected {
+            for local in locals {
+                let at = link.at(local.position);
+                let key = at.declaration_key(name);
+                assert!(matches!(key, std::borrow::Cow::Borrowed(_)));
+                assert_eq!(key, at.binding_key(name));
+            }
+        }
         assert_eq!(self.headers.len(), items.len());
         for (item, header) in items.iter().zip(&self.headers) {
             let rebuilt = (item.kind() == K::BindingStatement)

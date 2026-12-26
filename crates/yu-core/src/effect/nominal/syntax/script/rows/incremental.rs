@@ -169,6 +169,7 @@ impl Incremental {
             compatible: false,
             insertion: None,
             recordable: false,
+            retained: Vec::new(),
         };
         revision.stats.reused_syntax = revision.change.is_some();
         revision.stats.parsed_bytes = match &revision.change {
@@ -200,6 +201,7 @@ impl Incremental {
         let change = revision.change.take();
         if result.is_ok() {
             revision.commit_names();
+            revision.commit_components();
         }
         drop(revision);
         if result.is_ok() {
@@ -227,7 +229,7 @@ struct Snapshot {
     objects: Objects,
     environment: Vec<GreenNode>,
     evidence: Rc<Evidence>,
-    entries: HashMap<usize, Arc<Component>>,
+    entries: rustc_hash::FxHashMap<usize, Box<Component>>,
 }
 
 struct Component {
@@ -263,6 +265,8 @@ pub(in super::super) struct Revision<'a> {
     compatible: bool,
     insertion: Option<insertion::Insertion>,
     recordable: bool,
+    // First member of each validated component, in the old numbering.
+    retained: Vec<usize>,
 }
 
 impl Revision<'_> {
@@ -417,9 +421,9 @@ impl Revision<'_> {
                     .is_some_and(|n| n.kind() == K::BindingStatement)
             });
         if eligible {
-            self.next
-                .entries
-                .reserve(self.previous_components().min(group.len()));
+            let hint = self.previous_components().min(group.len());
+            self.next.entries.reserve(hint);
+            self.retained.reserve(hint);
         }
         if eligible && !roles && !self.compatible {
             self.insertion =
@@ -479,32 +483,56 @@ impl Revision<'_> {
                 .entries
                 .get(&first)
                 .filter(|hit| hit.inputs == inputs)
+                .map(|hit| (first, hit.as_ref()))
         } else {
             self.insertion
                 .and_then(|gap| gap.lookup(self.old, first, &inputs))
         };
-        if let Some(hit) = hit {
+        if let Some((old, hit)) = hit {
             for (&i, s) in indices.iter().zip(&hit.output) {
                 assert!(group[i].inferred.set(s.clone()).is_ok());
             }
-            // Appending preserves every old index. Otherwise save the
-            // current indices for comparison on the next edit.
-            let saved = if self.compatible || self.insertion.is_some_and(|gap| gap.at_end(self.old))
+            // A full reparse can match by content but have new green nodes.
+            // Keep those current inputs so the old tree can be released.
+            if inputs
+                .members
+                .iter()
+                .zip(&hit.inputs.members)
+                .all(|((_, a), (_, b))| std::ptr::eq(&**a, &**b))
             {
-                hit.clone()
+                // The solver only reads the new definitions. Leave the
+                // old entry untouched until the entire revision succeeds.
+                self.retained.push(old);
             } else {
-                Arc::new(Component {
-                    inputs,
-                    output: hit.output.clone(),
-                })
-            };
-            self.next.entries.insert(first, saved);
+                self.next.entries.insert(
+                    first,
+                    Box::new(Component {
+                        inputs,
+                        output: hit.output.clone(),
+                    }),
+                );
+            }
             self.stats.solved -= 1;
             self.stats.reused += 1;
             return true;
         }
         *pending = Some(inputs);
         false
+    }
+
+    fn commit_components(&mut self) {
+        let shift = self
+            .insertion
+            .filter(|gap| gap.at < self.old.environment.len());
+        for &old in &self.retained {
+            let mut entry = self.old.entries.remove(&old).expect("retained component");
+            if let Some(gap) = shift {
+                gap.relocate(&mut entry.inputs);
+            }
+            let first = entry.inputs.members[0].0;
+            let previous = self.next.entries.insert(first, entry);
+            debug_assert!(previous.is_none());
+        }
     }
 
     pub(super) fn record(
@@ -542,6 +570,6 @@ impl Revision<'_> {
         }
         self.next
             .entries
-            .insert(indices[0], Arc::new(Component { inputs, output }));
+            .insert(indices[0], Box::new(Component { inputs, output }));
     }
 }

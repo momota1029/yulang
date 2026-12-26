@@ -19,9 +19,40 @@ fn check(s: &Incremental, source: &str, resolved: usize, copied: usize) {
     let cold = initial(source);
     assert_eq!(s.previous.edges, cold.previous.edges, "{source}");
     assert_eq!(s.previous.order, cold.previous.order, "{source}");
+    assert_eq!(s.previous.entries.len(), cold.previous.entries.len());
+    let root = &s.previous.surface.as_ref().unwrap().1.root;
+    let statements = root
+        .children()
+        .filter(|n| n.kind() == K::BindingStatement)
+        .collect::<Vec<_>>();
+    for (first, entry) in &s.previous.entries {
+        // Equal input can also come from a fresh full parse. Retaining the
+        // old statement in that case would keep both copies alive.
+        for (index, green) in &entry.inputs.members {
+            assert!(
+                std::ptr::eq(&**green, statements[*index].green().as_ref()),
+                "component still owns an old statement {index}: {source}"
+            );
+        }
+        let expected = &cold.previous.entries[first];
+        assert_eq!(entry.inputs.members, expected.inputs.members, "{source}");
+        assert_eq!(entry.output.len(), expected.output.len());
+        assert!(
+            entry.inputs.dependencies.iter().map(|d| d.0).eq(expected
+                .inputs
+                .dependencies
+                .iter()
+                .map(|d| d.0)),
+            "{source}"
+        );
+    }
     if let Some(index) = s.previous.flat.get() {
         let old = &s.previous.surface.as_ref().unwrap().1;
-        assert_eq!(index, &super::super::local::Index::check(old), "{source}");
+        assert_eq!(
+            index,
+            &super::super::local::Index::check(old, 0),
+            "{source}"
+        );
     }
 }
 
@@ -109,6 +140,46 @@ fn repeated_names_survive_replacements_failures_and_prelude_shadowing() {
         "1\n"
     );
     check(&s, &src, 1, 2);
+}
+
+#[test]
+fn component_slots_move_only_after_success_and_keep_forward_targets() {
+    let base = "our twice x = leaf (leaf x)\nour leaf x = 3\nsay (twice 0)";
+    let mut s = initial(base);
+    let slot = |s: &Incremental, i: usize| std::ptr::from_ref(s.previous.entries[&i].as_ref());
+    let twice = slot(&s, 0);
+    let leaf = slot(&s, 1);
+    let middle = base.find("our leaf").unwrap();
+    let bad = "our extra x = missing x\n";
+    let mut broken = base.to_owned();
+    broken.insert_str(middle, bad);
+    let error = Prelude::standard()
+        .unwrap()
+        .inspect_script(broken.into())
+        .err()
+        .unwrap();
+    assert_eq!(
+        s.inspect_edit(middle..middle, bad).err(),
+        Some(EditError::Compile(error))
+    );
+    assert!(s.matches_source(base));
+    assert_eq!(slot(&s, 0), twice);
+    assert_eq!(slot(&s, 1), leaf);
+
+    let mut src = base.to_owned();
+    src.insert_str(middle, "our extra x = leaf x\n");
+    assert_eq!(compare(&mut s, &src), "3\n");
+    check(&s, &src, 1, 2);
+    assert_eq!(slot(&s, 0), twice);
+    assert_eq!(slot(&s, 2), leaf);
+    src.insert_str(0, "our start x = extra x\n");
+    assert_eq!(compare(&mut s, &src), "3\n");
+    check(&s, &src, 1, 3);
+    assert_eq!(slot(&s, 1), twice);
+    assert_eq!(slot(&s, 3), leaf);
+    assert_eq!(change(&mut s, &mut src, "3", "42"), "42\n");
+    assert_eq!(s.stats().reused, 3);
+    assert_eq!(slot(&s, 1), twice);
 }
 
 #[test]

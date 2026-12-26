@@ -1442,6 +1442,18 @@ impl<'a> At<'a> {
             .qualified_name(self.link.owners[self.position], name, public)
     }
 
+    // Headers publish the slot at this exact position. A normal lexical
+    // read can select an earlier private shadow or record a dependency.
+    pub fn declaration_key(self, name: &str) -> std::borrow::Cow<'a, str> {
+        if self.link.flat
+            && let Some(ids) = self.link.scopes[0].local.get(name)
+            && let Ok(index) = ids.binary_search_by_key(&self.position, |local| local.position)
+        {
+            return std::borrow::Cow::Borrowed(&ids[index].key);
+        }
+        std::borrow::Cow::Owned(self.binding_key(name))
+    }
+
     pub fn binding_key(self, name: &str) -> String {
         let distinct = self.link.flat || self.projected();
         Local::new(self.position, distinct.then_some(name)).key
