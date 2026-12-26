@@ -94,6 +94,20 @@ local function run()
   vim.cmd.YumarkSync()
   wait(function() return #results == 6 end)
   assert(text(tex):find("small") and text(draft):find("small"))
+  -- A collaborator sent the paper first and checked in the generated
+  -- source and its two enclosing directories in separate operations.
+  sync.setup({ root = root })
+  edit(tex, "This is a small paragraph.", "This is a small paragraph.\n\\input{generated/data/table}")
+  wait(function() return #results == 7 end)
+  assert(results[7].mode == "follow")
+  fn.mkdir("generated")
+  vim.wait(1250)
+  fn.mkdir("generated/data")
+  vim.wait(1250)
+  fn.writefile({ "The generated data arrived." }, "generated/data/table.tex")
+  wait(function() return #results == 8 end)
+  assert(results[8].mode == "follow" and lines():find("generated data arrived"))
+  assert(text(tex):find([[\input{generated/data/table}]], 1, true))
   print("Neovim: creation, diff cancel/apply, external changes, on-save, unsaved buffer, conflict cancel/choice OK")
 end
 

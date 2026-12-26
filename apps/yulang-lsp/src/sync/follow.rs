@@ -39,6 +39,7 @@ impl Follower {
             "inc",
             "sty",
             "cls",
+            "def",
             "bib",
             "bbl",
             "yu.map.json",
@@ -48,6 +49,9 @@ impl Follower {
             "svg",
             "pdf",
             "webp",
+            // A literal lstinputlisting can be the last dependency a
+            // coauthor supplies. Only paths in an open pair trigger status.
+            "{py,jl,txt,r,R,m,c,h,cc,cpp,hpp,rs,lean,java,js,ts,scala,f,f90,hs,go,rb,sh,sql,lua}",
         ]
         .map(|ext| json!({"globPattern":format!("**/*.{ext}"),"kind":7}));
         self.dynamic.then(|| {

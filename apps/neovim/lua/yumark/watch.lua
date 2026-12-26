@@ -35,16 +35,29 @@ end
 
 function M.listen(buf, root, files, callback)
   if not api.nvim_buf_is_loaded(buf) then return end
-  local subscription = root .. "\0" .. table.concat(files, "\0")
+  local dirs, next_set, existing, targets = {}, {}, {}, {}
+  for _, path in ipairs(files) do
+    -- libuv cannot subscribe to a directory until it exists. Follow
+    -- the first missing component and descend on the next observation.
+    local dir = root
+    local file = vim.fs.basename(path)
+    for part in path:gmatch("([^/]+)/") do
+      if part == "." or part == ".." then break end
+      local child = vim.fs.joinpath(dir, part)
+      if existing[child] == nil then
+        local stat = uv.fs_lstat(child)
+        existing[child] = stat ~= nil and stat.type == "directory"
+      end
+      if not existing[child] then file = part; break end
+      dir = child
+    end
+    dirs[dir] = dirs[dir] or {}
+    dirs[dir][file:lower()] = true
+    table.insert(targets, vim.fs.joinpath(dir, file))
+  end
+  local subscription = table.concat(targets, "\0")
   if subscriptions[buf] == subscription then return end
   subscriptions[buf] = subscription
-  local dirs, next_set = {}, {}
-  for _, path in ipairs(files) do
-    local file = vim.fs.joinpath(root, path)
-    local dir = vim.fs.dirname(file)
-    dirs[dir] = dirs[dir] or {}
-    dirs[dir][vim.fs.basename(file):lower()] = true
-  end
   for dir, names in pairs(dirs) do
     local handle = uv.new_fs_event()
     if handle then

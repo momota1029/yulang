@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -70,7 +70,10 @@ test("conflict choices are per hunk, cancellable and tied to the server ticket",
 });
 
 test("directory subscriptions survive replacements, settle a batch once and release closed projects", async t => {
-    const opened = [uri(file), uri(join(root, "main.tex"))];
+    const root = await mkdtemp(join(tmpdir(), "yumark 原稿 "));
+    t.after(() => rm(root, {recursive:true, force:true}));
+    await mkdir(join(root, "chapters"));
+    const opened = [uri(join(root, "main.yu")), uri(join(root, "main.tex"))];
     const watchers = new Map(), checked = [];
     const context = {subscriptions:[]};
     const inert = () => ({ dispose() {} });
@@ -90,7 +93,7 @@ test("directory subscriptions survive replacements, settle a batch once and rele
     class RelativePattern { constructor(dir) { this.dir = dir; } }
     const sub = subscriptions({workspace, window, RelativePattern}, context, (u,mode) => checked.push([basename(u.fsPath),mode]));
     t.after(() => context.subscriptions.forEach(item => item.dispose()));
-    for (const u of opened) sub.track(u, root, ready.inputs);
+    for (const u of opened) await sub.track(u, root, ready.inputs);
     assert.equal(watchers.size, 2);
     await wait(780);
     assert.equal(checked.length, 2);
@@ -105,9 +108,28 @@ test("directory subscriptions survive replacements, settle a batch once and rele
     watcher.change(uri(join(root,"chapters","unrelated.tex")));
     await wait(780);
     assert.deepEqual(checked, [["main.yu","follow"]]);
-    sub.track(opened[0], root, ["main.yu","main.tex"]);
+    const late = ["main.yu", "generated/values/plot.png", "generated/values/rows.inc"];
+    await sub.track(opened[0], root, late);
     assert.equal(watchers.size, 1);
+    await wait(780);
+    checked.length = 0;
+    const child = join(root, "generated");
+    await mkdir(child);
+    watchers.get(root).create(uri(child));
+    await wait(780);
+    assert.deepEqual(checked, [["main.yu","follow"]]);
+    await sub.track(opened[0], root, late);
+    assert.ok(watchers.has(child));
+    await mkdir(join(child, "values"));
+    await sub.track(opened[0], root, late);
+    assert.ok(watchers.has(join(child,"values")));
+    assert.ok(!watchers.has(child));
+    await symlink(child, join(root, "alias"), "junction");
+    await sub.track(opened[0], root, ["main.yu","main.tex","alias/values/plot.png"]);
+    assert.equal(watchers.size, 1);
+    const closing = sub.track(opened[0], root, late);
     sub.close(opened[0]);
+    await closing;
     assert.equal(watchers.size, 0);
 });
 

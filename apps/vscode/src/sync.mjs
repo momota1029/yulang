@@ -1,7 +1,7 @@
 // One explicit entry, one verified plan and one guarded write. The
 // helper owns conversion and merging, including for split manuscripts.
 import { execFile } from "node:child_process";
-import { access, realpath } from "node:fs/promises";
+import { access, lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 
@@ -120,7 +120,7 @@ function diffs(vscode, context) {
 // asking the helper to read the new revision.
 export function subscriptions(vscode, context, check) {
     const { workspace, window } = vscode;
-    const timers = new Map(), documents = new Map(), directories = new Map();
+    const timers = new Map(), documents = new Map(), directories = new Map(), tracking = new Map();
     let disposed = false;
     const opened = uri => workspace.textDocuments.some(d => d.uri.toString() === uri.toString());
     function schedule(uri) {
@@ -138,6 +138,7 @@ export function subscriptions(vscode, context, check) {
         clearTimeout(timers.get(id));
         timers.delete(id);
         documents.delete(id);
+        tracking.delete(id);
         prune();
     }
     function prune() {
@@ -154,18 +155,41 @@ export function subscriptions(vscode, context, check) {
             if (doc.files.has(name)) schedule(doc.uri);
         }
     }
-    function track(uri, root, inputs) {
+    async function track(uri, root, inputs) {
         if (disposed || !opened(uri)) return;
         // Fold case for matching Windows notifications only. RelativePattern
         // needs the spelling of the actual directory, including its drive.
         const files = new Set(), folders = new Map();
-        for (const input of inputs) {
-            const file = join(root, input), dir = dirname(file);
+        // A missing figure may arrive with its entire directory. Watch
+        // the first missing component, then descend on the next status.
+        // Share one asynchronous lookup per directory in this pass.
+        const existing = new Map();
+        const document = key(uri.fsPath);
+        tracking.set(document, existing);
+        await Promise.all(inputs.map(async input => {
+            const rel = relative(root, join(root, input));
+            if (!rel || isAbsolute(rel) || rel === ".." || rel.startsWith(".." + sep)) return;
+            // Descend from the workspace. A nested path can be a real
+            // directory even when one of its ancestors is a symlink.
+            let dir = root, file;
+            const parts = rel.split(sep);
+            for (const [i, part] of parts.entries()) {
+                file = join(dir, part);
+                if (i === parts.length - 1) break;
+                if (!existing.has(file)) {
+                    existing.set(file, lstat(file).then(info => info.isDirectory(), () => false));
+                }
+                if (!await existing.get(file)) break;
+                dir = file;
+            }
             files.add(key(file));
             if (!folders.has(key(dir))) folders.set(key(dir), dir);
-        }
-        const previous = documents.get(key(uri.fsPath));
-        documents.set(key(uri.fsPath), { uri, folders, files });
+        }));
+        if (tracking.get(document) !== existing) return;
+        tracking.delete(document);
+        if (disposed || !opened(uri)) return;
+        const previous = documents.get(document);
+        documents.set(document, { uri, folders, files });
         for (const [id, dir] of folders) {
             if (directories.has(id)) continue;
             const watcher = workspace.createFileSystemWatcher(new vscode.RelativePattern(dir, "*"));
@@ -183,6 +207,7 @@ export function subscriptions(vscode, context, check) {
         for (const timer of timers.values()) clearTimeout(timer);
         for (const watcher of directories.values()) watcher.dispose();
         timers.clear();
+        tracking.clear();
         directories.clear();
         documents.clear();
     }
@@ -266,7 +291,7 @@ export function registerSync(vscode, context) {
                 const path = relative(root, file).split(sep).join("/");
                 const status = await invoke(server, { root, path, action:"status" });
                 if (status.status !== "tracked") { watcher.close(uri); return; }
-                watcher.track(uri, root, status.inputs);
+                await watcher.track(uri, root, status.inputs);
                 const id = key(join(root, status.draft));
                 if (!status.changed.length && !status.missing.length) { seen.delete(id); return; }
                 if (status.version === seen.get(id)) return;
