@@ -53,6 +53,14 @@ Play the chord or watch either video here. The bell clip includes sound.
 
 </ProjectPreview>
 
+<ProjectPreview project="sprites">
+
+[Catch the flashing gem](./sprites.md)
+
+**Game** · Click the gem to score a point. Change the camera zoom and see how the game tracks your clicks.
+
+</ProjectPreview>
+
 </div>
 
 ## More projects to explore

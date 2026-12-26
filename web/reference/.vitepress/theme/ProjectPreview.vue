@@ -24,6 +24,10 @@ const output = computed(() => {
       return { path: media + "target", format: "PNG", label: ja
         ? "山の上で月が太陽に重なるゲーム画面を拡大"
         : "Enlarge the game frame showing the moon crossing the sun above the mountains." };
+    case "sprites":
+      return { path: media + "gems", format: "PNG", label: ja
+        ? "得点は6。左から2番目のタイルで宝石が光るゲーム画面を拡大"
+        : "Enlarge the game frame with six points and a gem on the second tile from the left." };
     case "first-music":
       return { path: media + "chord", format: "WAV", label: ja
         ? "同じ和音をkeys、glassの順に再生" : "One chord on keys, then glass" };

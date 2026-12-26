@@ -69,13 +69,13 @@ The [build script](./build.mjs) generates `lookup.json` and the section mapping 
 
 ## Update a project in the gallery
 
-Each [tutorial](./en/reference/gallery.md) has a single `yulang-fragment` block with the full program.
+Each chapter in the [gallery](./en/reference/gallery.md) has a single `yulang-fragment` block with the full program.
 [The build](./build.mjs) writes it to `examples/` under each edition's base URL, using the filename in [projects.mjs](./projects.mjs).
 The same download appears on the tutorial and gallery pages.
 Keep the other examples short and pair each `yulang` block with its output as usual.
 
 When the program changes, run the downloaded file following the tutorial and refresh the corresponding files in [previews](./previews/).
-The PDFs, the bell video, and their thumbnails use the edition's language. The game frame, chord audio, and silent video are shared.
-For Solar Snap, the preview shows the drawing at 1.28 seconds with no keys pressed.
+The PDFs, the bell video, and their thumbnails use the edition's language. The game frames, chord audio, and silent video are shared.
+For Solar Snap, the preview shows the drawing at 1.28 seconds with no keys pressed. For `gems.png`, click six gems and capture the 600 × 360 window.
 The audio image shows the waveform of `chord.wav`, and the video posters show `scene.mp4` at 1.86 seconds and `echo-*.mp4` at frame 11 (counting from zero).
 Check playback and downloads in both editions after building.

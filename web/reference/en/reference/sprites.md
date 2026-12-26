@@ -4,6 +4,8 @@ A **sprite** is a picture that `std::game` can draw repeatedly.
 You can test animation timing, pointer coordinates, and playback speed without opening a window.
 In the desktop example, click a flashing gem as it moves across five tiles to score points.
 
+<ProjectPreview />
+
 ## Build a sprite from a palette and strings with `pixels`
 
 `pixels palette rows` reads strings from top to bottom, one character per pixel.
@@ -199,3 +201,5 @@ say $log.current
 Adding 30 pushes out the initial 0, so `replay_start` goes back to 10.
 Advancing to 20 with `replay_step` leaves the original `$log.current` at 30.
 [NIGHT POST](https://github.com/momota1029/yulang/blob/main/examples/window/night_post.yu) saves the step count used for animation timing along with the plane’s height and tilt.
+
+Try more games and videos in the [project gallery](./gallery.md).

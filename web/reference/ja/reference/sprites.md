@@ -4,6 +4,8 @@
 絵の切り替え、クリック位置の変換、時間の計算はウィンドウを開かずに試せる。
 デスクトップの例では、5枚のタイルの上で光る宝石をクリックして得点を増やす。
 
+<ProjectPreview />
+
 ## `pixels`でパレットと文字列から絵を作る
 
 `pixels palette rows`は文字列を上から1行ずつ読み、1文字を1画素にする。
@@ -195,3 +197,5 @@ say $log.current
 30を追加すると最初の0が押し出されるので、`replay_start`で戻れるのは10までである。
 `replay_step`で20に進めても、元の`$log.current`は30のまま残る。
 [『NIGHT POST』](https://github.com/momota1029/yulang/blob/main/examples/window/night_post.yu)は時刻の計算に使う更新回数を、機体の高さや傾きと一緒に保存する。
+
+ほかのゲームや動画は[作品集](./gallery.md)から試せる。

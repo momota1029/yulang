@@ -53,6 +53,14 @@
 
 </ProjectPreview>
 
+<ProjectPreview project="sprites">
+
+[光る宝石を追いかける](./sprites.md)
+
+**ゲーム** · 宝石をクリックして得点を伸ばそう。カメラの倍率を変えても同じ場所を狙えるだろうか。
+
+</ProjectPreview>
+
 </div>
 
 ## 次に試す作品
