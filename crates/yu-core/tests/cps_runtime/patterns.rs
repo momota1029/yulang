@@ -514,6 +514,19 @@ say: outside (check {t: :f emit,})",
 }
 
 #[test]
+fn tagged_record_aliases_preserve_the_numeric_payload_view() {
+    check(
+        r"type number = float
+type state = {tag: :ready | :some number}
+type packet = {payload: state}
+pub read(x:packet) = case x.payload.tag: :ready -> 0.0, :some v -> v
+say: read {payload: {tag: :some 7,},}
+say: read {payload: {tag: :ready,},}",
+        "7.0\n0.0\n",
+    );
+}
+
+#[test]
 fn tagged_fields_preserve_presence_and_convert_only_the_selected_tag() {
     check(
         r"pub read(r:{state?: :{a, b int}}) = case r:

@@ -250,7 +250,7 @@ fn record_source(group: Node) -> Result<Source, Diagnostic> {
         } else if tokens(&ty).next().is_some()
             || !matches!(
                 ty.first_child().map(|child| child.kind()),
-                Some(K::NamedRecordType | K::ParenthesizedTypeGroup)
+                Some(K::NamedRecordType | K::ParenthesizedTypeGroup | K::PolymorphicVariantType)
             )
             || ty.children().count() != 1
         {

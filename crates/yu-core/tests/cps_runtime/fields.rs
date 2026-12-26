@@ -222,3 +222,37 @@ say t[1]"#,
         "[1.0, -0.0]\n[A, B]\n[001.00, -0]\n[A, 001.00, bad]\n",
     );
 }
+
+#[test]
+fn tagged_record_aliases_use_the_payload_type_from_the_declaring_module() {
+    use yu_core::effect::nominal::syntax::script::RunTarget;
+    let src = r"mod origin:
+    my type number = float
+    pub type state = {tag: :ready | :some number}
+type number = str
+type packet = {payload: origin::state}
+pub read(x:packet) = case x.payload.tag: :ready -> 0.0, :some v -> v
+say: read {payload: {tag: :some 7,},}
+say: read {payload: {tag: :ready,},}";
+    let lib = Prelude::standard().unwrap();
+    // Linked type aliases currently require the script path. Check
+    // the ordinary selector too, including the declaration's scope.
+    for prefer_registers in [false, true] {
+        let mut bytes = Vec::new();
+        lib.run_selected(
+            src.into(),
+            None,
+            false,
+            prefer_registers,
+            |target| match target {
+                RunTarget::Script(p, _) => p.run_with_host(&mut bytes, 65536, Host::Preview),
+                RunTarget::Registers(p) => {
+                    p.run_to(&mut bytes, 65536)?;
+                    Ok(Vec::new())
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(bytes, b"7.0\n0.0\n");
+    }
+}

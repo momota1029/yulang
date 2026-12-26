@@ -410,6 +410,49 @@ fn empty_record_annotations_do_not_change_operation_packets() {
 }
 
 #[test]
+fn a_record_alias_resolves_closed_tag_fields_at_the_declaration() {
+    let src = "mod origin:
+    my type number = float
+    pub type state = {tag: :ready | :some number}
+type number = str
+type packet = {payload: origin::state}
+pub read(x:packet) = case x.payload.tag: :ready -> 0.0, :some v -> v
+read {payload: {tag: :some 7,},}
+read {payload: {tag: :ready,},}";
+    assert_eq!(run(src), ["7.0", "0.0"]);
+    let (_, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [(
+            "read".into(),
+            Some("{payload: {tag: :ready | :some float}} -> float".into())
+        )]
+    );
+
+    for src in [
+        "type never_tag = {tag?: :{}}\nmy f(x:never_tag) = x\nmy bad() = f {tag: :ready,}",
+        "type state = {tag: :{ready, some int}}\nmy bad():state = {tag: :some false,}",
+        "type state = {tag: :a int}\nmy f(x:state) = x\nmy bad() = f {tag: :other,}",
+    ] {
+        let err = compile(src).err().expect(src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+    for src in [
+        "type row = {tag: :some row}\n0",
+        "type row = {tag: :some missing}\n0",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+    let src = "type row = {tag: :ready | :ready}\n0";
+    let err = compile(src).err().expect(src);
+    assert_eq!(err.cause, Cause::Duplicate("ready".into()));
+    assert_eq!(err.range.start, src.rfind("ready").unwrap());
+}
+
+#[test]
 fn record_aliases_check_uses_without_creating_values() {
     let declarations = "type payload = {value?:int}\n";
     for (suffix, cause, site) in [
