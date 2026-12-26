@@ -89,3 +89,36 @@ fn invalid_audio_fails_before_opening_a_device() {
     truncated.pop();
     assert!(Voice::wav(&format!("100 0 {}", STANDARD.encode(truncated))).is_err());
 }
+
+#[test]
+fn a_full_chord_ending_on_a_buffer_boundary_frees_all_slots() {
+    let (tx, rx) = async_channel::bounded(VOICES);
+    let mut voices = Vec::with_capacity(VOICES);
+    let clip = STANDARD.encode(wav(1, &[8192; 8]));
+    for i in 0..VOICES {
+        let voice = if i % 2 == 0 {
+            Voice::tone("440 1 25 0").unwrap()
+        } else {
+            Voice::wav(&format!("100 0 {clip}")).unwrap()
+        };
+        tx.try_send(voice).unwrap();
+    }
+    mix(&mut [0.0f32; 8], 1, 8000, &rx, &mut voices);
+    for _ in 0..VOICES {
+        tx.try_send(Voice::wav(&format!("12.5 0 {clip}")).unwrap())
+            .unwrap();
+    }
+    let mut next = [0.0f32; 8];
+    mix(&mut next, 1, 8000, &rx, &mut voices);
+    assert_eq!(next, [0.5; 8]);
+}
+
+#[test]
+fn closing_during_device_startup_silences_queued_sounds() {
+    let (tx, rx) = async_channel::bounded(1);
+    tx.try_send(Voice::tone("500 100 25 0").unwrap()).unwrap();
+    drop(tx);
+    let mut buffer = [0u16; 64];
+    mix(&mut buffer, 2, 8000, &rx, &mut Vec::new());
+    assert_eq!(buffer, [32768; 64]);
+}

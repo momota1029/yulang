@@ -3,30 +3,37 @@
 mod voice;
 pub(super) use voice::Voice;
 
-use std::cell::OnceCell;
-
 use async_channel::{Receiver, Sender};
 use cpal::{
     FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
+use gpui::{BackgroundExecutor, Task};
 
 #[derive(Default)]
-pub(super) struct Speaker(OnceCell<Option<Output>>);
+pub(super) struct Speaker(Option<Output>);
 
 impl Speaker {
-    pub(super) fn play(&self, voice: Voice) {
-        let output = self.0.get_or_init(|| match Output::open() {
-            Ok(output) => Some(output),
-            Err(error) => {
-                eprintln!("window: audio unavailable, continuing silently ({error})");
-                None
-            }
+    pub(super) fn play(&mut self, voice: Voice, executor: &BackgroundExecutor) {
+        let output = self.0.get_or_insert_with(|| {
+            let (send, receive) = async_channel::bounded(VOICES);
+            // Device discovery can block. The window owns both the sender
+            // and the task retaining the stream for as long as it is open.
+            let task = executor.spawn(async move {
+                if receive.is_closed() {
+                    return None;
+                }
+                match Output::open(receive) {
+                    Ok(stream) => Some(stream),
+                    Err(error) => {
+                        eprintln!("window: audio unavailable, continuing silently ({error})");
+                        None
+                    }
+                }
+            });
+            Output { send, _task: task }
         });
-        if let Some(output) = output {
-            // A slow or disconnected device must never hold up a frame.
-            let _ = output.send.try_send(voice);
-        }
+        let _ = output.send.try_send(voice);
     }
 }
 
@@ -34,17 +41,16 @@ const VOICES: usize = 16;
 
 struct Output {
     send: Sender<Voice>,
-    _stream: Stream,
+    _task: Task<Option<Stream>>,
 }
 
 impl Output {
-    fn open() -> Result<Self, String> {
+    fn open(receive: Receiver<Voice>) -> Result<Stream, String> {
         let device = cpal::default_host()
             .default_output_device()
             .ok_or("no default audio output")?;
         let config = device.default_output_config().map_err(|e| e.to_string())?;
-        let (send, receive) = async_channel::bounded(VOICES);
-        let stream = match config.sample_format() {
+        match config.sample_format() {
             SampleFormat::F32 => start::<f32>(&device, config.into(), receive),
             SampleFormat::F64 => start::<f64>(&device, config.into(), receive),
             SampleFormat::I16 => start::<i16>(&device, config.into(), receive),
@@ -53,11 +59,7 @@ impl Output {
             SampleFormat::U16 => start::<u16>(&device, config.into(), receive),
             format => return Err(format!("unsupported sample format {format}")),
         }
-        .map_err(|e| e.to_string())?;
-        Ok(Self {
-            send,
-            _stream: stream,
-        })
+        .map_err(|e| e.to_string())
     }
 }
 
@@ -90,6 +92,13 @@ fn mix<T: SizedSample + FromSample<f32>>(
     pending: &Receiver<Voice>,
     voices: &mut Vec<Voice>,
 ) {
+    // A close may race device startup. Never drain a closed window's
+    // pending sounds into a late callback.
+    if pending.is_closed() {
+        buffer.fill(T::EQUILIBRIUM);
+        return;
+    }
+    voices.retain(|v| !v.finished(rate));
     for _ in 0..VOICES {
         let Ok(voice) = pending.try_recv() else { break };
         if voices.len() < VOICES {

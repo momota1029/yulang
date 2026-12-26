@@ -59,7 +59,7 @@ impl View {
     ) {
         match action {
             Command::Sound(voice) => {
-                self.speaker.play(voice);
+                self.speaker.play(voice, cx.background_executor());
                 let _ = reply.send(Ok(String::new()));
             }
             Command::Present(picture) => {

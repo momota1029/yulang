@@ -80,12 +80,22 @@ impl Voice {
         })
     }
 
+    pub(super) fn finished(&self, rate: u32) -> bool {
+        match &self.source {
+            Source::Tone { ms, .. } => self.frame * 1000 >= u64::from(*ms) * u64::from(rate),
+            Source::Clip {
+                stereo,
+                rate: source,
+            } => self.frame * u64::from(*source) >= stereo.len() as u64 * u64::from(rate),
+        }
+    }
+
     pub(super) fn next(&mut self, rate: u32) -> Option<[f32; 2]> {
+        if self.finished(rate) {
+            return None;
+        }
         let [left, right] = match &self.source {
             Source::Tone { hz, ms } => {
-                if self.frame * 1000 >= u64::from(*ms) * u64::from(rate) {
-                    return None;
-                }
                 let t = self.frame as f64 / f64::from(rate);
                 let attack = (t * 500.).min(1.);
                 let decay = 1. - t * 1000. / f64::from(*ms);
@@ -100,7 +110,7 @@ impl Voice {
                 // of callback sizes and never accumulates fractional drift.
                 let at = self.frame * u64::from(*source);
                 let i = (at / u64::from(rate)) as usize;
-                let a = stereo.get(i)?;
+                let a = &stereo[i];
                 let b = stereo.get(i + 1).unwrap_or(a);
                 let t = (at % u64::from(rate)) as f32 / rate as f32;
                 std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t)
