@@ -9,6 +9,9 @@ pub act pointer:
     pub read: bool -> (int, int)
 pub act cursor:
     pub position: () -> (int, int)
+pub struct key_state {held:list str, pressed:list str, released:list str}
+pub act keyboard:
+    pub sample: () -> (list str,list str,list str)
 pub act animation:
     pub tick: () -> int
 pub act speaker:
@@ -67,6 +70,10 @@ pub hover() =
 
 pub next_frame() = animation::tick()
 
+pub poll_keys() =
+    my (held,pressed,released) = keyboard::sample()
+    key_state {held,pressed,released}
+
 // The host speaks only at this boundary. Dropping the current resumption
 // on close also ends a script that is waiting for its first click.
 my exchange message = std::window::host::surface::exchange message
@@ -80,7 +87,12 @@ my position raw =
     if ok: (number x, number y)
     else: builtin::abort "window: invalid position"
 
-my drive(body: [screen,pointer,cursor,animation,speaker] _) = catch body:
+my names raw = if raw == "": [] else: builtin::str_split raw " "
+my keys raw = case builtin::str_split raw "\t":
+    [down,press,release] -> (names down,names press,names release)
+    _ -> builtin::abort "window: invalid keyboard sample"
+
+my drive(body: [screen,pointer,cursor,keyboard,animation,speaker] _) = catch body:
     screen::paint drawing, k ->
         my answer = exchange: "present " + drawing
         if answer == "closed": () else: drive: k()
@@ -90,6 +102,9 @@ my drive(body: [screen,pointer,cursor,animation,speaker] _) = catch body:
     cursor::position(), k ->
         my answer = exchange "hover"
         if answer == "closed": () else: drive: k: position answer
+    keyboard::sample(), k ->
+        my answer = exchange "keys"
+        if answer == "closed": () else: drive: k: keys answer
     animation::tick(), k ->
         my answer = exchange "frame"
         if answer == "closed": () else: drive: k: number answer
@@ -101,7 +116,7 @@ my drive(body: [screen,pointer,cursor,animation,speaker] _) = catch body:
         if answer == "closed": () else: drive: k()
     _ -> ()
 
-pub window(width:int, height:int, body:[screen,pointer,cursor,animation,speaker] _) =
+pub window(width:int, height:int, body:[screen,pointer,cursor,keyboard,animation,speaker] _) =
     my ready = exchange: "open " + width.show + " " + height.show
     if ready == "closed": ()
     else:

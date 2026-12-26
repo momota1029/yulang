@@ -2,6 +2,7 @@
 //! A suspended operation owns its reply. Closing the view drops the reply
 //! even if the script was waiting for input or an animation frame.
 mod audio;
+mod keys;
 mod paint;
 mod view;
 
@@ -110,6 +111,7 @@ enum Command {
     Click,
     Poll,
     Hover,
+    Keys,
     Frame,
     Close,
 }
@@ -126,6 +128,7 @@ impl Command {
             "click" => Ok(Self::Click),
             "poll" => Ok(Self::Poll),
             "hover" => Ok(Self::Hover),
+            "keys" => Ok(Self::Keys),
             "frame" => Ok(Self::Frame),
             "close" => Ok(Self::Close),
             _ => match message.split_once(' ') {
@@ -166,6 +169,7 @@ mod tests {
             "open 640 0",
             "open 1 2 3",
             "hover 1",
+            "keys a",
             "frame 1",
             "present 2 2",
             "present 1 1\tbroken",

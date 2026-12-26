@@ -125,4 +125,38 @@ theorem game_clock (intervals : List Nat) (carry : Nat) (small : carry < 10) :
     · omega
     · exact later.2.2 n member
 
+/-- One logical key between keyboard samples. A loss of focus supplies
+the same level as a key-up event. Repeated levels produce no edge. -/
+structure Key where
+  held : Bool
+  pressed : Bool
+  released : Bool
+
+def Key.change (s : Key) (down : Bool) : Key :=
+  ⟨down, s.pressed || (!s.held && down), s.released || (s.held && !down)⟩
+
+def Key.sample (s : Key) : Key × Key := (s, ⟨s.held, false, false⟩)
+
+/-- A sample reports the last level and each direction of change seen
+since the previous sample, even when the two endpoint levels agree.
+Only the level carries over to the next interval. -/
+theorem key_sample (s : Key) (levels : List Bool) :
+    let (seen, next) := (levels.foldl Key.change s).sample
+    let edges := (s.held :: levels).zip levels
+    seen.held = levels.getLastD s.held ∧
+    seen.pressed = (s.pressed || edges.contains (false, true)) ∧
+    seen.released = (s.released || edges.contains (true, false)) ∧
+    next = ⟨seen.held, false, false⟩ := by
+  induction levels generalizing s with
+  | nil => simp [Key.sample]
+  | cons level rest ih =>
+    obtain ⟨held, pressed, released⟩ := s
+    specialize ih (Key.change ⟨held, pressed, released⟩ level)
+    cases held <;> cases level <;>
+      simpa [Key.change, Key.sample, List.getLast?_cons] using ih
+
+theorem key_tap :
+    ([true, false].foldl Key.change ⟨false, false, false⟩).sample =
+      (⟨false, true, true⟩, ⟨false, false, false⟩) := rfl
+
 end Yulang.WindowTrace

@@ -1,12 +1,12 @@
 use std::{collections::VecDeque, rc::Rc, time::Instant};
 
 use gpui::{
-    App, Bounds, ContentMask, Context, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent,
-    Pixels, Point, Size, Window, WindowBounds, WindowHandle, WindowOptions, canvas, div, point,
-    prelude::*, px, rgb, size,
+    App, Bounds, ContentMask, Context, FocusHandle, KeyDownEvent, KeyUpEvent, MouseButton,
+    MouseDownEvent, Pixels, Point, Size, Window, WindowBounds, WindowHandle, WindowOptions, canvas,
+    div, point, prelude::*, px, rgb, size,
 };
 
-use super::{Command, Picture, Reply, audio::Speaker};
+use super::{Command, Picture, Reply, audio::Speaker, keys::Keys};
 
 pub(super) struct View {
     focus: FocusHandle,
@@ -14,6 +14,7 @@ pub(super) struct View {
     extent: Size<Pixels>,
     picture: Option<Rc<Picture>>,
     speaker: Speaker,
+    keys: Keys,
     pointer_inside: bool,
     clicks: VecDeque<(u32, u32)>,
     waiting: Option<Reply>,
@@ -33,12 +34,19 @@ pub(super) fn open(width: u16, height: u16, cx: &mut App) -> Result<WindowHandle
                 cx.new(|cx| {
                     let focus = cx.focus_handle();
                     focus.focus(window, cx);
+                    cx.observe_window_activation(window, |view: &mut View, window, _| {
+                        if !window.is_window_active() {
+                            view.keys.blur();
+                        }
+                    })
+                    .detach();
                     View {
                         focus,
                         start: Instant::now(),
                         extent,
                         picture: None,
                         speaker: Speaker::default(),
+                        keys: Keys::default(),
                         pointer_inside: false,
                         clicks: VecDeque::new(),
                         waiting: None,
@@ -69,6 +77,9 @@ impl View {
                 self.picture = Some(Rc::new(picture));
                 cx.notify();
                 let _ = reply.send(Ok(String::new()));
+            }
+            Command::Keys => {
+                let _ = reply.send(Ok(self.keys.sample()));
             }
             Command::Hover => {
                 // GPUI retains the last position on exit. Remap at read time
@@ -118,11 +129,16 @@ impl Render for View {
             .size_full()
             .bg(rgb(0x111726))
             .track_focus(&self.focus)
-            .on_key_down(|event: &KeyDownEvent, window, _| {
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, _| {
                 if event.keystroke.key == "escape" {
                     window.remove_window();
+                } else if !event.is_held {
+                    view.keys.down(&event.keystroke.key);
                 }
-            })
+            }))
+            .on_key_up(cx.listener(|view, event: &KeyUpEvent, _, _| {
+                view.keys.up(&event.keystroke.key);
+            }))
             .on_mouse_move(cx.listener(|view, _, _, _| view.pointer_inside = true))
             .on_mouse_exit(cx.listener(|view, _, _, _| view.pointer_inside = false))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press))

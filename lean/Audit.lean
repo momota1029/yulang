@@ -2635,6 +2635,8 @@ run_cmd do
 #print axioms Yulang.WindowTrace.fifo
 #print axioms Yulang.WindowTrace.frame_count
 #print axioms Yulang.WindowTrace.game_clock
+#print axioms Yulang.WindowTrace.key_sample
+#print axioms Yulang.WindowTrace.key_tap
 #print axioms Yulang.ImpactTrace.accounting
 #print axioms Yulang.ImpactTrace.replay
 #print axioms Yulang.ImpactTrace.batching

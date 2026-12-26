@@ -2,7 +2,7 @@
 use std::mark::drawing::{
     *, point, pt, offset, ink, fill, paint, pen, circle, rect, line, polyline, polygon, text_at
 }
-use std::window::{*, tone, play_wav}
+use std::window::{*, tone, play_wav, key_state}
 use std::physics::{*, body, bounds, impact, arena, ball, peg}
 pub use point
 pub use pt
@@ -19,6 +19,7 @@ pub use polygon
 pub use text_at
 pub use tone
 pub use play_wav
+pub use key_state
 pub use body
 pub use bounds
 pub use impact
@@ -30,8 +31,15 @@ pub use peg
 // steps counts whole ticks, including time carried from previous frames.
 pub struct game_frame {
     width:int, height:int, time_ms:int, dt:float, steps:int,
-    mouse:opt point, click:opt point
+    mouse:opt point, click:opt point, keys:key_state
 }
+
+my includes(names:list str, key:str) = case names:
+    [] -> false
+    [name,..rest] -> name == key or includes rest key
+pub held(f:game_frame, key:str) = includes f.keys.held key
+pub pressed(f:game_frame, key:str) = includes f.keys.pressed key
+pub released(f:game_frame, key:str) = includes f.keys.released key
 
 pub background(f:game_frame, color) =
     fill color: rect(pt 0 0,pt f.width f.height)
@@ -70,5 +78,5 @@ pub game(width:int, height:int, render:game_frame -> [canvas,speaker,loop] _) =
             &previous = now
             &carry = clock.carry_ms
             my f = game_frame {width, height, time_ms:now, dt:clock.dt, steps:clock.steps,
-                                mouse:hover(), click:poll_click()}
+                                mouse:hover(), click:poll_click(), keys:poll_keys()}
             present: drawing width height: render f

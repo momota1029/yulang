@@ -47,6 +47,7 @@ fn skipped_frames_consume_input_and_time_but_do_not_publish_partial_pictures() {
     let mut times = [123, 132, 134, 284, 291, 295].into_iter();
     let mut clicks = 0;
     let mut positions = 0;
+    let mut samples = 0;
     let mut pictures = 0;
     let output = play(
         r#"use std::game::*
@@ -63,6 +64,10 @@ say $count"#,
             match request {
                 "open 320 200" => (),
                 "frame" => return times.next().unwrap().to_string(),
+                "keys" => {
+                    samples += 1;
+                    return "\t\t".into();
+                }
                 "hover" => {
                     positions += 1;
                     return "-1 -1".into();
@@ -73,6 +78,7 @@ say $count"#,
                 }
                 "close" => {
                     assert_eq!((positions, clicks, pictures), (6, 6, 4));
+                    assert_eq!(samples, 6);
                     done.set(true);
                 }
                 frame => {
@@ -113,6 +119,7 @@ fn tap_scores_the_trailing_edge_of_the_last_presented_disk() {
             match request {
                 "open 640 400" | "close" => (),
                 "frame" => return ["0", "50", "closed"][frames].into(),
+                "keys" => return "\t\t".into(),
                 "hover" => return "-1 -1".into(),
                 // x = 134 is inside the displayed radius of 27 at x = 160.
                 // The disk would have moved 8.7 pixels to the right by 50 ms.
@@ -144,6 +151,7 @@ fn tap_uses_the_click_for_scoring_and_the_current_pointer_for_highlighting() {
             match request {
                 "open 640 400" => (),
                 "frame" => return ["100", "100", "150", "closed"][frames].into(),
+                "keys" => return "\t\t".into(),
                 "hover" => return ["480 264", "-1 -1", "0 0"][frames].into(),
                 "poll" => return ["160 164", "160 164", "489 270"][frames].into(),
                 "close" => {
@@ -167,4 +175,33 @@ fn tap_uses_the_click_for_scoring_and_the_current_pointer_for_highlighting() {
     );
     assert!(closed.get());
     assert!(output.is_empty());
+}
+
+#[test]
+fn key_queries_share_one_sample_and_close_drops_the_waiter() {
+    let mut samples = [
+        "left right\tleft right space\tspace",
+        "left\t\tright",
+        "closed",
+    ]
+    .into_iter();
+    let output = play(
+        r#"use std::game::*
+game 300 180: \f ->
+    say "%{held f "right"} %{pressed f "right"} %{released f "right"}"
+    say "%{held f "space"} %{pressed f "space"} %{released f "space"}"
+    say: held f "r"
+    next"#,
+        move |request| match request {
+            "open 300 180" | "close" => String::new(),
+            "frame" => "0".into(),
+            "poll" | "hover" => "-1 -1".into(),
+            "keys" => samples.next().unwrap().into(),
+            other => panic!("unexpected request {other}"),
+        },
+    );
+    assert_eq!(
+        output,
+        "true true false\nfalse true true\nfalse\nfalse false true\nfalse false false\nfalse\n"
+    );
 }
