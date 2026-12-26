@@ -1,0 +1,17 @@
+// 測定間隔が一定でないとき、行番号で補った値と実際の時刻で補った値を比べる。
+use std::stats::dataframe::{dataframe, int_column, opt_float_column, str_column}
+use std::stats::frame_groups::*
+
+my site = str_column "site" ["A","B","A","A","B","B","A","B","A"]
+my minute = int_column "minute" [0,1,2,4,5,6,8,10,12]
+my reading = opt_float_column "reading"
+    [just 10.0,nil,nil,nil,just 2.0,nil,just 22.0,just 12.0,nil]
+my data = dataframe [site,minute,reading]
+
+my sites = data.grouped [0]
+my x = data.floats 2
+my even = sites.interpolate_rows x
+my timed = sites.interpolate_at (data.ints 1) x
+my comparison = data.with_column: even.as_column "by_row"
+my report = comparison.with_column: timed.as_column "by_time"
+print: report.format_delimited ","

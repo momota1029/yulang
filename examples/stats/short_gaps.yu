@@ -1,0 +1,15 @@
+// 前後に観測があり、欠損が連続 2 回までの区間だけをまとめて補う。
+use std::stats::dataframe::{dataframe, if_else, int_column, map_bool, opt_float_column}
+
+my step = int_column "step" [0,1,2,3,4,5,6,7,8,9,10]
+my level = opt_float_column "level"
+    [nil,just 10.0,nil,nil,just 16.0,nil,nil,nil,just 24.0,just 0.0,nil]
+my d = dataframe [step,level]
+my x = d.floats 1
+
+my width = x.gap_size
+my short = map_bool width: \n -> n < 3
+my filled = if_else short x.interpolate_rows x
+my measured = d.with_column: width.as_column "gap"
+my report = measured.with_column: filled.as_column "filled"
+print: report.format_delimited ","

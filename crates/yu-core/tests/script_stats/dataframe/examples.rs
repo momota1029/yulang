@@ -7,6 +7,81 @@ fn check_csv(program: &str, expected: &str) {
 }
 
 #[test]
+fn a_label_can_expire_after_two_items_or_on_a_shift_change() {
+    check_csv(
+        include_str!("../../../../../examples/stats/label_expiry.yu"),
+        r#""bench","item","note","age","label"
+"A","1","赤","0","赤"
+"B","1","","",""
+"A","2","","1","赤"
+"B","2","青","0","青"
+"A","3","","2","赤"
+"B","3","","1","青"
+"A","4","","3",""
+"A","5","黄","0","黄"
+"B","4","","",""
+"A","6","","1","黄"
+"#,
+    );
+}
+
+#[test]
+fn minutes_to_departure_differ_from_rows_and_the_final_wait_can_be_unknown() {
+    check_csv(
+        include_str!("../../../../../examples/stats/next_departure.yu"),
+        r#""stop","minute","departure","wait_minutes","rows_until"
+"A","0","","4","1"
+"B","1","","8","2"
+"A","4","4","0","0"
+"B","5","","4","1"
+"A","6","","1","1"
+"A","7","7","0","0"
+"B","9","9","0","0"
+"A","12","","",""
+"B","13","13","0","0"
+"#,
+    );
+}
+
+#[test]
+fn uneven_measurements_use_intervals_local_to_each_site() {
+    check_csv(
+        include_str!("../../../../../examples/stats/irregular_readings.yu"),
+        r#""site","minute","reading","by_row","by_time"
+"A","0","10.0","10.0","10.0"
+"B","1","","",""
+"A","2","","14.0","13.0"
+"A","4","","18.0","16.0"
+"B","5","2.0","2.0","2.0"
+"B","6","","7.0","4.0"
+"A","8","22.0","22.0","22.0"
+"B","10","12.0","12.0","12.0"
+"A","12","","",""
+"#,
+    );
+}
+
+#[test]
+fn a_long_gap_remains_completely_empty_even_at_its_edges() {
+    check_csv(
+        include_str!("../../../../../examples/stats/short_gaps.yu"),
+        r#""step","level","gap","filled"
+"0","","1",""
+"1","10.0","0","10.0"
+"2","","2","12.0"
+"3","","2","14.0"
+"4","16.0","0","16.0"
+"5","","3",""
+"6","","3",""
+"7","","3",""
+"8","24.0","0","24.0"
+"9","0.0","0","0.0"
+"10","","1",""
+"#,
+    );
+}
+
+#[test]
 fn free_items_short_stock_and_unknown_charges_are_distinct() {
     check_csv(
         include_str!("../../../../../examples/stats/derived_columns.yu"),
