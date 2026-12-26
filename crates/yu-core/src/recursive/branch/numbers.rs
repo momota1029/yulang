@@ -9,19 +9,21 @@ use std::{fmt, sync::Arc};
 
 pub use crate::interval::Rational;
 
-// A finite binary64 has at most 1074 fractional decimal digits.
-// Keep the decimal expansion identical to Fresh.Number.showFloat.
+// Fresh.Number.showFloat. An odd numerator over 2^k needs exactly k
+// decimal places because multiplying by 5^k leaves a final 5 for k > 0.
+// Integers and both signed zeros keep one fractional digit.
 pub(super) fn display(x: f64, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    if !x.is_finite() {
-        return write!(f, "{x}");
-    }
-    let exact = format!("{x:.1074}");
-    let digits = exact.trim_end_matches('0');
-    f.write_str(digits)?;
-    if digits.ends_with('.') {
-        f.write_str("0")?;
-    }
-    Ok(())
+    let bits = x.to_bits();
+    let fraction = bits & ((1 << 52) - 1);
+    let (significand, shift) = match ((bits >> 52) & 0x7ff) as i32 {
+        0x7ff => return write!(f, "{x}"),
+        0 if fraction == 0 => return write!(f, "{x:.1}"),
+        0 => (fraction, -1074),
+        exponent => (fraction | (1 << 52), exponent - 1023 - 52),
+    };
+    let power = shift + significand.trailing_zeros() as i32;
+    let places = (-power).max(1) as usize;
+    write!(f, "{x:.places$}")
 }
 
 impl Union {
@@ -234,4 +236,43 @@ pub(super) fn append(a: &str, b: &str) -> Value {
     s.push_str(a);
     s.push_str(b);
     Value::Text(s.into())
+}
+
+#[test]
+fn binary64_display_matches_the_full_decimal_expansion() {
+    fn check(bits: u64) {
+        for sign in [0, 1_u64 << 63] {
+            let x = f64::from_bits(bits | sign);
+            let expected = if x.is_finite() {
+                let mut digits = format!("{x:.1074}");
+                digits.truncate(digits.trim_end_matches('0').len());
+                if digits.ends_with('.') {
+                    digits.push('0');
+                }
+                digits
+            } else {
+                x.to_string()
+            };
+            assert_eq!(
+                Value::float(x).to_string(),
+                expected,
+                "{:016x}",
+                x.to_bits()
+            );
+        }
+    }
+
+    for x in [0.1, 3.125, 19.03125, f64::MAX, f64::INFINITY, f64::NAN] {
+        check(x.to_bits());
+    }
+    // Include zero, both sides of the normal boundary, powers of two,
+    // neighboring values and the transition to integer spacing.
+    for e in [0_u64, 1, 2, 510, 1022, 1023, 1024, 1074, 1075, 1076, 2046] {
+        for fraction in [0_u64, 1, 1 << 51, (1 << 52) - 1] {
+            check((e << 52) | fraction);
+        }
+    }
+    for bit in 0..52 {
+        check((1023_u64 << 52) | (1 << bit));
+    }
 }
