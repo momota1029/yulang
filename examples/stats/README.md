@@ -129,6 +129,8 @@ say: sample.aligned fit.fitted
 
 - [型付きの表・グループ集計・複数列での結合と予測](dataframe.md) ― `dataframe`、`frame_groups`、`frame_join`、`frame_reshape`、`frame_model`、`frame_responses`
 - [前後の行を比べる](dataframe.md#前後の行を比べる) ／ [同じグループの行を比べる](dataframe.md#グループごとに前後の行を比べる) ― `lag`、`lead`、`row_diff`、`changed`
+- [連続した区間に分ける](dataframe.md#同じ値が続いた区間ごとに集計する) ／ [群の端を取り出す](dataframe.md#群や区間の先頭と末尾を取り出す) ― `runs`、`split_before`、`first_rows`、`last_rows`
+- [列全体の累計](dataframe.md#その行までの合計や平均を求める) ／ [群や区間ごとの累計](dataframe.md#群や区間ごとに累計を取り直す) ― `running_sum`、`running_mean`、`scan_present`
 - [表の結合・縦横変換・欠損補完・交差検証](preparation.md) ― `frame`、`missing`、`validation`
 - [列の組ごとに欠測を除き、件数と相関を求める](preparation.md#列の組ごとに欠測を除く) ― `missing`
 - [列位置からモデルを組み立てて予測する](model_data.md) ― `model_data`
@@ -213,6 +215,10 @@ say: sample.aligned fit.fitted
 | pandas の `pd.NA` を使う文字列で `s.ne(s.shift())` | `s.changed 1` | [dataframe](dataframe.md#前後の行を比べる) |
 | `df.groupby("id", dropna=False)["x"].diff()` | `(d.grouped [0]).row_diff 1 x`（列 0 が `id`） | [frame_groups](dataframe.md#グループごとに前後の行を比べる) |
 | R の data.table で `DT[, prev := shift(x), by = id]` | `(d.grouped [0]).lag 1 x` で `prev` の値を作る（列 0 が `id`） | [frame_groups](dataframe.md#グループごとに前後の行を比べる) |
+| R の data.table で `rleid(state) - 1L` | `(d.runs [1]).codes`（列 1 が `state`） | [frame_groups](dataframe.md#同じ値が続いた区間ごとに集計する) |
+| pandas の `g = df.groupby("id", dropna=False)`、`g.cumcount()` | `my g = d.grouped [0]` として `g.row_index`（列 0 が `id`） | [frame_groups](dataframe.md#群や区間の先頭と末尾を取り出す) |
+| 上の `g.head(2)`、`g.tail(2)` | `g.first_rows 2`、`g.last_rows 2` | [frame_groups](dataframe.md#群や区間の先頭と末尾を取り出す) |
+| 上の `g["x"].cumsum()`、`g["x"].cummin()`、`g["x"].cummax()` | `g.running_sum x`、`g.running_min x`、`g.running_max x` | [frame_groups](dataframe.md#群や区間ごとに累計を取り直す) |
 | `np.cov(x, aweights=w)` / `np.cov(x, fweights=n)` | `weighted_variance w x` / `frequency_variance n x` | [weights](covariance.md) |
 | `matrixStats::weightedMedian(x,w)` / `matrixStats::weightedMad(x,w,constant=1)` | `weighted_median_r w x` / `weighted_mad_r w x` | [weights](covariance.md#同値の順序を-r-の-matrixstats-に合わせる) |
 | `tapply(x, group, median)` 相当の群別中央値 | `summarize_by median keys x`。水準は初出順 | `group` |
@@ -285,6 +291,10 @@ target/release/yulang run examples/stats/derived_columns.yu
 target/release/yulang run examples/stats/isolated_gaps.yu
 target/release/yulang run examples/stats/meter_readings.yu
 target/release/yulang run examples/stats/state_changes.yu
+target/release/yulang run examples/stats/state_runs.yu
+target/release/yulang run examples/stats/rainy_days.yu
+target/release/yulang run examples/stats/sessions.yu
+target/release/yulang run examples/stats/queue_lengths.yu
 target/release/yulang run examples/stats/features.yu
 target/release/yulang run examples/stats/glm.yu
 target/release/yulang run examples/stats/anova.yu
@@ -348,6 +358,10 @@ target/release/yulang run examples/stats/fit.yu
 | [前後の値から欠損を補う](isolated_gaps.yu) | 等間隔の記録で、両隣に実測値がある欠損だけを補間する |
 | [計器ごとの前日差](meter_readings.yu) | 計器別に累積値の差を取り、記録のない日をまたぐ差を除く |
 | [状態が変わるまでの時間](state_changes.yu) | 同じ状態の繰り返しを除き、機械ごとに次の変更時刻までの分数を求める |
+| [運転区間ごとの生産数](state_runs.yu) | 機械ごとに連続した運転と停止を区切り、生産数 0 と全件欠損を区別する |
+| [雨が続いた日数](rainy_days.yu) | 雨が降らなかった日と欠測日で区切り、雨が続いた日数と区間内の降水量の合計・平均を求める |
+| [訪問ごとの利用額](sessions.yu) | 利用者ごとに 30 分を超える空白で区切り、訪問ごとの最終時刻・操作数・合計額を出す |
+| [受付の待ち人数](queue_lengths.yu) | 待ち人数を 0 未満にしない更新式を渡し、受付ごとに現在の人数と過去最大の人数を求める |
 | [店舗別の評価](preparation.yu) | 店舗表を結合し、訓練店舗の価格の中央値で欠損を補って別の店舗を予測する |
 | [群の計算と前処理](features.yu) | 群内の順位を元の行へ戻し、頑健な尺度変換と主成分分析を組み合わせる |
 | [群ごとに傾きを変える](design.yu) | 対比と交互作用を学習時と同じ順に並べて予測区間を出す |

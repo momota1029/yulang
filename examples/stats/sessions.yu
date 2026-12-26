@@ -1,0 +1,20 @@
+// 同じ利用者の前回の操作から 30 分を超えたら次の訪問とする。
+use std::stats::dataframe::{dataframe, int_column, str_column}
+use std::stats::frame_groups::*
+
+my user = str_column "user" ["A","B","A","B","B","A","A","B","A"]
+my minute = int_column "minute" [0,2,10,32,63,41,47,70,80]
+my amount = int_column "amount" [0,20,30,0,40,12,8,5,0]
+my events = (dataframe [user,minute,amount]).arrange [ascending 1]
+
+my by_user = events.grouped [0]
+my gap = by_user.row_diff 1: events.ints 1
+my visits = by_user.split_before: gap.matching: \minutes -> minutes > 30
+my spent = visits.running_sum: events.ints 2
+my counted = events.with_column: visits.group_size.as_column "events"
+my report = counted.with_column: spent.as_column "spent"
+
+// 各訪問の最後の操作だけを取り、終了時刻の順で表示する。
+my last_event = visits.reverse_index.matching: \i -> i == 0
+my ends = (report.filter_rows last_event).select_columns_at [0,1,3,4]
+print: ends.format_delimited ","
