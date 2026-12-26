@@ -167,19 +167,7 @@ pub enum Hyperlink {
     Web(std::sync::Arc<str>),
 }
 
-pub fn web_address(address: &str) -> bool {
-    // Keep both PDF actions and the TeX exporter on the same input subset.
-    // URI fragments are allowed (http::Uri itself discards them).
-    address.len() <= 4096
-        && address
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-._~:/?#[]@!$&'()*+,;=%".contains(&b))
-        && address.parse::<http::Uri>().is_ok_and(|u| {
-            matches!(u.scheme_str(), Some("https" | "http"))
-                && u.host().is_some_and(|h| !h.is_empty())
-                && u.authority().is_some_and(|a| !a.as_str().contains('@'))
-        })
-}
+pub use crate::typeset::web_address;
 
 /// The class skip before an AMS block. Explicit paragraph spacing, title
 /// material and the interior of a multi-line formula remain fixed.
