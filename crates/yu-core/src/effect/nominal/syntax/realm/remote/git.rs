@@ -44,10 +44,14 @@ fn prefix(library: &str) -> &'static str {
     }
 }
 
-pub(super) fn discover(http: &Client, library: &str) -> Result<Advertisement, Error> {
+pub(super) fn discover(
+    http: &Client,
+    library: &str,
+    restore: Option<&str>,
+) -> Result<Advertisement, Error> {
     let path = format!("{}/info/refs?service=git-upload-pack", prefix(library));
     let data = http.required(&path, None, INDEX_LIMIT)?;
-    wire::advertisement(&data).map_err(|e| Error::invalid(Path::new(library), e))
+    wire::advertisement(&data, restore).map_err(|e| Error::invalid(Path::new(library), e))
 }
 
 fn receive(
@@ -74,7 +78,7 @@ pub(super) fn download(
     let ad = match advertised {
         Some(ad) => ad,
         None => {
-            discovered = discover(http, library)?;
+            discovered = discover(http, library, Some(commit))?;
             &discovered
         }
     };

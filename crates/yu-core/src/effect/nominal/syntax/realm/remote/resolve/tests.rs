@@ -1,8 +1,9 @@
+mod git_restore;
 mod server;
 use super::*;
 use crate::effect::nominal::syntax::Prelude;
 use server::Server;
-use std::{fs, process::Command, sync::Arc};
+use std::{fs, sync::Arc};
 
 fn check(s: &Server, source: &str, access: Access, save: bool) -> String {
     fs::write(&s.file, source).unwrap();
@@ -169,73 +170,6 @@ fn fixed_static_artifacts_are_checked_before_publication() {
     );
     assert_eq!(s.take(), ["/demo/yulang.json"]);
     assert_eq!(fs::read(&path).unwrap(), before);
-}
-
-#[test]
-fn only_404_selects_public_git_and_the_lock_preserves_its_commit() {
-    let s = Server::new();
-    let repo = s.root.join("git");
-    fs::create_dir_all(&repo).unwrap();
-    let git = |args: &[&str]| {
-        let out = Command::new("git")
-            .current_dir(&repo)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", repo.join("no-config"))
-            .args(["-c", "user.name=Test", "-c", "user.email=test@example.org"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
-        String::from_utf8(out.stdout).unwrap()
-    };
-    git(&["init", "--quiet", "--template=", "."]);
-    fs::write(repo.join("realm.toml"), "[realm]\nname=\"theme\"\n").unwrap();
-    fs::write(repo.join("colors.yu"), "pub palette=4\n").unwrap();
-    git(&["add", "realm.toml", "colors.yu"]);
-    git(&["commit", "-qm", "test"]);
-    git(&["tag", "-a", "-m", "tag", "v1.9.12"]);
-    let commit = git(&["rev-parse", "HEAD"]);
-    let source = format!("use {}/git/colors::palette v1.9\nsay palette\n", s.host);
-    assert_eq!(check(&s, &source, Access::Missing, true), "4\n");
-    let saved = fs::read_to_string(s.dir.path().join("yulang.lock")).unwrap();
-    assert!(saved.contains(commit.trim_end()) && saved.contains("\"method\": \"git\""));
-    assert_eq!(
-        s.take(),
-        [
-            "/git/yulang.json",
-            "/git/info/refs?service=git-upload-pack",
-            "/git/git-upload-pack"
-        ]
-    );
-    assert_eq!(check(&s, &source, Access::Missing, false), "4\n");
-    assert!(s.take().is_empty());
-    s.evict();
-    assert_eq!(check(&s, &source, Access::Missing, false), "4\n");
-    assert_eq!(
-        s.take(),
-        [
-            "/git/info/refs?service=git-upload-pack",
-            "/git/git-upload-pack"
-        ]
-    );
-    fs::write(repo.join("colors.yu"), "pub palette=5\n").unwrap();
-    git(&["commit", "-qam", "different"]);
-    git(&["tag", "-f", "v1.9.12"]);
-    let mut plan = s.plan(Access::Refresh);
-    assert!(matches!(
-        Library::default().remote(
-            &mut plan,
-            &format!("{}/git", s.host),
-            "colors",
-            Some("v1.9")
-        ),
-        Err(Error::Changed { .. })
-    ));
-    assert_eq!(s.take(), ["/git/info/refs?service=git-upload-pack"]);
-    assert_eq!(
-        fs::read_to_string(s.dir.path().join("yulang.lock")).unwrap(),
-        saved
-    );
 }
 
 #[test]

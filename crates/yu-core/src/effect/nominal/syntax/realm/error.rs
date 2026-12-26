@@ -28,6 +28,11 @@ pub enum Error {
         found: String,
     },
     Unavailable(String),
+    Restore {
+        name: String,
+        version: String,
+        cause: Box<Self>,
+    },
     Conflict(PathBuf),
     Outside(PathBuf),
 }
@@ -79,6 +84,14 @@ impl fmt::Display for Error {
             Self::Unavailable(request) => write!(
                 f,
                 "no matching remote release for {request}. Use 'yulang fetch FILE' with network access to install dependencies"
+            ),
+            Self::Restore {
+                name,
+                version,
+                cause,
+            } => write!(
+                f,
+                "yulang.lock requires {name} {version}. Could not restore the recorded release. {cause}"
             ),
             Self::Conflict(path) => write!(
                 f,

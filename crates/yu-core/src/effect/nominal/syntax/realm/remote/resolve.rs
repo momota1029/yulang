@@ -97,8 +97,22 @@ impl Library {
                 let source = expected
                     .as_ref()
                     .ok_or_else(|| Error::Unavailable(library.into()))?;
-                let snapshot =
-                    shelf.download(&session.client(library)?, library, &version, source)?;
+                let snapshot = shelf
+                    .download(&session.client(library)?, library, &version, source)
+                    .map_err(|e| {
+                        if !matches!(e, Error::Changed { .. })
+                            && lock.access == Access::Missing
+                            && lock.pinned_source(library, qualifier).is_some()
+                        {
+                            Error::Restore {
+                                name: library.into(),
+                                version: version.clone(),
+                                cause: Box::new(e),
+                            }
+                        } else {
+                            e
+                        }
+                    })?;
                 lock.verify(
                     LibraryName::Remote(library),
                     &version,
@@ -184,7 +198,9 @@ impl Shelf {
         }
         if self.index.is_none() {
             let index = Index::discover(&session.client(library)?, library, fixed.map(|(_, s)| s))?;
-            lock.verify_advertised(library, &index.entries)?;
+            if lock.access == Access::Refresh {
+                lock.verify_advertised(library, &index.entries)?;
+            }
             self.index = Some(Rc::new(index));
         }
         let index = self.index.as_ref().unwrap();
@@ -260,7 +276,7 @@ impl Index {
                 ));
             }
         }
-        let git = git::discover(http, library)?;
+        let git = git::discover(http, library, None)?;
         Ok(Self::new(git.entries(), Some(git)))
     }
 }

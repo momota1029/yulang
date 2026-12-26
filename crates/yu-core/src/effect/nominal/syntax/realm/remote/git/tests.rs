@@ -62,7 +62,7 @@ fn native_git_supplies_both_tag_forms_and_a_shallow_checked_source_tree() {
     run(&["tag", "-a", "-m", "release", "v1.9.13"]);
     run(&["tag", "1.9.13"]);
     run(&["tag", "-a", "-m", "annotated", "1.9.14-rc.1"]);
-    let ad = wire::advertisement(&refs(root)).unwrap();
+    let ad = wire::advertisement(&refs(root), None).unwrap();
     let names: Vec<_> = ad.entries().keys().map(Version::to_string).collect();
     assert_eq!(names, ["1.9.12", "1.9.13", "1.9.14-rc.1"]);
     let head = String::from_utf8(run(&["rev-parse", "HEAD"])).unwrap();
@@ -82,7 +82,7 @@ fn native_git_supplies_both_tag_forms_and_a_shallow_checked_source_tree() {
     }
     run(&["tag", "1.9.12"]);
     assert!(matches!(
-        wire::advertisement(&refs(root)),
+        wire::advertisement(&refs(root), None),
         Err("conflicting Git tags for the same release")
     ));
 }
@@ -100,7 +100,7 @@ fn reject_incomplete_or_error_packets_and_never_treat_server_text_as_a_pack() {
     ] {
         assert!(wire::pack(data).is_err(), "{data:?}");
     }
-    assert!(wire::advertisement(b"not a Git response").is_err());
+    assert!(wire::advertisement(b"not a Git response", None).is_err());
     assert_eq!(prefix("github.com/team/name"), ".git");
     assert_eq!(prefix("github.com/team/name.git"), "");
     assert_eq!(prefix("example.org/team/name"), "");

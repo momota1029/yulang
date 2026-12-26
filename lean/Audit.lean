@@ -3617,6 +3617,7 @@ run_cmd do
 #print axioms Yulang.RemoteRealms.restoreExact
 #print axioms Yulang.RemoteRealms.rejectChangedCache
 #print axioms Yulang.RemoteRealms.offlineIndependent
+#print axioms Yulang.RemoteRealms.restoreGit_iff
 #print axioms Yulang.RemoteRealms.fetchPreserves
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.preceding
 #print axioms Yulang.UnifiedInference.QualifiedExecution.OpenedNames.forward

@@ -5,7 +5,7 @@ use semver::Version;
 use std::collections::BTreeMap;
 type Result<T> = std::result::Result<T, &'static str>;
 
-pub(super) fn advertisement(mut data: &[u8]) -> Result<Advertisement> {
+pub(super) fn advertisement(mut data: &[u8], restore: Option<&str>) -> Result<Advertisement> {
     if read(&mut data)?.trim_ascii_end() != b"# service=git-upload-pack"
         || !read(&mut data)?.is_empty()
     {
@@ -74,6 +74,12 @@ pub(super) fn advertisement(mut data: &[u8]) -> Result<Advertisement> {
         let commit = peeled.remove(&(v.clone(), name)).unwrap_or(object);
         if object.len() != length || commit.len() != length {
             return Err("unexpected Git object format");
+        }
+        // When restoring a pin, refs are only a way to request an
+        // annotated tag object for this commit. Other tags do not select
+        // the release, even if their current version names conflict.
+        if restore.is_some_and(|wanted| wanted != commit) {
+            continue;
         }
         let tag = Tag {
             object: object.into(),

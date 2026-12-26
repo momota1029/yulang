@@ -134,6 +134,28 @@ theorem offlineIndependent (pin : Pin) (cached x y : Option Pin) :
     restore .offline pin cached x = restore .offline pin cached y := by
   simp [restore, contact]
 
+/-- With a cold store, use the recorded repository and object id directly.
+    Tags are inputs to release selection, never to this lookup. A server
+    that no longer offers the object returns none. -/
+def restoreGit (pin : Pin) (byCommit : Library → String → Option Pin) : Option Pin :=
+  match pin.source with
+  | .git id => restore .missing pin none (byCommit pin.library id)
+  | .site _ => none
+
+theorem restoreGit_iff (pin actual : Pin) (id : String) (h : pin.source = .git id)
+    (byCommit : Library → String → Option Pin) :
+    restoreGit pin byCommit = some actual ↔
+      byCommit pin.library id = some pin ∧ actual = pin := by
+  unfold restoreGit
+  rw [h]
+  cases reply : byCommit pin.library id with
+  | none => simp [restore, contact, reply]
+  | some found =>
+    by_cases ok : found = pin
+    · subst found
+      simp [restore, contact, reply, eq_comm]
+    · simp [restore, contact, reply, ok]
+
 /-- Acquiring candidates is separate from publishing a new lock. -/
 inductive Operation where
   | fetch | run | lock

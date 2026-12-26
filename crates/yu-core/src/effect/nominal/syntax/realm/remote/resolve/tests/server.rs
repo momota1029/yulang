@@ -166,11 +166,19 @@ fn serve(mut s: StreamOwned<ServerConnection, TcpStream>, root: &Path, calls: &M
                 .env("GIT_CONFIG_GLOBAL", root.join("no-config"))
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
                 .spawn()
                 .unwrap();
             child.stdin.take().unwrap().write_all(&body).unwrap();
             let result = child.wait_with_output().unwrap();
-            assert!(result.status.success());
+            if !result.status.success() {
+                // upload-pack can fail after sending an ERR packet if the
+                // requested object has disappeared from the repository.
+                assert!(
+                    !listing && result.stdout.get(4..8) == Some(b"ERR "),
+                    "{result:?}"
+                );
+            }
             let mut bytes = Vec::new();
             if listing {
                 bytes.extend_from_slice(b"001e# service=git-upload-pack\n0000");
