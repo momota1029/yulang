@@ -14,6 +14,7 @@ pub(super) struct View {
     extent: Size<Pixels>,
     picture: Option<Rc<Picture>>,
     speaker: Speaker,
+    pointer_inside: bool,
     clicks: VecDeque<(u32, u32)>,
     waiting: Option<Reply>,
 }
@@ -38,6 +39,7 @@ pub(super) fn open(width: u16, height: u16, cx: &mut App) -> Result<WindowHandle
                         extent,
                         picture: None,
                         speaker: Speaker::default(),
+                        pointer_inside: false,
                         clicks: VecDeque::new(),
                         waiting: None,
                     }
@@ -68,6 +70,13 @@ impl View {
                 cx.notify();
                 let _ = reply.send(Ok(String::new()));
             }
+            Command::Hover => {
+                // GPUI retains the last position on exit. Remap at read time
+                // because the viewport or picture may have changed since a move.
+                let cursor = (self.pointer_inside && window.is_window_hovered())
+                    .then(|| window.mouse_position());
+                let _ = reply.send(Ok(hover_reply(self.extent, window.viewport_size(), cursor)));
+            }
             Command::Click | Command::Poll => {
                 if let Some((x, y)) = self.clicks.pop_front() {
                     let _ = reply.send(Ok(format!("{x} {y}")));
@@ -90,6 +99,7 @@ impl View {
     }
 
     fn press(&mut self, event: &MouseDownEvent, window: &mut Window, _: &mut Context<Self>) {
+        self.pointer_inside = true;
         let Some((x, y)) = position(self.extent, window.viewport_size(), event.position) else {
             return;
         };
@@ -113,6 +123,8 @@ impl Render for View {
                     window.remove_window();
                 }
             })
+            .on_mouse_move(cx.listener(|view, _, _, _| view.pointer_inside = true))
+            .on_mouse_exit(cx.listener(|view, _, _, _| view.pointer_inside = false))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
             .child(
                 canvas(
@@ -147,9 +159,16 @@ fn fit(extent: Size<Pixels>, area: Bounds<Pixels>) -> Bounds<Pixels> {
     )
 }
 
-fn position(extent: Size<Pixels>, size: Size<Pixels>, press: Point<Pixels>) -> Option<(u32, u32)> {
+fn hover_reply(extent: Size<Pixels>, size: Size<Pixels>, cursor: Option<Point<Pixels>>) -> String {
+    match cursor.and_then(|p| position(extent, size, p)) {
+        Some((x, y)) => format!("{x} {y}"),
+        None => "-1 -1".into(),
+    }
+}
+
+fn position(extent: Size<Pixels>, size: Size<Pixels>, cursor: Point<Pixels>) -> Option<(u32, u32)> {
     let view = fit(extent, Bounds::new(Point::default(), size));
-    let offset = press - view.origin;
+    let offset = cursor - view.origin;
     if offset.x < px(0.)
         || offset.y < px(0.)
         || offset.x >= view.size.width
@@ -166,6 +185,22 @@ fn position(extent: Size<Pixels>, size: Size<Pixels>, press: Point<Pixels>) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hover_tracks_the_current_drawing_and_clears_on_exit_or_in_the_bars() {
+        let drawing = size(px(640.), px(360.));
+        let cursor = Some(point(px(200.5), px(100.5)));
+        assert_eq!(hover_reply(drawing, drawing, cursor), "200 100");
+        assert_eq!(
+            hover_reply(drawing, size(px(1600.), px(720.)), cursor),
+            "20 50"
+        );
+        assert_eq!(
+            hover_reply(drawing, size(px(2000.), px(720.)), cursor),
+            "-1 -1"
+        );
+        assert_eq!(hover_reply(drawing, drawing, None), "-1 -1");
+    }
 
     #[test]
     fn bars_are_not_clickable_and_the_picture_scales_with_the_window() {

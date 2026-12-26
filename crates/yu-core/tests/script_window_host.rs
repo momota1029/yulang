@@ -325,6 +325,75 @@ say "done""#,
 }
 
 #[test]
+fn invalid_overlays_never_reach_the_window() {
+    for (width, opacity, reason) in [
+        (90, 0.5, "size"),
+        (100, -0.1, "opacity"),
+        (100, 1.1, "opacity"),
+    ] {
+        let script = compile(&format!(
+            r#"use std::window::*
+use std::mark::drawing::*
+my tile w = drawing w 50: fill ink(90,100,200): circle(pt 20 20,5)
+window 100 50:
+    present_overlay(tile 100,tile {width},{opacity})"#
+        ));
+        with_window_host(
+            |request| {
+                assert_eq!(request, "open 100 50");
+                Ok(String::new())
+            },
+            || {
+                assert!(
+                    matches!(output(&script, Host::Native), Err(RunError::Abort(msg)) if msg.contains(reason))
+                )
+            },
+        );
+    }
+}
+
+#[test]
+fn cursor_samples_are_independent_of_clicks_and_close_discards_the_waiter() {
+    let script = compile(
+        r#"use std::window::*
+my peek() = case hover():
+    nil -> say "outside"
+    just p -> say "%{p.x} %{p.y}"
+window 400 300:
+    peek()
+    peek()
+    case poll_click():
+        just p -> say "%{p.x} %{p.y}"
+        nil -> say "lost click"
+    peek()
+    say "after close"
+say "done""#,
+    );
+    let mut replies = [
+        ("open 400 300", ""),
+        ("hover", "-1 -1"),
+        ("hover", "225 95"),
+        ("poll", "62 70"),
+        ("hover", "closed"),
+        ("close", ""),
+    ]
+    .into_iter();
+    with_window_host(
+        move |request| {
+            let (expected, answer) = replies.next().unwrap();
+            assert_eq!(request, expected);
+            Ok(answer.into())
+        },
+        || {
+            assert_eq!(
+                output(&script, Host::Native).unwrap(),
+                b"outside\n225.0 95.0\n62.0 70.0\ndone\n"
+            );
+        },
+    );
+}
+
+#[test]
 fn a_pin_rings_once_on_impact_even_when_presenting_the_same_instant_again() {
     use std::{cell::Cell, rc::Rc};
     let script = compile(include_str!("../../../examples/window/chimes.yu"));
@@ -345,6 +414,7 @@ fn a_pin_rings_once_on_impact_even_when_presenting_the_same_instant_again() {
                     return Ok(time.to_string());
                 }
                 "poll" if lit_frames == 3 => "closed",
+                "hover" => "-1 -1",
                 "poll" => "-1 -1",
                 "close" => {
                     assert_eq!(sounds, 1);
@@ -399,6 +469,7 @@ fn one_drop_can_light_three_pins_including_a_quiet_glancing_hit() {
                     "174 120"
                 }
                 "poll" if elapsed >= 2000 => "closed",
+                "hover" => "-1 -1",
                 "poll" => "-1 -1",
                 "close" => {
                     assert!(last.contains(" 3 / 5"));
@@ -425,4 +496,151 @@ fn one_drop_can_light_three_pins_including_a_quiet_glancing_hit() {
         || assert!(output(&script, Host::Native).unwrap().is_empty()),
     );
     assert!(closed.get());
+}
+
+#[test]
+fn chimes_can_pin_a_second_lane_without_dropping_or_changing_the_board() {
+    use std::{cell::Cell, rc::Rc};
+    let script = compile(include_str!("../../../examples/window/chimes.yu"));
+    let finished = Rc::new(Cell::new(false));
+    let done = finished.clone();
+    let mut base = String::new();
+    let mut frames = 0;
+    with_window_host(
+        move |message| {
+            let reply = match message {
+                "open 800 520" => "",
+                "frame" => "0",
+                // Pin the first lane while its forecast is still growing.
+                "hover" if frames == 0 || frames == 12 => "174 480",
+                "hover" => "625 120",
+                "poll" if frames == 1 || frames == 13 => "174 480",
+                "poll" if frames == 14 => "closed",
+                "poll" => "-1 -1",
+                "close" => {
+                    done.set(true);
+                    ""
+                }
+                req => {
+                    let (board, guides) =
+                        req.split_once("\tA ").expect("expected a silent preview");
+                    if frames == 0 {
+                        base = board.to_owned();
+                    }
+                    assert_eq!(base, board);
+                    frames += 1;
+                    assert!(frames <= 14);
+                    if frames == 12 {
+                        assert_eq!(guides.matches(" L ").count(), 60);
+                        assert!(guides.contains(" M 174.0 126.0 L "));
+                        assert!(guides.contains(" M 625.0 126.0 L "));
+                    }
+                    if frames == 13 {
+                        assert_eq!(guides.matches(" L ").count(), 30, "same lane drawn twice");
+                    }
+                    if frames == 14 {
+                        assert!(!guides.contains(" M 174.0 126.0 L "));
+                    }
+                    ""
+                }
+            };
+            Ok(reply.into())
+        },
+        || assert!(output(&script, Host::Native).unwrap().is_empty()),
+    );
+    assert!(finished.get());
+}
+
+#[test]
+fn chimes_previews_silently_then_hits_each_predicted_point_on_a_real_drop() {
+    use std::{cell::Cell, rc::Rc};
+    fn xy(pair: &str) -> (f64, f64) {
+        let mut fields = pair.split_whitespace();
+        (
+            fields.next().unwrap().parse().unwrap(),
+            fields.next().unwrap().parse().unwrap(),
+        )
+    }
+    let script = compile(include_str!("../../../examples/window/chimes.yu"));
+    let checked = Rc::new(Cell::new(0));
+    let samples = checked.clone();
+    let mut frames = 0;
+    let mut elapsed = 0;
+    let mut path = Vec::new();
+    let mut sounds = Vec::new();
+    with_window_host(
+        move |message| {
+            let reply = match message {
+                "open 800 520" => "",
+                // Freeze the live clock while aiming, then play at 40 ms a frame.
+                "frame" => {
+                    if !path.is_empty() {
+                        elapsed += 40;
+                    }
+                    return Ok(elapsed.to_string());
+                }
+                "hover" if elapsed > 0 => "-1 -1",
+                "hover" if frames == 0 => "625 200",
+                "hover" => "174 120",
+                "poll" if elapsed == 1200 => "closed",
+                "poll" if frames == 12 => "174 120",
+                "poll" => "-1 -1",
+                "close" => {
+                    assert_eq!(sounds, [392., 145., 740.]);
+                    ""
+                }
+                req if req.starts_with("tone ") => {
+                    assert!(elapsed > 0, "preview emitted a sound");
+                    sounds.push(
+                        req.split_whitespace()
+                            .nth(1)
+                            .unwrap()
+                            .parse::<f32>()
+                            .unwrap(),
+                    );
+                    ""
+                }
+                req => {
+                    assert!(req.starts_with("present 800.0 520.0\t"));
+                    frames += 1;
+                    assert!(frames <= 42);
+                    if elapsed == 0 {
+                        assert!(req.contains(" 0 / 5") && req.contains(" +0"));
+                        let (_, overlay) = req.split_once("\tA ").unwrap();
+                        if frames == 12 {
+                            let line = overlay.split('\t').nth(1).unwrap();
+                            path = line
+                                .split_once(" M ")
+                                .unwrap()
+                                .1
+                                .split(" L ")
+                                .map(xy)
+                                .collect();
+                            assert_eq!(path.len(), 31);
+                            assert_eq!(path[0], (174., 126.));
+                        }
+                    } else {
+                        assert!(!req.contains("\tA "), "stale guide outside the drawing");
+                        // The coral marble's path begins at its rightmost point.
+                        let ball = req
+                            .split('\t')
+                            .find(|p| p.contains(" 255 116 90 "))
+                            .unwrap();
+                        let (right, y) = xy(ball.split_once(" M ").unwrap().1);
+                        let (px, py) = path[elapsed / 40];
+                        assert!(
+                            (right - 14. - px).abs() < 1e-6 && (y - py).abs() < 1e-6,
+                            "at {elapsed} ms expected ({px}, {py}), got ({}, {y})",
+                            right - 14.
+                        );
+                        samples.set(samples.get() + 1);
+                    }
+                    ""
+                }
+            };
+            Ok(reply.into())
+        },
+        || assert!(output(&script, Host::Native).unwrap().is_empty()),
+    );
+    assert_eq!(checked.get(), 30);
 }

@@ -30,6 +30,16 @@ fn records_preserve_geometry_paint_order_and_label_spaces() {
 }
 
 #[test]
+fn overlay_opacity_follows_the_base_drawing() {
+    let text = "T 0 0 12 14 15 16 start Ready";
+    let pic = Picture::parse(100., 80., &format!("{text}\tA 0.625\t{text}")).unwrap();
+    assert!(matches!(
+        pic.items.as_slice(),
+        [Item::Text { .. }, Item::Opacity(0.625), Item::Text { .. }]
+    ));
+}
+
+#[test]
 fn rejects_malformed_commands_before_painting_any_part_of_a_frame() {
     let ok = "T 0 0 12 14 15 16 start Ready";
     for n in [0., -1., f32::NAN, f32::INFINITY] {
@@ -38,6 +48,10 @@ fn rejects_malformed_commands_before_painting_any_part_of_a_frame() {
     }
     for bad in [
         "",
+        "A -0.01",
+        "A 1.01",
+        "A NaN",
+        "A 0.6 junk",
         "T 0 0 NaN 14 15 16 end x",
         "T 0 0 10 14 15 16 end a\nb",
         "T 0 0 10 14 15 16 bad x",

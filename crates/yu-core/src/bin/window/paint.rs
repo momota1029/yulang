@@ -44,8 +44,10 @@ impl Picture {
             return;
         }
         let at = |[x, y]: [f32; 2]| bounds.origin + point(px(x * scale), px(y * scale));
+        let mut opacity = 1.0;
         for item in &self.items {
             match item {
+                Item::Opacity(value) => opacity = *value,
                 Item::Path {
                     width,
                     ink,
@@ -65,7 +67,7 @@ impl Picture {
                             }
                         }
                         if let Ok(path) = builder.build() {
-                            window.paint_path(path, rgb(color));
+                            window.paint_path(path, rgb(color).opacity(opacity));
                         }
                     };
                     if let Some(color) = fill {
@@ -91,7 +93,7 @@ impl Picture {
                     let run = TextRun {
                         len: text.len(),
                         font: window.text_style().font(),
-                        color: rgb(*ink).into(),
+                        color: rgb(*ink).opacity(opacity).into(),
                         ..Default::default()
                     };
                     let line =

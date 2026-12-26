@@ -109,6 +109,7 @@ enum Command {
     Sound(audio::Voice),
     Click,
     Poll,
+    Hover,
     Frame,
     Close,
 }
@@ -124,6 +125,7 @@ impl Command {
         match message {
             "click" => Ok(Self::Click),
             "poll" => Ok(Self::Poll),
+            "hover" => Ok(Self::Hover),
             "frame" => Ok(Self::Frame),
             "close" => Ok(Self::Close),
             _ => match message.split_once(' ') {
@@ -163,6 +165,7 @@ mod tests {
             "open -1 100",
             "open 640 0",
             "open 1 2 3",
+            "hover 1",
             "frame 1",
             "present 2 2",
             "present 1 1\tbroken",

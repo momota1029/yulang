@@ -1,7 +1,9 @@
-//! The P and T records produced by std::mark::drawing. A game object can
+//! P and T come from std::mark::drawing. A sets the opacity of subsequent
+//! records in this frame for std::window::present_overlay. A game object can
 //! straddle the viewport edge, so paper layout's containment check does not
 //! apply here. The GPUI canvas clips the commands to the viewport.
 pub(super) enum Item {
+    Opacity(f32),
     Path {
         width: f32,
         ink: u32,
@@ -29,6 +31,13 @@ pub(super) enum Segment {
 pub(super) fn parse(record: &str) -> Result<Item, &'static str> {
     let mut f = Fields(record);
     match f.word()? {
+        "A" => {
+            let opacity = f.number()?;
+            if !f.0.is_empty() || !(0.0..=1.0).contains(&opacity) {
+                return Err("expected an opacity in [0,1]");
+            }
+            Ok(Item::Opacity(opacity))
+        }
         "P" => f.path(),
         "T" => {
             let anchor = f.point()?;
@@ -51,7 +60,7 @@ pub(super) fn parse(record: &str) -> Result<Item, &'static str> {
                 text: f.0.to_owned(),
             })
         }
-        _ => Err("expected a path (P) or text (T)"),
+        _ => Err("expected a path (P), text (T) or opacity (A)"),
     }
 }
 
