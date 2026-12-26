@@ -28,9 +28,16 @@ pub(crate) fn parse_column<'a>(
 pub(crate) fn required<'a>(
     items: impl ExactSizeIterator<Item = Option<&'a str>>,
 ) -> Option<Vec<f64>> {
+    required_with(items, number)
+}
+
+fn required_with<T>(
+    items: impl ExactSizeIterator<Item = Option<T>>,
+    parse: impl Fn(T) -> Option<(f64, bool)>,
+) -> Option<Vec<f64>> {
     let mut values = Vec::with_capacity(items.len());
     for field in items {
-        let Some((value, true)) = number(field?) else {
+        let Some((value, true)) = parse(field?) else {
             return Some(Vec::new());
         };
         values.push(value);
@@ -39,8 +46,21 @@ pub(crate) fn required<'a>(
 }
 
 pub(in super::super) fn required_list(list: &List) -> Option<List> {
-    let values = if let Some(fields) = list.fields() {
-        required(fields.map(Some))?
+    let values = if let Some((text, spans)) = list.field_spans() {
+        required_with(spans.map(Some), |span| {
+            let n = span.len();
+            if (2..=8).contains(&n) && span.end >= 8 {
+                // One full read ending at the field boundary, even for
+                // short fields. Leading bytes are masked before validation.
+                let bytes = &text.as_bytes()[..span.end];
+                let word = u64::from_be_bytes(*bytes.last_chunk()?);
+                short::word(n, bytes[span.start], word)
+                    .map(|x| (x, true))
+                    .or_else(|| extended(&text[span]))
+            } else {
+                number(&text[span])
+            }
+        })?
     } else {
         required(list.slice().iter().map(|item| match item {
             Value::Text(s) => Some(s.as_ref()),
@@ -246,6 +266,46 @@ mod tests {
         for missing in ["", "NA", "12..3"] {
             let items = ["-3", "5.25", missing, "9"];
             assert!(required(items.into_iter().map(Some)).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn shared_word_reads_mask_adjacent_cells_in_projected_columns() {
+        let cases = [
+            "-0",
+            "12",
+            "+.3",
+            "4.50",
+            "1.2345",
+            "1234567",
+            "-1234567",
+            "1e-3",
+            "2.",
+            "3",
+            "123456789",
+        ];
+        // Exercise both shared ASCII boundaries and general UTF-8 ranges.
+        for prefix in ["!xyz99", "犬前"] {
+            let mut input = "a,b\n".to_owned();
+            for n in 0..512 {
+                input.push_str(&format!("{prefix},{}\n", cases[n % cases.len()]));
+            }
+            let (sizes, cells) = List::table(&input.into(), ",").unwrap();
+            let column = cells.project(&sizes, 1).unwrap();
+            let parsed = required_list(&column).unwrap();
+            let expected = cases
+                .iter()
+                .cycle()
+                .take(512)
+                .map(|s| Value::float(extended(s).unwrap().0))
+                .collect::<Vec<_>>();
+            assert_eq!(parsed.slice(), expected);
+        }
+        for bad in ["NA", "--7", ".+", "x.4", "1.e+"] {
+            let (sizes, cells) =
+                List::table(&format!("id,n\nprefix,12\nprefix,{bad}\n").into(), ",").unwrap();
+            let column = cells.project(&sizes, 1).unwrap();
+            assert_eq!(required_list(&column).unwrap().len(), 0);
         }
     }
 

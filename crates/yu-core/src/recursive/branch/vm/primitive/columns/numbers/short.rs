@@ -12,8 +12,6 @@ pub(super) fn parse(bytes: &[u8]) -> Option<f64> {
     if n == 1 {
         return first.is_ascii_digit().then(|| f64::from(first - b'0'));
     }
-    let negative = first == b'-';
-    let len = n - usize::from(negative | (first == b'+'));
     // The overlapping reads agree byte for byte. Exclude the sign.
     let word = if n >= 4 {
         let a = u32::from_be_bytes(*bytes.first_chunk()?);
@@ -24,6 +22,15 @@ pub(super) fn parse(bytes: &[u8]) -> Option<f64> {
         let b = u16::from_be_bytes(*bytes.last_chunk()?);
         (u64::from(a) << (8 * (n - 2))) | u64::from(b)
     };
+    self::word(n, first, word)
+}
+
+// Only the last n bytes belong to the field. They may include a sign.
+#[inline(always)]
+pub(super) fn word(n: usize, first: u8, word: u64) -> Option<f64> {
+    debug_assert!((2..=8).contains(&n));
+    let negative = first == b'-';
+    let len = n - usize::from(negative | (first == b'+'));
     let digits = (word ^ 0x3030_3030_3030_3030) & (u64::MAX >> (8 * (8 - len)));
 
     // Digit bytes are now 0..9. Adding 0x76 sets the high bit for

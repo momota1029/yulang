@@ -61,8 +61,16 @@ impl Fields {
             .get_or_init(|| self.iter().map(|s| Value::Text(s.into())).collect())
     }
 
+    fn spans(&self) -> impl ExactSizeIterator<Item = Range<usize>> {
+        (0..self.len).map(|i| {
+            self.cells
+                .get(self.start + i * self.stride)
+                .expect("validated field range")
+        })
+    }
+
     fn iter(&self) -> impl ExactSizeIterator<Item = &str> {
-        (0..self.len).map(|i| self.get(i).expect("validated field range"))
+        self.spans().map(|span| &self.text[span])
     }
 
     // Both callers select a nonempty subsequence of this visible list.
@@ -117,6 +125,17 @@ impl List {
             return None;
         }
         Some(fields.window(width + pos, width, rows.len() - 1))
+    }
+
+    // Keep the whole backing slice available for bounded word reads
+    // while projecting only the spans visible in this window.
+    pub(in super::super) fn field_spans(
+        &self,
+    ) -> Option<(&str, impl ExactSizeIterator<Item = Range<usize>>)> {
+        let Node::Fields(fields) = self.0.as_deref()? else {
+            return None;
+        };
+        Some((&fields.text, fields.spans()))
     }
 
     pub(in super::super) fn fields(&self) -> Option<impl ExactSizeIterator<Item = &str>> {
@@ -177,6 +196,8 @@ mod tests {
             panic!()
         };
         assert!(!widths.expanded());
+        let (text, spans) = middle.field_spans().unwrap();
+        assert_eq!(spans.map(|s| &text[s]).collect::<Vec<_>>(), ["NA"]);
         assert_eq!(middle.slice(), [Value::Text("NA".into())]);
         lazy(&items);
         lazy(&column);
