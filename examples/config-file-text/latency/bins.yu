@@ -1,0 +1,38 @@
+// Print aggregate rows only. Each accepted line updates one bucket.
+// Bucket 100 also holds longer requests, with the ORIGINAL duration.
+use std::text::parse::*
+
+my files = case args::get():
+    [] -> builtin::abort "少なくとも一つのログを指定してください。"
+    paths -> paths
+my path(text: str) = std::text::path::of_bytes:std::text::str::to_bytes text
+my blank: list (int, int) = []
+my $bins = (0..<101).fold blank (\xs i -> xs + [(0,0)])
+
+my segment (s: str) =
+    not (s == "" or s.contains " " or s.contains "\t" or s.contains "\r" or s.contains "\n")
+my collect count (line: str) = case line:
+    ~"GET /api/{name = ..} took :duration ms{ending = ..}"
+        if segment name and (ending == "" or ending == "\n" or ending == "\r\n") ->
+        case duration.to_int:
+            just ms if not (ms < 0) ->
+                my i = if ms < 100: ms else: 100
+                my (n, total) = $bins[i]
+                &bins[i] = (n+1, total+ms)
+                count+1
+            _ -> count
+    _ -> count
+
+my add_file n filename = std::io::file::fold_lines (path filename) n collect
+my count = files.fold 0 add_file
+if count == 0: builtin::abort "集計できる GET /api/ の行がありません。"
+else:
+    // Descend so each entry to the right already includes every later bin.
+    for j in 0..<100:
+        my i = 99-j
+        my (n,total) = $bins[i]
+        my (more,extra) = $bins[i+1]
+        &bins[i] = (n+more,total+extra)
+    for i in 0..<101:
+        my (n,total) = $bins[i]
+        say "%{i}|%{n}|%{total}"

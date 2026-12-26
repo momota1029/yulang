@@ -1,0 +1,94 @@
+// The only input to the typesetter is a table of integer aggregates.
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::jlreq::{*, figure}
+
+my path = std::text::path::of_bytes:std::text::str::to_bytes "yumark-choice.txt"
+my choice = if std::io::file::is_file path: std::io::file::read_text path else: "41 ms"
+my limit = case choice:
+    ~":digits ms" -> case digits.to_int:
+        just n if not (n < 0 or n > 100) -> n
+        _ -> builtin::abort "下限は 0 から 100 まで。"
+    _ -> builtin::abort "41 ms のように指定してください。"
+my read (s: str) = case s.to_int:
+    just n if not (n < 0) -> n
+    _ -> builtin::abort "件数と合計には 0 以上の整数を指定してください。"
+my empty: list (int,int) = []
+my add data (line: str) = case line.trim_end.split "|":
+    [""] -> data
+    [t,n,total] if read t == builtin::length data -> data + [(read n,read total)]
+    _ -> builtin::abort "行の形式は下限|件数|合計の順。"
+my rows = (resource::read "bins.txt").lines.fold empty add
+my validate (i: int) =
+    my (n,s) = rows[i]
+    if i == 100: not (s < 100*n) and (n > 0 or s == 0)
+    else:
+        my (next,total) = rows[i+1]
+        not (n < next) and s-total == i*(n-next)
+my points = if builtin::length rows == 101:
+    my (n,_) = rows[0]
+    if n > 0 and (0..<101).fold true (\ok i -> ok and validate i): rows
+    else: builtin::abort "件数または応答時間の合計が一致しません。"
+else: builtin::abort "下限 0 から 100 までの 101 行が必要です。"
+
+my summary (count,total) = {count:count,total:total}
+my size = (summary points[0]).count
+my now = summary points[limit]
+my numeral(n: int) = math {mathml:"<mn>%{n}</mn>",}
+my selected = numeral limit
+my n = numeral size
+my k = numeral now.count
+my s = numeral now.total
+
+my curve() =
+    my navy = ink 24 54 76
+    my green = ink 0 112 106
+    my orange = ink 181 78 30
+    my grey = ink 193 206 216
+    my x(i: int) = 2550 + 192*i
+    my y(i: int) =
+        my (num,_) = points[i]
+        6440-builtin::int_div(5440*num,size)
+    my step path i = if y(i-1) == y i: path
+        else: path + [pt(x i,y(i-1)),pt(x i,y i)]
+    my line_points = (1..<101).fold [pt(x 0,y 0)] step + [pt(x 100,y 100)]
+    drawing 23300 8350:
+        for j in 0..<5:
+            my at = 1000+1360*j
+            text_at(size=850, ink=navy, align="end", pt(1900,at+270), (100-25*j).show)
+            paint pen(width=38, grey):line(pt(x 0,at),pt(x 100,at))
+        for i in 0..<6:
+            my t = 20*i
+            text_at(size=880, ink=navy, pt(x t,7680), t.show)
+            paint pen(width=38, grey):line(pt(x t,6440),pt(x t,6690))
+        paint pen(width=98,green):polyline line_points
+        paint pen(width=72,dash=122,gap=97,orange):line(pt(x limit,580),pt(x limit,6690))
+        paint solid(orange):ellipse(pt(x limit,y limit),196,196)
+
+write_japanese(em=12, leading=21, chars=36, lines=31, manuscript::get())
+
+...
+
+遅い応答の下限を$1$ミリ秒上げたら、何件が集計から外れるだろう。
+
+記録から読み取れた GET リクエストは$\n;$件。応答時間を整数のミリ秒で表す。$t$ミリ秒以上かかった件数を$N(t)$、その割合を$S(t)$、該当する応答時間の合計を$T(t)$ミリ秒としよう。
+
+\figure:tail[下限（ミリ秒）と該当する割合（％）]{\curve()}
+
+$$
+S(\selected;) &= \k;/\n; \
+T(\selected;) &= \s;
+$$
+
+下限を$t$から$t+1$に変えて外れるのは、ちょうど$t$ミリ秒のものだけだ。この件数を$h(t)$と書けば、
+
+$$
+N(t)-N(t+1) &= h(t) \
+T(t)-T(t+1) &= t h(t)
+$$
+
+この二式を使って、図の右端から左へたどろう。まず$100$ミリ秒以上の件数と時間の合計を求める。あとは$99$から$0$まで順に、件数には$h(t)$を、合計には$t h(t)$を足していけばよい。
+
+$41$ミリ秒から$42$ミリ秒に動かしてみよう。減った件数と合計は、上の二つの式に合っているだろうか。

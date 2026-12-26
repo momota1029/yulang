@@ -1,0 +1,11 @@
+GET /api/books took 18 ms
+GET /api/checkout took 100 ms
+GET /api/猫 took 41 ms
+GET /api/v2/notes-1 took 40 ms
+GET /api/home took 0 ms
+POST /api/image took 10 ms
+GET /api/books took 92 ms
+GET /api/stats took 5 ms
+GET /api/search took 41 ms
+GET /api/saved took 29 ms
+GET /api/library took 86 ms

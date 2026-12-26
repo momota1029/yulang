@@ -350,6 +350,8 @@ target/debug/yulang run examples/config-file-text/file_edit.yu
   末尾は LF、CRLF、改行なしを認め、最大値が同じなら先に出た名前を残す。
   見本では `requests=3 total=120ms peak=72ms /api/orders` になる。
   [画面で下限を変える例](../apps/yumark-app/examples/latency.yu)もある。
+- [集計だけを配る紙面](config-file-text/latency/README.md)は複数のログを一度ずつ読み、
+  0〜100 ms の各下限で残る件数と合計を求める。表から PDF と、下限を動かせる HTML を組む。
 - [エラー行の抽出](config-file-text/errors.yu)は
   `~"{stamp = ..}|{level = ..}|{message = ..}"` で時刻、種別、本文を取り出す。
   [見本](config-file-text/events.txt)では種別が `ERROR` の 2 行を表示する。
