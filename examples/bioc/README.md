@@ -37,6 +37,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 目的 | モジュール | 実行例 |
 | --- | --- | --- |
 | 同じ行・列を持つ複数の行列、注釈の整列 | `std::bioc` | [experiments.yu](experiments.yu) |
+| ID での部分選択、別表の注釈を追加、同じ地点の反復観測 | `std::bioc` ほか | [手引き](annotations.md)、[annotations.yu](annotations.yu) |
 | 疎行列・遅延行列を注釈とまとめて選択、結合 | `std::bioc::views` | [手引き](views.md)、[views.yu](views.yu) |
 | 次元削減の座標、別の特徴量を持つ行列 | `std::bioc::single_cell` | [experiments.yu](experiments.yu) |
 | 測定ごとに列が異なる場合の対応、反復測定 | `std::bioc::multi_assay` | [multi_assay.yu](multi_assay.yu) |
@@ -149,7 +150,8 @@ say xs[0]
   `row_ids`、`col_ids`、`assay_at`、`assay_array_at`、`experiment_size` は
   主たる実験を `as_experiment` で公開する型に `Assays` が提供する。
 - `with_row_data` と `with_col_data` は ID の集合が等しいことを確かめ、現在の順序へ整列する。
-  `add_assay`、`with_assay_at`、`select_assays` は行・列の順序を保つ。測定行列は最低 1 枚必要。
+- 既存の注釈に列を足すには [`annotate_features` と `annotate_samples`](annotations.md) を使う。
+- `add_assay`、`with_assay_at`、`select_assays` は行・列の順序を保つ。測定行列は最低 1 枚必要。
 - `e.subset_experiment rows cols` は全行列と両方の注釈を同時に切り出す。
   片方なら `take_features` と `take_samples` を使う。空の選択でも他方の軸の注釈は残る。
   実験内で ID が重複する選択は拒む。全 ID の並べ替えには `align_features` と `align_samples` を使う。

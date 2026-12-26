@@ -50,6 +50,30 @@ theorem paired (ids : List I) (label : I → A) (value : I → B) :
   | nil => rfl
   | cons _ _ ih => simp [ih]
 
+-- The right table has positions J and keys K. On keys selected by the
+-- caller, lookup is a right inverse for its key column. Extra fields
+-- therefore agree with their keyed values, in left-hand order. The same
+-- statement covers observation -> primary when several keys coincide.
+theorem attachFields (ids : List I) (label : I → A) (key : I → K)
+    (lookup : K → J) (rightKey : J → K) (field : K → B)
+    (hit : ∀ i ∈ ids, rightKey (lookup (key i)) = key i) :
+    (ids.map label).zip (((ids.map key).map lookup).map (field ∘ rightKey)) =
+      ids.map (fun i => (label i, field (key i))) := by
+  rw [List.map_map, List.map_map, paired]
+  apply List.map_congr_left
+  intro i hi
+  simp [hit i hi]
+
+-- A second selection after alignment must follow the same source
+-- positions as a direct join, with no distinctness premise on the
+-- primary positions. The sample ID always comes from the observation.
+theorem projectPrimary (obs : List I) (sampleId : I → A)
+    (primary : I → J) (row : J → B) :
+    (obs.map sampleId).zip ((obs.map primary).map row) =
+      obs.map (fun i => (sampleId i, row (primary i))) := by
+  rw [List.map_map, paired]
+  rfl
+
 theorem assayRows (rs : List I) (cs : List J) (anno : I → B) (assay : I → J → A) :
     (rs.map anno).zip (block rs cs assay) =
     rs.map (fun i => (anno i, cs.map (assay i))) :=

@@ -90,6 +90,88 @@ z.align_samples(["1","2","01"]).assay_at 0"#;
 }
 
 #[test]
+fn keyed_annotations_and_subset_keep_textual_ids_and_every_assay() {
+    let src = r#"use std::bioc::*
+my e = (summarized ["02","2"] ["a","b","c"] [[1,2,3],[4,5,6]]).add_assay [[7,8,9],[10,11,12]]
+my units = [["field","unit"],["2","s"],["02","m"]]
+my zones = [["key","area"],["c","x+y"],["b",""],["a","x+y"]]
+my z = (annotate_features units e).annotate_samples zones
+my sub = subset_ids ["2","02"] ["c","b"] z
+(feature_annotations sub,sample_annotations sub)
+sub.assays
+(z.sample_groups_at(1).levels,z.sample_groups_at(1).indices)
+((feature_groups_at 1 sub).levels,e.row_data,e.col_data)
+my empty = (z.select_sample_ids []).select_feature_ids []
+(empty.row_data,empty.col_data,empty.assays)
+(z.annotate_samples [["k"],["b"],["c"],["a"]]).col_data"#;
+    assert_eq!(
+        roots(src),
+        [
+            r#"([["id", "unit"], ["2", "s"], ["02", "m"]], [["id", "area"], ["c", "x+y"], ["b", ""]])"#,
+            "[[[6.0, 5.0], [3.0, 2.0]], [[12.0, 11.0], [9.0, 8.0]]]",
+            r#"(["x+y", ""], [[0, 2], [1]])"#,
+            r#"(["s", "m"], [["id"], ["02"], ["2"]], [["id"], ["a"], ["b"], ["c"]])"#,
+            r#"([["id", "unit"]], [["id", "area"]], [[], []])"#,
+            r#"[["id", "area"], ["a", "x+y"], ["b", ""], ["c", "x+y"]]"#,
+        ]
+    );
+}
+
+#[test]
+fn replacing_side_data_then_reordering_by_id_keeps_independent_snapshots() {
+    let src = r#"use std::bioc::*
+use std::bioc::single_cell::*
+my main = summarized ["x","y"] ["b","a","c"] [[1,2,3],[4,5,6]]
+my side = summarized ["v"] ["a","c","b"] [[8,9,7]]
+my s = ((single_cell main).add_alt_exp side).add_reduced_dim ["c","a","b"] [[30],[20],[10]]
+my r = s.with_reduced_dim_at 0 ["a","b","c"] [[21,22],[11,12],[31,32]]
+my t = (r.with_alt_exp_at 0 main).annotate_samples [["k","zone"],["a","A"],["c","A"],["b","B"]]
+my u = t.subset_ids ["y"] ["c","b"]
+(u.sample_annotations,u.assay_at 0,u.reduced_dim_at 0)
+(u.alt_exp_at(0).sample_annotations,u.alt_exp_at(0).assay_at 0)
+(s.reduced_dim_at 0,s.alt_exp_at(0).assay_at 0)
+my both = (t.add_alt_exp side).add_reduced_dim ["c","b","a"] [[3],[1],[2]]
+((both.select_reduced_dims [1,0]).reduced_dim_at 0,(both.select_alt_exps [1]).alt_exp_at(0).row_ids)
+my empty = (both.select_sample_ids []).select_alt_exps []
+(empty.reductions,empty.alternatives,empty.sample_annotations)"#;
+    assert_eq!(
+        roots(src),
+        [
+            r#"([["id", "zone"], ["c", "A"], ["b", "B"]], [[6.0, 4.0]], [[31.0, 32.0], [11.0, 12.0]])"#,
+            r#"([["id"], ["c"], ["b"]], [[3.0, 1.0], [6.0, 4.0]])"#,
+            "([[10.0], [20.0], [30.0]], [[7.0, 8.0, 9.0]])",
+            r#"([[1.0], [2.0], [3.0]], ["v"])"#,
+            r#"([[], []], [], [["id", "zone"]])"#,
+        ]
+    );
+}
+
+#[test]
+fn projected_primary_fields_repeat_without_replacing_observation_ids() {
+    let src = r#"use std::bioc::*
+use std::bioc::multi_assay::*
+my e = experiment [["id"],["x"]] [["obs","day"],["a","1"],["b","2"],["c","3"]] [[1,2,3]]
+my m = multi_assay [["site"],["P"],["Q"],["R"]] [e] [[1,0,1]]
+my zones = [["ID","zone"],["Q","west"],["R","south"],["P","east"]]
+my t = m.annotate_primaries zones
+my s = t.select_primary_ids ["R","Q"]
+(s.primary_ids,s.sample_map,s.primary_counts)
+my a = s.annotated_experiment_at 0
+(a.sample_annotations,a.assays)
+((m.with_primary_data zones).primary_data,m.primary_data)
+((t.select_primary_ids ["R"]).annotated_experiment_at 0).col_data"#;
+    assert_eq!(
+        roots(src),
+        [
+            r#"(["R", "Q"], [[1, 1]], [[0], [2]])"#,
+            r#"([["obs", "day", "zone"], ["a", "1", "west"], ["c", "3", "west"]], [[[1.0, 3.0]]])"#,
+            r#"([["ID", "zone"], ["P", "east"], ["Q", "west"], ["R", "south"]], [["site"], ["P"], ["Q"], ["R"]])"#,
+            r#"[["obs", "day", "zone"]]"#,
+        ]
+    );
+}
+
+#[test]
 fn single_cell_views_take_the_same_samples_on_opposite_axes() {
     let src = r#"use std::bioc::*
 use std::bioc::single_cell::*
@@ -553,6 +635,34 @@ my data = [["id"],["u"]]"#;
         ("e.add_assay [[1]]", "wrong sample count"),
         ("e.add_assay [[1.0/0.0,2.0]]", "finite values"),
         ("e.take_samples [1,1]", "duplicate identifier"),
+        (r#"e.select_sample_ids ["a","a"]"#, "duplicate identifier"),
+        (r#"e.select_feature_ids [""]"#, "empty identifier"),
+        (r#"e.subset_ids [] ["c"]"#, "unknown identifier"),
+        (
+            r#"e.annotate_samples [["k"],["a"]]"#,
+            "different identifier sets",
+        ),
+        (
+            r#"e.annotate_features [["k","id"],["x","v"]]"#,
+            "duplicate column name",
+        ),
+        (
+            r#"e.annotate_samples [["k"],["a"],["a"]]"#,
+            "duplicate identifier",
+        ),
+        ("(single_cell e).with_alt_exp_at 0 e", "index out of bounds"),
+        (
+            r#"((single_cell e).add_reduced_dim ["a","b"] [[1],[2]]).with_reduced_dim_at 0 ["a","b"] [[4]]"#,
+            "wrong coordinate count",
+        ),
+        (
+            r#"(multi_assay data [e] [[0,0]]).select_primary_ids ["z"]"#,
+            "unknown identifier",
+        ),
+        (
+            r#"(multi_assay [["key","id"],["u","name"]] [e] [[0,0]]).annotated_experiment_at 0"#,
+            "duplicate column name",
+        ),
         ("e.select_assays []", "missing assay"),
         ("e.assay_at (-1)", "index out of bounds"),
         (

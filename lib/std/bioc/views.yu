@@ -15,6 +15,9 @@ pub struct experiment_view {
 } with:
     pub v.row_ids = column_at 0 v.row_data
     pub v.col_ids = column_at 0 v.col_data
+    pub v.feature_annotations = v.row_data
+    pub v.sample_annotations = v.col_data
+    our v.attach_annotations rows cols = view rows cols v.count v.read
     pub v.experiment_size =
         {features:(builtin::length v.row_data)-1, samples:(builtin::length v.col_data)-1,
          assays:v.count}

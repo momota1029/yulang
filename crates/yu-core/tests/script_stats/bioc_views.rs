@@ -143,8 +143,43 @@ my right = m.delayed_subset [0,1,2] [2,3]
 }
 
 #[test]
+fn keyed_annotations_group_and_subset_before_touching_a_reader() {
+    let program = r#"my zones = [["key","zone"],["k","B"],["y","A"],["x","B"],["z","A"]]
+my ranges = [["k","scale"],["w","2"],["u","1"],["v","1"]]
+my t = (v.annotate_samples zones).annotate_features ranges
+my q = t.subset_ids ["w","u"] ["k","x","z"]
+(feature_annotations q,sample_annotations q)
+(q.sample_groups_at(1).indices,q.feature_groups_at(2).levels)
+(q.count,q.assay_at 1,v.sample_annotations)"#;
+    assert_eq!(
+        roots(&format!("{VIEWS}{program}")),
+        [
+            r#"([["id", "unit", "scale"], ["w", "kg", "2"], ["u", "m", "1"]], [["id", "zone"], ["k", "B"], ["x", "B"], ["z", "A"]])"#,
+            r#"([[0, 1], [2]], ["2", "1"])"#,
+            r#"(2, [[4.0, 4.0, 4.0], [0.0, -1.0, 0.0]], [["id"], ["x"], ["y"], ["z"], ["k"]])"#,
+        ]
+    );
+}
+
+#[test]
 fn invalid_axes_and_disagreeing_labels_are_checked_without_materialization() {
     for (code, message) in [
+        (
+            r#"(v.annotate_features [["k","unit"],["u","a"],["v","b"],["w","c"]]).count"#,
+            "duplicate column name",
+        ),
+        (
+            r#"(v.subset_ids ["v","v"] []).count"#,
+            "duplicate identifier",
+        ),
+        (
+            r#"(v.select_sample_ids ["missing"]).count"#,
+            "unknown identifier",
+        ),
+        (
+            r#"(v.annotate_samples [["k"],["x"],["y"],["z"],["q"]]).count"#,
+            "unknown identifier",
+        ),
         ("(v.select_assays []).count", "missing assay"),
         ("(v.select_assays [2]).count", "out of bounds"),
         ("(e.with_source_at 1 m).count", "out of bounds"),

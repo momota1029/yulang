@@ -3242,6 +3242,8 @@ run_cmd do
 #print axioms Yulang.Bioc.foldBlocks
 #print axioms Yulang.Bioc.paired
 #print axioms Yulang.Bioc.assayRows
+#print axioms Yulang.Bioc.attachFields
+#print axioms Yulang.Bioc.projectPrimary
 #print axioms Yulang.Bioc.collect_reindex
 #print axioms Yulang.Bioc.collect_congr
 #print axioms Yulang.Bioc.sampleCoordinates

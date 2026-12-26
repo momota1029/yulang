@@ -11,6 +11,8 @@ pub struct summarized_experiment {
     row_data:list (list str), col_data:list (list str), assays:array (array (array float))
 } with:
     pub e.as_experiment = e
+    our e.attach_annotations rows cols =
+        summarized_experiment {row_data:rows, col_data:cols, assays:e.assays}
     pub e.with_row_data table = dense_with_row_data table e
     pub e.with_col_data table = dense_with_col_data table e
     pub e.add_assay values = dense_add_assay values e
@@ -29,6 +31,15 @@ pub struct summarized_experiment {
 pub role Assays 'e:
     pub e.row_ids = column_at 0 e.as_experiment.row_data
     pub e.col_ids = column_at 0 e.as_experiment.col_data
+    pub e.feature_annotations = e.as_experiment.row_data
+    pub e.sample_annotations = e.as_experiment.col_data
+    pub e.annotate_features table = annotate_features table e
+    pub e.annotate_samples table = annotate_samples table e
+    pub e.feature_groups_at field = feature_groups_at field e
+    pub e.sample_groups_at field = sample_groups_at field e
+    pub e.select_feature_ids ids = select_feature_ids ids e
+    pub e.select_sample_ids ids = select_sample_ids ids e
+    pub e.subset_ids rows cols = subset_ids rows cols e
     pub e.assay_at index = assay_at index e
     pub e.assay_array_at index = dense_array_at index e.as_experiment
     pub e.experiment_size = dense_size e.as_experiment
@@ -79,6 +90,27 @@ pub experiment_table(table: list (list str)) =
 // its labels alone and materialize only the explicitly requested slot.
 pub row_ids e = e.row_ids
 pub col_ids e = e.col_ids
+pub feature_annotations e = e.feature_annotations
+pub sample_annotations e = e.sample_annotations
+pub feature_groups_at field e = group_indices: column_at field e.feature_annotations
+pub sample_groups_at field e = group_indices: column_at field e.sample_annotations
+
+// Extend an axis without rebuilding the numerical layers. The first
+// column of the right table is a key; only its other fields are new.
+pub annotate_features table e =
+    e.attach_annotations (extend_annotations e.feature_annotations table) e.sample_annotations
+
+pub annotate_samples table e =
+    e.attach_annotations e.feature_annotations (extend_annotations e.sample_annotations table)
+
+our extend_annotations current extra =
+    append_fields current (align_table (annotation_ids current) extra)
+
+our append_fields current aligned =
+    my width = builtin::length aligned[0]
+    if width == 1: current
+    else: bind_columns current (select_columns_at ((1..<width).map: \i -> i) aligned)
+
 pub experiment_size e = e.experiment_size
 pub with_row_data table e = e.with_row_data table
 pub with_col_data table e = e.with_col_data table
@@ -140,6 +172,15 @@ my dense_take_samples cols (e: summarized_experiment) =
 
 pub align_features ids e = take_features (permutation_to ids (row_ids e)) e
 pub align_samples ids e = take_samples (permutation_to ids (col_ids e)) e
+
+// Unlike alignment, these gathers may leave entries out. The result
+// still has a unique key on each axis, even for an empty selection.
+pub select_feature_ids ids e = take_features (locate_ids (unique_ids ids) e.row_ids) e
+pub select_sample_ids ids e = take_samples (locate_ids (unique_ids ids) e.col_ids) e
+pub subset_ids rows cols e =
+    my r = locate_ids (unique_ids rows) e.row_ids
+    my c = locate_ids (unique_ids cols) e.col_ids
+    subset_experiment r c e
 
 // Match the shared axis by key and require agreement of its annotations.
 // Assay slots have positional identity throughout.

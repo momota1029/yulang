@@ -294,6 +294,8 @@ my z = apply_columns t m
     checks = []
     for module, src in [("bioc", "e"), ("views", "v")]:
         check(module, f"{src}.as_experiment", "e")
+        check(module, f"{src}.feature_annotations", "features")
+        check(module, f"{src}.sample_annotations", "sites")
         for call in ["row_ids", "col_ids", "experiment_size", "assay_array_at 0"]:
             check(module, f"{src}.{call}")
         for call in ["with_row_data features", "with_col_data sites", "add_assay xs",
@@ -308,16 +310,41 @@ my z = apply_columns t m
         check("views", f"{src}.as_view", "v", ".as_experiment")
         check("views", f"{src}.add_source m", "add_source m v", ".as_experiment")
     check("bioc", "e.assay_at 0")
+    check("bioc", "e.select_feature_ids [\"z\",\"x\"]", "e.take_features [2,0]")
+    check("bioc", "e.select_sample_ids [\"d\"]", "e.take_samples [3]")
+    check("bioc", "v.subset_ids [\"z\"] [\"b\",\"d\"]", "e.subset_experiment [2] [1,3]",
+          ".as_experiment")
+    check("bioc", "e.annotate_features units", "experiment merged sites xs")
+    check("bioc", "v.annotate_samples zones", "experiment features grouped xs", ".as_experiment")
+    check("bioc", "labeled.feature_groups_at 1", '{indices:[[0,2],[1]],levels:["m","s"]}')
+    check("bioc", "labeled.sample_groups_at 1", '{indices:[[0,1,3],[2]],levels:["A","B"]}')
     check("delayed", "e.delayed_assay 0", "delayed_assay 0 e", ".realize")
     check("views", "v.delayed_assay 0", "delayed_assay 0 e", ".realize")
     check("views", "v.with_source_at 0 d", suffix=".as_experiment")
     yield "annotations", MATRICES + EXPERIMENTS + """
 my fids = ["y","z","x"]
 my sids = ["d","a","b","c"]
+my units = [["k","unit"],["z","m"],["y","s"],["x","m"]]
+my zones = [["k","area"],["d","A"],["a","A"],["b","A"],["c","B"]]
+my merged = [["id","unit"],["x","m"],["y","s"],["z","m"]]
+my grouped = [["site","area"],["a","A"],["b","A"],["c","B"],["d","A"]]
+my labeled = experiment merged grouped xs
 """, checks
 
     checks = []
     check("single_cell", "s.as_experiment", "e")
+    for call, expected in [
+        ("take_features [2,1]", "select_main_features [2,1] s"),
+        ("take_samples [2]", "select_cells [2] s"),
+        ("align_features [\"z\",\"x\",\"y\"]", "select_main_features [2,0,1] s"),
+        ("align_samples [\"b\",\"a\",\"c\",\"d\"]", "select_cells [1,0,2,3] s"),
+        ("subset_experiment [2] [3,0]", "subset_cells [2] [3,0] s"),
+        ("with_col_data sites", "s"), ("with_row_data features", "s"),
+        ("with_reduced_dim_at 0 fit.yvars fit.rotated", "s"), ("with_alt_exp_at 0 extra", "s"),
+        ("select_reduced_dims []", "base.add_alt_exp extra"),
+        ("select_alt_exps []", "base.add_pca fit"),
+    ]:
+        check("single_cell", f"s.{call}", expected)
     for call in ["reduced_dim_at 0", "alt_exp_at 0", "swap_alt_exp 0", "select_cells [2,1]",
                  "select_main_features [2,0]", "subset_cells [0] [2,3]"]:
         check("single_cell", f"s.{call}")
@@ -334,9 +361,12 @@ my s = add_alt_exp extra (add_pca fit base)
     checks = []
     for call in ["primary_ids", "experiment_at 1", "primary_data_at 0", "primary_groups_at 1",
                  "primary_counts", "complete_primaries", "replicated_primaries", "select_primaries [2,1]",
-                 "select_experiments [1,0]", "intersect_columns",
+                 "select_experiments [1,0]", "intersect_columns", "annotated_experiment_at 0",
                  "merge_replicates", "merge_replicates_by maximum"]:
         check("multi_assay", f"m.{call}")
+    check("multi_assay", 'm.select_primary_ids ["S","Q"]', "select_primaries [3,1] m")
+    check("multi_assay", "m.with_primary_data sites", "m")
+    check("multi_assay", 'm.annotate_primaries [["k"],["R"],["P"],["S"],["Q"]]', "m")
     setup = (GUIDE / "multi_assay.yu").read_text("utf-8").split("\nsay ", 1)[0]
     yield "multiple", setup, checks
 
