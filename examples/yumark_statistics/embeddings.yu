@@ -28,9 +28,26 @@ my b = counts.embedding_sweep ks u.coordinates
 my maps = t.coordinates.map_comparison "t-SNE" "UMAP" peak u.coordinates
 my scores = a.retention_comparison "t-SNE" "UMAP" b
 
-my hits (s:embedding_report) = s.shared.fold 0: \a b -> a+b
+my total (values:array int) = values.fold 0: \a b -> a+b
+my hits (s:embedding_report) = total s.shared
 if not (hits a[0] == 20 and hits b[0] == 11 and hits a[6] == 162 and hits b[6] == 162):
     builtin::abort "unexpected station neighborhoods"
+
+// Stations 10 and 15 are both at squared distance 496 from station 13.
+// Allow for rounding when either one fills the last of four slots.
+my bounds coords =
+    my s = (counts.retention_bounds [4] 1.0e-12 coords)[0]
+    [total s.min_shared,total s.max_shared]
+if not (bounds t.coordinates == [85,85] and bounds u.coordinates == [76,77]):
+    builtin::abort "unexpected station tie bounds"
+my boundary = counts.neighborhood_bounds 4 1.0e-12 12 u.coordinates
+my candidates = boundary.original.tied
+if not ((candidates == [9,14] or candidates == [14,9]) and boundary.original.slots == 1):
+    builtin::abort "unexpected candidate stations"
+my nearby = boundary.display.closer+boundary.display.tied
+my selected id = nearby.fold false: \found i -> found or i == id
+if not (builtin::length nearby == 4 and selected 14 and not (selected 9)):
+    builtin::abort "unexpected UMAP order"
 
 write_japanese(running="駅の混み方と近傍の広さ", lines=44, manuscript::get())
 
@@ -45,4 +62,6 @@ write_japanese(running="駅の混み方と近傍の広さ", lines=44, manuscript
 
 \figure:check[近い k 駅の一致率。破線は 23 駅から無作為に k 駅を選んだ場合の期待値]{\scores;}
 
-\check;で 7 駅まで数えると、両図とも延べ 168 駅のうち 162 駅が一致した。一番近い駅に絞ると、左は 24 駅中 20 駅、右は 11 駅まで差が開く。乱数の種と設定を一つずつ選んだ今回の結果で、ほかの設定や駅でも同じ差になるとは限らない。
+\check;で 7 駅まで数えると、両図とも延べ 168 駅のうち 162 駅が一致した。一番近い駅に絞ると、t-SNE は 24 駅中 20 駅、UMAP は 11 駅まで差が開く。
+
+元の表では、13 番の駅から 10 番と 15 番までの距離が等しい。t-SNE ではどちらを 4 位に選んでも延べ 96 駅中 85 駅が一致する。UMAP では 10 番を選ぶと 76 駅、15 番なら 77 駅になる。別の設定や駅でも同じ差が出るとは限らない。
