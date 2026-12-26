@@ -72,6 +72,11 @@ def cases():
         ("missing", ["", "NA", "0", "-0", "3.25", "NA", ""]),
         ("signs", ["-0", "-0.0", "-0e+18", "-.0e-18", "-1e-400", "1e-400", "+0"]),
         ("scientific", ["+.5E+2", "-1.", "6.25e-1", ".125", "+00.050", "1E-0003"]),
+        # Exercise the last accepted significands, positive and negative
+        # exponents and both spellings of signed numeric input.
+        ("rounded-batch", [f"{n}e{e}" for n in ("-9007199254740991", "9007199254740992",
+                                               "+17", "1000000000000001", "-0")
+                           for e in range(-22, 23)]),
         ("late-rounding", prefix + ["9007199254740993", "4e-324", "0." + "1" * 1022]),
     ]:
         source = table("k,x\n" + "".join(f"猫,{s}\r\n" for s in fields))
