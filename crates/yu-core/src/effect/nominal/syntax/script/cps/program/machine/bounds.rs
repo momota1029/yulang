@@ -35,7 +35,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 self.pc = exit;
                 return;
             }
-            if len >= 8
+            // Long columns can already have a certified bound from
+            // their producer. Let checked_loop consume it without a scan.
+            const GROUP: usize = 256;
+            if (8..GROUP).contains(&len)
                 && position.checked_add(1) == Some(item)
                 && matches!(self.regs[self.base + position as usize], V::Small(0))
                 && matches!(source.word(0), Some(direct::Word::Float(_)))
@@ -44,7 +47,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 self.pc = exit;
                 return;
             }
-            if (256..=lanes::MAX_CELLS).contains(&len) && position.checked_add(1) == Some(item) {
+            if (GROUP..=lanes::MAX_CELLS).contains(&len) && position.checked_add(1) == Some(item) {
                 let _ = self.checked_loop(&source, len, item, position, exit);
                 if self.pc == exit {
                     return;
