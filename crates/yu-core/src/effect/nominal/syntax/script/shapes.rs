@@ -25,7 +25,7 @@ const MAX_FORMULA: usize = 1 << 20;
 
 pub(super) struct Run<'a, W> {
     host: Host,
-    out: &'a mut W,
+    pub(super) out: &'a mut W,
     cache: Option<&'a mut Cache>,
     // Never keep an unfinished request across an abort or editor revision.
     pending: Option<(Box<str>, usize, String)>,

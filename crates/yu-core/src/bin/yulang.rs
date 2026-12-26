@@ -14,6 +14,9 @@ mod pdf;
 #[path = "yulang/realm.rs"]
 mod realm;
 #[cfg(not(target_family = "wasm"))]
+#[path = "yulang/repl.rs"]
+mod repl;
+#[cfg(not(target_family = "wasm"))]
 #[path = "yulang/wav/mod.rs"]
 mod wav;
 #[cfg(all(feature = "window", not(target_family = "wasm")))]
@@ -175,11 +178,14 @@ fn run() -> Result<ExitCode, String> {
     #[cfg(not(target_family = "wasm"))]
     match args.peek().and_then(|s| s.to_str()) {
         Some("web" | "paper") => return publish(args),
+        None if count == 0 && io::stdin().is_terminal() && io::stdout().is_terminal() => {
+            return repl::command(&[]);
+        }
         Some("--help" | "-h") if count == 1 => {
             use std::io::Write;
             if let Err(error) = writeln!(
                 io::stdout().lock(),
-                "{USAGE}\n       yulang web --help     Publish an interactive app\n       yulang paper --help   Typeset a Yumark article as HTML"
+                "{USAGE}\n       yulang repl [--depth N]  Start an interactive session\n       yulang web --help     Publish an interactive app\n       yulang paper --help   Typeset a Yumark article as HTML"
             ) && error.kind() != io::ErrorKind::BrokenPipe
             {
                 return Err(format!("stdout: {error}"));
@@ -223,6 +229,10 @@ fn run() -> Result<ExitCode, String> {
     #[cfg(not(target_family = "wasm"))]
     if args.as_slice().first().is_some_and(|s| s == "realm") {
         return realm::command(args.as_slice());
+    }
+    #[cfg(not(target_family = "wasm"))]
+    if args.as_slice().first().is_some_and(|s| s == "repl") {
+        return repl::command(&args.as_slice()[1..]);
     }
     let mut start_lock = false;
     let mut update = false;

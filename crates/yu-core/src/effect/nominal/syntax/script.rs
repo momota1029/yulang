@@ -302,16 +302,56 @@ impl Script {
         self.execute(out, depth, host, args, resource, report, None)
     }
 
+    /// Deliver expression results to the same sink as console writes, in
+    /// execution order. The preview host keeps replay free of native I/O.
+    pub fn run_preview_with_roots<W: io::Write>(
+        &self,
+        out: &mut W,
+        depth: usize,
+        root: impl FnMut(&mut W, String),
+    ) -> Result<(), RunError> {
+        self.execute_with_roots(
+            out,
+            depth,
+            Host::Preview,
+            &[],
+            |path| Err(format!("no document resource provider for {path:?}")),
+            |_, _, _| {},
+            None,
+            root,
+        )?;
+        Ok(())
+    }
+
     fn execute(
         &self,
         out: &mut impl io::Write,
         depth: usize,
         host: Host,
         args: &[String],
-        mut resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+        resource: impl FnMut(&str) -> Result<Arc<str>, String>,
         report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
         job: Option<render::PrintJob<'_>>,
     ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
+        let mut roots = Vec::new();
+        let boxes =
+            self.execute_with_roots(out, depth, host, args, resource, report, job, |_, value| {
+                roots.push(value);
+            })?;
+        Ok((roots, boxes))
+    }
+
+    fn execute_with_roots<W: io::Write>(
+        &self,
+        out: &mut W,
+        depth: usize,
+        host: Host,
+        args: &[String],
+        mut resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+        report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
+        job: Option<render::PrintJob<'_>>,
+        mut root: impl FnMut(&mut W, String),
+    ) -> Result<DeferredBoxes<'_>, RunError> {
         let (destination, options, mut documents) = match job {
             Some(job) => (
                 std::slice::from_ref(job.destination),
@@ -321,7 +361,6 @@ impl Script {
             None => (&[][..], Ok(args), None),
         };
         let mut boxes = DeferredBoxes::new(self, depth);
-        let mut roots = Vec::new();
         let mut failure = None;
         let mut terminal_failure = None;
         let mut files = host::Files::default();
@@ -355,8 +394,8 @@ impl Script {
                 Event::Pending(_) => return None,
                 Event::Private | Event::List { .. } | Event::Opaque(_) => (),
                 Event::Root | Event::ScalarRoot if streaming.get() => (),
-                Event::Root => roots.push(value.to_string()),
-                Event::ScalarRoot => roots.push(display(value)),
+                Event::Root => root(trace.borrow_mut().out, value.to_string()),
+                Event::ScalarRoot => root(trace.borrow_mut().out, display(value)),
                 Event::Destination => {
                     let Value::Text(path) = value else {
                         return None;
@@ -457,7 +496,7 @@ impl Script {
         match result {
             Some(Exit::Return(Outcome::Value(_))) => {
                 files.flush()?;
-                Ok((roots, boxes))
+                Ok(boxes)
             }
             Some(Exit::Return(Outcome::Timeout)) => Err(RunError::Timeout),
             Some(Exit::Abort(msg)) => Err(RunError::Abort(msg)),

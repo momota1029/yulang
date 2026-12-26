@@ -246,6 +246,7 @@ src=examples/yumark_statistics/sunlight/main_en.yu
 
 ```text
 yulang [run] [-o PATH] [--print-roots] FILE   run a program
+yulang repl [--depth N]                       start an interactive session
 yulang check [--types] FILE                   type-check, and print the types of pub bindings
 yulang test FILE                              run the tests in a file
 yulang movie [OPTIONS] FILE                   render a movie from a Yumark manuscript
@@ -255,6 +256,29 @@ yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAM
 ```
 
 `-` reads the program from standard input, and `-e SOURCE` runs a one-liner.
+
+### Try an expression
+
+Run `yulang repl`, or just `yulang` in a terminal. Definitions stay in scope.
+Use `:type` to inspect a type without running the expression.
+
+```text
+yu> my twice x = x + x
+yu> twice 21
+42
+yu> :type twice 21
+int
+yu> :quit
+```
+
+For a multiline definition, press Enter after `=`, indent the body, and finish
+with a blank line. You can also put `:{` and `:}` on separate lines around a
+block. Use `:cancel` to discard it, `:reset` to start over, and `:help` for commands.
+
+Each entry reruns the accepted script with the Playground host. Only new output
+appears. The session keeps its previous source if an entry fails. Native file
+operations, network access and the clock are unavailable. Use `yulang run` for
+those. Piping a program to `yulang` still runs it as a single script.
 
 ### Publish HTML
 
