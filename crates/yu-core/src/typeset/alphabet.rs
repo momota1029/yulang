@@ -41,6 +41,9 @@ pub fn unstyled(c: char) -> Option<(&'static str, char)> {
         }
     }
     let (name, first, base) = match c {
+        '𝐴'..='𝑍' => ("mathit", '𝐴', 'A'),
+        'ℎ' => return Some(("mathit", 'h')),
+        '𝑎'..='𝑔' | '𝑖'..='𝑧' => ("mathit", '𝑎', 'a'),
         '𝖠'..='𝖹' => ("mathsf", '𝖠', 'A'),
         '𝙰'..='𝚉' => ("mathtt", '𝙰', 'A'),
         '𝚊'..='𝚣' => ("mathtt", '𝚊', 'a'),
@@ -86,12 +89,13 @@ mod tests {
             ("frak", "mathfrak"),
             ("bb", "mathbb"),
             ("cal", "mathcal"),
+            ("italic", "mathit"),
             ("mono", "mathtt"),
             ("sans", "mathsf"),
         ] {
             for c in (b'A'..=b'Z')
                 .chain((b'a'..=b'z').filter(|_| name != "cal"))
-                .chain((b'0'..=b'9').filter(|_| !matches!(name, "frak" | "cal")))
+                .chain((b'0'..=b'9').filter(|_| !matches!(name, "frak" | "cal" | "italic")))
             {
                 let value = super::styled(name, c).unwrap();
                 assert_eq!(super::unstyled(value), Some((tex, char::from(c))));

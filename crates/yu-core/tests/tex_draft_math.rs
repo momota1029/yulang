@@ -882,7 +882,13 @@ $\mathit{hi}\smallsetminus\mathnormal{ab}\complement\cancel{x+y}$",
 
 #[test]
 fn native_alphabets_and_annotation_keep_the_local_macro_meaning() {
-    for (definition, expected) in [(r"\mathcal{N}", "cal(N)"), (r"\mathbb N", "bb(N)")] {
+    for (definition, expected, export) in [
+        (r"\mathcal{N}", "cal(N)", r"\mathcal{N}"),
+        (r"\mathbb N", "bb(N)", r"\mathbb{N}"),
+        (r"\mathcal{DM}", "cal(DM)", r"\mathcal{DM}"),
+        (r"\mathsf{Cov}", "sans(Cov)", r"\mathsf{Cov}"),
+        (r"\mathfrak{su}", "frak(su)", r"\mathfrak{su}"),
+    ] {
         let tex = format!(
             r"\newcommand{{\N}}{{{definition}}}
 \newcommand{{\R}}{{\mathbb R}}
@@ -897,6 +903,7 @@ $\N\to\R$ and $x\xmapsto[i]{{n}}y$."
         );
         assert!(!yu.contains("texm") && !yu.contains(r"\literal("), "{yu}");
         let latex = render_latex(yu);
+        assert!(latex.contains(export), "{latex}");
         assert!(latex.contains(r"\xmapsto[{i}]{n}"), "{latex}");
     }
 }

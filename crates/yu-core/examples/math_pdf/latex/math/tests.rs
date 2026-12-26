@@ -342,3 +342,50 @@ fn stack_annotations_preserve_math_color_and_zero_width() {
         assert!(formula_for(invalid).is_err());
     }
 }
+
+#[test]
+fn alphabet_calls_keep_their_own_argument_boundaries() {
+    // cal(DM) and cal(D) cal(M) have different row nesting.
+    let dm = "<mi>𝒟</mi><mi>ℳ</mi>";
+    let word = format!("<mrow>{dm}</mrow>");
+    assert_eq!(
+        formula(&format!("<mrow>{word}</mrow>")).unwrap(),
+        r"\mathcal{DM}"
+    );
+    assert_eq!(formula(&word).unwrap(), r"\mathcal{D} \mathcal{M}");
+    let fraction = format!("<mfrac><mrow>{word}</mrow>{word}</mfrac>");
+    assert_eq!(
+        formula(&fraction).unwrap(),
+        r"\frac{\mathcal{DM}}{\mathcal{D} \mathcal{M}}"
+    );
+    let sub = format!("<msub>{word}<mn>2</mn></msub>");
+    assert_eq!(formula(&sub).unwrap(), r"{\mathcal{DM}}_{2}");
+    let grouped = format!("<mrow><mo>(</mo>{word}<mo>)</mo></mrow>");
+    assert_eq!(formula(&grouped).unwrap(), r"(\mathcal{D} \mathcal{M})");
+}
+
+#[test]
+fn grouped_math_alphabets_share_only_a_single_latin_face() {
+    for (letters, name) in [
+        ("𝖢𝗈𝗏", r"\mathsf{Cov}"),
+        ("𝔰𝔬", r"\mathfrak{so}"),
+        ("ℂ𝔻", r"\mathbb{CD}"),
+        ("𝙰𝟸", r"\mathtt{A2}"),
+        ("𝐇𝐞𝐥𝐥𝐨", r"\mathbf{Hello}"),
+        ("𝐵ℎ", r"\mathit{Bh}"),
+        ("𝒜𝖡", r"\mathcal{A} \mathsf{B}"),
+        ("𝜶𝜷", r"\boldsymbol{\alpha} \boldsymbol{\beta}"),
+    ] {
+        let letters = letters
+            .chars()
+            .map(|c| format!("<mi>{c}</mi>"))
+            .collect::<String>();
+        let xml = format!("<mrow><mrow>{letters}</mrow></mrow>");
+        assert_eq!(super::display_cell(&xml).unwrap(), name);
+    }
+    let scr = "<mi mathvariant='script'>A</mi><mi mathvariant='script'>B</mi>";
+    let xml = format!("<mrow><mrow>{scr}</mrow></mrow>");
+    assert_eq!(formula(&xml).unwrap(), r"\mathscr{AB}");
+    assert!(formula(&xml.replace(">A<", ">a<")).is_err());
+    assert!(formula(&xml.replace(">A<", ">AB<")).is_err());
+}

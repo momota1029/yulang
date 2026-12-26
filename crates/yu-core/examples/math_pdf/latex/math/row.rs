@@ -1,6 +1,12 @@
 use super::{Element, Tex, children, render};
 
 pub(super) fn typeset(n: Element<'_>, items: &[Element<'_>]) -> Tex {
+    if items.len() > 1
+        && alphabet_group(n)
+        && let Some(word) = super::symbols::alphabet(items)
+    {
+        return Ok(word);
+    }
     if let Some(level @ ("1" | "2")) = n.attribute("scriptlevel") {
         let style = if level == "1" {
             "scriptstyle"
@@ -34,6 +40,24 @@ pub(super) fn typeset(n: Element<'_>, items: &[Element<'_>]) -> Tex {
         "t" => format!("{{\\textstyle {value}}}"),
         _ => value,
     })
+}
+
+// A formula, fraction operand or fenced expression already supplies a
+// row of its own. Keep separate variables in those rows separate. A
+// scripted nucleus, on the other hand, is the atom before the script.
+fn alphabet_group(n: Element<'_>) -> bool {
+    if !n.has_tag_name("mrow") || n.attributes().len() != 0 {
+        return false;
+    }
+    let Some(parent) = n.parent_element() else {
+        return false;
+    };
+    match parent.tag_name().name() {
+        "mrow" => !matches!((n.prev_sibling_element(), n.next_sibling_element()),
+            (Some(left), Some(right)) if delimiters(left, right).is_some()),
+        "msub" | "msup" | "msubsup" => n.prev_sibling_element().is_none(),
+        _ => false,
+    }
 }
 
 pub(super) fn fraction(n: Element<'_>, style: &str, choose: bool) -> Tex {
