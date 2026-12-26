@@ -49,6 +49,7 @@ use std::stats::multivariate::*
 use std::stats::nonlinear::*
 use std::stats::normality::*
 use std::stats::optimize::*
+use std::stats::ordination::*
 use std::stats::origin::*
 use std::stats::panel::*
 use std::stats::partitions::*
@@ -642,6 +643,11 @@ pub role Distances 'data:
 impl Distances 'data
 
 pub role Clustering 'data:
+    pub data.pcoa k = pcoa k data
+    pub data.pcoa_lingoes k = pcoa_lingoes k data
+    pub data.weighted_pcoa weights k = weighted_pcoa weights k data
+    pub data.weighted_pcoa_lingoes weights k = weighted_pcoa_lingoes weights k data
+    pub data.pcoa_rows k = pcoa_rows k data
     pub data.gap_log_w power labels = gap_log_w power labels data
     pub data.gap_log_curve power limit fit = gap_log_curve power limit fit data
     pub data.gap_box = gap_box data

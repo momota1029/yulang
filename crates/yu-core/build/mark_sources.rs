@@ -150,6 +150,7 @@ scripts! {
     StatsNumeric => "stats/numeric.yu",
     StatsOptimize => "stats/optimize.yu",
     StatsOrder => "stats/order.yu",
+    StatsOrdination => "stats/ordination.yu",
     StatsOrigin => "stats/origin.yu",
     StatsPanel => "stats/panel.yu",
     StatsPartitions => "stats/partitions.yu",

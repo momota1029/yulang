@@ -1,0 +1,203 @@
+// Classical and weighted principal coordinates. Keep the signs of
+// the full spectrum, even when only a few positive axes are displayed.
+use std::stats::{*, accumulate}
+use std::stats::distance::{*, distance_reader, packed_distances, points, valid_distance, l2}
+use std::stats::matrix::{*, inner}
+use std::stats::numeric::{*, units, unit, ratio}
+use std::stats::spectral::*
+
+pub struct pcoa_fit {
+    coordinates:array (array float), negative_coordinates:array (array float),
+    dimensions:int, positive:int, negative:int, eigenvalues:array float,
+    shares:array float, goodness:float, positive_goodness:float,
+    correction:float, stress:float, corrected_stress:float,
+    weights:array float, scale:float, row_means:array float,
+    grand_mean:float, projection:array (array float)
+} with:
+    pub f.pcoa_distances = pcoa_distances f
+    pub f.pcoa_residuals space = pcoa_residuals space f
+    pub f.project_pcoa (distances:list (list float)) = project_pcoa distances f
+
+my uniform n = (0..<n).map: \_ -> 1.0
+
+my masses(n:int, weights:list float) =
+    if not (builtin::length weights == n): builtin::abort "stats: wrong number of PCoA weights"
+    for w in weights:
+        if not finite w or not (w > 0.0): builtin::abort "stats: positive PCoA weights required"
+    my peak = maximum weights
+    my ws = weights.map: \w -> w/peak
+    my total = sum ws
+    my probs = ws.map: \w -> w/total
+    for p in probs:
+        if p == 0.0: builtin::abort "stats: PCoA weight ratio underflow"
+    {peak:peak,roots:ws.map(root),probabilities:probs}
+
+// D <- D / max(D). Compute H D^2 Hᵀ before multiplying by the
+// square roots of the masses. H removes the weighted column mean.
+my gram table w correction =
+    my n = table.n
+    my square_at i j =
+        if i == j: 0.0
+        else: square((table.at i j)/table.peak)+2.0*correction
+    my moment i =
+        my add a j = accumulate a: w.probabilities[j]*square_at i j
+        my (s,c) = (0..<n).fold (0.0,0.0) add
+        s+c
+    my means:array float = [..((0..<n).map moment)]
+    my grand = inner w.probabilities means
+    my cell i j =
+        my value = (means[i]+means[j])-(grand+square_at i j)
+        (w.roots[i]*w.roots[j])*(0.5*value)
+    my row i:array float = [..((0..<n).map: \j -> cell i j)]
+    my matrix:array (array float) = [..((0..<n).map row)]
+    {matrix:matrix,means:means,grand:grand}
+
+my tolerance(values:list float) =
+    my n = builtin::length values
+    16.0*2.220446049250313e-16*n*(maximum: values.map magnitude)
+
+// The Lingoes constant is determined in the original unweighted
+// geometry, even when the resulting axes use point weights.
+my adjustment table =
+    my n = table.n
+    my w = masses n: uniform n
+    my values = symmetric_eigenvalues: (gram table w 0.0).matrix
+    my increase = -values[n-1]
+    if increase > tolerance values: increase else: 0.0
+
+my dimensional(value:float, scale:float, weight:float) =
+    if value == 0.0: 0.0
+    else:
+        my left = value*scale
+        my right = weight*scale
+        my simple = left*right
+        if finite simple and magnitude simple > 1.0e-300 and magnitude left > 1.0e-300 and right > 1.0e-300: simple
+        else:
+            my q = units scale
+            my exact = (units value)*q*q*(units weight)
+            my result = ratio exact (unit*unit*unit*unit)
+            if not finite result or result == 0.0:
+                builtin::abort "stats: PCoA spectrum outside float range"
+            result
+
+// Positive and negative coordinates are returned separately. The
+// latter enter a squared-distance reconstruction with a minus sign.
+my positions(e:eigen_system, roots:list float, first:int, width:int) =
+    my factors = (0..<width).map: \h -> root: magnitude e.values[first+h]
+    my row i:array float =
+        my coeff h = e.axes[first+h][i]*factors[h]/roots[i]
+        my result = (0..<width).map coeff
+        check_values result
+        [..result]
+    my out:array (array float) = [..((0..<builtin::length roots).map row)]
+    out
+
+my restore(scale:float, coords:list (list float)) =
+    my row (xs:list float):array float =
+        my result = xs.map: \x -> scale*x
+        check_values result
+        [..result]
+    my out:array (array float) = [..coords.map(row)]
+    out
+
+my distortion table coords correction =
+    my $norm = (0.0,0.0)
+    my $target = (0.0,0.0)
+    my $loss = (0.0,0.0)
+    my $updated = (0.0,0.0)
+    for i in 0..<table.n:
+        for j in (i+1)..<table.n:
+            my d = (table.at i j)/table.peak
+            my actual = l2 coords[i] coords[j]
+            my adjusted = if correction == 0.0: d else: root(square(d)+2.0*correction)
+            &norm = accumulate $norm: square d
+            &loss = accumulate $loss: square(d-actual)
+            &target = accumulate $target: square adjusted
+            &updated = accumulate $updated: square(adjusted-actual)
+    my (s,u) = $loss
+    my (t,v) = $norm
+    my (r,a) = $updated
+    my (q,b) = $target
+    {original:root((s+u)/(t+v)),corrected:root((r+a)/(q+b))}
+
+my fit_map table w correction limit =
+    my n = table.n
+    my centered = gram table w correction
+    my e = symmetric_eigen centered.matrix
+    my tol = tolerance e.values
+    my count n x = if x > tol: n+1 else: n
+    my positive = e.values.fold 0 count
+    my negative = e.values.fold 0 (\a x -> count a (-x))
+    if positive == 0: builtin::abort "stats: PCoA requires a positive axis"
+    my k = if limit < positive: limit else: positive
+    my values = e.values.map: \v -> if magnitude v > tol: v else: 0.0
+    my total = sum: (0..<positive).map: \i -> values[i]
+    my kept = sum: (0..<k).map: \i -> values[i]
+    my mass = sum: values.map magnitude
+    my coefficients h:array float =
+        my s = root values[h]
+        [..((0..<n).map: \j -> w.roots[j]*e.axes[h][j]/s)]
+    my coords = positions e w.roots 0 k
+    my negatives = positions e w.roots (n-negative) negative
+    my errors = distortion table coords correction
+    my scale = table.peak
+    my spectrum = values.map: \v -> dimensional v scale w.peak
+    pcoa_fit {
+        coordinates:restore scale coords,negative_coordinates:restore scale negatives,
+        dimensions:k,positive:positive,negative:negative,eigenvalues:[..spectrum],
+        shares:[..((0..<k).map: \i -> values[i]/total)],
+        goodness:kept/mass,positive_goodness:kept/total,
+        correction:dimensional correction scale 1.0,
+        stress:errors.original,corrected_stress:errors.corrected,
+        weights:[..w.probabilities],scale:scale,row_means:centered.means,
+        grand_mean:centered.grand,projection:[..((0..<k).map coefficients)]}
+
+my fit_space lingoes weights (k:int) space =
+    my n = space.point_count
+    if k < 1 or not (k < n): builtin::abort "stats: PCoA needs 1 to n-1 axes"
+    my w = masses n weights
+    my table = packed_distances n (distance_reader space)
+    if table.peak == 0.0: builtin::abort "stats: all PCoA distances are zero"
+    my correction = if lingoes: adjustment table else: 0.0
+    fit_map table w correction k
+
+pub weighted_pcoa weights k space = fit_space false weights k space
+pub weighted_pcoa_lingoes weights k space = fit_space true weights k space
+pub pcoa k space = weighted_pcoa (uniform space.point_count) k space
+pub pcoa_lingoes k space = weighted_pcoa_lingoes (uniform space.point_count) k space
+pub pcoa_rows k rows = pcoa k: points rows
+
+pub pcoa_distances(f:pcoa_fit) =
+    my as_list(row:array float):list float = row
+    pairwise_distances: f.coordinates.map as_list
+
+pub pcoa_residuals space (f:pcoa_fit) =
+    my n = space.point_count
+    if not (n == builtin::length f.coordinates): builtin::abort "stats: wrong PCoA point count"
+    my read = distance_reader space
+    my len = builtin::int_div (n*(n-1)) 2
+    my $out:array float = [..((0..<len).map: \_ -> 0.0)]
+    my $offset = 0
+    for i in 0..<n:
+        for j in (i+1)..<n:
+            my delta = (read i j)-(l2 f.coordinates[i] f.coordinates[j])
+            &out[$offset] = delta
+            &offset += 1
+    $out
+
+// Add supplementary points without fitting new axes. A constant added
+// to all squared distances from a new point cancels in centering.
+pub project_pcoa(distances:list (list float), f:pcoa_fit) =
+    my n = builtin::length f.weights
+    my row (ds:list float):array float =
+        if not (n == builtin::length ds): builtin::abort "stats: wrong PCoA distance count"
+        my squared = ds.map: \d -> square((valid_distance d)/f.scale)
+        check_values squared
+        my average = inner squared f.weights
+        my cell j = 0.5*((f.row_means[j]-f.grand_mean)+(average-squared[j]))
+        my b = (0..<n).map cell
+        my coords = f.projection.map: \v -> f.scale*(inner v b)
+        check_values coords
+        [..coords]
+    my out:array (array float) = [..distances.map(row)]
+    out

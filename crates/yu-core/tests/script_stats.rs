@@ -134,6 +134,8 @@ mod nonlinear;
 mod normality;
 #[path = "script_stats/optimize.rs"]
 mod optimize;
+#[path = "script_stats/ordination.rs"]
+mod ordination;
 #[path = "script_stats/origin.rs"]
 mod origin;
 #[path = "script_stats/pairs.rs"]

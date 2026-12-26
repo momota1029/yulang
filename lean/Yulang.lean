@@ -252,6 +252,7 @@ import Yulang.StatisticsBayes
 import Yulang.StatisticsClustering
 import Yulang.StatisticsGap
 import Yulang.StatisticsGower
+import Yulang.StatisticsOrdination
 import Yulang.StatisticsSpectral
 import Yulang.StatisticsResampling
 import Yulang.StatisticsSurvival

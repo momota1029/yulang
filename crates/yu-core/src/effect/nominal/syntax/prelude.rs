@@ -279,6 +279,7 @@ impl ScriptModule {
         ("std::stats::numeric", Self::StatsNumeric),
         ("std::stats::optimize", Self::StatsOptimize),
         ("std::stats::order", Self::StatsOrder),
+        ("std::stats::ordination", Self::StatsOrdination),
         ("std::stats::origin", Self::StatsOrigin),
         ("std::stats::panel", Self::StatsPanel),
         ("std::stats::partitions", Self::StatsPartitions),

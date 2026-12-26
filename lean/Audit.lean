@@ -2940,6 +2940,15 @@ run_cmd do
 #print axioms Yulang.Statistics.Gower.change_units
 #print axioms Yulang.Statistics.Gower.rescale
 #print axioms Yulang.Statistics.Gower.append
+#print axioms Yulang.Statistics.Ordination.symmetry
+#print axioms Yulang.Statistics.Ordination.recover_distance
+#print axioms Yulang.Statistics.Ordination.mean_zero
+#print axioms Yulang.Statistics.Ordination.lingoes_off
+#print axioms Yulang.Statistics.Ordination.lingoes_diagonal
+#print axioms Yulang.Statistics.Ordination.weighted_coordinate
+#print axioms Yulang.Statistics.Ordination.pairing_shift
+#print axioms Yulang.Statistics.Ordination.project_shift
+#print axioms Yulang.Statistics.Ordination.split_inertia
 #print axioms Yulang.Statistics.Spectral.rotation_dot
 #print axioms Yulang.Statistics.Spectral.inverse_step
 #print axioms Yulang.Statistics.Spectral.annihilate

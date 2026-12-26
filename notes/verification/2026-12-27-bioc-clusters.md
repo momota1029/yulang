@@ -440,3 +440,21 @@ NumPy の `eigh` に対して照合した。1〜24 次で、零行列、負の�
 ```sh
 python3 -B tools/bioc/compare_spectral.py "$cli"
 ```
+
+## 主座標分析
+
+[主座標分析](../../examples/stats/ordination.md)は R 4.5.2 の `cmdscale` 5 例と
+`vegan` 2.6-10 の `wcmdscale` 20 例で照合した。ユークリッド、マンハッタン、
+最大成分差、Canberra の距離を使い、各表について等重みと不等重み、
+補正なしと Lingoes の補正を組み合わせた。固有値、グラム行列、2 種の適合度、
+補正定数を比較した。NumPy と SciPy で重み付き中心化行列を明示的に作り、
+負の軸のグラム行列、入力距離と補正後距離に対する再現誤差と新しい 60 点の投影も検査した。
+`cmdscale(add=TRUE)` が使う Cailliez 法はこの比較に含めない。
+
+[Lean](../../lean/Yulang/StatisticsOrdination.lean) は二重中心化、二乗距離の復元、
+補正による行列成分の変化、重み付き座標、投影の平行移動と適合度の関係を扱う。
+任意の標本での固有値の符号判定や R と同じ閾値になることは主張しない。
+
+```sh
+python3 -B tools/bioc/compare_ordination.py "$cli"
+```
