@@ -6,6 +6,7 @@ use crate::recursive::branch::{lists::TextBlock, primitive};
 use direct::Word;
 use primitive::Op;
 
+mod aggregate;
 mod lower;
 #[cfg(test)]
 mod tests;
@@ -43,12 +44,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let Some(mut plan) = lower::compile(self, id, up, initial, pair) else {
             return;
         };
-        let mut done = 0;
-        for row in rows {
-            if plan.step(row, &mut self.regs[..self.base]).is_none() {
-                break;
+        let state = &mut self.regs[..self.base];
+        let mut done = plan.aggregate(&block, state);
+        #[cfg(test)]
+        {
+            self.report.grouped_steps += done;
+        }
+        if done < block.len() {
+            // A scan miss may still be a legal sign, long number or
+            // Unicode boundary. Retry the same row with the general plan.
+            for row in rows.skip(done) {
+                if plan.step(row, state).is_none() {
+                    break;
+                }
+                done += 1;
             }
-            done += 1;
         }
         if done == 0 {
             return;

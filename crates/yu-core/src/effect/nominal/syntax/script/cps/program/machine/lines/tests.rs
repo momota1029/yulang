@@ -1,6 +1,6 @@
 use super::*;
 
-fn check(src: &str, expected: &str, done: usize) {
+fn check(src: &str, expected: &str, done: usize, fused: usize) {
     use crate::effect::nominal::syntax::script::RunTarget;
     Prelude::standard()
         .unwrap()
@@ -14,6 +14,7 @@ fn check(src: &str, expected: &str, done: usize) {
             // Tracing deliberately retains the individual calls.
             assert_eq!(program.observe(1024).unwrap().0, result);
             assert_eq!(report.reduced, done);
+            assert_eq!(report.grouped_steps, fused);
             Ok(Vec::new())
         })
         .unwrap();
@@ -34,7 +35,8 @@ my step (count, total) (line: str) =
         just (key, value) ->
             my k = number key
             my v = number value.trim_end
-            if v < 3: (count, total)
+            if k < 0 or k > 1: builtin::abort "key"
+            else if v < 3: (count, total)
             else:
                 my (n, s) = $bins[k]
                 &bins[k] = (n+1, s+v)
@@ -43,11 +45,13 @@ say (std::io::file::fold_chunk_lines 0 input (0, 0) step)
 say ($bins, before)
 "#;
     let rows = r"0|2\n0|3\r\n".repeat(10) + r"1|9223372036854775807\n0|4";
-    check(
-        &source.replace("ROWS", &rows),
-        "(12, 9223372036854775841)\n([(11, 34), (1, 9223372036854775807)], [(0, 0), (0, 0)])\n",
-        20,
-    );
+    let source = source.replace("ROWS", &rows);
+    let expected =
+        "(12, 9223372036854775841)\n([(11, 34), (1, 9223372036854775807)], [(0, 0), (0, 0)])\n";
+    // A snapshot requires copy-on-write on the first selected row.
+    check(&source, expected, 20, 1);
+    let unique = source.replace("before = $bins", "before = [(0, 0), (0, 0)]");
+    check(&unique, expected, 20, 20);
 }
 
 #[test]
@@ -58,6 +62,53 @@ my add total (line: str) = case line.trim_end.to_int:
     nil -> total - 1
 say (std::io::file::fold_chunk_lines 0 input 0 add)"#;
     let rows = r"3\n".repeat(18);
-    check(&source.replace("ROWS", &rows), "53\n", 18);
-    check(&source.replace("ROWS", &(rows + r"abc\n4\n")), "56\n", 18);
+    check(&source.replace("ROWS", &rows), "53\n", 18, 0);
+    check(
+        &source.replace("ROWS", &(rows + r"abc\n4\n")),
+        "56\n",
+        18,
+        0,
+    );
+}
+
+#[test]
+fn column_order_and_reversed_tests_select_the_actual_increments() {
+    let source = r#"my input i = if i == 0: ("ROWS", 1) else: ("", 2)
+my number (s: str) = case s.to_int:
+    just n -> n
+    nil -> builtin::abort "bad"
+my add (a,b) (line: str) =
+    if line == "": (a,b)
+    else: case line.split_once ":":
+        nil -> builtin::abort "bad"
+        just (x,y) ->
+            my r = number y.trim
+            my l = number x
+            if 7 > r: (a+2,b)
+            else: (a+l,b+r)
+say (std::io::file::fold_chunk_lines 0 input (1,3) add)"#;
+    let rows = r"1:4\n8:7\r\n".repeat(10);
+    check(&source.replace("ROWS", &rows), "(101, 73)\n", 20, 20);
+    let more = rows + r"2:+8\n9:10\n";
+    check(&source.replace("ROWS", &more), "(112, 91)\n", 22, 20);
+}
+
+#[test]
+fn a_discarded_addition_must_still_check_overflow() {
+    // The last instruction returns the original pair even though the
+    // intermediate addition requires a wider integer for this input.
+    let mut plan = Plan {
+        texts: vec!["", ",", "", ""],
+        words: vec![i64::MAX, 0, 0, 0],
+        code: vec![
+            Action::Partition(0, 1, 2),
+            Action::Decimal(2, 2),
+            Action::Binary(0, Arithmetic::Add, 2, 3),
+            Action::Finish([0, 1], None),
+        ],
+    };
+    let (block, _) = TextBlock::default().advance(&"1,2\n".into()).unwrap();
+    assert_eq!(plan.aggregate(&block, &mut []), 0);
+    assert!(plan.step("1,2\n", &mut []).is_none());
+    assert_eq!(&plan.words[..2], &[i64::MAX, 0]);
 }
