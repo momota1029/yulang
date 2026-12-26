@@ -1,0 +1,35 @@
+use std::window::*
+use std::physics::*
+use std::mark::drawing::*
+
+// The ball bounces off the ceiling before the player chooses a direction.
+my room = arena(pt 0 0, pt 100 100, pt 0 0, 1)
+my start = [ball(pt 50 10,5,pt 0 (-40)), peg(pt 20 10,5), peg(pt 80 10,5)]
+
+my move steps =
+    my hits = step_world steps
+    for hit in hits:
+        if hit.b < 0: tone(200,80)
+        else: tone(pan=hit.position.x*2-100,220*(1+hit.b),150)
+    hits
+
+my shot() =
+    move 2
+    my aim = click()
+    my disk = body_at 0
+    my vx = if aim.x < disk.center.x: -40 else: 40
+    set_body 0: ball(disk.center,disk.radius,pt vx 0)
+    my hits = move 5
+    (hits[0].b,(body_at 0).center.x)
+
+// Resume the very same click a third time to check that the right shot
+// didn't move the ball or leave a sound in the next left shot.
+my try_shots(game:[pointer] _) = catch game:
+    pointer::read _, k -> try_shots(k (10,10)) + try_shots(k (90,10)) + try_shots(k (10,10))
+    result -> [result]
+
+my futures = try_shots: record_sounds: simulate room 0.125 start: shot()
+for result in futures:
+    my ((pin,x),sounds) = result
+    my notes = sounds.map: \note -> note.hz
+    say "pin %{pin}   x %{x}   Hz %{notes}"

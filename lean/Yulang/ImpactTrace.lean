@@ -89,4 +89,25 @@ theorem batching (s : State World Sound) (frames : List (Event (List Input)))
     frames.foldl (step (simulate advance) select) s = ticks.foldl (step advance select) s := by
   simp only [accounting, flatten_steps, same]
 
+/-- Save the world and the recorded requests at the fork. Every candidate
+starts from that snapshot, including repeated and empty suffixes. -/
+def branches (s : State World Sound) (history : List (Event Input))
+    (candidates : List (List (Event Input))) : List (State World Sound) :=
+  let shared := history.foldl (step advance select) s
+  candidates.map fun suffix => suffix.foldl (step advance select) shared
+
+/-- The ordered branch results agree with independently simulating each
+whole history and selecting its sounds from all impacts. This describes
+recorded requests only. It assumes a pure transition for each tick. -/
+theorem branches_replay (s : State World Sound) (history : List (Event Input))
+    (candidates : List (List (Event Input))) :
+    branches advance select s history candidates = candidates.map fun suffix =>
+      let result := simulate advance s.world ((history ++ suffix).filterMap Event.input?)
+      ⟨result.1, s.requests ++ result.2.filterMap select⟩ := by
+  unfold branches
+  apply List.map_congr_left
+  intro suffix _
+  rw [← List.foldl_append]
+  exact accounting advance select s (history ++ suffix)
+
 end Yulang.ImpactTrace

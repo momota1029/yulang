@@ -139,6 +139,37 @@ GPUI にはパスの線、塗り、破線、三次ベジェ曲線と一行の文
 target/debug/yulang examples/window/replay.yu
 ```
 
+## 同じ盤面から投げ分ける
+
+[futures.yu](futures.yu) では、球が天井に当たってから一度だけ `click()` を呼ぶ。
+`try_shots` がその先を左、右、もう一度左の順に再開する。
+窓や音声出力がなくても実行できる。
+
+```sh
+target/debug/yulang examples/window/futures.yu
+```
+
+```text
+pin 1   x 35.0   Hz [200.0, 440.0]
+pin 2   x 65.0   Hz [200.0, 660.0]
+pin 1   x 35.0   Hz [200.0, 440.0]
+```
+
+どの投球にも天井の音が一つある。左のピンに当たると 440 Hz、右なら 660 Hz の音が続く。
+三投目は一投目と同じ位置に戻り、二投目の音は残らない。
+
+```yulang
+my futures = try_shots: record_sounds: simulate room 0.125 start: shot()
+```
+
+- `simulate room dt start` の中では、`body_at i` で現在の球やピンを読み、`set_body i disk` で
+  その一つを置き換える。`step_world n` は `advance_steps` と同じ計算で盤面を更新し、
+  今回の `n` 歩で起きた衝突を順に返す。`simulate` の結果は本体の戻り値になる。
+- `record_sounds` は本体の戻り値と音の要求列の組を返す。各要求に `gain` と `pan` があり、
+  `is_wav` が真なら `data`、偽なら `hz` と `ms` を読む。WAV の復号や再生は行わない。
+- これらを `try_shots` の内側に置くと、クリック時点の盤面と音の記録が一緒に継続に入る。
+  すでに窓に送った絵や、スピーカーから出た音を巻き戻す機能はない。
+
 [テスト](../../crates/yu-core/tests/script_window_host.rs) ではホストの応答を用意し、
 同じゲームでの打ち損じ、完走、再開と、入力待ちのまま閉じる場合を検査する。
 [設計メモ](../../notes/design/2026-12-26-window.md) に実行環境と核の分担を記す。

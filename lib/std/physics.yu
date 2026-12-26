@@ -136,3 +136,48 @@ pub advance_steps(box:bounds, dt:float, steps:int, bodies:list body) =
             &current = step.bodies
             if builtin::length step.impacts > 0: &hits += step.impacts
         motion {bodies:$current, impacts:$hits}
+
+// Keep records at the public boundary. The operations carry only scalar
+// tuples. step_world reads the complete batch before returning to the game.
+pub act world:
+    our inspect: int -> (float, float, float, float, float, bool)
+    our change: (int, float, float, float, float, float, bool) -> ()
+    our advance: int -> int
+    our contact: int -> (int, int, float, float, float)
+
+pub body_at(i:int) =
+    my (x,y,r,vx,vy,fixed) = world::inspect i
+    body {center:pt x y, radius:r, velocity:pt vx vy, fixed}
+
+pub set_body(i:int, b:body) =
+    world::change (i,b.center.x,b.center.y,b.radius,b.velocity.x,b.velocity.y,b.fixed)
+
+pub step_world(steps:int) =
+    my count = world::advance steps
+    (0..<count).map: \i ->
+        my (a,b,x,y,speed) = world::contact i
+        impact {a, b, position:pt x y, speed}
+
+// A handler outside simulate can resume the same input several times.
+// Each resumption starts with the disks as they were at that input.
+pub simulate(box:bounds, dt:float, initial:list body, action:[world] _) =
+    check_step box dt
+    my $disks = initial
+    my $hits:list impact = []
+    my loop(game:[world] _) = catch game:
+        world::inspect i, k ->
+            my b = $disks[i]
+            loop: k (b.center.x,b.center.y,b.radius,b.velocity.x,b.velocity.y,b.fixed)
+        world::change (i,x,y,r,vx,vy,fixed), k ->
+            &disks[i] = body {center:pt x y, radius:r, velocity:pt vx vy, fixed}
+            loop: k()
+        world::advance n, k ->
+            my step = advance_steps box dt n $disks
+            &disks = step.bodies
+            &hits = step.impacts
+            loop: k: builtin::length step.impacts
+        world::contact i, k ->
+            my hit = $hits[i]
+            loop: k (hit.a,hit.b,hit.position.x,hit.position.y,hit.speed)
+        value -> value
+    loop action

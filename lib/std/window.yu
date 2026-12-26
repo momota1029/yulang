@@ -21,6 +21,22 @@ pub tone({gain=25.0, pan=0.0}, hz:float, ms:int) =
 pub play_wav({gain=80.0, pan=0.0}, data:str) =
     speaker::sample (data,gain,pan)
 
+// Capture the requests, including their original parameters, without
+// opening a device or decoding WAV data. The game keeps its return value.
+pub struct sound_event {is_wav:bool, hz:float, ms:int, data:str, gain:float, pan:float}
+
+pub record_sounds(action:[speaker] _) =
+    my $log:list sound_event = []
+    my loop(game:[speaker] _) = catch game:
+        speaker::strike (hz,ms,gain,pan), k ->
+            &log += [sound_event {is_wav:false, hz, ms, data:"", gain, pan}]
+            loop: k()
+        speaker::sample (data,gain,pan), k ->
+            &log += [sound_event {is_wav:true, hz:0, ms:0, data, gain, pan}]
+            loop: k()
+        value -> (value,$log)
+    loop action
+
 pub present(pic:picture) =
     screen::paint: pic.width.show + " " + pic.height.show + "\t" + pic.contents
 

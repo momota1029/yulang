@@ -165,3 +165,29 @@ say frame.bodies[0].velocity.x
         matches!(run("advance_steps room (-0.01) 0 []"), Err(RunError::Abort(msg)) if msg.contains("seconds"))
     );
 }
+
+#[test]
+fn nested_worlds_keep_separate_disks_and_each_step_returns_only_its_own_impacts() {
+    let output = run(r#"
+my initial = [ball(pt 10 10,5,pt(-40,-40))]
+my final = simulate room 0.125 initial:
+    my hits = step_world 2
+    for hit in hits:
+        say "%{hit.a} %{hit.b} %{hit.position.x} %{hit.position.y} %{hit.speed}"
+    my quiet = step_world 0
+    say: builtin::length quiet
+    my inner = simulate room 0.125 initial:
+        set_body 0: peg(pt 75 80,3)
+        body_at 0
+    say "%{inner.center.x} %{inner.radius} %{inner.fixed}"
+    step_world 1
+    body_at 0
+say "%{final.center.x} %{final.center.y} %{final.velocity.x} %{final.velocity.y} %{final.fixed}"
+say initial[0].velocity.x
+"#)
+    .unwrap();
+    assert_eq!(
+        output,
+        "0 -1 0.0 5.0 40.0\n0 -1 5.0 0.0 40.0\n0\n75.0 3.0 true\n15.0 15.0 40.0 40.0 false\n-40.0\n"
+    );
+}

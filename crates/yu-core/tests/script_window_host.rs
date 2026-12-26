@@ -236,6 +236,46 @@ fn a_game_handler_can_explore_two_inputs_without_opening_gpui() {
 }
 
 #[test]
+fn resuming_one_click_restores_both_the_world_and_its_sound_history() {
+    let demo = compile(include_str!("../../../examples/window/futures.yu"));
+    with_window_host(
+        |_| panic!("simulated shots must not reach the window or audio device"),
+        || {
+            for host in [Host::Preview, Host::Native] {
+                assert_eq!(
+                    output(&demo, host).unwrap(),
+                    b"pin 1   x 35.0   Hz [200.0, 440.0]\n\
+                      pin 2   x 65.0   Hz [200.0, 660.0]\n\
+                      pin 1   x 35.0   Hz [200.0, 440.0]\n"
+                );
+            }
+        },
+    );
+}
+
+#[test]
+fn recording_preserves_the_result_and_ordered_tone_and_wav_parameters() {
+    let script = compile(
+        r#"use std::window::*
+my check() =
+    my (value,sounds) = record_sounds:
+        tone(440,90)
+        play_wav(gain=50,pan=-75,"sample")
+        tone(gain=12,pan=30,330,15)
+        42
+    say value
+    for event in sounds:
+        if event.is_wav: say "wav %{event.data} %{event.gain} %{event.pan}"
+        else: say "tone %{event.hz} %{event.ms} %{event.gain} %{event.pan}"
+check()"#,
+    );
+    assert_eq!(
+        output(&script, Host::Preview).unwrap(),
+        b"42\ntone 440.0 90 25.0 0.0\nwav sample 50.0 -75.0\ntone 330.0 15 12.0 30.0\n"
+    );
+}
+
+#[test]
 fn sound_requests_are_interceptable_in_a_preview() {
     let script = compile(
         r#"use std::window::*
