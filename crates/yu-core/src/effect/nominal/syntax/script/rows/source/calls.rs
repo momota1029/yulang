@@ -71,6 +71,7 @@ impl Source<'_, '_> {
         let input = self.g.callable(f).input;
         let optional = self.g.automatic.contains(&input);
         let mut fields = Product::new();
+        let mut sites = Product::new();
         let mut args = Vec::new();
         let mut early = 0;
         // §3.3: f() supplies one positional unit, so even a domain
@@ -81,7 +82,11 @@ impl Source<'_, '_> {
         for (index, (key, arg)) in call.items.into_iter().enumerate() {
             if let Some(name) = key {
                 let value = self.actual(&arg, now)?;
-                fields.entry(Field::Name(name)).or_insert(value);
+                let key = Field::Name(name);
+                if self.g.has_casts() {
+                    sites.entry(key.clone()).or_insert((value, arg));
+                }
+                fields.entry(key).or_insert(value);
             } else {
                 let (value, row) = self.computation(|s, r| s.actual(&arg, r))?;
                 early += usize::from(index < call.named_end);
@@ -91,10 +96,13 @@ impl Source<'_, '_> {
         if call.named_end != 0 {
             let record = self.g.port();
             self.g.product(record, fields, true);
+            self.g.construction_fields(record, sites);
+            let record = self.g.constructor_record(record, input);
             f = self.g.call_from_source(f, record, None, now, tail);
             for (index, (value, row, site)) in args.into_iter().enumerate() {
                 let callee = f;
-                f = self.g.call_from_source(f, value, row, now, tail);
+                let input = self.g.constructor_argument(callee, value, &site);
+                f = self.g.call_from_source(f, input, row, now, tail);
                 self.g.argument_site(callee, &site);
                 if index < early {
                     let formal = self.g.callable(callee).input;
@@ -110,7 +118,10 @@ impl Source<'_, '_> {
         // also rules out insertion, independently of the actual argument.
         // Keep the result connected: an omission probe would otherwise
         // have to solve consumers (e.g. comparisons) without their input.
-        if !optional && (self.g.locals.contains_key(&f) || self.g.record_kind(input) == Some(false))
+        if !optional
+            && (self.g.locals.contains_key(&f)
+                || self.g.record_kind(input) == Some(false)
+                || self.g.invariant_input(input))
         {
             return Some(self.g.positions(f, args, now, false, tail));
         }

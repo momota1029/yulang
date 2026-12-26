@@ -92,8 +92,12 @@ impl Graph {
         matches!(head.owner, Nominal::Error { unary: false, .. }).then_some(&head.name)
     }
 
+    pub(in super::super) fn declared_head(&self, source: Id) -> Option<&Head> {
+        self.variants.get(&source).map(|(head, _)| head)
+    }
+
     pub(in super::super) fn declared_owner(&self, source: Id) -> Option<&str> {
-        let (head, _) = self.variants.get(&source)?;
+        let head = self.declared_head(source)?;
         if let Nominal::Opaque(name) = head.owner {
             return Some(name);
         }

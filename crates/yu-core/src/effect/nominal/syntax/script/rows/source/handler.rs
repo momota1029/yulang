@@ -1331,6 +1331,7 @@ pub(super) fn solve_body(
     mut dots: Vec<Dot>,
     schedule: &mut Schedule,
 ) -> Option<bool> {
+    g.plan_constructions(d, None);
     let mut positions = Vec::new();
     // No selection of the previous wave could add a member any more.
     let mut settled = false;

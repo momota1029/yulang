@@ -143,6 +143,9 @@ impl Driver<'_> {
 
     pub(super) fn expr(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         let mut value = self.emit_expression(env, n)?;
+        if let Some(to) = self.decisions.construction_casts.get(n).cloned() {
+            value = self.construct_element(value, &to, n)?;
+        }
         self.plan_empty(&mut value, n);
         if let Some(capture) = &mut self.cps {
             capture.expression(n, &value);

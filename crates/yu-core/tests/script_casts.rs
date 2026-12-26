@@ -381,18 +381,8 @@ fn an_inferred_parameter_has_one_type_for_all_of_its_uses() {
     }
 }
 
-#[test]
-fn an_invariant_argument_is_never_converted() {
-    for body in [
-        "my xs = [u]\nmy ys:list int = xs",
-        "my ys:(list int,int) = ([u],1)",
-        "my c:opt (list int) = opt::just [u]",
-        "enum t 'a:\n    leaf\n    node 'a (t 'a)\nmy c:t int = t::node u t::leaf",
-        "enum t 'a:\n    n\n    many (list 'a)\nmy c:t int = t::many [u]",
-    ] {
-        refused(body);
-    }
-}
+#[path = "script_casts/construction.rs"]
+mod construction;
 
 #[test]
 fn every_component_needs_its_own_rule() {
@@ -526,7 +516,6 @@ fn a_mixed_value_is_refused_where_its_member_is_unknown() {
         "f true == f false",
         "f true + 1",
         "(f true) 1",
-        "my xs:list int = [f true]",
         "case f true:\n    x -> x",
         "my g b =\n    my $x = f b\n    $x\ng true",
     ] {

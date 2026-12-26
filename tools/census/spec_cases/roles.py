@@ -1,5 +1,4 @@
 """Chapter 6. Keep metasyntax for proof obligations out of executable inputs."""
-from . import Gap
 
 ID = 'struct user_id { raw: int }\ncast(x: user_id): int = x.raw\ncast(x: int): user_id = user_id {raw:x}'
 USER = ID + '\nmy id_value = user_id {raw:3}'
@@ -53,8 +52,7 @@ def cases(book):
     ch('my apply_to_id').roots('4', before=USER)
     ch('my p = (id_value').roots('(3, "a")', before=USER, after='q')
     ch('my e = []').roots('([], [])', after='(a,b)')
-    ch('my ys: list user_id').run('1\n', before=ID, after='say ys[0].raw',
-                                     gap=Gap('cast', 'InconsistentTypes', 'xs'))
+    ch('my ys: list user_id').run('1\n', before=ID, after='say ys[0].raw')
     ch('path from path_err').add(before='error path_err:\n    missing str\nerror parse_err:\n    invalid str')
 
 

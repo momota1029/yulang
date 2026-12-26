@@ -207,6 +207,9 @@ impl Driver<'_> {
         if item.kind() == K::BindingStatement {
             g.initializer = output;
         }
+        if item.kind() == K::BindingStatement && !bindings.is_empty() {
+            g.plan_constructions(self, position.map(|i| (i, &bindings)));
+        }
         let valid = handler::resolve(self, &locals, &mut g, dots, &mut schedule);
         if let Some(err) = schedule.invalid {
             return Err(err);
@@ -320,6 +323,7 @@ impl Driver<'_> {
     // Publish decisions only for a solved graph. Probes of optional
     // arguments or method candidates must not alter evaluation order.
     fn publish_plans(&mut self, g: &mut Graph) {
+        g.publish_constructions(&mut self.decisions);
         self.uses.extend(g.uses());
         self.publish_results(g);
         self.decisions
@@ -1239,7 +1243,7 @@ fn annotate_value_with_result(
             layout: Some(layout.clone()),
         };
         g.annotate_variant(id, head, args);
-    } else if d.casts.needs_parameters()
+    } else if !d.casts.is_empty()
         && let Ok(term) = kinds::Term::read(d, ty)
         && matches!(
             term.head,
@@ -1743,7 +1747,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
             K::InlineDocumentExpression | K::BlockDocumentExpression | K::Manuscript => {
                 self.quoted(n, now)
             }
-            K::BracedStatementBlockExpression if syntax::record_literal(n) => self.record(n, now),
+            K::BracedStatementBlockExpression if syntax::record_literal(n) => {
+                self.record(n, now, false)
+            }
             K::IndentedStatementBlock | K::BracedStatementBlockExpression => self.block(n, now),
             K::CatchExpression => self.catch(n, now),
             K::CaseExpression => self.case(n, now),
@@ -1770,7 +1776,11 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         exit = exit.or(leaves);
                         value
                     };
-                    self.g.flow(value, center);
+                    if item.kind() == K::ListExpressionSpreadItem {
+                        self.g.flow(value, center);
+                    } else {
+                        self.g.construction_element(value, center, &item);
+                    }
                 }
                 let id = self.g.sequence(center, true, Container::Literal);
                 self.note_strict_exit(id, n, exit);
@@ -2698,7 +2708,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
     fn argument(&mut self, f: Id, tail: &Node, now: Id) -> Option<Id> {
         let node = single(tail).ok()?;
         let (value, row) = self.computation(|source, row| source.actual(&node, row))?;
-        let result = self.g.call_from_source(f, value, row, now, tail);
+        let input = self.g.constructor_argument(f, value, &node);
+        let result = self.g.call_from_source(f, input, row, now, tail);
         self.g.argument_site(f, &node);
         self.g.call_site(f, value, tail);
         Some(result)

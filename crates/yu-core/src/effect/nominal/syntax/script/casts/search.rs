@@ -21,7 +21,13 @@ impl Casts {
 
     pub fn path(&self, module: Module, source: &Term, target: &Term) -> Option<Vec<Step>> {
         let rules = self.rules(module)?;
-        if source == target || !source.concrete() || !target.concrete() {
+        // Membership wins before searching, including at a literal site.
+        if source == target
+            || !source.concrete()
+            || !target.concrete()
+            || matches!((&source.head, &target.head),
+                (Head::Known(Constructor::Scalar(x)), Head::Known(Constructor::Scalar(y))) if x.below(*y))
+        {
             return None;
         }
         let mut seen = HashSet::from([source.clone()]);

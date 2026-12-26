@@ -54,6 +54,7 @@ pub(super) use graph::{ColumnPlan, PortableColumns};
 // declaration roots and to the corresponding immutable schemes.
 #[derive(Clone, Default)]
 pub(super) struct Decisions {
+    pub(super) construction_casts: rustc_hash::FxHashMap<Node, Rc<kinds::Term>>,
     pub(super) result_members: rustc_hash::FxHashMap<Node, Rc<result_members::Choices>>,
     pub(super) local_groups: rustc_hash::FxHashMap<Node, Rc<bindings::Group>>,
     pub(super) call_plans: rustc_hash::FxHashMap<Node, bool>,

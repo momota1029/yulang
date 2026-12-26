@@ -83,3 +83,83 @@ impl Link {
             .collect()
     }
 }
+
+/// Syntactic candidates for a later constraint on a weak construction.
+/// The normal solver still resolves local binders and decides the type.
+/// Each link owns exactly one immutable declaration stream.
+pub(super) struct Readers {
+    inputs: Vec<Vec<usize>>,
+    readers: Vec<Vec<usize>>,
+}
+
+impl Readers {
+    fn collect(link: &Link) -> Self {
+        let slots = link.binding_slots();
+        let mut inputs = vec![Vec::new(); link.items.len()];
+        let mut readers = vec![Vec::new(); link.items.len()];
+        for (pos, item) in link.items.iter().enumerate() {
+            if !matches!(
+                item.kind(),
+                K::BindingStatement | K::OperatorChain | K::PostfixIfExpression
+            ) {
+                continue;
+            }
+            for site in item
+                .descendants()
+                .filter(|n| n.kind() == K::IdentifierExpression)
+            {
+                if let Ok(name) = identifier(&site)
+                    && let Ok(Some(key)) = link.value_key(Some(pos), &name, &site, || false)
+                    && let Some(&source) = slots.get(key)
+                    && source != pos
+                    && link.owners[pos] == link.owners[source]
+                    && readers[source].last() != Some(&pos)
+                {
+                    readers[source].push(pos);
+                    inputs[pos].push(source);
+                }
+            }
+        }
+        Self { inputs, readers }
+    }
+
+    fn subsequent(&self, initial: usize) -> Vec<usize> {
+        // Follow readers through intermediate values and aliases. Add the
+        // other pending inputs of those readers, without following their
+        // unrelated consumers. Earlier declarations are already available.
+        let mut selected = HashSet::new();
+        let mut order: Vec<_> = self.readers[initial]
+            .iter()
+            .copied()
+            .filter(|&i| i > initial && selected.insert(i))
+            .collect();
+        for edges in [&self.readers, &self.inputs] {
+            let mut cursor = 0;
+            while cursor < order.len() {
+                let current = order[cursor];
+                cursor += 1;
+                for &next in &edges[current] {
+                    if next > initial && selected.insert(next) {
+                        order.push(next);
+                    }
+                }
+            }
+        }
+        order.sort_unstable();
+        order
+    }
+}
+
+impl Link {
+    // §6.5. Only build the index when a construction needs later evidence.
+    pub(in super::super) fn construction_users(&self, position: usize) -> Vec<(usize, &Node)> {
+        let index = self
+            .construction_uses
+            .get_or_init(|| Box::new(self.without_test_reads(|| Readers::collect(self))));
+        index
+            .subsequent(position)
+            .into_iter()
+            .map(|i| (i, &self.items[i]))
+            .collect()
+    }
+}

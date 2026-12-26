@@ -1200,3 +1200,23 @@ say k"#,
         "8\n",
     );
 }
+
+#[test]
+fn casts_chosen_by_later_uses_execute_in_the_list_elements() {
+    check(
+        r#"struct user_id {raw:int}
+cast(x:int): user_id = user_id {raw:x}
+cast(x:user_id): int = x.raw
+my make (n:int) =
+    say n
+    n
+my xs = [make 1,make 2]
+my alias = xs
+say "between"
+my ys:list user_id = alias
+my zs:list int = [ys[1],ys[0]]
+say xs[0].raw
+say zs"#,
+        "1\n2\nbetween\n1\n[2, 1]\n",
+    );
+}

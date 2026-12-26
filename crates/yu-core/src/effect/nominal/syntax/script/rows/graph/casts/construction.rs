@@ -1,0 +1,257 @@
+//! §6.5. LiteralCasts.finish. Ask the consumer for the invariant element
+//! type before attaching the original elements to their common center.
+use super::*;
+use kinds::{Head as TypeHead, Term};
+
+#[derive(Clone)]
+struct Element {
+    value: Id,
+    center: Id,
+    site: Node,
+    module: Module,
+}
+
+#[derive(Default, Clone)]
+pub(super) struct Constructions {
+    parameters: HashSet<Id>,
+    fields: HashMap<Id, Product<(Id, Node)>>,
+    pending: Vec<Element>,
+    plans: Vec<(Node, Rc<Term>)>,
+}
+
+impl Graph {
+    pub(in super::super::super) fn constructor_parameters(&mut self, owner: usize, slots: &[Id]) {
+        if let Some(casts) = &mut self.casts
+            && !casts.enums.contains(&owner)
+        {
+            casts.construction.parameters.extend(slots);
+        }
+    }
+
+    pub(in super::super::super) fn invariant_parameters(
+        &mut self,
+        slots: impl Iterator<Item = Id>,
+    ) {
+        if let Some(casts) = &mut self.casts {
+            casts.construction.parameters.extend(slots);
+        }
+    }
+
+    pub(in super::super::super) fn invariant_input(&self, input: Id) -> bool {
+        self.casts
+            .as_ref()
+            .is_some_and(|casts| casts.construction.parameters.contains(&input))
+    }
+
+    pub(in super::super::super) fn construction_fields(
+        &mut self,
+        value: Id,
+        sites: Product<(Id, Node)>,
+    ) {
+        if !sites.is_empty()
+            && let Some(casts) = &mut self.casts
+        {
+            casts.construction.fields.insert(value, sites);
+        }
+    }
+
+    pub(in super::super::super) fn constructor_record(&mut self, value: Id, input: Id) -> Id {
+        let Some(casts) = &self.casts else {
+            return value;
+        };
+        let Some(sites) = casts.construction.fields.get(&value) else {
+            return value;
+        };
+        let Some(targets) = self.products.get(&input) else {
+            return value;
+        };
+        let Some(fields) = self.products.get(&value) else {
+            return value;
+        };
+        let pending = sites
+            .iter()
+            .filter_map(|(k, (source, site))| {
+                let &center = targets.get(k)?;
+                // A spread may have supplied the field before the explicit
+                // entry. Only the chosen expression owns this boundary.
+                if fields.get(k) != Some(source) || !self.invariant_input(center) {
+                    return None;
+                }
+                Some((k.clone(), *source, center, site.clone()))
+            })
+            .collect::<Vec<_>>();
+        if pending.is_empty() {
+            return value;
+        }
+        let mut adjusted = (**fields).clone();
+        for (k, source, center, site) in pending {
+            self.construction_element(source, center, &site);
+            adjusted.insert(k, center);
+        }
+        let record = self.port();
+        self.product(record, adjusted, true);
+        record
+    }
+
+    pub(in super::super::super) fn constructor_argument(
+        &mut self,
+        f: Id,
+        value: Id,
+        site: &Node,
+    ) -> Id {
+        if self.casts.is_none() {
+            return value;
+        }
+        let Some(arg) = self.ports[f].arrow else {
+            return value;
+        };
+        if self.invariant_input(arg.input) {
+            self.construction_element(value, arg.input, site);
+            return arg.input;
+        }
+        self.constructor_record(value, arg.input)
+    }
+
+    pub(in super::super::super) fn construction_element(
+        &mut self,
+        value: Id,
+        center: Id,
+        site: &Node,
+    ) {
+        // Preserve structural links to nested literals if the enclosing
+        // value cannot itself start a conversion.
+        use kinds::Constructor as C;
+        let Some(casts) = &mut self.casts else {
+            self.flow(value, center);
+            return;
+        };
+        let head = if self.lists.contains_key(&value) {
+            Some(C::List)
+        } else if let Some(fields) = self.products.get(&value) {
+            Some(C::Tuple(fields.len()))
+        } else if let Some((h, _)) = self.variants.get(&value) {
+            match h.owner {
+                Nominal::Enum(i) | Nominal::MultiEnum(i) => Some(C::Enum(i)),
+                Nominal::Projected(i) | Nominal::Struct { id: i, .. } => Some(C::Structure(i)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if head.is_none_or(|h| casts.rules.starts_at(casts.module, h)) {
+            casts.construction.pending.push(Element {
+                value,
+                center,
+                site: site.clone(),
+                module: casts.module,
+            });
+        } else {
+            self.flow(value, center);
+        }
+    }
+
+    pub(super) fn original_elements(&mut self) {
+        let parts = std::mem::take(&mut self.casts.as_mut().unwrap().construction.pending);
+        for part in parts {
+            self.flow(part.value, part.center);
+        }
+    }
+
+    // A conflicting later constraint cannot decide the storage of an
+    // earlier binding. Only consult a successful prefix, and let the
+    // ordinary source check report the failure at the original use.
+    fn later_constraints(
+        &mut self,
+        d: &Driver<'_>,
+        position: usize,
+        bindings: &HashMap<String, Id>,
+    ) -> Option<Self> {
+        let link = d.link?;
+        let users = link.construction_users(position);
+        if users.is_empty() {
+            return None;
+        }
+        link.without_test_reads(|| {
+            let mut preview = |end| {
+                let mut graph = self.probe();
+                let valid = graph.preview_uses(d, bindings, users[..end].iter().copied());
+                (valid == Some(true)).then_some(graph)
+            };
+            if let Some(solved) = preview(users.len()) {
+                return Some(solved);
+            }
+            let (mut lo, mut hi) = (0, users.len());
+            let mut best = None;
+            while lo + 1 < hi {
+                let mid = lo + (hi - lo) / 2;
+                if let Some(solved) = preview(mid) {
+                    lo = mid;
+                    best = Some(solved);
+                } else {
+                    hi = mid;
+                }
+            }
+            best
+        })
+    }
+
+    pub(in super::super::super) fn plan_constructions(
+        &mut self,
+        d: &Driver<'_>,
+        binding: Option<(usize, &HashMap<String, Id>)>,
+    ) {
+        let Some(casts) = &mut self.casts else { return };
+        if casts.construction.pending.is_empty() {
+            return;
+        }
+        let parts = std::mem::take(&mut casts.construction.pending);
+        let mut probe = self.probe();
+        let _ = probe.solve();
+        // Ask for one type per weak parameter. No producer can force
+        // another element to convert in the absence of an expectation.
+        let mut centers = HashMap::new();
+        let mut future = None;
+        for part in parts {
+            let target = centers.entry(part.center).or_insert_with(|| {
+                let ty = probe.cast_term(part.center, None).or_else(|| {
+                    let (position, bindings) = binding?;
+                    future
+                        .get_or_insert_with(|| self.later_constraints(d, position, bindings))
+                        .as_ref()?
+                        .cast_term(part.center, None)
+                })?;
+                let TypeHead::Known(c) = ty.head else {
+                    return None;
+                };
+                if !d.casts.accepts_head(part.module, c) {
+                    return None;
+                }
+                let target = self.annotated_term(d, &ty)?;
+                Some((Rc::new(ty), target))
+            });
+            let Some((ty, target)) = target.as_ref() else {
+                self.flow(part.value, part.center);
+                continue;
+            };
+            let checked = self.in_module(part.module, |g| g.expected(part.value, *target));
+            self.flow(checked, *target);
+            // The converted value supplies the resolved type, even if a cast
+            // consumed the only lower bound from the original expression.
+            self.flow(*target, part.center);
+            self.casts
+                .as_mut()
+                .unwrap()
+                .construction
+                .plans
+                .push((part.site, ty.clone()));
+        }
+    }
+
+    pub(in super::super::super) fn publish_constructions(&mut self, decisions: &mut Decisions) {
+        if let Some(casts) = &mut self.casts {
+            decisions
+                .construction_casts
+                .extend(casts.construction.plans.drain(..));
+        }
+    }
+}

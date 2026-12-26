@@ -1336,6 +1336,19 @@ impl Driver<'_> {
         if let Some(closed) = self.attached.closed_structure(ty, self.link) {
             return self.closed_structure(arg, closed, site);
         }
+        if !self.casts.is_empty()
+            && matches!(arg, Data::Record(Some(_), _))
+            && let Ok(term) = kinds::Term::read(self, ty)
+            && let kinds::Head::Known(kinds::Constructor::Structure(key)) = term.head
+            && term.concrete()
+            && !term.args.is_empty()
+            && self.attached.layout_by_id(key).is_some_and(|(_, layout)| {
+                (0..layout.arity).any(|i| layout.invariant_parameter(i) || layout.in_list(i))
+            })
+        {
+            self.check_application(&arg, ty, site, &mut HashMap::new())?;
+            return Ok(arg);
+        }
         if let Some(attached::OpenStructure { name, .. }) = self.open_structure(ty) {
             return if arg.nominal() == Some(&name) {
                 Ok(arg)
@@ -1639,6 +1652,25 @@ impl Driver<'_> {
             .path(module, &from, &kinds::Term::known(target))
             .ok_or_else(|| mismatch(site))?;
         self.run_casts(arg, path, component, site)
+    }
+
+    pub(super) fn construct_element(
+        &mut self,
+        value: Data,
+        to: &kinds::Term,
+        site: &Node,
+    ) -> Check<Data> {
+        if let Data::Choice(i) = value {
+            return self.each_member(i, site, |d, part| d.construct_element(part, to, site));
+        }
+        let module = self.boundary(site);
+        if let Some(from) = self.cast_type(&value, site)
+            && let Some(path) = self.casts.path(module, &from, to)
+        {
+            return self.run_casts(value, path, false, site);
+        }
+        self.unconverted(site, false);
+        Ok(value)
     }
 
     fn run_casts(

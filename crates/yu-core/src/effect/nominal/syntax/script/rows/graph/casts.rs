@@ -6,6 +6,7 @@ use super::super::super::casts::Module;
 use super::*;
 use product::Product;
 use std::collections::BTreeMap;
+mod construction;
 mod uses;
 
 // Expected types are finite, but their ports may share recursive nominals.
@@ -27,6 +28,7 @@ pub(super) struct Boundaries {
     methods: HashMap<Id, Callee>,
     pending: Vec<Pending>,
     trace: uses::Trace,
+    construction: construction::Constructions,
 }
 
 /// A method selected after its call was read. The formal of a declared
@@ -94,6 +96,7 @@ impl Graph {
                     methods: HashMap::new(),
                     pending: Vec::new(),
                     trace: uses::Trace::default(),
+                    construction: construction::Constructions::default(),
                 })
             }),
             ..Self::with_outputs(&d.attached, &d.effects.catalog)
@@ -645,6 +648,8 @@ impl Graph {
     // Solve the producers independently of their consuming boundaries.
     // A single snapshot serves all delayed sites, including nested calls.
     pub(super) fn resolve_casts(&mut self) -> bool {
+        // A tentative solve can precede final construction planning.
+        self.original_elements();
         // A rule can target a product as a whole. When it cannot fire,
         // its covariant components still have smaller written expectations.
         while !self.casts.as_ref().unwrap().pending.is_empty() {

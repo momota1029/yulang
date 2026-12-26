@@ -127,7 +127,17 @@ impl Catalog {
             }
         }
         let mut rows = vec![false; fields.vars.len()];
-        let applied = !fields.applied_enums.is_empty()
+        let recursive = fields.named_struct
+            && fields.types.values().any(|ty| {
+                ty.descendants().any(|n| {
+                    n.kind() == K::TypeExpression
+                        && plain_identifier(&n) == Some(owner.rsplit("::").next().unwrap_or(owner))
+                })
+            });
+        // The current declaration has no entry in applied_structs yet.
+        // Still carry its parameter slots through children and projection.
+        let applied = (recursive && !fields.vars.is_empty())
+            || !fields.applied_enums.is_empty()
             || !fields.applied_structs.is_empty()
             || (!fields.vars.is_empty() && fields.types.values().any(kinds::applied));
         for (inner, slots) in fields.applied_structs.values() {
@@ -171,14 +181,7 @@ impl Catalog {
                 id,
                 fold: None,
                 arity: fields.vars.len(),
-                recursive: fields.named_struct
-                    && fields.types.values().any(|ty| {
-                        ty.descendants().any(|n| {
-                            n.kind() == K::TypeExpression
-                                && plain_identifier(&n)
-                                    == Some(owner.rsplit("::").next().unwrap_or(owner))
-                        })
-                    }),
+                recursive,
                 rows,
                 arrows,
                 applied,

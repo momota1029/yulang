@@ -945,8 +945,9 @@ impl Source<'_, '_> {
         Some(id)
     }
 
-    pub(super) fn record(&mut self, n: &Node, now: Id) -> Option<Id> {
+    pub(super) fn record(&mut self, n: &Node, now: Id, argument: bool) -> Option<Id> {
         let mut record = product::Record::default();
+        let mut sites = Product::new();
         let mut exit = None;
         for stmt in n
             .children()
@@ -957,20 +958,27 @@ impl Source<'_, '_> {
             let (item, leaves) = self.completed_expression(&rhs, now)?;
             exit = exit.or(leaves);
             if let Some(name) = key {
-                record.field(Field::Name(name), item);
+                let field = Field::Name(name);
+                if argument && self.g.has_casts() {
+                    sites.entry(field.clone()).or_insert((item, rhs));
+                }
+                record.field(field, item);
             } else {
                 record.extend(self.g, item)?;
             }
         }
         let id = self.g.port();
         record.finish(self.g, id)?;
+        if !sites.is_empty() {
+            self.g.construction_fields(id, sites);
+        }
         self.note_strict_exit(id, n, exit);
         Some(id)
     }
 
     pub(super) fn actual(&mut self, node: &Node, now: Id) -> Option<Id> {
         if let Some(record) = syntax::argument_record(node) {
-            self.record(&record, now)
+            self.record(&record, now, true)
         } else {
             self.expr(node, now)
         }

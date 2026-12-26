@@ -112,6 +112,11 @@ impl Casts {
         self.rules(module).is_some_and(|rules| rules.applied)
     }
 
+    pub fn starts_at(&self, module: Module, head: Constructor) -> bool {
+        self.rules(module)
+            .is_some_and(|rules| rules.wildcard || rules.sources.contains_key(&head))
+    }
+
     pub fn accepts_head(&self, module: Module, head: Constructor) -> bool {
         self.rules(module)
             .is_some_and(|rules| rules.any_target || rules.targets.values().any(|&c| c == head))

@@ -270,6 +270,65 @@ impl ResultRequirement {
 // becomes known only at a later use. Reuse the expression constraints
 // in a disposable copy. Never publish future calls, rows or effects.
 impl Graph {
+    // Only the solved ports of this copy can be consulted. The caller
+    // discards all events and plans introduced by subsequent statements.
+    pub(in super::super) fn preview_uses<'s>(
+        &mut self,
+        d: &Driver<'_>,
+        bindings: &HashMap<String, Id>,
+        subsequent: impl Iterator<Item = (usize, &'s Node)>,
+    ) -> Option<bool> {
+        self.result_calls = None;
+        let mut params = bindings.clone();
+        let locals = HashMap::new();
+        let mut schedule = Schedule::default();
+        let mut dots = Vec::new();
+        for (pos, node) in subsequent {
+            let now = self.row();
+            let mut src = Source {
+                marker: None,
+                d,
+                position: Some(pos),
+                params: &params,
+                locals: &locals,
+                g: self,
+                dots: &mut dots,
+                in_arm: false,
+                owner: 0,
+                schedule: &mut schedule,
+            };
+            match node.kind() {
+                K::BindingStatement if !super::super::super::super::modules::function(node) => {
+                    let Some(pat) = node.first_child().and_then(|h| h.first_child()) else {
+                        continue;
+                    };
+                    let Some(body) = node.last_child().and_then(|b| b.first_child()) else {
+                        continue;
+                    };
+                    if let Some(port) = src.initializer(Some(&pat), &body, now) {
+                        let mut bound = HashMap::new();
+                        src.declaration_ports(&pat, port, now, &mut bound);
+                        params.extend(bound);
+                    }
+                }
+                K::BindingStatement => {
+                    if let Ok(group) = bindings::Group::preview(d, pos, node) {
+                        let mut extended = params.clone();
+                        if src.local_functions(&mut extended, &group).is_some() {
+                            params = extended;
+                        }
+                    }
+                }
+                K::OperatorChain | K::PostfixIfExpression => {
+                    src.expr(node, now);
+                }
+                _ => (),
+            }
+        }
+        self.result_calls = None;
+        handler::solve_body(d, &locals, self, dots, &mut schedule)
+    }
+
     pub(super) fn finish_result_initializer(
         &mut self,
         d: &Driver<'_>,
@@ -301,56 +360,8 @@ impl Graph {
             return Ok(());
         }
         let mut preview = self.clone();
-        preview.result_calls = None;
         if let Some((link, i)) = d.link.zip(position) {
-            let mut params = bindings.clone();
-            let locals = HashMap::new();
-            let mut schedule = Schedule::default();
-            let mut dots = Vec::new();
-            for (pos, node) in link.subsequent(i) {
-                let now = preview.row();
-                let mut src = Source {
-                    marker: None,
-                    d,
-                    position: Some(pos),
-                    params: &params,
-                    locals: &locals,
-                    g: &mut preview,
-                    dots: &mut dots,
-                    in_arm: false,
-                    owner: 0,
-                    schedule: &mut schedule,
-                };
-                match node.kind() {
-                    K::BindingStatement if !super::super::super::super::modules::function(node) => {
-                        let Some(pat) = node.first_child().and_then(|h| h.first_child()) else {
-                            continue;
-                        };
-                        let Some(body) = node.last_child().and_then(|b| b.first_child()) else {
-                            continue;
-                        };
-                        if let Some(port) = src.initializer(Some(&pat), &body, now) {
-                            let mut bound = HashMap::new();
-                            src.declaration_ports(&pat, port, now, &mut bound);
-                            params.extend(bound);
-                        }
-                    }
-                    K::BindingStatement => {
-                        if let Ok(group) = bindings::Group::preview(d, pos, node) {
-                            let mut extended = params.clone();
-                            if src.local_functions(&mut extended, &group).is_some() {
-                                params = extended;
-                            }
-                        }
-                    }
-                    K::OperatorChain | K::PostfixIfExpression => {
-                        src.expr(node, now);
-                    }
-                    _ => (),
-                }
-            }
-            preview.result_calls = None;
-            let _ = handler::solve_body(d, &locals, &mut preview, dots, &mut schedule);
+            link.without_test_reads(|| preview.preview_uses(d, bindings, link.subsequent(i)));
         }
         for call in self
             .result_calls

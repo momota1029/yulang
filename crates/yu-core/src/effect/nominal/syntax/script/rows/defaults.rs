@@ -188,6 +188,7 @@ impl Graph {
         }
         for (value, row, node) in args {
             let callee = f;
+            let value = self.constructor_argument(callee, value, &node);
             f = self.call_from_source(f, value, row, now, site);
             self.argument_site(callee, &node);
         }

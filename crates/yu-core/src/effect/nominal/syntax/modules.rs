@@ -119,6 +119,7 @@ pub(super) struct Link {
     pub headers: Vec<Node>,
     result_imports: HashMap<usize, Imports>,
     cast_imports: Vec<conversions::Import>,
+    construction_uses: std::cell::OnceCell<Box<conversions::Readers>>,
     pub preamble: Preamble,
     pub sources: Vec<(Node, super::SourceFile)>,
     #[cfg(not(target_family = "wasm"))]

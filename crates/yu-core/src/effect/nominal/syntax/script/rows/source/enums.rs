@@ -293,36 +293,7 @@ impl Source<'_, '_> {
                         items,
                         provided,
                     );
-                    if let Children(entry) = ty {
-                        let item = if let Some(entry) = entry {
-                            let key = products::leaf(
-                                self.g,
-                                Payload::Scalar(Bound::scalar(entry.base)),
-                                provided,
-                            )?;
-                            let [a, b] = entry.pair(key, child);
-                            let pair = self.g.port();
-                            self.g.product(
-                                pair,
-                                Product::from([(Field::Index(0), a), (Field::Index(1), b)]),
-                                provided,
-                            );
-                            pair
-                        } else {
-                            child
-                        };
-                        self.g.list(item, provided)
-                    } else if matches!(ty, Optional) {
-                        let [just, _] = self.d.lib.option_tags()?;
-                        self.g.enumeration(
-                            just.owner,
-                            self.d.types.enum_name(just.owner),
-                            &[child],
-                            provided,
-                        )
-                    } else {
-                        child
-                    }
+                    data_fields::child_field(self.d, self.g, *ty, child, provided)?
                 }
                 Scalar(b) => products::leaf(self.g, Payload::Scalar(Bound::scalar(b)), provided)?,
             };
@@ -352,6 +323,7 @@ impl Source<'_, '_> {
         let types = &self.d.types;
         let (arity, layout) = types.layout(key.owner);
         let items = self.enum_slots(key.owner, arity);
+        self.g.constructor_parameters(key.owner, &items[..arity]);
         let out =
             if self.d.lib.standard_entry && self.d.lib.exports.owner("range") == Some(key.owner) {
                 self.g.literal(Bound::RANGE)

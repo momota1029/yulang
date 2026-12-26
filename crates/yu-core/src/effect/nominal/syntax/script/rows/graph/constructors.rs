@@ -379,19 +379,24 @@ impl Graph {
         id: Id,
         term: &Term,
     ) -> Option<()> {
+        let target = self.annotated_term(d, term)?;
+        let (head, item) = self.variants.get(&target)?.clone();
+        self.annotate_variant(id, head, item);
+        Some(())
+    }
+
+    pub(super) fn annotated_term(&mut self, d: &Driver<'_>, term: &Term) -> Option<Id> {
         // The annotation owns all the slots of this closed term. Like a
         // direct scalar annotation, each leaf both supplies and demands its
         // written type. A one-sided demand would leave it open to inference.
         let start = self.ports.len();
         let target = self.term_port(d, term, &mut HashMap::new(), false, None)?;
-        for slot in start..target {
+        for slot in start..self.ports.len() {
             if let Some(bound) = self.ports[slot].upper {
                 self.annotate(slot, bound);
             }
         }
-        let (head, item) = self.variants.get(&target)?.clone();
-        self.annotate_variant(id, head, item);
-        Some(())
+        Some(target)
     }
 
     // A concrete field application is checked with the same input and
