@@ -76,6 +76,17 @@ impl PageStyle {
         }
     }
 
+    // jsclasses issues an extra \noindent in \@startsection. For
+    // run-in headings it starts a paragraph before \@xsect starts
+    // the text. The LuaTeX classes patch the kernel without this step.
+    fn runin_parskip(&self, p: &Paragraph) -> f32 {
+        if self.xe == 0 && !self.modern && !self.bx_xe && p.composition.runin {
+            p.composition.parskip
+        } else {
+            0.
+        }
+    }
+
     pub(super) fn top_line(&self, r: &Row, ps: &[Paragraph], end: &Row) -> u64 {
         let p = &ps[r.paragraph];
         let em = self.em;
@@ -153,7 +164,7 @@ impl PageStyle {
                         .map_or(self.leading, |n| n.get() as f32 / 1000.)
             }
             Body if self.xe == 0 && p.composition.runin && r.glyphs.start == 0 => {
-                self.top_skip + self.cv * 0.5
+                self.top_skip + self.cv * 0.5 + p.composition.parskip + self.runin_parskip(p)
             }
             Title if self.xe > 0 => {
                 self.top_skip + 2. * self.article_quad() + self.article_pitch(Title)
@@ -373,7 +384,9 @@ impl PageStyle {
                     }
                 } else if before == Display {
                     v = after_display;
-                    if role == Body && p.composition.new_par {
+                    if role == Body
+                        && (p.composition.new_par || self.xe == 0 && p.composition.runin)
+                    {
                         v += parskip;
                     }
                 }
@@ -476,6 +489,11 @@ impl PageStyle {
                     {
                         v += if self.xe > 0 {
                             3.25 * 0.431 * em
+                        } else if prev.table.as_ref().is_some_and(|t| t.last) {
+                            // The centered tabular and the run-in heading
+                            // request the same half-line with \addvspace.
+                            // The table boundary below already supplies it.
+                            0.
                         } else {
                             0.5 * self.cv
                         };
@@ -752,6 +770,9 @@ impl PageStyle {
                 } else if first && role == LongCaption {
                     step = extent;
                     v = 1.2 * em;
+                }
+                if role == Body {
+                    v += self.runin_parskip(p);
                 }
                 if p.composition.tied && !p.composition.new_page {
                     r.locked = true;

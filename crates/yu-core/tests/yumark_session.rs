@@ -654,6 +654,42 @@ Above.
 \noindent()
 
 Below.
+
+\newpage()
+
+Before.
+
+\table[l,l]:
+    \row(above="top")[Kind & Author]
+
+    \row(above="mid", below="bottom")[Book & Ada]
+
+After.
+
+\newpage()
+
+Before.
+
+\table[l,l]:
+    \row(above="top")[Kind & Author]
+
+    \row(above="mid", below="bottom")[Book & Ada]
+
+\runin()
+
+After.
+
+\newpage()
+
+\runin()
+
+Top.
+
+$$ x=2 $$
+
+\runin()
+
+Following.
 "#;
     std::thread::Builder::new()
         .stack_size(32 << 20)
@@ -686,6 +722,18 @@ Below.
                 let picture = line_positions(4);
                 assert_eq!(centered.len(), 4);
                 assert_eq!(picture.len(), 2);
+                // jsclasses uses \addvspace after center. Starting a
+                // run-in heading does not add a second half-line.
+                let ordinary = line_positions(5);
+                let runin = line_positions(6);
+                assert_eq!(ordinary.len(), 4);
+                assert_eq!(ordinary[..3], runin[..3]);
+                let offset = runin[3] - ordinary[3];
+                let first = line_positions(7);
+                assert_eq!(first.len(), 3);
+                if text.contains("parskip=0") {
+                    assert!(offset.abs() < 0.02, "table skip: {offset}");
+                }
                 // The two explicit line breaks add 3 and 2 mm to the
                 // enclosing baseline skip, including after a sized run.
                 for (pair, mm) in centered[1..].windows(2).zip([3., 2.]) {
@@ -696,14 +744,31 @@ Below.
                     .into_iter()
                     .chain(centered)
                     .chain(picture)
+                    .chain([offset, first[0], first[2] - first[1]])
                     .collect::<Vec<_>>()
             };
-            let tight = baselines(1, SOURCE);
-            let spaced = baselines(2, &SOURCE.replace("parskip=0", "parskip=6"));
-            for (i, (y, z)) in tight.into_iter().zip(spaced).enumerate() {
-                let skips = [1., 1., 1., 0., 1., 1., 1., 0., 2.];
-                let skip = skips[i] * 6.0 * 72.0 / 72.27;
-                assert!((z - y - skip).abs() < 0.02, "line {i}: {y} -> {z}");
+            for (rev, class, extra) in [(1, "jsarticle", 1.), (3, "ltjsarticle", 0.)] {
+                let source = SOURCE.replace("jsarticle", class);
+                let tight = baselines(rev, &source);
+                let spaced = baselines(rev + 1, &source.replace("parskip=0", "parskip=6"));
+                let skips = [
+                    1.,
+                    1.,
+                    1.,
+                    0.,
+                    1.,
+                    1.,
+                    1.,
+                    0.,
+                    2.,
+                    extra,
+                    1. + extra,
+                    1. + extra,
+                ];
+                for (i, (y, z)) in tight.into_iter().zip(spaced).enumerate() {
+                    let skip = skips[i] * 6.0 * 72.0 / 72.27;
+                    assert!((z - y - skip).abs() < 0.02, "{class} line {i}: {y} -> {z}");
+                }
             }
         })
         .unwrap()
