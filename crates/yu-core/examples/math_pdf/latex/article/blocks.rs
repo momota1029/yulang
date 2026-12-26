@@ -275,6 +275,21 @@ mod tests {
         assert!(export(&input.replace("statement-end 1 \n\n|\n", "")).is_err());
     }
     #[test]
+    fn ams_display_and_prose_share_a_paragraph_until_an_explicit_break() {
+        let ams = "amsart 0 \n\n|11 letter 0 document left\n";
+        let line = "display 1 \n\n|<mi>x</mi>\n";
+        let continuation = "paragraph 1 \n\n|\ntext 1 \n\n|and hence\n";
+        let para = "statement-end 1 paragraph-start\n\n|\nparagraph 1 \n\n|\ntext 1 \n\n|Next.\n";
+        let tex = export(&format!("{ams}{line}{line}{continuation}{line}{para}")).unwrap();
+        assert!(
+            tex.contains("\\end{equation*}\n\\begin{equation*}"),
+            "{tex}"
+        );
+        assert!(tex.contains("\\end{equation*}\nand hence"), "{tex}");
+        assert!(tex.contains("\\end{equation*}\n\nNext."), "{tex}");
+    }
+
+    #[test]
     fn after_math_only_an_explicit_break_starts_a_fresh_paragraph() {
         let line = "display 1 \n\n|<mi>x</mi>\n";
         let text = "paragraph 1 \n\n|\ntext 1 \n\n|Next\n";

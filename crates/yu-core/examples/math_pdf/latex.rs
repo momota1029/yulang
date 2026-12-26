@@ -777,10 +777,13 @@ impl Paper {
             spans = tail;
             let data = &part.text;
             let kind = part.kind;
-            // A js-v1 paragraph after display math is a continuation.
-            // An explicit new-par marker starts a separate paragraph.
-            let continued =
-                std::mem::replace(&mut after_display, kind == "display" && page.is_some());
+            // In jsclasses and amsart a display can occur mid-paragraph.
+            // The explicit new-par or paragraph-start marker below records
+            // a genuine break before the next line of prose.
+            let continued = std::mem::replace(
+                &mut after_display,
+                kind == "display" && (page.is_some() || structure.ams.is_some()),
+            );
             // The jsclasses importer also uses statement-end as a
             // nonprinting marker. Only after-statement ends a theorem.
             if kind == "statement-end" && part.family == "layout" && part.name != "after-statement"
@@ -1439,7 +1442,8 @@ impl Paper {
                         spans = rest;
                     } else if continued
                         && body.ends_with('\n')
-                        && page.as_ref().is_some_and(ArticlePage::is_native)
+                        && (structure.ams.is_some()
+                            || page.as_ref().is_some_and(ArticlePage::is_native))
                     {
                         // A blank line between two display environments
                         // starts a paragraph and inserts an empty text row.
