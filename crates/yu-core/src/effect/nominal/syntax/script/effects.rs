@@ -198,9 +198,16 @@ impl Effects {
     // has had a chance to catch it. Keep its range in the caller's
     // source, just as for immediate diagnostics from imported bodies.
     pub(super) fn locate_sends(&mut self, first: usize, body: &Node, site: &Node) {
-        if first < self.sends.len() && body.ancestors().last() != site.ancestors().last() {
+        if first >= self.sends.len() {
+            return;
+        }
+        let caller = site.ancestors().last();
+        if body.ancestors().last() != caller {
             for send in &mut self.sends[first..] {
-                send.site = site.clone();
+                // A forced argument can already point into the caller.
+                if send.site.ancestors().last() != caller {
+                    send.site = site.clone();
+                }
             }
         }
     }
@@ -213,9 +220,9 @@ impl Effects {
             .any(|&pc| self.parents[&pc].contains(&parent) && env.visible.admits(pc, parent))
     }
 
-    pub fn closed(&self) -> Check<()> {
+    pub(super) fn unhandled(&self) -> Option<(&Node, Diagnostic)> {
         if self.sends.is_empty() {
-            return Ok(());
+            return None;
         }
         // A saved continuation can move its strict suffix under a
         // different handler. Check every published copy at its own PC;
@@ -226,14 +233,10 @@ impl Effects {
             .flat_map(graph::Routes::transferred)
             .copied()
             .collect();
-        if let Some(q) = self
-            .sends
-            .iter()
-            .find(|q| !transferred.contains(&q.pc) && self.catalog.terminal(q.operation).is_none())
-        {
-            return Err(self.catalog.unhandled(q.operation, &q.site));
-        }
-        Ok(())
+        let q = self.sends.iter().find(|q| {
+            !transferred.contains(&q.pc) && self.catalog.terminal(q.operation).is_none()
+        })?;
+        Some((&q.site, self.catalog.unhandled(q.operation, &q.site)))
     }
 }
 

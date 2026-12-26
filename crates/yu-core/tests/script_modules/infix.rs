@@ -50,6 +50,37 @@ fn selected_operators_use_their_defining_scope_and_fixity() {
 }
 
 #[test]
+fn unhandled_operations_keep_the_calling_file_and_the_most_specific_site() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("main.yu");
+    let child = dir.path().join("caller.yu");
+    fs::write(
+        dir.path().join("ops.yu"),
+        format!(
+            r"pub lazy infix (read) 1.0.0 1.0.1 = \x -> \y -> query::get()
+{OPS}
+act query:
+    our get: () -> int"
+        ),
+    )
+    .unwrap();
+    let lib = Prelude::standard().unwrap();
+    for (expr, site) in [("1 read 2", "read"), ("{ask::get(); 1} keep 2", "ask")] {
+        let caller = format!("use mod ops::*\nact ask:\n    our get: () -> int\nmy v = {expr}");
+        fs::write(&child, &caller).unwrap();
+        let src = "mod caller;";
+        let error = lib
+            .compile_at(src.into(), Some(&entry), false)
+            .err()
+            .unwrap();
+        assert!(matches!(error.cause, Cause::Unhandled(_)), "{error:?}");
+        assert_eq!(error.source.as_deref(), Some(child.as_path()));
+        assert_eq!(caller[error.range.clone()].trim(), site);
+        assert!(error.excerpt(src).unwrap().contains(expr));
+    }
+}
+
+#[test]
 fn local_infix_is_an_ordinary_curried_binding() {
     let src = r#"pub infix (plus) 4.0.0 4.0.1 = \a -> \b -> a + b
 my unused x = x

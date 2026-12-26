@@ -67,7 +67,11 @@ fn method_error(
 ) -> Option<String> {
     use std::fmt::Write;
 
-    let location = || e.excerpt(text).unwrap_or_else(|| at.to_owned());
+    let location = || match e.excerpt(text) {
+        Some(line) if e.source.is_some() => format!("{at}\n{line}"),
+        Some(line) => line,
+        None => at.to_owned(),
+    };
     match &e.cause {
         Cause::UnresolvedMethod(_) | Cause::MissingImpl { .. } => {
             let message = "no role implementation satisfies this method call";

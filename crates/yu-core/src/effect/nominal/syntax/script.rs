@@ -1305,7 +1305,9 @@ impl Prelude {
         for item in &statements {
             d.require_binding_arrows(item)?;
         }
-        d.effects.closed()?;
+        if let Some((site, diagnostic)) = d.effects.unhandled() {
+            return Err(d.locate(site, diagnostic));
+        }
         let flow = d.resolve_ports(&root)?;
         d.resolve_layouts()?;
         d.arrays.validate(&d.steps)?;

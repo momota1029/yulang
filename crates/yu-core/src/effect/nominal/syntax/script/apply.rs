@@ -402,7 +402,10 @@ impl Driver<'_> {
             return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
         }
         let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
-        self.with_call(&body, |d| {
+        // A lambda may come from another file (including a lazy operator).
+        // Unhandled operations are diagnosed after this call has returned.
+        let first = self.effects.pending();
+        let value = self.with_call(&body, |d| {
             if lambda.kind() == K::ForStatement
                 && let Some(binder) = lambda.first_child().filter(|n| n.kind() == K::ForLabel)
             {
@@ -410,8 +413,9 @@ impl Driver<'_> {
             } else {
                 d.scoped_expr(local, &body)
             }
-        })
-        .map(release)
+        })?;
+        self.effects.locate_sends(first, &body, site);
+        Ok(release(value))
     }
 
     fn supply_action(

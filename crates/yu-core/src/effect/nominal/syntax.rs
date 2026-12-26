@@ -361,18 +361,17 @@ impl TypeOrigin {
 }
 
 impl Diagnostic {
-    /// Render the original line for an entry-file diagnostic, or both
-    /// locations in the owning manuscript for a missing indented body.
-    pub fn excerpt(&self, text: &str) -> Option<String> {
+    /// Render the original line in the file that owns the diagnostic.
+    pub fn excerpt(&self, entry: &str) -> Option<String> {
+        let text = self.source.as_ref().map_or(entry, SourceFile::text);
+        text.get(self.range.clone())?;
+        let body = source_span(text, self.range.start, self.range.end);
         if let Cause::MissingYumarkBody { colon, .. } = self.cause {
-            let text = self.source.as_ref().map_or(text, |s| s.0.1.as_ref());
             text.get(colon..=colon)?;
-            text.get(self.range.clone())?;
             let opener = source_span(text, colon, colon + 1);
-            let body = source_span(text, self.range.start, self.range.end);
             return Some(format!("{opener}\n{body}"));
         }
-        self.excerpt_at(text, self.range.clone())
+        Some(body)
     }
 
     /// Render a related location in the same entry file as this diagnostic.

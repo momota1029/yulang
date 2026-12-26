@@ -134,6 +134,23 @@ fn a_missing_display_instance_highlights_the_method_name() {
 }
 
 #[test]
+fn a_method_error_in_a_child_shows_both_the_file_and_its_source_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("main.yu");
+    std::fs::write(&entry, "mod needs;").unwrap();
+    std::fs::write(dir.path().join("needs.yu"), "my id x=x\nmy shown = id.show").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .arg("run")
+        .arg(entry)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let message = String::from_utf8(out.stderr).unwrap();
+    assert!(message.contains("needs.yu:"), "{message}");
+    assert!(message.contains("2 | my shown = id.show"), "{message}");
+}
+
+#[test]
 fn role_diagnostics_show_the_receiver_or_the_matching_declarations() {
     let role = "role R 'a:\n    our a.foo: int\n";
     let run = |source: &str| {
