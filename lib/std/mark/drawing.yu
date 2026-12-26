@@ -50,6 +50,32 @@ pub polygon(points: list point) =
     path: polyline(points).steps + [close_path]
 pub rect(a: point, b: point) = polygon [a, pt(b.x, a.y), b, pt(a.x, b.y)]
 
+// The two opposite corners may come in either order. Clamp the radius
+// before drawing the same four tangent cubics as the ellipse below.
+pub rounded_rect(a: point, b: point, radius: float) =
+    my w = if b.x < a.x: a.x-b.x else: b.x-a.x
+    my h = if b.y < a.y: a.y-b.y else: b.y-a.y
+    my limit = if w < h: w/2 else: h/2
+    my r = if radius > limit: limit else: radius
+    if not (r > 0): rect(a,b)
+    else:
+        my x = if b.x < a.x: -r else: r
+        my y = if b.y < a.y: -r else: r
+        my u = x*0.4477152501692064
+        my v = y*0.4477152501692064
+        path [
+            move_to(pt(a.x+x, a.y)),
+            line_to(pt(b.x-x, a.y)),
+            curve_to(pt(b.x-u, a.y), pt(b.x, a.y+v), pt(b.x, a.y+y)),
+            line_to(pt(b.x, b.y-y)),
+            curve_to(pt(b.x, b.y-v), pt(b.x-u, b.y), pt(b.x-x, b.y)),
+            line_to(pt(a.x+x, b.y)),
+            curve_to(pt(a.x+u, b.y), pt(a.x, b.y-v), pt(a.x, b.y-y)),
+            line_to(pt(a.x, a.y+y)),
+            curve_to(pt(a.x, a.y+v), pt(a.x+u, a.y), pt(a.x+x, a.y)),
+            close_path
+        ]
+
 // Four tangent cubics, with handle length 4/3 tan(π/8) times the radius.
 pub ellipse(p: point, rx: float, ry: float) =
     if not (rx > 0 and ry > 0): builtin::abort "ellipse radii must be positive"

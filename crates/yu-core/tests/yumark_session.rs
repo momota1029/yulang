@@ -121,6 +121,43 @@ fn repeated_math_after_edits_has_the_same_pages_sites_and_pdf_as_a_fresh_session
 }
 
 #[test]
+fn rounded_corners_keep_their_tangents_and_clamp_to_the_shorter_side() {
+    const SOURCE: &str = r#"use std::mark::drawing::*
+use std::mark::beamer::theme::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::print::*
+
+beamer(manuscript::get())
+...
+\frame[Diagram]:
+    \fit(10):
+        \drawing(28300,7400,{
+            paint(pen(width=45,ink(10,27,92)),rounded_rect(pt(120,3400),pt(11200,100),400))
+            paint(pen(width=45,ink(12,152,116)),rounded_rect(pt(28100,200),pt(18000,3400),7000))
+            paint(pen(width=80,ink(233,118,0)),bezier(pt(23000,3400),pt(17000,7000),pt(11000,7000),pt(5800,3400)))
+            paint(pen(width=40,ink(80,119,130)),rounded_rect(pt(14500,1600),pt(17400,2100),0))
+        })
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let path = Path::new("main.yu");
+            let inputs = HashMap::from([(path.to_owned(), Arc::from(SOURCE))]);
+            let tex = yumark::latex(path, &inputs).unwrap();
+            let diagram = tex.split_once(r"\begin{tikzpicture}").unwrap().1;
+            assert_eq!(diagram.matches(".. controls").count(), 9, "{diagram}");
+            assert!(diagram.contains("(0.52,3.4)") && diagram.contains("(11.2,3)"));
+            assert!(diagram.contains("(26.5,0.2)") && diagram.contains("(18,1.8)"));
+            assert!(diagram.contains(".. controls (17,7) and (11,7) .. (5.8,3.4)"));
+            assert!(diagram.contains("(14.5,1.6)") && diagram.contains("(17.4,2.1)"));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn export_from_a_buffer_without_installing_fonts() {
     std::thread::Builder::new()
         .stack_size(32 << 20)
