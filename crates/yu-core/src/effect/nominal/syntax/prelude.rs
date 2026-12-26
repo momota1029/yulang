@@ -220,6 +220,8 @@ impl ScriptModule {
         ("std::stats::fitting", Self::StatsFitting),
         ("std::stats::forecast", Self::StatsForecast),
         ("std::stats::frame", Self::StatsFrame),
+        ("std::stats::frame_groups", Self::StatsFrameGroups),
+        ("std::stats::frame_join", Self::StatsFrameJoin),
         ("std::stats::glm", Self::StatsGlm),
         ("std::stats::gof", Self::StatsGof),
         ("std::stats::group", Self::StatsGroup),

@@ -1,0 +1,115 @@
+// Composite equality joins on typed columns. The two key lists pair
+// columns by position. Only complete keys can match.
+use std::stats::dataframe::{*, append_field, gather_field}
+use std::stats::frame_groups::{*, code_fields}
+use std::stats::table::{*, check_table}
+
+pub role FrameJoins 'd:
+    pub d.join_inner left right other = frame_inner_join left right d other
+    pub d.join_left left right other = frame_left_join left right d other
+    pub d.join_full left right other = frame_full_join left right d other
+    pub d.join_semi left right other = frame_semi_join left right d other
+    pub d.join_anti left right other = frame_anti_join left right d other
+
+impl FrameJoins 'd
+
+pub frame_inner_join left right a b = join_frames false false left right a b
+pub frame_left_join left right a b = join_frames true false left right a b
+pub frame_full_join left right a b = join_frames true true left right a b
+pub frame_semi_join left right a b = filter_join true left right a b
+pub frame_anti_join left right a b = filter_join false left right a b
+
+// Encode both sides together, retaining the original columns so a full
+// join can also project the keys of right-only rows (DataFrame.key_origin).
+my match_index(left: list int, right: list int, a: data_frame, b: data_frame) =
+    if not (builtin::length left == builtin::length right):
+        builtin::abort "stats: join keys have different widths"
+    my live_a = frame_complete_mask left a
+    my live_b = frame_complete_mask right b
+    my merge k = append_field a.columns[left[k]] b.columns[right[k]]
+    my fields = (0..<builtin::length left).map merge
+    my index = code_fields fields
+    {keys:fields,groups:index.count,codes:index.codes,live_a:live_a,live_b:live_b}
+
+// Semi and anti joins need only membership, never the Cartesian product.
+my filter_join keep left right a b =
+    my index = match_index left right a b
+    my codes = index.codes
+    my $seen:array bool = [..((0..<index.groups).map: \_ -> false)]
+    for j in 0..<b.nrows:
+        if index.live_b[j]: &seen[codes[a.nrows+j]] = true
+    my include i = (index.live_a[i] and $seen[codes[i]]) == keep
+    filter_frame_rows ((0..<a.nrows).map include) a
+
+my key_slots(width: int, ids: list int) =
+    my $slots:array int = [..((0..<width).map: \_ -> -1)]
+    for k in 0..<builtin::length ids: &slots[ids[k]] = k
+    $slots
+
+// Count matches before allocating the two row maps. Inserting backwards
+// makes every linked list follow the original right order (DataFrame.probe).
+my row_pairs keep_left keep_right index (n: int) (m: int) =
+    my k = index.groups
+    my codes = index.codes
+    my $heads:array int = [..((0..<k).map: \_ -> -1)]
+    my $sizes:array int = [..((0..<k).map: \_ -> 0)]
+    my $links:array int = [..((0..<m).map: \_ -> -1)]
+    for step in 0..<m:
+        my j = m-1-step
+        if index.live_b[j]:
+            my id = codes[n+j]
+            &links[j] = $heads[id]
+            &heads[id] = j
+            &sizes[id] += 1
+    my $seen:array bool = [..((0..<k).map: \_ -> false)]
+    my $len = 0
+    for i in 0..<n:
+        my id = codes[i]
+        if index.live_a[i] and $sizes[id] > 0:
+            &len += $sizes[id]
+            &seen[id] = true
+        else if keep_left: &len += 1
+    my unmatched j = not index.live_b[j] or not $seen[codes[n+j]]
+    if keep_right:
+        for j in 0..<m:
+            if unmatched j: &len += 1
+    my $xs:array int = [..((0..<$len).map: \_ -> -1)]
+    my $ys:array int = [..((0..<$len).map: \_ -> -1)]
+    my $pos = 0
+    for i in 0..<n:
+        my id = codes[i]
+        if index.live_a[i] and $sizes[id] > 0:
+            my $j = $heads[id]
+            for _ in 0..<$sizes[id]:
+                &xs[$pos] = i
+                &ys[$pos] = $j
+                &j = $links[$j]
+                &pos += 1
+        else if keep_left:
+            &xs[$pos] = i
+            &pos += 1
+    if keep_right:
+        for j in 0..<m:
+            if unmatched j:
+                &ys[$pos] = j
+                &pos += 1
+    {x:$xs,y:$ys,count:$len}
+
+my join_frames keep_left keep_right left right (a: data_frame) (b: data_frame) =
+    my index = match_index left right a b
+    my ax = key_slots a.ncols left
+    my by = key_slots b.ncols right
+    my extra ids j = if by[j] < 0: ids+[j] else: ids
+    my payload = (0..<b.ncols).fold [] extra
+    my names = a.names+payload.map(\j -> b.columns[j].name)
+    check_table [names]
+    my pairs = row_pairs keep_left keep_right index a.nrows b.nrows
+    my xs = pairs.x
+    my ys = pairs.y
+    my key i = if xs[i] < 0: a.nrows+ys[i] else: xs[i]
+    my sources:list int = if keep_right: (0..<pairs.count).map key else: xs
+    my lhs j =
+        if ax[j] < 0: gather_field xs a.columns[j]
+        else: gather_field sources index.keys[ax[j]]
+    my rhs j = gather_field ys b.columns[j]
+    data_frame {nrows:pairs.count,columns:[..(0..<a.ncols).map lhs,..payload.map rhs]}

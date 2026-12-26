@@ -1,0 +1,210 @@
+// Reusable row positions and exact, first-seen keys for typed tables.
+use std::stats::*
+use std::stats::dataframe::{*, check_columns, frame_numbers, gather_field, true_positions}
+use std::stats::group::{*, grouped_codes}
+use std::stats::order::{*, stable_order}
+use std::stats::numeric::*
+
+pub role FrameGrouping 'd:
+    pub d.grouped ids = group_frame ids d
+    pub d.distinct_on ids = distinct_frame_rows ids d
+    pub d.order_by keys = order_frame_rows keys d
+    pub d.arrange keys = arrange_frame keys d
+
+impl FrameGrouping 'd
+
+pub struct sort_key {column:int, descending:bool}
+pub ascending j = sort_key {column:j,descending:false}
+pub descending j = sort_key {column:j,descending:true}
+
+// A stable sort from the last key to the first. Reverse the input AND
+// output of a descending pass so ties retain their previous order.
+my reversed(ids: list int) =
+    my n = builtin::length ids
+    (0..<n).map: \i -> ids[n-1-i]
+
+my ordered xs (ids: list int) =
+    my positions = stable_order: ids.map: \i -> xs[i]
+    positions.map: \i -> ids[i]
+
+my flags(xs: list bool) = xs.map: \b -> if b: 1 else: 0
+
+my sort_pass(c: frame_column, down: bool, ids: list int) =
+    my mask = c.present
+    my keep a i = if mask[i]: a+[i] else: a
+    my skip a i = if mask[i]: a else: a+[i]
+    my present = ids.fold [] keep
+    my rows = if down: reversed present else: present
+    my sorted =
+        if c.kind == int_type: ordered c.int_data rows
+        else if c.kind == float_type: ordered c.float_data rows
+        else if c.kind == str_type: ordered c.str_data rows
+        else: ordered (flags c.bool_data) rows
+    my result = if down: reversed sorted else: sorted
+    ids.fold result skip
+
+pub order_frame_rows(keys: list sort_key, d: data_frame) =
+    check_columns (keys.map: \k -> k.column) d.ncols
+    my n = builtin::length keys
+    my step ids i =
+        my key = keys[n-1-i]
+        sort_pass d.columns[key.column] key.descending ids
+    my start:list int = [..(0..<d.nrows)]
+    (0..<n).fold start step
+
+pub arrange_frame keys d = take_frame_rows (order_frame_rows keys d) d
+
+// Map exactly equal floating-point keys to the same integer, treating
+// both signs of zero as equal. Hidden values never enter comparisons.
+my float_codes(c: frame_column) =
+    my ids = true_positions c.present
+    my rows = ordered c.float_data ids
+    my n = builtin::length c.present
+    my $ranks:array int = [..((0..<n).map: \_ -> 0)]
+    my $level = 0
+    my xs = c.float_data
+    for i in 0..<builtin::length rows:
+        if i > 0 and not (xs[rows[i]] == xs[rows[i-1]]): &level += 1
+        &ranks[rows[i]] = $level
+    $ranks
+
+// Each table entry points to the first row in its group. A hash collision
+// always compares the prefix, presence and exact key again. A missing
+// component is a group of its own, distinct from every present value.
+my refine(previous: array int, mask: array bool, xs: list int) =
+    my n = builtin::length previous
+    my size = 2*n+1
+    my $slots:array int = [..((0..<size).map: \_ -> -1)]
+    my $codes:array int = [..((0..<n).map: \_ -> 0)]
+    my $count = 0
+    for i in 0..<n:
+        my prefix = previous[i]
+        my ok = mask[i]
+        my key = if ok: xs[i] else: 0
+        my raw = builtin::int_mod(key+65536*prefix,size)
+        my $slot = if raw < 0: raw+size else: raw
+        for _ in 0..<size:
+            my j = $slots[$slot]
+            if j < 0:
+                &slots[$slot] = i
+                &codes[i] = $count
+                &count += 1
+                last
+            if previous[j] == prefix and mask[j] == ok and (not ok or xs[j] == key):
+                &codes[i] = $codes[j]
+                last
+            &slot += 1
+            if $slot == size: &slot = 0
+    {codes:$codes,count:$count}
+
+my extend(c: frame_column, prior: array int) =
+    if c.kind == int_type: refine prior c.present c.int_data
+    else if c.kind == bool_type: refine prior c.present (flags c.bool_data)
+    else if c.kind == str_type: refine prior c.present (factor c.str_data).codes
+    else: refine prior c.present (float_codes c)
+
+// All callers have checked that the key list is nonempty. Stop as soon
+// as every prefix is unique. Later columns cannot merge distinct groups.
+our code_fields(fields: list frame_column) =
+    my n = builtin::length fields[0].present
+    my $codes:array int = [..((0..<n).map: \_ -> 0)]
+    my $count = 0
+    for c in fields:
+        if $count == n: last
+        my result = extend c $codes
+        &codes = result.codes
+        &count = result.count
+    {codes:$codes,count:$count}
+
+pub struct frame_groups {
+    source:data_frame, keys:data_frame, codes:array int, first:array int, sizes:array int
+} with:
+    pub g.indices = grouped_codes g.keys.nrows g.codes
+    pub g.counts j = frame_counts j g
+    pub g.broadcast col = broadcast_frame col g
+    pub g.summary j = summarize_frame j g
+    pub g.reduce name j f = reduce_frame name j f g
+
+pub group_frame(ids: list int, d: data_frame) =
+    my keys = select_frame_columns ids d
+    my index = code_fields keys.columns
+    my $first:array int = [..((0..<index.count).map: \_ -> 0)]
+    my $sizes:array int = [..((0..<index.count).map: \_ -> 0)]
+    my codes = index.codes
+    for i in 0..<d.nrows:
+        my j = codes[i]
+        if $sizes[j] == 0: &first[j] = i
+        &sizes[j] += 1
+    frame_groups {source:d,keys:take_frame_rows $first keys,codes:codes,first:$first,sizes:$sizes}
+
+pub distinct_frame_rows ids d = take_frame_rows (group_frame ids d).first d
+
+pub frame_counts j (g: frame_groups) =
+    my mask = (frame_column_at j g.source).present
+    my $ns:array int = [..((0..<g.keys.nrows).map: \_ -> 0)]
+    my codes = g.codes
+    for i in 0..<builtin::length codes:
+        if mask[i]: &ns[codes[i]] += 1
+    $ns
+
+pub broadcast_frame(c: frame_column, g: frame_groups) =
+    if not (builtin::length c.present == g.keys.nrows): builtin::abort "stats: unequal group count"
+    gather_field g.codes c
+
+my observed_values mask xs (ids: list int) =
+    my keep a i = if mask[i]: a+[xs[i]] else: a
+    ids.fold [] keep
+
+// Call the reducer only on nonempty observed samples. One output row per
+// group keeps the result aligned with keys, sizes and broadcast.
+pub reduce_frame name j (f: list float -> float) (g: frame_groups) =
+    my c = frame_column_at j g.source
+    my xs = frame_numbers c
+    my reduce ids =
+        my values = observed_values c.present xs ids
+        if builtin::length values == 0: nil else: just: f values
+    opt_float_column name: g.indices.map reduce
+
+my int_total(xs: list int) = xs.fold 0: \s x -> s+x
+my average_float(s: float, n: int) = s/n
+my int_sd(xs: list int) =
+    // Subtract before promotion so neighbouring large identifiers are
+    // still separated by one when they reach the scale calculation.
+    my base = xs[0]
+    sd: xs.map: \x -> 1.0*(x-base)
+
+// Reuse the statistics library's compensated sum and scaled sample
+// deviation. A missing group aggregate is distinct from a measured zero.
+my summaries pad total average deviation make xs mask (g: frame_groups) =
+    my row ids =
+        my values = observed_values mask xs ids
+        my n = builtin::length values
+        if n == 0: (0,pad,0.0,0.0,pad,pad)
+        else:
+            my s = total values
+            my spread = if n > 1: deviation values else: 0.0
+            my lo = values.fold values[0]: \a x -> if x < a: x else: a
+            my hi = values.fold values[0]: \a x -> if x > a: x else: a
+            (n,s,average s n,spread,lo,hi)
+    my rows = g.indices.map row
+    my ns = rows.map: \(n,_,_,_,_,_) -> n
+    my missing = (0..<g.keys.nrows).map: \k -> g.sizes[k]-ns[k]
+    my any = ns.map: \n -> n > 0
+    my enough = ns.map: \n -> n > 1
+    my columns = [
+        int_column "n" ns,
+        int_column "missing" missing,
+        make "sum" (rows.map: \(_,x,_,_,_,_) -> x) any,
+        masked_float_column "mean" (rows.map: \(_,_,x,_,_,_) -> x) any,
+        masked_float_column "sd" (rows.map: \(_,_,_,x,_,_) -> x) enough,
+        make "min" (rows.map: \(_,_,_,_,x,_) -> x) any,
+        make "max" (rows.map: \(_,_,_,_,_,x) -> x) any]
+    bind_frame_columns g.keys (dataframe columns)
+
+pub summarize_frame j (g: frame_groups) =
+    my c = frame_column_at j g.source
+    if c.kind == int_type:
+        summaries 0 int_total ratio int_sd masked_int_column c.int_data c.present g
+    else if c.kind == float_type:
+        summaries 0.0 sum average_float sd masked_float_column c.float_data c.present g
+    else: builtin::abort "stats: expected a numeric column for %{c.name}"

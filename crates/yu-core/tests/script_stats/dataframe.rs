@@ -198,3 +198,157 @@ my d = dataframe [i,f,b,s]
         ]
     );
 }
+
+#[test]
+fn composite_codes_keep_encounter_order_and_sort_stably_with_nulls_last() {
+    let source = r#"use std::stats::dataframe::*
+use std::stats::frame_groups::*
+my d = dataframe [masked_int_column "i" [1,1,-2,7,0,1] [true,true,true,false,false,true],str_column "s" ["b","a","b","a","a","a"],float_column "x" [5.0,2.0,3.0,0.0,-0.0,2.0],bool_column "flag" [true,false,true,true,true,false]]
+my g = d.grouped [0,1]
+g.codes
+g.first
+g.indices
+g.sizes
+(g.keys.ints 0).options
+(g.keys.strings 1).required
+g.counts 0
+(g.broadcast (int_column "n" g.sizes)).int_data
+d.order_by [ascending 0,descending 1]
+d.order_by [descending 2,ascending 3]
+((d.arrange [descending 0,ascending 1]).strings 1).required
+(d.grouped [2,3]).codes
+((d.distinct_on [0,1]).floats 2).required
+(d.take_rows []).order_by [ascending 1]
+((d.take_rows []).grouped [0,1]).indices"#;
+    assert_eq!(
+        roots(source),
+        [
+            "[0, 1, 2, 3, 3, 1]",
+            "[0, 1, 2, 3]",
+            "[[0], [1, 5], [2], [3, 4]]",
+            "[1, 2, 1, 2]",
+            "[opt::just 1, opt::just 1, opt::just -2, opt::nil]",
+            r#"["b", "a", "b", "a"]"#,
+            "[1, 2, 1, 0]",
+            "[1, 2, 1, 2, 2, 2]",
+            "[2, 0, 1, 5, 3, 4]",
+            "[0, 2, 1, 5, 3, 4]",
+            r#"["a", "a", "b", "b", "a", "a"]"#,
+            "[0, 1, 2, 3, 3, 1]",
+            "[5.0, 2.0, 3.0, 0.0]",
+            "[]",
+            "[]",
+        ]
+    );
+}
+
+#[test]
+fn group_statistics_preserve_integer_totals_and_skip_empty_samples() {
+    let source = r#"use std::stats::dataframe::*
+use std::stats::frame_groups::*
+use std::stats::order::*
+my d = dataframe [str_column "label" ["x","z","x","y","y","z","z"],opt_int_column "id" [just 9007199254740993,nil,just 9007199254740994,just 0,nil,nil,nil],opt_float_column "v" [just 1.0,just 1.0,just 3.0,nil,nil,just 2.0,just 3.0]]
+my g = d.grouped [0]
+my a = g.summary 1
+a.names
+(a.ints 1).options
+(a.ints 2).options
+(a.ints 3).options
+(a.floats 4).options
+my dev = a.floats 5
+(dev.present,dev.values[0] > 0.70,dev.values[0] < 0.71)
+(a.ints 6).options
+(a.ints 7).options
+my b = g.summary 2
+(b.floats 3).options
+(b.floats 5).at 1
+my val = g.reduce "med" 2 median
+((g.keys.with_column val).floats 1).options
+((d.with_column (g.broadcast val)).floats 3).options
+my empty = ((d.take_rows []).grouped [0]).summary 1
+empty.nrows
+empty.schema == a.schema"#;
+    assert_eq!(
+        roots(source),
+        [
+            r#"["label", "n", "missing", "sum", "mean", "sd", "min", "max"]"#,
+            "[opt::just 2, opt::just 0, opt::just 1]",
+            "[opt::just 0, opt::just 3, opt::just 1]",
+            "[opt::just 18014398509481987, opt::nil, opt::just 0]",
+            "[opt::just 9007199254740994.0, opt::nil, opt::just 0.0]",
+            "([true, false, false], true, true)",
+            "[opt::just 9007199254740993, opt::nil, opt::just 0]",
+            "[opt::just 9007199254740994, opt::nil, opt::just 0]",
+            "[opt::just 4.0, opt::just 6.0, opt::nil]",
+            "opt::just 1.0",
+            "[opt::just 2.0, opt::just 2.0, opt::nil]",
+            "[opt::just 2.0, opt::just 2.0, opt::just 2.0, opt::nil, opt::nil, opt::just 2.0, opt::just 2.0]",
+            "0",
+            "true",
+        ]
+    );
+}
+
+#[test]
+fn composite_join_multiplies_duplicates_excludes_nulls_and_coalesces_right_keys() {
+    let source = r#"use std::stats::dataframe::*
+use std::stats::frame_join::*
+my a = dataframe [int_column "row" [0,1,2,3,4],opt_int_column "k" [just 9007199254740993,just 2,nil,just 9007199254740993,just 2],str_column "txt" ["a","b","a","a","c"]]
+my b = dataframe [str_column "key" ["a","a","b","a","a","x"],int_column "val" [0,1,2,3,4,5],opt_int_column "q" [just 9007199254740992,just 9007199254740993,just 2,just 9007199254740993,nil,just 3]]
+my z = a.join_full [1,2] [2,0] b
+z.names
+(z.ints 0).options
+(z.ints 1).options
+(z.strings 2).required
+(z.ints 3).options
+(a.join_inner [1,2] [2,0] b).nrows
+(a.join_left [1,2] [2,0] b).nrows
+((a.join_semi [1,2] [2,0] b).ints 0).options
+((a.join_anti [1,2] [2,0] b).ints 0).options
+(((a.take_rows []).join_full [1,2] [2,0] b).ints 1).options
+((a.join_left [1,2] [2,0] (b.take_rows [])).ints 3).options
+((a.take_rows []).join_inner [1,2] [2,0] (b.take_rows [])).nrows
+(a.join_inner [1,2] [1,0] (b.select_columns_at [0,2])).names"#;
+    assert_eq!(
+        roots(source),
+        [
+            r#"["row", "k", "txt", "val"]"#,
+            "[opt::just 0, opt::just 0, opt::just 1, opt::just 2, opt::just 3, opt::just 3, opt::just 4, opt::nil, opt::nil, opt::nil]",
+            "[opt::just 9007199254740993, opt::just 9007199254740993, opt::just 2, opt::nil, opt::just 9007199254740993, opt::just 9007199254740993, opt::just 2, opt::just 9007199254740992, opt::nil, opt::just 3]",
+            r#"["a", "a", "b", "a", "a", "a", "c", "a", "a", "x"]"#,
+            "[opt::just 1, opt::just 3, opt::just 2, opt::nil, opt::just 1, opt::just 3, opt::nil, opt::just 0, opt::just 4, opt::just 5]",
+            "5",
+            "7",
+            "[opt::just 0, opt::just 1, opt::just 3]",
+            "[opt::just 2, opt::just 4]",
+            "[opt::just 9007199254740992, opt::just 9007199254740993, opt::just 2, opt::just 9007199254740993, opt::nil, opt::just 3]",
+            "[opt::nil, opt::nil, opt::nil, opt::nil, opt::nil]",
+            "0",
+            r#"["row", "k", "txt"]"#,
+        ]
+    );
+}
+
+#[test]
+fn reject_ambiguous_keys_columns_and_misaligned_summaries() {
+    aborts(
+        r#"use std::stats::frame_groups::*
+use std::stats::frame_join::*
+my a = dataframe [int_column "id" [1,2],str_column "label" ["a","b"]]
+my b = dataframe [int_column "id" [1,2],float_column "value" [1.0,2.0]]"#,
+        &[
+            ("a.grouped []", "at least one column"),
+            ("a.arrange [ascending 0,descending 0]", "repeated column"),
+            ("(a.grouped [0]).summary 1", "expected a numeric column"),
+            (
+                r#"(a.grouped [0]).broadcast (bool_column "x" [true])"#,
+                "unequal group count",
+            ),
+            ("a.join_left [0] [0,1] b", "different widths"),
+            ("a.join_inner [0] [1] b", "column types differ"),
+            ("a.join_full [0] [0] a", "duplicate column"),
+            ("a.join_anti [0,1] [1,1] b", "repeated column"),
+            ("a.join_semi [0] [2] b", "column index"),
+        ],
+    );
+}

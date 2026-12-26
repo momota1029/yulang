@@ -91,6 +91,8 @@ scripts! {
     StatsFitting => "stats/fitting.yu",
     StatsForecast => "stats/forecast.yu",
     StatsFrame => "stats/frame.yu",
+    StatsFrameGroups => "stats/frame_groups.yu",
+    StatsFrameJoin => "stats/frame_join.yu",
     StatsGlm => "stats/glm.yu",
     StatsGof => "stats/gof.yu",
     StatsGroup => "stats/group.yu",

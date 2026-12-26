@@ -78,3 +78,76 @@ say: (d.bools 1).filled true
 | `d.rename_column j name` | `rename_frame_column j name d` | 位置を保って改名 |
 | `a.bind_rows b` | `bind_frame_rows a b` | 列名で右を並べ替えて縦に連結。列名の集合と対応する型が同じ場合に使う |
 | `a.bind_columns b` | `bind_frame_columns a b` | 行数が同じで列名が重ならない表を横に連結 |
+
+## 並べ替えとグループ集計　`std::stats::frame_groups`
+
+`FrameGrouping` を読み込むと、型付きの表に `grouped`、`distinct_on`、`order_by`、`arrange` が使える。
+同じグループを使い回すときは `frame_groups` を一度作っておく。
+
+```yulang
+use std::stats::dataframe::*
+use std::stats::frame_groups::*
+use std::stats::order::*
+
+my d = delimited_frame "," [str_type,int_type,float_type] "area,month,total\n北,1,8\n南,1,3\n北,1,2\n南,2,NA"
+my g = d.grouped [0,1]
+my report = g.summary 2
+my mid = g.reduce "median" 2 median
+my tagged = d.with_column: g.broadcast mid
+say: g.indices
+say: (report.floats 5).options
+say: (tagged.floats 3).options
+say: d.order_by [ascending 1,descending 2]
+```
+
+`ascending j` と `descending j` は `sort_key` を作る。`order_frame_rows keys d` は元の行番号の順列、
+`arrange_frame keys d` はその順に並べた表を返す。左のキーを優先し、同値なら元の順を保つ。
+各キーの欠損位置は昇順・降順ともに末尾。真偽値は偽、真の順で比較する。
+
+`group_frame js d` は指定した列の組を出現順に 0 から番号付けする。
+同じ列位置の欠損を一つの値としてまとめ、ほかの列の値が異なれば別の群にする。
+`distinct_frame_rows js d` は組ごとの最初の行を元の列構成で残す。
+
+| 操作 | 結果 |
+| --- | --- |
+| `g.keys`、`g.first`、`g.sizes` | 群ごとのキー表、最初の行番号、欠損も含む行数 |
+| `g.codes`、`g.indices` | 各行の群番号、群ごとに元の順で集めた行番号 |
+| `g.counts j`、`frame_counts j g` | 列 `j` に値のある行数。文字列や真偽値でも使える |
+| `g.summary j`、`summarize_frame j g` | キー表に `n`、`missing`、`sum`、`mean`、`sd`、`min`、`max` を追加 |
+| `g.reduce name j f`、`reduce_frame name j f g` | 観測値だけを `list float` にして `f` に渡し、群ごとに 1 個の値を持つ浮動小数点列を作る |
+| `g.broadcast col`、`broadcast_frame col g` | 群数と同じ長さの列を元の行に割り当てる。型と欠損も保つ |
+
+`summary` と `reduce` の対象は数値列。観測数が 0 の群では、件数以外の集計値はすべて欠損になり、
+`reduce` の関数も呼ばれない。標本標準偏差 `sd` は 2 個以上で計算する。
+整数の `sum`、`min`、`max` は整数のまま。平均、標準偏差、`reduce` の入力には浮動小数点数を使う。
+キー名と集計列名が重なるときは先に改名する。
+
+## 複数列で結合する　`std::stats::frame_join`
+
+`FrameJoins` のメソッドには左の列番号、右の列番号、右の表の順で渡す。
+列名や列順は左右で違ってよい。同じ位置に書いたキーの型は一致させる。
+型付きの表では、どれか一つでもキーが欠損していれば、相手の同じ位置が欠損でも一致しない。
+
+```yulang
+use std::stats::dataframe::*
+use std::stats::frame_join::*
+
+my sales = dataframe [opt_int_column "id" [just 3,nil,just 2],int_column "qty" [4,5,6]]
+my names = dataframe [str_column "name" ["A","B","C","D"],opt_int_column "key" [just 3,just 3,just 1,nil]]
+my rows = sales.join_full [0] [1] names
+say: (rows.ints 0).options
+say: (rows.strings 2).options
+say: (sales.join_anti [0] [1] names).nrows
+```
+
+| メソッド | 関数 | 残す行 |
+| --- | --- | --- |
+| `a.join_inner js ks b` | `frame_inner_join js ks a b` | 一致した組すべて |
+| `a.join_left js ks b` | `frame_left_join js ks a b` | 一致した組と、相手のない左の行 |
+| `a.join_full js ks b` | `frame_full_join js ks a b` | さらに相手のない右の行を末尾に追加 |
+| `a.join_semi js ks b` | `frame_semi_join js ks a b` | 相手のある左の行だけ。各行は 1 回 |
+| `a.join_anti js ks b` | `frame_anti_join js ks a b` | 相手のない左の行だけ。各行は 1 回 |
+
+左の行順、次に右の行順を保つ。左右の同じキーがそれぞれ 2 行、3 行なら一致は 6 行になる。
+最初の 3 種類では左の列の後ろに右のキー以外の列を並べる。右にしかない行でもキーは左の列名で残る。
+出力で同名になる列は先に `rename_column` で改名する。最後の 2 種類は左の列だけを返し、一致した組の列挙を省く。
