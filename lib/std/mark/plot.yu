@@ -54,8 +54,7 @@ pub scatter({radius=100.0, color=axis_ink}, g, points: list point) =
 // Different curves may share the same domain without sharing a pen.
 pub samples(n: int, lo: float, hi: float, f: float -> point) =
     if n < 1: builtin::abort "plot needs a positive sample count"
-    nondet::list:
-        my i = each 0..n
+    (0..n).map: \i ->
         my t = if i == n: hi else: lo+(hi-lo)*i/n
         f t
 pub graph(g: plane, n: int, f: float -> float) =

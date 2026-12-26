@@ -125,8 +125,7 @@ pub arc(p: point, radius: float, start: float, sweep: float) =
     my angle = if start < 0: -reduced(start) else: reduced start
     my a = polar radius angle
     my delta = sweep/n
-    my curves = nondet::list:
-        my i = each 0..<n
+    my curves = (0..<n).map: \i ->
         arc_segment(p, radius, angle+i*delta, delta)
     path: [move_to: offset p a.x a.y] + curves
 
