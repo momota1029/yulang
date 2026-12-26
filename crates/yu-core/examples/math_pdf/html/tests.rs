@@ -5,6 +5,26 @@ fn html(commands: &str) -> Result<String, String> {
 }
 
 #[test]
+fn publication_links_preserve_the_address_and_stay_inside_one_paragraph() {
+    let out = html(
+        "paragraph\nweb-url https://example.org/t--t?a='b'&c=4\ntext A & B\nend-link\ntext more",
+    )
+    .unwrap();
+    assert!(out.contains("<a href='https://example.org/t--t?a=&#39;b&#39;&amp;c=4'>"));
+    assert!(out.contains(">A &amp; B</span></a><span"));
+    for invalid in [
+        "paragraph\nweb-url file:///document.pdf\ntext a\nend-link",
+        "paragraph\nweb-url https://user@example.org/\ntext a\nend-link",
+        "paragraph\nweb-url https://example.org/\ntext a",
+        "paragraph\nweb-url https://example.org/\nparagraph\nend-link",
+        "paragraph\nweb-url https://example.org/\nweb-url https://other.org/\ntext a\nend-link",
+        "paragraph\nend-link",
+    ] {
+        assert!(html(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn section_levels_keep_anchors_and_do_not_promote_captions_or_theorems() {
     let out = html(concat!(
         "section-level 1\nparagraph\nanchor section one\nheading Hello\n",

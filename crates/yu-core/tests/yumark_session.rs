@@ -8,6 +8,8 @@ use std::{
 };
 use yu_core::yumark::{self, Fonts, Item, Reveal, Session};
 
+#[path = "yumark_session/bibliography.rs"]
+mod bibliography;
 #[path = "yumark_session/regions.rs"]
 mod regions;
 

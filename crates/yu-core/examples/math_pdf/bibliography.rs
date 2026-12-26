@@ -70,6 +70,62 @@ pub(super) fn literal(text: &str, span: &Range<usize>, key: &str) -> Option<Rang
     Some(start..start + key.len())
 }
 
+// Keep premeasured inline runs with their work when citation order
+// differs from database order. The single-line record is still needed
+// by the editor's index, including for works that will not be printed.
+fn take_parts(commands: String) -> Result<(String, BTreeMap<String, String>), Error> {
+    let mut parts = BTreeMap::new();
+    if !commands.contains("work-start ") {
+        return Ok((commands, parts));
+    }
+    let mut plain = String::with_capacity(commands.len());
+    // Drawing ids count *all* earlier box definitions, even in an
+    // uncited work. Preserve their order and define them before the
+    // first record that could receive another work's inline boxes.
+    let mut boxes = String::new();
+    let mut first = None;
+    let mut active: Option<(String, String)> = None;
+    for line in commands.lines() {
+        let op = line.split(' ').next().unwrap_or("");
+        if first.is_some()
+            && matches!(
+                op,
+                "blank" | "paint" | "shift" | "pair" | "glyph" | "sized" | "mtext" | "stroke"
+            )
+        {
+            writeln!(boxes, "{line}").unwrap();
+        } else if let Some((key, mut runs)) = active.take() {
+            match op {
+                "end-work" if !runs.is_empty() => {
+                    parts.insert(key, runs);
+                }
+                "ink" | "style" | "text" | "inline" | "web-url" | "end-link" => {
+                    writeln!(runs, "{line}").unwrap();
+                    active = Some((key, runs));
+                }
+                _ => return Err(Error::at(None, format!("invalid bibliography part {op:?}"))),
+            }
+        } else if let Some(record) = line.strip_prefix("work-start ") {
+            let (key, _, _) = item(record).map_err(|msg| Error::at(None, msg))?;
+            first.get_or_insert(plain.len());
+            active = Some((key.to_owned(), String::new()));
+            writeln!(plain, "work {record}").unwrap();
+        } else {
+            if op == "work" {
+                first.get_or_insert(plain.len());
+            }
+            writeln!(plain, "{line}").unwrap();
+        }
+    }
+    if active.is_some() {
+        return Err(Error::at(None, "unclosed bibliography entry"));
+    }
+    if let Some(at) = first {
+        plain.insert_str(at, &boxes);
+    }
+    Ok((plain, parts))
+}
+
 struct Work<'a> {
     text: &'a str,
     index: usize,
@@ -92,11 +148,13 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
     if !commands.lines().any(|s| {
         s == "catalogue"
             || s.starts_with("work ")
+            || s.starts_with("work-start ")
             || s.starts_with("citation ")
             || s.starts_with("layout nocite ")
     }) {
         return Ok(commands);
     }
+    let (commands, formatted) = take_parts(commands)?;
     let mut works = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut order = Vec::new();
@@ -188,12 +246,13 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
         if let Some(spec) = command.strip_prefix("work ") {
             if let Some((key, _, _)) = targets.next() {
                 let (_, mark, _) = item(spec).map_err(|msg| Error::at(None, msg))?;
-                writeln!(
-                    out,
-                    "paragraph\nwork-anchor {key}\nheading {mark}\ntext  {}",
-                    works[key].text
-                )
-                .unwrap();
+                writeln!(out, "paragraph\nwork-anchor {key}\nheading {mark}").unwrap();
+                if let Some(parts) = formatted.get(key) {
+                    out.push_str("text  \n");
+                    out.push_str(parts);
+                } else {
+                    writeln!(out, "text  {}", works[key].text).unwrap();
+                }
             }
         } else if command != "catalogue" && !command.starts_with("layout nocite ") {
             writeln!(out, "{command}").unwrap();
@@ -215,6 +274,26 @@ mod tests {
         .unwrap();
         assert_eq!(result.matches("work-anchor x").count(), 1);
         assert!(result.contains("citation x\tp. 3"));
+    }
+
+    #[test]
+    fn put_inline_boxes_before_reordered_works_and_keep_uncited_ids() {
+        let commands = concat!(
+            "citation b\ncitation c\ncatalogue\nwork a\t[1]\tA\n",
+            "work-start hidden\t[2]\tHidden\nglyph 0 0\ninline 0\nend-work\n",
+            "work-start c\t[3]\tC\nsized 1 9 10\ninline 1\nend-work\n",
+            "work-start b\t[4]\tB\npair 0 0 0 1 5 0\ninline 2\nend-work\n",
+            "text next paragraph\n",
+        );
+        let s = resolve(commands.into(), &mut ()).unwrap();
+        assert!(s.contains("glyph 0 0\nsized 1 9 10\npair 0 0 0 1 5 0\nparagraph"));
+        assert!(s.contains("work-anchor b\nheading [1]\ntext  \ninline 2\n"));
+        assert!(s.contains("work-anchor c\nheading [2]\ntext  \ninline 1\ntext next paragraph"));
+        assert!(!s.contains("Hidden") && !s.contains("work-start") && !s.contains("end-work"));
+        for tail in ["text x\n", "end-work\n", "citation b\nend-work\n"] {
+            let broken = format!("catalogue\nwork-start a\t[1]\tA\n{tail}");
+            assert!(resolve(broken, &mut ()).is_err(), "{tail}");
+        }
     }
 
     #[test]

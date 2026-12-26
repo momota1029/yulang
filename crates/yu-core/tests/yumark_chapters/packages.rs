@@ -106,6 +106,47 @@ write_article manuscript::get()
 }
 
 #[test]
+fn bibtex_titles_retain_inline_runs_in_web_output() {
+    with_book("bibtex-runs", |book| {
+        let script = book
+            .compile(
+                r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::bibliography::*
+
+my books = read_bib("works.bib")
+write_article manuscript::get()
+
+...
+
+\bib_field(books, "x", "title")
+
+\bibliography(books)
+"#,
+            )
+            .unwrap();
+        let mut out = Vec::new();
+        script.run_with_resources(&mut out, 1024, Host::Native, &["--html".into()], |path| {
+            assert_eq!(path, "works.bib");
+            Ok(r"@book{x,title={An $l_p$ space},note={\href{https://example.org/a--b}{Paper}}}".into())
+        }).unwrap();
+        let stream = String::from_utf8(out).unwrap();
+        assert_eq!(
+            stream.matches("<msub><mi>l</mi><mi>p</mi></msub>").count(),
+            2,
+            "{stream}"
+        );
+        assert!(stream.contains("work-start x\t[1]\t"), "{stream}");
+        assert!(
+            stream.contains("web-url https://example.org/a--b\ntext Paper\nend-link\n"),
+            "{stream}"
+        );
+        assert_eq!(stream.matches("end-work\n").count(), 1);
+    });
+}
+
+#[test]
 fn columns_are_transposed_in_input_order() {
     let src = r#"use std::mark::format::*
 use std::mark::article::*

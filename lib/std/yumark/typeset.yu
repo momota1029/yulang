@@ -2251,17 +2251,38 @@ my column(s: str) = {
 pub bib(name: str) = phrase {items:[plain current() "citation" column(name)],}
 pub bib_at(name: str, note: str) =
     phrase {items:[plain current() "citation" (column(name)+"\t"+column(note))],}
-my catalogue_rows mark format books = {
+// Only a BibTeX database supplies inline markup. A user-written work,
+// a TOML value or an ordinary string stays literal. The same spans drive
+// references in prose, the PDF and the LaTeX bibliography.
+my reference_spans(s:style, path:str, text:str) = {
+    my pieces = builtin::reference_parts path text
+    pieces.map: \piece -> case piece.split "\t":
+        ["text",value] -> plain s "text" value
+        ["math",value] -> plain s "inline" value
+        ["link",address,label] -> span {font:s,kind:"text",content:label,target:cite "web-url" address}
+        [variant,value] ->
+            my slot = if variant == "strong": 1 else if variant == "emph" and s.fonts.regular == 2: 0 else: 2
+            my face = change s {fonts:single slot,heavy:false,slanted:false}
+            span {font:face,kind:"text",content:value,target:cite ("tex-"+variant) ""}
+        _ -> builtin::abort "invalid bibliography part"
+}
+my catalogue_rows mark format books path = {
     my s = current()
     my $out = [plain s "catalogue" ""]
     for i in 0..<(builtin::length books):
         my book = books[i]
-        my record = column book.key + "\t" + column(mark(i+1)) + "\t" + field format(book)
-        &out = $out + [plain s "work" record]
+        my text = field format(book)
+        my record = column book.key + "\t" + column(mark(i+1)) + "\t" + text
+        my parts = reference_spans s path text
+        if builtin::length parts == 0:
+            &out = $out + [plain s "work" record]
+        else:
+            my start = span {font:s,kind:"work",content:record,target:cite "formatted" ""}
+            &out = $out + [start] + parts + [plain s "end-work" ""]
     rows {items:$out,}
 }
 
-pub bibliography_with(mark, format, books: list publication) = catalogue_rows mark format books
+pub bibliography_with(mark, format, books: list publication) = catalogue_rows mark format books ""
 
 pub struct reference_entry {key:str,text:str}
 pub entry key text = reference_entry {key:key,text:text}
@@ -2310,7 +2331,7 @@ my reference_text {
 // The role selects the input type and performs any resource read. Keep
 // the formatting pass outside the method so user formatters can also run
 // before a list is combined with entries from another source.
-struct reference_list {items:list reference_entry,raw:bool}
+struct reference_list {items:list reference_entry,path:str}
 role Bibliography 'a:
     type effects
     type collection
@@ -2320,12 +2341,12 @@ impl Bibliography (list publication):
     type effects = []
     our books.catalogue = {
         my items = books.map: \book -> entry book.key work_text(book)
-        reference_list {items:items,raw:false}
+        reference_list {items:items,path:""}
     }
 impl Bibliography (list reference_entry):
     type collection = reference_list
     type effects = []
-    our books.catalogue = reference_list {items:books,raw:false}
+    our books.catalogue = reference_list {items:books,path:""}
 impl Bibliography str:
     type collection = reference_list
     type effects = [resource]
@@ -2335,7 +2356,7 @@ impl Bibliography str:
             my (_,key,_) = builtin::str_partition row "\t"
             entry key row
         }
-        reference_list {items:items,raw:true}
+        reference_list {items:items,path:path}
     }
 // Parse a database once when a manuscript needs both a bibliography
 // and individual fields. The full list still follows citation order.
@@ -2371,10 +2392,13 @@ pub bib_field(books:reference_list, key:str, name:str) =
             last
     my register = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("nocite " + column(key))}
     my shown = if $value == "": key else: $value
-    phrase {items:[register, plain current() "text" shown],}
+    my s = current()
+    my parts = reference_spans s books.path shown
+    if builtin::length parts == 0: phrase {items:[register, plain s "text" shown],}
+    else: phrase {items:[register]+parts,}
 my print_references(format, books: reference_list) = {
-    my render item = if books.raw: format:reference_record item.text else: item.text
-    catalogue_rows work_mark render books.items
+    my render item = if books.path == "": item.text else: format:reference_record item.text
+    catalogue_rows work_mark render books.items books.path
 }
 // Keep the ordinary unary function usable in expressions such as
 // "bibliography [a,b]" and when passing the renderer as an argument.
@@ -2824,8 +2848,9 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), bl
     if not web and part.kind == "text" and part.target.family == "literal":
         print_job::line: "style mono " + size.show
     else: print_job::line: "style " + xy slot size
-    my linked = (part.kind == "text" or part.kind == "inline") and (part.target.family == "web-url" or part.target.family == "text-link")
-    if linked: print_command(part.target.family + " " + field(part.target.name)) else: ()
+    my linked = (part.kind == "text" or part.kind == "inline") and
+        (part.target.family == "web-url" or (not web and part.target.family == "text-link"))
+    if linked: print_job::line(part.target.family + " " + field(part.target.name)) else: ()
     if paper_inputs and part.target.family == "paper-setting":
         print_job::line: "paper-setting " + field(part.target.name)
     case part.kind:
@@ -2840,7 +2865,7 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), bl
         "ref" -> print_job::line: "ref " + key part.target
         "inline" -> if web: print_job::line: "inline " + field part.content else: write_inline font slot part.content scale optical alphabet
         _ -> block font slot size
-    if linked: print_command "end-link" else: ()
+    if linked: print_job::line "end-link" else: ()
 
 my write_block(english: bool, leading: int, part: span, scales: (int,int,str), font: style, slot: int, size: int) =
     my (scale,optical,alphabet) = scales
@@ -2862,7 +2887,10 @@ my write_block(english: bool, leading: int, part: span, scales: (int,int,str), f
         "catalogue" ->
             print_job::line "catalogue"
             if web or leading == 0: write_para font.paragraph else: ()
-        "work" -> print_job::line: "work " + field part.content
+        "work" ->
+            my tag = if part.target.family == "formatted": "work-start " else: "work "
+            print_job::line: tag + field part.content
+        "end-work" -> print_job::line "end-work"
         "defer" -> print_job::line: "defer " + part.target.name + " " + field part.content
         "bottom" -> print_job::line: "bottom " + field part.content
         "grid" -> print_job::line: "grid " + field part.content

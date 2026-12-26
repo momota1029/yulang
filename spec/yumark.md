@@ -1628,6 +1628,13 @@ HTTPS リンクは描画済みの段落内の範囲と宛先を別途与える�
   `\bibliography(books)` で共有できる。
   `\bibliography_as(english_reference, books)` は同じデータベースの各項目を
   英語の著者・年・書名・掲載先の順に組む。記述済みの項目はそのまま出力する。
+  `.bib` から読み込んだ題名や注記では、`$l_p$`、`$\mathbb{R}^2$` のような
+  短い数式、`\emph`、`\textit`、`\textbf`、`\S`、`\P` と、
+  HTTP または HTTPS の `\href{宛先}{表示名}`、`\url{宛先}` を組版する。
+  例えば `title={An $l_p$ space}` を指定すると、文中の `\bib_field(books, "key", "title")` と
+  文献一覧の両方で p が下付きになる。LaTeX の `\bibitem` には式とリンクをコマンドで書き出す。
+  文献内のマクロは実行しない。解釈できない式は式全体を文字列として残す。
+  TOML や手入力した文献の文字列はこの変換の対象外である。
 
 - `\bib_at("key", "Chapter 2")` は引用箇所を文献キーと分けて持つ。同じ文献の異なる
   ページを引用しても文献一覧は一件になる。TeX では `\cite[Chapter 2]{key}` に戻す。
@@ -1638,7 +1645,8 @@ HTTPS リンクは描画済みの段落内の範囲と宛先を別途与える�
 
 出典　2026-12-23 の移行要件（AMS の組版と、原稿を直接編集できる数式・図表）。
 [組版と改ページの検査原稿](../notes/verification/yumark-ams-sections-figures.yu)と
-[文献データを差し替える検査](../crates/yu-core/tests/yumark_chapters/packages.rs)を参照。
+[文献データを差し替える検査](../crates/yu-core/tests/yumark_chapters/packages.rs)、
+[引用順を変えた文献の書き出し](../crates/yu-core/tests/yumark_session/bibliography.rs)を参照。
 
 ### 編集後の原稿から LaTeX を作る〔確定、2026-12-24〕
 

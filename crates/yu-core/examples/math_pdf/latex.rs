@@ -289,7 +289,7 @@ struct Index {
     class_front: bool,
     labels: BTreeMap<String, (String, String)>,
     references: Vec<(String, String)>,
-    books: BTreeMap<String, String>,
+    books: BTreeMap<String, Tex>,
     citations: Vec<String>,
     cited: BTreeSet<String>,
     manual: BTreeSet<String>,
@@ -346,7 +346,8 @@ impl Index {
                     .books
                     .get(k)
                     .ok_or_else(|| format!("unknown bibliography key {k:?}"))?;
-                writeln!(out, "\\bibitem{{{}}} {}", key(k), escape(text)?).unwrap()
+                let entry = text.as_ref().map_err(Clone::clone)?;
+                writeln!(out, "\\bibitem{{{}}} {entry}", key(k)).unwrap()
             }
             out.push_str("\\end{thebibliography}\n");
         }
@@ -614,6 +615,7 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
         }
         ("text" | "inline", "text-link") => format!(r"\hyperref[{}]{{{body}}}", key(s.name)),
         ("text" | "inline", "tex-italic") => format!(r"\textit{{{body}}}"),
+        ("text" | "inline", "tex-emph") => format!(r"\emph{{{body}}}"),
         ("text" | "inline", "tex-strong") => format!(r"\textbf{{{body}}}"),
         ("text" | "inline", "tex-sans") => format!(r"\textsf{{{body}}}"),
         _ => body,
@@ -1465,7 +1467,25 @@ impl Paper {
                     let mut fields = data.splitn(3, '\t');
                     let name = fields.next().unwrap();
                     let text = fields.nth(1).ok_or("invalid bibliography record")?;
-                    if index.books.insert(name.into(), text.into()).is_some() {
+                    let encoded = if part.family == "formatted" {
+                        let end = spans
+                            .iter()
+                            .position(|p| p.kind == "end-work")
+                            .ok_or("missing end-work")?;
+                        let mut runs = &spans[..end];
+                        spans = &spans[end + 1..];
+                        if runs.is_empty()
+                            || runs.iter().any(|p| !matches!(p.kind, "inline" | "text"))
+                        {
+                            return Err("invalid bibliography run".into());
+                        }
+                        // An unsupported spelling in an unused record must
+                        // not block export. Propagate its error if cited.
+                        take_text(&mut runs, index)
+                    } else {
+                        escape(text)
+                    };
+                    if index.books.insert(name.into(), encoded).is_some() {
                         return Err(format!("duplicate bibliography key {name}"));
                     }
                 }
@@ -1925,6 +1945,19 @@ mod tests {
         );
         assert_eq!(located.matches(r"\bibitem{x}").count(), 1);
         assert!(export("citation 1 \n\n|x\ncatalogue 1 \n\n|\n").is_err());
+    }
+
+    #[test]
+    fn uncited_work_is_not_required_to_have_a_latex_spelling() {
+        let works = concat!(
+            "catalogue 1 \n\n|\nwork 1 formatted\n\n|x\t[1]\tx\n",
+            "inline 1 \n\n|<unknown></unknown>\nend-work 1 \n\n|\n",
+            "work 1 \n\n|y\t[2]\tPaper\n"
+        );
+        let visible = export(&format!("citation 1 \n\n|y\n{works}")).unwrap();
+        assert!(visible.contains(r"\bibitem{y} Paper"));
+        assert!(!visible.contains("unknown"));
+        assert!(export(&format!("citation 1 \n\n|x\n{works}")).is_err());
     }
 
     #[test]

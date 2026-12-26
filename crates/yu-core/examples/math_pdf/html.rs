@@ -147,6 +147,7 @@ fn with_images(
     let mut lists = list::Tree::default();
     let mut languages = language::Languages::default();
     let mut fill = false;
+    let mut linked = false;
     let mut aligned = false;
     let mut ink = [0u8; 3];
     let mut font = "serif";
@@ -167,6 +168,9 @@ fn with_images(
         };
         let (op, value) = cmd.split_once(' ').unwrap_or((cmd, ""));
         let fail = || format!("invalid HTML command {} ({op})", line + 1);
+        if linked && !matches!(op, "text" | "inline" | "newline" | "end-link") {
+            return Err(fail());
+        }
         let starts_block = matches!(
             op,
             "paragraph"
@@ -368,6 +372,15 @@ fn with_images(
                 }
                 open = Some(tag);
             }
+            "web-url" if open.is_some() && yu_core::typeset::web_address(value) => {
+                let uri = escape(value).replace('\'', "&#39;");
+                write!(out, "<a href='{uri}'>").unwrap();
+                linked = true;
+            }
+            "end-link" if linked => {
+                out.push_str("</a>");
+                linked = false;
+            }
             "ref-text" => {}
             "work-anchor" => marker = format!(" id='p{}'", labels.work(value)?.command),
             "parent-tag" => {}
@@ -534,7 +547,7 @@ fn with_images(
     }
     point_fonts.finish()?;
     languages.finish()?;
-    if aligned || !sites.is_empty() {
+    if aligned || linked || !sites.is_empty() {
         return Err("unclosed HTML scope".into());
     }
     if !notes.is_empty() {
