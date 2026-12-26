@@ -52,6 +52,26 @@ impl<'a> Walk<'a> {
         self.path.last().unwrap().green
     }
 
+    pub(super) fn parent_kind(&self) -> Option<K> {
+        let [.., parent, _] = self.path.as_slice() else {
+            // A scan can start inside a larger tree.
+            return self.path[0].cursor.as_ref()?.parent().map(|n| n.kind());
+        };
+        Some(YulangLanguage::kind_from_raw(parent.green.kind()))
+    }
+
+    // Direct pattern parts of a binding header or lambda. An annotation
+    // under a grouped pattern is not a direct value annotation.
+    pub(super) fn pattern_parts(&self) -> impl Iterator<Item = K> + 'a {
+        self.green()
+            .children()
+            .filter_map(NodeOrToken::into_node)
+            .filter(|p| p.kind() == K::Pattern.into())
+            .flat_map(|p| p.children())
+            .filter_map(NodeOrToken::into_node)
+            .map(|part| YulangLanguage::kind_from_raw(part.kind()))
+    }
+
     pub(super) fn next_kind(&self) -> Option<K> {
         let [.., parent, _] = self.path.as_slice() else {
             return self.path[0]
@@ -145,6 +165,7 @@ mod tests {
         while let Some(event) = reference.next() {
             let WalkEvent::Enter(n) = event else { continue };
             assert_eq!(actual.next(), Some(n.kind()));
+            assert_eq!(actual.parent_kind(), n.parent().map(|p| p.kind()));
             assert_eq!(actual.next_kind(), n.next_sibling().map(|s| s.kind()));
             let green = n.green();
             let spellings = crate::effect::nominal::syntax::spellings(&green);
@@ -170,6 +191,31 @@ mod tests {
             }
         }
         assert_eq!(actual.next(), None);
+    }
+
+    #[test]
+    fn pattern_parts_match_direct_children_in_typed_and_plain_headers() {
+        let lib = Prelude::standard().unwrap();
+        let src = "my f(x:int) = {my plain = x; my y:int = plain; y}\nf 1";
+        let root = lib.surface(src.into()).unwrap().root;
+        let green = root.green();
+        let mut walk = Walk::new(&root, &green);
+        let mut direct = 0;
+        while let Some(kind) = walk.next() {
+            if kind == K::BindingHeader {
+                let parts: Vec<_> = walk.pattern_parts().collect();
+                let expected = walk
+                    .node()
+                    .children()
+                    .filter(|n| n.kind() == K::Pattern)
+                    .flat_map(|p| p.children())
+                    .map(|p| p.kind());
+                assert!(parts.iter().copied().eq(expected));
+                direct += usize::from(parts.contains(&K::PatternTypeAnnotation));
+                walk.skip_subtree();
+            }
+        }
+        assert_eq!(direct, 1);
     }
 
     #[test]

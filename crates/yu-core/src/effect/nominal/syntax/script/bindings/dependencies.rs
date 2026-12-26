@@ -149,13 +149,12 @@ impl Driver<'_> {
         while let Some(kind) = walk.next() {
             match kind {
                 k if excluded(k) => walk.skip_subtree(),
-                K::LambdaExpression
-                    if walk
-                        .green()
-                        .children()
-                        .filter_map(|c| c.into_node())
-                        .any(|n| n.kind() == K::Pattern.into()) =>
-                {
+                // Bare names cannot contribute written types. Keep the
+                // complete reader for grouped binders and function tails.
+                K::BindingHeader if walk.pattern_parts().all(|k| k == K::IdentifierPattern) => {
+                    walk.skip_subtree();
+                }
+                K::LambdaExpression if walk.pattern_parts().any(|k| k != K::IdentifierPattern) => {
                     let node = walk.node();
                     // Lambda parameters share the ordinary signature name
                     // resolver. Keep the original pattern and type sites.
@@ -237,6 +236,12 @@ impl Driver<'_> {
                 | K::BlockDocumentExpression
                 | K::Manuscript
                 | K::RuleItem => walk.skip_subtree(),
+                // named_value_annotation requires a direct type tail.
+                K::BindingHeader
+                    if !walk.pattern_parts().any(|k| k == K::PatternTypeAnnotation) =>
+                {
+                    walk.skip_subtree();
+                }
                 K::BindingHeader => {
                     let header = walk.node();
                     // An act operation or a role method signature has a
@@ -390,12 +395,7 @@ impl Reads {
                     walk.skip_subtree();
                 }
                 K::LambdaExpression => scope.lambda(walk.node()),
-                K::Pattern
-                    if walk
-                        .node()
-                        .parent()
-                        .is_some_and(|p| p.kind() == K::LambdaExpression) =>
-                {
+                K::Pattern if walk.parent_kind() == Some(K::LambdaExpression) => {
                     walk.skip_subtree();
                 }
                 K::CaseArm | K::CatchArm => scope.arm(walk.node()),
@@ -428,11 +428,13 @@ impl Reads {
                 | K::NullfixOperatorUse
                 | K::PrefixOperatorUse
                 | K::InfixOperatorUse => {
-                    // Only a declared infix reads an ordinary lexical binding.
+                    // Infix declarations belong to the file root shared by
+                    // this body and all its uses. Only a declared operator
+                    // needs the actual occurrence for lexical lookup.
                     if kind == K::InfixOperatorUse
                         && !link.is_some_and(|link| {
                             walk.word()
-                                .is_some_and(|(word, _)| link.infix(walk.node(), word).is_some())
+                                .is_some_and(|(word, _)| link.infix(body, word).is_some())
                         })
                     {
                         continue;
