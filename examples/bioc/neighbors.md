@@ -177,6 +177,8 @@ say: (ids.snn_graph_by strong).row_sums
 各点が誰の近傍かを先に調べ、共通点を持つ組だけをたどる。
 人気の点が多くの行に現れると、出力の辺の数自体が点数の二乗に近づく場合がある。
 [比較器](../../tools/bioc/compare_graphs.py)は bluster のグラフを隣接行列に変換して照合する。
+作った無向グラフ `g` から群を見つけるときは `std::bioc::communities` の `g.louvain` を使う。
+[群の分割と比較](clusters.md)には、もとの索引を近傍純度の計算に再利用する例もある。
 
 ## 計算量と照合範囲
 

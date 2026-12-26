@@ -1,0 +1,358 @@
+// A vertex is a row and column of a compressed adjacency matrix.
+// Keep labels in first-occurrence order, even after several contractions.
+use std::bioc::{*, unique_ids}
+use std::bioc::sparse::{*, check_columns}
+use std::stats::{*, accumulate}
+use std::stats::numeric::*
+use std::stats::partitions::{*, encode}
+
+pub role GraphCommunities 'g:
+    pub g.weak_components = weak_components g
+    pub g.cluster_graph labels = cluster_graph labels g
+    pub g.modularity labels = modularity labels g
+    pub g.modularity_at resolution labels = modularity_at resolution labels g
+    pub g.louvain = louvain g
+    pub g.louvain_at resolution = louvain_at resolution g
+    pub g.louvain_sweep resolutions = louvain_sweep resolutions g
+    pub g.merge_communities count labels = merge_communities count labels g
+    pub g.merge_communities_at r count labels = merge_communities_at r count labels g
+impl GraphCommunities 'g
+
+pub struct community_result {
+    membership:array int, sizes:array int, score:float, resolution:float,
+    levels:list (array int), scores:list float
+} with:
+    impl Display:
+        pub c.show = "community_result(vertices=%{builtin::length c.membership}, groups=%{builtin::length c.sizes}, score=%{c.score})"
+    pub c.community_table ids = community_table ids c
+
+-- 任意の整数ラベルを初出順に符号化し、ラベルごとの件数を数える。
+pub cluster_groups(labels: list int) =
+    my groups = encode labels
+    my levels:array int = [..groups.first.map: \i -> labels[i]]
+    my codes:array int = [..groups.codes]
+    my sizes:array int = [..groups.class_sizes]
+    {levels:levels,codes:codes,sizes:sizes}
+
+our groups_for n labels =
+    if not (builtin::length labels == n): builtin::abort "bioc: wrong number of cluster labels"
+    if n > 0: cluster_groups labels
+    else:
+        my empty:array int = []
+        {levels:empty,codes:empty,sizes:empty}
+
+-- 頂点を識別する ID に群番号を結び付けて注釈表を作る。
+pub cluster_annotations(ids: list str, labels: list int) =
+    my n = same_length (unique_ids ids) labels
+    [["id","cluster"]]+(0..<n).map: \i -> [ids[i],"%{labels[i]}"]
+
+pub community_table ids (c:community_result) = cluster_annotations ids c.membership
+
+// Mirrored entries arrive in increasing column order for every row.
+// Advance one cursor per column, avoiding a transpose or binary searches.
+our check_graph symmetric (g:compressed_matrix) =
+    if not (g.rows == g.cols): builtin::abort "bioc: expected a square graph"
+    check_columns g.rows g.cols g.col_ptr g.row_index g.values
+    my $peak = 0.0
+    my $cursor:array int = if symmetric: g.col_ptr else: []
+    for j in 0..<g.cols:
+        for k in g.col_ptr[j]..<g.col_ptr[j+1]:
+            my w = g.values[k]
+            if w < 0.0: builtin::abort "bioc: negative graph weight"
+            if w > $peak: &peak = w
+            if symmetric:
+                my i = g.row_index[k]
+                my t = $cursor[i]
+                if not (t < g.col_ptr[i+1] and g.row_index[t] == j and g.values[t] == w):
+                    builtin::abort "bioc: expected a symmetric graph"
+                &cursor[i] = t+1
+    $peak
+
+// Internal labels are vertex indices. Compact them in one scan without
+// hashing or sorting. Labels of isolated vertices remain distinct.
+my compact (labels:array int) =
+    my n = builtin::length labels
+    my $renamed:array int = [..(0..<n).map: \_ -> -1]
+    my $codes:array int = [..(0..<n)]
+    my $counts:array int = [..(0..<n).map: \_ -> 0]
+    my $used = 0
+    for i in 0..<n:
+        my id = labels[i]
+        if $renamed[id] < 0:
+            &renamed[id] = $used
+            &used += 1
+        my code = $renamed[id]
+        &codes[i] = code
+        &counts[code] += 1
+    my sizes:array int = [..(0..<$used).map: \i -> $counts[i]]
+    {membership:$codes,sizes:sizes}
+
+-- 辺の向きを無視して連結成分を求める。孤立点も一つの成分にする。
+pub weak_components(g: compressed_matrix) =
+    check_graph false g
+    my n = g.cols
+    my $parent:array int = [..(0..<n)]
+    my $size:array int = [..(0..<n).map: \_ -> 1]
+    my representative i =
+        my $a = i
+        for _ in 0..<n:
+            my b = $parent[$a]
+            if b == $a: last
+            &parent[$a] = $parent[b]
+            &a = $parent[b]
+        $a
+    for j in 0..<n:
+        for k in g.col_ptr[j]..<g.col_ptr[j+1]:
+            my a = representative j
+            my b = representative g.row_index[k]
+            if a == b: next
+            my (small,big) = if $size[a] < $size[b]: (a,b) else: (b,a)
+            &parent[small] = big
+            &size[big] += $size[small]
+    compact [..(0..<n).map representative]
+
+// BiocClusters.contract. Emit the two orientations consecutively, even
+// when they become a loop. Duplicate sums then use exactly the same
+// floating-point order on both sides of the diagonal.
+my contract(g: compressed_matrix, codes: array int, count: int) =
+    my len = builtin::length g.values
+    my $rows:array int = [..(0..<len)]
+    my $cols:array int = [..(0..<len)]
+    my $weights:array float = [..(0..<len).map: \_ -> 0.0]
+    my $at = 0
+    for j in 0..<g.cols:
+        for k in g.col_ptr[j]..<g.col_ptr[j+1]:
+            my i = g.row_index[k]
+            if i > j: last
+            &rows[$at] = codes[i]
+            &cols[$at] = codes[j]
+            &weights[$at] = g.values[k]
+            &at += 1
+            if i < j:
+                &rows[$at] = codes[j]
+                &cols[$at] = codes[i]
+                &weights[$at] = g.values[k]
+                &at += 1
+    sparse_matrix count count $rows $cols $weights
+
+-- 群間の重みを足し、群内の重みを対角に残した疎行列を返す。
+pub cluster_graph labels g = (grouped_graph labels g).matrix
+
+our grouped_graph labels (g:compressed_matrix) =
+    check_graph true g
+    my groups = groups_for g.cols labels
+    my matrix = contract g groups.codes: builtin::length groups.sizes
+    {levels:groups.levels,matrix:matrix}
+
+// Scale once, before adding the strengths. The modularity is invariant
+// under a common positive scale. Never silently discard a positive arc.
+my measure(g: compressed_matrix) =
+    my degree:array float = [..sparse_col_sums g]
+    {graph:g,degree:degree,mass:sum degree}
+
+my prepare(g: compressed_matrix) =
+    my peak = check_graph true g
+    if peak == 0.0 or peak == 1.0: measure g
+    else:
+        my rescale w =
+            my x = w/peak
+            if x == 0.0: builtin::abort "bioc: graph weights span too many orders of magnitude"
+            x
+        measure: compressed_matrix {rows:g.rows,cols:g.cols,col_ptr:g.col_ptr,
+            row_index:g.row_index,values:[..g.values.map rescale]}
+
+my checked_resolution(r: float) =
+    if r < 0.0 or not finite r: builtin::abort "bioc: invalid graph resolution"
+    r
+
+my volumes(degree: array float, codes: array int) =
+    my n = builtin::length codes
+    my $out:array float = [..(0..<n).map: \_ -> 0.0]
+    for i in 0..<n: &out[codes[i]] += degree[i]
+    $out
+
+my score(r: float, g: compressed_matrix, degree: array float, mass: float, codes: array int) =
+    if mass == 0.0: 0.0
+    else:
+        my volume = volumes degree codes
+        my internal state j =
+            my own = codes[j]
+            (g.col_ptr[j]..<g.col_ptr[j+1]).fold state: \acc k ->
+                if codes[g.row_index[k]] == own: accumulate acc g.values[k] else: acc
+        my (total,correction) = (0..<g.cols).fold (0.0,0.0) internal
+        my expected = sum: volume.map: \w -> square: w/mass
+        // The exact null fraction is at most one, including a single
+        // group. Avoid overflow at the largest finite resolution.
+        (total+correction)/mass-r*(if expected > 1.0: 1.0 else: expected)
+
+-- 指定した分割を、重み付き無向グラフのモジュラリティで評価する。
+pub modularity labels g = modularity_at 1.0 labels g
+
+pub modularity_at resolution labels graph =
+    my r = checked_resolution resolution
+    my a = prepare graph
+    my groups = groups_for a.graph.cols labels
+    score r a.graph a.degree a.mass groups.codes
+
+// One set of accumulators per pass, cleared at the touched indices.
+// Visit vertices in input order. On equal gains keep the current group,
+// then the first group reached in increasing neighbor order.
+my move(r: float, g: compressed_matrix, degree: array float, mass: float, codes: array int) =
+    my n = g.cols
+    my $groups = codes
+    my $volume = volumes degree codes
+    my $size:array int = [..(0..<n).map: \_ -> 0]
+    for c in codes: &size[c] += 1
+    my $touched:array int = [..(0..<n)]
+    my $links:array float = [..(0..<n).map: \_ -> 0.0]
+    my $changed = false
+    for i in 0..<n:
+        my weight = degree[i]
+        if weight == 0.0: next
+        my own = $groups[i]
+        my $len = 0
+        for k in g.col_ptr[i]..<g.col_ptr[i+1]:
+            my j = g.row_index[k]
+            if i == j: next
+            my id = $groups[j]
+            if $links[id] == 0.0:
+                &touched[$len] = id
+                &len += 1
+            &links[id] += g.values[k]
+        // BiocClusters.move_delta, divided by twice mass * degree.
+        // Compare joining each neighbor to returning to the old group.
+        my left = $volume[own]-weight
+        my rest = if $size[own] == 1 or left < 0.0: 0.0 else: left
+        my $best = $links[own]/weight-r*(rest/mass)
+        my $winner = own
+        for t in 0..<$len:
+            my id = $touched[t]
+            if not (id == own):
+                my value = $links[id]/weight-r*($volume[id]/mass)
+                if value > $best+1.0e-14:
+                    &best = value
+                    &winner = id
+            &links[id] = 0.0
+        if not ($winner == own):
+            &groups[i] = $winner
+            &volume[own] = rest
+            &volume[$winner] += weight
+            &size[own] -= 1
+            &size[$winner] += 1
+            &changed = true
+    {changed:$changed,codes:$groups}
+
+// Recompute after each sweep, with fresh totals. Accept only strict
+// improvements, including when rounded local differences disagree.
+my optimize r g degree mass =
+    my $codes:array int = [..(0..<g.cols)]
+    my $value = score r g degree mass $codes
+    for _ in 0..:
+        my step = move r g degree mass $codes
+        if not step.changed: last
+        my q = score r g degree mass step.codes
+        if not (q > $value): last
+        &codes = step.codes
+        &value = q
+    compact $codes
+
+my partition resolution original =
+    my r = checked_resolution resolution
+    my n = original.graph.cols
+    my $current = original
+    my $codes:array int = [..(0..<n)]
+    my $value = score r original.graph original.degree original.mass $codes
+    my $levels = [$codes]
+    my $scores = [$value]
+    for _ in 0..<n:
+        my a = $current
+        if a.graph.cols < 2 or a.mass == 0.0: last
+        my groups = optimize r a.graph a.degree a.mass
+        my count = builtin::length groups.sizes
+        if count == a.graph.cols: last
+        // BiocClusters.membership_at. Each saved level refers to the
+        // original vertices, and its score is evaluated on that graph.
+        my projected:array int = [..($codes.map: \i -> groups.membership[i])]
+        my q = score r original.graph original.degree original.mass projected
+        if not (q > $value): last
+        &codes = projected
+        &value = q
+        &levels = $levels+[projected]
+        &scores = $scores+[q]
+        if count < 2: last
+        &current = measure: contract a.graph groups.membership count
+    community_result {membership:$codes,sizes:(compact $codes).sizes,score:$value,
+        resolution:r,levels:$levels,scores:$scores}
+
+-- 頂点を順に移し、得られた群を頂点にまとめる操作を繰り返す。
+pub louvain g = louvain_at 1.0 g
+
+pub louvain_at resolution g = partition resolution: prepare g
+
+-- グラフの検査と重みの集計を共有し、指定した解像度ごとに独立に分割する。
+pub louvain_sweep(resolutions: list float, g: compressed_matrix) =
+    my a = prepare g
+    resolutions.map: \r -> partition r a
+
+// Off the stored support the gain is minus a product of volumes.
+// Its maximum is bounded by the two smallest volumes. Seed with this
+// pair (which may itself have an edge), then scan just stored edges.
+my least_pair(degree: array float) =
+    my n = builtin::length degree
+    my $first = 0
+    my $second = 1
+    if degree[1] < degree[0]:
+        &first = 1
+        &second = 0
+    for i in 2..<n:
+        if degree[i] < degree[$first]:
+            &second = $first
+            &first = i
+        else if degree[i] < degree[$second]: &second = i
+    if degree[$first] == 0.0: &second = if $first == 0: 1 else: 0
+    if $first < $second: ($first,$second) else: ($second,$first)
+
+my best_merge(r: float, g: compressed_matrix) =
+    my a = measure g
+    if a.mass == 0.0: (0,1)
+    else:
+        my gain i j w = w/a.mass-r*(a.degree[i]/a.mass)*(a.degree[j]/a.mass)
+        my (u,v) = least_pair a.degree
+        my $left = u
+        my $right = v
+        my $best = gain u v: sparse_value u v g
+        for j in 0..<g.cols:
+            for p in g.col_ptr[j]..<g.col_ptr[j+1]:
+                my i = g.row_index[p]
+                if not (i < j): last
+                my q = gain i j g.values[p]
+                if q > $best or (q == $best and (i < $left or (i == $left and j < $right))):
+                    &best = q
+                    &left = i
+                    &right = j
+        ($left,$right)
+
+-- 現在の群を二つずつ指定した群数までまとめる。元の群を分割しない。
+pub merge_communities count labels graph = merge_communities_at 1.0 count labels graph
+
+// A requested count can require a negative gain. Preserve all vertices
+// including isolates and return the final score on the original graph.
+pub merge_communities_at(resolution: float, count: int, labels: list int, graph: compressed_matrix) =
+    my r = checked_resolution resolution
+    my original = prepare graph
+    my groups = groups_for graph.cols labels
+    my k = builtin::length groups.sizes
+    if count < 1 or count > k: builtin::abort "bioc: invalid target cluster count"
+    my $mapping:array int = [..(0..<k)]
+    if count < k:
+        my $current = contract original.graph groups.codes k
+        for _ in 0..<(k-count):
+            my (a,b) = best_merge r $current
+            my reindex i = if i == b: a else if i > b: i-1 else: i
+            for i in 0..<k: &mapping[i] = reindex $mapping[i]
+            my n = $current.cols
+            if n > count+1:
+                &current = contract $current [..(0..<n).map reindex] (n-1)
+    my codes:array int = [..groups.codes.map: \i -> $mapping[i]]
+    my q = score r original.graph original.degree original.mass codes
+    {membership:codes,sizes:(compact codes).sizes,score:q}

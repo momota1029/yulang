@@ -8,6 +8,7 @@
 [観測地点の主成分分析](pcatools.yu)は架空の 8 地点で測った 7 項目から、
 寄与率、得点と負荷量、主成分の組ごとの散布図、注釈との相関を 2 ページにまとめる。
 [地点と時間帯の比較](pcatools_groups.yu)では点の色と形に異なる注釈を割り当てる。
+[通行量から地点を分ける](pcatools_clusters.yu)では、主成分得点が近い地点を結んで群を求める。
 [新しい地点の射影](pcatools_files.yu)では CSV で学習し、列数も行の順番も違う TSV の地点を加える。
 
 <img src="stopping.png" width="540" alt="停止距離の回帰結果。速度とともに停止距離が伸び、残差の正規 Q–Q 図では右端の 2 点が基準線の上方に離れている。">
@@ -83,7 +84,7 @@ PDF では、作業ディレクトリに `yumark-choice.txt` がなければ 8 �
 ```sh
 cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
 out=${CARGO_TARGET_DIR:-target}
-for file in main groups series pcatools pcatools_groups pcatools_profile pcatools_files; do
+for file in main groups series pcatools pcatools_groups pcatools_profile pcatools_clusters pcatools_files; do
   src="examples/yumark_statistics/$file.yu"
   "$out/release/yulang" -o "$out/$file.pdf" "$src"
   "$out/release/examples/math_pdf" --html "$src" "$out/$file.html"
@@ -133,6 +134,20 @@ ID で合わせてから主成分を求める。`fit.biplot_layer` に `geom_enc
 
 <img src="pcatools_profile-1.png" width="410" alt="第 1、第 2 主成分で重なっていたスタジオの午後とホールの午前が、第 3 主成分で上下に分かれる。">
 <img src="pcatools_profile-2.png" width="410" alt="上位 5 項目の符号付き負荷量と二乗の内訳。ピーク音量と低音が第 3 主成分の二乗和の約 55% を占める。">
+
+## 通行量から地点を分ける
+
+[原稿](pcatools_clusters.yu)では、架空の 18 地点で測った朝・昼・夕の通行人数から主成分得点を求め、
+各地点を近い 3 地点と結ぶ。[近傍グラフの分割](../bioc/clusters.md)で使う解像度だけを変え、
+同じ位置の点を見比べる。ラベルを付けた 3 点のうち、A06 と A07 は初めは別の群に属し、
+解像度を上げるとこの 2 点だけで一つの群になる。
+
+`std::mark::clusters` の `cluster_map_at` は指定した点にだけ ID を添える。
+`named_separation_plot` では、近似シルエット幅と近傍純度を同じ行で比べられる。
+`cluster_flow` は両側の群に共通する地点数を帯の太さで表す。
+
+<img src="pcatools_clusters-1.png" width="410" alt="主成分得点が近い地点を結ぶと 6 地点ずつの 3 群に分かれる。A06 は近似シルエット幅が最も小さく、近傍純度は 0.75。">
+<img src="pcatools_clusters-2.png" width="410" alt="解像度を 1.8 にすると 4 群に分かれる。左の群 0 と群 1 から細い帯が 1 本ずつ右の群 1 に入る。">
 
 ## 別のファイルの地点を同じ軸に置く
 
@@ -187,10 +202,11 @@ python3 -B tools/stats/check_figures.py "$out/release/yulang" --math-pdf "$out/r
 
 この検査は関数とメソッドで図の寸法と描画命令が一致することを調べる。
 `--math-pdf` を付けたときはさらに pypdf を使って紙面を調べ、HTML 内の SVG も検査する。
-停止距離の見本は 1 ページ、部屋の響きの見本は 2 ページを出力する。
+停止距離の見本は 1 ページ、部屋の響きと通行量の見本は各 2 ページを出力する。
 複数ページの場合はファイル名の末尾に `-1`、`-2` が付く。
 
 ```sh
 pdftoppm -singlefile -scale-to 930 -png "$out/main.pdf" examples/yumark_statistics/stopping
 pdftoppm -scale-to 1360 -png "$out/pcatools_profile.pdf" examples/yumark_statistics/pcatools_profile
+pdftoppm -scale-to 1360 -png "$out/pcatools_clusters.pdf" examples/yumark_statistics/pcatools_clusters
 ```

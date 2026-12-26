@@ -1,0 +1,264 @@
+// Use the same symbol and color for a group throughout a comparison.
+// Numerical functions and label validation live in std::bioc.
+use std::mark::drawing::*
+use std::mark::plot::*
+use std::mark::stats::{*, lower_index, tick_text, caption_size, axis_grid}
+use std::mark::pcatools::{*, axis_name, color, marker}
+use std::bioc::{*, unique_ids, check_index}
+use std::bioc::communities::{*, check_graph, groups_for}
+use std::bioc::bluster::{*, intersections, check_separation}
+use std::bioc::pcatools::*
+use std::bioc::sparse::*
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::group::{*, grouped_codes}
+
+pub role ClusterPictures 'm:
+    pub m.graph_plot points labels = graph_plot points labels m
+    pub m.cluster_map x y graph labels = cluster_map x y graph labels m
+    pub m.cluster_map_at ids x y graph labels = cluster_map_at ids x y graph labels m
+    pub m.silhouette_plot = silhouette_plot m
+    pub m.named_silhouette_plot ids = named_silhouette_plot ids m
+    pub m.separation_plot purity = separation_plot purity m
+    pub m.named_separation_plot ids purity = named_separation_plot ids purity m
+    pub m.cluster_flow alt = cluster_flow m alt
+impl ClusterPictures 'm
+
+my width = 38000.0
+my navy = ink 30 54 77
+my muted = ink 81 102 119
+my orange = ink 173 70 27
+my faint = ink 213 225 231
+my white = ink 255 255 255
+my guide = pen(width=38, dash=145, gap=100, muted)
+my baseline = pen(width=45, ink 148 166 178)
+my tint tone =
+    my mix x = builtin::int_div (2*x+3*255) 5
+    ink (mix tone.red) (mix tone.green) (mix tone.blue)
+
+my key_label groups c = "%{groups.levels[c]}  (n=%{groups.sizes[c]})"
+
+my legend groups =
+    for c in 0..<builtin::length groups.sizes:
+        my x = 3370.0+8740.0*builtin::int_mod(c,4)
+        my y = 650.0+1190.0*builtin::int_div(c,4)
+        my label = key_label groups c
+        marker c (color c) (pt x y) 292.0
+        text_at(size=caption_size(7560,label), ink=navy, align="start", pt (x+556) y, label)
+
+// Preserve aspect ratio. Center on the displayed measurements, which
+// need not have the zero mean of principal component scores.
+my viewport xs ys top =
+    my center v = 0.5*minimum(v)+0.5*maximum(v)
+    my x = center xs
+    my y = center ys
+    my half v m = maximum [m-minimum(v),maximum(v)-m,1.0e-14*magnitude(m)]
+    my spread = maximum [half(xs,x)/15200.0,half(ys,y)/6820.0]
+    my s = if spread > 0.0: spread else: 1.0/7600.0
+    my low = pt (x-16600*s) (y-7600*s)
+    my high = pt (x+16600*s) (y+7600*s)
+    if not (finite (high.x-low.x) and finite (high.y-low.y)):
+        builtin::abort "plot: rescale graph coordinates"
+    plot_area (pt 3600 (top+1550)) (pt 36800 (top+16750)) low high
+
+my callout frame p name =
+    my dx = if p.x > 33200.0 or (p.x > 7200.0 and p.x < 20200.0): -1.0 else: 1.0
+    my dy = if p.y < frame.corner.y+1540.0: 940.0 else: -940.0
+    my anchor = offset p (860.0*dx) dy
+    my align = if dx > 0.0: "start" else: "end"
+    paint pen(width=35, muted): line (offset p (337.0*dx) (0.42*dy)) anchor
+    text_at(size=caption_size(2500,name), ink=navy, align=align, offset(anchor,142*dx,0), name)
+
+my network(g: compressed_matrix, labels, points: list (list float), x_axis: str, y_axis: str,
+           selected: list (int,str)) =
+    my peak = check_graph true g
+    if g.cols == 0: builtin::abort "plot: no graph points"
+    if not (builtin::length points == g.cols): builtin::abort "plot: wrong number of graph points"
+    for row in points:
+        if not (builtin::length row == 2): builtin::abort "plot: expected two coordinates"
+    my groups = groups_for g.cols labels
+    my k = builtin::length groups.sizes
+    my top = 1190.0*builtin::int_div(k+3,4)
+    my xs = points.map: \p -> p[0]
+    my ys = points.map: \p -> p[1]
+    my frame = viewport xs ys top
+    my sites:array point = [..(0..<g.cols).map: \i -> at_data frame xs[i] ys[i]]
+    my radius = if g.cols > 100: 141.0 else: 333.0
+    drawing width (top+19700):
+        legend groups
+        axis_grid frame
+        text_at(size=830, ink=navy, align="start", pt 3600 (top+670), y_axis)
+        text_at(size=830, ink=navy, pt 20200 (top+19030), x_axis)
+        for j in 0..<g.cols:
+            for p in g.col_ptr[j]..<g.col_ptr[j+1]:
+                my i = g.row_index[p]
+                if not (i < j): last
+                my c = groups.codes[i]
+                my w = 40.0+101.0*root(g.values[p]/peak)
+                my tool = if c == groups.codes[j]: pen(width=w, tint: color c)
+                else: pen(width=w, dash=183, gap=126, muted)
+                paint tool: line sites[i] sites[j]
+        for i in 0..<g.cols:
+            my c = groups.codes[i]
+            marker c (color c) sites[i] radius
+        for (i,name) in selected: callout frame sites[i] name
+
+-- 2 列の座標に無向グラフを重ねる。群をまたぐ辺は破線で描く。
+pub graph_plot points labels graph = network graph labels points "X" "Y" []
+
+-- 主成分得点で点を配置し、軸の名前に寄与率を添える。
+pub cluster_map x y graph labels fit = cluster_map_at [] x y graph labels fit
+
+-- 選んだ行だけに測定 ID を添える。行の順序は主成分得点と共通。
+pub cluster_map_at ids x y graph labels (fit:pca_result) =
+    if x == y: builtin::abort "bioc: choose two distinct components"
+    my data = get_scores [x,y] fit
+    my name i = axis_name fit.components[i] fit.variance[i]
+    my selected = ids.map: \i ->
+        check_index i: builtin::length data
+        (i,fit.yvars[i])
+    network graph labels data (name x) (name y) selected
+
+// Sort once within each cluster. In the paired panel both marks on a
+// line must describe the same observation, even for equal widths.
+my widths(s: cluster_silhouette, purity: opt purity_result, names: opt (list str)) =
+    my n = same_length s.cluster s.width
+    if n == 0: builtin::abort "plot: no silhouettes"
+    my groups = cluster_groups s.cluster
+    my k = builtin::length groups.levels
+    my members = grouped_codes k groups.codes
+    my right = case purity:
+        nil ->
+            for x in s.width:
+                if not finite x or magnitude x > 1.0: builtin::abort "plot: invalid silhouette width"
+            36600.0
+        just p ->
+            check_separation s p
+            24300.0
+    my left = case names:
+        nil -> 6570.0
+        just labels ->
+            same_length (unique_ids labels) s.cluster
+            8780.0
+    my middle = (left+right)*0.5
+    my position x = middle+(right-middle)*x
+    my step = case names:
+        nil -> minimum [1150.0,13100.0/n]
+        just _ -> maximum [910.0,minimum([1150.0,13100.0/n])]
+    my gap = 1020.0
+    my bottom = 1870.0+n*step+k*gap
+    my average = position: mean_width s
+    drawing width (bottom+1350.0):
+        text_at(size=870, ink=navy, pt middle 615, "Silhouette width")
+        paint pen(width=41, dash=115, gap=91, orange): line (pt 890 615) (pt 2030 615)
+        text_at(size=784, ink=orange, align="start", pt 2350 615, "Mean")
+        for i in [(-10),(-5),0,5,10]:
+            my x = position: i/10.0
+            paint (if i == 0: baseline else: pen(width=28, faint)): line (pt x 1720) (pt x bottom)
+            text_at(size=745, ink=muted, pt x (bottom+670), tick_text i (-1))
+        case purity:
+            just _ ->
+                text_at(size=870, ink=navy, pt 31750 615, "Neighborhood purity")
+                for i in [0,5,10]:
+                    my x = 26900.0+970.0*i
+                    paint pen(width=28, faint): line (pt x 1720) (pt x bottom)
+                    text_at(size=745, ink=muted, pt x (bottom+670), tick_text i (-1))
+            nil -> ()
+        my $cursor = 1870.0
+        for c in 0..<k:
+            my ids = members[c]
+            my count = groups.sizes[c]
+            my tone = color c
+            my label = key_label groups c
+            my row_y = $cursor+0.5*(count*step+gap)
+            marker c tone (pt 580 row_y) 268.0
+            text_at(size=caption_size(4460,label), ink=navy, align="start", pt 1120 row_y, label)
+            my order_ids = order: ids.map: \i -> -s.width[i]
+            for rank in 0..<count:
+                my i = ids[order_ids[rank]]
+                my y = $cursor+gap*0.5+(rank+0.5)*step
+                my x = position s.width[i]
+                my half = 0.405*step
+                case names:
+                    nil -> ()
+                    just labels ->
+                        my font = minimum [0.82*step,caption_size(2400,labels[i])]
+                        text_at(size=font, ink=muted, align="end", pt (left-445) y, labels[i])
+                if x > middle: fill tone: rect (pt middle (y-half)) (pt x (y+half))
+                else if x < middle: fill tone: rect (pt x (y-half)) (pt middle (y+half))
+                else: fill tone: circle (pt middle y) (minimum [80.0,half])
+                case purity:
+                    just p ->
+                        my end = pt (26900.0+9700.0*p.purity[i]) y
+                        paint pen(width=minimum([72.0,0.31*step]), tint tone): line (pt 26900 y) end
+                        fill tone: circle end (minimum [171.0,half])
+                    nil -> ()
+            &cursor += gap+count*step
+        paint pen(width=45, dash=165, gap=100, orange): line (pt average 1720) (pt average bottom)
+
+-- 群ごとに幅の大きい順で描き、全体の平均値に破線を引く。
+pub silhouette_plot s = widths s nil nil
+
+pub named_silhouette_plot ids s = widths s nil (just ids)
+
+-- 同じ観測のシルエット幅と近傍純度を横に並べる。
+pub separation_plot p s = widths s (just p) nil
+
+pub named_separation_plot ids p s = widths s (just p) (just ids)
+
+my ribbon a b height =
+    my bend = 0.46*(b.x-a.x)
+    my c = offset b 0 height
+    my d = offset a 0 height
+    path [move_to a,curve_to (offset a bend 0) (offset b (-bend) 0) b,
+          line_to c,curve_to (offset c (-bend) 0) (offset d bend 0) d,close_path]
+
+my starts n step bottom (sizes:array int) =
+    my k = builtin::length sizes
+    my $y = 0.5*(bottom+1680.0-n*step-(k-1)*1140.0)
+    my $start:array float = [..(0..<k).map: \_ -> 0.0]
+    for i in 0..<k:
+        &start[i] = $y
+        &y += sizes[i]*step+1140.0
+    $start
+
+my flow_axis left x groups top step =
+    for c in 0..<builtin::length groups.sizes:
+        my label = key_label groups c
+        my h = step*groups.sizes[c]
+        my y = top[c]
+        my tone = color c
+        fill tone: rect (pt (x-237) y) (pt (x+237) (y+h))
+        my place = if left: pt (x-564) (y+0.5*h) else: pt (x+564) (y+0.5*h)
+        my align = if left: "end" else: "start"
+        text_at(size=caption_size(6150,label), ink=navy, align=align, place, label)
+
+// For each nonempty cell advance the two cursors by the same height.
+// The row and column sums exhaust the corresponding bars exactly.
+-- 二つの分割を比較する。帯の太さは両方の群に属する点の数に比例する。
+pub cluster_flow reference alternative =
+    my links = intersections reference alternative
+    my counts = links.counts
+    my a = links.reference
+    my b = links.alternative
+    my n = builtin::length reference
+    my step = 12500.0/n
+    my k = if counts.rows > counts.cols: counts.rows else: counts.cols
+    my bottom = 14180.0+(k-1)*1140.0
+    my left = starts n step bottom a.sizes
+    my right = starts n step bottom b.sizes
+    drawing width (bottom+530):
+        text_at(size=830, ink=muted, align="end", pt 7200 630, "Reference")
+        text_at(size=830, ink=muted, align="start", pt 30800 630, "Alternative")
+        my $from = left
+        my $to = right
+        for j in 0..<counts.cols:
+            for t in counts.col_ptr[j]..<counts.col_ptr[j+1]:
+                my i = counts.row_index[t]
+                my height = counts.values[t]*step
+                my band = ribbon (pt 7200 $from[i]) (pt 30800 $to[j]) height
+                paint pen(width=minimum([35.0,height*0.1]), fill=just(tint: color i), white) band
+                &from[i] += height
+                &to[j] += height
+        flow_axis true 7200.0 a left step
+        flow_axis false 30800.0 b right step

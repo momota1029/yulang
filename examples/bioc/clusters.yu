@@ -1,0 +1,38 @@
+use std::bioc::*
+use std::bioc::views::*
+use std::bioc::neighbors::*
+use std::bioc::graphs::*
+use std::bioc::communities::*
+use std::bioc::bluster::*
+use std::bioc::sparse::*
+
+// One row per station. Keep these IDs with the coordinates.
+my ids = ["a","b","c","d","e","f"]
+my points = [[0.0],[1.0],[2.0],[8.0],[9.0],[10.0]]
+my index = points.kd_index
+my graph = index.make_knn_graph 2
+my groups = graph.louvain
+my labels = groups.membership
+say labels
+say groups.score
+
+my widths = index.approx_silhouette labels
+my votes = index.neighbor_purity 2 labels
+my quality = widths.cluster_quality votes
+say quality.negative
+say quality.purity
+
+// Measurements arrive in a different column order.
+my readings = summarized ["am","pm"] ["e","a","d","b","c","f"]
+                          [[1.0,4,2,3,5,0],[9.0,1,8,2,0,7]]
+my tagged = readings.annotate_samples: groups.community_table ids
+my totals = tagged.sum_samples_by 1
+say totals.sample_annotations
+say: totals.assay_at 0
+
+// Restore coordinate order before using labels by position.
+my ordered = readings.align_samples ids
+my m = sparsify: ordered.assay_at 0
+my averages = m.sparse_mean_samples labels
+say averages.levels
+say averages.matrix.realize

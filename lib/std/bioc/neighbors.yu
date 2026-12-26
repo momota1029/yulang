@@ -37,6 +37,7 @@ pub struct neighbor_index {
     metric:list float -> list float -> float, normalize:bool, tree:array int
 } with:
     our m.search_index = m
+    our m.numeric_view = delayed_array m.points
 
 pub struct neighbor_result {
     index:array (array int), distance:array (array float), nsubjects:int
@@ -307,7 +308,7 @@ pub count_query_neighbors_each radii queries data =
 
 // The radius includes the boundary. Skip a self match by position
 // before evaluating the metric (BiocNeighbors.range_membership).
-my range_fold (ref:neighbor_index) radius skip row initial f =
+our range_fold (ref:neighbor_index) radius skip row initial f =
     my $state = initial
     my touches gap = not (radius < gap)
     my spatial = builtin::length ref.tree > 0

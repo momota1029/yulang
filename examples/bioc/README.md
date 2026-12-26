@@ -59,6 +59,8 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | PCAtools 形式の PCA、成分数の選択、後続サンプルの射影 | `std::bioc::pcatools` | [手引き](pcatools.md)、[pcatools.yu](pcatools.yu) |
 | 点・主成分得点の最近傍、半径内の点、相互近傍 | `std::bioc::neighbors` | [手引き](neighbors.md)、[新しい地点の照合](neighbors.yu) |
 | 近傍グラフ・共有近傍グラフの疎な隣接行列 | `std::bioc::graphs` | [手引き](neighbors.md#近傍をグラフにする) |
+| グラフの分割、群の境目と対応の比較、群別集計 | `std::bioc::communities`、`std::bioc::bluster` | [手引き](clusters.md)、[6 地点の集計](clusters.yu) |
+| 主成分上のグラフ、シルエット幅と近傍純度、異なる分割の対応を示す帯 | `std::mark::clusters` | [通行量から地点を分ける](../yumark_statistics/README.md#通行量から地点を分ける) |
 | 寄与率、得点と負荷量、相関の作図 | `std::mark::pcatools` | [YuMark 原稿](../yumark_statistics/pcatools.yu) |
 | 群の囲み線、複数の主成分で比べる負荷量とその二乗の内訳 | `std::mark::pcatools` | [手引き](pcatools.md#同じ項目を複数の軸で比べる)、[部屋の響き](../yumark_statistics/pcatools_profile.yu) |
 | 区間の重なり、被覆、連長圧縮 | `std::bioc::ranges`、`std::bioc::vectors` | [ranges.yu](ranges.yu) |
@@ -328,6 +330,8 @@ R・Python との照合、k-d 木と全探索の速度、HDF5 の変換、処理
 
 [圧縮列・注釈・主成分の検査](../../notes/verification/2026-12-26-bioc-matrix-pca.md)に、
 公開名の数え方、R と比較した入力、囲み線に同じ頂点が繰り返し現れる場合の違いをまとめた。
+[群の分割と比較の検査](../../notes/verification/2026-12-27-bioc-clusters.md)では、
+グラフの得点と分割の各段階を照合し、近傍の半径ちょうどに点がある場合の違いを示した。
 [ガイドの検査](../../tools/bioc/check_guide.py)では、公開名がそろっているかを調べ、
 掲載したコードを実行して出力例と照合する。
 [メソッドの検査](../../tools/bioc/check_methods.py)では同じ入力に対し、

@@ -45,6 +45,17 @@ R の引数やオブジェクトをそのまま扱えるかという三つの問
 | 部屋で色と囲み線、時間帯で記号を決める | `fit.biplot_layer (geom_encircle {}) 1 (just 2) 0 1 0` | [曲線で群を囲む](../../examples/bioc/pcatools.md#曲線で群を囲む) |
 | 上位 5 項目を三つの軸で比較する | `fit.loading_profile [0,1,2] 5` | [数値の読み方](../../examples/bioc/pcatools.md#同じ項目を複数の軸で比べる)、[作図例](../../examples/yumark_statistics/pcatools_profile.yu) |
 
+## 群を見つけ、測定表に戻す（2026-12-27 追記）
+
+1. [近傍グラフ](../../examples/bioc/neighbors.md)から連結成分と Louvain 法の分割を求める。
+2. [群の境目と分割の比較](../../examples/bioc/clusters.md)で、近い別の群と
+   近傍で優勢な群を調べる。解像度を変えたときに、もとの群がどう移るかを[帯で示す](../../examples/yumark_statistics/README.md#通行量から地点を分ける)。
+3. 地点 ID で群を測定表に書き戻し、[群ごとに測定行列を集計する](../../examples/bioc/annotations.md#注釈の値で測定をまとめる)。
+   列位置がそろった疎行列は、圧縮列のまま群別の合計と平均を求められる。
+
+bluster や igraph の照合対象、ラベルや半径の扱いの違いは
+[群の分割と比較の検査](../verification/2026-12-27-bioc-clusters.md)に記録した。
+
 ## 境界
 
 注釈付きの数値行列、遅延・疎行列、欠損、主成分、近傍、整数区間には共通の処理がある。

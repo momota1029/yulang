@@ -1,0 +1,94 @@
+# 近傍グラフの分割、群の比較と集計の検査
+
+基点は `cea46ca41f`。[対象を決めたメモ](../ideas/2026-12-26-bioc-coverage.md)と
+[前回の検査](2026-12-26-bioc-matrix-pca.md)に続き、架空の観測を用いた。
+[6 地点の集計](../../examples/bioc/clusters.yu)と[18 地点の作図](../../examples/yumark_statistics/pcatools_clusters.yu)が一連の操作の例になる。
+
+## グラフと診断を加えた時点の範囲
+
+| 対象 | 基点 | 今回 |
+| --- | ---: | ---: |
+| `std::bioc` とその下の公開関数 | 575 | 622 |
+| PCA と群の作図を含むモジュール数 | 31 | 34 |
+| 作図を含む公開関数 | 596 | 651 |
+| 作図を含む構造体と role | 68 | 77 |
+| 受け手ごとに数えたメソッド | 641 | 692 |
+| 同じ名前をまとめたメソッド | 457 | 507 |
+
+[ガイド](../../tools/bioc/check_guide.py)は各モジュールのトップレベルの `pub` を調べる。
+全関数を同時に取り込み、[メソッド](../../tools/bioc/check_methods.py)は宣言元ごとに
+関数呼び出しや直接計算と照合した。件数は Yulang 側の操作である。
+R の引数やオブジェクトがそのまま使えることや、パッケージ全体の移植を意味しない。
+
+## 分割の検査
+
+- [全列挙](../../tools/bioc/check_communities.py)では 4 頂点の無向単純グラフ 64 通りと
+  集合分割 15 通りを作った。元の辺リストから連結成分、群に縮約した隣接行列、
+  解像度 0、1、2.5 のモジュラリティを求め、Louvain 法の各段階を元の頂点上で採点した。
+  群を一つ減らせる 14 分割について全候補と比較した 2,688 回の併合では、
+  選んだ 2 群をまとめた得点が最大値と一致した。同点の併合先は複数あり得る。
+- [R の入力](../../tools/bioc/reference_clusters.R)と[比較器](../../tools/bioc/compare_clusters.py)では
+  5 個の重み付きグラフを `igraph` 2.1.4 と `bluster` 1.16.0 に渡した。
+  4 種類の解像度での得点と、解像度 1 での群ごとの辺の重み、期待値、寄与、比を比較した。
+  51 段階の得点と 5 回の併合も別に計算した。大きさの異なる二つの密な部分を弱い辺で結んだ例で
+  `cluster_louvain`、`mergeCommunities` の所属を照合した。
+- 頂点を入力順に訪ねるので、[igraph](https://r.igraph.org/reference/cluster_louvain.html)
+  と個々の所属が常に一致するとは限らない。辺がないグラフの得点は 0 にした。
+  `merge_communities` は得点が下がっても指定の群数まで併合する。
+  [回帰テスト](../../crates/yu-core/tests/script_stats/bioc_communities.rs)では
+  方向、孤立点、自己ループ、対称性、重みの倍率、無効な入力も調べた。
+
+## 点ごとの診断と照合上の違い
+
+5 組の座標とラベルから 215 個の出力を比較した。各出力にはベクトルや行列も含む。
+[bluster](https://www.bioconductor.org/packages/release/bioc/manuals/bluster/man/bluster.pdf)
+の値と R で直接計算した値の両方を使った。整数の添字は一致を求め、実数の許容差は
+[共通の比較器](../../tools/bioc/compare.py)の相対 `2e-10`、絶対 `2e-12` を使う。
+
+- `clusterRMSD` の分散に対応する値は、1 点しかない群では `nil` とした。
+  二乗和を直接返すときは 0。`approxSilhouette` と同じく自分自身を含めた距離の二乗平均平方根を使う。
+  両方の距離が 0 なら幅は 0 とした。`1e16` 近くの幅 2 の差と
+  `1e200` 程度の座標の距離も[別に検査した](../../crates/yu-core/tests/script_stats/bioc_bluster.rs)。
+- `neighborPurity` の照合で、BiocNeighbors 2.0.1 の探索結果と閉球に 1 組の差があった。
+  半径と距離はどちらも `1.2362346303517011` だったが、半径を二乗すると
+  `1.5282760612808071`、座標差の二乗和は `1.5282760612808075` となった。
+  Yulang の既存の半径検索は距離が半径以下の点を含む。R で閉球を直接作り、
+  人数の逆数、均等、点ごとに与えた重みの 3 通りで比較した。
+  さらに、R が選んだ点集合を再現する半径でも `neighborPurity` の値と照合した。
+- `linkClustersMatrix` の分母を和集合・小さい群・大きい群の件数とした重み、
+  `nestedClusters` の対応割合、`pairwiseRand` の調整あり・なしの分子、分母、比と全体の指数を比較した。
+  群の順は初出順にそろえ、分母が 0 の比は `nil` にした。
+  `compareClusterings` の対角は自己比較を直接求めてから照合した。
+- [集計](../../tools/bioc/compare_series.py)では累積値、階差、度数、群別集計など
+  408 個の結果を MatrixGenerics 1.18.1 と比較した。位置の検査を含む圧縮列の階差 66 件も一致した。
+  疎行列の群別集計では、暗黙の 0 と合計の打ち消し、10 億行の少数の格納値を含む。
+
+## 実行と作図
+
+- `cargo fmt --check`、`cargo xtask check-graph`、`cargo check --workspace` を実行。
+  リリース版の `script_stats` は 526 件が通った。ガイド 96 件のうち 11 件はローカルファイルを使う。
+- [図の検査](../../tools/stats/check_figures.py)は関数とメソッドで図の寸法と描画命令を照合し、
+  8 原稿の PDF と HTML を検査した。通行量の例では群をまたぐ辺、点の名前と幅・純度の対応、
+  5 本の帯の両端と地点数を確認した。A4 で 2 ページ、図は 4 点。
+- ホストのファイルを使わない 289 入力で、リリース版 CLI と
+  [Wasm の初回・再実行](../../tools/stats/compare-wasm.mjs)の出力が一致した。
+  内訳はガイド 85 本、メソッドの組 54 本、群の照合 10 本、全列挙 1 本、
+  集計・グラフ・近傍・疎行列・行列の読み出し・要約・従来の比較器を合わせて 139 本。
+- [Lean の計算](../../lean/Yulang/BiocClusters.lean)では、辺の重みをまとめる条件、
+  群を移るときの得点差の式、重心を使う二乗和の式、組数と投票の集計などを扱った。
+  `lake build --wfail`、`lake env lean --trust=0 Audit.lean` と CI の実行例 24 本を実行した。
+  新しい 9 補題の公理は `propext`、`Classical.choice`、`Quot.sound` の範囲だった。
+  正確な算術や入力について仮定した補題である。浮動小数点の誤差、最適性、Yulang の実装全体との対応は未証明。
+
+次のコマンドはリポジトリのルートで、`syntax,pdf` を含む CLI と `math_pdf` をビルドした後に使う。
+R の比較には `bluster`、`BiocNeighbors`、`igraph`、`jsonlite` を使う。
+
+```sh
+out=${CARGO_TARGET_DIR:-target}
+cli="$out/release/yulang"
+python3 -B tools/bioc/check_communities.py "$cli"
+python3 -B tools/bioc/compare_clusters.py "$cli"
+python3 -B tools/bioc/check_guide.py "$cli"
+python3 -B tools/bioc/check_methods.py "$cli"
+python3 -B tools/stats/check_figures.py "$cli" --math-pdf "$out/release/examples/math_pdf"
+```

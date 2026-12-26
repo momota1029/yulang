@@ -123,6 +123,10 @@ my extents(n: int, p: int) =
 // For data already in canonical compressed sparse column form.
 -- 列の開始位置と終端、行位置、ゼロ以外の値を検査して圧縮列形式の行列を作る。
 pub sparse_columns(n: int, p: int, ptr: list int, rows: list int, xs: list float) =
+    check_columns n p ptr rows xs
+    compressed_matrix {rows:n,cols:p,col_ptr:[..ptr],row_index:[..rows],values:[..xs]}
+
+our check_columns(n: int, p: int, ptr: list int, rows: list int, xs: list float) =
     extents n p
     my count = same_length rows xs
     if not (builtin::length ptr == p+1 and ptr[0] == 0 and ptr[p] == count):
@@ -137,7 +141,6 @@ pub sparse_columns(n: int, p: int, ptr: list int, rows: list int, xs: list float
                 builtin::abort "bioc: unordered sparse rows"
             if xs[k] == 0.0 or not finite xs[k]:
                 builtin::abort "bioc: expected nonzero finite entries"
-    compressed_matrix {rows:n,cols:p,col_ptr:[..ptr],row_index:[..rows],values:[..xs]}
 
 -- 圧縮列形式の行列でゼロ以外の要素を数える。
 pub nnzero(m: compressed_matrix) = builtin::length m.values
@@ -212,7 +215,7 @@ pub sparse_matrix(n: int, p: int, rows: list int, cols: list int, xs: list float
     else: merge_coordinates n p rows cols xs count sorted
 
 // Only duplicate or zero groups leave output capacity unused.
-my used (n:int) (a:array 't) =
+our used (n:int) (a:array 't) =
     if n == builtin::length a: a
     else: [..((0..<n).map: \k -> a[k])]
 

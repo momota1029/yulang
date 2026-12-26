@@ -3501,6 +3501,15 @@ run_cmd do
 #print axioms Yulang.BiocNeighbors.touched_iff
 #print axioms Yulang.BiocNeighbors.rank_count
 #print axioms Yulang.BiocNeighbors.rank_lower_bound
+#print axioms Yulang.BiocClusters.coalesced_total
+#print axioms Yulang.BiocClusters.contract
+#print axioms Yulang.BiocClusters.move_delta
+#print axioms Yulang.BiocClusters.membership_at
+#print axioms Yulang.BiocClusters.shift
+#print axioms Yulang.BiocClusters.distance_from_centroid
+#print axioms Yulang.BiocClusters.split_pairs
+#print axioms Yulang.BiocClusters.vote_total
+#print axioms Yulang.BiocClusters.cross_pairs
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

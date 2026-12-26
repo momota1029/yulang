@@ -1,0 +1,60 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::clusters::*
+use std::bioc::*
+use std::bioc::pcatools::*
+use std::bioc::neighbors::*
+use std::bioc::graphs::*
+use std::bioc::communities::*
+use std::bioc::bluster::*
+
+// Each column describes one synthetic counter, in the same order as ids.
+my ids = ["A01","A02","A03","A04","A05","A06","A07","A08","A09",
+          "A10","A11","A12","A13","A14","A15","A16","A17","A18"]
+my counts = [
+    [96.0,90,92,82,77,65,55,43,40,32,37,42,32,31,33,25,19,21],
+    [18.0,25,28,21,35,49,68,80,87,94,91,78,53,39,31,34,28,24],
+    [15.0,17,22,26,19,34,30,42,29,36,44,57,65,78,89,93,92,85]]
+my data = summarized ["Morning","Noon","Evening"] ids counts
+my fit = data.assay_pca 0
+my scores = fit.get_scores [0,1]
+my index = scores.kd_index
+my graph = index.make_knn_graph 3
+my results = graph.louvain_sweep [1.0,1.8]
+my main = results[0].membership
+my fine = results[1].membership
+my s = index.approx_silhouette main
+my p = index.neighbor_purity 5 main
+my chosen = [5,6,12]
+my map1 = fit.cluster_map_at chosen 0 1 graph main
+my quality = s.named_separation_plot ids p
+my map2 = fit.cluster_map_at chosen 0 1 graph fine
+my flow = main.cluster_flow fine
+
+write_japanese(running="通行量と群の境界", lines=44, manuscript::get())
+
+...
+
+\title: 通行量から地点を分ける
+\abstract: 18 地点で朝・昼・夕にそれぞれ 1 時間ずつ通行人数を数えたとする。架空の記録から主成分を求め、最初の 2 軸の得点で近い地点を結んだ。群の境目では、分け方を少し変えると何が起きるだろうか。
+
+\figure:initial[各地点から近い 3 地点を結んだ無向グラフ。破線は群をまたぐ辺]{\map1;}
+
+\initial;では Louvain 法の解像度を 1 とした。朝の通行量が多い地点は左の群 0、昼に多い地点は上の群 1、夕方に多い地点は右の群 2 に集まっている。
+
+\figure:local[近似シルエット幅と近傍純度。橙の破線は 18 地点の幅の平均]{\quality;}
+
+\local;で幅が最も小さいのは A06 である。5 番目に近い地点までの距離の中央値を半径とすると、A06 と A13 は自分を含む 4 地点中 3 地点が同じ群に入る。
+
+次に、同じグラフで解像度を上げ、境目にある地点の所属を調べた。
+
+\figure:refined[解像度を 1.8 に上げた結果。配置と辺は図 1 と共通]{\map2;}
+
+\refined;では四角で示した 2 地点が独立した群になった。元の群 0 にいた A06 と群 1 にいた A07 である。数字はそれぞれの分割で先頭の地点から順に振り直した。
+
+\figure:transition[解像度 1 の群を左、1.8 の群を右に置いた。帯の太さは地点数に比例する]{\flow;}
+
+\transition;の左側の群 0 と群 1 をたどると、どちらからも 1 地点ずつが右側の群 1 に入る。解像度を変えて独立に分割すると、元の群の境界をまたいで小さな群ができることがある。
+
+左側の群 2 は 6 地点とも右側の群 3 に入った。群の番号だけで比べると、この対応を見落としてしまう。

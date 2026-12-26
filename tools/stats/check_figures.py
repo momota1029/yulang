@@ -90,6 +90,28 @@ PCA_CASES = {
     "eigencorplot_by": ("fit", "spearman_test benjamini_hochberg [0,1] [2]", ""),
 }
 
+CLUSTER_SETUP = PCA_SETUP + r"""
+use std::bioc::bluster::*
+use std::bioc::graphs::*
+use std::mark::clusters::*
+my labels = [3,9,9,3,9]
+my ids = ["A1","B1","A2","B2","C"]
+my xy = fit.get_scores [0,1]
+my g = xy.make_knn_graph 2
+my s = xy.approx_silhouette labels
+my p = xy.neighbor_purity 2 labels
+"""
+CLUSTER_CASES = {
+    "graph_plot": ("g", "xy labels", ""),
+    "cluster_map": ("fit", "0 1 g labels", ""),
+    "cluster_map_at": ("fit", "[1,4] 0 1 g labels", ""),
+    "silhouette_plot": ("s", "", ""),
+    "named_silhouette_plot": ("s", "ids", ""),
+    "separation_plot": ("s", "p", ""),
+    "named_separation_plot": ("s", "ids p", ""),
+    "cluster_flow": ("labels", "", "[1,1,1,0,0]"),
+}
+
 
 def methods(binary):
     src = LIBRARY.read_text()
@@ -99,8 +121,12 @@ def methods(binary):
     pca = LIBRARY.with_name("pcatools.yu").read_text()
     pca_methods = set(re.findall(r"^    pub fit\.(\w+)", pca, re.MULTILINE))
     assert pca_methods == set(PCA_CASES), pca_methods ^ set(PCA_CASES)
+    clusters = LIBRARY.with_name("clusters.yu").read_text()
+    cluster_methods = set(re.findall(r"^    pub m\.(\w+)", clusters, re.MULTILINE))
+    assert cluster_methods == set(CLUSTER_CASES), cluster_methods ^ set(CLUSTER_CASES)
     check_methods(binary, SETUP, CASES)
     check_methods(binary, PCA_SETUP, PCA_CASES)
+    check_methods(binary, CLUSTER_SETUP, CLUSTER_CASES)
 
 
 def check_methods(binary, setup, cases):
@@ -223,6 +249,46 @@ def profile_panels(panels):
         assert math.isclose((end-4500)/289, percent, abs_tol=0.05)
 
 
+def cluster_panels(panels):
+    first, quality, second, flow = panels
+    coarse = ["0  (n=6)", "1  (n=6)", "2  (n=6)"]
+    fine = ["0  (n=5)", "1  (n=2)", "2  (n=5)", "3  (n=6)"]
+    for graph, groups, bridges in [(first, coarse, 2), (second, fine, 5)]:
+        labels = [t.text for t in graph.findall("text")]
+        assert labels[:len(groups)] == groups
+        assert labels[-5:] == ["PC2  (36.7%)", "PC1  (62.4%)", "A06", "A07", "A13"]
+        assert len(graph.findall("path[@stroke-dasharray]")) == bridges
+
+    # The three boundary points come last within their respective groups.
+    # Associate each ID with both the width bar and the purity on its row.
+    names = [t for t in quality.findall("text") if re.fullmatch(r"A\d\d", t.text)]
+    assert sorted(t.text for t in names) == [f"A{i:02}" for i in range(1, 19)]
+    assert [t.text for t in names[5::6]] == ["A06", "A07", "A13"]
+    bars = [t for t in quality.findall("path") if t.get("d").startswith("M16540 ") and t.get("fill") != "none"]
+    votes = quality.findall("path[@stroke-width='72']")
+    assert len(votes) == len(bars) == len(names)
+    widths = {}
+    for name, bar, vote in zip(names, bars, votes):
+        y = float(name.get("y"))
+        x0, top, x1, _, _, bottom, _, _ = map(float, re.findall(r"[\d.]+", bar.get("d")))
+        left, start, x, end = map(float, re.findall(r"[\d.]+", vote.get("d")))
+        assert math.isclose(y, (top + bottom) / 2) and start == end == y
+        widths[name.text] = x1 - x0
+        if name.text in {"A06", "A13"}:
+            assert math.isclose((x - left) / 9700, 3 / 4)
+    assert min(widths, key=widths.get) == "A06"
+    assert [t.text for t in flow.findall("text")] == ["Reference", "Alternative"] + coarse + fine
+    # Two arcs and one vertical side describe a ribbon. At each end its
+    # thickness must encode the same number of stations.
+    ribbons = [p.get("d") for p in flow.findall("path") if p.get("d").count("C") == 2]
+    assert len(ribbons) == 5
+    for path, count in zip(ribbons, [5, 1, 1, 5, 6]):
+        ys = list(map(float, re.findall(r"[\d.]+", path)))[1::2]
+        expected = 12500 * count / 18
+        assert math.isclose(ys[-1] - ys[0], expected)
+        assert math.isclose(ys[4] - ys[3], expected)
+
+
 def rendered(binary, renderer, folder):
     from pypdf import PdfReader
 
@@ -233,6 +299,7 @@ def rendered(binary, renderer, folder):
         ("pcatools", "七つの測定値から地点の違いを読む"),
         ("pcatools_groups", "地点と時間帯の違いを見分ける"),
         ("pcatools_profile", "部屋の響きを三つの主成分で比べる"),
+        ("pcatools_clusters", "通行量から地点を分ける"),
         ("pcatools_files", "第 3 主成分で見分ける二つの地点"),
     ]:
         src = EXAMPLES / f"{name}.yu"
@@ -240,7 +307,8 @@ def rendered(binary, renderer, folder):
         subprocess.run([binary, "-o", pdf, src], check=True, timeout=120)
         pages = PdfReader(pdf).pages
         npages, nfigures = {
-            "pcatools": (2, 5), "pcatools_groups": (2, 4), "pcatools_profile": (2, 4)
+            "pcatools": (2, 5), "pcatools_groups": (2, 4), "pcatools_profile": (2, 4),
+            "pcatools_clusters": (2, 4),
         }.get(name, (1, 3))
         assert len(pages) == npages, (name, len(pages))
         text = "\n".join(page.extract_text() for page in pages)
@@ -279,6 +347,8 @@ def rendered(binary, renderer, folder):
             grouped_sites(panels)
         if name == "pcatools_profile":
             profile_panels(panels)
+        if name == "pcatools_clusters":
+            cluster_panels(panels)
         if name == "pcatools":
             labels = [[t.text for t in g.findall("text")] for g in panels]
             assert "Cumulative  (%)" in labels[0] and "44.7%" in labels[0]

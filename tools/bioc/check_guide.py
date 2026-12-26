@@ -9,13 +9,14 @@ from pathlib import Path
 GUIDE = Path("examples/bioc")
 MARK = Path("examples/yumark_statistics/pcatools.yu")
 STD = Path("lib/std")
+MODULES = [STD / "bioc.yu", *sorted((STD / "bioc").glob("*.yu")),
+           STD / "mark/pcatools.yu", STD / "mark/clusters.yu"]
 
 
 def programs():
     guide = "\n".join(f.read_text(encoding="utf-8") for f in sorted(GUIDE.glob("*.md")))
-    modules = [STD / "bioc.yu", *sorted((STD / "bioc").glob("*.yu")), STD / "mark/pcatools.yu"]
     imports, values, types = [], [], []
-    for source in modules:
+    for source in MODULES:
         path = source.relative_to(STD).with_suffix("")
         imports.append("use std::" + "::".join(path.parts) + "::*")
         for kind, name in re.findall(
@@ -28,7 +29,7 @@ def programs():
     probe = imports + [f"my exported_{v} = {v}" for v in values]
     probe += ["say: exported_row_means [[2.0,4.0],[5.0,7.0]]"]
     yield "public_api", "\n".join(probe) + "\n", "[3.0, 6.0]\n"
-    print(f"{len(values)} functions and {len(types)} types/roles from {len(modules)} modules")
+    print(f"{len(values)} functions and {len(types)} types/roles from {len(MODULES)} modules")
     examples = r"```yulang\n(.*?)```(?:\s*```text\n(.*?)```)?"
     for i, (src, expected) in enumerate(re.findall(examples, guide, re.DOTALL)):
         yield f"guide_{i:02}", src, expected or None
@@ -53,6 +54,8 @@ def programs():
          ["scree", "scores", "pairs", "tiles"], "say keep\n"),
         ("profile_figures", MARK.with_name("pcatools_profile.yu"),
          ["plane12", "plane13", "signed", "shares"], ""),
+        ("cluster_figures", MARK.with_name("pcatools_clusters.yu"),
+         ["map1", "quality", "map2", "flow"], ""),
     ]:
         setup, writer, _ = article.read_text(encoding="utf-8").partition("write_japanese(")
         if not writer:

@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from check_guide import GUIDE, MARK, STD
+from check_guide import GUIDE, MARK, MODULES
 
 MATRICES = """
 use std::bioc::*
@@ -34,9 +34,8 @@ my next = experiment features [["site"],["f"]] [[4.0],[1.0],[9.0]]
 
 
 def declarations():
-    modules = [STD / "bioc.yu", *sorted((STD / "bioc").glob("*.yu")), STD / "mark/pcatools.yu"]
     counts = Counter()
-    for path in modules:
+    for path in MODULES:
         module = "graphics" if path.parent.name == "mark" else path.stem
         # Count concrete definitions, not the MatrixSource signatures.
         for name in re.findall(r"^[ \t]+pub \w+\.(\w+)[^\n]* =", path.read_text("utf-8"), re.M):
@@ -510,6 +509,76 @@ use std::bioc::graphs::*
 use std::bioc::neighbors::*
 my idx = m.build_index
 my ids = (d.find_knn 1).index
+""", checks
+
+    checks = []
+    for call in ["g.weak_components", "g.modularity labels", "g.modularity_at 0.5 labels",
+                 "g.merge_communities 2 labels", "g.merge_communities_at 0.5 2 labels",
+                 "fit.community_table ids"]:
+        check("communities", call)
+    check("communities", "g.cluster_graph labels", suffix=".realize")
+    check("communities", "g.louvain", suffix=".membership")
+    check("communities", "g.louvain_at 0.5", suffix=".scores")
+    check("communities", "g.louvain_sweep [1.0,2.0]", suffix="[1].sizes")
+    check("communities", "fit.show", '"community_result(vertices=4, groups=2, score=0.5)"')
+    yield "communities", """
+use std::bioc::communities::*
+use std::bioc::graphs::*
+use std::bioc::sparse::*
+my g = knn_graph [[1],[0],[3],[2]]
+my labels = [7,-2,4,4]
+my ids = ["x","y","z","w"]
+my fit = g.louvain
+""", checks
+
+    clusters = """
+use std::bioc::bluster::*
+use std::bioc::graphs::*
+use std::bioc::neighbors::*
+use std::bioc::sparse::*
+use std::stats::partitions::*
+my x = [[0.0,1.0],[1.0,0.0],[2.0,1.5],[2.6,1.2],[3.0,3.0],[4.0,3.0]]
+my m = sparsify x
+my ids = ["a","b","c","d","e","f"]
+my weights = [1.0,2,1,1,1,1]
+my a = [2,2,2,-4,-4,-4]
+my b = [0,0,1,1,2,2]
+my partitions = [a,b]
+my idx = x.kd_index
+my g = idx.make_knn_graph 2
+my s = idx.approx_silhouette a
+my p = idx.neighbor_purity 2 a
+"""
+    checks = []
+    for call in ["m.cluster_summary a", "x.cluster_rmsd a", "idx.cluster_sums_of_squares a",
+                 "idx.approx_silhouette a", "s.mean_width", "idx.neighbor_purity 2 a",
+                 "m.unweighted_purity 2 a", "x.neighbor_purity_with weights 2 a",
+                 "x.radius_purity 2.5 a", "idx.radius_purity_with weights 2.5 a",
+                 "g.pairwise_modularity a", "partitions.compare_clusterings",
+                 "partitions.compare_clusterings_by rand_score"]:
+        check("bluster", call)
+    check("bluster", "s.cluster_quality p", "cluster_quality s p")
+    check("bluster", "s.cluster_diagnostics ids p", "cluster_diagnostics ids s p")
+    for op in ("pairwise_rand", "unadjusted_pairwise_rand", "nested_clusters"):
+        check("bluster", f"a.{op} b", f"{op} a b")
+    check("bluster", "a.link_clusters b", "link_clusters a b", ".weights.realize")
+    check("bluster", "a.link_clusters_by link_larger b", "link_clusters_by link_larger a b",
+          ".weights.realize")
+    for op in ("sum", "mean"):
+        check("bluster", f"m.sparse_{op}_samples [4,4]", suffix=".matrix.realize")
+        check("bluster", f"m.sparse_{op}_features a", suffix=".matrix.realize")
+    yield "cluster_diagnostics", clusters, checks
+
+    checks = []
+    for call in ("g.graph_plot x a", "fit.cluster_map 0 1 g a", "fit.cluster_map_at [0,3] 0 1 g a",
+                 "s.silhouette_plot", "s.named_silhouette_plot ids", "s.separation_plot p",
+                 "s.named_separation_plot ids p"):
+        check("graphics", call)
+    check("graphics", "a.cluster_flow b", "cluster_flow a b")
+    yield "cluster_pictures", clusters + """
+use std::mark::clusters::*
+use std::bioc::pcatools::*
+my fit = pca_tools(transposed=true,x)
 """, checks
 
     checks = []
