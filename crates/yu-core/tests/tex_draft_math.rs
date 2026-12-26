@@ -1897,3 +1897,45 @@ jsarticle(manuscript::get())
     }
     assert_eq!(tex.matches(r"\captionof{").count(), 1, "{tex}");
 }
+
+#[test]
+fn floating_article_tables_keep_cells_rules_and_column_types() {
+    let source = r#"use std::mark::tabular::{*, table, row, cells, cell, shortstack}
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+...
+
+\table_block(place="htbp"):
+    \table(size=9, padding=3)[l:22%,c,r]:
+        \row(above="top")[Input & Source & Locator]
+
+        \row(above="mid", below="bottom")[Data & $ x $ & Chapter]
+
+    \tablecaption(ref="tab"):
+        Sources.
+"#;
+    let plain = source
+        .replace("std::mark::ams::article", "std::mark::article")
+        .replace("amsart(manuscript", "article(manuscript");
+    for text in [source, &plain] {
+        let tex = render_latex(text);
+        for part in [
+            r"\begin{table}[htbp]",
+            r"\begin{tabular}{",
+            r"\toprule",
+            r"{Input} & {Source} & {Locator}",
+            r"\midrule",
+            r"\bottomrule",
+            r"\end{tabular}",
+            r"\caption{Sources.}\label{tab}",
+            r"\end{table}",
+        ] {
+            assert!(tex.contains(part), "missing {part} in {tex}");
+        }
+        assert_eq!(tex.matches(r"\begin{table}").count(), 1, "{tex}");
+    }
+}

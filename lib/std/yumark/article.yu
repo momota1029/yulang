@@ -113,7 +113,7 @@ my grid_info(g:article_grid) =
     if editor_latex: (grid_width g).show+" "+(grid_height g).show
     else: ""
 our write_article_with_equations continuous manuscript =
-    grid_output "pdf" output_path() manuscript base article_block page_defaults layout.leading continuous false "" (grid_info layout)
+    grid_output "pdf" output_path() manuscript base article_block page_defaults layout.leading continuous false "" (grid_info layout) (1.0 * grid_width layout)
 pub write_article manuscript =
     write_article_with_equations false manuscript
 my rich_heading depth {ref = "", numbered = false, toc = false, toc_title = ""} (d: _ -> [typography] phrase) =
@@ -129,7 +129,7 @@ pub article({chars=42,lines=38,leading=17,left = "none",right = "none",position 
     my grid = a4(leading=leading, lines=lines, chars, 1)
     my style = change base {size:size,paragraph:para {align:"auto",indent:indent,before:0},english:english}
     my pages() = page_setup(area=measure_grid grid,left=left,right=right,position=position,stock grid {})
-    grid_output "pdf" output_path() manuscript style article_block (just:with_style pages() style) leading false false "" (grid_info grid)
+    grid_output "pdf" output_path() manuscript style article_block (just:with_style pages() style) leading false false "" (grid_info grid) (1.0 * grid_width grid)
 
 // A float and its caption share a scope. Keep the placement for the
 // document exporter. Print layouts still use their own page builder.

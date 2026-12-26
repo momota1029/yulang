@@ -3317,7 +3317,14 @@ my slide_ink kind =
     my formula = kind == "inline" or kind == "display"
     my link = kind == "ref" or kind == "auto-ref" or kind == "prefix-ref" or kind == "page"
     kind == "text" or formula or link or kind == "citation"
-my latex_rows(doc: rows, metadata: str, text_size:int) =
+// Resolve percentage columns against the same measure as the print
+// layout. A plain "tabular" marker has no measure until its class is known.
+our table_target(line:float, pt:float, p:span) =
+    my (found,prefix,spec) = builtin::str_partition p.target.name "tabular "
+    if found and prefix == "": cite "layout" ("table measured "+line.show+" "+pt.show+" "+spec)
+    else: p.target
+
+my latex_rows(doc: rows, metadata: str, text_size:int, line:float) =
     my $js = false
     for part in doc.items:
         if not (part.kind == "enter" or part.kind == "leave"):
@@ -3330,7 +3337,10 @@ my latex_rows(doc: rows, metadata: str, text_size:int) =
                 print_job::line: "slide-style " + part.font.size.show + " "
                 print_job::line ""
                 print_job::line: "|" + at c.red c.green c.blue
-            my t = part.target
+            my t =
+                if line > 0.0 and part.kind == "statement-end" and part.target.family == "layout":
+                    table_target(line, 72.0/72.27, part)
+                else: part.target
             if part.kind == "paper":
                 my (found,prefix,_) = builtin::str_partition t.name "js-v1 "
                 &js = found and prefix == "" and t.family == "layout"
@@ -3375,7 +3385,7 @@ my latex_rows(doc: rows, metadata: str, text_size:int) =
 our latex_source_with manuscript base metadata =
     latex_header metadata
     my doc = with_style((paper {site:"",}).render manuscript, base)
-    latex_rows doc metadata base.size
+    latex_rows doc metadata base.size 0.0
 our latex_source manuscript = latex_source_with manuscript standard ""
 // Source sites travel with the credit, so a selection in a footnote
 // still points to its argument in the title block. Do not reorder text
@@ -3401,7 +3411,7 @@ my resolve_design(base:int, part:span) =
         my font = change part.font {size:design,}
         span {font:font,kind:part.kind,content:part.content,target:part.target}
     else: part
-our grid_output(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str, grid:str) =
+our grid_output(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str, grid:str, line:float) =
     my latex = editor_latex or kind == "beamer"
     my beamer = kind == "beamer-pdf" or kind == "beamer-pptx"
     if latex: latex_header ""
@@ -3423,7 +3433,7 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
             print_job::line "amsart 1 "
             print_job::line ""
             print_job::line: "|" + field ams
-        latex_rows doc "" base.size
+        latex_rows doc "" base.size line
     else:
         my english = kind == "english-article" and (flow or web)
         if english and flow:
@@ -3433,7 +3443,7 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         draw_boxes(compose_math(if flow or web: numbered(article english beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous) else: sheet doc), 0)
         if english: print_job::line "language-end" else: ()
 our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str) =
-    grid_output kind path manuscript base format_block defaults leading continuous left ams ""
+    grid_output kind path manuscript base format_block defaults leading continuous left ams "" 0.0
 our article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =
     article_output_with kind path manuscript base format_block defaults leading false false ""
 our article_output(path: str, manuscript, base: style, format_block, defaults, leading: int) =

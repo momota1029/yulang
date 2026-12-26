@@ -101,5 +101,5 @@ pub amsart({size = 10, paper = "letter", margin = 0.0, equations = "document", t
         area=just (size,840,cols,rows,false),position = "running", hide_head=true, sheet
     )
     my options = if editor_latex: size.show+" "+paper+" "+margin.show+" "+equations+" "+tags else: ""
-    article_output_with("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,leading,continuous,left_tags,options)
+    grid_output("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,leading,continuous,left_tags,options,"",measure)
 pub write_article manuscript = amsart {} manuscript

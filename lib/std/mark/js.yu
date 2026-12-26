@@ -92,9 +92,7 @@ my front_matter(line:float, pt:float, thm_gap:int, proof_gap:int, p: span) =
     else if p.target.family == "layout" and (p.target.name == "proof" or p.target.name == "after-proof"):
         structural (p.target.name+" "+(nearest(6000.0*pt)).show) p
     else if p.kind == "statement-end" and p.target.family == "layout":
-        my (found,prefix,spec) = builtin::str_partition p.target.name "tabular "
-        if found and prefix == "": structural ("table measured "+line.show+" "+pt.show+" "+spec) p
-        else: p
+        span {font:p.font,kind:p.kind,content:p.content,target:table_target(line, pt, p)}
     else: p
 
 // A # heading carries its own level and counter. The class chooses

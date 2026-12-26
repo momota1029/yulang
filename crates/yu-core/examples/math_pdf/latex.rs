@@ -1388,6 +1388,8 @@ impl Paper {
                         let text = take_text(&mut spans, index)?;
                         let label = index.label(c.name, env, &c.text)?;
                         writeln!(body,"\n\\begin{{{env}{star}}}[htbp]\n\\centering\n{panel}\n\\caption{{{}}}{label}\n\\end{{{env}{star}}}",text.trim()).unwrap();
+                    } else if groups::active(&groups).is_some() {
+                        writeln!(body, "{panel}").unwrap()
                     } else {
                         writeln!(body, "\n\\begin{{center}}\n{panel}\n\\end{{center}}").unwrap()
                     }
