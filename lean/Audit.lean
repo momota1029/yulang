@@ -3621,6 +3621,10 @@ run_cmd do
 #print axioms Yulang.BiocManifold.transport
 #print axioms Yulang.BiocManifold.shifted_axis
 #print axioms Yulang.BiocManifold.spectral_residual
+#print axioms Yulang.BiocManifold.normalized_edge
+#print axioms Yulang.BiocManifold.fixed_mode
+#print axioms Yulang.BiocManifold.remove_component
+#print axioms Yulang.BiocManifold.fixed_orthogonal
 #print axioms Yulang.BiocManifold.cell_capacity
 #print axioms Yulang.BiocManifold.self_exclusion
 #print axioms Yulang.BiocManifold.pooled_force

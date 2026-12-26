@@ -106,29 +106,36 @@ my row_products energy r params =
         {op:op,total:work.total+extra}
 
 // Each multiplication is followed by two passes of orthogonalization.
-// Sampling one vector at a time keeps the Gaussian matrix out of memory.
+// A symmetric operator may supply fixed unit axes to remove from both
+// sides. Rectangular SVD keeps the full space available.
+our sampled_basis seed width iterations (fixed:list (list float)) (op:matrix_operator) =
+    my rows = positions op.rows
+    my cols = positions op.cols
+    my append ids basis v =
+        my against = if builtin::length fixed == 0: basis else: fixed+basis
+        basis+[small_axis ids against v]
+    my draw (state,axes) _ =
+        my noise = rnorm state op.rows
+        my v = op.adjoint noise.values
+        (noise.seed,append cols axes v)
+    my (_,initial) = (0..<width).fold (seed,[]) draw
+    my apply_basis ids multiply axes =
+        axes.fold []: \basis v -> append ids basis (multiply v)
+    my step basis _ =
+        my left = apply_basis rows op.forward basis
+        apply_basis cols op.adjoint left
+    {basis:(0..<iterations).fold initial step,rows:rows}
+
 my sketch energy plan params source =
     my work = case plan.compact:
         nil -> normalized_products energy params.peak params.transform source
         just r -> row_products energy r params
     my op = work.op
-    my rows = positions op.rows
-    my cols = positions op.cols
-    my draw (state,axes) _ =
-        my noise = rnorm state op.rows
-        my v = op.adjoint noise.values
-        (noise.seed,axes+[small_axis cols axes v])
-    my (_,initial) = (0..<plan.width).fold (plan.seed,[]) draw
-    my apply_basis ids multiply axes =
-        axes.fold []: \basis v -> basis+[small_axis ids basis (multiply v)]
-    my step basis _ =
-        my left = apply_basis rows op.forward basis
-        apply_basis cols op.adjoint left
-    my right = (0..<plan.iterations).fold initial step
+    my sample = sampled_basis plan.seed plan.width plan.iterations [] op
     // Reduce the tall sketch once. Subsequent Jacobi sweeps now
     // traverse only the small square factor.
-    my tall = transpose: right.map op.forward
-    reduce_sketch plan.width right tall rows work.total
+    my tall = transpose: sample.basis.map op.forward
+    reduce_sketch plan.width sample.basis tall sample.rows work.total
 
 our reduce_sketch width right tall rows total =
     my columns = transpose: qr_update (zero_triangle width) tall

@@ -149,6 +149,24 @@ sketch.residuals[1]"#;
 }
 
 #[test]
+fn sparse_start_excludes_the_degree_mode_before_any_power_steps() {
+    // On a ring the normalized zero mode is constant. The seven sampled
+    // columns span only part of its eleven-dimensional complement.
+    let body = r#"use std::stats::*
+my links = neighbor_result {
+    index:[..(0..<12).map: \i -> [builtin::int_mod(i+11,12),builtin::int_mod(i+1,12)]],
+    distance:[..(0..<12).map: \_ -> [1.0,1.0]],nsubjects:12}
+my graph = links.umap_graph_neighbors
+my v = graph.umap_spectral_approx 11 0 2
+my center j = sum: v.coordinates.map: \p -> p[j]
+(center 0)*(center 0) < 1.0e-20
+(center 1)*(center 1) < 1.0e-20
+v.residuals[0] > 1.0e-3
+v.coordinates == (graph.umap_spectral_approx 11 0 2).coordinates"#;
+    assert_eq!(roots(&format!("{DATA}{body}")), ["true"; 4]);
+}
+
+#[test]
 fn bad_neighbors_plans_and_dimensions_abort() {
     let setup = r#"my bad = neighbor_result {index:[[2,1],[0,2],[0,1]],distance:[[2,1],[1,1],[1,1]],nsubjects:3}
 my uneven = neighbor_result {index:[[1],[0,2],[0]],distance:[[1],[1,2],[2]],nsubjects:3}

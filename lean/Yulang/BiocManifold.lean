@@ -210,6 +210,26 @@ theorem spectral_residual (x ax lambda : K) :
     2*x + ax - (3-lambda)*x = -((x-ax) - lambda*x) := by
   grind
 
+-- On the vector of square roots of the degrees the neighbor factor
+-- cancels on each edge. Summing the row leaves the degree.
+theorem normalized_edge (w u v inv : K) (hv : inv*v = 1) :
+    w*u*inv*v = w*u := by
+  grind
+
+theorem fixed_mode (degree r inv : K) (hr : r*r = degree) (hi : inv*r = 1) :
+    2*r + inv*degree = 3*r := by
+  grind
+
+-- The component along a fixed unit vector after projection. A power
+-- step of a symmetric operator preserves orthogonality to an eigenmode.
+theorem remove_component (dot norm : K) (unit : norm = 1) :
+    dot - dot*norm = 0 := by
+  grind
+
+theorem fixed_orthogonal (dot next : K) (perp : dot = 0) (step : next = 3*dot) :
+    next = 0 := by
+  grind
+
 -- A compressed quadtree has no unary nodes. A leaf may represent
 -- several coincident points, so the number of leaves is at most n.
 theorem cell_capacity (n inner leaves : Nat) (nonempty : 0 < leaves)

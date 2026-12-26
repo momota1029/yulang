@@ -112,6 +112,50 @@ def spectrum(label, graph, output):
     np.testing.assert_allclose(estimated@estimated.T, v@v.T, atol=2.e-8, rtol=2.e-9, err_msg=label)
 
 
+def check_sparse_axes(args):
+    # 35 points exceed the eight-dimensional exact fallback. Verify
+    # against the original operator, independently of how Q was drawn.
+    source = r"""use std::bioc::umap::*
+use std::bioc::delayed::*
+use std::bioc::sparse::*
+my x = (0..<35).map: \i -> [1.0*i,0.5*(builtin::int_mod (i*i+3) 13)]
+my g = x.umap_graph 6
+say g.graph.realize
+my dump (a:umap_axes) =
+    say a.values
+    say a.residuals
+    say a.coordinates
+dump: g.umap_spectral_approx 5 0 2
+dump: g.umap_spectral_approx 5 5 2
+dump: g.umap_spectral_approx 5 20 2
+"""
+    out = run(args, "umap_sparse_axes", source)
+    if len(out) != 10:
+        raise AssertionError("incomplete sparse spectrum")
+    graph = np.asarray(out[0])
+    roots = np.sqrt(graph.sum(axis=1))
+    laplacian = np.eye(len(graph)) - graph/np.outer(roots, roots)
+    unit = roots/np.linalg.norm(roots)
+    values, axes = np.linalg.eigh(laplacian)
+    truth = axes[:, 1:3] @ axes[:, 1:3].T
+    errors = []
+    for i, iterations in enumerate([0, 5, 20]):
+        estimates, residuals, points = map(np.asarray, out[1+3*i:4+3*i])
+        np.testing.assert_allclose(abs(points).max(), 10., atol=1e-13)
+        vectors = points/np.linalg.norm(points, axis=0)
+        np.testing.assert_allclose(vectors.T@vectors, np.eye(2), atol=1.e-12, rtol=0.)
+        np.testing.assert_allclose(unit@vectors, 0., atol=1.e-12)
+        projected = laplacian@vectors
+        np.testing.assert_allclose(vectors.T@projected, np.diag(estimates), atol=1.e-12, rtol=0.)
+        observed = np.linalg.norm(projected-vectors*estimates, axis=0)
+        np.testing.assert_allclose(observed, residuals, atol=1.e-12, rtol=0.)
+        errors.append(np.linalg.norm(vectors@vectors.T-truth))
+        print(f"UMAP power steps {iterations}: max residual {max(residuals):.4g}, subspace error {errors[-1]:.4g}")
+    # This convergence check refers only to this fixture and seed.
+    assert errors[0] > errors[1] > errors[2] and errors[2] < 5.e-5, errors
+    np.testing.assert_allclose(estimates, values[1:3], atol=1.e-8, rtol=0.)
+
+
 def sample(seed, size):
     # The same discrete sampling stream as std::stats::sample.
     limit = (2147483646//size)*size
@@ -230,6 +274,7 @@ def main():
     print(f"{len(errors)} fuzzy graphs, curves and initial projections matched uwot {data['version'][0]}")
     print(f"Maximum graph error {graph:.3g}, barycenter error {projection:.3g}")
     print("Directed weights, spectra, scheduled updates and fixed-map projections matched NumPy/SciPy")
+    check_sparse_axes(args)
 
 
 if __name__ == "__main__":

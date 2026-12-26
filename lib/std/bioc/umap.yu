@@ -4,10 +4,14 @@ use std::bioc::neighbors::*
 use std::bioc::manifold::{*, knn_width, compressed_links, decay, layout, coordinate_rows}
 use std::bioc::sparse::*
 use std::bioc::delayed::*
-use std::bioc::randomized::*
+use std::bioc::products::{*, make_operator}
+use std::bioc::singular::{*, direction}
+use std::bioc::randomized::{*, check_options, sampled_basis}
 use std::bioc::communities::{*, check_graph}
 use std::stats::*
 use std::stats::numeric::*
+use std::stats::matrix::{*, inner}
+use std::stats::multivariate::*
 use std::stats::sample::{*, draw, validate}
 use std::stats::spectral::*
 
@@ -458,28 +462,53 @@ my shifted (dimensions:int) (network:umap_network) =
         &ids[$diag] = j
         &w[$diag] = 2.0
         &ptr[j+1] = g.col_ptr[j+1]+j+1
-    compressed_matrix {rows:n,cols:n,col_ptr:$ptr,row_index:$ids,values:$w}
+    my shifted = compressed_matrix {rows:n,cols:n,col_ptr:$ptr,row_index:$ids,values:$w}
+    {operator:shifted,roots:roots}
 
-my axes (g:compressed_matrix) d (values:array float) (vectors:array (array float)) =
+my axes (g:compressed_matrix) d start (values:array float) (vectors:array (array float)) =
     my n = g.cols
-    my high h = maximum: vectors[h+1].map magnitude
+    my high h = maximum: vectors[h+start].map magnitude
     my scale = 10.0/(maximum: (0..<d).map high)
-    my position i:array float = [..(0..<d).map: \h -> scale*vectors[h+1][i]]
+    my position i:array float = [..(0..<d).map: \h -> scale*vectors[h+start][i]]
     my residual h =
-        my v = vectors[h+1]
+        my v = vectors[h+start]
         my y = sparse_matvec v g
-        root: sum: (0..<n).map: \i -> square(y[i]-values[h+1]*v[i])
+        root: sum: (0..<n).map: \i -> square(y[i]-values[h+start]*v[i])
     umap_axes {coordinates:[..(0..<n).map position],residuals:[..(0..<d).map residual],
-        values:[..(0..<d).map: \h -> 3.0-values[h+1]]}
+        values:[..(0..<d).map: \h -> 3.0-values[h+start]]}
+
+my exact_axes dimensions g =
+    my e = symmetric_eigen: realize_matrix g
+    axes g dimensions 1 e.values e.axes
 
 pub umap_spectral dimensions network =
-    my g = shifted dimensions network
-    my e = symmetric_eigen: realize_matrix g
-    axes g dimensions e.values e.axes
+    exact_axes dimensions (shifted dimensions network).operator
+
+// The leading mode is known exactly. Project it out at every power
+// step and solve the symmetric eigenproblem in the sampled subspace.
+// No dense n by n matrix or rank-one modification is formed here.
+my ritz seed iterations d width (g:compressed_matrix) roots =
+    my norm = root: inner roots roots
+    my trivial = roots.map: \x -> x/norm
+    my times v = sparse_matvec v g
+    my op = make_operator g.rows g.cols times times
+    my q = (sampled_basis seed width iterations [trivial] op).basis
+    my image = q.map times
+    my triangle = (0..<width).map: \j -> (0..j).map: \i -> inner q[i] image[j]
+    my entry i j = if i < j: triangle[j][i] else: triangle[i][j]
+    my small = (0..<width).map: \i -> (0..<width).map: \j -> entry i j
+    my e = symmetric_eigen small
+    my rows = transpose q
+    my axis j:array float =
+        my v = rows.map: \row -> inner row e.axes[j]
+        my sign = direction v
+        [..v.map: \x -> x*sign]
+    my vectors:array (array float) = [..(0..<d).map axis]
+    axes g d 0 e.values vectors
 
 pub umap_spectral_approx seed iterations dimensions network =
-    my g = shifted dimensions network
-    my f = run_random_svd(seed=seed,iterations=iterations,dimensions+1,g)
-    my axis j:array float = [..f.v.map: \v -> v[j]]
-    my vectors:array (array float) = [..(0..(dimensions)).map axis]
-    axes g dimensions f.d vectors
+    my work = shifted dimensions network
+    check_options 5 iterations seed
+    my width = dimensions+5
+    if width+1 < work.operator.cols: ritz seed iterations dimensions width work.operator work.roots
+    else: exact_axes dimensions work.operator

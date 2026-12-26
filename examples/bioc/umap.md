@@ -109,8 +109,9 @@ say: c.graph.sparse_value 3 4
   グラフが一つにつながっていることが条件。`umap_axes` の `values` は固有値、
   `residuals` は単位固有ベクトルごとの残差のノルム。座標は最大絶対値を 10 にそろえる。
 - `umap_spectral_approx seed iterations dimensions graph` は
-  [乱択 SVD](randomized.md) を使う。近似の反復を増やす際は残差も見る。
-  必要な軸と余分な 5 軸で行数に達する場合は通常の SVD で求める。
+  [乱択 SVD](randomized.md) と基底の作り方を共有する。軸数を d とすると、
+  点数が d+6 以下のときは `umap_spectral` と同じ対称固有値分解を使う。
+  それより多いときは d+5 本の基底に絞って解く。
 - `umap_options` は位置引数 `min_dist` に 0 から `spread` までを受け取り、`umap_plan` を返す。
   既定の計画は `min_dist` が 0.1、`spread` が 1、初期学習率 `learning_rate` が 1、
   負例の比率 `negative_sample_rate` が 5、反発の強さ `repulsion` が 1。
@@ -129,3 +130,29 @@ say: c.graph.sparse_value 3 4
 [uwot の UMAP](https://jlmelville.github.io/uwot/reference/umap.html) と
 [追加点の投影](https://jlmelville.github.io/uwot/reference/umap_transform.html) を参照。
 グラフ、曲線、投影の初期値を比較対象とする。乱数、更新順、初期化の既定値には実装差がある。
+
+## 近似した軸の確かめ方
+
+正規化ラプラシアン L には、各点の重み付き次数の平方根を並べた
+[固有値 0 の方向](https://people.csail.mit.edu/dsontag/courses/ml14/notes/Luxburg07_tutorial_spectral_clustering.pdf#page=5)
+がある。`umap_spectral_approx` は疎行列 3I−L を掛けるたびにこの成分を除き、
+得られた基底 Q 上で Qᵀ(3I−L)Q を対称固有値分解する。ここでの `iterations`
+の 1 回は行列を 2 回掛ける。最後に元の空間で、各軸 v の残差 ‖Lv−λv‖ を計算する。
+
+```yulang
+use std::bioc::umap::*
+
+my x = (0..<35).map: \i -> [1.0*i,0.5*(builtin::int_mod (i*i+3) 13)]
+my g = x.umap_graph 6
+my axes = g.umap_spectral_approx 5 20 2
+say: axes.residuals.map: \r -> r < 0.0001
+```
+
+```text
+[true, true]
+```
+
+この 35 点と種 5 で 2 軸のうち大きい残差は、反復 0 回で 0.561、5 回で 0.0384、
+20 回で 0.0000128 だった。収束の速さはグラフと種によって変わる。
+固有値が近いと軸の向きが入れ替わることもある。
+[検査例](../../tools/bioc/compare_umap.py) では 2 軸が張る平面への直交射影も比べる。
