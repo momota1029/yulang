@@ -41,6 +41,30 @@ fn annotated_list_rest_preserves_coverage_and_binding_paths() {
 }
 
 #[test]
+fn annotated_list_rest_respects_structure_names_in_scope() {
+    for src in [
+        "struct int {b:bool}\ncase [1]: [..rs:list int]->rs",
+        "mod m:\n    struct str {n:int}\n    pub f()=case [\"a\"]: [..rs:list str]->rs\nm::f()",
+        "mod m:\n    struct list 'a {v:'a}\n    pub f()=case [1]: [..rs:list int]->rs\nm::f()",
+    ] {
+        let issue = compile(src).err().expect(src);
+        assert_eq!(
+            issue.cause,
+            Cause::Unsupported(yu_syntax::SyntaxKind::TypeExpression),
+            "{src}"
+        );
+    }
+    assert_eq!(
+        run("type count=int\ncase [1]: [..rs:list count]->rs").0,
+        ["[1]"]
+    );
+    assert_eq!(
+        run("struct str {n:int}\ncase [\"a\"]: [..rs:list std::text::str::str]->rs").0,
+        ["[\"a\"]"]
+    );
+}
+
+#[test]
 fn a_guard_observes_the_first_success_only() {
     let src = "case ({say 9;1},2): (x,_) | (_,x) if {say x; x == 2} -> x, _ -> 0";
     let (roots, out) = run(src);

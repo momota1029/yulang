@@ -348,15 +348,19 @@ impl Driver<'_> {
             || spelled == "list"
                 && (self.types_at(&leaf).aliases.contains_at(&leaf, "list")
                     || self.types_at(&leaf).declared_type("list")
-                    || self.declared_structure(&leaf).is_some())
+                    || self.declared_structure(&leaf).is_some()
+                    || self
+                        .link
+                        .is_some_and(|link| link.applied_structure_annotation(&leaf).is_some()))
         {
             return Err(unsupported(&ty));
         }
         let arg = self.annotation_list_argument(&leaf)?;
         let item = lists::ungroup_element(one(&arg, K::TypeExpression)?)?;
         if let Ok(spelled) = identifier(&item)
-            && self.types_at(&item).declared_type(&spelled)
             && !self.standard_str_annotation(&item)
+            && (self.types_at(&item).declared_type(&spelled)
+                || self.declared_structure(&item).is_some())
         {
             return Err(unsupported(&item));
         }
