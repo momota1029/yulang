@@ -8087,6 +8087,7 @@ dependencies = [
  "chasa-recover",
  "reborrow-generic",
  "rowan",
+ "serde_json",
  "unicode-ident",
 ]
 
