@@ -127,7 +127,7 @@ impl V {
                     // after repeated matches on [..init, last]. For a
                     // continuation or closure, keep dropping the excluded
                     // elements and recomputing the visible permissions.
-                    if xs.kind().plain() {
+                    if xs.can_bound(*skip as usize, start, end) {
                         let source = match &**xs {
                             Sequence::Prefix { source, .. } => source,
                             _ => xs,
@@ -347,6 +347,30 @@ impl V {
 }
 
 impl Sequence {
+    // Excluding a nested value must release its owner. Otherwise a fold
+    // discarding a field containing its previous result could retain a
+    // chain of invisible lists and recurse arbitrarily deeply on drop.
+    // Check just the newly hidden cells. Materialize short remnants
+    // instead of keeping a disproportionately large deque alive.
+    fn can_bound(&self, skip: usize, start: usize, end: usize) -> bool {
+        if !self.kind().plain() {
+            return false;
+        }
+        let Self::Flat(items, _) = self.storage() else {
+            return true;
+        };
+        end - start >= items.len() / 4
+            && items
+                .range(skip..start)
+                .chain(items.range(end..self.len()))
+                .all(|v| {
+                    matches!(
+                        v,
+                        V::Unit | V::Small(_) | V::Bit(_) | V::Float(_) | V::Scalar(_)
+                    )
+                })
+    }
+
     // Callers borrowing storage must restrict it to the visible length.
     pub(in super::super) fn storage(&self) -> &Self {
         match self {

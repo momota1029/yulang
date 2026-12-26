@@ -87,6 +87,24 @@ say: (middle (init packed)).fold 0 (\a b -> a+b)"#,
 }
 
 #[test]
+fn a_discarded_recursive_element_does_not_hold_every_previous_rest() {
+    // A view retaining the hidden array at each step would leave a
+    // deep chain to destroy even though the result has just one item.
+    let src = r#"enum tree = leaf int | branch (list tree)
+my seed: list tree = [tree::leaf 1]
+my step (acc: list tree) (i: int): list tree = case [tree::leaf i, tree::branch acc]:
+    [..init, _] -> init
+    [] -> acc
+my xs = (0..<10000).fold seed step
+say: builtin::length xs"#;
+    let p = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    assert_eq!(p.run(64).unwrap(), b"1\n");
+}
+
+#[test]
 fn a_hidden_last_element_is_out_of_bounds() {
     let src = "say: case [1,2,3,4]: [_,..xs,_] -> xs[2], _ -> 0";
     let p = Prelude::standard()
