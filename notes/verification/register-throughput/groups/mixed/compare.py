@@ -66,6 +66,7 @@ def collect(commands, count, paired):
                     ))
                     stack.callback(worker.kill)
                     workers[name] = worker
+                    print(count, file=worker.stdin)
                 worker = workers[name]
                 print(sample, file=worker.stdin, flush=True)
                 if not select.select([worker.stdout], [], [], 220)[0]:
@@ -101,7 +102,7 @@ def compare(args, tmp):
     )
     tail = [path, answer] + (["--check"] if args.check else [])
     commands = {name: cmd + tail for name, cmd in commands.items()}
-    count = 1 if args.check else 4
+    count = 1 if args.check else 1 + args.samples
     results = {name: [] for name in commands}
     for pos, name, sample, row in collect(commands, count, args.paired):
         if (row["name"], row["sample"]) != (name, sample):
@@ -127,7 +128,10 @@ def main():
     parser.add_argument("--seed", type=int, default=16002)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--paired", action="store_true", help="reverse worker order each round")
+    parser.add_argument("--samples", type=int, default=3, help="measured rounds after warm-up (--paired)")
     args = parser.parse_args()
+    if args.samples <= 0 or (args.samples != 3 and (not args.paired or args.check)):
+        parser.error("custom sample counts must be positive and require timed --paired runs")
     if args.cpu not in os.sched_getaffinity(0) or args.rows <= 0:
         parser.error("expected an available CPU and a positive number of rows")
     with TemporaryDirectory() as directory:

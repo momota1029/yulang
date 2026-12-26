@@ -28,8 +28,15 @@ fn main() {
     let expected = fs::read(answer).unwrap();
     let paired = rest.last().is_some_and(|s| s == "--paired");
     let check = rest.first().is_some_and(|s| s == "--check");
+    let count = if paired {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+        line.trim().parse::<usize>().unwrap()
+    } else {
+        if check { 1 } else { 4 }
+    };
     let run = |engine: &str, grouped: &mut dyn FnMut(&mut Vec<u8>)| {
-        for sample in 0..if check { 1 } else { 4 } {
+        for sample in 0..count {
             if paired {
                 let mut line = String::new();
                 std::io::stdin().read_line(&mut line).unwrap();

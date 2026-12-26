@@ -38,7 +38,8 @@ def main():
         raise SystemExit("expected INPUT.csv OUTPUT.txt [--check] [--paired]")
     check = len(args) == 3
     expected = Path(args[1]).read_bytes()
-    for sample in range(1 if check else 4):
+    count = int(sys.stdin.readline()) if paired else (1 if check else 4)
+    for sample in range(count):
         if paired and sys.stdin.readline() != f"{sample}\n":
             raise ValueError(f"expected sample {sample}")
         if not check:

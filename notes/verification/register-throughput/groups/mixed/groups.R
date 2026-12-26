@@ -25,7 +25,8 @@ if (paired) {
 check <- length(args) == 3L && args[3L] == "--check"
 stopifnot(length(args) == 2L || check)
 expected <- readBin(args[2L], "raw", file.size(args[2L]))
-for (sample in seq_len(if (check) 1L else 4L) - 1L) {
+count <- if (paired) as.integer(readLines(control, n = 1L)) else if (check) 1L else 4L
+for (sample in seq_len(count) - 1L) {
     if (paired) stopifnot(identical(readLines(control, n = 1L), as.character(sample)))
     if (!check) start <- proc.time()
     actual <- grouped(args[1L])
