@@ -107,6 +107,31 @@ fn ordinary_fences_allow_line_breaks_and_terminate_control_words() {
 }
 
 #[test]
+fn separate_absolute_values_and_ordinary_accents_can_break_at_relations() {
+    let row = "<mo>|</mo><mi>x</mi><mo>|</mo><mo>≤</mo><msqrt><mi>n</mi></msqrt><mo>|</mo><mi>y</mi><mo>|</mo>";
+    assert_eq!(
+        formula(row).unwrap(),
+        r"\lvert x\rvert \leq \sqrt{n} \lvert y\rvert"
+    );
+    assert_eq!(
+        formula(&row.replace('|', "‖")).unwrap(),
+        r"\lVert x\rVert \leq \sqrt{n} \lVert y\rVert"
+    );
+    let root = "<msqrt><mi>n</mi></msqrt>";
+    assert_eq!(
+        formula(&row.replace("<mi>x</mi>", root)).unwrap(),
+        r"\left| \sqrt{n} \right| \leq \sqrt{n} \lvert y\rvert"
+    );
+    let accent = "<mover accent='true'><mi>x</mi><mo stretchy='false'>\u{304}</mo></mover>";
+    assert_eq!(
+        formula(&format!("<mo>(</mo><mi>x</mi><mo>−</mo>{accent}<mo>)</mo>")).unwrap(),
+        r"(x - \bar{x})"
+    );
+    let nested = "<mo>|</mo><mi>x</mi><mo>+</mo><mo>|</mo><mi>y</mi><mo>|</mo><mo>|</mo>";
+    assert_eq!(formula(nested).unwrap(), r"\lvert x + | y |\rvert");
+}
+
+#[test]
 fn scripts_attach_to_ordinary_delimiters_without_reboxing_the_content() {
     let inner = "<msub><mi>T</mi><mi>i</mi></msub><mi>f</mi>";
     let render = |base: &str| {

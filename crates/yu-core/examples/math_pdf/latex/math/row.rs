@@ -117,7 +117,7 @@ fn ordinary_accent(n: Element<'_>) -> bool {
         && n.last_element_child().is_some_and(|a| {
             matches!(
                 a.text(),
-                Some("\u{302}" | "\u{303}" | "‾" | "¯" | "˙" | "¨")
+                Some("\u{302}" | "\u{303}" | "\u{304}" | "\u{20d7}" | "‾" | "¯" | "˙" | "¨")
             )
         })
 }
@@ -205,6 +205,46 @@ pub(super) fn plain_fences(base: Element<'_>) -> bool {
     }
 }
 
+// Literal bars may be siblings in a flat row. In |x| ≤ √n |y| the root
+// belongs to neither pair. Treating the outermost bars as a single fence
+// would stretch them and prevent TeX from breaking at the relation.
+fn separate_bars(items: &[Element<'_>], bar: &str) -> Option<Vec<(usize, usize)>> {
+    let mut bars = items.iter().enumerate().filter_map(|(i, &item)| {
+        (fence(item) == bar && !item.has_attribute("stretchy")).then_some(i)
+    });
+    if bars.next()? != 0 {
+        return None;
+    }
+    let mut start = 0;
+    let mut parts = Vec::new();
+    loop {
+        let end = bars.next()?;
+        if end <= start + 1 {
+            return None;
+        }
+        if end + 1 == items.len() {
+            if parts.is_empty() {
+                return None;
+            }
+            parts.push((start, end));
+            return Some(parts);
+        }
+        let next = bars.next()?;
+        // A bar inside a set or nested absolute value need not close
+        // the surrounding pair. Only split at unambiguous separators.
+        if next > end + 1
+            && !matches!(
+                fence(items[end + 1]),
+                "=" | "≤" | "≥" | "<" | ">" | "≠" | "≈" | "+" | "−" | "-" | "·" | "×" | ","
+            )
+        {
+            return None;
+        }
+        parts.push((start, end));
+        start = next;
+    }
+}
+
 fn fenced(items: &[Element<'_>]) -> Tex {
     if let [table, right] = items
         && table.has_tag_name("mtable")
@@ -228,6 +268,20 @@ fn fenced(items: &[Element<'_>]) -> Tex {
     let Some((l, r, env)) = delimiters(*left, *right) else {
         return sequence(items);
     };
+    if matches!(fence(*left), "|" | "‖")
+        && let Some(parts) = separate_bars(items, fence(*left))
+    {
+        let mut out = Vec::new();
+        let mut cursor = 0;
+        for (start, end) in parts {
+            if start > cursor {
+                out.push(sequence(&items[cursor..start])?);
+            }
+            out.push(fenced(&items[start..=end])?);
+            cursor = end + 1;
+        }
+        return Ok(out.join(" "));
+    }
     if let [table] = middle
         && !env.is_empty()
         && table.has_tag_name("mtable")
