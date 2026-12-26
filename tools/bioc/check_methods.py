@@ -705,6 +705,26 @@ my names = ["First","Second"]
 """, checks
 
     checks = []
+    for call in ("m.dmm_totals", "m.dmm_means"):
+        check("dmm", call)
+    for call, suffix in [
+        ("x.dmm_start 4 2", ".alpha"), ("x.predict_dmm m", ".posterior"),
+        ("x.score_dmm m", ".nle"), ("x.fit_dmm_from 1 1.0e-7 m", ".model.alpha"),
+        ("x.fit_dmm_with 2 1.0e-6 4 2", ".posterior"), ("x.fit_dmm 4 1", ".scores.bic"),
+        ("x.select_dmm_by criterion 4 [1]", ".converged"), ("x.select_dmm 4 [1]", ".groups"),
+    ]:
+        check("dmm", call, suffix=suffix)
+    check("dmm", "m.show", '"dmm_model(2 groups)"')
+    check("dmm", "fit.show", '"dmm_fit(iterations=1, converged=false)"')
+    yield "dmm", """
+use std::bioc::dmm::*
+my x = [[5,0],[4,1],[0,5],[1,4]]
+my m = count_mixture [1.0,1.0] [[3.0,1.0],[1.0,3.0]]
+my fit = x.fit_dmm_from 1 1.0e-7 m
+my criterion (s:dmm_criteria) = s.laplace
+""", checks
+
+    checks = []
     check("files", "train.fold_file_rows [] row")
     check("files", "train.fold_file_blocks 3 [] block")
     check("files", "keyed.fold_feature_rows 0 [] feature")

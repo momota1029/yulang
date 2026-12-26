@@ -79,6 +79,7 @@ scripts! {
     BiocMinibatch => "bioc/minibatch.yu",
     BiocAffinity => "bioc/affinity.yu",
     BiocSom => "bioc/som.yu",
+    BiocDmm => "bioc/dmm.yu",
     BiocMultiAssay => "bioc/multi_assay.yu",
     BiocSingleCell => "bioc/single_cell.yu",
     PcaFigures => "mark/pcatools.yu",

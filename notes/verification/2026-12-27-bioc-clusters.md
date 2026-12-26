@@ -296,3 +296,36 @@ python3 -B tools/bioc/compare_affinity.py "$cli"
 ```sh
 python3 -B tools/bioc/compare_som.py "$cli"
 ```
+
+## 件数の混合モデル
+
+- [架空の利用件数](../../tools/bioc/reference_dmm.R)に対し、R の
+  [DirichletMultinomial](https://bioconductor.org/packages/release/bioc/manuals/DirichletMultinomial/man/DirichletMultinomial.pdf)
+  1.48.0 が推定した 1、2、3 群の重みと母数を `count_mixture` に渡した。
+  [比較器](../../tools/bioc/compare_dmm.py)は最終母数で再計算した各行の所属確率、
+  最大の群、対数確率と、R が返した `NLE`、`AIC`、`BIC` を照合する。
+  R の値から更新を再開しても群が変わらず、`NLE` が許容差を超えて増えないことを調べた。
+- 上記 3 通りと k-means++ で始めた 4 通りを
+  [SciPy](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.dirichlet_multinomial.html)
+  1.18.1 の確率質量関数、ガンマ密度、ディガンマ関数、トリガンマ関数と照合した。
+  7 組の学習後の対数母数に関する勾配は絶対値が最大 `4.7e-8` 未満。
+  各行の合計 0、全行で 0 の列、部分和の上限 256 とその次の 257、2,000 件を含む。
+  [回帰テスト](../../crates/yu-core/tests/script_stats/bioc_dmm.rs)では 20 億件、
+  同点、重み 0、学習の中断と再開、すべての候補が対象外の場合も扱った。
+- `laplace` は所属確率を固定した条件付きの近似である。対数母数の群別の負のヘッセ行列と、
+  最後の重みを残りの重みで表したときの行列を、NumPy で密行列として構成して比較した。
+  学習後の 7 組、R の母数 3 組、重みと平均所属確率が異なる別表 1 組を検査した。
+  R の `Laplace` は 1 群で照合した。多群では
+  [1.48.0 の配布ソース](https://deb.debian.org/debian/pool/main/r/r-bioc-dirichletmultinomial/r-bioc-dirichletmultinomial_1.48.0.orig.tar.gz)
+  の `src/dirichlet_fit_main.c` にある `hessian` の一部で、所属確率と件数の積が条件演算子の
+  判定に入る。重みの項は先頭の群を外して足している。Yulang は所属確率を各項に掛け、
+  重みの総和を 1 とする制約を全群で扱う。3 群の例で R は約 144.046、Yulang は約 130.176 となる。
+- [ディリクレ多項分布の推定](https://tminka.github.io/papers/dirichlet/minka-dirichlet.pdf)を参考に、
+  各群の更新では対角行列と階数 1 の項を使う。
+  [Lean](../../lean/Yulang/BiocMixtures.lean) では階乗の取り込み、共通の係数、
+  0 件、重みの集約、累積度数に対する 1 項の更新、補正を含む線形方程式、
+  固定点と座標変換の恒等式を扱う。反復の収束や大域的な最適性は主張しない。
+
+```sh
+python3 -B tools/bioc/compare_dmm.py "$cli"
+```

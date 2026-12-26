@@ -50,6 +50,8 @@ mod bioc_series;
 mod bioc_singular;
 #[path = "script_stats/bioc_som.rs"]
 mod bioc_som;
+#[path = "script_stats/bioc_dmm.rs"]
+mod bioc_dmm;
 #[path = "script_stats/bioc_sources.rs"]
 mod bioc_sources;
 #[path = "script_stats/bioc_sparse.rs"]

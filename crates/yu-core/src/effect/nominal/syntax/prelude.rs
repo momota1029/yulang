@@ -208,6 +208,7 @@ impl ScriptModule {
         ("std::bioc::minibatch", Self::BiocMinibatch),
         ("std::bioc::affinity", Self::BiocAffinity),
         ("std::bioc::som", Self::BiocSom),
+        ("std::bioc::dmm", Self::BiocDmm),
         ("std::bioc::multi_assay", Self::BiocMultiAssay),
         ("std::bioc::single_cell", Self::BiocSingleCell),
         ("std::mark::pcatools", Self::PcaFigures),

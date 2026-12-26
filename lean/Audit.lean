@@ -3541,6 +3541,14 @@ run_cmd do
 #print axioms Yulang.BiocPrototypes.neighborhood_total
 #print axioms Yulang.BiocPrototypes.combine_units
 #print axioms Yulang.BiocPrototypes.online_residual
+#print axioms Yulang.BiocMixtures.factorial_step
+#print axioms Yulang.BiocMixtures.common_scale
+#print axioms Yulang.BiocMixtures.empty_observation
+#print axioms Yulang.BiocMixtures.merge_counts
+#print axioms Yulang.BiocMixtures.tail_step
+#print axioms Yulang.BiocMixtures.rank_one_step
+#print axioms Yulang.BiocMixtures.fixed_step
+#print axioms Yulang.BiocMixtures.scaled_curvature
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact
