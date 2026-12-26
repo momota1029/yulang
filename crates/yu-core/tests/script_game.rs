@@ -314,3 +314,23 @@ for speed in [25,0,25,100,25,25]:
         "2\n3\n4\n4\n9\n3\nnew\n0 25\n0 25\n0 50\n1 50\n0 75\n1 0\n"
     );
 }
+
+#[test]
+fn a_game_record_keeps_its_type_on_both_sides_of_the_cursor() {
+    let output = play(
+        r#"use std::game::timeline::*
+struct pose {x:int, airborne:bool}
+my ground = pose {x:2,airborne:false}
+my air = pose {x:5,airborne:true}
+my $log = timeline 4 ground
+&log = remember $log air
+&log = rewind $log
+say $log.current.x
+&log = replay_step $log
+say $log.current.airborne
+&log = remember $log ground
+say: replay_start($log).current.x"#,
+        |_| panic!("history should not contact the window"),
+    );
+    assert_eq!(output, "2\ntrue\n2\n");
+}
