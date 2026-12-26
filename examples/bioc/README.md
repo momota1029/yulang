@@ -63,6 +63,7 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 | 点・主成分得点の最近傍、半径内の点、相互近傍 | `std::bioc::neighbors` | [手引き](neighbors.md)、[新しい地点の照合](neighbors.yu) |
 | 地図に残った近傍と、離れた点・近づいた点の順位 | `std::bioc::manifold` | [近傍の保存を調べる](manifold.md) |
 | 同じ行を使う地図、近傍の入れ替わり、順位と一致率の図 | `std::mark::manifold` | [地図を左右に並べて読む](maps.md) |
+| 回転・反転と縮尺、目印の重み、対応を入れ替える検定 | `std::bioc::procrustes` | [二つの配置を重ねる](procrustes.md) |
 | 道沿いの距離と経路、Isomap、代表点の自動選択と追加点の投影 | `std::bioc::isomap` | [曲がった道を展開する](isomap.md) |
 | t-SNE、近傍の確率と勾配、座標の初期値と途中からの再開 | `std::bioc::tsne` | [t-SNE で近所を描く](tsne.md) |
 | 2 次元 t-SNE の疎な近傍と四分木による近似 | `std::bioc::barnes_hut` | [Barnes–Hut 法](tsne.md#遠い点をまとめる) |

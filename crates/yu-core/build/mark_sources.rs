@@ -83,6 +83,7 @@ scripts! {
     BiocDmm => "bioc/dmm.yu",
     BiocWalktrap => "bioc/walktrap.yu",
     BiocManifold => "bioc/manifold.yu",
+    BiocProcrustes => "bioc/procrustes.yu",
     BiocIsomap => "bioc/isomap.yu",
     BiocTsne => "bioc/tsne.yu",
     BiocBarnesHut => "bioc/barnes_hut.yu",

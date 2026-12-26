@@ -562,6 +562,29 @@ my ks = [2,1]
 
     checks = []
     for call, suffix in [
+        ("x.procrustes target", ".rmse"),
+        ("x.procrustes_at [0,1,2] target", ".coordinates"),
+        ("x.weighted_procrustes w target", ".scale"),
+        ("x.rigid_procrustes target", ".residuals"),
+        ("x.weighted_rigid_procrustes w target", ".rotation"),
+        ("x.procrustes_correlation target", ""),
+        ("x.procrustes_permutations orders target", ".p_value"),
+        ("x.procrustes_test 17 5 target", ".permutations"),
+        ("f.apply_procrustes [[1.0,2.0]]", ""),
+    ]:
+        check("procrustes", call, suffix=suffix)
+    check("procrustes", "f.show", '"procrustes_fit(points=5, dimensions=2)"')
+    yield "procrustes", """
+use std::bioc::procrustes::*
+my x = [[0.0,0],[1.0,0],[0.0,1],[1.0,1],[2.0,2]]
+my target = [[10.0,18],[10.0,20],[12.0,18],[12.0,20],[19.0,22]]
+my orders = [[0,1,2,3,4],[0,2,1,3,4],[3,0,1,2,4],[4,3,2,1,0]]
+my w = [1.0,3,2,1,0]
+my f = x.procrustes target
+""", checks
+
+    checks = []
+    for call, suffix in [
         ("t.geodesic_components", ".membership"), ("t.geodesic_path 3 0", ""),
         ("t.geodesic_distances", ""), ("t.geodesic_distances_at [3,0]", ""),
         ("x.isomap 2 2", ".coordinates"), ("d.isomap_distances 2 2", ".cover.landmarks"),

@@ -233,4 +233,48 @@ theorem force_decomposition (p weight inv delta strength : K) :
       4*(strength*p*weight*delta - (weight*weight*delta)*inv) := by
   grind
 
+-- Scalar moments of centered displacements. A common translation
+-- adds only its squared length when the weighted mean is zero.
+def translateCost (rs : List (K × K)) (t : K) : K :=
+  (rs.map (fun (w,r) => w * ((r + t) * (r + t)))).sum
+
+theorem centered_translation (rs : List (K × K)) (t : K)
+    (mean : (rs.map (fun (w,r) => w*r)).sum = 0) :
+    translateCost rs t = translateCost rs 0 + (rs.map Prod.fst).sum * (t*t) := by
+  have aux (xs : List (K × K)) :
+      translateCost xs t = translateCost xs 0 + (xs.map Prod.fst).sum * (t*t)
+        + 2 * (xs.map (fun (w,r) => w*r)).sum * t := by
+    induction xs with
+    | nil => simp [translateCost]; grind
+    | cons x xs ih =>
+      rcases x with ⟨w,r⟩
+      simp [translateCost] at ih ⊢
+      grind
+  have h := aux rs
+  rw [mean] at h
+  grind
+
+-- For a fixed orthogonal map the two quadratic moments are fixed.
+-- Only the cross term depends on the choice of orientation.
+def alignCost (a b c s : K) : K := b - 2*s*c + s*s*a
+
+theorem alignment_scale (a b c s delta : K) (hu : s * a = c) :
+    alignCost a b c (s+delta) = alignCost a b c s + a*delta*delta := by
+  unfold alignCost
+  grind
+
+theorem alignment_orientation (a b c gain s : K) :
+    alignCost a b (c + gain) s = alignCost a b c s - 2*s*gain := by
+  unfold alignCost
+  grind
+
+theorem unit_disparity (c : K) :
+    alignCost 1 1 c c = (1-c)*(1+c) := by
+  unfold alignCost
+  grind
+
+theorem permutation_count (b hits : Nat) (h : hits ≤ b) :
+    0 < hits+1 ∧ hits+1 ≤ b+1 := by
+  omega
+
 end Yulang.BiocManifold

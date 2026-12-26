@@ -1,0 +1,244 @@
+// Fit the moving rows to the reference. Allow reflections, since a
+// coordinate axis can change sign independently between embeddings.
+use std::bioc::{*, check_index}
+use std::bioc::delayed::*
+use std::bioc::singular::*
+use std::stats::{*, normalized_weights}
+use std::stats::multivariate::{*, matrix_dimensions, jacobi_spectrum}
+use std::stats::matrix::{*, inner}
+use std::stats::distance::{*, l2}
+use std::stats::numeric::{*, ratio, units, unit}
+use std::stats::sample::{*, validate, draw_sequence}
+
+pub role Procrustes 'm:
+    pub m.procrustes target = procrustes target m
+    pub m.procrustes_at ids target = procrustes_at ids target m
+    pub m.weighted_procrustes weights target = weighted_procrustes weights target m
+    pub m.rigid_procrustes target = rigid_procrustes target m
+    pub m.weighted_rigid_procrustes weights target = weighted_rigid_procrustes weights target m
+    pub m.procrustes_correlation target = procrustes_correlation target m
+    pub m.procrustes_permutations orders target = procrustes_permutations orders target m
+    pub m.procrustes_test seed count target = procrustes_test seed count target m
+impl Procrustes 'm
+
+// Keep the centroid in two parts. Subtracting the midpoint first
+// preserves small offsets on a large common translation.
+pub struct map_frame {
+    midpoint:array float, span:float, offset:array float, norm:float
+}
+
+pub struct procrustes_fit {
+    source:map_frame, target:map_frame, rotation:array (list float),
+    scale:float, correlation:float, disparity:float, weights:array float,
+    reference:array (array float), coordinates:array (array float),
+    residuals:array float, rmse:float
+} with:
+    pub f.apply_procrustes rows = apply_procrustes rows f
+    impl Display:
+        pub f.show = "procrustes_fit(points=%{builtin::length f.residuals}, dimensions=%{builtin::length f.rotation})"
+
+my uniform rows = (0..<builtin::length rows).map: \_ -> 1.0
+
+my weights n (ws:list float) =
+    if not (n == builtin::length ws): builtin::abort "bioc: wrong number of Procrustes weights"
+    my probs:array float = [..normalized_weights ws]
+    for i in 0..<n:
+        if ws[i] > 0.0 and probs[i] == 0.0: builtin::abort "bioc: Procrustes weight underflow"
+    probs
+
+my frame n d (w:array float) (x:list (list float)) =
+    my $first = 0
+    for i in 0..<n:
+        if w[i] > 0.0:
+            &first = i
+            last
+    my range j =
+        my $lo = x[$first][j]
+        my $hi = $lo
+        for i in 0..<n:
+            if w[i] == 0.0: next
+            my v = x[i][j]
+            if v < $lo: &lo = v
+            if v > $hi: &hi = v
+        my mid = if $lo == $hi: $lo else: 0.5*$lo+0.5*$hi
+        (mid,maximum [mid-$lo,$hi-mid])
+    my ranges = (0..<d).map range
+    my midpoint:array float = [..ranges.map: \(m,s) -> m]
+    my span = maximum: ranges.map: \(m,s) -> s
+    if not (span > 0.0): builtin::abort "bioc: no variation in Procrustes anchors"
+    my scaled i j = if w[i] == 0.0: 0.0 else: (x[i][j]-midpoint[j])/span
+    my center j = weighted_mean w: (0..<n).map: \i -> scaled i j
+    my offset:array float = [..(0..<d).map center]
+    my row i =
+        my a = root w[i]
+        (0..<d).map: \j -> a*(scaled(i,j)-offset[j])
+    my raw = (0..<n).map row
+    my norm = root: positive: sum: raw.map: \r -> inner r r
+    my normalize r = r.map: \v -> v/norm
+    my data:array (list float) = [..raw.map normalize]
+    {frame:map_frame {midpoint:midpoint,span:span,offset:offset,norm:norm},data:data}
+
+my pair ws x y =
+    my (n,d) = matrix_dimensions x
+    my (m,p) = matrix_dimensions y
+    if not (m == n and p == d): builtin::abort "bioc: unmatched Procrustes dimensions"
+    my w = weights n ws
+    my a = frame n d w x
+    my b = frame n d w y
+    {x:a,y:b,w:w,n:n,d:d}
+
+my similarity (score:float) =
+    if not (finite score) or score < 0.0 or score > 1.0000000001:
+        builtin::abort "bioc: invalid Procrustes correlation"
+    if score > 1.0: 1.0 else: score
+
+// A centered coordinate can overflow before multiplication by a
+// small scale. Accumulate the affine expression on a common binary
+// grid in that case, rounding just the final coordinate.
+my precise (a:map_frame) (b:map_frame) (x:list float) scale (axis:list float) j =
+    my shift f i = unit*units(f.midpoint[i])+units(f.span)*units(f.offset[i])
+    my term total i =
+        my centered = unit*units(x[i])-shift a i
+        total+centered*units(axis[i])
+    my product = (0..<builtin::length x).fold 0 term
+    my squared = unit*unit
+    ratio (squared*shift(b,j)+units(scale)*product) (squared*squared)
+
+// Keep one scale for all axes. The midpoints make the intermediate
+// centered coordinates small even when both maps have large offsets.
+my move (a:map_frame) (b:map_frame) rotation (scale:float) rows =
+    my (_,d) = matrix_dimensions rows
+    my (height,width) = matrix_dimensions rotation
+    if not (height == d and width == d): builtin::abort "bioc: wrong Procrustes axes"
+    my check (f:map_frame) =
+        if not (same_length f.midpoint f.offset == d): builtin::abort "bioc: wrong Procrustes frame"
+        positive f.span
+        check_values f.midpoint
+        check_values f.offset
+    check a
+    check b
+    if scale < 0.0 or not (finite scale): builtin::abort "bioc: invalid Procrustes scale"
+    my axes = transpose rotation
+    // Each component of an orthogonal axis has magnitude at most one.
+    my limit = 1.7976931348623157e308/(1.0+d)
+    my row (x:list float):array float =
+        my z = (0..<d).map: \j -> (x[j]-a.midpoint[j])/a.span-a.offset[j]
+        my safe ok v = ok and finite v and magnitude(v) < limit
+        my normal = z.fold true safe
+        my at j =
+            if not normal: precise a b x scale axes[j] j
+            else:
+                my v = inner z axes[j]
+                my centered = a.span*v
+                my value = b.midpoint[j]+(b.span*b.offset[j]+scale*centered)
+                if not (finite value) or (not (v == 0.0) and magnitude centered < 2.2250738585072014e-308):
+                    precise a b x scale axes[j] j
+                else: value
+        my out:array float = [..(0..<d).map at]
+        check_values out
+        out
+    my mapped:array (array float) = [..rows.map row]
+    mapped
+
+pub apply_procrustes rows (f:procrustes_fit) =
+    move f.source f.target f.rotation f.scale rows
+
+// Use a single rounding for the product of span and norm ratios.
+my factor (a:map_frame) (b:map_frame) c =
+    if c == 0.0: 0.0
+    else:
+        my top = units(c)*units(b.span)*units(b.norm)
+        my bottom = unit*units(a.span)*units(a.norm)
+        positive: ratio top bottom
+
+my fit rescale ws y x =
+    my p = pair ws x y
+    my product = matmul (transpose p.x.data) p.y.data
+    my cross = delayed_array: assay_array product
+    my svd = cross.run_svd
+    my rotation:array (list float) = [..matmul svd.u (transpose svd.v)]
+    my c = similarity: sum svd.d
+    my a = p.x.frame
+    my b = p.y.frame
+    my scale = if rescale: factor a b c else: 1.0
+    my mapped = move a b rotation scale x
+    my residuals:array float = [..(0..<p.n).map: \i -> l2 mapped[i] y[i]]
+    my differences = (0..<p.n).map: \i -> root(p.w[i])*residuals[i]
+    my rmse = l2 differences: (0..<p.n).map: \_ -> 0.0
+    procrustes_fit {source:a,target:b,rotation:rotation,scale:scale,
+        correlation:c,disparity:(1.0-c)*(1.0+c),weights:p.w,
+        reference:assay_array y,coordinates:mapped,residuals:residuals,rmse:rmse}
+
+pub procrustes target rows = fit true (uniform rows) target rows
+pub weighted_procrustes ws target rows = fit true ws target rows
+pub rigid_procrustes target rows = fit false (uniform rows) target rows
+pub weighted_rigid_procrustes ws target rows = fit false ws target rows
+
+pub procrustes_at (ids:list int) target rows =
+    my n = builtin::length rows
+    my $ws:array float = [..(0..<n).map: \_ -> 0.0]
+    for i in ids:
+        check_index i n
+        if $ws[i] > 0.0: builtin::abort "bioc: repeated Procrustes anchor"
+        &ws[i] = 1.0
+    fit true $ws target rows
+
+// Row permutations preserve the two unweighted centroids and norms.
+// Only the d by d cross product changes. Skip both sets of singular
+// vectors and the aligned coordinates on this path.
+my score left right =
+    my product = matmul left right
+    my peak = maximum: product.map: \r -> maximum: r.map magnitude
+    if peak == 0.0: 0.0
+    else:
+        my spectrum = jacobi_spectrum product
+        similarity: spectrum.scale*sum(spectrum.lengths)
+
+pub procrustes_correlation target rows =
+    my p = pair (uniform rows) rows target
+    score (transpose p.x.data) p.y.data
+
+pub struct procrustes_result {
+    correlation:float, permutations:array float,
+    extreme:int, p_value:float, seed:opt int
+}
+
+my statistic p =
+    my left = transpose p.y.data
+    my moved = p.x.data
+    my observed = score left moved
+    my shuffled (order:list int) = score left: order.map: \i -> moved[i]
+    {observed:observed,shuffle:shuffled}
+
+my result s seed (values:list float) =
+    // The tie tolerance and the add-one correction follow vegan::protest.
+    my cutoff = s.observed-1.4901161193847656e-8
+    my count total z = if z < cutoff: total else: total+1
+    my hits = values.fold 0 count
+    my p = ratio (hits+1) (1+builtin::length values)
+    procrustes_result {correlation:s.observed,permutations:[..values],extreme:hits,p_value:p,seed:seed}
+
+pub procrustes_permutations (orders:list (list int)) target rows =
+    if builtin::length orders == 0: builtin::abort "bioc: empty permutation set"
+    my p = pair (uniform rows) rows target
+    my $seen:array int = [..(0..<p.n).map: \_ -> -1]
+    for t in 0..<builtin::length orders:
+        my ids = orders[t]
+        if not (builtin::length ids == p.n): builtin::abort "bioc: wrong permutation size"
+        for i in ids:
+            check_index i p.n
+            if $seen[i] == t: builtin::abort "bioc: repeated permutation index"
+            &seen[i] = t
+    my s = statistic p
+    result s nil (orders.map s.shuffle)
+
+pub procrustes_test seed count target rows =
+    validate seed count
+    if count < 1: builtin::abort "bioc: empty permutation set"
+    my p = pair (uniform rows) rows target
+    my s = statistic p
+    my step state _ =
+        my ids = sample_indices state p.n p.n
+        (ids.seed,s.shuffle ids.values)
+    my draws = draw_sequence seed count step
+    result s (just draws.seed) draws.values

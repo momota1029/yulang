@@ -212,6 +212,7 @@ impl ScriptModule {
         ("std::bioc::dmm", Self::BiocDmm),
         ("std::bioc::walktrap", Self::BiocWalktrap),
         ("std::bioc::manifold", Self::BiocManifold),
+        ("std::bioc::procrustes", Self::BiocProcrustes),
         ("std::bioc::isomap", Self::BiocIsomap),
         ("std::bioc::tsne", Self::BiocTsne),
         ("std::bioc::barnes_hut", Self::BiocBarnesHut),
