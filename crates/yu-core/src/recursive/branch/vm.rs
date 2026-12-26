@@ -172,6 +172,8 @@ mod select;
 #[cfg(feature = "syntax")]
 mod sum;
 #[cfg(feature = "syntax")]
+mod text;
+#[cfg(feature = "syntax")]
 mod word;
 #[cfg(feature = "syntax")]
 pub(crate) use word::{CallPlan, WordPlan};
@@ -682,6 +684,9 @@ impl<'a> Machine<'a> {
             }
             [a, b, I::Op(op), I::Return] => {
                 return op.borrowed(read(a)?, read(b)?);
+            }
+            [code @ .., I::Return] if matches!(code.last(), Some(I::Op(super::Op::Append))) => {
+                return text::join(code, read).map(Exit::Return);
             }
             _ => return None,
         };

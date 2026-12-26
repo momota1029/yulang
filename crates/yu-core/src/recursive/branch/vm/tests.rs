@@ -58,12 +58,30 @@ fn siblings_recover_the_callers_logical_depth_after_a_tail_chain() {
 }
 
 #[cfg(feature = "syntax")]
+fn scalar_body(code: Vec<I>) -> super::super::image::Body {
+    use super::super::{
+        Base, Union,
+        image::{Body, Entry},
+    };
+    Body {
+        code,
+        entries: std::array::from_fn(|i| {
+            (i == Base::Bool as usize).then(|| Entry {
+                returns: Union::ALL,
+                nominal: None,
+                calls: vec![],
+            })
+        })
+        .into(),
+    }
+}
+
+#[cfg(feature = "syntax")]
 #[test]
 fn direct_cells_agree_with_the_stack_machine() {
     use super::super::{
-        Base, Union,
+        Base,
         format::{Format, Kind},
-        image::{Body, Entry},
     };
     let exe = Program::compile(vec![countdown()])
         .unwrap()
@@ -138,19 +156,38 @@ fn direct_cells_agree_with_the_stack_machine() {
             I::Op(Op::Append),
             I::Return,
         ],
+        vec![
+            I::Push(Value::Text("(".into())),
+            I::Capture(3),
+            I::Op(Op::Append),
+            I::Push(Value::Text(", ".into())),
+            capture(),
+            I::Display,
+            I::Op(Op::Append),
+            I::Op(Op::Append),
+            I::Push(Value::Text(", ".into())),
+            I::Push(Value::float(-0.0)),
+            I::Display,
+            I::Op(Op::Append),
+            I::Push(Value::Text(")".into())),
+            I::Op(Op::Append),
+            I::Op(Op::Append),
+            I::Return,
+        ],
+        vec![
+            I::Capture(2),
+            I::Display,
+            I::Capture(3),
+            I::Display,
+            I::Op(Op::Append),
+            I::Push(Value::float(0.1)),
+            I::Display,
+            I::Op(Op::Append),
+            I::Return,
+        ],
     ];
     for code in cases {
-        let body = Body {
-            code,
-            entries: std::array::from_fn(|i| {
-                (i == Base::Bool as usize).then(|| Entry {
-                    returns: Union::ALL,
-                    nominal: None,
-                    calls: vec![],
-                })
-            })
-            .into(),
-        };
+        let body = scalar_body(code);
         for bit in [true, false] {
             for bias in [-1, 0, 1] {
                 let mut machine = Machine::default();
@@ -180,6 +217,38 @@ fn direct_cells_agree_with_the_stack_machine() {
                 assert!(machine.frames.is_empty());
             }
         }
+    }
+}
+
+#[cfg(feature = "syntax")]
+#[test]
+fn direct_join_rejects_tags_and_non_display_expressions_before_writing() {
+    let mut machine = Machine::default();
+    let tag = Key { owner: 3, tag: 1 };
+    machine.stack.push(Slot::Atom(Atom {
+        tag: Some(tag),
+        value: Value::Text("tagged".into()),
+    }));
+    let text = || I::Push(Value::Text("prefix".into()));
+    for mut code in [
+        vec![text(), I::Capture(0), I::Display],
+        vec![
+            text(),
+            I::Push(Value::Bit(false)),
+            I::Op(Op::Append),
+            text(),
+        ],
+        vec![text(), text(), I::Format(Box::default())],
+        vec![text(), I::Stop, text()],
+        vec![text(), I::Invoke(0), text()],
+        vec![text(), I::Jump(2), text()],
+        vec![text(), I::Op(Op::Append), text(), text()],
+        vec![text(), text(), text()],
+    ] {
+        code.extend([I::Op(Op::Append), I::Return]);
+        assert!(machine.direct(&scalar_body(code), 0).is_none());
+        assert_eq!(machine.stack.len(), 1);
+        assert_eq!(machine.stack[0].atom().unwrap().tag, Some(tag));
     }
 }
 
