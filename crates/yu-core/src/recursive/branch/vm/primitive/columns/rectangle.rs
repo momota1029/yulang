@@ -12,13 +12,15 @@ pub(crate) struct Rectangle {
 }
 
 pub(crate) fn rectangle(text: &str, sep: &str) -> Option<Rectangle> {
-    if let [byte] = sep.as_bytes()
-        && let Some(grid) = plain::read(text, *byte)
-    {
-        return Some(grid);
-    }
+    // Reject quoted input before allocating any speculative offsets,
+    // even if the first quote follows a large unquoted prefix.
     if sep.is_empty() || text.contains('"') {
         return None;
+    }
+    if let [byte] = sep.as_bytes()
+        && let Some(grid) = plain::unquoted(text, *byte)
+    {
+        return Some(grid);
     }
     if let [byte] = sep.as_bytes()
         && !matches!(byte, b'\r' | b'\n')

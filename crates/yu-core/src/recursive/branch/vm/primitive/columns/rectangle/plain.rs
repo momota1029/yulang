@@ -5,7 +5,7 @@ use super::{FieldRanges, Rectangle};
 
 // A miss retries the normal reader, including its handling of blank
 // rows. Only speculate once there is a full 4 KiB sample.
-pub(super) fn read(text: &str, sep: u8) -> Option<Rectangle> {
+pub(super) fn unquoted(text: &str, sep: u8) -> Option<Rectangle> {
     let bytes = text.as_bytes();
     if bytes.len() < 4096 || bytes.len() >= u32::MAX as usize || matches!(sep, b'\n' | b'\r' | b'"')
     {
@@ -77,8 +77,7 @@ fn delimiters(block: &[u8; 64], sep: u8) -> Option<u64> {
             let lines = _mm_cmpeq_epi8(data, _mm_set1_epi8(b'\n' as i8));
             let split = _mm_or_si128(fields, lines);
             let low = _mm_cmplt_epi8(data, _mm_set1_epi8(b'!' as i8));
-            let quote = _mm_cmpeq_epi8(data, _mm_set1_epi8(b'"' as i8));
-            reject = _mm_or_si128(reject, _mm_or_si128(quote, _mm_andnot_si128(split, low)));
+            reject = _mm_or_si128(reject, _mm_andnot_si128(split, low));
             hits |= (_mm_movemask_epi8(split) as u64) << (i * 16);
         }
         (_mm_movemask_epi8(reject) == 0).then_some(hits)
@@ -90,7 +89,7 @@ fn scalar(block: &[u8], sep: u8) -> Option<u64> {
     for (i, &byte) in block.iter().enumerate() {
         if byte == sep || byte == b'\n' {
             hits |= 1u64 << i;
-        } else if !byte.is_ascii() || byte <= b' ' || byte == b'"' {
+        } else if !byte.is_ascii() || byte <= b' ' {
             return None;
         }
     }
@@ -106,7 +105,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_byte_lane_validates_separators_quotes_and_high_bytes() {
+    fn every_byte_lane_validates_separators_whitespace_and_high_bytes() {
         for sep in [b',', b' ', b'\t', b'\0', 127] {
             for i in 0..64 {
                 let mut block = [b'x'; 64];
@@ -158,7 +157,9 @@ mod tests {
             "x,b ",
         ] {
             let s = format!("{}{suffix}", "a,b\n".repeat(1025));
-            assert!(read(&s, b',').is_none());
+            if !s.contains('"') {
+                assert!(unquoted(&s, b',').is_none());
+            }
             let strings = |r: Rectangle| {
                 (
                     r.width,
