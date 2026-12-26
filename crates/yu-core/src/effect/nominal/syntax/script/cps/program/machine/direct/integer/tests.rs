@@ -92,3 +92,100 @@ say "after""#;
         RuntimeError::Abort("division by zero".into())
     );
 }
+
+fn two_argument_path(p: &Program, n: i64, s: i64) -> Path {
+    let start = p
+        .functions
+        .iter()
+        .find(|f| f.charged && f.arity == 2)
+        .unwrap()
+        .pc;
+    let end = start
+        + p.code[start..]
+            .iter()
+            .position(|op| matches!(op, Instr::Call { tail: true, .. }))
+            .unwrap();
+    Path::read(p, start, end, &[Word::Int(n), Word::Int(s)]).unwrap()
+}
+
+#[test]
+fn counted_folds_commit_only_whole_steps_in_source_order() {
+    let lib = Prelude::standard().unwrap();
+    for (guard, advance, body, inputs) in [
+        (
+            "n > 0",
+            "n-1",
+            "s + builtin::int_div n (-7) + builtin::int_mod (-n) 13",
+            &[(0, 5), (1, 3), (10001, 7), (93, i64::MIN + 50)][..],
+        ),
+        (
+            "n < 12",
+            "n+3",
+            "s - builtin::int_mod (3*n) (-5) + n",
+            &[(-71, 5), (10, 2), (12, i64::MAX), (i64::MIN, 0)],
+        ),
+        (
+            "n > 0",
+            "n-1",
+            "s + n - n",
+            &[(17, 9), (17, i64::MAX - 13), (1, i64::MAX)],
+        ),
+        (
+            "n < 0",
+            "n+1",
+            "s + builtin::int_div n (-1)",
+            &[(i64::MIN, 1), (-7, 0)],
+        ),
+        (
+            "n < 0",
+            "n+1",
+            "s + builtin::int_mod n (-1)",
+            &[(i64::MIN, 1)],
+        ),
+        (
+            "n > 0",
+            "n+1",
+            "s + n + builtin::int_mod (2*n) 7",
+            &[(i64::MAX / 2, -(i64::MAX / 2))],
+        ),
+        ("n > 0", "n-1", "s + builtin::int_mod n 0", &[(14, 0)]),
+        ("n > 0", "n+2", "s + n", &[(i64::MAX, -1)]),
+    ] {
+        let source = format!(
+            "my walk (n:int) (s:int):int = if {guard}: walk ({advance}) ({body}) else: s\nsay: walk 1 0"
+        );
+        let program = lib.compile_cps_program_at(source.into(), None).unwrap();
+        let p = &program.0;
+        for &(n, s) in inputs {
+            let decode = || two_argument_path(p, n, s);
+            let mut reference = decode();
+            let mut folded = decode();
+            let steps = reference.portable::<true>();
+            assert_eq!(
+                sum::run::<true>(&mut folded),
+                Some(steps),
+                "{body} at {n}, {s}"
+            );
+            assert_eq!(
+                folded.values[..2],
+                reference.values[..2],
+                "{body} at {n}, {s}"
+            );
+        }
+    }
+}
+
+#[test]
+fn varying_divisors_are_not_literals() {
+    let source = r#"my step (n:int) (s:int):int =
+    if n > 0: step (n-1) (s + builtin::int_div n s)
+    else: s
+say: step 19 2"#;
+    let program = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(source.into(), None)
+        .unwrap();
+    let mut path = two_argument_path(&program.0, 19, 2);
+    assert_eq!(sum::run::<true>(&mut path), None);
+    assert_eq!(path.values[..2], [19, 2]);
+}

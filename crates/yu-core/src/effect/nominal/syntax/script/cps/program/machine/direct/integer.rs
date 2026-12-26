@@ -6,6 +6,7 @@ use super::*;
 mod native;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 pub(in super::super) use native::Cache;
+mod sum;
 #[cfg(test)]
 mod tests;
 
@@ -50,10 +51,16 @@ pub(super) fn repeat<const TRACE: bool>(
     let Some(mut path) = Path::read(p, start, end, params) else {
         return;
     };
-    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-    let count = native::run::<TRACE>(&mut path, start, end, lanes);
-    #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
-    let count = path.portable::<TRACE>();
+    let count = sum::run::<TRACE>(&mut path).unwrap_or_else(|| {
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        {
+            native::run::<TRACE>(&mut path, start, end, lanes)
+        }
+        #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
+        {
+            path.portable::<TRACE>()
+        }
+    });
     for (word, &x) in params.iter_mut().zip(&path.values) {
         *word = Word::Int(x);
     }
