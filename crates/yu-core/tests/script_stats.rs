@@ -50,10 +50,10 @@ mod bioc_missing;
 mod bioc_neighbors;
 #[path = "script_stats/bioc_pca_graphics.rs"]
 mod bioc_pca_graphics;
-#[path = "script_stats/bioc_products.rs"]
-mod bioc_products;
 #[path = "script_stats/bioc_procrustes.rs"]
 mod bioc_procrustes;
+#[path = "script_stats/bioc_products.rs"]
+mod bioc_products;
 #[path = "script_stats/bioc_randomized.rs"]
 mod bioc_randomized;
 #[path = "script_stats/bioc_series.rs"]
