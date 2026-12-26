@@ -2820,6 +2820,8 @@ run_cmd do
 #print axioms Yulang.Statistics.Tables.cycle
 #print axioms Yulang.Statistics.DataFrame.cell_gather
 #print axioms Yulang.Statistics.DataFrame.compose
+#print axioms Yulang.Statistics.DataFrame.cell_zip
+#print axioms Yulang.Statistics.DataFrame.zip_gather
 #print axioms Yulang.Statistics.DataFrame.members
 #print axioms Yulang.Statistics.DataFrame.refine
 #print axioms Yulang.Statistics.DataFrame.probe

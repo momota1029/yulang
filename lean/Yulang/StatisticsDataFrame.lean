@@ -35,6 +35,27 @@ theorem compose (c : Column I A) (p : J → Option I) (q : H → Option J)
   rw [cell_gather, cell_gather]
   cases q h <;> simp [cell_gather]
 
+/-- The two columns have the same validated row domain. Their element
+types and the type of the computed column can all be different. -/
+def zipPresent {B C : Type} (a : Column I A) (b : Column I B) (f : A → B → C)
+    (pad : C) : Column I C :=
+  let mask := fun i => a.present i && b.present i
+  ⟨fun i => if mask i then f (a.values i) (b.values i) else pad, mask⟩
+
+theorem cell_zip {B C : Type} (a : Column I A) (b : Column I B) (f : A → B → C)
+    (pad : C) (i : I) :
+    cell (zipPresent a b f pad) i =
+      (cell a i).bind (fun x => (cell b i).map (f x)) := by
+  cases ha : a.present i <;> cases hb : b.present i <;> simp [cell, zipPresent, ha, hb]
+
+/-- Reordering or repeating rows before a pointwise calculation gives
+the same observations, including rows introduced by an outer join. -/
+theorem zip_gather {B C : Type} (a : Column I A) (b : Column I B) (f : A → B → C)
+    (p : J → Option I) (x : A) (y : B) (z : C) (j : J) :
+    cell (zipPresent (gather a p x) (gather b p y) f z) j =
+      cell (gather (zipPresent a b f z) p z) j := by
+  cases h : p j <;> simp [cell_zip, cell_gather, h]
+
 /-- Grouping by codes retains exactly the members of the original key,
 in encounter order. For grouping, K can include missing components. -/
 theorem members [DecidableEq K] (key : I → K) (code : I → Nat)

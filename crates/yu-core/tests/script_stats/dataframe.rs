@@ -8,6 +8,8 @@ mod missing;
 mod reshape;
 #[path = "dataframe/responses.rs"]
 mod responses;
+#[path = "dataframe/series.rs"]
+mod series;
 
 #[test]
 fn csv_decodes_once_with_exact_identifiers_and_typed_missing_cells() {
