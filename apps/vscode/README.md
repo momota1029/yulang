@@ -7,9 +7,9 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
-## Work with LaTeX in 0.3.18
+## Work with LaTeX in 0.3.19
 
-[Get the VSIX for your extension host](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.17).
+[Get the VSIX for your extension host](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.18).
 For TeX input, install [Fuzukue 3 preview.14 or later](https://github.com/momota1029/fuzukue/releases/tag/v3.0.0-preview.14)
 on that host as well. The extension finds its bundled `fuzukue-v3-server`
 in the default installation directory. Set `yumark.sync.serverPath` to the
@@ -47,7 +47,19 @@ Replaced originals are kept under `Fuzukue-backups/`.
 - `yumark.sync.onSave` defaults to false. Turn it on for two-way sync on
   save of an existing pair. It never creates a new pair on save.
 - Sync operates on local files. You decide which changes to commit or share.
-  [Workflow and limits](https://github.com/momota1029/fuzukue/blob/v3.0.0-preview.14/docs/tex-sync.md)
+  [Workflow and limits](https://github.com/momota1029/fuzukue/blob/main/docs/tex-sync.md)
+
+## New in 0.3.19
+
+The preview includes Latin Modern Mono for inline code. In an AMS article,
+named sizes follow the document's base size. With an 11pt body,
+`\small[Example]` prints at 10pt. The same size command survives LaTeX export.
+
+Use `\section_title(toc=true)[Preface]` for a starred heading with an
+explicit contents entry. To edit a short contents title independently,
+use `\section_title(toc_title="Guide")[A reader's guide]`. A literal colon
+at the end of a line immediately after a command needs a separator, as in
+`\bib_at("paper", "Introduction");:`. The colon then prints as punctuation.
 
 ## New in 0.3.15
 

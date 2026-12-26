@@ -2,7 +2,7 @@
   "name": "yulang-yumark",
   "displayName": "Yulang and Yumark",
   "description": "Edit Yulang and typeset Yumark manuscripts with a live Canvas preview and PDF export.",
-  "version": "0.3.18",
+  "version": "0.3.19",
   "publisher": "momota1029",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/momota1029/yulang", "directory": "apps/vscode" },
