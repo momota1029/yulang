@@ -587,6 +587,31 @@ my f = t.landmark_isomap_neighbors ids 2
 
     checks = []
     for call, suffix in [
+        ("r.perplexity_weights 1.5", ".weights"), ("x.tsne_probabilities 2", ".joint"),
+        ("d.tsne_probabilities_distances 2.5", ".bandwidths"),
+        ("y.student_probabilities", ""), ("x.tsne 43 2 2 3", ".coordinates"),
+        ("d.tsne_distances 61 2.5 1 5", ".contributions"), ("p.tsne_matrix", ""),
+        ("p.tsne_objective y", ".gradient"), ("p.tsne_from plan 3 y", ".velocity"),
+        ("p.tsne_seeded plan 11 3 4", ".coordinates"), ("p.fit_tsne 13 2 3", ".cost"),
+        ("f.resume_tsne 2", ".gains"),
+    ]:
+        check("tsne", call, suffix=suffix)
+    check("tsne", "p.show", '"tsne_affinities(points=5, perplexity=2.5)"')
+    check("tsne", "f.show", '"tsne_fit(points=5, axes=2, iterations=1)"')
+    yield "tsne", """
+use std::bioc::tsne::*
+use std::stats::distance::*
+my r = [1.0,2.0,3.0]
+my x = [[0.0],[1.0],[2.0],[3.0],[4.0]]
+my d = with_metric euclidean x
+my y = [[0.0,0.0],[0.0,0.2],[0.2,-0.1],[-0.5,-0.4],[1.0,0.1]]
+my p = x.tsne_probabilities 2.5
+my plan = tsne_options(learning_rate=0.5,2)
+my f = p.tsne_from plan 1 y
+""", checks
+
+    checks = []
+    for call, suffix in [
         ("g.walk_probabilities 2 [0,2,0]", ".realize"), ("g.walktrap_merges 2", ".left"),
         ("g.walktrap", ".membership"), ("g.walktrap_steps 3", ".scores"),
         ("g.walktrap_at 0.2 1", ".score"), ("g.walktrap_sweep 2 [0.0,4.0]", "[1].sizes"),

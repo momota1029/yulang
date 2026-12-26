@@ -93,4 +93,52 @@ theorem attach {A : Type} (edges : List A) (link route : A → Nat)
   · rintro ⟨a, ha, h⟩
     exact Nat.le_trans (best a ha) h
 
+variable {K : Type} [Lean.Grind.CommRing K]
+
+-- Remove the squared distance to the nearest observation. Common
+-- exponential factors in numerator and denominator cancel.
+theorem gaussian_gap (d near : K) :
+    (d - near) * (d + near) = d*d - near*near := by
+  grind
+
+theorem common_weight (a total factor inv shifted : K)
+    (h : total * inv = 1) (h' : factor * total * shifted = 1) :
+    factor * a * shifted = a * inv := by
+  grind
+
+theorem joint_mass (n forward reverse scale : K) (a : forward = n)
+    (b : reverse = n) (h : (2 * n) * scale = 1) :
+    (forward + reverse) * scale = 1 := by
+  grind
+
+-- A strict triangle stores just one copy of each Student numerator.
+theorem double_triangle (weights : List K) :
+    (weights.map (fun x => x + x)).sum = 2 * weights.sum := by
+  induction weights with
+  | nil => simp; grind
+  | cons w ws ih =>
+    simp only [List.map_cons, List.sum_cons, ih]
+    grind
+
+theorem opposite_forces (x y p q w : K) :
+    4 * (p - q) * w * (x - y) + 4 * (p - q) * w * (y - x) = 0 := by
+  grind
+
+theorem translation_invariant (x y center : K) :
+    ((x - center) - (y - center))^2 = (x - y)^2 := by
+  grind
+
+-- The hypothesis is the whole state, including the iteration, gains,
+-- velocity and the fixed schedule. Restarting from positions alone
+-- does not satisfy it.
+def updates {S : Type} (step : S → S) (s : S) : Nat → S
+  | 0 => s
+  | k + 1 => step (updates step s k)
+
+theorem continue_updates {S : Type} (step : S → S) (s : S) (a b : Nat) :
+    updates step s (a + b) = updates step (updates step s a) b := by
+  induction b with
+  | zero => rfl
+  | succ b ih => exact congrArg step ih
+
 end Yulang.BiocManifold

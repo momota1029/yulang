@@ -66,6 +66,8 @@ mod bioc_stability;
 mod bioc_storage;
 #[path = "script_stats/bioc_summaries.rs"]
 mod bioc_summaries;
+#[path = "script_stats/bioc_tsne.rs"]
+mod bioc_tsne;
 #[path = "script_stats/bioc_vectors.rs"]
 mod bioc_vectors;
 #[path = "script_stats/bioc_views.rs"]

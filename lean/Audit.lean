@@ -3604,6 +3604,13 @@ run_cmd do
 #print axioms Yulang.BiocManifold.relax
 #print axioms Yulang.BiocManifold.coincident_link
 #print axioms Yulang.BiocManifold.attach
+#print axioms Yulang.BiocManifold.gaussian_gap
+#print axioms Yulang.BiocManifold.common_weight
+#print axioms Yulang.BiocManifold.joint_mass
+#print axioms Yulang.BiocManifold.double_triangle
+#print axioms Yulang.BiocManifold.opposite_forces
+#print axioms Yulang.BiocManifold.translation_invariant
+#print axioms Yulang.BiocManifold.continue_updates
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

@@ -6,6 +6,7 @@ use std::stats::*
 use std::stats::numeric::{*, ratio}
 use std::stats::distance::{*, points, distance_reader, valid_distance}
 use std::stats::order::{*, stable_order}
+use std::stats::multivariate::{*, matrix_dimensions}
 
 pub role EmbeddingDiagnostics 'm:
     pub m.embedding_quality k display = embedding_quality k display m
@@ -21,6 +22,30 @@ pub role EmbeddingDiagnostics 'm:
     pub m.neighbor_overlap display = neighbor_overlap display m
     pub m.find_knn_distances k = find_knn_distances k m
 impl EmbeddingDiagnostics 'm
+
+// Keep range reduction short for large negative arguments. Rare
+// neighbors can still carry subnormal weights.
+our decay x =
+    if x > 745.1332191019411: 0.0
+    else if x > 16.0:
+        my t = exponential (-x/64.0)
+        my eighth = square: square: square t
+        square: square: square eighth
+    else: exponential (-x)
+
+// Iterative layouts update individual coordinates in a flat buffer.
+our layout (rows:list (list float)) =
+    my (n,d) = matrix_dimensions rows
+    my $data:array float = [..(0..<(n*d)).map: \_ -> 0.0]
+    for i in 0..<n:
+        my row = rows[i]
+        for j in 0..<d: &data[i*d+j] = row[j]
+    {n:n,d:d,data:$data}
+
+our coordinate_rows n d (data:array float) =
+    my row i:array float = [..(0..<d).map: \j -> data[i*d+j]]
+    my rows:array (array float) = [..(0..<n).map row]
+    rows
 
 pub struct embedding_report {
     k:int, ids:array int, subjects:int, shared:array int,

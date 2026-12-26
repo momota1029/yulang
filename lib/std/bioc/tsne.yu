@@ -1,0 +1,336 @@
+// Exact t-SNE. Pair arrays store a single orientation of the strict
+// upper triangle in the order used by stats::distance.
+use std::bioc::manifold::{*, decay, layout, coordinate_rows}
+use std::stats::{*, accumulate}
+use std::stats::numeric::*
+use std::stats::order::{*, stable_order}
+use std::stats::distance::{*, distance_reader, packed_distances, slot, points, valid_distance}
+use std::stats::sample::*
+
+pub role TSNE 'm:
+    pub m.perplexity_weights target = perplexity_weights target m
+    pub m.tsne_probabilities target = tsne_probabilities target m
+    pub m.tsne_probabilities_distances target = tsne_probabilities_distances target m
+    pub m.student_probabilities = student_probabilities m
+    pub m.tsne seed target dimensions steps = tsne seed target dimensions steps m
+    pub m.tsne_distances seed target dimensions steps = tsne_distances seed target dimensions steps m
+impl TSNE 'm
+
+my zeros (n:int):array float = [..(0..<n).map: \_ -> 0.0]
+my pair_count n = builtin::int_div (n*(n-1)) 2
+
+my validate_target (p:float) count =
+    if not (finite p) or p < 1.0 or p > 1.0*count:
+        builtin::abort "bioc: perplexity outside the neighbor count"
+
+// Subtract the smallest square before exponentiating. Choose the
+// first radius reaching the desired count as a unit, so large or
+// tiny distances need never be squared in the original units.
+my energies (ds:list float) target =
+    my order = stable_order ds
+    my low = ds[order[0]]
+    my $pivot = low
+    for i in 0..<builtin::length ds:
+        if 1.0+i < target: next
+        &pivot = ds[order[i]]
+        last
+    my pivot = $pivot
+    my gap = if pivot == low: 0.0 else: ((pivot-low)/pivot)*(1.0+low/pivot)
+    my scaled d =
+        if d == low: 0.0
+        else if gap == 0.0: 1.0
+        else: (((d-low)/pivot)*(d/pivot+low/pivot))/gap
+    my values:array float = [..ds.map scaled]
+    {unit:pivot,gap:gap,values:values}
+
+// H = log(sum w) + E[energy]. Its derivative with respect to log
+// precision is -Var[energy]. Safeguard the Newton step by bracketing.
+my moments (distances:array float) beta =
+    my $s = 0.0
+    my $u = 0.0
+    my $v = 0.0
+    for d in distances:
+        my e = d*beta
+        my w = decay e
+        if w == 0.0: next
+        &s += w
+        &u += w*e
+        &v += w*e*e
+    my m = $u/$s
+    {entropy:ln($s)+m,variance:$v/$s-m*m,total:$s}
+
+my precision target values =
+    my goal = ln target
+    my $lo = 0.0
+    my $hi = 1.0/0.0
+    my $b = 1.0
+    my $total = 0.0
+    my $error = 0.0
+    for _ in 0..<128:
+        my a = moments values $b
+        &total = a.total
+        &error = a.entropy-goal
+        if magnitude $error < 2.0e-13: last
+        if $error > 0.0: &lo = $b
+        else: &hi = $b
+        my guess = if a.variance > 0.0: $b*(1.0+$error/a.variance) else: -1.0
+        if $lo < guess and guess < $hi and guess < 4.0*$b and guess > 0.25*$b:
+            &b = guess
+        else if finite $hi: &b = ($lo+$hi)*0.5
+        else: &b *= 2.0
+    if not (magnitude $error < 2.0e-13): builtin::abort "bioc: unresolved perplexity"
+    {beta:$b,total:$total,effective:exponential(goal+$error)}
+
+my weights target (ds:list float) =
+    my n = builtin::length ds
+    if target == 1.0*n:
+        my probs:array float = [..ds.map: \_ -> 1.0/n]
+        {weights:probs,bandwidth:nil,effective:target}
+    else:
+        my row = energies ds target
+        if row.gap == 0.0:
+            // Tied minima impose a lower bound on the perplexity.
+            my count a d = if d == 0.0: a+1 else: a
+            my m = row.values.fold 0 count
+            my probs:array float = [..row.values.map: \d -> if d == 0.0: 1.0/m else: 0.0]
+            {weights:probs,bandwidth:just 0.0,effective:1.0*m}
+        else:
+            my fitted = precision target row.values
+            my scale = row.unit*(root: 0.5*row.gap/fitted.beta)
+            if not (finite scale) or scale == 0.0: builtin::abort "bioc: bandwidth outside float range"
+            my p d = (decay (fitted.beta*d))/fitted.total
+            my probs:array float = [..row.values.map p]
+            {weights:probs,bandwidth:just scale,effective:fitted.effective}
+
+pub perplexity_weights target (ds:list float) =
+    validate_target target (builtin::length ds)
+    for d in ds: valid_distance d
+    weights target ds
+
+pub struct tsne_affinities {
+    size:int, target:float, bandwidths:array (opt float), effective:array float,
+    joint:array float
+} with:
+    pub p.tsne_matrix = tsne_matrix p
+    pub p.tsne_objective coordinates = tsne_objective coordinates p
+    pub p.tsne_from plan steps initial = tsne_from plan steps initial p
+    pub p.tsne_seeded plan seed dimensions steps = tsne_seeded plan seed dimensions steps p
+    pub p.fit_tsne seed dimensions steps = fit_tsne seed dimensions steps p
+    impl Display:
+        pub p.show = "tsne_affinities(points=%{p.size}, perplexity=%{p.target})"
+
+pub tsne_probabilities_distances (target:float) space =
+    my n = space.point_count
+    validate_target target (n-1)
+    my table = packed_distances n (distance_reader space)
+    my $joint = zeros (pair_count n)
+    my $sigma:array (opt float) = [..(0..<n).map: \_ -> nil]
+    my $effective = zeros n
+    for i in 0..<n:
+        my id h = if h < i: h else: h+1
+        my ds:array float = [..(0..<(n-1)).map: \h -> table.at i (id h)]
+        my fit = weights target ds
+        &sigma[i] = fit.bandwidth
+        &effective[i] = fit.effective
+        for h in 0..<(n-1):
+            &joint[slot n i (id h)] += fit.weights[h]/(2.0*n)
+    tsne_affinities {size:n,target:target,bandwidths:$sigma,effective:$effective,joint:$joint}
+
+pub tsne_probabilities target data = tsne_probabilities_distances target: points data
+
+my matrix n (triangle:array float) =
+    my cell i j = if i == j: 0.0 else: triangle[slot n i j]
+    my row i:array float = [..(0..<n).map (cell i)]
+    my rows:array (array float) = [..(0..<n).map row]
+    rows
+
+pub tsne_matrix (p:tsne_affinities) =
+    validate p
+    matrix p.size p.joint
+
+my validate (p:tsne_affinities) =
+    my n = p.size
+    validate_target p.target (n-1)
+    if not (builtin::length p.joint == pair_count n): builtin::abort "bioc: wrong t-SNE pair count"
+    for x in p.joint:
+        if x < 0.0: builtin::abort "bioc: negative t-SNE probability"
+    if magnitude ((sum p.joint)-0.5) > 1.0e-10: builtin::abort "bioc: invalid t-SNE probability mass"
+
+my student n d (x:array float) =
+    my $weights = zeros (pair_count n)
+    my $offset = 0
+    my $sum = 0.0
+    for i in 0..<n:
+        my a = i*d
+        for j in (i+1)..<n:
+            my b = j*d
+            my $s = 0.0
+            if d == 2:
+                my u = x[a]-x[b]
+                my v = x[a+1]-x[b+1]
+                &s = u*u+v*v
+            else:
+                for h in 0..<d:
+                    my diff = x[a+h]-x[b+h]
+                    &s += diff*diff
+            my weight = 1.0/(1.0+$s)
+            if not (weight > 0.0): builtin::abort "bioc: t-SNE squared distance overflow"
+            &weights[$offset] = weight
+            &sum += weight
+            &offset += 1
+    {weights:$weights,total:2.0*$sum}
+
+pub student_probabilities coordinates =
+    my a = layout coordinates
+    if a.n < 2: builtin::abort "bioc: need two t-SNE points"
+    my q = student a.n a.d a.data
+    my triangle:array float = [..q.weights.map: \w -> w/q.total]
+    matrix a.n triangle
+
+// Evaluate a pair once and add opposite forces. Exaggeration applies
+// only to attraction. The Student kernel has one degree of freedom.
+my forces n d (x:array float) (joint:array float) q strength =
+    my $g = zeros (n*d)
+    my $offset = 0
+    for i in 0..<n:
+        my a = i*d
+        for j in (i+1)..<n:
+            my b = j*d
+            my weight = q.weights[$offset]
+            my coefficient = 4.0*(strength*joint[$offset]-weight/q.total)*weight
+            for h in 0..<d:
+                my change = coefficient*(x[a+h]-x[b+h])
+                &g[a+h] += change
+                &g[b+h] -= change
+            &offset += 1
+    $g
+
+// Per-row contributions to the ordinary KL divergence, including
+// while early exaggeration is active. A row contribution may be negative.
+my losses n (joint:array float) q =
+    my $costs = zeros n
+    my $offset = 0
+    my normal = ln q.total
+    for i in 0..<n:
+        for j in (i+1)..<n:
+            my p = joint[$offset]
+            if p > 0.0:
+                my value = p*(ln(p)-ln(q.weights[$offset])+normal)
+                &costs[i] += value
+                &costs[j] += value
+            &offset += 1
+    $costs
+
+my checked_layout n coordinates =
+    my a = layout coordinates
+    if not (a.n == n): builtin::abort "bioc: wrong t-SNE coordinate count"
+    a
+
+pub tsne_objective coordinates (p:tsne_affinities) =
+    validate p
+    my a = checked_layout p.size coordinates
+    my q = student a.n a.d a.data
+    my costs = losses a.n p.joint q
+    my g = forces a.n a.d a.data p.joint q 1.0
+    {cost:sum costs,contributions:costs,gradient:coordinate_rows a.n a.d g}
+
+pub struct tsne_plan {
+    warmup:int, learning_rate:float, exaggeration:float, momentum:float, final_momentum:float
+}
+
+my checked (plan:tsne_plan) =
+    if plan.warmup < 0: builtin::abort "bioc: negative t-SNE warmup"
+    positive plan.learning_rate
+    positive plan.exaggeration
+    probability plan.momentum
+    probability plan.final_momentum
+    plan
+
+pub tsne_options({learning_rate=50.0, exaggeration=12.0, momentum=0.5, final_momentum=0.8}, warmup:int) =
+    checked: tsne_plan {warmup:warmup,learning_rate:learning_rate,exaggeration:exaggeration,
+        momentum:momentum,final_momentum:final_momentum}
+
+pub struct tsne_fit {
+    coordinates:array (array float), dimensions:int, iterations:int, cost:float,
+    contributions:array float, seed:opt int, affinities:tsne_affinities,
+    plan:tsne_plan, velocity:array float, gains:array float
+} with:
+    pub f.resume_tsne steps = resume_tsne steps f
+    impl Display:
+        pub f.show = "tsne_fit(points=%{f.affinities.size}, axes=%{f.dimensions}, iterations=%{f.iterations})"
+
+my sign x = if x < 0.0: -1 else if x > 0.0: 1 else: 0
+
+// Gains respond to each coordinate separately. Keep the uncentered
+// velocities alongside the centered points to continue the same run.
+my train (p:tsne_affinities) (plan:tsne_plan) seed start (steps:int) d
+        (data:array float) (velocity:array float) (gains:array float) =
+    if steps < 0: builtin::abort "bioc: negative t-SNE step count"
+    checked plan
+    validate p
+    my n = p.size
+    my len = n*d
+    my $x = data
+    my $v = velocity
+    my $gains = gains
+    for iteration in start..<(start+steps):
+        my early = iteration < plan.warmup
+        my strength = if early: plan.exaggeration else: 1.0
+        my momentum = if early: plan.momentum else: plan.final_momentum
+        my q = student n d $x
+        my gradient = forces n d $x p.joint q strength
+        my $center = zeros d
+        for i in 0..<n:
+            for j in 0..<d:
+                my h = i*d+j
+                my g = gradient[h]
+                my v = $v[h]
+                my old = $gains[h]
+                my gain = if sign g == sign v: 0.8*old else: old+0.2
+                &gains[h] = if gain < 0.01: 0.01 else: gain
+                &v[h] = momentum*v-plan.learning_rate*$gains[h]*g
+                &x[h] += $v[h]
+                &center[j] += $x[h]
+        for j in 0..<d: &center[j] = $center[j]/n
+        for i in 0..<n:
+            for j in 0..<d: &x[i*d+j] -= $center[j]
+    check_values $x
+    my costs = losses n p.joint (student n d $x)
+    tsne_fit {coordinates:coordinate_rows n d $x,dimensions:d,iterations:start+steps,
+        cost:sum costs,contributions:costs,seed:seed,affinities:p,plan:plan,
+        velocity:$v,gains:$gains}
+
+my begin plan seed steps d data (p:tsne_affinities) =
+    my len = p.size*d
+    my gains:array float = [..(0..<len).map: \_ -> 1.0]
+    train p plan seed 0 steps d data (zeros len) gains
+
+pub tsne_from plan steps initial (p:tsne_affinities) =
+    my a = checked_layout p.size initial
+    begin plan nil steps a.d a.data p
+
+pub tsne_seeded plan seed (dimensions:int) steps (p:tsne_affinities) =
+    if dimensions < 1: builtin::abort "bioc: invalid t-SNE dimensions"
+    my draws = rnorm seed (dimensions*p.size)
+    my data:array float = [..draws.values.map: \z -> 0.0001*z]
+    begin plan (just draws.seed) steps dimensions data p
+
+pub fit_tsne seed dimensions (steps:int) (p:tsne_affinities) =
+    my warmup = if steps < 1000: builtin::int_div steps 4 else: 250
+    my rate = if p.size > 2400: p.size/48.0 else: 50.0
+    tsne_seeded (tsne_options(learning_rate=rate,warmup)) seed dimensions steps p
+
+pub tsne seed target dimensions steps data =
+    fit_tsne seed dimensions steps: tsne_probabilities target data
+
+pub tsne_distances seed target dimensions steps space =
+    fit_tsne seed dimensions steps: tsne_probabilities_distances target space
+
+pub resume_tsne steps (f:tsne_fit) =
+    my a = checked_layout f.affinities.size f.coordinates
+    if f.iterations < 0 or not (a.d == f.dimensions and builtin::length f.velocity == a.n*a.d
+        and builtin::length f.gains == a.n*a.d):
+        builtin::abort "bioc: invalid t-SNE state"
+    check_values f.velocity
+    for gain in f.gains: positive gain
+    train f.affinities f.plan f.seed f.iterations steps a.d a.data f.velocity f.gains
