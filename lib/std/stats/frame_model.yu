@@ -1,0 +1,64 @@
+// Retain the same table_design and model_sample as the raw-table API.
+// Only the selected model columns cross into a row-oriented matrix.
+use std::stats::dataframe::{*, frame_numbers, frame_positions, true_positions}
+use std::stats::design::*
+use std::stats::model_data::{*, learn_design, assemble_design}
+use std::stats::prediction::*
+
+pub role FrameModels 'd:
+    pub d.model_sample response numeric categorical = frame_sample response numeric categorical d
+    pub d.model_contrasts coding response numeric categorical =
+        frame_contrasts coding response numeric categorical d
+    pub d.design_for design = frame_design_rows design d
+    pub d.predict_using model design = frame_predictions model design d
+    pub d.prediction_column name model design = frame_prediction_column name model design d
+
+impl FrameModels 'd
+
+my numbers(ids: list int, j: int, d: data_frame) =
+    my xs = frame_numbers d.columns[j]
+    ids.map: \i -> xs[i]
+
+my predictors ids (numeric: list int) (categorical: list int) (d: data_frame) =
+    my label j =
+        my xs = (frame_strings j d).values
+        ids.map: \i -> xs[i]
+    {columns:numeric.map(\j -> numbers ids j d),labels:categorical.map label}
+
+pub frame_contrasts coding (response: int) (numeric: list int) (categorical: list int) (d: data_frame) =
+    my inputs = numeric+categorical
+    my ids = true_positions: frame_complete_mask ([response]+inputs) d
+    my n = builtin::length ids
+    if n == 0: builtin::abort "stats: no complete model rows"
+    my y = numbers ids response d
+    my x = predictors ids numeric categorical d
+    my names = inputs.map: \j -> d.columns[j].name
+    my design = learn_design coding names numeric categorical x.labels
+    my rows = assemble_design design n x.columns x.labels
+    model_sample {design:design,total:d.nrows,indices:ids,rows:rows,y:y}
+
+pub frame_sample response numeric categorical d =
+    frame_contrasts (\_ k -> treatment_contrasts 0 k) response numeric categorical d
+
+// Match the training headers, not their old positions. An intercept-only
+// model uses every row of the new frame without asking for a response.
+pub frame_design_rows(design: table_design, d: data_frame) =
+    my js = frame_positions design.names d
+    my width = builtin::length js
+    my ids:list int =
+        if width == 0: [..(0..<d.nrows)]
+        else: true_positions: frame_complete_mask js d
+    my numeric = (0..<design.numeric).map: \j -> js[j]
+    my categorical = (design.numeric..<width).map: \j -> js[j]
+    my x = predictors ids numeric categorical d
+    my rows = assemble_design design (builtin::length ids) x.columns x.labels
+    {indices:ids,rows:rows}
+
+pub frame_predictions model design d =
+    my block = frame_design_rows design d
+    {indices:block.indices,values:predict_rows model block.rows}
+
+pub frame_prediction_column name model design (d: data_frame) =
+    my result = frame_predictions model design d
+    my col = restore_column d.nrows result.indices result.values
+    masked_float_column name col.values col.present

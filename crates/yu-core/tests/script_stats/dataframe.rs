@@ -1,4 +1,4 @@
-use super::{RunError, execute, roots};
+use super::{RunError, close, execute, roots};
 
 #[test]
 fn csv_decodes_once_with_exact_identifiers_and_typed_missing_cells() {
@@ -349,6 +349,96 @@ my b = dataframe [int_column "id" [1,2],float_column "value" [1.0,2.0]]"#,
             ("a.join_full [0] [0] a", "duplicate column"),
             ("a.join_anti [0,1] [1,1] b", "repeated column"),
             ("a.join_semi [0] [2] b", "column index"),
+        ],
+    );
+}
+
+#[test]
+fn typed_model_uses_complete_training_rows_and_restores_predictions_in_test_order() {
+    let source = r#"use std::stats::dataframe::*
+use std::stats::frame_model::*
+use std::stats::model::*
+use std::stats::prediction::*
+use std::stats::design::*
+my t = delimited_frame "," [int_type,float_type,str_type] "y,x,group\n3,0,A\n1,0,B\n5,1,A\n4,1,B\n7,2,A\n7,2,B\n9,3,A\n10,3,B\n15,NA,A\nNA,2,C"
+my s = (t.model_sample 0 [1] [2]).interact 1 2
+my fit = s.fit lm
+my test = delimited_frame "," [str_type,int_type] "group,x\nA,4\nNA,2\nB,1\nA,NA"
+my pred = test.predict_using (as_predictor fit) s.design
+my output = test.with_column: test.prediction_column "fit" (as_predictor fit) s.design
+s.total
+s.indices[7]
+builtin::length s.design.levels[0]
+s.design.width
+s.design.products[0][1]
+fit.coefficients[0]
+fit.coefficients[1]
+fit.coefficients[2]
+fit.coefficients[3]
+pred.indices[1]
+pred.values[0]
+pred.values[1]
+(output.floats 2).missing_count
+(output.floats 2).values[2]
+(test.design_for s.design).rows[1][2]
+builtin::length (t.model_sample 0 [] []).indices
+builtin::length (test.design_for (t.model_sample 0 [] []).design).indices
+(t.model_contrasts (\j k -> sum_contrasts k) 0 [1] [2]).rows[0][1]
+builtin::length ((test.take_rows []).design_for s.design).indices"#;
+    // A has y=3+2x. B has y=1+3x, so the interaction is one.
+    close(
+        source,
+        &[
+            10., 7., 2., 3., 1., 3., 2., -2., 1., 2., 11., 4., 2., 4., 1., 9., 4., 1., 0.,
+        ],
+    );
+}
+
+#[test]
+fn in_memory_factor_labels_do_not_go_through_text_missing_rules() {
+    let source = r#"use std::stats::dataframe::*
+use std::stats::frame_model::*
+my y = opt_float_column "y" [just 1.0,just 0.0,nil,just 2.0]
+my labels = str_column "region" ["NA","","holdout",""]
+my d = dataframe [y,labels]
+my sample = frame_sample 0 [] [1] d
+sample.indices
+sample.design.levels
+sample.rows
+my new_data = dataframe [opt_str_column "region" [just "",nil,just "NA"]]
+(frame_design_rows sample.design new_data).indices
+(frame_design_rows sample.design new_data).rows"#;
+    assert_eq!(
+        roots(source),
+        [
+            "[0, 1, 3]",
+            r#"[["NA", ""]]"#,
+            "[[0.0], [1.0], [1.0]]",
+            "[0, 2]",
+            "[[1.0], [0.0]]",
+        ]
+    );
+}
+
+#[test]
+fn model_errors_do_not_silently_relearn_columns_or_factor_levels() {
+    aborts(
+        r#"use std::stats::frame_model::*
+my train = delimited_frame "," [float_type,int_type,str_type] "y,x,site\n1,0,A\n2,1,B\nNA,2,C"
+my s = train.model_sample 0 [1] [2]"#,
+        &[
+            ("train.model_sample 0 [0] []", "repeated column"),
+            ("train.model_sample 0 [2] []", "expected a numeric column"),
+            ("train.model_sample 0 [] [1]", "wrong type for column"),
+            (
+                "(train.take_rows [2]).model_sample 0 [1] [2]",
+                "no complete model rows",
+            ),
+            (
+                "(train.select_columns_at [1]).design_for s.design",
+                "unknown column site",
+            ),
+            ("train.design_for s.design", "unknown factor level C"),
         ],
     );
 }

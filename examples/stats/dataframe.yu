@@ -1,0 +1,29 @@
+// 週ごとの売上。閉店日は除外し、店舗コードから地区を補う。
+use std::stats::dataframe::*
+use std::stats::frame_join::*
+use std::stats::frame_groups::*
+use std::stats::frame_model::*
+use std::stats::model::*
+use std::stats::prediction::*
+
+my sales = delimited_frame "," [int_type,int_type,float_type,bool_type]
+    "shop,week,sales,open\n10,0,3,1\n20,0,1,1\n10,1,5,1\n20,1,4,1\n10,2,7,1\n20,2,7,1\n10,3,9,1\n20,3,10,1\n10,4,0,0\n30,0,11,1"
+my areas = delimited_frame "," [int_type,str_type] "code,area\n10,北\n20,南"
+my opened = sales.filter_rows: (sales.bools 3).filled false
+my d = opened.join_left [0] [0] areas
+
+// 店舗 30 の地区は不明。集計には欠損の群として残す。
+my groups = d.grouped [4]
+my report = groups.summary 2
+say: (report.strings 0).options
+say: (report.floats 4).options
+
+// 回帰には地区と週と売上がそろう行を使う。地区ごとの傾きも求める。
+my sample = (d.model_sample 2 [1] [4]).interact 1 4
+my model = as_predictor: sample.fit lm
+say: sample.indices
+
+// 予測表では列が逆順。週や地区が欠損した行は予測も欠損のまま残る。
+my future = delimited_frame "," [str_type,int_type] "area,week\n北,4\nNA,2\n南,1\n北,NA"
+my result = future.with_column: future.prediction_column "estimate" model sample.design
+say: (result.floats 2).options

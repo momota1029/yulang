@@ -117,7 +117,7 @@ say: sample.aligned fit.fitted
 
 ### 表からモデルを作る
 
-- [型付きの表・グループ集計・複数列での結合](dataframe.md) ― `dataframe`、`frame_groups`、`frame_join`
+- [型付きの表・グループ集計・複数列での結合と予測](dataframe.md) ― `dataframe`、`frame_groups`、`frame_join`、`frame_model`
 - [表の結合・縦横変換・欠損補完・交差検証](preparation.md) ― `frame`、`missing`、`validation`
 - [列の組ごとに欠測を除き、件数と相関を求める](preparation.md#列の組ごとに欠測を除く) ― `missing`
 - [列位置からモデルを組み立てて予測する](model_data.md) ― `model_data`
@@ -264,6 +264,7 @@ target/release/yulang run examples/stats/laws.yu
 target/release/yulang run examples/stats/bayes.yu
 target/release/yulang run examples/stats/pairs.yu
 target/release/yulang run examples/stats/preparation.yu
+target/release/yulang run examples/stats/dataframe.yu
 target/release/yulang run examples/stats/features.yu
 target/release/yulang run examples/stats/glm.yu
 target/release/yulang run examples/stats/anova.yu
@@ -322,6 +323,7 @@ target/release/yulang run examples/stats/fit.yu
 | [分布の再利用](laws.yu) | 正規分布の右裾、ポアソン乱数の続き、自作分布のシミュレーションを扱う |
 | [事前分布からの更新](bayes.yu) | 観測を順に加えて、母数の信用区間と新しい観測の予測区間を求める |
 | [列ごとに違う欠測](pairs.yu) | 気温、風速、日照時間から相関を求め、各組の件数を確認する |
+| [型付きの売上表](dataframe.yu) | 営業日を抽出して地区を結合し、地区ごとの集計と交互作用を含む回帰から翌週の売上を予測する |
 | [店舗別の評価](preparation.yu) | 店舗表を結合し、訓練店舗の価格の中央値で欠損を補って別の店舗を予測する |
 | [群の計算と前処理](features.yu) | 群内の順位を元の行へ戻し、頑健な尺度変換と主成分分析を組み合わせる |
 | [群ごとに傾きを変える](design.yu) | 対比と交互作用を学習時と同じ順に並べて予測区間を出す |

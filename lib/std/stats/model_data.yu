@@ -64,7 +64,7 @@ my align_present (mask: list bool) (names: list str) (numeric: int) table =
 my selected start width =
     (0..<width).fold []: \a j -> a+[start+j]
 
-my learn coding names (numeric: list int) (categorical: list int) labels =
+our learn_design coding names (numeric: list int) (categorical: list int) labels =
     my count = builtin::length numeric
     my $width = count
     my $levels: list (list str) = []
@@ -94,7 +94,7 @@ my augment (pairs: list (list int)) (row: list float) =
     check_values extra
     row+extra
 
-my assemble (d: table_design) n (columns: list (list float)) labels =
+our assemble_design (d: table_design) n (columns: list (list float)) labels =
     my count = same_length d.levels labels
     my $codes = int_rows
     my $offset = 0
@@ -117,8 +117,8 @@ our training_design coding skip names numeric categorical present table =
     my complete = align_present present inputs (builtin::length numeric) table
     my n = builtin::length complete.indices
     if n == 0: builtin::abort "stats: no complete model rows"
-    my d = learn coding inputs numeric categorical complete.labels
-    my rows = assemble d n complete.columns complete.labels
+    my d = learn_design coding inputs numeric categorical complete.labels
+    my rows = assemble_design d n complete.columns complete.labels
     {design:d,indices:complete.indices,rows:rows}
 
 pub contrasted_frame coding (response: int) (numeric: list int) (categorical: list int) table =
@@ -133,7 +133,7 @@ pub model_frame response numeric categorical table =
 
 our selected_rows present (d: table_design) table =
     my complete = align_present present d.names d.numeric table
-    my rows = assemble d (builtin::length complete.indices) complete.columns complete.labels
+    my rows = assemble_design d (builtin::length complete.indices) complete.columns complete.labels
     {indices:complete.indices,rows:rows}
 
 pub design_rows (d: table_design) table =

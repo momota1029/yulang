@@ -1,6 +1,6 @@
 # 型付きの表を列ごとに扱う
 
-[統計ライブラリの入口](README.md) ／ [文字列の表を使う場合](preparation.md)
+[統計ライブラリの入口](README.md) ／ [店舗表を結合して予測する例](dataframe.yu) ／ [文字列の表を使う場合](preparation.md)
 
 ## 読み込みと列の選択　`std::stats::dataframe`
 
@@ -151,3 +151,40 @@ say: (sales.join_anti [0] [1] names).nrows
 左の行順、次に右の行順を保つ。左右の同じキーがそれぞれ 2 行、3 行なら一致は 6 行になる。
 最初の 3 種類では左の列の後ろに右のキー以外の列を並べる。右にしかない行でもキーは左の列名で残る。
 出力で同名になる列は先に `rename_column` で改名する。最後の 2 種類は左の列だけを返し、一致した組の列挙を省く。
+
+## 回帰と予測　`std::stats::frame_model`
+
+`FrameModels` の `d.model_sample y xs labels`、または `frame_sample y xs labels d` を使う。
+応答 `y` と数値変数 `xs` は整数列または浮動小数点列、カテゴリ変数 `labels` は文字列列の位置で指定する。
+使う列を重複させず、変数のない種類には `[]` を渡す。数値はモデルの入力で浮動小数点数に変換する。
+大きな整数もキーとしては正確に比較できるが、説明変数に使う場合は丸めが起こりうる。
+
+```yulang
+use std::stats::dataframe::*
+use std::stats::frame_model::*
+use std::stats::model::*
+use std::stats::prediction::*
+
+my d = delimited_frame "," [float_type,int_type,str_type] "y,x,site\n3,0,A\n1,0,B\n5,1,A\n3,1,B\n7,2,A\n5,2,B\nNA,4,C"
+my s = d.model_sample 0 [1] [2]
+my model = as_predictor: s.fit lm
+my future = delimited_frame "," [str_type,int_type] "site,x\nA,4\nB,NA\nB,1"
+my result = future.with_column: future.prediction_column "prediction" model s.design
+say: s.indices
+say: (result.floats 2).options
+```
+
+予測は丸めを除いて `[just 11.0, nil, just 3.0]`。学習に使ったのは行 0 から 5 まで。
+応答が欠損した最後の行にしかない C は学習した水準に含めない。
+
+- 選んだ列がすべて観測された行から [`model_sample`](model_data.md) を作る。
+  `s.indices` は元の行番号。既存の `s.fit`、`s.interact`、`s.aligned` が使える。
+  既定の対比は最初の水準を基準にする。`d.model_contrasts coding y xs labels` または
+  `frame_contrasts coding y xs labels d` では、元の列番号と水準数から対比行列を返す関数を指定する。
+- `future.design_for s.design` または `frame_design_rows s.design future` は、学習時の列名で入力を探し、
+  水準・対比・交互作用を再利用して `indices` と `rows` を返す。応答列は不要。
+  必須列がない場合や、予測対象の行に未知の水準がある場合は中止する。
+- `future.predict_using model s.design` または `frame_predictions model s.design future` は
+  予測できた行の `indices` と `values` を返す。
+  `future.prediction_column name model s.design` または `frame_prediction_column name model s.design future`
+  は、入力に欠損があった行に欠損を戻し、元の行数の `frame_column` にする。
