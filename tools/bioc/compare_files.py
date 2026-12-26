@@ -322,6 +322,51 @@ say: (fit.project_feature_file file).rotated
         np.testing.assert_allclose(actual, want, rtol=2e-10, atol=2e-10, equal_nan=False)
 
 
+def compare_map_export(cli, directory):
+    # Force the CSV header and the output row IDs to handle quotes, a
+    # delimiter, UTF-8 and a number-like string. No sorting by sample ID.
+    labels = ["港", "site, two", '"three"', "001"]
+    x = np.array([[10, 11, 9, 10], [2, 0, 0, -2], [2, -2, -2, 2], [0, 5, -5, 0]])
+    with (directory / "features.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["id", *labels])
+        for i, row in enumerate(x):
+            writer.writerow([f"value{i}", *row])
+    example = Path(__file__).resolve().parents[2] / "examples/bioc/files/map_csv.yu"
+    result = subprocess.run([cli, "run", example, "--", "features.csv"], cwd=directory,
+                            capture_output=True, check=True, timeout=120)
+    output = directory / "map.csv"
+    output.write_bytes(result.stdout)
+    with output.open(encoding="utf-8", newline="") as handle:
+        header, *rows = csv.reader(handle)
+    if header != ["", "PC1", "PC2", "UMAP1", "UMAP2"] or [row[0] for row in rows] != labels:
+        raise AssertionError("map export changed the axes or sample IDs")
+    table = np.array([row[1:] for row in rows], dtype=float)
+    u, s, _ = np.linalg.svd((x - x.mean(axis=1, keepdims=True)).T, full_matrices=False)
+    pcs = u[:, :2] * s[:2]
+    np.testing.assert_allclose(table[:, :2] @ table[:, :2].T, pcs @ pcs.T, atol=2e-10, rtol=2e-10)
+
+    # Reopen the actual file with Yulang and refit on the exported scores.
+    script = r"""use std::bioc::files::*
+use std::bioc::umap::*
+my path = std::text::path::of_bytes: std::text::str::to_bytes "map.csv"
+my ids = ["港","site, two","\u{22}three\u{22}","001"]
+my add state i key row =
+    if not (ids[i] == key): builtin::abort "incorrect sample ID"
+    say row
+    state+[[row[0],row[1]]]
+my parsed = (csv_matrix(path)).fold_feature_rows 0 [] add
+say: (parsed.state.umap 25 3 2 80).coordinates
+"""
+    replay = subprocess.run([cli, "run"], cwd=directory, input=script, text=True,
+                            capture_output=True, timeout=120)
+    if replay.returncode:
+        raise RuntimeError(replay.stderr)
+    *values, layout = map(json.loads, replay.stdout.splitlines())
+    np.testing.assert_array_equal(values, table)
+    np.testing.assert_array_equal(layout, table[:, 2:])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
@@ -329,6 +374,8 @@ def main():
     parser.add_argument("--hdf5", action="store_true", help="also check HDF5 feature matrices (requires h5py)")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="yu-bioc-files-") as name:
+        compare_map_export(args.cli.resolve(), Path(name))
+        print("map_export passed")
         inputs = [*cases(), *shape_cases()] if args.shapes else cases()
         for case in inputs:
             for features in (False, True):
