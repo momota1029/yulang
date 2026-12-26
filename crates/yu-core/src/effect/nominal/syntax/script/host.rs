@@ -16,6 +16,8 @@ mod read_stream;
 mod system;
 #[cfg(not(target_family = "wasm"))]
 mod tcp;
+#[cfg(not(target_arch = "wasm32"))]
+mod text;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Host {
@@ -452,9 +454,7 @@ impl Files {
         let name = match op {
             FileOp::ReadChunk => return Err(RunError::InvalidImage),
             FileOp::Load | FileOp::ReadAt => {
-                return Ok(Response::File(
-                    native.and_then(fs::read_to_string).map(|s| Some(s.into())),
-                ));
+                return Ok(Response::File(native.and_then(text::read).map(Some)));
             }
             FileOp::Store | FileOp::WriteAt => {
                 let value = text.ok_or(RunError::InvalidImage)?;
