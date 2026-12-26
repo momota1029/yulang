@@ -1,5 +1,53 @@
 # Yulang の絵を動かして音を鳴らす
 
+## 最初のゲームを書く
+
+[`std::game`](../../lib/std/game.yu) は窓を開き、フレームごとに入力を読んで一枚の絵を表示する。
+次の例を `dot.yu` に保存し、[起動する](#起動する)の手順でビルドした CLI から
+`target/debug/yulang dot.yu` を実行する。クリックした場所に丸が移り、短い音が鳴る。
+
+```yulang
+use std::game::*
+
+my $dot = pt 320 180
+game 640 360: \f ->
+    case f.click:
+        nil -> ()
+        just p ->
+            &dot = p
+            tone(440,90)
+    background f: ink 15 22 42
+    fill ink(255,200,85): circle $dot 18
+```
+
+フレームをまたいで覚えておく値は `$dot` のように `game` の外に置く。
+`\f ->` の本体では `fill` や `text_at` を直接呼べる。絵を描かずに次へ進むときは
+`next`、ゲームを終えるときは `last` を使う。どちらもそのフレームの絵は表示しない。
+それまでの変数の更新や音の要求は残る。Esc または閉じるボタンでも終了できる。
+
+| `game_frame` の値 | 内容 |
+| --- | --- |
+| `f.width`, `f.height` | `game` に渡した絵の幅と高さ。 |
+| `f.mouse` | 現在の位置 `just p`。絵の外や未観測のときは `nil`。 |
+| `f.click` | 未読の左クリックを古い順に一件。なければ `nil`。押した後でマウスを動かしても押した位置を保つ。 |
+| `f.time_ms` | 窓を開いてからの経過ミリ秒。 |
+| `f.dt` | 前のフレームからの秒数。最初は 0、最大 0.05。 |
+| `f.steps` | 物理を進める回数。10 ミリ秒未満の端数を繰り越し、各フレームで 0～5 回進める。 |
+
+[![TAP で的を一度捉え、連続記録と最高記録がともに 1 になった画面](tap.png)](tap.yu)
+
+[TAP](tap.yu) は壁で跳ね返る的をクリックするゲームである。的にマウスを重ねると色が変わり、
+当てると反対側へ移る。外すと連続記録が 0 に戻る。
+`advance_frame f room disks` で球を `f.steps` 回進め、結果の `bodies` を次のフレームに渡す。
+`inside_disk p disk` は点が円の内側にあるかを調べる。円周は含めない。
+
+独自のループでも、`use std::game::{frame_timing, step_seconds}` で時間の計算だけを使える。
+`frame_timing elapsed_ms carry_ms` に前回からのミリ秒と前回の端数（初回は 0）を渡す。
+結果の `steps` 回だけ `step_seconds` 秒ずつ更新し、`carry_ms` を次回に渡す。
+[CHIMES](chimes.yu) はこの形で物理を進め、入力と表示を自分で組み立てている。
+
+## 軌道を比べる、点を結ぶ
+
 [![CHIMES で左から落とす紫の実線と、右から落とす水色の破線を比較する](chimes.png)](chimes.yu)
 
 [CHIMES](chimes.yu) では、なるべく少ない投数で五つのピンを光らせる。
@@ -30,6 +78,7 @@
 
 ```sh
 cargo build --locked -p yu-core --features window --bin yulang
+target/debug/yulang examples/window/tap.yu
 target/debug/yulang examples/window/chimes.yu
 target/debug/yulang examples/window/paperbeat.yu
 ```

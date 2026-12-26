@@ -152,6 +152,7 @@ impl ScriptModule {
         ("std::mark::movie", Self::Movie),
         ("std::window", Self::Window),
         ("std::physics", Self::Physics),
+        ("std::game", Self::Game),
         ("std::mark::beamer", Self::Beamer),
         ("std::mark::page", Self::Page),
         ("std::mark::cd", Self::CommutativeDiagram),

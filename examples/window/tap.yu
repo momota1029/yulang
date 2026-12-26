@@ -1,0 +1,44 @@
+use std::game::*
+
+// Tap the moving target. A hit sends it to the opposite side.
+my room = arena(pt 24 92,pt 616 336,pt 0 0,1)
+my $disks = [ball(pt 160 164,27,pt 174 121)]
+my $score = 0
+my $best = 0
+my night = ink 15 22 42
+my field = ink 32 43 70
+my light = ink 252 245 225
+my mint = ink 79 235 191
+my orange = ink 255 146 87
+my label x y size color s = text_at(size=size,ink=color,align="start",pt(x,y),s)
+
+game 640 400: \f ->
+    my step = advance_frame f room $disks
+    &disks = step.bodies
+    my orb = step.bodies[0]
+    case f.click:
+        nil -> ()
+        just p ->
+            if inside_disk p orb:
+                &score += 1
+                if $score > $best: &best = $score
+                my q = pt(640-orb.center.x,428-orb.center.y)
+                &disks = [ball q orb.radius orb.velocity]
+                tone(720,90)
+            else:
+                &score = 0
+                tone(150,100)
+
+    background f night
+    label 26 49 32 light "TAP"
+    label 328 49 18 mint: "STREAK   " + $score.show
+    label 510 49 18 light: "BEST   " + $best.show
+    fill field: rect(room.lo,room.hi)
+    my target = $disks[0]
+    my color = case f.mouse:
+        just p -> if inside_disk p target: mint else: orange
+        nil -> orange
+    fill color: circle target.center target.radius
+    fill field: circle target.center 15
+    fill light: circle target.center 7
+    label 26 369 16 light "Click the moving target.   A miss breaks your streak."

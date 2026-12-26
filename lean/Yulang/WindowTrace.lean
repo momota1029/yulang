@@ -100,4 +100,29 @@ theorem frame_count (s : State Picture Point) (events : List (Event Picture Poin
   | cons e rest ih =>
     cases e <;> simp [ih, List.countP_cons, Event.tick, step] <;> omega
 
+/-- One update count per frame, followed by the leftover milliseconds.
+The caller supplies elapsed intervals, starting with zero on the first frame. -/
+def gameClock (carry : Nat) : List Nat → List Nat × Nat
+  | [] => ([], carry)
+  | elapsed :: rest =>
+    let budget := carry + min elapsed 50
+    let later := gameClock (budget % 10) rest
+    (budget / 10 :: later.1, later.2)
+
+/-- Every admitted millisecond is accounted for by a 10 ms update or
+the final carry. A single frame contributes at most five updates. -/
+theorem game_clock (intervals : List Nat) (carry : Nat) (small : carry < 10) :
+    let (counts, left) := gameClock carry intervals
+    counts.sum * 10 + left = carry + (intervals.map (min · 50)).sum ∧
+      left < 10 ∧ ∀ n ∈ counts, n ≤ 5 := by
+  induction intervals generalizing carry with
+  | nil => simp [gameClock, small]
+  | cons elapsed rest ih =>
+    have later := ih ((carry + min elapsed 50) % 10) (by omega)
+    simp only [gameClock, List.map_cons, List.sum_cons, List.mem_cons] at *
+    refine ⟨by omega, later.2.1, ?_⟩
+    rintro n (rfl | member)
+    · omega
+    · exact later.2.2 n member
+
 end Yulang.WindowTrace

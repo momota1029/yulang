@@ -1,0 +1,74 @@
+// The drawing, sound and physics tools used by a typical frame.
+use std::mark::drawing::{
+    *, point, pt, offset, ink, fill, paint, pen, circle, rect, line, polyline, polygon, text_at
+}
+use std::window::{*, tone, play_wav}
+use std::physics::{*, body, bounds, impact, arena, ball, peg}
+pub use point
+pub use pt
+pub use offset
+pub use ink
+pub use fill
+pub use paint
+pub use pen
+pub use circle
+pub use rect
+pub use line
+pub use polyline
+pub use polygon
+pub use text_at
+pub use tone
+pub use play_wav
+pub use body
+pub use bounds
+pub use impact
+pub use arena
+pub use ball
+pub use peg
+
+// time_ms is the window clock. dt is the admitted interval in seconds.
+// steps counts whole ticks, including time carried from previous frames.
+pub struct game_frame {
+    width:int, height:int, time_ms:int, dt:float, steps:int,
+    mouse:opt point, click:opt point
+}
+
+pub background(f:game_frame, color) =
+    fill color: rect(pt 0 0,pt f.width f.height)
+
+// A custom loop can share the same clock without giving up control of
+// input or presentation. Start with zero carry, then pass carry_ms back.
+my tick_ms = 10
+pub step_seconds = tick_ms/1000.0
+pub struct timing {dt:float, steps:int, carry_ms:int}
+pub frame_timing(elapsed_ms:int, carry_ms:int) =
+    if carry_ms < 0 or not (carry_ms < tick_ms):
+        builtin::abort "game: expected a carry of 0 to 9 milliseconds"
+    my ms = if elapsed_ms < 0: 0 else if elapsed_ms > 50: 50 else: elapsed_ms
+    my budget = carry_ms + ms
+    timing {dt:ms/1000.0, steps:std::int::div budget tick_ms, carry_ms:std::int::mod budget tick_ms}
+
+pub advance_frame(f:game_frame, room:bounds, disks:list body) =
+    advance_steps room step_seconds f.steps disks
+
+// The same test works for a cursor sample and a queued button press.
+pub inside_disk(p:point, disk:body) =
+    my dx = p.x-disk.center.x
+    my dy = p.y-disk.center.y
+    dx*dx+dy*dy < disk.radius*disk.radius
+
+// Advance the clock before entering the user's drawing so that next
+// skips this picture without charging the same time to another frame.
+pub game(width:int, height:int, render:game_frame -> [canvas,speaker,loop] _) =
+    window width height:
+        my $previous = -1
+        my $carry = 0
+        for _ in 0..:
+            my now = next_frame()
+            my elapsed = if $previous < 0: 0 else: now-$previous
+            my clock = frame_timing elapsed $carry
+            &previous = now
+            &carry = clock.carry_ms
+            my f = game_frame {width, height, time_ms:now, dt:clock.dt, steps:clock.steps,
+                                mouse:hover(), click:poll_click()}
+            present: drawing width height: render f

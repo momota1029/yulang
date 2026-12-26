@@ -1,4 +1,5 @@
 use std::window::*
+use std::game::{frame_timing, step_seconds}
 use std::physics::*
 use std::mark::drawing::*
 
@@ -81,7 +82,7 @@ my sound(hit:impact) =
 // Both the live marble and the guide play this same part of the game.
 my audible(hit:impact) = not (hit.b < 0 and hit.speed < 55)
 my roll ticks disks =
-    my step = advance_steps room 0.01 ticks disks
+    my step = advance_steps room step_seconds ticks disks
     for hit in step.impacts:
         if audible hit: sound hit
     step
@@ -154,9 +155,8 @@ my show_guides(pic:picture, preview:guide, saved:guide) =
 my play last_time remainder disks score background pulse age previous pinned =
     my now = next_frame()
     my elapsed = now-last_time
-    // Carry the fraction of a step. Limit catch-up after a long pause.
-    my budget = remainder + (if elapsed > 50: 50 else: elapsed)
-    my step = roll std::int::div(budget,10) disks
+    my clock = frame_timing elapsed remainder
+    my step = roll clock.steps disks
     my $current = score
     my $flash = pulse
     my $since = age+elapsed
@@ -170,7 +170,7 @@ my play last_time remainder disks score background pulse age previous pinned =
     my saved = grow pinned true
     my preview = aim previous saved
     show_guides pic preview saved
-    my left = std::int::mod budget 10
+    my left = clock.carry_ms
     case poll_click():
         nil -> play now left step.bodies $current back $flash $since preview saved
         just p ->

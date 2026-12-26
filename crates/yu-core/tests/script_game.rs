@@ -1,0 +1,140 @@
+//! The high-level game loop still accepts an ordinary scripted window host.
+#![cfg(all(feature = "syntax", not(target_family = "wasm")))]
+
+use std::{cell::Cell, rc::Rc};
+use yu_core::effect::nominal::syntax::{
+    Prelude,
+    script::{Host, with_window_host},
+};
+
+fn play(source: &str, mut host: impl FnMut(&str) -> String + 'static) -> String {
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_script(source.into())
+        .unwrap();
+    let mut output = Vec::new();
+    with_window_host(
+        move |message| Ok(host(message)),
+        || {
+            script
+                .run_with_host(&mut output, 1000, Host::Native)
+                .unwrap()
+        },
+    );
+    String::from_utf8(output).unwrap()
+}
+
+#[test]
+fn a_custom_loop_can_use_the_clock_and_disk_test_without_window_io() {
+    let output = play(
+        r#"use std::game::{frame_timing, inside_disk, point, body, ball, pt}
+my hit(p:point, b:body) = inside_disk p b
+my target = ball(pt 20 30,5,pt 0 0)
+say: hit(pt 23 33,target)
+say: hit(pt 23 34,target)
+my pause = frame_timing 240 9
+my resumed = frame_timing 1 pause.carry_ms
+say "%{pause.steps} %{pause.carry_ms} %{resumed.steps} %{resumed.carry_ms}""#,
+        |_| panic!("pure game helpers contacted a window"),
+    );
+    assert_eq!(output, "true\nfalse\n5 9 1 0\n");
+}
+
+#[test]
+fn skipped_frames_consume_input_and_time_but_do_not_publish_partial_pictures() {
+    let closed = Rc::new(Cell::new(false));
+    let done = closed.clone();
+    let mut times = [123, 132, 134, 284, 291, 295].into_iter();
+    let mut clicks = 0;
+    let mut positions = 0;
+    let mut pictures = 0;
+    let output = play(
+        r#"use std::game::*
+my $count = 0
+game 320 200: \f ->
+    &count += 1
+    say "%{f.time_ms} %{f.steps} %{f.dt}"
+    background f: ink 10 20 30
+    if $count == 2: next
+    if $count == 6: last
+    fill ink(255,160,0): circle(pt 100 80,12)
+say $count"#,
+        move |request| {
+            match request {
+                "open 320 200" => (),
+                "frame" => return times.next().unwrap().to_string(),
+                "hover" => {
+                    positions += 1;
+                    return "-1 -1".into();
+                }
+                "poll" => {
+                    clicks += 1;
+                    return "-1 -1".into();
+                }
+                "close" => {
+                    assert_eq!((positions, clicks, pictures), (6, 6, 4));
+                    done.set(true);
+                }
+                frame => {
+                    assert!(frame.starts_with("present 320.0 200.0\t"));
+                    assert!(frame.contains(" 255 160 0 "));
+                    pictures += 1;
+                }
+            }
+            String::new()
+        },
+    );
+    assert!(closed.get());
+    let mut lines = output.lines();
+    for (time, steps, dt) in [
+        (123, 0, 0.0),
+        (132, 0, 0.009),
+        (134, 1, 0.002),
+        (284, 5, 0.05),
+        (291, 0, 0.007),
+        (295, 1, 0.004),
+    ] {
+        let mut fields = lines.next().unwrap().split_whitespace();
+        assert_eq!(fields.next().unwrap().parse::<u32>().unwrap(), time);
+        assert_eq!(fields.next().unwrap().parse::<u32>().unwrap(), steps);
+        assert!((fields.next().unwrap().parse::<f64>().unwrap() - dt).abs() < 1e-9);
+    }
+    assert_eq!(lines.collect::<Vec<_>>(), ["6"]);
+}
+
+#[test]
+fn tap_uses_the_click_for_scoring_and_the_current_pointer_for_highlighting() {
+    let closed = Rc::new(Cell::new(false));
+    let done = closed.clone();
+    let mut frames = 0;
+    let mut sounds = Vec::new();
+    let output = play(
+        include_str!("../../../examples/window/tap.yu"),
+        move |request| {
+            match request {
+                "open 640 400" => (),
+                "frame" => return ["100", "100", "150", "closed"][frames].into(),
+                "hover" => return ["480 264", "-1 -1", "0 0"][frames].into(),
+                "poll" => return ["160 164", "160 164", "489 270"][frames].into(),
+                "close" => {
+                    assert_eq!(frames, 3);
+                    assert_eq!(sounds, ["720.0", "150.0", "720.0"]);
+                    done.set(true);
+                }
+                tone if tone.starts_with("tone ") => {
+                    sounds.push(tone.split_whitespace().nth(1).unwrap().to_owned());
+                }
+                frame => {
+                    assert!(frame.starts_with("present 640.0 400.0\t"));
+                    assert!(frame.contains(["STREAK   1", "STREAK   0", "STREAK   1"][frames]));
+                    assert!(frame.contains("BEST   1"));
+                    assert_eq!(frame.contains(" 79 235 191 79 235 191 "), frames == 0);
+                    frames += 1;
+                }
+            }
+            String::new()
+        },
+    );
+    assert!(closed.get());
+    assert!(output.is_empty());
+}
