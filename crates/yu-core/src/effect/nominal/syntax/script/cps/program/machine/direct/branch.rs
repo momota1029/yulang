@@ -1,7 +1,9 @@
-//! Fuse a unary integer entry test with its non-tail calls. Every
-//! suspended caller uses the normal return stack. A leaf that returns its
-//! argument or an immediate needs a depth check but no physical frame.
+//! Fuse a unary integer entry test with its non-tail calls. Evaluate
+//! bounded pure trees natively. Otherwise retain each suspended caller
+//! on the normal return stack and check depth even for immediate leaves.
 use super::*;
+
+mod native;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
     #[inline(never)]
@@ -40,9 +42,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             };
             (b, if b { entry + 2 } else { no })
         };
+        let (condition, mut pc) = test(arg);
+        let other = if condition { no } else { entry + 2 };
+        if let Some(body) = native::Body::read(self.p, id, pc, other)
+            && let Some(result) = body.run(arg, cmp, condition, bound, self.depth - self.used, cost)
+        {
+            // Leave the original return to the machine. It owns any
+            // pending exits and the root frame's depth charge.
+            self.words.push(Word::Int(result));
+            return Ok((0, body.ret));
+        }
         let regs = &mut self.words;
         let mut base = 0;
-        let (condition, mut pc) = test(arg);
         regs.push(Word::Bit(condition));
         while let Instr::Binary(dst, op, x, y) = code[pc] {
             let Some(value) = Word::direct_binary(regs, base, &self.constants, x, op, y) else {

@@ -203,3 +203,53 @@ fn a_leaf_still_costs_a_call_even_when_its_result_is_immediate() {
 say: leaves 6"#;
     check_depth(src, b"13\n");
 }
+
+#[test]
+fn recursive_arguments_can_cross_the_guard_in_either_direction() {
+    check(
+        r#"our rise(n:int):int =
+    if n > 0: n
+    else: rise (n + 1) + rise (n + 3)
+say: rise (-4)"#,
+        "17\n",
+    );
+    check_depth(
+        r#"our fall(n:int):int =
+    if n < 2: n
+    else: fall (n - 5) - fall (n - 1)
+say: fall 6"#,
+        b"-2\n",
+    );
+}
+
+#[test]
+fn a_wide_join_uses_exact_integer_arithmetic() {
+    let stats = check(
+        r#"our grow(n:int):int =
+    if n < 1: 2
+    else: grow (n - 1) * grow (n - 1)
+say: grow 4
+say: grow 6"#,
+        "65536\n18446744073709551616\n",
+    );
+    assert!(stats.expansions > 0);
+}
+
+#[test]
+fn deep_binary_calls_still_use_the_machine_stack() {
+    let src = r#"our walk(n:int):int =
+    if n < 1: n
+    else: walk (n - 1) + walk (n - 3)
+say "before"
+say: walk 100000"#;
+    let program = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let mut out = Vec::new();
+    assert!(matches!(
+        program.run_to(&mut out, 10000),
+        Err(RunError::Timeout)
+    ));
+    assert_eq!(out, b"before\n");
+}
