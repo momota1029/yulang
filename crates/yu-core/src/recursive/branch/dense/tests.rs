@@ -98,3 +98,38 @@ fn exceptional_lanes_and_signed_axis_rotations() {
         compare(9, 11, 13, |i| xs[(i * stride + i / 11) % xs.len()]);
     }
 }
+
+#[test]
+fn panel_edges_keep_the_scalar_product_bits() {
+    for k in [8, 255, 256, 257, 513] {
+        let (m, n) = (9, 19);
+        let mut a: Vec<_> = (0..m * k).map(|i| (i as f64 - 27.0) / 13.0).collect();
+        let mut b: Vec<_> = (0..k * n).map(|i| (i as f64 - 91.0) / 19.0).collect();
+        a[..k].fill(0.0);
+        a[0] = -1.0;
+        a[1] = 1.0 + f64::EPSILON;
+        b[0] = 1.0;
+        b[n] = 1.0 - f64::EPSILON;
+        if k > 256 {
+            a[k..2 * k].fill(0.0);
+            a[2 * k - 3..2 * k].copy_from_slice(&[1e20, -1e20, 1.0]);
+            for i in k - 3..k {
+                b[i * n + 1] = 1.0;
+            }
+        }
+        b[2 * n + 9] = f64::from_bits(0xfff8_0000_0000_0077);
+        b[3 * n + 14] = f64::INFINITY;
+        let mut out = vec![0.0; m * n];
+        product(&mut out, &a, &b, k, n);
+        for (r, row) in a.chunks_exact(k).enumerate() {
+            for j in 0..n {
+                let expected = dot_from(row, b.iter().skip(j).step_by(n).copied());
+                assert_eq!(
+                    out[r * n + j].to_bits(),
+                    expected.to_bits(),
+                    "k={k}, ({r},{j})"
+                );
+            }
+        }
+    }
+}

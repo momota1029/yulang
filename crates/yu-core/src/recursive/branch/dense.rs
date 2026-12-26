@@ -92,19 +92,30 @@ pub(crate) fn product(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize)
     }
     // Four independent rows share one scan of the right operand.
     // Each output still rounds every multiply and add in increasing k.
+    #[cfg(target_arch = "x86_64")]
+    let start = if n >= 8 && k >= 8 && out.len() / n >= 4 && std::is_x86_feature_detected!("avx") {
+        // SAFETY: the CPU supports all instructions emitted in tiles.
+        unsafe { tiles(out, a, b, k, n) }
+    } else {
+        0
+    };
+    #[cfg(not(target_arch = "x86_64"))]
+    let start = 0;
     let mut rows = out.chunks_exact_mut(n);
     let mut left = a.chunks_exact(k);
     while rows.len() >= 4 {
         let [r0, r1, r2, r3] = std::array::from_fn(|_| rows.next().unwrap());
         let [a0, a1, a2, a3] = std::array::from_fn(|_| left.next().unwrap());
-        for (i, ys) in b.chunks_exact(n).enumerate() {
-            let (x0, x1, x2, x3) = (a0[i], a1[i], a2[i], a3[i]);
-            for j in 0..n {
-                let v = ys[j];
-                r0[j] += x0 * v;
-                r1[j] += x1 * v;
-                r2[j] += x2 * v;
-                r3[j] += x3 * v;
+        if start < n {
+            for (i, ys) in b.chunks_exact(n).enumerate() {
+                let (x0, x1, x2, x3) = (a0[i], a1[i], a2[i], a3[i]);
+                for j in start..n {
+                    let v = ys[j];
+                    r0[j] += x0 * v;
+                    r1[j] += x1 * v;
+                    r2[j] += x2 * v;
+                    r3[j] += x3 * v;
+                }
             }
         }
         for row in [r0, r1, r2, r3] {
@@ -123,6 +134,53 @@ pub(crate) fn product(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize)
             *y = canonical(*y)
         }
     }
+}
+
+// Four rows by eight columns give eight independent four-double AVX
+// accumulators. Pack a narrow panel once for all row groups to avoid
+// a full row stride between successive loads. Each cell still receives
+// all k terms in order, with a rounding after each multiply and add.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx")]
+fn tiles(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize) -> usize {
+    const PANEL: usize = 256;
+    let end = n / 8 * 8;
+    let mut panel = Vec::<[f64; 8]>::new();
+    if panel.try_reserve_exact(k.min(PANEL)).is_err() {
+        return 0;
+    }
+    for first in (0..k).step_by(PANEL) {
+        let last = (first + PANEL).min(k);
+        let block = &b[first * n..last * n];
+        for j in (0..end).step_by(8) {
+            panel.clear();
+            panel.extend(
+                block
+                    .chunks_exact(n)
+                    .map(|ys| *ys[j..].first_chunk::<8>().unwrap()),
+            );
+            let mut rows = out.chunks_exact_mut(n);
+            let mut left = a.chunks_exact(k);
+            while rows.len() >= 4 {
+                let y: [&mut [f64; 8]; 4] =
+                    std::array::from_fn(|_| rows.next().unwrap()[j..].first_chunk_mut().unwrap());
+                let x: [&[f64]; 4] = std::array::from_fn(|_| &left.next().unwrap()[first..last]);
+                let mut sums: [[f64; 8]; 4] = std::array::from_fn(|r| *y[r]);
+                for (i, right) in panel.iter().enumerate() {
+                    for r in 0..4 {
+                        let v = x[r][i];
+                        for c in 0..8 {
+                            sums[r][c] += v * right[c];
+                        }
+                    }
+                }
+                for r in 0..4 {
+                    *y[r] = sums[r];
+                }
+            }
+        }
+    }
+    end
 }
 
 // §4b.3. The caller checks p > 0, w >= p and the rectangular shapes.
