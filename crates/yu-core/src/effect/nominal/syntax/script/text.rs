@@ -16,6 +16,7 @@ pub(super) struct Modules {
     private: HashMap<&'static str, HashMap<String, Data>>,
     exports: HashMap<&'static str, HashMap<String, Data>>,
     structures: HashMap<String, (Node, bool)>,
+    local_layouts: HashMap<String, Vec<String>>,
 }
 
 #[derive(Clone)]
@@ -102,11 +103,22 @@ impl Modules {
         self.member(path, name)
     }
 
-    fn member(&self, path: &str, name: &str) -> Option<&Data> {
+    pub(super) fn member(&self, path: &str, name: &str) -> Option<&Data> {
         self.private
             .get(path)
             .and_then(|m| m.get(name))
             .or_else(|| self.qualified(path, name))
+    }
+
+    pub(super) fn private_function(
+        &mut self,
+        path: &'static str,
+        module: Node,
+        name: String,
+        value: Data,
+    ) {
+        self.loaded.entry(path).or_insert(module);
+        self.private.entry(path).or_default().insert(name, value);
     }
 
     // Return only the source declaration in this exact checked module.
@@ -119,7 +131,7 @@ impl Modules {
     }
 
     pub(super) fn private_layout(&mut self, name: String, module: Node) {
-        self.structures.insert(name, (module, false));
+        self.register_layout(name, module, false);
     }
 
     pub(super) fn public_layout(&self, owner: &str) -> bool {
@@ -145,14 +157,27 @@ impl Modules {
     }
 
     pub fn annotation<'a>(&'a self, name: &'a str, ty: &Node) -> &'a str {
-        self.structures
+        self.local_structure(name, ty).unwrap_or(name)
+    }
+
+    fn register_layout(&mut self, key: String, module: Node, public: bool) {
+        let local = key.rsplit("::").next().unwrap_or(&key);
+        self.local_layouts
+            .entry(local.to_owned())
+            .or_default()
+            .push(key.clone());
+        self.structures.insert(key, (module, public));
+    }
+
+    // Most value names are not constructors. Reach the root only for
+    // a candidate spelling, then distinguish aliases by module identity.
+    fn local_structure(&self, name: &str, site: &Node) -> Option<&str> {
+        let candidates = self.local_layouts.get(name)?;
+        let source = site.ancestors().last()?;
+        candidates
             .iter()
-            .find_map(|(key, (root, _))| {
-                (key.rsplit("::").next() == Some(name)
-                    && ty.ancestors().last().as_ref() == Some(root))
-                .then_some(key.as_str())
-            })
-            .unwrap_or(name)
+            .find(|key| self.structures[*key].0 == source)
+            .map(String::as_str)
     }
 
     // A bare word exported as a type by a loaded standard module may
@@ -505,8 +530,7 @@ impl Driver<'_> {
                         let key = format!("{path}::{ty}");
                         self.structure(&inner, key.clone(), None)?;
                         self.bundled
-                            .structures
-                            .insert(key.clone(), (root.clone(), false));
+                            .register_layout(key.clone(), root.clone(), false);
                         for stmt in members {
                             self.method(&one(&stmt, K::BindingStatement)?, &key, None)?;
                         }
@@ -552,7 +576,7 @@ impl Driver<'_> {
 
     // Use the outer declaration for type parameters and instance
     // bodies. A private "struct self" supplies just the field layout.
-    fn bundled_structure(
+    pub(super) fn bundled_structure(
         &mut self,
         path: &'static str,
         root: &Node,
@@ -575,7 +599,7 @@ impl Driver<'_> {
                 .projected_fields
                 .extend(self.shapes[&key].ordered.iter().map(|(n, _)| n.clone()));
         }
-        self.bundled.structures.insert(key, (root.clone(), public));
+        self.bundled.register_layout(key, root.clone(), public);
         Ok(())
     }
 
@@ -632,6 +656,26 @@ impl Driver<'_> {
                     && self.shapes[owner].ordered.iter().any(|(n, _)| n == name)
                     && site.ancestors().last().as_ref() == Some(root)
             })
+    }
+
+    // A bundled module may use a private constructor by its local
+    // spelling. Its layout has a module-qualified key even if the
+    // importing script has a different structure with the same name.
+    pub(super) fn local_constructor(
+        &self,
+        position: Option<usize>,
+        name: &str,
+        site: &Node,
+    ) -> Check<Option<&str>> {
+        if let Some(owner) = self.bundled.local_structure(name, site)
+            && owner != name
+        {
+            return Ok(Some(owner));
+        }
+        match self.link {
+            Some(link) => link.local_structure(position, name, site),
+            None => Ok(None),
+        }
     }
 
     pub(super) fn library_structure(&self, owner: &str, name: &str, site: &Node) -> Option<String> {

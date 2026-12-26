@@ -9,6 +9,7 @@ pub(in super::super::super) struct LibrarySchemes {
     pub(in super::super) junction: LibraryCache,
     pub(in super::super) nondet: LibraryCache,
     pub(in super::super) parse: LibraryCache,
+    pub(in super::super) parse_private: LibraryCache,
     // Loading file registers bytes and path layouts before time.
     pub(in super::super) time: LibraryCache,
     pub(in super::super) time_after_path: LibraryCache,

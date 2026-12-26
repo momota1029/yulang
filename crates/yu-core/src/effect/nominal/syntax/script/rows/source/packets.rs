@@ -508,10 +508,10 @@ impl Source<'_, '_> {
                 rule::Plan::Action(parts) => {
                     let catalog = &self.d.effects.catalog;
                     let (parent, _) = catalog
-                        .family("std::text::parse::parse", &head)
+                        .family("std::text::parse::parse", self.d.parse_scope(&head)?)
                         .ok_or_else(|| unsupported(&head))?;
                     let row = self.g.row();
-                    let fields = match self.scoped(&frame.scope).parser_fields(parts, row)? {
+                    let fields = match self.scoped(&frame.scope).parser_fields(parts, row, &head)? {
                         rule::Captures::Record(fields) => fields,
                         _ => Vec::new(),
                     };
@@ -541,89 +541,6 @@ impl Source<'_, '_> {
             }
         }
         bindings.ok_or_else(|| unsupported(pat))
-    }
-
-    // The input row is latent until the unit argument is applied.
-    // Calling the rule consumes the same typed slots as a pattern, and
-    // only the surrounding parse handler discharges its operations.
-    pub(super) fn parser_plan(&mut self, plan: rule::Plan, site: &Node) -> Option<Id> {
-        let row = self.g.row();
-        let fields = match plan {
-            rule::Plan::Static(p) => {
-                let catalog = &self.d.effects.catalog;
-                let owner = "std::text::parse::parse";
-                for name in ["source", "advance", "expected"] {
-                    let id = catalog.operation(owner, name, site).ok()??;
-                    let (operation, _, _) = catalog.strict_operation(id, owner, site)?;
-                    self.g.emit(operation, row);
-                }
-                self.static_fields(&p)
-            }
-            rule::Plan::Action(parts) => self.parser_fields(parts, row).ok()?,
-        };
-        let input = self.g.literal(Bound::UNIT);
-        let output = self.parser_result(fields);
-        Some(self.g.arrow(input, output, row))
-    }
-
-    fn static_fields(
-        &mut self,
-        p: &crate::recursive::branch::recognizer::Rule,
-    ) -> rule::Captures<Id> {
-        let values = (0..p.names.len() + p.positional)
-            .map(|_| self.g.literal(Bound::scalar(Base::Str)))
-            .collect();
-        rule::static_result(p, values)
-    }
-
-    fn parser_result(&mut self, fields: rule::Captures<Id>) -> Id {
-        let fields = match fields {
-            rule::Captures::Unit => return self.g.literal(Bound::UNIT),
-            rule::Captures::Single(value) => return value,
-            rule::Captures::Tuple(values) => values
-                .into_iter()
-                .enumerate()
-                .map(|(i, v)| (Field::Index(i), v))
-                .collect(),
-            rule::Captures::Record(values) => values
-                .into_iter()
-                .map(|(k, v)| (Field::Name(k), v))
-                .collect(),
-        };
-        let result = self.g.port();
-        self.g.product(result, fields, true);
-        result
-    }
-
-    fn parser_fields(
-        &mut self,
-        parts: rule::Sequence<rule::Part>,
-        row: Id,
-    ) -> Check<rule::Captures<Id>> {
-        let slots = parts.lower(|piece| {
-            Ok(match piece {
-                rule::Piece::Call(name, site, _) => {
-                    let parser = self
-                        .name(&name, &site, row)
-                        .ok_or_else(|| unsupported(&site))?;
-                    let unit = self.g.literal(Bound::UNIT);
-                    self.g.call(parser, unit, None, row)
-                }
-                rule::Piece::Group(parts) => {
-                    let fields = self.parser_fields(parts, row)?;
-                    self.parser_result(fields)
-                }
-                rule::Piece::Primitive(crate::recursive::branch::recognizer::Atom::Rule(p)) => {
-                    let fields = self.static_fields(&p);
-                    self.parser_result(fields)
-                }
-                rule::Piece::Primitive(crate::recursive::branch::recognizer::Atom::Token(_)) => {
-                    self.g.literal(Bound::UNIT)
-                }
-                rule::Piece::Primitive(_) => self.g.literal(Bound::scalar(Base::Str)),
-            })
-        })?;
-        Ok(slots.captures())
     }
 
     fn record_part(&mut self, head: &Node, id: Id, input: Id, frame: &mut Frame) -> Option<bool> {

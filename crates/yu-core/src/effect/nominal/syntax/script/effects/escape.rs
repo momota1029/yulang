@@ -649,7 +649,7 @@ fn relocate_product(
             relocate(value, site, map)?;
         }
         Data::RuleAction(sequence) => {
-            for (_, parser) in &mut Rc::make_mut(sequence).items {
+            for parser in Rc::make_mut(sequence).parsers_mut() {
                 relocate(parser, site, map)?;
             }
         }

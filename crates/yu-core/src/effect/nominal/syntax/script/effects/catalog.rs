@@ -775,6 +775,19 @@ impl Catalog {
         }
     }
 
+    // A compiler-supplied handler must see its own operations without
+    // introducing either short or qualified names in the client.
+    pub(in super::super) fn private_imports(&mut self, module: &Node, path: &str) {
+        for (name, family) in self.names.drain() {
+            for key in [format!("{path}::{name}"), name] {
+                self.scoped
+                    .entry(key)
+                    .or_default()
+                    .insert(module.clone(), family);
+            }
+        }
+    }
+
     // §2.2. Revisited annotations resolve in their declaring module, even
     // when instantiation or dispatch occurs in a different module.
     fn scoped_family(&self, name: &str, site: &Node) -> Option<(u64, usize)> {

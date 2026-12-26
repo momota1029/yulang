@@ -128,6 +128,7 @@ impl Driver<'_> {
             items,
             "std::control::junction",
             &self.lib.schemes().junction,
+            true,
         )
     }
 

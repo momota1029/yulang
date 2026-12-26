@@ -34,6 +34,12 @@ case req:
 核では [Fresh.Rule](../lean/Fresh/Rule.lean) の `payload_match` が、
 外側のタグの一致と内側の全体一致をともに要求する部分を扱う。
 
+〔確定、2026-12-26 のユーザー決定〕`word` の捕捉を反復したパターンにも、
+`use` は要らない。たとえば `xs = word*` は `list str`、`x = word?` は `opt str` を束縛する。
+照合に使ったハンドラから、`word`、`read_prefix`、`parse::item` などの名前は
+利用者のスコープに入らない。利用者が関数や操作を直接呼ぶ場合は従来どおり
+`use std::text::parse::*` を使う。
+
 ## 9.2 短い形 `~"..."`　〔記法を仕様に載せると確定〕
 
 | 形式 | 意味 |

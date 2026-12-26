@@ -35,6 +35,26 @@ pub(super) struct Sites {
     pub control_names: bool,
     pub local_libraries: Vec<&'static str>,
     pub annotated_scalar_patterns: bool,
+    pub parser_actions: bool,
+}
+
+// Keep simple string patterns independent of the standard handler.
+// Groups, function calls and non-string captures may need it even
+// without an explicit import (§9.1).
+fn parser_action(item: &GreenNodeData, parent: &GreenNodeData) -> bool {
+    if item.children().any(|n| n.kind() == K::RuleCapture.into()) {
+        return false; // Visit the captured item itself.
+    }
+    if item.children().any(|n| n.kind() == K::StringLiteral.into()) {
+        return parent.kind() == K::RuleCapture.into();
+    }
+    item.children().any(|part| {
+        part.kind() == K::RuleAlternation.into()
+            || part.kind() == K::RuleQuantifier.into()
+            || part
+                .into_token()
+                .is_some_and(|tok| tok.kind() == K::Identifier.into() && tok.text() != "word")
+    })
 }
 
 impl Sites {
@@ -138,6 +158,9 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 math |= node.kind() == K::InlineMathExpression.into()
                     || node.kind() == K::BlockMathExpression.into();
                 handlers |= node.kind() == K::CatchArm.into();
+                if !sites.parser_actions && node.kind() == K::RuleItem.into() {
+                    sites.parser_actions = parser_action(node, frame.node);
+                }
                 // §9.1. Rule syntax used as a value is valid even in a
                 // binding default. Only an actual pattern on the binding
                 // path is refutable, including in an unused function.

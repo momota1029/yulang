@@ -87,6 +87,7 @@ impl Loader<'_> {
         let sites = Sites {
             control_names: program.control_names,
             annotated_scalar_patterns: program.annotated_scalar_patterns,
+            parser_actions: program.parser_actions,
             ..Default::default()
         };
         self.collect(None, &root, None, &sites)

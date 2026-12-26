@@ -24,6 +24,7 @@ mod methods;
 mod result_calls;
 pub(super) use result_calls::{ResultCall, ResultRequirement};
 mod recursive_columns;
+mod rules;
 pub(super) use members::Selection;
 mod packets;
 mod products;
@@ -1485,7 +1486,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 }
                 if !self.d.lib.exports.opens_constructor(name)
                     && !self.d.lib.escapes.handlers.contains_key(name)
-                    && !self.d.shapes.contains_key(name)
+                    && !self
+                        .d
+                        .shapes
+                        .contains_key(self.d.bundled.annotation(name, site))
                 {
                     let missing = self
                         .d
@@ -2886,9 +2890,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 {
                     return self.reference_call(parts, now);
                 }
-                if let Some(link) = self.d.link
-                    && let Some(owner) = link.local_structure(self.position, name, head).ok()?
-                {
+                if let Some(owner) = self.d.local_constructor(self.position, name, head).ok()? {
                     return self.linked_shape_call(owner, parts, head, now);
                 }
                 if let Some(mark) = self.d.lib.escapes.handlers.get(name)

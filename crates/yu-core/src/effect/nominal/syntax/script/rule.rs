@@ -10,12 +10,12 @@ pub(super) type Part = (Piece, Option<String>, Repeat);
 pub(super) enum Piece {
     Primitive(Atom),
     Call(String, Node, Option<Arc<Rule>>),
-    Group(Sequence<Part>),
+    Group(Choices),
 }
 
 pub(super) enum Plan {
     Static(Arc<Rule>),
-    Action(Sequence<Part>),
+    Action(Choices),
 }
 
 #[derive(Clone)]
@@ -24,7 +24,8 @@ pub(super) struct Sequence<T> {
     output: Output,
 }
 
-pub(super) type Action = Sequence<(Option<String>, Data)>;
+pub(super) use action::Action;
+pub(super) type Choices = Vec<Sequence<Part>>;
 
 #[derive(Clone)]
 enum Output {
@@ -71,7 +72,8 @@ impl Output {
 mod action;
 
 impl Driver<'_> {
-    pub(super) fn load_parse(&mut self) -> Check<()> {
+    pub(super) fn load_parse(&mut self, open: bool) -> Check<()> {
+        const PATH: &str = "std::text::parse";
         let module = self.lib.bundled(super::super::prelude::Module::Parse)?;
         let mut items = module.children();
         let act = items
@@ -81,14 +83,20 @@ impl Driver<'_> {
         self.effects
             .catalog
             .declare(&act, &self.types, self.lib.exports.acts.len(), None)?;
-        self.effects
-            .catalog
-            .publish_imports(&module, "std::text::parse");
+        if open {
+            self.effects.catalog.publish_imports(&module, PATH);
+        } else {
+            self.effects.catalog.private_imports(&module, PATH);
+        }
         self.link_companions()?;
         let mut items = items.peekable();
         while let Some(decl) =
             items.next_if(|n| matches!(n.kind(), K::StructDeclaration | K::TypeDeclaration))
         {
+            if !open {
+                self.bundled_structure(PATH, &module, &decl, false)?;
+                continue;
+            }
             self.declare(&decl)?;
             if decl.kind() == K::TypeDeclaration {
                 self.bundled
@@ -106,7 +114,25 @@ impl Driver<'_> {
             .collect::<Vec<_>>();
         methods.sort_by_key(|f| f.body.text_range().start());
         self.infer_library(&methods, None)?;
-        self.load_functions(items, "std::text::parse", &self.lib.schemes().parse)
+        // The private repetition helpers use range loops even when
+        // there are no loops in the importing source.
+        if self.loops.is_none() {
+            self.load_flow()?;
+        }
+        let schemes = self.lib.schemes();
+        let cache = if open {
+            &schemes.parse
+        } else {
+            &schemes.parse_private
+        };
+        self.load_functions(items, PATH, cache, open)
+    }
+
+    pub(super) fn parse_scope(&self, site: &Node) -> Check<&Node> {
+        self.bundled
+            .loaded
+            .get("std::text::parse")
+            .ok_or_else(|| unsupported(site))
     }
 
     pub(super) fn rule(&mut self, env: &Env, node: &Node) -> Check<Data> {
@@ -210,7 +236,8 @@ impl Driver<'_> {
             && !node.parent().is_some_and(|p| p.kind() == K::Pattern);
         let actions = paths.iter().any(|parts| {
             let keep = positional && parts.iter().all(|(_, name, _)| name.is_none());
-            parts.iter().any(|(piece, name, _)| match piece {
+            parts.iter().any(|(piece, name, repeat)| match piece {
+                Piece::Primitive(Atom::Word) => *repeat != Repeat::One && (name.is_some() || keep),
                 Piece::Group(_) => true,
                 Piece::Call(_, _, pure) => pure.is_none() || name.is_some() || keep,
                 Piece::Primitive(Atom::Rule(_)) => name.is_some() || keep,
@@ -219,9 +246,7 @@ impl Driver<'_> {
             })
         });
         if actions {
-            let [parts] = paths.try_into().map_err(|_: Vec<_>| unsupported(node))?;
-            let sequence = Sequence::new(parts, node, node.kind() == K::RuleLiteral)?;
-            return Ok(Plan::Action(sequence));
+            return Ok(Plan::Action(choices(paths, node, !positional)?));
         }
         layout(paths, node, positional)
             .map(Arc::new)
@@ -236,9 +261,7 @@ impl Driver<'_> {
         if let Some(capture) = parts.next_if(|n| n.kind() == K::RuleCapture) {
             let inner = one(&capture, K::RuleItem)?;
             let (atom, save, repeat) = self.rule_item(lookup, &inner)?;
-            // Repeated captures and embedded string recognizers still
-            // need their own list, option or record layouts.
-            if save.is_some() || repeat != Repeat::One || parts.next().is_some() {
+            if save.is_some() || parts.next().is_some() {
                 return Err(unsupported(node));
             }
             return Ok((atom, Some(identifier(node)?), repeat));
@@ -246,12 +269,18 @@ impl Driver<'_> {
         let atom = if let Some(n) = parts.next_if(|n| n.kind() == K::StringLiteral) {
             token(&n)?.0
         } else if let Some(group) = parts.next_if(|n| n.kind() == K::RuleAlternation) {
-            let sequence = one(&group, K::RuleSequence)?;
-            let items = sequence
-                .children()
-                .map(|item| self.rule_item(lookup, &item))
-                .collect::<Check<_>>()?;
-            Piece::Group(Sequence::new(items, node, false)?)
+            let mut paths = Vec::new();
+            for seq in group.children() {
+                if seq.kind() != K::RuleSequence {
+                    return Err(unsupported(&seq));
+                }
+                paths.push(
+                    seq.children()
+                        .map(|item| self.rule_item(lookup, &item))
+                        .collect::<Check<_>>()?,
+                );
+            }
+            Piece::Group(choices(paths, node, false)?)
         } else {
             let name = tokens(node).next().ok_or_else(|| unsupported(node))?;
             match name.text() {
@@ -327,7 +356,7 @@ impl Driver<'_> {
         let op = |name| {
             self.effects
                 .catalog
-                .operation("std::text::parse::parse", name, site)?
+                .operation("std::text::parse::parse", name, self.parse_scope(site)?)?
                 .ok_or_else(|| unsupported(site))
         };
         let (source, advance, expected) = (op("source")?, op("advance")?, op("expected")?);
@@ -377,33 +406,46 @@ fn token(node: &Node) -> Check<Part> {
     Ok((Piece::Primitive(Atom::Token(text)), None, Repeat::One))
 }
 
+fn choices(paths: Vec<Vec<Part>>, site: &Node, discard: bool) -> Check<Choices> {
+    if paths.is_empty() {
+        return Err(unsupported(site));
+    }
+    let mut keys = None;
+    paths
+        .into_iter()
+        .map(|path| {
+            let seq = Sequence::new(path, site, discard)?;
+            let mut names: Vec<_> = seq.items.iter().filter_map(|(_, k, _)| k.clone()).collect();
+            names.sort();
+            if keys.as_ref().is_some_and(|prior| prior != &names) {
+                return Err(error(site, Cause::AlternativeBindings));
+            }
+            keys = Some(names);
+            Ok(seq)
+        })
+        .collect()
+}
+
 impl Sequence<Part> {
     // Y2 lower_rule_sequence. A group can return a single value, ()
     // or a record of named captures. Short interpolation discards
     // unnamed results (§9.2).
-    fn new(items: Vec<Part>, site: &Node, discard: bool) -> Check<Self> {
+    fn new(mut items: Vec<Part>, site: &Node, discard: bool) -> Check<Self> {
         let mut names = HashSet::new();
         let mut output = Output::Unit;
-        for (i, (piece, name, repeat)) in items.iter().enumerate() {
-            if *repeat != Repeat::One
-                || matches!(piece, Piece::Primitive(Atom::Rest)) && i + 1 != items.len()
-            {
-                return Err(unsupported(site));
+        let count = items.len();
+        for (i, (piece, name, repeat)) in items.iter_mut().enumerate() {
+            if let Piece::Primitive(atom) = piece {
+                *repeat = quantifier(atom, *repeat, i + 1 == count, site)?;
             }
             if let Some(name) = name {
-                if !names.insert(name) {
+                if !names.insert(name.as_str()) {
                     return Err(error(site, Cause::Duplicate(name.clone())));
                 }
                 output = Output::Record;
             } else if !discard
-                && !matches!(
-                    piece,
-                    Piece::Primitive(Atom::Token(_) | Atom::Rest)
-                        | Piece::Group(Sequence {
-                            output: Output::Unit,
-                            ..
-                        })
-                )
+                && !matches!(piece, Piece::Primitive(Atom::Token(_) | Atom::Rest))
+                && !matches!(piece, Piece::Group(group) if group.iter().all(|s| matches!(s.output, Output::Unit)))
             {
                 match &mut output {
                     Output::Unit => output = Output::Single(i),
@@ -418,11 +460,11 @@ impl Sequence<Part> {
 
     pub(super) fn lower<T>(
         self,
-        mut lower: impl FnMut(Piece) -> Check<T>,
+        mut lower: impl FnMut(Piece, Repeat) -> Check<T>,
     ) -> Check<Sequence<(Option<String>, T)>> {
         let mut items = Vec::new();
-        for (piece, name, _) in self.items {
-            items.push((name, lower(piece)?));
+        for (piece, name, repeat) in self.items {
+            items.push((name, lower(piece, repeat)?));
         }
         Ok(Sequence {
             items,
@@ -481,9 +523,7 @@ fn layout(paths: Vec<Vec<Part>>, site: &Node, keep_positional: bool) -> Check<Ru
                 }
                 Some(id)
             } else if keep_values && matches!(atom, Atom::Word) {
-                if repeat != Repeat::One {
-                    return Err(unsupported(site));
-                }
+                debug_assert!(repeat == Repeat::One);
                 count += 1;
                 Some(count - 1)
             } else {

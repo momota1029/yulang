@@ -48,6 +48,8 @@ open Fresh
 #print axioms Fresh.Rule.payload_match
 #print axioms Fresh.Rule.prefix_whole
 #print axioms Fresh.Rule.positions_stall
+#print axioms Fresh.Rule.trial_failure
+#print axioms Fresh.Rule.trial_success
 #print axioms Fresh.Rule.first_success
 #print axioms Fresh.Rule.first_span
 #print axioms Fresh.Rule.collect_map

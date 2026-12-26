@@ -219,6 +219,31 @@ theorem positions_stall (op : Item) (s w : Text) (h : op.take s = some (w, s)) (
     positions op n s = [s] := by
   cases n <;> simp [positions, h]
 
+/-- A nested string handler starts with the caller's suffix, line
+and column. On failure its *cursor* is discarded; the external trace
+of the call is retained independently of that decision. -/
+structure Cursor where
+  rest : Text
+  line : Nat
+  column : Nat
+
+def trial {E A : Type} (start : Cursor)
+    (parser : Cursor → List E × Option (A × Cursor)) : List E × Option A × Cursor :=
+  let (log, found) := parser start
+  match found with
+  | none => (log, none, start)
+  | some (value, after) => (log, some value, after)
+
+theorem trial_failure {E A : Type} (start : Cursor)
+    (parser : Cursor → List E × Option (A × Cursor)) (log : List E)
+    (failed : parser start = (log, none)) :
+    trial start parser = (log, none, start) := by simp [trial, failed]
+
+theorem trial_success {E A : Type} (start after : Cursor)
+    (parser : Cursor → List E × Option (A × Cursor)) (log : List E) (value : A)
+    (found : parser start = (log, some (value, after))) :
+    trial start parser = (log, some value, after) := by simp [trial, found]
+
 /-- Each attempt runs the suffix at a saved input. The trace is
 observable even on failure. A successful attempt commits its result. -/
 def attempts {E A : Type} (suffix : Text → List E × Option A) :

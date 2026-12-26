@@ -663,8 +663,9 @@ impl Prelude {
             d.cps = Some(Box::new(cps::Capture::new(target, controls)));
         }
         let tail = root.last_child().filter(|n| n.kind() == K::Manuscript);
-        if imports("std::text::parse") {
-            d.load_parse()?;
+        let open_parse = imports("std::text::parse");
+        if open_parse || sites.parser_actions || link.as_ref().is_some_and(|l| l.parser_actions) {
+            d.load_parse(open_parse)?;
         }
         // The declaration and list implementation are validated together
         // by build/index.rs, including the associated type and failure arm.
@@ -736,6 +737,7 @@ impl Prelude {
         // inside fold_lines even when the importing script has none.
         if (self.standard_flow || imports("std::control::flow"))
             && (link.is_some() || flow || files || config)
+            && d.loops.is_none()
         {
             d.load_flow()?;
         }

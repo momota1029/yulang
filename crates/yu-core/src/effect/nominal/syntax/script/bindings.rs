@@ -538,6 +538,7 @@ impl Driver<'_> {
             items.filter(|n| n.kind() != K::UseDeclaration),
             PATH,
             &self.lib.schemes().nondet,
+            true,
         )
     }
 
@@ -548,6 +549,7 @@ impl Driver<'_> {
         items: impl Iterator<Item = Node>,
         path: &'static str,
         schemes: &rows::LibraryCache,
+        open: bool,
     ) -> Check<()> {
         let mut functions = Vec::new();
         for item in items {
@@ -556,13 +558,18 @@ impl Driver<'_> {
                 if let Some(f) = value.row_definition() {
                     functions.push(f.clone());
                 }
-                if exports::public(&item) {
+                if open && exports::public(&item) {
                     self.bundled.publish(path, name.clone(), value.clone());
+                    self.globals.insert(name, value);
+                } else {
+                    // Helpers resolve in their own module, even when an
+                    // importing script gives a local function the same name.
+                    let module = item.ancestors().last().ok_or_else(|| unsupported(&item))?;
+                    self.bundled.private_function(path, module, name, value);
                 }
-                self.globals.insert(name, value);
             } else {
                 self.declare(&item)?;
-                if exports::public(&item) {
+                if open && exports::public(&item) {
                     let mut values = Vec::new();
                     exports::snapshot(&item, &self.globals, &mut values);
                     for (name, value) in values {

@@ -2,6 +2,9 @@
 //! §9. Prefix choice commits before the whole-input check.
 use yu_core::effect::nominal::syntax::{Cause, Diagnostic, Prelude, script::Script};
 
+#[path = "script_rule/repeat.rs"]
+mod repeat;
+
 fn compile(src: &str) -> Result<Script, Diagnostic> {
     Prelude::standard().unwrap().compile_script(src.into())
 }

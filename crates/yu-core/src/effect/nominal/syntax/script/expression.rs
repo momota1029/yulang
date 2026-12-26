@@ -406,9 +406,7 @@ impl Driver<'_> {
                 if let Some(value) = env.local_at(self, name, n) {
                     return self.force_argument(env, value);
                 }
-                if let Some(link) = self.link
-                    && let Some(owner) = link.local_structure(env.position, name, n)?
-                {
+                if let Some(owner) = self.local_constructor(env.position, name, n)? {
                     return self.construct_shape(env, owner.to_owned(), &mut &[][..], n);
                 }
                 if let Some(value) = self.nonlocal_value(env, name, n)? {
@@ -1310,8 +1308,7 @@ impl Driver<'_> {
             {
                 self.construct_reference(env, &mut rest, site)?
             } else if env.get(name).is_none()
-                && let Some(link) = self.link
-                && let Some(owner) = link.local_structure(env.position, name, first)?
+                && let Some(owner) = self.local_constructor(env.position, name, first)?
             {
                 self.construct_shape(env, owner.to_owned(), &mut rest, site)?
             } else if let Some(mark) = self.lib.escapes.handlers.get(name)

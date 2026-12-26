@@ -69,3 +69,74 @@ pub token(expected: str, ()) =
     my input = parse::source()
     if input.starts_with expected: parse::advance expected.len
     else: parse::expected expected
+
+// §9. An unsuccessful attempt leaves the caller's parse cursor intact.
+// Other effects pass through run_prefix_str on every attempt.
+my rule_trial (p: () -> [parse] _) =
+    my (input, line, column) = parse::snapshot()
+    my attempt = run_prefix_str input line column:
+        my value = p()
+        (value, parse::snapshot())
+    case attempt:
+        result::ok found ->
+            my (value, saved) = found.value
+            parse::restore saved
+            just value
+        result::err _ -> nil
+
+my rule_choice (left: () -> [parse] _) (right: () -> [parse] _) () =
+    case rule_trial left:
+        just value -> value
+        nil -> right()
+
+my rule_gather (p: () -> [parse] _) (required: bool) () =
+    my start = parse::source()
+    my $acc = if required: [p()] else: []
+    if not required or not (parse::source() == start):
+        for _ in 0..:
+            my before = parse::source()
+            case rule_trial p:
+                just value ->
+                    &acc = $acc + [value]
+                    if parse::source() == before: last
+                nil -> last
+    $acc
+
+// For +? the mandatory first call may succeed without moving. In
+// that case the suffix gets one try and no further item is read.
+my rule_scan (p: () -> [parse] _) (suffix: () -> [parse] _) (required: bool) (end_only: bool) () = sub::sub:
+    my start = parse::source()
+    my $acc = if required: [p()] else: []
+    my stalled = required and parse::source() == start
+    if end_only and stalled: parse::expected "suffix"
+    for _ in 0..:
+        my before = parse::snapshot()
+        case rule_trial suffix:
+            just value ->
+                if not end_only or parse::eof(): return ($acc, value, before, stalled)
+                parse::restore before
+            nil -> ()
+        if stalled: parse::expected "suffix"
+        my input = parse::source()
+        my x = p()
+        if parse::source() == input: parse::expected "suffix"
+        &acc = $acc + [x]
+    parse::expected "suffix"
+
+// A successful prefix commits this alternative. A whole match can
+// still extend the repetition, starting at the next possible split.
+my rule_shortest (p: () -> [parse] _) (suffix: () -> [parse] _) (required: bool) (whole: bool) () =
+    my (xs, value, before, stalled) = rule_scan p suffix required false ()
+    if not whole or stalled or parse::eof(): (xs, value)
+    else:
+        my further() =
+            parse::restore before
+            rule_scan p suffix true true ()
+        case rule_trial further:
+            just (ys, other, _, _) -> (xs + ys, other)
+            nil -> (xs, value)
+
+my rule_span (suffix: () -> [parse] _) (whole: bool) () =
+    my step() = parse::item().to_string
+    my (parts, value) = rule_shortest step suffix false whole ()
+    (parts.fold "" (\a b -> a + b), value)
