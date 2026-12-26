@@ -3,6 +3,8 @@
 //! current PC still denotes the *unexecuted* instruction. No replay.
 use super::*;
 
+mod branch;
+
 #[derive(Clone, Copy)]
 pub(super) enum Word {
     Int(i64),
@@ -169,8 +171,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 _ => return Ok(()),
             })
         }
-        let mut base: usize = 0;
-        let mut pc = self.pc;
+        // Observation counts intermediate register windows and all leaf
+        // frames. Keep it on the ordinary one-instruction dispatch.
+        let (mut base, mut pc) = if !TRACE && let [Word::Function(id), Word::Int(arg)] = regs[..] {
+            self.branch(id, arg)?
+        } else {
+            (0, self.pc)
+        };
+        let regs = &mut self.words;
         let code = &self.p.code;
         if TRACE {
             self.report.direct += 1

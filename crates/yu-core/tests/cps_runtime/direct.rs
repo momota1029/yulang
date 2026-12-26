@@ -130,6 +130,10 @@ fn a_primitive_reached_through_a_forwarder_preserves_the_depth_budget() {
     let src = r#"my divide x y = builtin::int_div x y
 my f n = if n == 0: divide 17 5 else: f (n - 1) + 1
 say: f 3"#;
+    check_depth(src, b"6\n");
+}
+
+fn check_depth(src: &str, expected: &[u8]) {
     let (script, p) = Prelude::standard()
         .unwrap()
         .compile_cps_at(src.into(), None)
@@ -138,7 +142,7 @@ say: f 3"#;
         let mut out = Vec::new();
         match script.run_with_host(&mut out, depth, Host::Preview) {
             Ok(_) => {
-                assert_eq!(out, b"6\n");
+                assert_eq!(out, expected);
                 assert_eq!(p.run(depth).unwrap(), out);
                 assert_eq!(p.observe(depth).unwrap().0, out);
             }
@@ -166,4 +170,36 @@ say: outer (run 9)"#,
     );
     assert!(stats.direct > 0);
     assert_eq!(stats.expansions, 1);
+}
+
+#[test]
+fn both_arms_of_an_integer_branch_preserve_recursive_results() {
+    let stats = check(
+        r#"our branch(n:int):int =
+    if n > 1: branch (n - 2) - branch (n - 1)
+    else: n
+say: branch 8"#,
+        "-21\n",
+    );
+    assert_eq!(stats.expansions, 0);
+    assert_eq!(stats.direct, 67);
+}
+
+#[test]
+fn a_wide_product_restores_the_other_pending_operands() {
+    let stats = check(
+        r#"our product(n:int):int = if n == 0: 1 else: n * product (n - 1)
+say: product 22"#,
+        "1124000727777607680000\n",
+    );
+    assert!(stats.expansions > 0);
+}
+
+#[test]
+fn a_leaf_still_costs_a_call_even_when_its_result_is_immediate() {
+    let src = r#"our leaves(n:int):int =
+    if n < 2: 1
+    else: leaves (n - 1) + leaves (n - 2)
+say: leaves 6"#;
+    check_depth(src, b"13\n");
 }
