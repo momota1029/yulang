@@ -97,6 +97,21 @@ pub struct Problem {
 }
 
 impl Prelude {
+    /// Does the opening brace of this fragment still lack its own closing
+    /// token? Nested braces and braces in lexical regions belong to other nodes.
+    pub fn editor_open_brace(&self, text: Arc<str>) -> bool {
+        let header = Arc::new(scan_header(text.clone()));
+        let parsed = parse_file(text, header, self.syntax.clone());
+        let root = Node::new_root(parsed.green().clone());
+        root.first_token()
+            .filter(|token| token.kind() == K::LBrace)
+            .and_then(|token| token.parent())
+            .is_some_and(|block| {
+                block.kind() == K::BracedStatementBlockExpression
+                    && !block.children_with_tokens().any(|t| t.kind() == K::RBrace)
+            })
+    }
+
     /// Color the active buffer while typesetting is idle. No module
     /// discovery, type inference or execution is needed for local names.
     pub fn editor_tokens(&self, text: Arc<str>) -> Vec<Token> {

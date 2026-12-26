@@ -179,9 +179,21 @@ int
 yu> :quit
 ```
 
-For a multiline definition, press Enter after `=`, indent the body, and finish
-with a blank line. You can also put `:{` and `:}` on separate lines around a
-block. Use `:cancel` to discard it, `:reset` to start over, and `:help` for commands.
+Start a block with `{`. The REPL runs it as soon as you enter the matching `}`.
+Blank lines are fine inside the block. Names defined there stay local to it.
+
+```text
+yu> {
+...     my x = 40
+...     x + 2
+... }
+42
+```
+
+To enter several definitions together and keep them in scope, put `:{` and `:}`
+on separate lines around them. For an indented definition, press Enter after
+`=`, indent the body, and finish with a blank line. Use `:cancel` to discard the
+current input, `:reset` to start over, and `:help` for commands.
 
 Each entry reruns the accepted script with the Playground host. Only new output
 appears. The session keeps its previous source if an entry fails. Native file
