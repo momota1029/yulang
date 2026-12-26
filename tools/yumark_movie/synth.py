@@ -17,7 +17,10 @@ def render_score(movie, length):
                 continue
             sound = note["sound"]
             level = note["gain"] / 100
-            if "hz" in note:
+            if is_morph(sound):
+                frames = morph_frames(sound, movie["bpm"])
+                signal = morph(sound, note["hz"], note["end"] - start, start - note["origin"], frames)
+            elif "hz" in note:
                 signal = instrument(sound, note["hz"], note["end"] - start)
             else:
                 signal = percussion(sound, start)
@@ -81,6 +84,45 @@ def validate_harmonics(sound):
                 raise ValueError("harmonics voices must be an integer in 1..9")
         case _:
             raise ValueError("Invalid harmonics sound")
+
+
+def is_morph(sound):
+    return isinstance(sound, list) and sound[:1] == ["morph"]
+
+
+def morph_frames(sound, bpm):
+    match sound:
+        case ["morph", beats, list(first), list(last)]:
+            if type(beats) is not int or beats <= 0:
+                raise ValueError("morph needs a positive integer beat count")
+            validate_harmonics(first)
+            validate_harmonics(last)
+            try:
+                return beats * 60 * RATE / bpm
+            except OverflowError as error:
+                raise ValueError("morph duration is too long") from error
+        case _:
+            raise ValueError("morph needs a beat count and two harmonics sounds")
+
+
+def morph(sound, hz, duration, offset, frames):
+    """Blend two independent note envelopes on the part's sample clock."""
+    _, _, first, last = sound
+    if offset >= frames:
+        return instrument(last, hz, duration)
+    a = instrument(first, hz, duration)
+    b = instrument(last, hz, duration)
+    blend = np.arange(max(len(a), len(b)), dtype=float)
+    blend += offset
+    blend /= frames
+    np.clip(blend, 0, 1, out=blend)
+    a *= 1 - blend[:len(a)]
+    b *= blend[:len(b)]
+    # Keep the longer release, treating the other voice as silent after its tail.
+    if len(a) < len(b):
+        a, b = b, a
+    a[:len(b)] += b
+    return a
 
 
 def harmonics(t, hz, partials, decay):

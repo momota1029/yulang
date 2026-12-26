@@ -18,6 +18,7 @@ scripts! {
     MarkScore => "mark/score.yu",
     MarkHarmony => "mark/harmony.yu",
     MarkCompose => "mark/compose.yu",
+    MarkPerformance => "mark/performance.yu",
     ScoreView => "mark/score_view.yu",
     MarkTimbre => "mark/timbre.yu",
     TimbreView => "mark/timbre_view.yu",

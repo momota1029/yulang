@@ -118,3 +118,66 @@ play(sound = "unknown","0")
     );
     assert_eq!(fs::read(&path).unwrap(), b"old take");
 }
+
+#[test]
+fn a_performance_is_a_value_and_the_song_checks_its_own_music() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    fs::write(
+        dir.join("band.yu"),
+        include_str!("../../../examples/yumark_movie/band.yu"),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .current_dir(dir)
+        .args(["test", "band.yu"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"test result: 3 passed; 0 failed\n");
+    assert!(!dir.join("band.wav").exists());
+}
+
+#[test]
+fn nested_ensembles_rescale_grids_and_restart_a_held_timbre_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    fs::write(
+        dir.join("bars.yu"),
+        r#"use std::mark::movie::*
+use std::mark::score::*
+use std::mark::performance::*
+my a = envelope 0.0 0.0: decay 0.0: harmonics [0.3]
+my b = envelope 0.0 0.0: decay 0.0: harmonics [0.0,0.3]
+my held = read_score(root=69,"0 - - -")
+my lead = track(division=2,pan=-100,morph 2 a b,held)
+my beat = track(division=3,pan=100,a,read_score(". . 0"))
+my bar = parallel [lead,beat]
+my song = sequence [bar,bar]
+write_audio 120
+conduct song
+"#,
+    )
+    .unwrap();
+    let output = wav(dir).arg("bars.yu").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let track = samples(&dir.join("bars.wav"), 96_000);
+    assert_eq!(&track[..46_000], &track[48_000..94_000]);
+    assert!(track[..16_000].iter().all(|frame| frame[1] == 0));
+    assert!(track[16_000..24_000].iter().any(|frame| frame[1] != 0));
+    assert!(
+        track[24_000..]
+            .iter()
+            .take(24_000)
+            .all(|frame| frame[1] == 0)
+    );
+    // 100 ms of A4 before the midpoint and its octave near the end.
+    let rises = |start: usize| {
+        track[start..start + 4800]
+            .windows(2)
+            .filter(|s| s[0][0] <= 0 && s[1][0] > 0)
+            .count()
+    };
+    assert_eq!(rises(0), 44);
+    assert_eq!(rises(42_000), 88);
+}

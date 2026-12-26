@@ -5,7 +5,7 @@ import re
 from fractions import Fraction
 
 import rhythm
-from synth import DRUM_SECONDS, PITCHED, validate_harmonics
+from synth import DRUM_SECONDS, PITCHED, is_morph, morph_frames, validate_harmonics
 from voices import RATE
 
 
@@ -29,7 +29,7 @@ def arrange(cue, cursor, beats, bpm, fps, frame):
         return round((cursor + at) * (RATE * 60) / bpm)
 
     for part in cue["parts"]:
-        sound, division, gain, pan, sync, count, events = unpack(part, bpm, fps)
+        sound, division, gain, pan, sync, count, events, origin_cell = _unpack_with_origin(part, bpm, fps)
         if not 0 < count <= beats * division:
             raise ValueError(f"Scene {cue['page']}: empty score or part longer than cue")
         if guides and is_performance(part):
@@ -40,6 +40,7 @@ def arrange(cue, cursor, beats, bpm, fps, frame):
 
             cue["effects"].append(markers(guides[voice], count, events, local_frame))
             voice += 1
+        origin = sample(Fraction(origin_cell, division)) if is_morph(sound) else None
         synced |= sync
         for start, stop, accent, chord in events:
             at = Fraction(start, division)
@@ -53,6 +54,8 @@ def arrange(cue, cursor, beats, bpm, fps, frame):
                 "start": sample(at),
                 "end": sample(Fraction(stop, division)),
             }
+            if origin is not None:
+                note["origin"] = origin
             if chord:
                 for step, hz in chord:
                     notes.append({**note, "step": step, "hz": hz})
@@ -94,6 +97,11 @@ def markers(lane, count, events, local_frame):
 
 
 def unpack(part, bpm, fps):
+    """Keep the cue-length reader independent of the synthesis clock."""
+    return _unpack_with_origin(part, bpm, fps)[:-1]
+
+
+def _unpack_with_origin(part, bpm, fps):
     """Check the cell-domain data. The source text is metadata for a compiled score."""
     match part:
         case ["score", list(source), count, list(events)] if type(count) is int:
@@ -103,6 +111,7 @@ def unpack(part, bpm, fps):
             count, events = legacy_score(source, bpm, fps)
         case _:
             raise ValueError(f"Invalid score part: {part}")
+    origin_cell = 0
     match source:
         case ["play", str() | list() as sound, _, _, _, division, gain, pan, bool(sync), _]:
             pitched = True
@@ -110,9 +119,15 @@ def unpack(part, bpm, fps):
             pitched = False
         case ["perform", str() | list() as sound, division, gain, pan, bool(sync)]:
             pitched = isinstance(sound, list) or sound in PITCHED
+        case ["perform", list(sound), division, gain, pan, bool(sync), origin_cell] if is_morph(sound):
+            if type(origin_cell) is not int or not 0 <= origin_cell < count:
+                raise ValueError("morph origin must be a cell within the part")
+            pitched = True
         case _:
             raise ValueError(f"Invalid score source: {source}")
-    if isinstance(sound, list):
+    if is_morph(sound):
+        morph_frames(sound, bpm)
+    elif isinstance(sound, list):
         validate_harmonics(sound)
     elif sound not in (PITCHED if pitched else DRUM_SECONDS):
         raise ValueError(f"Unknown {source[0]} sound: {sound}")
@@ -126,7 +141,7 @@ def unpack(part, bpm, fps):
         match event:
             case [start, stop, bool(), list(chord)] if (
                 type(start) is int and type(stop) is int
-                and 0 <= start < stop <= count and bool(chord) == pitched
+                and origin_cell <= start < stop <= count and bool(chord) == pitched
             ):
                 for tone in chord:
                     match tone:
@@ -137,7 +152,7 @@ def unpack(part, bpm, fps):
                             raise ValueError(f"Invalid score pitch: {tone}")
             case _:
                 raise ValueError(f"Invalid score event: {event}")
-    return sound, division, gain, pan, sync, count, events
+    return sound, division, gain, pan, sync, count, events, origin_cell
 
 
 def legacy_score(part, bpm, fps):

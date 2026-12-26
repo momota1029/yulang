@@ -1,0 +1,18 @@
+use std::mark::score::*
+use std::mark::performance::*
+use std::mark::movie::*
+
+my flute = decay 0.06: harmonics [0.42,0.02]
+my bright = decay 0.06: harmonics [0.42,0.22,0.3,0.1,0.13,0.0,0.08]
+my held = adaptive: read_score(root=53,"0,7,16 - - - | - - - -")
+my bar = track(division=1,gain=36,morph 8 flute bright,held)
+my song = sequence [bar,bar]
+
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\scene:
+    \piano_roll(title = "8拍で明るくなる和音",song)
+
+\conduct(song)

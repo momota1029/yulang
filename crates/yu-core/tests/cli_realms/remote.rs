@@ -124,6 +124,8 @@ fn file_checks_and_offline_runs_do_not_fetch_or_use_lexical_lookalikes() {
         ("check", "yulang fetch"),
         ("test", "yulang fetch"),
         ("wav", "yulang fetch"),
+        #[cfg(feature = "playback")]
+        ("play", "yulang fetch"),
         ("run", "YULANG_PRIVATE_HOSTS"),
     ] {
         let out = p

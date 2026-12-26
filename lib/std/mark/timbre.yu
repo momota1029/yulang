@@ -57,3 +57,11 @@ pub wave_cycle(sound:timbre) =
         my a = if x < 0.0: -x else: x
         if a > m: a else: m
     samples.map: \x -> x/peak
+
+// Fade between complete timbres, including their envelopes and chorus.
+pub struct transition {beats:int, left:timbre, right:timbre}
+pub morph(beats:int, left:timbre, right:timbre) =
+    if beats < 1: builtin::abort "morph needs a positive duration in beats"
+    validate_timbre left
+    validate_timbre right
+    transition {beats,left,right}

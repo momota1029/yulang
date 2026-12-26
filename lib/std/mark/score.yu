@@ -257,3 +257,10 @@ my adjusted(p:pitch, delta:float) =
         my hz = p.hz*exponential(delta*octave_log)
         check_hz hz
         pitch {step:p.step,hz}
+
+// Keep the actual tuned pitch. A rest or drum part has no highest note.
+pub highest_hz(part:score) =
+    my higher best (p:pitch) = case best:
+        nil -> just p.hz
+        just hz -> if p.hz > hz: just p.hz else: best
+    part.events.fold nil: \best e -> e.tones.fold best higher

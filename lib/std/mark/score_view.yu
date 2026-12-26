@@ -3,11 +3,15 @@ use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::drawing::*
 use std::mark::score::{score, attack}
+use std::mark::performance::{performance, parts}
 
 struct ensemble {voices:list score}
 role ScoreInput 'p:
     type collection
     our p.score_parts: collection
+impl ScoreInput performance:
+    type collection = ensemble
+    our p.score_parts = ensemble {voices:parts p,}
 impl ScoreInput score:
     type collection = ensemble
     our p.score_parts = ensemble {voices:[p],}

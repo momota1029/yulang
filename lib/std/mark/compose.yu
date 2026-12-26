@@ -188,3 +188,11 @@ pub arrange(sections:list (list score)) =
             my parts = sections[i]
             if voice < builtin::length parts: score {cells:widths[i],events:parts[voice].events}
             else: rest widths[i]
+
+// Read the root before any inversions, one octave below the harmony.
+pub roots key changes =
+    my chords = progression key changes
+    my events = chords.events.map: \e ->
+        my note = tune(root=48,e.tones[0].step)
+        attack {start:e.start,stop:e.stop,tones:[note],accent:false}
+    score {cells:chords.cells,events}

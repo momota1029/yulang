@@ -197,13 +197,14 @@ impl Session {
             .first()
             .and_then(Value::as_str)
             .ok_or("missing instrument")?;
-        let (sound, division, gain, pan, sync) = match (kind, fields.as_slice()) {
+        let (sound, division, gain, pan, sync, entrance) = match (kind, fields.as_slice()) {
             ("perform", [_, sound, d, g, p, sync])
             | ("play", [_, sound, _, _, _, d, g, p, sync, _])
-            | ("drum", [_, sound, d, g, p, sync, _]) => (sound, d, g, p, sync),
+            | ("drum", [_, sound, d, g, p, sync, _]) => (sound, d, g, p, sync, None),
+            ("perform", [_, sound, d, g, p, sync, offset]) => (sound, d, g, p, sync, Some(offset)),
             _ => return Err("invalid score source".into()),
         };
-        let sound = instrument(sound)?;
+        let sound = instrument(sound, self.bpm)?;
         let pitched = sound.validate()?;
         if (kind == "play" && !pitched) || (kind == "drum" && pitched) {
             return Err(format!("wrong instrument for {kind}"));
@@ -219,18 +220,28 @@ impl Session {
             .ok_or("pan must be in -100..100")? as i32;
         self.sync |= sync.as_bool().ok_or("expected boolean sync")?;
         let count = count.as_u64().filter(|n| *n > 0).ok_or("empty score")?;
+        let offset = match entrance {
+            None => 0,
+            Some(cell) if matches!(sound, Sound::Morph { .. }) => cell
+                .as_u64()
+                .filter(|&cell| cell < count)
+                .ok_or("morph origin must be a cell within the part")?,
+            _ => return Err("only a morph accepts an origin".into()),
+        };
         let beats = |cell: u64| Beat::new(cell.into(), division.into());
         let sample = |cell| position(&(&self.cursor + beats(cell)), RATE, self.bpm, false);
+        let origin = sample(offset)?;
         let mut notes = Vec::new();
         for event in events.as_array().ok_or("invalid score events")? {
             let Event(start, end, accent, chord) =
                 Event::deserialize(event).map_err(|e| format!("invalid score event: {e}"))?;
-            if start >= end || end > count || pitched == chord.is_empty() {
+            if start < offset || start >= end || end > count || pitched == chord.is_empty() {
                 return Err("invalid note bounds or instrument for score event".into());
             }
             let start = sample(start)?;
             let end = sample(end)?;
             let note = |hz| Note {
+                origin,
                 start,
                 end,
                 hz,
@@ -261,10 +272,27 @@ impl Session {
 #[derive(Deserialize)]
 struct Event(u64, u64, bool, Vec<(i64, f64)>);
 
-fn instrument(value: &Value) -> Result<Sound, String> {
+fn instrument(value: &Value, bpm: u32) -> Result<Sound, String> {
     if let Some(name) = value.as_str() {
         return Ok(Sound::Named(name.to_owned()));
     }
+    if let Some([tag, beats, from, to]) = value.as_array().map(Vec::as_slice)
+        && tag == "morph"
+    {
+        let beats = beats
+            .as_u64()
+            .filter(|&n| n > 0)
+            .ok_or("morph needs a positive integer beat count")?;
+        return Ok(Sound::Morph {
+            frames: beats as f64 * f64::from(60 * RATE) / f64::from(bpm),
+            from: Box::new(harmonics(from)?),
+            to: Box::new(harmonics(to)?),
+        });
+    }
+    harmonics(value)
+}
+
+fn harmonics(value: &Value) -> Result<Sound, String> {
     #[derive(Deserialize)]
     struct Recipe(String, Vec<f64>, f64, f64, f64, u32);
     let Recipe(kind, partials, attack, release, decay, voices) =

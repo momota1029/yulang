@@ -185,7 +185,7 @@ fn run() -> Result<ExitCode, String> {
             use std::io::Write;
             if let Err(error) = writeln!(
                 io::stdout().lock(),
-                "{USAGE}\n       yulang repl [--depth N]  Start an interactive session\n       yulang web --help     Publish an interactive app\n       yulang paper --help   Typeset a Yumark article as HTML"
+                "{USAGE}\n       yulang play FILE [--watch]  Play a score or loop it while editing\n       yulang repl [--depth N]  Start an interactive session\n       yulang web --help     Publish an interactive app\n       yulang paper --help   Typeset a Yumark article as HTML"
             ) && error.kind() != io::ErrorKind::BrokenPipe
             {
                 return Err(format!("stdout: {error}"));
@@ -234,11 +234,33 @@ fn run() -> Result<ExitCode, String> {
     if args.as_slice().first().is_some_and(|s| s == "repl") {
         return repl::command(&args.as_slice()[1..]);
     }
+    if args.as_slice().first().is_some_and(|s| s == "play") {
+        args.next();
+        #[cfg(all(feature = "playback", not(target_family = "wasm")))]
+        return wav::play::run(args);
+        #[cfg(not(all(feature = "playback", not(target_family = "wasm"))))]
+        return Err("yulang play needs the native CLI with --features playback".into());
+    }
+    invoke(
+        args,
+        #[cfg(all(feature = "playback", not(target_family = "wasm")))]
+        None,
+    )
+}
+
+fn invoke(
+    mut args: std::vec::IntoIter<String>,
+    #[cfg(all(feature = "playback", not(target_family = "wasm")))] take: Option<
+        wav::play::Take<'_>,
+    >,
+) -> Result<ExitCode, String> {
     let mut start_lock = false;
     let mut update = false;
     let mut experimental_cps = false;
     let mut script_args = Vec::new();
     let mode = match args.as_slice().first().map(String::as_str) {
+        #[cfg(all(feature = "playback", not(target_family = "wasm")))]
+        _ if take.is_some() => Some("play".to_owned()),
         Some("check" | "test" | "run" | "lock" | "fetch") => args.next(),
         #[cfg(not(target_family = "wasm"))]
         Some("wav") => args.next(),
@@ -254,6 +276,13 @@ fn run() -> Result<ExitCode, String> {
     let mut path = None;
     let mut inline = None;
     match mode.as_deref() {
+        #[cfg(all(feature = "playback", not(target_family = "wasm")))]
+        Some("play") => {
+            let name = take.as_ref().ok_or(usage)?.name;
+            path = Some(name.to_owned());
+            output = Some(Path::new(name).with_extension("wav").display().to_string());
+            script_args.extend(args);
+        }
         #[cfg(not(target_family = "wasm"))]
         Some("wav") => {
             if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
@@ -385,11 +414,10 @@ fn run() -> Result<ExitCode, String> {
         ),
         (Some(name), None) => {
             let file = Path::new(name);
-            (
-                fs::read_to_string(file).map_err(|e| format!("{name}: {e}"))?,
-                file,
-                Some(file),
-            )
+            let read = || fs::read_to_string(file).map_err(|e| format!("{name}: {e}"));
+            #[cfg(all(feature = "playback", not(target_family = "wasm")))]
+            let read = || take.as_ref().map_or_else(read, |t| Ok(t.source.to_owned()));
+            (read()?, file, Some(file))
         }
         _ => return Err(usage.into()),
     };
@@ -560,7 +588,7 @@ fn run() -> Result<ExitCode, String> {
     #[cfg(not(target_family = "wasm"))]
     let mut recording = output
         .as_ref()
-        .filter(|_| mode.as_deref() == Some("wav"))
+        .filter(|_| matches!(mode.as_deref(), Some("wav" | "play")))
         .map(|path| (path, Vec::new()));
     let result = input.warn(&mut warn)
         .execute(|target| {
@@ -624,6 +652,11 @@ fn run() -> Result<ExitCode, String> {
     realm::after_run(plan, start_lock)?;
     #[cfg(not(target_family = "wasm"))]
     if let Some((path, commands)) = recording {
+        #[cfg(all(feature = "playback", not(target_family = "wasm")))]
+        if let Some(take) = take {
+            *take.commands = commands;
+            return Ok(ExitCode::SUCCESS);
+        }
         wav::publish(Path::new(path), &commands).map_err(|e| format!("wav: {e}"))?;
     }
     if print {

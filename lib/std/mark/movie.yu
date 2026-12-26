@@ -5,7 +5,8 @@ use std::mark::drawing::*
 use std::mark::score::{pitch, attack, score, read_score, read_drums}
 use std::mark::score_view::{piano_roll, clock}
 use std::mark::timbre_view::{timbre_view}
-use std::mark::timbre::{timbre, harmonics, envelope, decay, chorus, wave_cycle, validate_timbre}
+use std::mark::performance::{performance, sound_source, as_sound, on_grid}
+use std::mark::timbre::{timbre, morph, harmonics, envelope, decay, chorus, wave_cycle, validate_timbre}
 use std::mark::page::newpage
 use std::data::json::stringify
 use std::data::json::value::*
@@ -13,6 +14,7 @@ use std::data::json::value::*
 pub use piano_roll
 pub use clock
 pub use timbre
+pub use morph
 pub use harmonics
 pub use envelope
 pub use decay
@@ -149,26 +151,31 @@ my send_score(source, part:score) =
 
 // Keep legacy instrument names in their original wire format. For a custom
 // voice the entire recipe travels with the part, once per performance.
-struct sound_source {name:str, custom:opt timbre}
-role SoundInput 'a:
-    type source
-    our a.sound_source: source
-impl SoundInput str:
-    type source = sound_source
-    our a.sound_source = sound_source {name:a,custom:nil}
-impl SoundInput timbre:
-    type source = sound_source
-    our a.sound_source = sound_source {name:"",custom:just a}
+my recipe(t:timbre) =
+    validate_timbre t
+    my amplitudes = t.partials.map: \a -> number a.show
+    array [string "harmonics",array amplitudes,number t.attack.show,number t.release.show,number t.decay.show,integer t.voices]
 
-my sound_value(src:sound_source) = case src.custom:
-    nil -> string src.name
-    just t ->
-        validate_timbre t
-        my amplitudes = t.partials.map: \a -> number a.show
-        array [string "harmonics",array amplitudes,number t.attack.show,number t.release.show,number t.decay.show,integer t.voices]
+my sound_value(src:sound_source) = case src.moving:
+    nil -> case src.custom:
+        nil -> string src.name
+        just t -> recipe t
+    just m ->
+        if m.beats < 1: builtin::abort "morph needs a positive duration in beats"
+        array [string "morph",integer m.beats,recipe m.left,recipe m.right]
+
+// Keep the start of a transition even when the voice begins with a rest.
+pub conduct(song:performance) =
+    for v in song.tracks:
+        my source = [string "perform",sound_value v.sound,integer song.division,integer v.gain,integer v.pan,boolean false]
+        my origin = case v.sound.moving:
+            just _ -> [integer v.start]
+            _ -> []
+        send_score (source+origin): on_grid song v
+    rows {items:[],}
 
 pub perform({sound = "keys",division=2,gain=50,pan=0,sync=false}, part:score) =
-    send_score [string "perform",sound_value sound.sound_source,integer division,integer gain,integer pan,boolean sync] part
+    send_score [string "perform",sound_value(as_sound sound),integer division,integer gain,integer pan,boolean sync] part
 
 pub perform_all({sound = "keys",division=2,gain=50,spread=50,sync=false}, parts:list score) =
     my n = builtin::length parts
@@ -180,7 +187,7 @@ pub perform_all({sound = "keys",division=2,gain=50,spread=50,sync=false}, parts:
     rows {items:[],}
 
 pub play({sound = "keys",root=60,edo=12,steps=false,division=2,gain=50,pan=0,sync=false}, line:str) =
-    my source = [string "play",sound_value sound.sound_source,integer root,integer edo,boolean steps,integer division,integer gain,integer pan,boolean sync,string line]
+    my source = [string "play",sound_value(as_sound sound),integer root,integer edo,boolean steps,integer division,integer gain,integer pan,boolean sync,string line]
     send_score source: read_score(root=root,edo=edo,steps=steps,line)
 
 pub drum({division=4,gain=50,pan=0,sync=false}, sound:str, pattern:str) =

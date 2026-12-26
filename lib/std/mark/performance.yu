@@ -1,0 +1,69 @@
+// Each voice keeps its sound and its entrance across repeated sections.
+use std::mark::score::{score, attack, augment}
+use std::mark::timbre::{timbre, transition}
+
+pub struct sound_source {name:str,custom:opt timbre,moving:opt transition}
+pub struct voice {part:score, sound:sound_source, start:int, gain:int, pan:int}
+pub struct performance {division:int, cells:int, tracks:list voice}
+
+role SoundInput 'a:
+    type source
+    our a.sound_source: source
+impl SoundInput str:
+    type source = sound_source
+    our a.sound_source = sound_source {name:a,custom:nil,moving:nil}
+impl SoundInput timbre:
+    type source = sound_source
+    our a.sound_source = sound_source {name:"",custom:just a,moving:nil}
+impl SoundInput transition:
+    type source = sound_source
+    our a.sound_source = sound_source {name:"",custom:nil,moving:just a}
+
+our as_sound input = input.sound_source
+
+pub track({division=2,gain=50,pan=0}, sound, part:score) =
+    if division < 1: builtin::abort "track needs a positive division"
+    if part.cells < 1: builtin::abort "track needs a nonempty score"
+    if gain < 0 or gain > 200: builtin::abort "track needs gain in 0..200"
+    if pan < -100 or pan > 100: builtin::abort "track needs pan in -100..100"
+    my line = voice {part,sound:as_sound sound,start:0,gain,pan}
+    performance {division,cells:part.cells,tracks:[line]}
+
+pub keys part = track("keys",part)
+pub bass part = track("bass",part)
+pub drums part = track("kick",part)
+
+pub parallel pieces = combine false pieces
+pub sequence pieces = combine true pieces
+pub beats(song:performance) = 1.0*song.cells/song.division
+
+// Durations stay integral on the least common subdivision. Only the next
+// section waits for the longest voice. No short voice is stretched to fit.
+my gcd(x:int, y:int):int =
+    if y == 0: x else: gcd y: builtin::int_mod(x,y)
+
+my combine(serial:bool, pieces:list performance) =
+    if builtin::length pieces == 0: builtin::abort "expected at least one performance"
+    my division = pieces.fold 1: \n p ->
+        if p.division < 1 or p.cells < 1: builtin::abort "invalid performance duration"
+        builtin::int_div(n,gcd n p.division)*p.division
+    my $tracks:list voice = []
+    my $cells = 0
+    for p in pieces:
+        my scale = builtin::int_div(division,p.division)
+        my offset = if serial: $cells else: 0
+        for v in p.tracks:
+            my start = offset+scale*v.start
+            my part = if scale == 1: v.part else: augment scale v.part
+            &tracks += [voice {part,sound:v.sound,start,gain:v.gain,pan:v.pan}]
+        my stop = offset+scale*p.cells
+        if stop > $cells: &cells = stop
+    performance {division,cells:$cells,tracks:$tracks}
+
+// Playback and score views use identical padded lanes.
+our on_grid(song:performance, v:voice) =
+    my events = v.part.events.map: \e ->
+        attack {start:v.start+e.start,stop:v.start+e.stop,tones:e.tones,accent:e.accent}
+    score {cells:song.cells,events}
+
+pub parts(song:performance) = song.tracks.map: on_grid song

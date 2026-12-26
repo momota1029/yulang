@@ -5,8 +5,9 @@ edition = "2024"
 publish = false
 
 [features]
+playback = ["syntax", "dep:cpal"]
 # The desktop CLI runs the VM on a worker and reserves the main thread for GPUI.
-window = ["syntax", "dep:gpui", "dep:gpui_platform", "dep:async-channel", "dep:cpal", "dep:hound", "dep:base64"]
+window = ["playback", "dep:gpui", "dep:gpui_platform", "dep:async-channel", "dep:hound", "dep:base64"]
 # Strict --experimental-cps and differential tools. Ordinary run selects the register machine with syntax.
 cps-experiment = ["syntax"]
 # Native provider only. Generic handling and type inspection work without HDF5.

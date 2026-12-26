@@ -1,4 +1,8 @@
 //! Native instrumental output. Only the evaluated score crosses this boundary.
+#[cfg(feature = "playback")]
+mod device;
+#[cfg(feature = "playback")]
+pub(super) mod play;
 mod synth;
 mod timeline;
 
@@ -67,16 +71,8 @@ impl Write for Capture<'_> {
     }
 }
 
-// Don't touch an existing recording until evaluation, validation and encoding
-// have all succeeded. The temporary file lives on the destination volume.
-pub(super) fn publish(path: &Path, commands: &[Vec<u8>]) -> Result<(), String> {
+fn mix(commands: &[Vec<u8>]) -> Result<Vec<[f32; 2]>, String> {
     let score = timeline::read(commands)?;
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let error = |e: io::Error| format!("{}: {e}", path.display());
-    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
     let mut track = Vec::new();
     track
         .try_reserve_exact(score.length)
@@ -87,12 +83,37 @@ pub(super) fn publish(path: &Path, commands: &[Vec<u8>]) -> Result<(), String> {
             sound.mix(&mut track, &note);
         }
     }
-    encode(BufWriter::new(&mut file), &mut track).map_err(error)?;
+    let fade = track.len().min((RATE * 22 / 1000) as usize);
+    for (i, frame) in track.iter_mut().rev().take(fade).enumerate() {
+        let level = i as f64 / (fade - 1).max(1) as f64;
+        for sample in frame {
+            *sample = (f64::from(*sample) * level) as f32;
+        }
+    }
+    let peak = track.iter().flatten().fold(0.01_f32, |p, x| p.max(x.abs()));
+    let gain = 1.12_f32.min(0.9 / peak);
+    for sample in track.iter_mut().flatten() {
+        *sample *= gain;
+    }
+    Ok(track)
+}
+
+// Don't touch an existing recording until evaluation, validation and encoding
+// have all succeeded. The temporary file lives on the destination volume.
+pub(super) fn publish(path: &Path, commands: &[Vec<u8>]) -> Result<(), String> {
+    let track = mix(commands)?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let error = |e: io::Error| format!("{}: {e}", path.display());
+    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
+    encode(BufWriter::new(&mut file), &track).map_err(error)?;
     file.persist(path).map_err(|e| error(e.error))?;
     Ok(())
 }
 
-fn encode(mut out: impl Write, track: &mut [[f32; 2]]) -> io::Result<()> {
+fn encode(mut out: impl Write, track: &[[f32; 2]]) -> io::Result<()> {
     // The score length has already been bounded before allocating the mix.
     let bytes = track.len() as u32 * 4;
     out.write_all(b"RIFF")?;
@@ -103,17 +124,8 @@ fn encode(mut out: impl Write, track: &mut [[f32; 2]]) -> io::Result<()> {
     out.write_all(b"\x04\0\x10\0data")?;
     out.write_all(&bytes.to_le_bytes())?;
 
-    let fade = track.len().min((RATE * 22 / 1000) as usize);
-    for (i, frame) in track.iter_mut().rev().take(fade).enumerate() {
-        let level = i as f64 / (fade - 1).max(1) as f64;
-        for sample in frame {
-            *sample = (f64::from(*sample) * level) as f32;
-        }
-    }
-    let peak = track.iter().flatten().fold(0.01_f32, |p, x| p.max(x.abs()));
-    let gain = 1.12_f32.min(0.9 / peak);
     for sample in track.iter().flatten() {
-        out.write_all(&((*sample * gain * 32767.0) as i16).to_le_bytes())?;
+        out.write_all(&((*sample * 32767.0) as i16).to_le_bytes())?;
     }
     out.flush()
 }

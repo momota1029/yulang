@@ -7,6 +7,9 @@
 [曲だけを書く](score.md#曲だけを書く)ときは、ネイティブ版の Yulang があればよい。
 `yulang wav examples/yumark_movie/audio.yu -o audio.wav` で[コード進行と自作の音色](audio.yu)を 8 秒の WAV にできる。
 
+[演奏を組み立てて聴く](score.md#演奏を組み立てて聴く)では、[4 パートの曲](band.yu)を
+`yulang play examples/yumark_movie/band.yu --watch` で繰り返し、保存しながら作曲する。
+
 | 見る・聴く | 長さ | 原稿 |
 |---|---:|---|
 | [Yulang と Yumark の解説動画](previews/paperbeat.mp4?raw=true) | 44 秒 | [paperbeat.yu](paperbeat.yu) |
@@ -16,6 +19,7 @@
 | [ピアノロールと音の時計](previews/score_view.mp4?raw=true) | 5 秒 | [score_view.yu](score_view.yu) |
 | [3 音 × 5 打](previews/compose.mp4?raw=true) | 24 秒 | [compose.yu](compose.yu) |
 | [倍音から作る音色](previews/timbre.mp4?raw=true) | 15 秒 | [timbre.yu](timbre.yu) |
+| [8 拍で明るくなる和音](previews/morph.mp4?raw=true) | 8 秒 | [morph.yu](morph.yu) |
 | [16 音色の試聴](previews/palette.mp3?raw=true) | 40 秒 | [palette.yu](palette.yu) |
 | [関数で書くコード進行](previews/harmony.mp4?raw=true) | 16 秒 | [harmony.yu](harmony.yu) |
 | [同じラを弾き直すか、伸ばすか](previews/retune.mp4?raw=true) | 16 秒 | [retune.yu](retune.yu) |

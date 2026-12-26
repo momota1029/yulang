@@ -39,6 +39,85 @@ yulang wav examples/yumark_movie/retune.yu -o retune.wav
 動画版とは少し異なる。台詞、録音、外部音源を含む原稿は `yulang movie --score` で書き出す。
 現在の `wav` は曲全体をメモリ上で混ぜるため、上限は約 23 分 18 秒。
 
+## 演奏を組み立てて聴く
+
+[band.yu](band.yu) を開き、次のコマンドで繰り返し聴いてみよう。音色を変えるなら
+`morph 8 soft bright` の 8 を 2 に、最後の調を変えるなら `band c` を `band f` に書き換えて保存する。
+
+~~~sh
+yulang play examples/yumark_movie/band.yu --watch
+~~~
+
+最初の再生が始まると、指定したファイルの内容が変わるたびにプログラムを再実行する。
+準備ができた版は次の周回から鳴る。型エラーなどで演奏が作れないときは前の版を続ける。
+読み込んだ別ファイルだけを編集しても再実行されない。ファイル書き込みなどの副作用も毎回実行されるので、
+信頼できる原稿を使う。終了は Ctrl+C。`--watch` を省くと 1 回だけ再生する。
+
+スピーカーを使う CLI は `cargo build --locked -p yu-core --features playback --bin yulang` で作れる。
+Linux ではビルド時に ALSA 開発ファイルと pkg-config、再生時に既定の音声出力が必要。
+`window` 機能には `playback` が含まれる。WAV への書き出しは `syntax` だけのビルドでも使える。
+
+曲の骨格を抜き出すと次のようになる。
+
+~~~text
+use std::mark::compose::*
+use std::mark::performance::*
+use std::mark::movie::*
+
+my ii_v_i = [m7 2,dom7 7,maj7 0]
+my band key =
+    parallel [
+        keys: progression key ii_v_i,
+        bass: roots key ii_v_i,
+        drums: euclid 3 8
+    ]
+
+my song = sequence [band c, band f, band g]
+write_audio 120
+conduct song
+~~~
+
+`keys`、`bass`、`drums` は鍵盤、ベース、キックの演奏を返す。音量や定位を選ぶときは
+`track(gain=40,pan=25,"pluck",part)` と書く。どれも既定で 1 拍 2 マス。
+`roots key ii_v_i` は転回前の各コードの先頭音を 1 オクターブ下げた譜面になる。
+
+`parallel` は同時に始めて最長のパートを待ち、`sequence` は順番に並べる。どちらもさらに組み合わせられる。
+この例では 3 マスの鍵盤とベースが止まったあとも、8 マスのキックの区間は続く。
+各区間が 4 拍で、全体は 12 拍。異なる拍の分割数は最小公倍数にそろえる。
+動画ではその分割数でも各マスに少なくとも 1 フレームが必要になる。
+
+演奏の組み立てだけでは音は出ない。`conduct song` で演奏を出力する。
+`parts song` は休符で長さをそろえた各声部の譜面を返す。
+[動画原稿](morph.yu) では同じ値を `\piano_roll(song)` と `\conduct(song)` に渡す。
+
+### 伸ばしたまま音色を変える
+
+[8 秒の動画](previews/morph.mp4?raw=true)で、最初の和音が少しずつ明るくなり、4 秒の境目で元に戻るのを聴いてみよう。
+
+~~~text
+my bar = track(division=1,gain=36,morph 8 flute bright,held)
+my song = sequence [bar,bar]
+~~~
+
+`morph` は正の整数の拍数と、`harmonics` から作った二つの音色を受け取る。
+両方の波形を同じ音高と時刻で鳴らし、指定した拍数をかけて混ぜる比率を直線的に変える。
+休符も時間に数える。音符を弾き直しても変化は続き、同じ演奏を置き直すと最初の音色から始まる。
+`perform`、`perform_all`、`play` の `sound` にも渡せる。
+
+### 曲をテストする
+
+[band.yu](band.yu) で `yulang test examples/yumark_movie/band.yu` を実行すると、音を鳴らさずに曲の長さと音高を検査できる。
+
+~~~text
+mod test:
+    my length = 32.0 assert_eq beats song
+    my bass_range = highest_hz(roots c ii_v_i) within (195.0,197.0)
+    my silence = nil assert_eq highest_hz(rest 4)
+~~~
+
+`beats` は端数を含む拍数を返す。`highest_hz` は調律後の最高音の周波数を `just` で包み、
+休符だけの譜面や打楽器には `nil` を返す。`within` はこの作例で定義した両端を含む範囲の検査。
+
 ## 譜面を描いて、そのまま演奏する
 
 [この原稿](score_view.yu)は最初の 2 秒で旋律を鳴らし、次の 3 秒で同じ旋律を 3 声の輪唱にする。
