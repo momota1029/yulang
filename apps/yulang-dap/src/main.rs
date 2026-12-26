@@ -42,9 +42,9 @@ fn serve() -> io::Result<()> {
                 )?;
             }
             "launch" if init.is_some() => {
+                let client = init.as_ref().unwrap();
                 let launch = arguments(&args["args"]).and_then(|argv| {
-                    Source::compile(init.as_ref().unwrap(), args)
-                        .map(|(source, program)| (argv, source, program))
+                    Source::compile(client, args).map(|(source, program)| (argv, source, program))
                 });
                 let (argv, source, program) = match launch {
                     Ok(parts) => parts,
@@ -53,7 +53,8 @@ fn serve() -> io::Result<()> {
                         continue;
                     }
                 };
-                let mut session = Session::new(&wire, source, args);
+                let paging = client["supportsVariablePaging"] == true;
+                let mut session = Session::new(&wire, source, args, paging);
                 wire.event("initialized", json!({}))?;
                 while let Some(config) = wire.receive()? {
                     if command(&config) == "configurationDone" {

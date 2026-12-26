@@ -258,8 +258,9 @@ preview, install the matching VSIX from the desired release and reload the windo
 The extension built from this source includes `yulang-dap`. In a trusted folder,
 save a `.yu` script, set a breakpoint next to an executable statement and press
 F5. Choose **Yulang** if prompted. Use F11 to step into a call, F10 to step
-over it and Shift+F11 to return to the caller. Inspect variables in the
-Variables pane or enter a variable name in the Debug Console.
+over it and Shift+F11 to return to the caller. Expand a list, tuple, record, struct
+or variant in **Variables**. To keep a value in view as you step, enter its
+variable name in **Watch**. You can also inspect a name in the Debug Console.
 
 This preview runs saved scripts supported by the register machine. Breakpoints
 apply to the entry file. The preview host provides arguments and console output.

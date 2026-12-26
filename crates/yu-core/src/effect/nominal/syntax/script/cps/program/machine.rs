@@ -10,7 +10,7 @@ mod batch;
 mod bounds;
 mod calls;
 mod debug;
-pub use debug::{DebugFrame, DebugStop};
+pub use debug::{DebugFrame, DebugStop, DebugValue};
 mod direct;
 mod evidence;
 mod lanes;

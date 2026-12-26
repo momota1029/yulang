@@ -44,6 +44,9 @@ class Client:
     def request(self, command, success=True, **args):
         return self.response(self.send(command, **args), command, success)
 
+    def children(self, item, **args):
+        return self.request("variables", variablesReference=item["variablesReference"], **args)["variables"]
+
     def configured(self, launch):
         self.request("configurationDone")
         self.response(launch, "launch")
@@ -121,6 +124,98 @@ say: twice 3
         c.event("terminated")
 
 
+def expand(file):
+    file.write_text("""my $row = {name:"東京", scores:[(1,2), (3,4)]}
+&row = {name:"京都", scores:[(5,6)]}
+say $row
+""", encoding="utf8")
+    with adapter(supportsVariablePaging=True) as c:
+        launch = c.send("launch", program=str(file))
+        c.event("initialized")
+        c.request("setBreakpoints", source=dict(path=str(file)), breakpoints=[dict(line=2)])
+        c.configured(launch)
+        frame = c.stop("breakpoint")[0]["id"]
+        watch = c.request("evaluate", expression="&row", frameId=frame, context="watch")
+        scope, = c.request("scopes", frameId=frame)["scopes"]
+        assert scope["namedVariables"] == 1 and not c.children(scope, filter="indexed")
+        row, = c.children(scope, filter="named")
+        assert row["variablesReference"] == watch["variablesReference"] > 0
+        assert row["namedVariables"] == watch["namedVariables"] == 2
+        assert c.children(row, count=1)[0]["value"] == '"東京"'
+        scores, = c.children(watch, start=1, count=0)
+        assert scores["name"] == "scores" and scores["indexedVariables"] == 2
+        assert c.children(row)[1] == scores
+        assert not c.children(scores, filter="named")
+        pair, = c.children(scores, filter="indexed", start=1, count=5)
+        assert pair["name"] == "[1]" and pair["indexedVariables"] == 2
+        assert [v["value"] for v in c.children(pair)] == ["3", "4"]
+        c.request("scopes", success=False, frameId=pair["variablesReference"])
+        c.request("next", threadId=1)
+        c.stop("step")
+        c.request("evaluate", success=False, expression="&row", frameId=frame)
+        for old in (scope, row, scores, pair):
+            c.request("variables", success=False, variablesReference=old["variablesReference"])
+        updated = c.request("evaluate", expression="&row")
+        assert c.children(updated)[0]["value"] == '"京都"'
+        c.request("continue", threadId=1)
+        assert c.event("output")["output"] == '{name: "京都", scores: [(5, 6)]}\n'
+        assert c.event("exited")["exitCode"] == 0
+        c.event("terminated")
+
+
+def shadowed_lists(file):
+    file.write_text("""my xs = [99,100]
+my first xs =
+    xs[0]
+my result = first [1,2]
+say result
+""", encoding="utf8")
+    with adapter(supportsVariablePaging=True) as c:
+        launch = c.send("launch", program=str(file))
+        c.event("initialized")
+        c.request("setBreakpoints", source=dict(path=str(file)), breakpoints=[dict(line=3)])
+        c.configured(launch)
+        inner, outer = c.stop("breakpoint")
+        argument = c.request("evaluate", frameId=inner["id"], expression="xs")
+        global_xs = c.request("evaluate", frameId=outer["id"], expression="xs")
+        assert [v["value"] for v in c.children(global_xs)] == ["99", "100"]
+        assert [v["value"] for v in c.children(argument)] == ["1", "2"]
+        c.request("continue", threadId=1)
+        assert c.event("output")["output"] == "1\n"
+        assert c.event("exited")["exitCode"] == 0
+        c.event("terminated")
+
+
+def large_list(file):
+    file.write_text("my xs = [..1..1000000]\nsay xs[999999]\n", encoding="utf8")
+    for paging in (True, False):
+        with adapter(supportsVariablePaging=paging) as c:
+            launch = c.send("launch", program=str(file))
+            c.event("initialized")
+            c.request("setBreakpoints", source=dict(path=str(file)), breakpoints=[dict(line=2)])
+            c.configured(launch)
+            c.stop("breakpoint")
+            xs = c.request("evaluate", expression="xs")
+            if paging:
+                assert xs["indexedVariables"] == 1000000
+                assert not c.children(xs, start=1000001)
+                for invalid in (dict(start=-1), dict(count="ten"), dict(filter="bad"), dict(count=0)):
+                    c.request("variables", success=False,
+                              variablesReference=xs["variablesReference"], **invalid)
+                page = c.children(xs, filter="indexed", start=999998, count=2)
+            else:
+                group = c.children(xs)[-1]
+                subgroup = c.children(group)[-1]
+                page = c.children(subgroup)[-2:]
+            assert [v["name"] for v in page] == ["[999998]", "[999999]"]
+            assert [v["value"] for v in page] == ["999999", "1000000"]
+            assert all(v["variablesReference"] == 0 for v in page)
+            c.request("continue", threadId=1)
+            assert c.event("output")["output"] == "1000000\n"
+            assert c.event("exited")["exitCode"] == 0
+            c.event("terminated")
+
+
 def errors(file):
     with adapter(linesStartAt1=False, columnsStartAt1=False) as c:
         file.write_text('say "unreachable"\nmy x =\n', encoding="utf8")
@@ -192,6 +287,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as root:
         path = Path(root).resolve() / "デバッグ test.yu"
         inspect(path)
+        expand(path)
+        shadowed_lists(path)
+        large_list(path)
         errors(path)
         preview(path)
         interrupt(path)

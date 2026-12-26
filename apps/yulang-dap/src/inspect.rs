@@ -1,18 +1,56 @@
-//! Handles identify a frame and its single read-only scope. A new
-//! range is issued at every stop, so late requests cannot inspect a
-//! different activation by accident.
+//! Frame and variable identifiers belong to one stop. Scopes share the
+//! corresponding frame id. Expandable children follow the last frame.
 use crate::source::Source;
 use serde_json::{Value, json};
-use yu_core::effect::nominal::syntax::script::cps::DebugFrame;
+use std::{
+    collections::{BTreeMap, HashMap},
+    io,
+};
+use yu_core::effect::nominal::syntax::script::cps::{DebugFrame, DebugStop, DebugValue};
+
+mod variables;
+use variables::Variables;
 
 pub struct Pause<'a, 'm> {
     pub depth: usize,
-    pub frames: Vec<DebugFrame<'a, 'm>>,
-    pub first: usize,
+    frames: Vec<DebugFrame<'a, 'm>>,
+    first: usize,
+    scopes: HashMap<usize, BTreeMap<&'a str, DebugValue<'a>>>,
+    variables: Variables<'a>,
 }
 
-impl Pause<'_, '_> {
-    pub fn inspect(&self, source: &Source, command: &str, args: &Value) -> Result<Value, String> {
+impl<'a, 'm> Pause<'a, 'm> {
+    pub fn new(stop: DebugStop<'a, 'm>, first: usize, paging: bool) -> io::Result<Self> {
+        let frames = stop.frames();
+        let next = first + frames.len();
+        if next - 1 > i32::MAX as usize {
+            return Err(io::Error::other("exhausted DAP identifiers"));
+        }
+        Ok(Self {
+            depth: stop.depth(),
+            frames,
+            first,
+            scopes: HashMap::new(),
+            variables: Variables::new(next, paging),
+        })
+    }
+
+    pub fn next_id(&self) -> usize {
+        self.variables.next_id()
+    }
+
+    fn scope(&mut self, id: usize) -> &BTreeMap<&'a str, DebugValue<'a>> {
+        self.scopes
+            .entry(id)
+            .or_insert_with(|| self.frames[id - self.first].bindings())
+    }
+
+    pub fn inspect(
+        &mut self,
+        source: &Source,
+        command: &str,
+        args: &Value,
+    ) -> Result<Value, String> {
         match command {
             "stackTrace" => {
                 let start = integer(&args["startFrame"]).unwrap_or(0);
@@ -35,19 +73,30 @@ impl Pause<'_, '_> {
             }
             "scopes" => {
                 let id = self.id(&args["frameId"])?;
-                Ok(
-                    json!({"scopes":[{"name":"Visible variables","variablesReference":id,"expensive":false}]}),
-                )
+                let count = self.scope(id).len();
+                Ok(json!({"scopes":[{
+                    "name":"Visible variables", "variablesReference":id,
+                    "namedVariables":count, "expensive":false
+                }]}))
             }
             "variables" => {
-                let id = self.id(&args["variablesReference"])?;
-                let vars = self.frames[id - self.first]
-                    .variables()
-                    .into_iter()
-                    .map(
-                        |(name, value)| json!({"name":name, "value":value, "variablesReference":0}),
-                    )
-                    .collect::<Vec<_>>();
+                let id =
+                    integer(&args["variablesReference"]).ok_or("expected a variable reference")?;
+                let vars = if (self.first..self.first + self.frames.len()).contains(&id) {
+                    let count = self.scope(id).len();
+                    let page = self.variables.page(args, count, 0)?;
+                    let scope = &self.scopes[&id];
+                    self.variables.describe(
+                        id,
+                        scope
+                            .iter()
+                            .skip(page.start)
+                            .take(page.len())
+                            .map(|(&name, value)| (name.to_owned(), value.clone())),
+                    )?
+                } else {
+                    self.variables.children(id, args)?
+                };
                 Ok(json!({"variables":vars}))
             }
             "evaluate" => {
@@ -60,11 +109,12 @@ impl Pause<'_, '_> {
                     .as_str()
                     .ok_or("expected a variable name")?
                     .trim();
-                let vars = self.frames[id - self.first].variables();
-                let value = vars
+                let value = self
+                    .scope(id)
                     .get(name)
+                    .cloned()
                     .ok_or("only visible variable names can be inspected")?;
-                Ok(json!({"result":value,"variablesReference":0}))
+                self.variables.evaluate(id, name, value)
             }
             _ => Err(format!("unsupported request: {command}")),
         }
@@ -73,7 +123,7 @@ impl Pause<'_, '_> {
     fn id(&self, value: &Value) -> Result<usize, String> {
         integer(value)
             .filter(|&n| (self.first..self.first + self.frames.len()).contains(&n))
-            .ok_or_else(|| "unknown or expired frame or scope".into())
+            .ok_or_else(|| "unknown or expired frame".into())
     }
 }
 

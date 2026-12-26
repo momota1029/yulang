@@ -15,7 +15,7 @@ mod columns;
 mod compile;
 mod debug;
 pub use debug::DebugProgram;
-pub use machine::{DebugFrame, DebugStop};
+pub use machine::{DebugFrame, DebugStop, DebugValue};
 #[cfg(not(target_family = "wasm"))]
 mod image;
 mod linear;

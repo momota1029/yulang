@@ -18,6 +18,7 @@ pub struct Session<'a> {
     running: bool,
     no_debug: bool,
     next_id: usize,
+    paging: bool,
 }
 
 enum Mode {
@@ -34,7 +35,7 @@ pub enum Action {
 }
 
 impl<'a> Session<'a> {
-    pub fn new(wire: &'a Connection, source: Source, args: &Value) -> Self {
+    pub fn new(wire: &'a Connection, source: Source, args: &Value, paging: bool) -> Self {
         Self {
             wire,
             source,
@@ -46,6 +47,7 @@ impl<'a> Session<'a> {
             running: false,
             no_debug: args["noDebug"] == true,
             next_id: 1,
+            paging,
         }
     }
 
@@ -98,20 +100,18 @@ impl<'a> Session<'a> {
             Mode::Step { max_depth } if stop.depth() <= max_depth => "step",
             _ => return Ok(Action::Stay),
         };
-        let pause = Pause {
-            depth: stop.depth(),
-            frames: stop.frames(),
-            first: self.next_id,
-        };
-        self.next_id += pause.frames.len();
+        let mut pause = Pause::new(stop, self.next_id, self.paging)?;
         self.wire.event(
             "stopped",
             json!({"reason":reason,"threadId":1,"allThreadsStopped":true}),
         )?;
         while let Some(request) = self.wire.receive()? {
-            match self.request(&request, Some(&pause))? {
+            match self.request(&request, Some(&mut pause))? {
                 Action::Stay => (),
-                action => return Ok(action),
+                action => {
+                    self.next_id = pause.next_id();
+                    return Ok(action);
+                }
             }
         }
         Err(io::ErrorKind::UnexpectedEof.into())
@@ -120,7 +120,7 @@ impl<'a> Session<'a> {
     pub fn request(
         &mut self,
         request: &Value,
-        paused: Option<&Pause<'_, '_>>,
+        paused: Option<&mut Pause<'_, '_>>,
     ) -> io::Result<Action> {
         let args = &request["arguments"];
         let mut action = Action::Stay;

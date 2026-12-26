@@ -4,6 +4,9 @@ use super::super::debug::{DebugProgram, Point, Symbols};
 use super::*;
 use std::collections::BTreeMap;
 
+mod values;
+pub use values::DebugValue;
+
 impl DebugProgram {
     /// Run once with the preview host. The callback can suspend execution
     /// by blocking, or end it by returning false. A periodic None lets the
@@ -97,7 +100,7 @@ pub struct DebugFrame<'a, 'm> {
     end: usize,
 }
 
-impl DebugFrame<'_, '_> {
+impl<'a> DebugFrame<'a, '_> {
     pub fn name(&self) -> &str {
         match self.point.function {
             None => "<script>",
@@ -113,9 +116,17 @@ impl DebugFrame<'_, '_> {
         self.point.offset
     }
 
+    /// Text-only view for consumers that do not expand values.
+    pub fn variables(&self) -> BTreeMap<&str, String> {
+        self.bindings()
+            .into_iter()
+            .map(|(name, value)| (name, value.preview()))
+            .collect()
+    }
+
     /// Innermost binding wins. Never read a caller slot from a callee,
     /// an unpublished global or a register beyond this frame.
-    pub fn variables(&self) -> BTreeMap<&str, String> {
+    pub fn bindings(&self) -> BTreeMap<&'a str, DebugValue<'a>> {
         let mut vars = BTreeMap::new();
         let mut seen = rustc_hash::FxHashSet::default();
         let mut cursor = self.point.bindings;
@@ -138,7 +149,7 @@ impl DebugFrame<'_, '_> {
             if matches!(value, V::Function(_) | V::Closure(..)) {
                 continue;
             }
-            vars.insert(name, preview(&value));
+            vars.insert(name, DebugValue::new(value));
         }
         vars
     }
@@ -173,54 +184,5 @@ impl DebugFrame<'_, '_> {
             | Src::Const(_) => self.machine.read_at(self.base, src).ok(),
             _ => None,
         }
-    }
-}
-
-fn preview(value: &V) -> String {
-    if let Ok(text) = value.text() {
-        let end = text.floor_char_boundary(512.min(text.len()));
-        return format!(
-            "{:?}{}",
-            &text[..end],
-            if end < text.len() { "…" } else { "" }
-        );
-    }
-    if value.is_list()
-        && let Ok(n) = value.len()
-        && n > 32
-    {
-        return format!("[…] ({n})");
-    }
-    if !small(value, &mut 128) {
-        return "…".into();
-    }
-    let mut out = String::new();
-    if value.show(&mut out).is_err() {
-        return "<value>".into();
-    }
-    if out.len() > 1024 {
-        out.truncate(out.floor_char_boundary(1024));
-        out.push('…');
-    }
-    out
-}
-
-// Bound nested products before invoking the ordinary renderer. A small
-// record can itself contain a range backed by millions of elements.
-fn small(value: &V, remaining: &mut usize) -> bool {
-    if *remaining == 0 {
-        return false;
-    }
-    *remaining -= 1;
-    match value {
-        V::Dense(_) => false,
-        V::Record(fields, _) => fields.values().all(|v| small(v, remaining)),
-        V::Struct(data, _) => data.fields.iter().all(|v| small(v, remaining)),
-        V::Variant(tag, _) => tag.1.as_ref().is_none_or(|v| small(v, remaining)),
-        V::Tuple(items, _) => items.iter().all(|v| small(v, remaining)),
-        v if v.is_list() => v.len().is_ok_and(|n| {
-            n <= *remaining && (0..n).all(|i| v.at(i).is_ok_and(|x| small(&x, remaining)))
-        }),
-        _ => !value.text().is_ok_and(|text| text.len() > 1024),
     }
 }

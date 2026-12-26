@@ -12,7 +12,7 @@ use std::{collections::HashMap, sync::Arc};
 mod expression;
 mod handlers;
 mod program;
-pub use program::{DebugFrame, DebugProgram, DebugStop, Report, RuntimeError};
+pub use program::{DebugFrame, DebugProgram, DebugStop, DebugValue, Report, RuntimeError};
 
 /// An immutable checked program. Only the compiler and its private
 /// local cache can construct the inner instruction tables.

@@ -107,3 +107,48 @@ fn linked_module_offsets_are_never_reported_in_the_entry_file() {
     assert_eq!(lines, ["my a = bump 41", "say a"]);
     assert_eq!(out, b"42\n");
 }
+
+#[test]
+fn inspecting_constructor_fields_preserves_execution() {
+    let src = r#"struct point {x:int,y:int}
+struct pair(int,str)
+my p = point {x:3,y:4}
+my q = pair(5,"four")
+my maybe = just p
+say p.x
+say q.1"#;
+    let lib = Prelude::standard().unwrap();
+    let file = Path::new("products.yu");
+    let reference = lib.compile_cps_program_at(src.into(), Some(file)).unwrap();
+    let image = lib.compile_debug_at(src.into(), file).unwrap();
+    let mut out = Vec::new();
+    let mut inspected = false;
+    image
+        .run(&mut out, 1024, &[], |step| {
+            if let Some(stop) = step
+                && src[stop.offset()..].starts_with("say p.x")
+            {
+                let vars = stop.frames()[0].bindings();
+                let maybe = &vars["maybe"];
+                assert_eq!(maybe.named_len(), 1);
+                let payload = maybe.children(0..1);
+                assert_eq!(payload[0].0, "payload");
+                let point = &payload[0].1;
+                assert_eq!((point.named_len(), point.indexed_len()), (2, 0));
+                let fields = point.children(1..3);
+                assert_eq!(fields.len(), 1);
+                assert_eq!(fields[0].0, "y");
+                assert_eq!(fields[0].1.preview(), "4");
+                let pair = &vars["q"];
+                assert_eq!((pair.named_len(), pair.indexed_len()), (0, 2));
+                assert_eq!(pair.children(1..2)[0].1.preview(), r#""four""#);
+                assert!(pair.children(5..10).is_empty());
+                inspected = true;
+            }
+            true
+        })
+        .unwrap();
+    assert!(inspected);
+    assert_eq!(out, b"3\nfour\n");
+    assert_eq!(out, reference.run(1024).unwrap());
+}
