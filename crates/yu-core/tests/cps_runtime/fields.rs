@@ -155,3 +155,57 @@ say: (0..<521).fold (1,0) step"#,
     );
     assert_eq!(t.grouped_steps, 0);
 }
+
+// Linked program modules are selected by the ordinary entry point.
+// The experimental comparison compiler has a separate import surface.
+fn check_linked_columns(src: &str, expected: &str) {
+    use yu_core::effect::nominal::syntax::script::{RunInput, RunTarget};
+    let text = src.into();
+    for registers in [false, true] {
+        RunInput::standard(&text, None, true, registers)
+            .unwrap()
+            .execute(|target| {
+                let mut bytes = Vec::new();
+                match target {
+                    RunTarget::Script(p, _) if !registers => {
+                        p.run_with_host(&mut bytes, 65536, Host::Preview).unwrap();
+                    }
+                    RunTarget::Registers(p) if registers => {
+                        bytes = p.run(65536).unwrap();
+                        assert_eq!(p.observe(65536).unwrap().0, bytes);
+                    }
+                    _ => panic!("unexpected execution target for {src}"),
+                }
+                assert_eq!(bytes, expected.as_bytes());
+                Ok(Vec::new())
+            })
+            .unwrap();
+    }
+}
+
+#[test]
+fn first_seen_codes_use_only_the_visible_text_slice() {
+    check_linked_columns(
+        r#"use std::stats::group::*
+my keys = ["ignored", "青", "e\u{301}", "青", "", "é", "tail"]
+my inside = case keys:
+    [_,..xs,_] -> xs
+    _ -> []
+my f = factor inside
+say f.levels
+say f.codes"#,
+        "[青, e\u{301}, , é]\n[0, 1, 0, 2, 3]\n",
+    );
+}
+
+#[test]
+fn numeric_fields_keep_zero_signs_and_missing_positions() {
+    check_linked_columns(
+        r#"use std::stats::table::*
+my t = delimited "," "k,v\n A, -0.0\nB, NA\nY, 1.25\nZ,-5.0e-1"
+my a = numeric_column "v" t
+say a.values
+say a.present"#,
+        "[-0.0, 0.0, 1.25, -0.5]\n[true, false, true, true]\n",
+    );
+}
