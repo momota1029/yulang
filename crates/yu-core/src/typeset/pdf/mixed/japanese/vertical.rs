@@ -143,9 +143,12 @@ impl PageStyle {
             Section | Subsection | SmallSection
                 if self.xe == 0 && (!self.custom || r.paragraph == 0 || p.composition.new_page) =>
             {
-                // jsclasses starts with a null box and cancels one normal
-                // baseline before adding Cvs and the heading baseline.
+                // jsclasses starts a standalone heading with a null box,
+                // then cancels one normal baseline. The box keeps the
+                // heading's paragraph glue from being discarded at the top
+                // of a page. Ordinary body paragraphs have no such box.
                 self.top_skip + self.cv - self.leading
+                    + p.composition.parskip
                     + p.line_pitch
                         .map_or(self.leading, |n| n.get() as f32 / 1000.)
             }

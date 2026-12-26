@@ -606,6 +606,72 @@ jsarticle(size=11, manuscript::get())
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn japanese_page_initial_headings_retain_one_paragraph_skip() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(parskip=0, folio="none", manuscript::get())
+
+...
+
+\section_title[Alpha]
+
+First.
+
+\subsection_title(page=true)[Beta]
+
+Second.
+
+\subsubsection_title(page=true)[Gamma]
+
+Third.
+
+\newpage()
+
+Final.
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let path = Path::new("main.yu");
+            let mut baselines = |rev, text: &str| {
+                let delta = [(path.to_owned(), Some(Arc::<str>::from(text)))];
+                session.build(rev, delta, false, None).unwrap();
+                // The selection box includes the preceding paragraph glue.
+                // Compare the actual baselines that go into the PDF.
+                [0, 1, 2, 3].map(|page| {
+                    session
+                        .page(rev, page)
+                        .unwrap()
+                        .items
+                        .iter()
+                        .filter_map(|item| match item {
+                            Item::Glyph(_, _, y, ..) => Some(*y),
+                            _ => None,
+                        })
+                        .reduce(f32::min)
+                        .unwrap()
+                })
+            };
+            let tight = baselines(1, SOURCE);
+            let spaced = baselines(2, &SOURCE.replace("parskip=0", "parskip=6"));
+            for (i, (y, z)) in tight.into_iter().zip(spaced).enumerate() {
+                let skip = if i < 3 { 6.0 * 72.0 / 72.27 } else { 0.0 };
+                assert!((z - y - skip).abs() < 0.02, "page {i}: {y} -> {z}");
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn table_script_designs_follow_the_cell_and_restore_the_body_size() {
     const ARTICLE: &str = r#"use std::mark::format::*
 use std::mark::typeset::*
