@@ -505,17 +505,16 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
         // A trailing vspace is still part of the box over which Beamer
         // shares the remaining height. It has no following paragraph.
         if p.kind == "skip": &trailing = $trailing + p.target.level
-        if p.kind == "paragraph" or p.kind == "display" or p.kind == "drawing": &trailing = 0
+        if p.kind == "paragraph" or p.kind == "display" or p.kind == "drawing" or p.kind == "graphic": &trailing = 0
         if p.kind == "stretch": &total = $total + 1
         if p.kind == "subtitle-start": &subtitle = true
         if p.kind == "float-start": &floating = true
         if p.kind == "float-end": &floating = false
-        if p.kind == "column": &column = p.content
         if p.kind == "drawing": &has_picture = true
-        // A vector drawing in a column has a measured width and height.
-        // Keep it in that minipage so the next block clears both columns.
-        if not tables and not $floating and (p.kind == "place-start" or (p.kind == "drawing" and $column == "") or p.kind == "slide-image"): &active = false
-    &column = ""
+        // In-flow drawings and figures have a measured height, both in
+        // a column and between ordinary paragraphs. Keep the whole frame
+        // on the same grid so its title, blocks and footer stay clear.
+        if not tables and not $floating and (p.kind == "place-start" or p.kind == "slide-image"): &active = false
     if $has_picture:
         my jp = if t.fonts.family == "ipa": "ipa" else: t.fonts.japanese
         if jp == "ipa" or jp == "medium":
@@ -563,7 +562,7 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
         else if p.kind == "justification": &side = p.content
         else if p.kind == "stretch": &stretch = $stretch + 1
         else if $placed > 0 or not $active: &out = $out+[p]
-        else if p.kind == "paragraph" or p.kind == "display" or (p.kind == "drawing" and (p.target.family == "table" or not ($column == ""))):
+        else if p.kind == "paragraph" or p.kind == "display" or p.kind == "drawing" or p.kind == "graphic":
             my position = tag+" "+($stretch).show+" "+($total).show+" "+($gap).show+" "+$side
             my cell = if p.target.family == "table": " cell "+p.target.name else: ""
             my info = position+$spacing+" "+p.font.size.show+$paragraph+$column+cell
@@ -809,11 +808,8 @@ my default_frame(t:design,s:frame_state,title:phrase,body:rows) =
     // A vertical skip or fill must participate in the same measured
     // stack as a table. The simpler classic layout has no stretch slots.
     my $flow = has_table(body)
-    my $columns = false
     for p in body.items:
-        if p.kind == "column-group": &columns = true
-        if p.kind == "columns-end": &columns = false
-        if $columns and p.kind == "drawing": &flow = true
+        if p.kind == "drawing" or p.kind == "graphic": &flow = true
         if p.kind == "stretch" or p.kind == "skip" or p.kind == "font-size" or p.kind == "subtitle-start" or p.kind == "display": &flow = true
         if p.kind == "list-spacing" and not (p.content == "normal"): &flow = true
         if p.kind == "rounded" or p.kind == "justification": &flow = true

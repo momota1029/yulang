@@ -150,7 +150,9 @@ impl<'a> Span<'a> {
         }
     }
     fn slide_tag(&self) -> Option<&'a str> {
-        if self.family == "layout" && matches!(self.kind, "paragraph" | "display" | "drawing") {
+        if self.family == "layout"
+            && matches!(self.kind, "paragraph" | "display" | "drawing" | "graphic")
+        {
             self.name.strip_prefix("slide-v1 ")
         } else {
             self.stock

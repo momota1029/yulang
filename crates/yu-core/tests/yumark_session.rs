@@ -538,6 +538,86 @@ Done.
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn slide_figure_follows_the_title_and_moves_the_caption_when_replaced() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::article::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+beamer(margin=7.0,size=10,manuscript::get())
+
+...
+
+\frame[Measurements]:
+    \centering()
+
+    \graphic(width=50, "plot.png")
+
+    \small:
+        Caption
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let mut previous = 0.;
+            for (revision, height) in [(1, 100), (2, 200)] {
+                let sizes = format!(r#"{{"plot.png":[400,{height}]}}"#);
+                let inputs = [
+                    (PathBuf::from("main.yu"), Some(Arc::<str>::from(SOURCE))),
+                    (PathBuf::from(".yumark-media"), Some(Arc::from(sizes))),
+                ];
+                assert_eq!(
+                    session.build(revision, inputs, false, None).unwrap().count,
+                    1
+                );
+                assert_eq!(session.pdf_image_names(revision).unwrap(), ["plot.png"]);
+                let tex = session.latex(revision).unwrap();
+                let body = tex.split_once(r"\begin{document}").unwrap().1;
+                let (before, after) = body.split_once(r"\includegraphics[").unwrap();
+                assert!(
+                    before.contains("Measurements") && after.contains("Caption"),
+                    "{body}"
+                );
+                let width = after
+                    .strip_prefix("width=")
+                    .unwrap()
+                    .split_once("bp]")
+                    .unwrap()
+                    .0
+                    .parse::<f32>()
+                    .unwrap();
+                assert!((205.0..=208.0).contains(&width), "{body}");
+                let baseline = |s: &str| {
+                    s.split_once("}{")
+                        .unwrap()
+                        .1
+                        .split_once('}')
+                        .unwrap()
+                        .0
+                        .parse::<f32>()
+                        .unwrap()
+                };
+                let y = baseline(before.rsplit_once(r"\yuAt{").unwrap().1);
+                let caption = baseline(after.split_once(r"\yuAt{").unwrap().1);
+                assert!(
+                    caption > y && caption > previous && caption < 251.,
+                    "{body}"
+                );
+                previous = caption;
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn slide_table_inside_a_rounded_block_keeps_its_grid_and_its_background() {
     const SOURCE: &str = r#"use std::mark::format::*
 use std::mark::typeset::*

@@ -564,7 +564,8 @@ pub(super) fn write(
     }
     let display = head.kind == "display";
     let drawing = head.kind == "drawing";
-    if display || drawing {
+    let graphic = head.kind == "graphic";
+    if display || drawing || graphic {
         if !parts.is_empty() {
             return Ok(false);
         }
@@ -612,6 +613,16 @@ pub(super) fn write(
     };
     for (row, line) in rows.iter().zip(lines) {
         backdrop(out, line, 0);
+        if graphic {
+            let image = super::super::super::scene::graphic::Graphic::parse(&head.text)?;
+            let w = line.width.max(0.01);
+            writeln!(
+                out,
+                r"\yuAt{{{:.3}}}{{{:.3}}}{{{w:.3}}}{{l}}{{10}}{{\includegraphics[width={w:.3}bp]{{{}}}}}",
+                line.x, line.baseline + line.depth, image.name
+            ).unwrap();
+            continue;
+        }
         if drawing {
             // A drawing inside a table owns one physical cell, and its
             // reference point is the bottom of the measured rectangle.

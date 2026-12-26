@@ -46,6 +46,28 @@ fn paragraphs_in_a_panel_use_their_own_baselines_and_fall_back_together() {
 }
 
 #[test]
+fn slide_figures_use_the_measured_row_and_validate_the_filename() {
+    let source = format!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\ngraphic 1 layout\nslide-v1 {FLOW}\n|60 0 0 0 0 chart.png\nparagraph 1 layout\nslide-v1 {FLOW}\n|\ntext 1 \n\n|Caption\nslide-end 1 \n\n|\n"
+    );
+    let mut figure = at(34., 115., 0, 3);
+    figure.depth = 1.5;
+    let lines = [figure, at(51., 134., 0, 7)];
+    let tags = [(FLOW, &lines[..1]), (FLOW, &lines[1..])];
+    let tex = placed(&source, &tags).unwrap();
+    let (above, below) = tex
+        .split_once(r"\includegraphics[width=76.500bp]{chart.png}")
+        .unwrap();
+    assert!(above.contains(r"\yuAt{34.000}{116.500}"), "{above}");
+    assert!(
+        below.contains(r"\yuAt{51.000}{134.000}") && below.contains("Caption"),
+        "{below}"
+    );
+    assert!(placed(&source.replace("chart.png", "../chart.png"), &tags).is_err());
+    assert!(placed(&source.replace("chart.png", "bad{file}.png"), &tags).is_err());
+}
+
+#[test]
 fn measured_rows_cut_only_at_utf8_boundaries_and_never_drop_text() {
     let input = format!(
         "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nparagraph 1 layout\nslide-v1 {FLOW}\n|\nslide-style 11 \n\n|91 80 4\ntext 1 \n\n|春夏 秋冬\nslide-end 1 \n\n|\n"

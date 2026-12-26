@@ -271,7 +271,7 @@ fn render_step(
             let n = body
                 .iter()
                 .skip(1)
-                .position(|s| matches!(s.kind, "paragraph" | "display" | "drawing"))
+                .position(|s| matches!(s.kind, "paragraph" | "display" | "drawing" | "graphic"))
                 .map_or(body.len(), |k| k + 1);
             if first.slide_tag().is_some() && placed::write(paper, &body[..n], None, layers)? {
                 body = &body[n..];

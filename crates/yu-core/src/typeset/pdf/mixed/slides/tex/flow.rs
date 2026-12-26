@@ -250,6 +250,13 @@ impl Setting {
     pub(super) fn measure(&self) -> Option<u32> {
         self.column.map(|c| c.width).or(self.measure)
     }
+    pub(super) fn picture_area(&self) -> Option<(f32, f32)> {
+        // A raster image occupies a whole number of bp. Do not let
+        // rounding place a full-width figure outside a fractional column.
+        let width = self.measure()? / 1000;
+        let height = self.bottom.checked_sub(self.top)? / 1000;
+        Some((width as f32, height as f32))
+    }
     pub(super) fn same_column(self, other: Self) -> bool {
         self.column == other.column
     }

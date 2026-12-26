@@ -224,6 +224,30 @@ impl Paragraph {
         self.typeset_slide(style, (font, japanese, em, pitch), fonts, first);
         Ok(())
     }
+    /// Fit a standalone image after the frame has selected its column.
+    /// Its dimensions are physical points. The surrounding font controls
+    /// paragraph spacing but must not rescale the image as a math glyph.
+    pub fn fit_slide_graphic(
+        &mut self,
+        fit: impl FnOnce(usize, (f32, f32)) -> Result<(u32, u32), &'static str>,
+    ) -> Result<(), &'static str> {
+        let area = self
+            .slide_format
+            .and_then(|s| s.flow?.picture_area())
+            .ok_or("graphic needs a measured slide body")?;
+        let [run] = self.runs.as_mut_slice() else {
+            return Err("expected a single slide graphic");
+        };
+        let Content::Object(item) = &mut run.content else {
+            return Err("expected an image object");
+        };
+        let (width, height) = fit(item.id, area)?;
+        item.width = width.checked_mul(1000).ok_or("invalid graphic width")?;
+        item.up = height.checked_mul(1000).ok_or("invalid graphic height")?;
+        run.size = Some(1.);
+        Ok(())
+    }
+
     fn typeset_slide(
         &mut self,
         mut style: Format,

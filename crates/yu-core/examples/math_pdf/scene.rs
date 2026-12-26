@@ -298,6 +298,7 @@ impl Scene {
         };
         let mut drawing_face = None;
         let mut slide_formats = Vec::new();
+        let mut slide_graphics = std::collections::BTreeMap::new();
         let mut stock = std::collections::BTreeMap::new();
         let mut slide_fills = Vec::new();
         let mut block = Block::default();
@@ -663,9 +664,16 @@ impl Scene {
                         })
                     })
                     .unwrap_or((420., 650.));
-                let image = graphic::Graphic::parse(spec)
-                    .and_then(|g| g.fit(area))
-                    .map_err(fail)?;
+                let graphic = graphic::Graphic::parse(spec).map_err(fail)?;
+                let image = graphic.fit(area).map_err(fail)?;
+                // Keep the resource in source order. The frame's column
+                // and typography are not known until the layout pass below.
+                if slide_formats
+                    .last()
+                    .is_some_and(|(i, _)| *i == paragraphs.len())
+                {
+                    slide_graphics.insert(paragraphs.len(), graphic);
+                }
                 let object = Object {
                     id: scene.nodes.len(),
                     width: image.width * 1000,
@@ -1226,6 +1234,14 @@ impl Scene {
                 let first = previous != p.slide.as_ref().and_then(|s| s.panel);
                 let sheet = &scene.book.as_ref().ok_or("missing slide sheet")?.settings;
                 p.slide_format_on(spec, fonts, first, (sheet.width, sheet.height))?;
+                if let Some(graphic) = slide_graphics.remove(&index) {
+                    p.fit_slide_graphic(|id, area| {
+                        let image = graphic.fit(area)?;
+                        let size = (image.width, image.height);
+                        scene.nodes[id].item = Item::Image(Box::new(image));
+                        Ok(size)
+                    })?;
+                }
                 scene.slide_tags.push((index, spec.into()));
             }
         }
