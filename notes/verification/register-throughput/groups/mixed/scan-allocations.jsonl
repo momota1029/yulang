@@ -1,0 +1,2 @@
+{"name": "before", "rows": 60000, "seed": 16002, "engine": "script", "allocations": 5223, "reallocations": 32, "requests": 5255, "requested_bytes": 6851665}
+{"name": "after", "rows": 60000, "seed": 16002, "engine": "script", "allocations": 5216, "reallocations": 33, "requests": 5249, "requested_bytes": 4710511}
