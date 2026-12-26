@@ -1,4 +1,10 @@
-# Yulang の絵をクリックする
+# Yulang の絵を動かして音を鳴らす
+
+[![CHIMES で三つのピンが光り、左から二つ目のピンで球が跳ね返る](chimes.png)](chimes.yu)
+
+[CHIMES](chimes.yu) ではクリックした列の上から球が落ちる。金色のピンに当てると音が鳴り、
+ピンが緑に変わる。五つすべてを光らせたら、もう一度クリックして最初から遊べる。
+左のピンは左から、右のピンは右から聞こえる。勢いの弱い衝突ほど音も小さくなる。
 
 [![PAPER BEAT で三つの点を押すと線が緑に変わり、四つ目が金色に光る](paperbeat.png)](paperbeat.yu)
 
@@ -13,13 +19,73 @@
 
 ```sh
 cargo build --locked -p yu-core --features window --bin yulang
+target/debug/yulang examples/window/chimes.yu
 target/debug/yulang examples/window/paperbeat.yu
 ```
 
 Linux では X11 または Wayland の画面、描画用ドライバーと開発用ライブラリが必要になる。
 Ubuntu での依存には pkg-config、libfontconfig1-dev、libxcb1-dev、libxkbcommon-dev、
-libxkbcommon-x11-dev がある。初回のビルドでは GPUI とその依存もコンパイルする。
-`syntax` だけの CLI でも型検査と後述の分岐例を実行できる。
+libxkbcommon-x11-dev、libasound2-dev がある。初回のビルドでは GPUI とその依存もコンパイルする。
+音声出力を開けないときは警告を一度出し、無音で続ける。
+`syntax` だけの CLI でも物理計算、型検査と後述の分岐例を実行できる。
+
+## 球を一歩進める
+
+```yulang
+use std::physics::*
+use std::mark::drawing::*
+
+my room = arena(pt 0 0, pt 640 360, pt 0 1000, 0.8)
+my disks = [ball(pt 120 345,10,pt 0 500), peg(pt 320 180,25)]
+my step = advance room 0.01 disks
+say step.bodies[0].velocity.y
+for hit in step.impacts:
+    say hit.speed
+```
+
+重力により下向きの速さが 500 から 510 に増し、床で反発する。出力は `-408.0` と `510.0` になる。
+続きを計算するには `step.bodies` を次の `advance` に渡す。窓や時計、音声出力への依存はない。
+
+- `arena` に左上と右下、加速度、反発係数（0～1）を渡す。距離は絵の座標、時間は秒で測る。
+- `ball` は中心、半径、速度を受け取る。球はすべて同じ質量とする。`peg` は中心と半径を受け取り、動かない。
+- 衝突には元のリストの添字 `a` と `b`、接点 `position`、接近速度の法線成分 `speed` がある。
+  壁のとき `b` は `-1` になる。静止した接触や離れる途中の重なりは通知しない。
+- 各ステップの終点で重なりを調べるため、速い球はすり抜けることがある。
+  CHIMES は経過時間を 10 ミリ秒ずつに分け、端数を次のフレームに繰り越す。
+  長時間の停止後には一度に最大 50 ミリ秒分を進める。
+
+## 窓で音を鳴らす
+
+```yulang
+use std::window::*
+
+window 320 200:
+    tone(gain=25,pan=-60,440,180)
+    click()
+```
+
+`tone(440,180)` は 440 Hz の減衰音を 180 ミリ秒鳴らす。周波数は 16～16000 Hz、
+長さは 1～10000 ミリ秒。`gain` は 0～100、`pan` は左端 −100、中央 0、右端 100 とする。
+再生の終了は待たない。最大 16 音が重なり、窓を閉じると途中の音も止まる。
+上の例で `click()` があるのは音が鳴る間も窓を開いておくためである。
+
+録音した効果音を使う場合は、例えば `base64 tap.wav > tap.wav.b64` でテキストに変換しておく。
+16 ビット整数 PCM の WAV、モノラルまたはステレオ、8～96 kHz、最大 10 秒、
+Base64 にした後で改行も含めて 3 MiB までを扱う。
+
+```yulang
+use std::window::*
+
+my data = std::io::file::read_text:
+    std::text::path::of_bytes: std::text::str::to_bytes "tap.wav.b64"
+window 320 200:
+    play_wav(gain=80,pan=30,data)
+    click()
+```
+
+`tone` と `play_wav` はそれぞれ `speaker::strike` と `speaker::sample` を要求する。
+通常の `catch` で音の要求を記録すれば、実機で鳴らさずに順序や値を調べられる。
+物理計算と再生の関係は[設計メモ](../../notes/design/2026-12-26-window-physics.md)を参照。
 
 ## クリックを待つ
 

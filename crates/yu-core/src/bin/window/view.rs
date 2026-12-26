@@ -6,13 +6,14 @@ use gpui::{
     prelude::*, px, rgb, size,
 };
 
-use super::{Command, Picture, Reply};
+use super::{Command, Picture, Reply, audio::Speaker};
 
 pub(super) struct View {
     focus: FocusHandle,
     start: Instant,
     extent: Size<Pixels>,
     picture: Option<Rc<Picture>>,
+    speaker: Speaker,
     clicks: VecDeque<(u32, u32)>,
     waiting: Option<Reply>,
 }
@@ -36,6 +37,7 @@ pub(super) fn open(width: u16, height: u16, cx: &mut App) -> Result<WindowHandle
                         start: Instant::now(),
                         extent,
                         picture: None,
+                        speaker: Speaker::default(),
                         clicks: VecDeque::new(),
                         waiting: None,
                     }
@@ -56,6 +58,10 @@ impl View {
         cx: &mut Context<Self>,
     ) {
         match action {
+            Command::Sound(voice) => {
+                self.speaker.play(voice);
+                let _ = reply.send(Ok(String::new()));
+            }
             Command::Present(picture) => {
                 self.extent = picture.extent();
                 self.picture = Some(Rc::new(picture));

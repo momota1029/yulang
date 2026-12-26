@@ -234,3 +234,103 @@ fn a_game_handler_can_explore_two_inputs_without_opening_gpui() {
     let demo = compile(include_str!("../../../examples/window/replay.yu"));
     assert_eq!(output(&demo, Host::Preview).unwrap(), b"[left, right]\n");
 }
+
+#[test]
+fn sound_requests_are_interceptable_in_a_preview() {
+    let script = compile(
+        r#"use std::window::*
+my record(body: [speaker] _) = catch body:
+    speaker::strike (hz,ms,g,p), k ->
+        say "%{hz} %{ms} %{g} %{p}"
+        record: k()
+    speaker::sample (data,g,p), k ->
+        say "%{data} %{g} %{p}"
+        record: k()
+    _ -> ()
+record:
+    tone(440,90)
+    play_wav(gain=50,pan=-75,"sample")"#,
+    );
+    assert_eq!(
+        output(&script, Host::Preview).unwrap(),
+        b"440.0 90 25.0 0.0\nsample 50.0 -75.0\n"
+    );
+}
+
+#[test]
+fn closing_on_a_sound_drops_the_current_resumption() {
+    let script = compile(
+        r#"use std::window::*
+window 300 200:
+    tone(pan=50,330,100)
+    play_wav("YWJj")
+    say "after close"
+say "done""#,
+    );
+    let mut replies = [
+        ("open 300 200", ""),
+        ("tone 330.0 100 25.0 50.0", ""),
+        ("wav 80.0 0.0 YWJj", "closed"),
+        ("close", ""),
+    ]
+    .into_iter();
+    with_window_host(
+        move |message| {
+            let (expected, reply) = replies.next().unwrap();
+            assert_eq!(message, expected);
+            Ok(reply.into())
+        },
+        || assert_eq!(output(&script, Host::Native).unwrap(), b"done\n"),
+    );
+}
+
+#[test]
+fn a_pin_rings_once_on_impact_even_when_presenting_the_same_instant_again() {
+    use std::{cell::Cell, rc::Rc};
+    let script = compile(include_str!("../../../examples/window/chimes.yu"));
+    let closed = Rc::new(Cell::new(false));
+    let done = closed.clone();
+    let mut time = 0;
+    let mut sounds = 0;
+    let mut lit_frames = 0;
+    with_window_host(
+        move |message| {
+            let reply = match message {
+                "open 800 520" => "",
+                "frame" => {
+                    if sounds == 0 {
+                        time += 50;
+                        assert!(time <= 500, "no impact");
+                    }
+                    return Ok(time.to_string());
+                }
+                "poll" if lit_frames == 3 => "closed",
+                "poll" => "-1 -1",
+                "close" => {
+                    assert_eq!(sounds, 1);
+                    assert_eq!(lit_frames, 3);
+                    done.set(true);
+                    ""
+                }
+                req if req.starts_with("tone ") => {
+                    assert!(req.starts_with("tone 587.0 320 "), "{req}");
+                    sounds += 1;
+                    ""
+                }
+                req => {
+                    assert!(req.starts_with("present 800.0 520.0\t"));
+                    if sounds != 0 {
+                        assert!(req.contains(" 1 / 5"));
+                        lit_frames += 1;
+                    } else {
+                        assert!(req.contains(" 0 / 5"));
+                    }
+                    ""
+                }
+            };
+            Ok(reply.into())
+        },
+        || assert!(output(&script, Host::Native).unwrap().is_empty()),
+    );
+    assert!(closed.get());
+}

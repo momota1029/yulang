@@ -404,6 +404,8 @@ PDF、HTML、ライブプレビューに同じ原稿を使える。
 ## 描いた絵をクリックする
 
 [GPUI の窓で遊ぶ PAPER BEAT](window/README.md) では、点を押すと線の色が変わる。
+[CHIMES](window/chimes.yu) では、球を落として五つのピンを鳴らす。
+重力と反発を計算し、衝突の速さと位置から音量と左右のバランスを決める。
 [最小例](window/follow.yu) と、[一つの入力待ちから左右の両方を試す例](window/replay.yu) もある。
 
 ## 図と台詞から動画を作る

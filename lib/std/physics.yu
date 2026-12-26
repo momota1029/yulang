@@ -1,0 +1,116 @@
+// Logical drawing units, seconds and equal masses. Gravity points down
+// for a positive y component. The caller chooses a small fixed time step.
+use std::mark::drawing::{point, pt, offset}
+use std::stats::numeric::{finite, magnitude, root}
+
+pub struct bounds {lo:point, hi:point, gravity:point, restitution:float}
+pub struct body {center:point, radius:float, velocity:point, fixed:bool}
+// Indices refer to the input list. The second body is -1 for a wall.
+// Speed is the closing speed along the normal before applying the impulse.
+pub struct impact {a:int, b:int, position:point, speed:float}
+pub struct motion {bodies:list body, impacts:list impact}
+
+pub arena(lo:point, hi:point, gravity:point, restitution:float) =
+    bounds {lo, hi, gravity, restitution}
+
+pub ball(center:point, radius:float, velocity:point) =
+    body {center, radius, velocity, fixed:false}
+
+pub peg(center:point, radius:float) =
+    body {center, radius, velocity:pt 0 0, fixed:true}
+
+my valid(p:point) = finite p.x and finite p.y
+
+my integrate(box:bounds, dt:float, b:body) =
+    if not (valid b.center and valid b.velocity and finite b.radius and b.radius > 0):
+        builtin::abort "physics: expected a finite disk with positive radius"
+    if b.fixed:
+        if not (b.velocity.x == 0 and b.velocity.y == 0):
+            builtin::abort "physics: a peg must have zero velocity"
+        b
+    else:
+        my diameter = 2*b.radius
+        if not (diameter < box.hi.x-box.lo.x and diameter < box.hi.y-box.lo.y):
+            builtin::abort "physics: ball must fit inside the arena"
+        my v = offset(b.velocity, dt*box.gravity.x, dt*box.gravity.y)
+        my p = offset(b.center, dt*v.x, dt*v.y)
+        if not (valid p and valid v): builtin::abort "physics: motion overflow"
+        ball p b.radius v
+
+// Cancel a slow approach due to gravity without bouncing or emitting
+// another impact at every step of a resting contact.
+my response(speed:float, gravity:float, restitution:float) =
+    if not (speed > 0): (0.0,0.0)
+    else if speed > 2*magnitude(gravity):
+        (speed*(1+restitution), speed)
+    else: (speed, 0.0)
+
+my wall(lo:float, hi:float, x:float, v:float, r:float, gravity:float, restitution:float) =
+    if not (x > lo+r):
+        my (kick,speed) = response(-v,gravity,restitution)
+        (lo+r,v+kick,speed,lo)
+    else if not (x < hi-r):
+        my (kick,speed) = response v gravity restitution
+        (hi-r,v-kick,speed,hi)
+    else: (x,v,0.0,0.0)
+
+// When centers coincide, separate along the line of approach. Without
+// any relative motion the x axis breaks the tie deterministically.
+my normal(dx:float, dy:float, vx:float, vy:float, distance:float) =
+    if distance > 0: pt(dx/distance,dy/distance)
+    else:
+        my speed = root(vx*vx+vy*vy)
+        if speed > 0: pt(-vx/speed,-vy/speed) else: pt 1 0
+
+my shift(p:point, axis:point, d:float) = offset(p,d*axis.x,d*axis.y)
+
+my correct(b:body, axis:point, travel:float, kick:float) =
+    ball(shift b.center axis travel, b.radius, shift b.velocity axis kick)
+
+// A single ordered pass. A peg takes no impulse, two moving disks
+// split the correction and the change in relative velocity equally.
+pub advance(box:bounds, dt:float, bodies:list body) =
+    if not (valid box.lo and valid box.hi and box.lo.x < box.hi.x and box.lo.y < box.hi.y):
+        builtin::abort "physics: expected ordered finite arena corners"
+    if not (valid box.gravity and finite box.restitution) or box.restitution < 0 or box.restitution > 1:
+        builtin::abort "physics: expected finite gravity and restitution in [0,1]"
+    if not finite dt or dt < 0: builtin::abort "physics: expected nonnegative finite seconds"
+    if dt == 0: motion {bodies, impacts:[]}
+    else:
+        my gx = dt*box.gravity.x
+        my gy = dt*box.gravity.y
+        my n = builtin::length bodies
+        my $out = bodies.map: integrate box dt
+        my $hits:list impact = []
+        for i in 0..<n:
+            if $out[i].fixed: next
+            for j in 0..<n:
+                if not (j > i or $out[j].fixed): next
+                my a = $out[i]
+                my b = $out[j]
+                my r = a.radius+b.radius
+                my dx = a.center.x-b.center.x
+                my dy = a.center.y-b.center.y
+                my squared = dx*dx+dy*dy
+                if squared > r*r: next
+                my distance = root squared
+                my vx = a.velocity.x-b.velocity.x
+                my vy = a.velocity.y-b.velocity.y
+                my axis = normal dx dy vx vy distance
+                my (kick,speed) = response(-vx*axis.x-vy*axis.y, gx*axis.x+gy*axis.y, box.restitution)
+                my share = if b.fixed: 1.0 else: 0.5
+                my travel = (r-distance)*share
+                my moved = correct a axis travel (kick*share)
+                &out[i] = moved
+                if not b.fixed: &out[j] = correct(b,axis,-travel,-kick*share)
+                if speed > 0:
+                    my position = shift(moved.center,axis,-a.radius)
+                    &hits += [impact {a:i, b:j, position, speed}]
+            my disk = $out[i]
+            my r = disk.radius
+            my (x,vx,sx,edge_x) = wall(box.lo.x,box.hi.x,disk.center.x,disk.velocity.x,r,gx,box.restitution)
+            my (y,vy,sy,edge_y) = wall(box.lo.y,box.hi.y,disk.center.y,disk.velocity.y,r,gy,box.restitution)
+            &out[i] = ball(pt x y, r, pt vx vy)
+            if sx > 0: &hits += [impact {a:i,b:-1,position:pt edge_x y,speed:sx}]
+            if sy > 0: &hits += [impact {a:i,b:-1,position:pt x edge_y,speed:sy}]
+        motion {bodies:$out, impacts:$hits}

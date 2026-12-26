@@ -9,6 +9,17 @@ pub act pointer:
     pub read: bool -> (int, int)
 pub act animation:
     pub tick: () -> int
+pub act speaker:
+    pub strike: (float, int, float, float) -> ()
+    pub sample: (str, float, float) -> ()
+
+// Gain and left/right balance are percentages. The sample contains
+// Base64 WAV data, so playing it grants no file access to the window.
+pub tone({gain=25.0, pan=0.0}, hz:float, ms:int) =
+    speaker::strike (hz,ms,gain,pan)
+
+pub play_wav({gain=80.0, pan=0.0}, data:str) =
+    speaker::sample (data,gain,pan)
 
 pub present(pic:picture) =
     screen::paint: pic.width.show + " " + pic.height.show + "\t" + pic.contents
@@ -36,7 +47,7 @@ my position raw =
     if ok: (number x, number y)
     else: builtin::abort "window: invalid position"
 
-my drive(body: [screen,pointer,animation] _) = catch body:
+my drive(body: [screen,pointer,animation,speaker] _) = catch body:
     screen::paint drawing, k ->
         my answer = exchange: "present " + drawing
         if answer == "closed": () else: drive: k()
@@ -46,9 +57,15 @@ my drive(body: [screen,pointer,animation] _) = catch body:
     animation::tick(), k ->
         my answer = exchange "frame"
         if answer == "closed": () else: drive: k: number answer
+    speaker::strike (hz,ms,gain,pan), k ->
+        my answer = exchange: "tone %{hz} %{ms} %{gain} %{pan}"
+        if answer == "closed": () else: drive: k()
+    speaker::sample (data,gain,pan), k ->
+        my answer = exchange: "wav %{gain} %{pan} %{data}"
+        if answer == "closed": () else: drive: k()
     _ -> ()
 
-pub window(width:int, height:int, body:[screen,pointer,animation] _) =
+pub window(width:int, height:int, body:[screen,pointer,animation,speaker] _) =
     my ready = exchange: "open " + width.show + " " + height.show
     if ready == "closed": ()
     else:

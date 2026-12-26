@@ -1,6 +1,7 @@
 //! Run GPUI on the main thread only if a checked script really opens a window.
 //! A suspended operation owns its reply. Closing the view drops the reply
 //! even if the script was waiting for input or an animation frame.
+mod audio;
 mod paint;
 mod view;
 
@@ -105,6 +106,7 @@ fn dispatch(first: Request, receive: Receiver<Request>) {
 enum Command {
     Open(u16, u16),
     Present(Picture),
+    Sound(audio::Voice),
     Click,
     Poll,
     Frame,
@@ -125,6 +127,8 @@ impl Command {
             "frame" => Ok(Self::Frame),
             "close" => Ok(Self::Close),
             _ => match message.split_once(' ') {
+                Some(("tone", args)) => audio::Voice::tone(args).map(Self::Sound),
+                Some(("wav", args)) => audio::Voice::wav(args).map(Self::Sound),
                 Some(("open", dims)) => {
                     let (w, h) = dims
                         .split_once(' ')

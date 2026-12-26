@@ -2,6 +2,7 @@
 
 Navigation aid. Each document is authoritative only for its own text and scope; read its Status line.
 
+- [球を動かして、衝突の音を鳴らす](2026-12-26-window-physics.md) — Draft。円の衝突、音声出力、再描画と音の要求順。
 - [描いた絵を表示し、クリックと次のフレームを待つ](2026-12-26-window.md) — Draft。GPUI の窓、入力と再描画の分離、有限のイベント列と核の範囲。
 - [Yumark の原稿から会話動画を出力する](2026-12-26-yumark-movie.md) — Draft。標準ライブラリの命令、紙面と音声の同期、核の範囲。
 - [ファイルから取り込む中置演算子](2026-12-26-imported-infix.md) — Draft。名前の選択と結合力、通常の適用と遅延引数への展開。

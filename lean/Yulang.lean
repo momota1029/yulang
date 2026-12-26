@@ -366,6 +366,7 @@ import Yulang.RecursiveProducts
 import Yulang.OrderedTree
 import Yulang.NativeRequests
 import Yulang.WindowTrace
+import Yulang.ImpactTrace
 import Yulang.StandardText
 import Yulang.TypeConstructors
 import Yulang.ListView

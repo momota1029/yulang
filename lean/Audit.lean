@@ -2633,6 +2633,8 @@ run_cmd do
 #print axioms Yulang.WindowTrace.retained
 #print axioms Yulang.WindowTrace.fifo
 #print axioms Yulang.WindowTrace.frame_count
+#print axioms Yulang.ImpactTrace.accounting
+#print axioms Yulang.ImpactTrace.replay
 #print axioms Yulang.StandardText.restore
 #print axioms Yulang.StandardText.repeated_keys
 #print axioms Yulang.StandardText.literal

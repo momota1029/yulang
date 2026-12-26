@@ -1,0 +1,93 @@
+use std::window::*
+use std::physics::*
+use std::mark::drawing::*
+
+// Click anywhere to drop a new marble from that column. Light all five pins.
+my room = arena(pt 40 110, pt 760 448, pt 0 1100, 0.83)
+my pins = [peg(pt 144 242,28), peg(pt 272 340,28), peg(pt 400 242,28),
+            peg(pt 528 340,28), peg(pt 656 242,28)]
+my pitches = [392, 494, 587, 740, 880]
+my dark = ink 13 35 45
+my bed = ink 22 53 65
+my line_ink = ink 54 86 96
+my cream = ink 255 246 215
+my gold = ink 255 199 82
+my mint = ink 90 226 194
+my coral = ink 255 116 90
+my label color x y size s = text_at(size=size,ink=color,align="start",pt(x,y),s)
+my ring color width p r = paint pen(width=width,color): circle p r
+my start x =
+    my lane = if x < 54: 54.0 else if x > 746: 746.0 else: x
+    pins + [ball(pt lane 126,14,pt 0 0)]
+
+my board(lit:list bool, count:int) =
+    drawing 800 520:
+        fill dark: rect(pt 0 0,pt 800 520)
+        label mint 40 35 13 "YULANG    /    02"
+        label cream 38 79 38 "CHIMES"
+        label mint 628 36 13 "PINS"
+        label cream 628 78 32: count.show + " / 5"
+        fill bed: rect(room.lo,room.hi)
+        for i in 0..<5:
+            my p = pins[i].center
+            paint pen(width=1,dash=4,gap=7,line_ink): line(pt p.x 142,p)
+            fill line_ink: circle(pt p.x 125,3)
+            fill dark: circle(offset p 0 5,30)
+            my color = if lit[i]: mint else: gold
+            ring color 2 p 28
+            fill color: circle p 21
+            fill bed: circle p 6
+            label color (p.x-5) (p.y+55) 15 (i+1).show
+        fill gold: rect(pt 40 448,pt 760 451)
+        if count == 5: label mint 40 488 19 "All five lit!    Click to play again."
+        else: label cream 40 488 18 "Click to drop a marble.    Light all five pins."
+
+// The two pictures share one coordinate system. Reuse the pin drawing
+// between hits and append only the contact ring and marble each frame.
+my frame(back:picture, q:point, pulse:point, age:int) =
+    my front = drawing back.width back.height:
+        if age < 180: ring cream 2 pulse: 7+age*0.14
+        fill coral: circle q 14
+        fill cream: circle(offset q (-4) (-4),4)
+    picture {width:back.width, height:back.height, contents:back.contents + "\t" + front.contents}
+
+my sound(hit:impact) =
+    my level = if hit.speed > 640: 32.0 else: hit.speed*0.05
+    my side = (hit.position.x-400)/4
+    if hit.b < 0: tone(gain=level*0.6,pan=side,145,90)
+    else: tone(gain=level,pan=side,pitches[hit.b],320)
+
+my dark_pins = [false,false,false,false,false]
+my initial = board dark_pins 0
+my play last_time remainder disks lit count background pulse age =
+    my now = next_frame()
+    my elapsed = now-last_time
+    // Carry the fraction of a step. Limit catch-up after a long pause.
+    my budget = remainder + (if elapsed > 50: 50 else: elapsed)
+    my $balls = disks
+    my $on = lit
+    my $score = count
+    my $flash = pulse
+    my $since = age+elapsed
+    for _ in 0..<std::int::div(budget,10):
+        my step = advance room 0.01 $balls
+        &balls = step.bodies
+        for hit in step.impacts:
+            if hit.speed < 55: next
+            sound hit
+            &flash = hit.position
+            &since = 0
+            if hit.b < 0: next
+            if not $on[hit.b]:
+                &on[hit.b] = true
+                &score += 1
+    my back = if $score == count: background else: board $on $score
+    present: frame back $balls[5].center $flash $since
+    case poll_click():
+        nil -> play now std::int::mod(budget,10) $balls $on $score back $flash $since
+        just p ->
+            if $score == 5: play(now,0,start p.x,dark_pins,0,initial,p,180)
+            else: play(now,0,start p.x,$on,$score,back,p,180)
+
+window 800 520:
+    play(next_frame(),0,start 389,dark_pins,0,initial,pt 0 0,180)
