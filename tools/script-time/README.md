@@ -278,6 +278,24 @@ JSON Lines の `ns` が 1 実行の経過ナノ秒、`sample` が 0 の行は予
 標準エラーに µs で出す。[検証記録](../../notes/verification/2026-12-20-field-ingestion.md)
 に集計と変換の内訳、CLI での 1 億行の結果を示す。
 
+## 一つの CSV から四つのモデル用標本を作る
+
+[型付きの表の比較](dataframe.py) では、同一ビルドの VM で
+`delimited` と `model_frame` の組、`delimited_frame` と `frame_sample` の組を測る。
+2,048 行、説明変数 2 列、応答 4 列で、各列の欠損位置は異なる。
+スクリプトのコンパイル後に、CSV の読み込み、数値変換、欠損の除外、四つの設計行列の作成、
+検算用の合計と件数の出力までを測る。モデルの推定は含まない。
+[実行側](fields.rs) は各回の計測後に Python の期待値と照合する。
+
+```sh
+cargo build --release --locked -p yu-core --features syntax --bin yulang --lib
+python3 -B tools/script-time/dataframe.py "${CARGO_TARGET_DIR:-target}/release" --cpu 8
+```
+
+Linux で利用できる CPU 番号を指定する。各方式 1 回の予熱後に順番を交替して 3 組を測る。
+標準出力は JSON Lines 形式で、時間 `ns` はナノ秒、`peak_kib` はコンパイルを含むプロセス開始からの最大常駐量。
+標準エラーに中央値と範囲を µs で出す。[計測条件と結果](../../notes/verification/2026-12-26-dataframe.md)も参照。
+
 ## binary64 の行列積
 
 `--dense` では [128 行 128 列の例](dense.yu) だけを 1 組につき 4 回実行し、
