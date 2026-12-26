@@ -4,7 +4,7 @@
 mod alphabet;
 pub(super) mod ams;
 mod fences;
-mod symbols;
+use crate::typeset::tex_symbols as symbols;
 #[cfg(test)]
 mod tests;
 mod text;

@@ -13,6 +13,8 @@ pub mod deferred;
 pub mod html;
 mod joint;
 mod policy;
+#[cfg(feature = "syntax")]
+pub(crate) mod tex_symbols;
 pub use policy::Policy;
 use policy::Weighted;
 
