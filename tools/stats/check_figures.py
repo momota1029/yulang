@@ -112,6 +112,39 @@ CLUSTER_CASES = {
     "cluster_flow": ("labels", "", "[1,1,1,0,0]"),
 }
 
+MATRIX_SETUP = r"""
+use std::mark::clusters::*
+use std::bioc::ensemble::*
+use std::stats::cluster::*
+my x = [[1.0,-3.0],[0.0,4.0],[2.0,-4.0]]
+my ids = ["P","Q","R"]
+my tree = diana x
+my m = x.order_rows_by_tree tree ids ["M","E"]
+"""
+MATRIX_CASES = {
+    "dendrogram": ("tree", "", ""),
+    "named_dendrogram": ("tree", "ids", ""),
+    "cut_dendrogram": ("tree", "2 ids", ""),
+    "clustered_heatmap": ("m", "", ""),
+    "clustered_heatmap_at": ("m", "2.0", ""),
+    "heatmap_values": ("m", "", ""),
+    "heatmap_values_at": ("m", "3.0", ""),
+}
+
+SOM_SETUP = r"""
+use std::mark::clusters::*
+use std::bioc::som::*
+my x = [[0.0,2],[2.0,3],[5.0,5],[6.0,4],[3.0,2],[1.0,4]]
+my grid = hexagonal_grid 2 2
+my f = x.batch_som grid [1.1,0.0] [x[0],x[1],x[2],x[3]]
+my fields = ["First","Second"]
+"""
+SOM_CASES = {
+    "som_overview": ("f", "", ""),
+    "som_components": ("f", "0 1 fields", ""),
+    "som_components_at": ("f", "5.0 0 1 fields", ""),
+}
+
 
 def methods(binary):
     src = LIBRARY.read_text()
@@ -123,10 +156,13 @@ def methods(binary):
     assert pca_methods == set(PCA_CASES), pca_methods ^ set(PCA_CASES)
     clusters = LIBRARY.with_name("clusters.yu").read_text()
     cluster_methods = set(re.findall(r"^    pub m\.(\w+)", clusters, re.MULTILINE))
-    assert cluster_methods == set(CLUSTER_CASES), cluster_methods ^ set(CLUSTER_CASES)
+    checked = set(CLUSTER_CASES) | set(MATRIX_CASES) | set(SOM_CASES)
+    assert cluster_methods == checked, cluster_methods ^ checked
     check_methods(binary, SETUP, CASES)
     check_methods(binary, PCA_SETUP, PCA_CASES)
     check_methods(binary, CLUSTER_SETUP, CLUSTER_CASES)
+    check_methods(binary, MATRIX_SETUP, MATRIX_CASES)
+    check_methods(binary, SOM_SETUP, SOM_CASES)
 
 
 def check_methods(binary, setup, cases):
