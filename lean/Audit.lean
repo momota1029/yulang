@@ -2837,6 +2837,8 @@ run_cmd do
 #print axioms Yulang.Statistics.DataFrame.run_head_le
 #print axioms Yulang.Statistics.DataFrame.same_run
 #print axioms Yulang.Statistics.DataFrame.run_code
+#print axioms Yulang.Statistics.DataFrame.scan_prefix
+#print axioms Yulang.Statistics.DataFrame.scan_row
 #print axioms Yulang.Statistics.DataFrame.refine
 #print axioms Yulang.Statistics.DataFrame.probe
 #print axioms Yulang.Statistics.DataFrame.key_origin

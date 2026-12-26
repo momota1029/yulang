@@ -233,6 +233,24 @@ say: (((r.first_rows 1).ints 2).required,((r.last_rows 1).ints 2).required)"#,
 }
 
 #[test]
+fn grouped_and_plain_scans_use_registers_without_copying_each_partial_result() {
+    check_storage(
+        r#"use std::stats::dataframe::*
+use std::stats::frame_groups::*
+my parity = ids.map: \i -> builtin::int_mod(i,2)
+my d = dataframe [int_column "key" parity,int_column "value" ids,float_column "float" xs]
+my g = d.grouped [0]
+my values = d.ints 1
+my total = g.running_sum values
+my mean = g.running_mean: d.floats 2
+my custom = g.scan_present values 10: \s v -> s+v
+say: (total.required[255],mean.required[255],custom.required[255],values.running_sum.required[255])
+say: (values.running_count.required[255],(g.running_min values).required[255],(g.running_max values).required[254])"#,
+        "(16384, 129.0, 16394, 32640)\n(256, 1, 254)\n",
+    );
+}
+
+#[test]
 fn quoted_fields_and_rows_do_not_copy_the_full_prefix_for_each_byte_or_cell() {
     check_storage(
         r#"use std::stats::table::*

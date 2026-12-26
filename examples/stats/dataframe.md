@@ -130,6 +130,45 @@ say: falls.options
 `zip_present` で組み合わせ、両隣の平均を求める。元の列の欠損だけを `coalesce` で補うので、
 実測の 0 は変わらない。連続する欠損と両端の欠損はそのまま残る。
 
+### その行までの合計や平均を求める
+
+入力順に、現在の行を含めて計算する。欠損行では計算を進めず、結果も欠損にする。
+観測件数だけは欠損行でも分かるので、直前の件数を返す。まだ観測がなければ 0 になる。
+
+```yulang
+use std::stats::dataframe::{dataframe, opt_int_column, running_mean}
+
+my d = dataframe [opt_int_column "change" [just 3,nil,just 5,just -2]]
+my x = d.ints 0
+say: x.running_sum.options
+say: x.running_count.required
+say: (x | running_mean).options
+my balance = x.scan_present 100: \s change -> s+change
+say: balance.options
+```
+
+合計は `[just 3, nil, just 8, just 6]`、件数は `[1,1,2,3]` となる。
+初期残高 100 から計算した残高は `[just 103, nil, just 108, just 106]`。
+初期値そのものは出力しない。
+
+| メソッド | 関数 | 入力と出力 |
+| --- | --- | --- |
+| `c.running_sum` | `running_sum c` | 整数列・浮動小数点列の累計。入力と同じ型 |
+| `c.running_min` | `running_min c` | ここまでの最小値。数値列の型を保つ |
+| `c.running_max` | `running_max c` | ここまでの最大値。数値列の型を保つ |
+| `c.running_mean` | `running_mean c` | ここまでの観測値の平均。`float_series` を返す |
+| `c.running_count` | `running_count c` | 4 種類の系列で観測件数を数え、欠損のない `int_series` を返す |
+| `c.scan_present seed f` | `scan_present seed f c` | 4 種類の系列で、観測ごとに `f 累積値 観測値` を計算する。初期値と結果は入力の要素と同じ型 |
+
+整数の合計は平均を求める割り算まで整数のまま保持する。浮動小数点の合計には補償和を使う。
+浮動小数点の合計が有限の範囲を超える行があれば `running_sum` は中止する。
+`running_mean` は合計があふれても平均を計算できる。整数列の平均自体が浮動小数点の範囲を超える場合は中止する。
+
+文字列や真偽値の列に数値専用の関数を使うと、型検査で内部の関数名
+（`sum_by`、`mean_by`、`extreme_by`）が見つからないと表示されることがある。
+観測の有無を数えるときは `running_count` を使う。
+真の個数を数えるには、例えば `map_int flags: \b -> if b: 1 else: 0` で整数列に変換してから合計する。
+
 ### 列から組み立てる
 
 `dataframe columns` は 1 列以上、空でない一意な列名、各列の長さの一致を確認する。行数は 0 でもよい。
@@ -389,6 +428,24 @@ A の最初の停止は合計 8 分、最後の停止は 1 分となる。
 行を取り出す場合も元の表の順序を保つ。`k` が 0 なら列構成を保った空の表を返し、負なら中止する。
 最初の行と最後の行では群の並びが異なる場合がある。`g.keys` と同じ順序で並ぶのは `g.first_rows 1`。
 末尾の行を `g.keys` に対応させる場合は、各群の最後の行番号を `g.indices` から取って `take_rows` に渡す。
+
+### 群や区間ごとに累計を取り直す
+
+各群に初期値を一つずつ用意する。ほかの群の行が途中に入っても、前回までの値を使って計算を続ける。
+出力の行順、欠損と数値の扱いは[系列全体での計算](#その行までの合計や平均を求める)と同じ。
+`g` と同じ行数、同じ行順の系列 `c` を渡す。
+
+| メソッド | 関数 |
+| --- | --- |
+| `g.running_sum c` | `running_sum_within c g` |
+| `g.running_min c` | `running_min_within c g` |
+| `g.running_max c` | `running_max_within c g` |
+| `g.running_mean c` | `running_mean_within c g` |
+| `g.running_count c` | `running_count_within c g` |
+| `g.scan_present c seed f` | `scan_present_within c seed f g` |
+
+`scan_present_within` は元の表の行順に、観測がある行でだけ `f` を 1 回呼ぶ。
+`g.runs` や `g.split_before` で分割した後に使うと、同じキーが再び現れても新しい区間の初期値から始める。
 
 ## 複数列で結合する　`std::stats::frame_join`
 

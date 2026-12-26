@@ -220,6 +220,44 @@ theorem run_code (start : K → Nat → Bool) (code : K → Nat → Nat)
   · rintro ⟨rfl, contiguous⟩
     rw [(same_run _ _ _ h).mpr contiguous]
 
+section Scan
+
+variable {S : Type} [DecidableEq K]
+
+/-- Feed a row to one accumulator only if its cell is present. -/
+def advance (key : I → K) (c : Column I A) (step : S → A → S)
+    (state : K → S) (i : I) : K → S :=
+  match cell c i with
+  | none => state
+  | some x => fun k => if key i = k then step (state k) x else state k
+
+/-- After any prefix, the state of each group agrees with a fold over
+just its observations, in input order. A constant key covers a whole
+column and a run code resets the state at each boundary. -/
+theorem scan_prefix (key : I → K) (c : Column I A) (step : S → A → S)
+    (state : K → S) (rows : List I) (k : K) :
+    rows.foldl (advance key c step) state k =
+      ((rows.filter (fun i => decide (key i = k))).filterMap (cell c)).foldl step (state k) := by
+  induction rows generalizing state with
+  | nil => rfl
+  | cons i rows ih =>
+    rw [List.foldl_cons, ih]
+    by_cases hit : key i = k <;> cases h : cell c i <;>
+      simp [hit, advance, h]
+
+/-- A missing row leaves every group untouched. The value emitted for an
+observed row includes its own update. Counts can inspect the state even
+when the cell is missing. -/
+theorem scan_row {B : Type} (key : I → K) (c : Column I A) (step : S → A → S)
+    (emit : S → B) (state : K → S) (i : I) :
+    let updated := advance key c step state i
+    (cell c i = none → updated = state) ∧
+    (cell c i).map (fun _ => emit (updated (key i))) =
+      (cell c i).map (fun x => emit (step (state (key i)) x)) := by
+  cases h : cell c i <;> simp [advance, h]
+
+end Scan
+
 /-- A join matches only present keys. -/
 def matchesKey [DecidableEq K] (x y : Option K) : Bool :=
   match x, y with

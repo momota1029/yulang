@@ -2,7 +2,7 @@
 use std::stats::*
 use std::stats::dataframe::{
     *, check_columns, frame_numbers, gather_field, true_positions,
-    offset_length, subtract_rows, compare_rows
+    offset_length, subtract_rows, compare_rows, scan_by, counts_by
 }
 use std::stats::group::{*, factor_slot, grouped_codes}
 use std::stats::order::{*, stable_order}
@@ -176,6 +176,12 @@ pub struct frame_groups {
     pub g.group_size = size_within g
     pub g.first_rows k = first_rows_within k g
     pub g.last_rows k = last_rows_within k g
+    pub g.scan_present c seed f = scan_present_within c seed f g
+    pub g.running_count c = running_count_within c g
+    pub g.running_sum c = running_sum_within c g
+    pub g.running_mean c = running_mean_within c g
+    pub g.running_min c = running_min_within c g
+    pub g.running_max c = running_max_within c g
 
 pub group_frame(ids: list int, d: data_frame) =
     my keys = select_frame_columns ids d
@@ -308,6 +314,20 @@ my offset_positions k forward (g: frame_groups) =
                 if forward: &pos[rows[i]] = rows[i+k]
                 else: &pos[rows[i+k]] = rows[i]
     $pos
+
+// Validate alignment before invoking a callback, including on empty
+// and entirely missing inputs.
+my scan_groups c (g: frame_groups) =
+    if not (builtin::length c.scan_mask == g.source.nrows): builtin::abort "stats: unequal column lengths"
+    my codes = g.codes
+    (g.keys.nrows,\i -> codes[i])
+
+pub scan_present_within c seed f g = scan_by seed f c: scan_groups c g
+pub running_count_within c g = counts_by c: scan_groups c g
+pub running_sum_within c g = c.sum_by: scan_groups c g
+pub running_mean_within c g = c.mean_by: scan_groups c g
+pub running_min_within c g = c.extreme_by true: scan_groups c g
+pub running_max_within c g = c.extreme_by false: scan_groups c g
 
 my observed_values mask xs (ids: list int) =
     my keep a i = if mask[i]: a+[xs[i]] else: a

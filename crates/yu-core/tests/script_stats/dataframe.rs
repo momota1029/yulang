@@ -14,6 +14,8 @@ mod reshape;
 mod responses;
 #[path = "dataframe/runs.rs"]
 mod runs;
+#[path = "dataframe/scans.rs"]
+mod scans;
 #[path = "dataframe/series.rs"]
 mod series;
 

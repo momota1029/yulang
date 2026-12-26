@@ -4,6 +4,10 @@ use std::stats::frame::{*, render_delimited}
 use std::stats::missing::{*, assemble, estimate_fill, imputed_columns}
 use std::stats::table::{*, check_table, decimal_text, is_missing, parse_integer, parse_number}
 use std::stats::numeric::*
+use std::stats::series::{
+    masked_prefix, prefix_counts, prefix_extreme, prefix_integer_mean,
+    prefix_float_sum, prefix_float_mean, check_observation
+}
 
 // Keep the type on empty and wholly missing columns. Only the four
 // constants below are valid inputs to a schema.
@@ -69,7 +73,20 @@ pub struct int_series {values:array int, present:array bool} with:
     pub c.lead k = lead k c
     pub c.row_diff k = row_diff k c
     pub c.changed k = changed k c
+    pub c.scan_present seed f = scan_present seed f c
+    pub c.running_count = running_count c
+    pub c.running_sum = running_sum c
+    pub c.running_mean = running_mean c
+    pub c.running_min = running_min c
+    pub c.running_max = running_max c
 
+    our c.scan_mask = checked_mask c
+    our c.scanned xs = int_series {values:xs,present:c.present}
+    our c.sum_by groups = scan_by 0 (\s x -> s+x) c groups
+    our c.mean_by groups =
+        float_series {values:prefix_integer_mean groups c,present:c.present}
+    our c.extreme_by low groups =
+        c.scanned: prefix_extreme groups low 0 (\_ -> ()) c
     our c.offset_size = series_length c
     our c.offset_take ids =
         int_series {values:pick 0 c.values ids,present:pick false c.present ids}
@@ -94,7 +111,19 @@ pub struct float_series {values:array float, present:array bool} with:
     pub c.lead k = lead k c
     pub c.row_diff k = row_diff k c
     pub c.changed k = changed k c
+    pub c.scan_present seed f = scan_present seed f c
+    pub c.running_count = running_count c
+    pub c.running_sum = running_sum c
+    pub c.running_mean = running_mean c
+    pub c.running_min = running_min c
+    pub c.running_max = running_max c
 
+    our c.scan_mask = checked_mask c
+    our c.scanned xs = float_series {values:xs,present:c.present}
+    our c.sum_by groups = c.scanned: prefix_float_sum groups c
+    our c.mean_by groups = c.scanned: prefix_float_mean groups c
+    our c.extreme_by low groups =
+        c.scanned: prefix_extreme groups low 0.0 check_observation c
     our c.offset_size = series_length c
     our c.offset_take ids =
         float_series {values:pick 0.0 c.values ids,present:pick false c.present ids}
@@ -119,7 +148,11 @@ pub struct bool_series {values:array bool, present:array bool} with:
     pub c.lag k = lag k c
     pub c.lead k = lead k c
     pub c.changed k = changed k c
+    pub c.scan_present seed f = scan_present seed f c
+    pub c.running_count = running_count c
 
+    our c.scan_mask = checked_mask c
+    our c.scanned xs = bool_series {values:xs,present:c.present}
     our c.offset_size = series_length c
     our c.offset_take ids =
         bool_series {values:pick false c.values ids,present:pick false c.present ids}
@@ -143,7 +176,11 @@ pub struct str_series {values:array str, present:array bool} with:
     pub c.lag k = lag k c
     pub c.lead k = lead k c
     pub c.changed k = changed k c
+    pub c.scan_present seed f = scan_present seed f c
+    pub c.running_count = running_count c
 
+    our c.scan_mask = checked_mask c
+    our c.scanned xs = str_series {values:xs,present:c.present}
     our c.offset_size = series_length c
     our c.offset_take ids =
         str_series {values:pick "" c.values ids,present:pick false c.present ids}
@@ -155,6 +192,29 @@ pub struct str_series {values:array str, present:array bool} with:
 // The public series constructors can be used without a data_frame.
 // Both arrays must describe the same row domain before any projection.
 my series_length c = same_length c.values c.present
+
+// A column is one ordered group. Grouped scans supply their own count
+// and row-to-group function to the same typed operations.
+my one_group = (1,\_ -> 0)
+pub scan_present seed f c = scan_by seed f c one_group
+pub running_count c = counts_by c one_group
+pub running_sum c = c.sum_by one_group
+pub running_mean c = c.mean_by one_group
+pub running_min c = c.extreme_by true one_group
+pub running_max c = c.extreme_by false one_group
+
+our scan_by seed f c groups =
+    c.scanned: masked_prefix groups seed f (\x -> x) seed c
+
+// Counting depends only on the mask. Each series validates it against
+// its own typed array before passing it to the shared counter.
+my checked_mask c =
+    my n = series_length c
+    c.present
+
+our counts_by c groups =
+    my values = prefix_counts groups c.scan_mask
+    int_series {values:values,present:all_present: builtin::length values}
 
 my series_at i c =
     check_row i: series_length c
