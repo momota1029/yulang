@@ -9,7 +9,7 @@ for synchronization.
 
 ## Install
 
-Download [yulang-yumark-neovim.zip](https://github.com/momota1029/yulang/releases/download/v0.2.0-preview.18/yulang-yumark-neovim.zip).
+Download [yulang-yumark-neovim.zip](https://github.com/momota1029/yulang/releases/download/v0.2.0-preview.19/yulang-yumark-neovim.zip).
 In Neovim, `:echo stdpath('data')` prints the data directory. Unzip into
 `site/pack/yulang/start` under that directory. The resulting path should
 end in `start/yumark.nvim/plugin/yumark.lua`. Restart Neovim and run
@@ -51,6 +51,12 @@ keep for each passage. A stale choice never gets applied to a later version.
 Changing the same paragraph on two sides may still require a manual merge.
 An unsupported structural rewrite stops before changing either manuscript.
 Originals are backed up in `Fuzukue-backups` before replacement.
+
+With Fuzukue v3 preview.22 or later, missing inputs such as
+`generated/results.inc` are tracked even when the folder has not arrived yet.
+For a chapter shared between editions, put a comment such as
+`% !TeX root = ../en/paper.tex` at the top. Its path is relative to that
+chapter. The chosen master must be in the same workspace and include the chapter.
 
 ## Optional configuration
 

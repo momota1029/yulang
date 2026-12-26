@@ -7,9 +7,9 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
-## Work with LaTeX in 0.3.19
+## Work with LaTeX in 0.3.20
 
-[Get the VSIX for your extension host](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.18).
+[Get the VSIX for your extension host](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.19).
 For TeX input, install [Fuzukue 3 preview.14 or later](https://github.com/momota1029/fuzukue/releases/tag/v3.0.0-preview.14)
 on that host as well. The extension finds its bundled `fuzukue-v3-server`
 in the default installation directory. Set `yumark.sync.serverPath` to the
@@ -51,6 +51,20 @@ Replaced originals are kept under `Fuzukue-backups/`.
   save of an existing pair. It never creates a new pair on save.
 - Sync operates on local files. You decide which changes to commit or share.
   [Workflow and limits](https://github.com/momota1029/fuzukue/blob/main/docs/tex-sync.md)
+
+## New in 0.3.20
+
+If a coauthor adds a missing figure, listing or input file in a new folder,
+the extension now notices the folder and checks the manuscript again.
+For the new import options, use Fuzukue v3 preview.22 or later on the
+extension host. In a shared chapter, write `% !TeX root = ../en/paper.tex`
+at the top to choose the edition for preview and reference numbers.
+The parent must include the chapter. Keep both inside the open folder.
+
+Yumark can export fenced listings as editable LaTeX, retain break points
+between inline code fragments and order a numeric bibliography with
+`\bibtex("abbrv", references)`. Keep the matching typesetter on all devices
+that open a newly converted manuscript.
 
 ## New in 0.3.19
 
