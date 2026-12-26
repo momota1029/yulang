@@ -119,3 +119,6 @@ fn floors(mut n: i128, mut a: i128, mut b: i128, mut m: i128) -> i128 {
         std::mem::swap(&mut a, &mut m);
     }
 }
+
+#[cfg(test)]
+mod tests;

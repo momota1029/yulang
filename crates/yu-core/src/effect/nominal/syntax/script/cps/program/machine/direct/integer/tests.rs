@@ -189,3 +189,29 @@ say: step 19 2"#;
     assert_eq!(sum::run::<true>(&mut path), None);
     assert_eq!(path.values[..2], [19, 2]);
 }
+
+#[test]
+fn signed_quotient_fold_preserves_tail_and_primitive_counts() {
+    let src = r#"my walk (n:int) (s:int):int =
+    if n < 90000: walk (n+3) (s + builtin::int_div (5*n) (-7) - builtin::int_mod n 13)
+    else: s
+say: walk (-90000) 42"#;
+    let program = Prelude::standard()
+        .unwrap()
+        .compile_cps_program_at(src.into(), None)
+        .unwrap();
+    let mut path = two_argument_path(&program.0, -90000, 42);
+    let expected = (-90000i64..90000)
+        .step_by(3)
+        .fold(42, |s, n| s + 5 * n / -7 - n % 13);
+    assert_eq!(sum::run::<true>(&mut path), Some(60000));
+    assert_eq!(&path.values[..2], &[90000, expected]);
+    let bytes = format!("{expected}\n").into_bytes();
+    assert_eq!(program.run(1).unwrap(), bytes);
+    let (out, trace) = program.observe(1).unwrap();
+    assert_eq!(out, bytes);
+    assert_eq!(
+        (trace.tails, trace.primitives, trace.expansions),
+        (60000, 120000, 0)
+    );
+}
