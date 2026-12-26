@@ -33,9 +33,30 @@ mod test keys:
 通常実行では両辺を評価しない。テストでは先に右辺を一度評価し、得た `wrap` の中で左辺を一度実行する。
 正常終了なら失敗、エラーなら `accepts` で種類と引数を調べる。`label` は失敗時の表示に使う。
 
+## 戻り値の期待値
+
 同じ作例の `with_default` は `catch` で `missing` だけを 0 に置き換える。
-`denied` は呼び出し側に残るので、`with_default "root" raises denied "root"` も試せる。
-正常な戻り値を調べる補助関数 `expect_value` では `key_err::wrap` で結果を値にする。
+`denied` は呼び出し側に残る。正常な戻り値を期待する場合にも、このエラーをどう扱うかを指定する。
+鍵の作例では、ファイル先頭で局所的な演算子 `returns` に `key_err::wrap` を渡す。
+
+```yulang
+my lazy infix (returns) 1.0.0 1.0.1 = \(action: () -> [_] _) ->
+    checks::returning key_err::wrap action
+```
+
+これで、値が見つかる場合と既定値を返す場合、拒否される場合を並べて書ける。
+
+```yulang
+mod test keys:
+    my found = with_default "home" returns 42
+    my fallback = with_default "lost" returns 0
+    my still_denied = with_default "root" raises denied "root"
+```
+
+`returns` も通常実行では両辺を評価しない。テストでは先に右辺の期待値を求め、
+左辺だけを `wrap` の中で実行する。どちらも一度ずつ評価する。正常終了なら `==` で値を比較する。
+`with_default "root" returns 0` は `expected 0, got denied "root"` と報告する。
+`key_err` と無関係なエラーは外側に届く。
 
 ## 処理の範囲
 
@@ -53,8 +74,9 @@ mod test keys:
 `(f (\() -> a)) (\() -> b)` に対応する。後者で引数の計算が走るのは本体がその関数を呼ぶときである。
 必要な計算は既存の関数抽象と適用で表せる。構文木からの変換、結合力の選択、Rust の評価との対応は未証明。
 
-`raises` の左辺を受ける `() -> [_] _` は[章5.4–5.5](../../spec/05-effects.md)の
-コールバックの指定である。実際に処理する操作は期待値が選んだ `E::wrap` で決まる。
+`raises` と `returns` の左辺を受ける `() -> [_] _` は[章5.4–5.5](../../spec/05-effects.md)の
+コールバックの指定である。処理する操作は `E::wrap` で決まる。
+`raises` では右辺の期待値が、`returns` では演算子の定義がこの関数を選ぶ。
 [ErrorEffects](../../lean/Yulang/ErrorEffects.lean) の `wrap` は該当する要求をエラー値に変え、
 それ以外の要求を外に送る。`from` で結んだ型を含む場合は `wrapFrom` に対応する。
 この作例のために核の操作は追加しない。

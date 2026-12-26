@@ -15,8 +15,19 @@ pub lazy infix (raises) 1.0.0 1.0.1 = \(action: () -> [_] _) -> \expected ->
                 say "expected %{target.label}, but the call returned normally"
                 false
 
+pub returning(wrap, action: () -> [_] _, expected) =
+    assertion::assert: \() ->
+        my want = expected()
+        case (wrap: action()):
+            ok actual ->
+                if actual == want: true
+                else: mismatch want.debug actual.debug
+            err issue -> mismatch want.debug issue
+
 my check actual target =
     if actual matches target: true
-    else:
-        say "expected %{target.label}, got %{actual}"
-        false
+    else: mismatch target.label actual
+
+my mismatch expected actual =
+    say "expected %{expected}, got %{actual}"
+    false

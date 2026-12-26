@@ -1,3 +1,6 @@
+my lazy infix (returns) 1.0.0 1.0.1 = \(action: () -> [_] _) ->
+    checks::returning key_err::wrap action
+
 use mod checks::raises
 
 error key_err:
@@ -31,12 +34,6 @@ mod test keys:
     my unknown = lookup "lost" raises missing "lost"
     my propagated = (lookup "lost" + 1) raises absent
 
-    my expect_value key expected = case (key_err::wrap: with_default key):
-        ok value -> expected assert_eq value
-        err issue ->
-            say "expected %{expected}, got %{issue}"
-            assert false
-
-    my found = expect_value "home" 42
-    my fallback = expect_value "lost" 0
+    my found = with_default "home" returns 42
+    my fallback = with_default "lost" returns 0
     my still_denied = with_default "root" raises denied "root"

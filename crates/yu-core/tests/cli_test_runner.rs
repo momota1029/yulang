@@ -294,6 +294,66 @@ fn imported_assertion_keeps_the_expected_value_and_the_failing_test_line() {
 }
 
 const ERRORS: &str = include_str!("../../../examples/infix/errors.yu");
+const DATABASE: &str = r#"
+error db_err:
+    timeout int
+
+my delayed n = if n == 0: 42 else: fail db_err::timeout n
+"#;
+
+#[test]
+fn returns_compares_different_result_types_and_reports_unexpected_errors() {
+    // The local operator must also typecheck when all its uses are skipped.
+    let checked = with_checks("check", ERRORS);
+    assert!(
+        checked.status.success(),
+        "{}",
+        String::from_utf8_lossy(&checked.stderr)
+    );
+
+    let cases = r#"    my plus_one = lookup "home" + 1 returns 43
+    my as_text = (lookup "home").debug returns "42"
+    my wrong = (lookup "home").debug returns "41"
+    my denied_key = with_default "root" returns 0
+"#;
+    let out = with_checks("test", &format!("{ERRORS}{cases}"));
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert_eq!(out.stdout, b"test result: 7 passed; 2 failed\n", "{text}");
+    let (wrong, denied) = text.split_once("FAIL keys::denied_key\n").unwrap();
+    assert!(wrong.starts_with("FAIL keys::wrong\n"), "{wrong}");
+    assert!(wrong.contains(r#"expected "41", got "42""#), "{wrong}");
+    assert!(
+        denied.contains(r#"expected 0, got denied "root""#),
+        "{denied}"
+    );
+}
+
+#[test]
+fn returns_only_handles_the_selected_errors_of_the_call() {
+    let cases = r#"
+mod test db:
+    my outer = case (db_err::wrap: delayed 1 returns 42):
+        err(db_err::timeout n) -> 1 assert_eq n
+        _ -> assert false
+"#;
+    let out = with_checks("test", &format!("{ERRORS}{DATABASE}{cases}"));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, b"test result: 6 passed; 0 failed\n");
+
+    let expr = r#"    my bad_expected = lookup "home" returns lookup "root""#;
+    let out = with_checks("test", &format!("{ERRORS}{expr}"));
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert!(!out.status.success() && out.stdout.is_empty(), "{text}");
+    assert!(
+        text.contains(r#"Unhandled("key_err::"#) && text.contains(expr),
+        "{text}"
+    );
+}
 
 #[test]
 fn raises_checks_the_variant_and_payload_and_requires_an_error() {
@@ -323,7 +383,21 @@ fn raises_checks_the_variant_and_payload_and_requires_an_error() {
 
 #[test]
 fn raises_selects_the_handler_before_forcing_the_call_and_skips_both_in_run() {
-    let expr = r#"{say "call"; lookup "else"} raises {say "target"; missing "lost"}"#;
+    check_delayed_assertion(
+        r#"{say "call"; lookup "else"} raises {say "target"; missing "lost"}"#,
+        r#"expected missing "lost", got missing "else""#,
+    );
+}
+
+#[test]
+fn returns_forces_each_side_once_in_tests_and_skips_both_in_run() {
+    check_delayed_assertion(
+        r#"{say "call"; lookup "home"} returns {say "target"; 41}"#,
+        "expected 41, got 42",
+    );
+}
+
+fn check_delayed_assertion(expr: &str, message: &str) {
     let run = with_checks(
         "run",
         &format!("{ERRORS}\nmy skipped = {expr}\nsay \"done\""),
@@ -338,18 +412,13 @@ fn raises_selects_the_handler_before_forcing_the_call_and_skips_both_in_run() {
     let test = with_checks("test", &format!("{ERRORS}    my traced = {expr}\n"));
     let text = String::from_utf8(test.stderr).unwrap();
     assert_eq!(test.status.code(), Some(1), "{text}");
-    assert!(text.ends_with(
-        "  captured stdout:\n    target\n    call\n    expected missing \"lost\", got missing \"else\"\n"
-    ), "{text}");
+    let trace = format!("  captured stdout:\n    target\n    call\n    {message}\n");
+    assert!(text.ends_with(&trace), "{text}");
 }
 
 #[test]
 fn raises_uses_the_selected_family_and_keeps_unrelated_errors_visible() {
     let db = r#"
-error db_err:
-    timeout int
-
-my delayed n = if n == 0: 42 else: fail db_err::timeout n
 my timed_out limit =
     my accepts issue = case issue:
         db_err::timeout n -> n == limit
@@ -361,7 +430,7 @@ mod test db:
         err(db_err::timeout n) -> 1 assert_eq n
         _ -> assert false
 "#;
-    let src = format!("{ERRORS}{db}");
+    let src = format!("{ERRORS}{DATABASE}{db}");
     let out = with_checks("test", &src);
     assert!(
         out.status.success(),
