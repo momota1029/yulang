@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import subprocess
+import sys
 import tempfile
 from bisect import bisect_right
 from pathlib import Path
@@ -56,6 +57,13 @@ def export(movie, work, cache, envelope, font, elapsed, folder):
             with Image.open(page) as image:
                 if image.size != (1280, 720):
                     raise ValueError(f"Scene {last_page} has inconsistent paper size")
+                # pdftoppm normally emits opaque RGB. A PNG color key can
+                # still introduce alpha, and Cairo's ARGB32 is native-endian.
+                opaque = (
+                    image.mode == "RGB"
+                    and "transparency" not in image.info
+                    and sys.byteorder == "little"
+                )
                 raw = image.convert("RGBA").tobytes("raw", "BGRA")
             background = cairo.ImageSurface.create_for_data(
                 bytearray(raw), cairo.FORMAT_ARGB32, 1280, 720
@@ -92,7 +100,9 @@ def export(movie, work, cache, envelope, font, elapsed, folder):
             with tempfile.TemporaryDirectory(dir=cache) as tmp:
                 part = Path(tmp) / "part.mp4"
                 motion = Motion(font, effects, hits, FPS)
-                encode(part, background, effects, cue, actor, mouth, motion)
+                encode(
+                    part, background, effects, cue, actor, mouth, motion, opaque=opaque
+                )
                 payload = part.read_bytes()
                 part.write_bytes(hashlib.sha256(payload).digest() + payload)
                 part.replace(segment)
@@ -173,7 +183,7 @@ def chapter_metadata(movie):
     return "\n".join(lines) + "\n"
 
 
-def encode(path, background, effects, cue, actor, mouth, motion):
+def encode(path, background, effects, cue, actor, mouth, motion, *, opaque=False):
     beats, offsets = cue["beats"], cue["offsets"]
     command = [
         *FF,
@@ -215,6 +225,13 @@ def encode(path, background, effects, cue, actor, mouth, motion):
         path,
     ]
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1280, 720)
+    fixed_cover = (
+        opaque
+        and len(mouth) > 1
+        and any(op[0] == "cover" for op in effects)
+        and not any(op[0] in ("zoom", "pulse", "shake") for op in effects)
+    )
+    covered = None
     with subprocess.Popen(command, stdin=subprocess.PIPE) as ff:
         for j, opening in enumerate(mouth):
             progress = j / max(1, len(mouth) - 1)
@@ -235,7 +252,17 @@ def encode(path, background, effects, cue, actor, mouth, motion):
                     c.scale(scale, scale)
             c.set_source_surface(background)
             c.get_source().set_extend(cairo.EXTEND_PAD)
-            c.paint()
+            # An opaque padded page replaces every pixel. Snapshot the
+            # resampled page before overlays, preserving the camera for them.
+            if covered is not None and c.get_matrix().as_tuple() == covered[0]:
+                surface.flush()
+                surface.get_data()[:] = covered[1]
+                surface.mark_dirty()
+            else:
+                c.paint()
+                if fixed_cover and covered is None:
+                    surface.flush()
+                    covered = c.get_matrix().as_tuple(), bytes(surface.get_data())
             # Match a 62000 x 34000 Yumark drawing at the page's (10, 8) pt margin.
             c.scale(2, 2)
             c.translate(10, 8)
