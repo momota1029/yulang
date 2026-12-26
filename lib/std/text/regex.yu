@@ -1,8 +1,10 @@
+-- 正規表現に一致する部分があるかを調べる。式が不正なら err に理由を入れる。
 pub is_match (pattern:str) (text:str) =
     my (valid, why, found) = builtin::regex_is_match pattern text
     if valid: result::ok found
     else: result::err why
 
+-- 正規表現に最初に一致した文字列を just で包んで ok に入れる。一致がなければ ok nil を返す。
 pub find (pattern:str) (text:str) =
     my (valid, part, found) = builtin::regex_find pattern text
     if valid:
@@ -10,12 +12,14 @@ pub find (pattern:str) (text:str) =
         else: result::ok opt::nil
     else: result::err part
 
+-- 正規表現に一致した重なりのない部分を出現順に集め、リストを ok で包む。
 pub find_all (pattern:str) (text:str) =
     my (errors, parts) = builtin::regex_find_all pattern text
     case errors:
         [] -> result::ok parts
         [why, .._] -> result::err why
 
+-- 最初の一致全体を先頭に、各括弧の一致を番号順に並べる。一致に参加しなかった組は nil になる。
 pub captures (pattern:str) (text:str) =
     my (errors, parts, flags) = builtin::regex_captures pattern text
     case errors:
@@ -24,12 +28,14 @@ pub captures (pattern:str) (text:str) =
             my group = if flags[i] == 1: opt::just parts[i] else: opt::nil
             out + [group]
 
+-- 正規表現に一致した箇所で文字列を分割する。先頭や末尾の空文字列も残す。
 pub split (pattern:str) (text:str) =
     my (errors, parts) = builtin::regex_split pattern text
     case errors:
         [] -> result::ok parts
         [why, .._] -> result::err why
 
+-- 正規表現に一致した箇所をすべて replacement で置き換える。置換文字列はそのまま使う。
 pub replace_all (pattern:str) (text:str) (replacement:str) =
     my (valid, out) = builtin::regex_replace_all pattern text replacement
     if valid: result::ok out

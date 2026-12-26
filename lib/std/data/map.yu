@@ -91,11 +91,14 @@ pub type map 'k 'v 'e with:
         type item = ('k, 'v)
         our m.fold z f = visit m.root z f
 
+-- キーの順序を比較関数 less で決める空のマップを作る。
 pub empty less = std::data::map::map {less:less, root:empty_node}
 
+-- キーと値を登録したマップを返す。既存のキーなら値を置き換える。
 pub insert (m:map 'k 'v 'e) key value =
     std::data::map::map {less:m.less, root:put m.less m.root key value}
 
+-- キーに対応する値を just で包んで返す。キーがなければ nil を返す。
 pub get (m:map 'k 'v 'e) key = lookup m.less m.root key
 
 pub contains (m:map 'k 'v 'e) key =
@@ -114,4 +117,5 @@ pub from_list less (items:list (_,_)) =
 
 pub fold (m:map 'k 'v 'e) z f = m.fold z f
 
+-- キーと値の組をキーの比較順に並べたリストを返す。
 pub to_list (m:map 'k 'v 'e) = m.fold []: \ps p -> ps + [p]

@@ -109,6 +109,7 @@ our r_quick_order xs =
             else: &work = [lower,upper]+rest
     $ids
 
+-- 数値を昇順に並べた列を返す。重複する値も残す。
 pub sorted(xs: list float) = (order xs).map: \i -> xs[i]
 
 my nonempty(xs: list float) =
@@ -174,11 +175,14 @@ our quantile_at(p: float, n: int, at) =
 our quantile_sorted(p: float, xs: list float) =
     quantile_at p (nonempty xs) (\i -> xs[i])
 
+-- 確率 p に対応する分位点を線形補間で求める。p は 0 から 1 の範囲で指定する。
 pub quantile p xs = quantile_sorted p: sorted xs
+-- 数値列を一度だけ並べ替え、確率の列 ps と同じ順に分位点を返す。
 pub quantiles(ps: list float, xs: list float) =
     my values = sorted xs
     ps.map: \p -> quantile_sorted p values
 
+-- 空でない列の中央値を返す。件数が偶数なら、昇順に並べた中央の 2 個の平均を返す。
 pub median xs = quantile 0.5 xs
 pub iqr xs =
     my values = sorted xs

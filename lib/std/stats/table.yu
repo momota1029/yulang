@@ -2,6 +2,7 @@
 use std::stats::numeric::*
 use std::stats::group::*
 
+-- 区切り文字を指定して CSV や TSV を読み、先頭行に列名を置いた文字列の表を返す。
 pub delimited(separator: str, text: str) =
     if separator == "" or separator.contains "\n" or separator.contains "\r" or separator.contains "\"":
         builtin::abort "stats: invalid field separator"
@@ -155,6 +156,7 @@ pub column_at index table = column (indexed_names [index] table)[0] table
 pub numeric_column_at index table = numeric_column (indexed_names [index] table)[0] table
 pub required_column_at index table = required_column (indexed_names [index] table)[0] table
 
+-- 名前で列を選び、見出しを除いた各行の文字列を順に返す。
 pub column(name: str, table: list (list str)) =
     my pos = column_index name table
     my fields = builtin::str_project pos table
@@ -168,6 +170,7 @@ our is_missing(s: str) = s == "" or s == "NA"
 
 // Blank and NA cells are missing. Zero is only a placeholder at those
 // positions. Malformed values are errors even in partially missing rows.
+-- 数値列 values と値の有無を示す present を返す。欠損を表す空欄と NA の位置には仮の 0 と false が入る。
 pub numeric_column name table = numeric_fields name: column name table
 
 my numeric_fields name (fields: list str) =
@@ -193,6 +196,7 @@ my parse_column name (fields: list str) =
     my mask:list bool = $present
     {values:xs, present:mask}
 
+-- 列名を指定して数値の列を返す。空欄や NA、数値に変換できない値があれば実行を中断する。
 pub required_column name table =
     my fields = column name table
     my values = builtin::str_required fields
@@ -204,6 +208,7 @@ pub required_column name table =
             if not present: builtin::abort "stats: missing value in %{name}"
         col.values
 
+-- 複数の列の present をまとめ、すべての列に値がある行だけが真になる列を返す。
 pub complete_cases(masks: list (list bool)) =
     my k = builtin::length masks
     if k == 0: builtin::abort "stats: no masks"

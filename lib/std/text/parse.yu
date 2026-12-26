@@ -51,8 +51,10 @@ pub run_prefix_str(
     parse::expected label, _ -> result::err:str_error {line:line, column:column, unexpected:nil, expected:[label], message:[]}
     v -> result::ok {value:v, rest:input}
 
+-- 文字列の先頭を照合する。成功時は照合結果 value と残りの文字列 rest をまとめて ok で包む。
 pub read_prefix(source: str, parser: () -> [parse] _) = run_prefix_str source 1 1: parser()
 
+-- 入力の先頭から英数字かアンダースコアが連続する部分を読む。1 文字も読めなければ失敗する。
 pub word() =
     my found = std::text::str::word_prefix_at parse::source() 0
     if found.len == 0: parse::expected "word"
@@ -60,11 +62,13 @@ pub word() =
         parse::advance found.len
         found
 
+-- 未消費の入力をすべて読み、文字列として返す。
 pub rest() =
     my input = parse::source()
     parse::advance input.len
     input
 
+-- 入力の先頭が expected と一致すればその分だけ読み進める。一致しなければ失敗する。
 pub token(expected: str, ()) =
     my input = parse::source()
     if input.starts_with expected: parse::advance expected.len

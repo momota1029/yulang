@@ -56,6 +56,7 @@ pub index_range s r = builtin::str_index_range s r
 
 pub concat(s: str, t: str) = s + t
 pub eq(s: str, t: str) = s == t
+-- 文字列の長さを書記素の数で返す。
 pub len s = builtin::str_len s
 pub index_range_raw s start end = builtin::str_index_range_raw s start end
 pub word_prefix_at source start = builtin::str_word_prefix_at source start
@@ -63,6 +64,7 @@ pub trim s = builtin::str_trim s
 pub trim_start s = builtin::str_trim_start s
 pub trim_end s = builtin::str_trim_end s
 
+-- 最初に見つかった部分文字列の範囲を just で包む。見つからなければ nil を返す。
 pub find source needle =
     my (found, left, _) = builtin::str_partition source needle
     if found:
@@ -77,20 +79,25 @@ pub contains source needle =
 
 pub repeat(source: str, count: int) = builtin::str_repeat source count
 
+-- 隣り合う要素の間に sep を入れて、文字列のリストを連結する。
 pub join(parts: list str, sep: str) = builtin::str_join parts sep
 
 pub starts_with s prefix = builtin::str_starts_with s prefix
 pub ends_with s suffix = builtin::str_ends_with s suffix
+-- 文字列 s を区切り文字列 sep で分割し、リストを返す。
 pub split s sep = builtin::str_split s sep
 
+-- 最初の区切りの前後を組にして just で包む。区切りがなければ nil を返す。
 pub split_once s sep =
     my (found, left, right) = builtin::str_partition s sep
     if found: opt::just (left, right) else: opt::nil
 
+-- 十進の整数に変換できれば just で包んで返す。変換できなければ nil を返す。
 pub to_int s =
     my (valid, n) = builtin::str_decimal s
     if valid: opt::just n else: opt::nil
 
+-- 文字列を UTF-8 のバイト列に変換する。
 pub to_bytes s = builtin::string_to_bytes s
 
 pub splice_raw(source: str, start: int, end: int, insert: str) =

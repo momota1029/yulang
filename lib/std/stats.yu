@@ -18,6 +18,7 @@ pub use frequencies
 pub use modes
 pub use histogram
 
+-- 件数、平均、標本標準偏差、最小値、四分位数、最大値を返す。1 件なら sd は nil になる。
 pub describe(xs: list float) =
     my n = sample_size xs
     my values = sorted xs
@@ -52,6 +53,7 @@ my reduced(xs: list float) =
     my total = compensated: xs.map: \x -> x/$factor
     (total,$factor)
 
+-- 有限の数の合計を返す。空の列なら 0.0 を返す。
 pub sum(xs: list float) =
     check_values xs
     my total = compensated xs
@@ -60,6 +62,7 @@ pub sum(xs: list float) =
         my (s,factor) = reduced xs
         s*factor
 
+-- 算術平均を返す。空の列や有限でない数を渡すと実行を中断する。
 pub mean(xs: list float) =
     my n = sample_size xs
     check_values xs
@@ -115,10 +118,12 @@ my spread(ddof: int, xs: list float) =
     my (_,scale,ss) = scaled xs
     (scale, ss/(n-ddof))
 
+-- 偏差の二乗和を件数から 1 を引いた数で割り、不偏分散を求める。2 件以上の値が必要になる。
 pub variance xs =
     my (s,v) = spread 1 xs
     s*(s*v)
 
+-- 偏差の二乗和を件数で割り、母分散を求める。1 件なら 0.0 を返す。
 pub pvariance xs =
     my (s,v) = spread 0 xs
     s*(s*v)
@@ -271,6 +276,7 @@ pub gather(ids: list int, xs: list 'a) =
         if i < 0 or not (i < n): builtin::abort "stats: row index out of bounds"
     ids.map: \i -> xs[i]
 
+-- keep が真の位置の要素を元の順に返す。keep と xs の長さはそろえる。
 pub select(keep: list bool, xs: list 'a) =
     my n = same_length keep xs
     my add a i = if keep[i]: a+[i] else: a

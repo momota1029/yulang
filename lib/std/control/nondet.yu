@@ -15,13 +15,16 @@ pub act nondet:
                 [next_shot, ..rest] -> loop(next_shot false, rest)
             v -> opt::just v
 
+-- 最初に見つけた答えを just で包む。答えがないまま探索が終わると nil を返す。
 pub once = nondet::once
 
+-- 並びから一つの値を選ぶ。空ならその分岐を打ち切る。
 pub each xs = sub::sub:
     for x in xs:
         if nondet::branch(): return x
     nondet::reject()
 
+-- 条件が偽ならその分岐を打ち切り、真なら計算を続ける。
 pub guard ok = if ok: () else: nondet::reject()
 
 pub use nondet::*
