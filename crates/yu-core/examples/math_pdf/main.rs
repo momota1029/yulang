@@ -262,8 +262,14 @@ fn build(
     let mut timing = Timing::new(timed);
     let mut tables = Vec::new();
     let mut fonts = Vec::new();
+    let mut measured = None;
+    let reuse = flow && math.len() == 1;
     for path in math {
         let data: Data = fs::read(path).map_err(|e| format!("{path:?}: {e}"))?.into();
+        if reuse && let Some(editor) = session.as_deref_mut() {
+            measured = Some(editor.math(path, data, symbols)?);
+            break;
+        }
         let mut table = measure::table(data.as_ref(), symbols, extended)
             .map_err(|e| format!("{path:?}: {e}"))?;
         if extended && let Some(bytes) = fonts::script(Path::new(path).parent()) {
@@ -272,6 +278,13 @@ fn build(
         tables.push(table);
         fonts.push(Font::new(data, 0).ok_or("invalid font")?);
     }
+    let (tables, fonts) = match &measured {
+        Some(m) => (
+            std::slice::from_ref(&m.table),
+            std::slice::from_ref(&m.font),
+        ),
+        None => (tables.as_slice(), fonts.as_slice()),
+    };
     timing.end("math_fonts");
     let text = fs::read_to_string(source).map_err(|e| e.to_string())?;
     let mut args = vec![symbols.to_owned()];
@@ -309,8 +322,8 @@ fn build(
     let (scene, pdf) = if flow {
         flow_pdf(
             &mut rendered,
-            &fonts,
-            &tables,
+            fonts,
+            tables,
             bodies,
             flow::Document {
                 path: Path::new(source),
@@ -321,8 +334,8 @@ fn build(
             &mut timing,
         )?
     } else {
-        let scene = Scene::parse(&rendered.commands, &tables, 1_000_000)?;
-        let pdf = paint(&scene, &fonts, &tables)?;
+        let scene = Scene::parse(&rendered.commands, tables, 1_000_000)?;
+        let pdf = paint(&scene, fonts, tables)?;
         (scene, pdf)
     };
     fs::write(output, pdf).map_err(|e| e.to_string())?;
