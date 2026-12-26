@@ -909,8 +909,13 @@ impl Graph {
                                 .get(&origin)
                                 .cloned()
                                 .map(ShapeWitness::Callee)
-                        } else {
+                        } else if actual == Shape::Enum(Nominal::Symbols) {
+                            // A tag formerly reached Data::incompatible
+                            // at the argument itself. Preserve that source
+                            // range when the row graph catches it earlier.
                             self.direct_argument(origin, i).map(ShapeWitness::Argument)
+                        } else {
+                            None
                         };
                         ProductError::Shape(pair, witness)
                     }
