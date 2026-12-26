@@ -35,7 +35,7 @@ fn read_sized(mut reader: impl Read, hint: usize) -> io::Result<Arc<str>> {
     let mut extra = 0;
     if filled == hint {
         extra = retry(&mut reader, &mut probe)?;
-        if extra == 0 && str::from_utf8(bytes).is_ok() {
+        if extra == 0 && valid_utf8(bytes) {
             // SAFETY: the entire allocation is valid UTF-8 and the mutable
             // borrow has ended. [u8] and str have the same layout and byte
             // length metadata. Rebuild the sole Arc from its raw pointer once.
@@ -52,6 +52,18 @@ fn read_sized(mut reader: impl Read, hint: usize) -> io::Result<Arc<str>> {
     };
     drop(data);
     Ok(text.into())
+}
+
+fn valid_utf8(mut bytes: &[u8]) -> bool {
+    // ASCII ends on a scalar boundary. Skip whole blocks so a late
+    // non-ASCII byte only makes us recheck the current block.
+    while let Some((block, rest)) = bytes.split_first_chunk::<4096>() {
+        if !block.is_ascii() {
+            break;
+        }
+        bytes = rest;
+    }
+    str::from_utf8(bytes).is_ok()
 }
 
 fn retry(reader: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
@@ -74,6 +86,17 @@ mod tests {
             assert_eq!(&*read_sized(text.as_bytes(), hint).unwrap(), text);
         }
         assert_eq!(&*read_sized(io::empty(), 65536).unwrap(), "");
+    }
+
+    #[test]
+    fn ascii_blocks_preserve_utf8_validation_at_boundaries_and_in_the_tail() {
+        let mut bytes = vec![b'a'; 65536 + 4096 + 3];
+        assert!(valid_utf8(&bytes));
+        for i in [65535, 65536, 65537, bytes.len() - 1] {
+            bytes[i] = 0x80;
+            assert!(!valid_utf8(&bytes));
+            bytes[i] = b'a';
+        }
     }
 
     #[test]
