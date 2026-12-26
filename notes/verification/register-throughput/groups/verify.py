@@ -98,6 +98,39 @@ def cases():
     scalar = scalar.replace(fold, "std::io::file::fold_lines path 0 add")
     yield "scalar", scalar, BLOCK, answer(BLOCK, scalar=True), b""
 
+    swapped = source.replace("number left", "number right.trim_end")
+    swapped = swapped.replace("my value = number right.trim_end", "my value = number left")
+    data = b"5000,5\r\n4999,0\r\n6000,999\r\n-5,5\r\n" * 8
+    yield "swapped-fields", swapped, data, answer(BLOCK), b""
+    yield "swapped-bad-key", swapped, data + b"-5,1000\r\n", b"", KEY
+
+    multi = source.replace('split_once ","', 'split_once "::"')
+    multi = multi.replace("value < 5000", "-7 > value")
+    data = "2::-8\r\n3::-7\u3000\r\n7::+17\t\r\n1::-0\r\n".encode() * 8
+    yield "reversed-threshold", multi, data, answer(data, "::", -7), b""
+    yield "partial-separator", multi, data + b"2:81\r\n", b"", PAIR
+
+    small = source.replace("0..<1000", "0..<8").replace("key > 999", "key > 7")
+    data = BLOCK.replace(b"999,", b"7,")
+    yield "small-table", small, data, answer(data), b""
+    yield "small-table-limit", small, data + b"8,0\n", b"", KEY
+
+    # Only change the subscript inside add. Print the actual slots as usual.
+    reverse = source.replace("$groups[key]", "$groups[999 - key]", 1)
+    reverse = reverse.replace("&groups[key]", "&groups[999 - key]")
+    yield "reverse-slots", reverse, BLOCK, b"(0, 8, 48000)\n(994, 8, 40000)\n(16, 88000)\n", b""
+
+    weighted = source.replace("(n + 1, total + value)", "(n + 2, total + value * 2)")
+    weighted = weighted.replace("(count + 1, sum + value)", "(count + 3, sum - value)")
+    weighted = weighted.replace(fold, fold.replace("(0, 0)", "(4, 123)"))
+    yield "weighted", weighted, BLOCK, b"(5, 16, 80000)\n(999, 16, 96000)\n(52, -87877)\n", b""
+
+    store = "&groups[key] = (n + 1, total + value)"
+    twice = source.replace(store, store + """
+                my (m, subtotal) = $groups[key]
+                &groups[key] = (m + 1, subtotal + key)""")
+    yield "two-stores", twice, BLOCK, b"(5, 16, 40040)\n(999, 16, 55992)\n(16, 88000)\n", b""
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
