@@ -26,6 +26,7 @@ use std::stats::features::*
 use std::stats::fitting::*
 use std::stats::forecast::*
 use std::stats::frame::*
+use std::stats::gap::*
 use std::stats::glm::*
 use std::stats::gof::*
 use std::stats::gower::*
@@ -640,6 +641,13 @@ pub role Distances 'data:
 impl Distances 'data
 
 pub role Clustering 'data:
+    pub data.gap_log_w power labels = gap_log_w power labels data
+    pub data.gap_log_curve power limit fit = gap_log_curve power limit fit data
+    pub data.gap_box = gap_box data
+    pub data.gap_pca_box = gap_pca_box data
+    pub data.gap_statistic seed times power limit fit = gap_statistic seed times power limit fit data
+    pub data.gap_original seed times power limit fit = gap_original seed times power limit fit data
+    pub data.gap_from_samples power limit fit samples = gap_from_samples power limit fit samples data
     pub data.gower = gower data
     pub data.gower_at ids = gower_at ids data
     pub data.gower_by terms = gower_by terms data

@@ -100,6 +100,8 @@ mod features;
 mod figures;
 #[path = "script_stats/fitting.rs"]
 mod fitting;
+#[path = "script_stats/gap.rs"]
+mod gap;
 #[path = "script_stats/glm.rs"]
 mod glm;
 #[path = "script_stats/gof.rs"]

@@ -868,6 +868,22 @@ my space = rows.pairwise_distances.precomputed
     batches.append((setup, checks))
 
     checks = []
+    compare("x", "gap_log_w", "2 [0,0,1,1]")
+    compare("x", "gap_log_curve", "1 2 assign")
+    compare("x", "gap_box", apply=".lower")
+    compare("x", "gap_pca_box", apply=".axes")
+    compare("x", "gap_from_samples", "2 2 assign [a,b]", apply=".gaps")
+    compare("x", "gap_original", "31 2 1 2 assign", apply=".expected")
+    compare("x", "gap_statistic", "31 2 2 2 assign", apply=".simulations")
+    setup = """
+my x = [[0.0,2.0],[0.5,1.0],[8.0,3.0],[7.0,4.0]]
+my assign k rows = (pam k rows).labels
+my a = (gap_sample 1 x.gap_box).values
+my b = (gap_sample 9 x.gap_pca_box).values
+"""
+    batches.append((setup, checks))
+
+    checks = []
     compare("survey", "gower", apply=".gower_condensed")
     compare("survey", "gower_at", "[2,0]", apply=".gower_matrix")
     compare("survey", "gower_by", "terms", apply=".gower_details 0 1")

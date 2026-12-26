@@ -170,6 +170,7 @@ say: sample.aligned fit.fitted
 - [距離・階層クラスタ・DBSCAN と評価指標](clustering.md) ― `distance`、`cluster`、`partitions`
 - [数量、カテゴリ、真偽値が混じった表で施設を比べる](gower.md) ― `gower` の重みと欠損の扱い
 - [群を代表する観測を選ぶ](medoids.md) ― `medoids` の PAM と CLARA
+- [群数を変えてまとまり方を比べる](gap.md) ― `gap` の参照標本と群数の選択
 
 ### 時系列と予測
 

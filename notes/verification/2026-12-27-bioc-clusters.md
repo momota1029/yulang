@@ -395,3 +395,27 @@ R のコードの対応、任意の入力での三角不等式は主張しない
 ```sh
 python3 -B tools/bioc/compare_gower.py "$cli"
 ```
+
+## Gap 統計量と群数の選択
+
+[手引き](../../examples/stats/gap.md)の `gap_from_samples` に、R の
+[clusGap](https://stat.ethz.ch/R-manual/R-devel/library/cluster/html/clusGap.html)
+が渡した参照標本 28 個を入力した。`cluster` 2.1.8.2、Ward.D2、距離の 1〜4 乗で
+計 6 表の log W、列平均、Gap とシミュレーション誤差を照合した。
+各標本の曲線は SciPy の Ward 法の分割と Python で全組を列挙した値を使った。
+選択規則は 6 表に各 3 倍率と、同点や閾値上の値を含む別の 52 例で
+`maxSE` と比較した。五つの規則で計 350 件が一致した。
+
+乱数列は R と異なる。NumPy の SVD と別実装の乱数更新で 2 種の参照領域から
+各 4 標本を作り、9 行 2 列、7 行 9 列、階数 1 の 10 行 4 列で計 24 曲線、
+各組の先頭 2 標本、Gap、誤差、最後の乱数状態を比較した。主成分の符号を合わせた。
+`script_stats` では両符号の 1.7e308 と最小正数を含む log W、定数列、
+比較対象の形状と群数、ゼロ分散での中止も検査する。
+
+[Lean](../../lean/Yulang/StatisticsGap.lean) の二乗距離に関する恒等式は任意の有限リストで、
+選択の補題は整数の閾値と平行移動で記述した。参照分布の妥当性、主成分の算出、
+最適な群数が得られることの証明は対象外。
+
+```sh
+python3 -B tools/bioc/compare_gap.py "$cli"
+```

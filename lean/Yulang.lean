@@ -250,6 +250,7 @@ import Yulang.StatisticsWindows
 import Yulang.StatisticsLaws
 import Yulang.StatisticsBayes
 import Yulang.StatisticsClustering
+import Yulang.StatisticsGap
 import Yulang.StatisticsGower
 import Yulang.StatisticsResampling
 import Yulang.StatisticsSurvival
