@@ -92,6 +92,28 @@ fn a_broken_index_or_invalid_source_cannot_be_published() {
 }
 
 #[test]
+fn inline_and_virtual_inputs_report_the_remote_without_loading_it() {
+    use yu_core::effect::nominal::syntax::Prelude;
+    let p = Project::new();
+    let src = "use packages.example.org/team/theme/colors::palette v1.9\nsay palette\n";
+    let msg = "remote library packages.example.org/team/theme needs a file on disk";
+    p.fails(&["run", "-e", src], msg);
+    let lib = Prelude::standard().unwrap();
+    let path = p.root().join("paper.yu");
+    let sources = std::collections::HashMap::new();
+    let closed = lib.analyze(&path, src.into(), Some(&sources));
+    assert!(
+        closed.files[0]
+            .problems
+            .iter()
+            .any(|p| p.message.contains(msg))
+    );
+    assert_eq!(closed.files.len(), 1);
+    assert!(!p.root().join("lib").exists());
+    assert!(!p.root().join("yulang.lock").exists());
+}
+
+#[test]
 fn file_checks_and_offline_runs_do_not_fetch_or_use_lexical_lookalikes() {
     let p = Project::new();
     p.write(

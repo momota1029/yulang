@@ -200,6 +200,7 @@ struct TestReads {
 pub enum ModuleError {
     #[cfg(not(target_family = "wasm"))]
     Realm(super::realm::Error),
+    RemoteNeedsFile(String),
     MissingBand(PathBuf),
     BandConflict(PathBuf),
     NoDirectory(String),

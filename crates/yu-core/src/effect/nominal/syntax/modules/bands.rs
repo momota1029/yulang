@@ -138,6 +138,11 @@ impl Bands<'_> {
         route: Route,
         virtual_files: Option<&Sources>,
     ) -> Result<(Location, PathBuf), ModuleError> {
+        if let Route::Remote(library, ..) = &route
+            && (self.entry.is_none() || virtual_files.is_some() || cfg!(target_family = "wasm"))
+        {
+            return Err(ModuleError::RemoteNeedsFile(library.clone()));
+        }
         let Some(file) = self.entry else {
             return Err(ModuleError::NoDirectory("band".into()));
         };
