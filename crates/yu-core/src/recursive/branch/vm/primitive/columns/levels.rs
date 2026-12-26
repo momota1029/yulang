@@ -32,16 +32,14 @@ pub(super) fn from_fields<'a>(
     Some((List::leaf(names), List::ints(codes)))
 }
 
+const SLOTS: usize = 4096;
+
 fn encode_items<'a, T: Copy, U>(
     items: impl ExactSizeIterator<Item = T>,
     key: impl Fn(T) -> Option<&'a str>,
     keep: impl Fn(T) -> U,
 ) -> Option<(Vec<U>, Vec<i64>)> {
-    // One write-once slot per hash bucket for short names. A slot
-    // never changes owners, so all other keys in that bucket always
-    // use the randomized dictionary. Even hostile collisions require
-    // only one extra short comparison. Bound storage by the code array.
-    const SLOTS: usize = 4096;
+    // Bound the short-name table by the size of the code array.
     let mut slots = if items.len() >= 3 * SLOTS {
         vec![None; SLOTS]
     } else {
@@ -57,20 +55,19 @@ fn encode_items<'a, T: Copy, U>(
             names.push(keep(item));
             Some(code)
         };
-        if !slots.is_empty() && name.len() <= 16 {
-            let i = FxBuildHasher.hash_one(name) as usize % SLOTS;
-            let (stored, code) = match slots[i] {
-                Some(entry) => entry,
+        if !slots.is_empty()
+            && name.len() <= 16
+            && let Some(i) = probe(&slots, FxBuildHasher.hash_one(name) as usize % SLOTS, name)
+        {
+            codes.push(match slots[i] {
+                Some((_, code)) => code,
                 None => {
-                    let entry = (name, insert()?);
-                    slots[i] = Some(entry);
-                    entry
+                    let code = insert()?;
+                    slots[i] = Some((name, code));
+                    code
                 }
-            };
-            if short_eq(stored.as_bytes(), name.as_bytes()) {
-                codes.push(code);
-                continue;
-            }
+            });
+            continue;
         }
         codes.push(match index.entry(name) {
             Entry::Occupied(entry) => *entry.get(),
@@ -78,6 +75,16 @@ fn encode_items<'a, T: Copy, U>(
         });
     }
     Some((names, codes))
+}
+
+// Stop at the first empty or matching slot. Slots never change owners,
+// so a key that misses all four probes will always miss them and stay
+// in the randomized dictionary.
+#[inline]
+fn probe(slots: &[Option<(&str, i64)>], start: usize, name: &str) -> Option<usize> {
+    (start..start + 4)
+        .map(|i| i % SLOTS)
+        .find(|&i| slots[i].is_none_or(|(stored, _)| short_eq(stored.as_bytes(), name.as_bytes())))
 }
 
 // For 8..=16 bytes the two ends cover every byte, even when they
@@ -113,6 +120,23 @@ mod tests {
                 changed[i] = 1;
                 assert!(!short_eq(&bytes, &changed));
             }
+        }
+    }
+
+    #[test]
+    fn colliding_short_names_reuse_their_slots_across_wraparound() {
+        let mut slots = vec![None; SLOTS];
+        let start = SLOTS - 1;
+        let keys = ["", "a", "a\0", "猫"];
+        for (code, key) in keys.into_iter().enumerate() {
+            let i = probe(&slots, start, key).unwrap();
+            assert!(slots[i].is_none());
+            slots[i] = Some((key, code as i64));
+        }
+        assert!(probe(&slots, start, "a\0\0").is_none());
+        for (code, key) in keys.into_iter().enumerate().rev() {
+            let i = probe(&slots, start, key).unwrap();
+            assert_eq!(slots[i], Some((key, code as i64)));
         }
     }
 
