@@ -117,6 +117,27 @@ my read x = case f x: :num y -> y, :flag _ -> 9
 }
 
 #[test]
+fn a_later_unit_pattern_cannot_change_a_fully_consumed_payload() {
+    let lib = Prelude::standard().unwrap();
+    for pat in [":id", ":id ()"] {
+        let src = format!(
+            "pub read(x: :id int) = case x: :id n -> n, {pat} -> {{say 7; 7}}\nread (:id 3)"
+        );
+        check(&src, &[("read", ":id int -> [out] int")]);
+        let mut out = Vec::new();
+        assert_eq!(compile(&src).run(&mut out, 100).unwrap(), ["3"]);
+        assert!(out.is_empty());
+        for bad in [
+            src.replace("say 7", "my wrong:int = true"),
+            src.replace(":id n ->", ":id n if false ->"),
+        ] {
+            let err = lib.inspect_script(bad.clone().into()).err().expect(&bad);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{bad}");
+        }
+    }
+}
+
+#[test]
 fn a_guard_keeps_the_whole_tag_available_to_the_final_binder() {
     let src = r"pub f(x: :ready | :some int) = case x:
     :ready if {say 3; false} -> :some 7

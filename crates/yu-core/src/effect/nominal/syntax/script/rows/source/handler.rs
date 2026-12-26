@@ -11,7 +11,7 @@ mod tagged;
 enum Values {
     Catch,
     Case,
-    WithFallback,
+    Tag { fallback: bool, present: bool },
 }
 
 struct ArmResult {
@@ -685,9 +685,16 @@ impl<'lib> Source<'_, 'lib> {
             let mut env = context.cloned().unwrap_or_default();
             let tuple_alias = tuple_with_alias(node);
             let record_alias = typed.then(|| self.d.annotated_record_alias(node)).flatten();
-            if node.kind() == K::SymbolPattern {
-                // The projected argument of a nullary tag is unit.
-                self.g.require(value, Bound::UNIT);
+            if node.kind() == K::SymbolPattern
+                || (matches!(mode, Values::Tag { .. }) && unit_value_pattern(node))
+            {
+                // An omitted payload and () make the same unit test.
+                // Once an earlier unguarded row has consumed every
+                // value of a known tag, there is no payload left to
+                // constrain. Still check this guard and body below.
+                if !covered || !matches!(mode, Values::Tag { present: true, .. }) {
+                    self.g.require(value, Bound::UNIT);
+                }
                 covered |= arm.guard.is_none();
             } else if let Some(choices) = typed
                 .then(|| self.d.scalar_tuple_choices(node))
@@ -869,7 +876,7 @@ impl<'lib> Source<'_, 'lib> {
                 pattern::cover(first, patterns.iter().map(|(p, g)| (p, *g)))
                     .map(|()| Default::default())
             };
-            if matches!(mode, Values::WithFallback) {
+            if matches!(mode, Values::Tag { fallback: true, .. }) {
                 // Coverage of this column may not assume a field is
                 // present when a later arm also accepts its absence.
                 let covered = match coverage {

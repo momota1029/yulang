@@ -117,10 +117,9 @@ impl Source<'_, '_> {
                 now,
                 self.position,
                 Some(self.params),
-                if fallback || absent {
-                    Values::WithFallback
-                } else {
-                    Values::Case
+                Values::Tag {
+                    fallback: fallback || absent,
+                    present: declared.is_some() && !absent,
                 },
             )?;
             if checked.covered
