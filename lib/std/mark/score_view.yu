@@ -1,0 +1,142 @@
+// Keep a view as a value until the enclosing scene renders it.
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::drawing::*
+use std::mark::score::{score, attack}
+
+struct ensemble {voices:list score}
+role ScoreInput 'p:
+    type collection
+    our p.score_parts: collection
+impl ScoreInput score:
+    type collection = ensemble
+    our p.score_parts = ensemble {voices:[p],}
+impl ScoreInput (list score):
+    type collection = ensemble
+    our p.score_parts = ensemble {voices:p,}
+
+pub struct score_view {art:picture, guide:str}
+impl RenderBlock paper score_view:
+    type effects = [typography]
+    our f.render_block view =
+        my tag = span {font:standard,kind:"score-guide",content:view.guide,target:cite "" ""}
+        rows {items:[tag]+(f.render_block view.art).items,}
+
+my palette = [ink(255,153,86),ink(91,229,200),ink(255,217,108),ink(168,164,255)]
+pub piano_roll({title = "ピアノロール",colors=palette}, music) =
+    chart false title colors music.score_parts.voices
+pub clock({title = "音の時計",colors=palette}, music) =
+    chart true title colors music.score_parts.voices
+
+my night = ink 12 29 43
+my disk = ink 22 44 57
+my grid = ink 49 76 88
+my gray = ink 161 193 198
+my ivory = ink 252 244 219
+my circle_at r angle =
+    my p = polar r angle
+    pt(14100+p.x,17100+p.y)
+// Guide arrays contain numbers only. Labels live in the drawing.
+my pack (xs:list str) = "[" + xs.join(",") + "]"
+my position(p:point) = pack [p.x.show,p.y.show]
+my integer(n:int) = n.show
+
+// Draw all chord tones together. Drums have two heights for the two accents.
+my levels(e:attack) =
+    if builtin::length e.tones == 0: [if e.accent: 1 else: 0]
+    else: e.tones.map: \p -> p.step
+
+my bounds (parts:list score) =
+    my $lo = 0
+    my $hi = 0
+    my $seen = false
+    for part in parts:
+        if part.cells < 1: builtin::abort "score view needs a positive cell count"
+        for e in part.events:
+            for step in levels e:
+                if not $seen or step < $lo: &lo = step
+                if not $seen or step > $hi: &hi = step
+                &seen = true
+    ($lo,$hi)
+
+// A canon enters at twelve o'clock on each voice's first attack.
+my phase(part:score, t:float) =
+    my start = part.events[0].start
+    360.0*(t-start)/(part.cells-start)-90
+
+my chart(dial:bool, title:str, colors:list rgb, parts:list score) =
+    my n = builtin::length parts
+    if n == 0: builtin::abort "score view needs at least one voice"
+    if builtin::length colors == 0: builtin::abort "score view needs at least one color"
+    my color i = colors[builtin::int_mod(i,builtin::length colors)]
+    my total = parts.fold 0: \t part -> if t > part.cells: t else: part.cells
+    my (low,high) = bounds parts
+    my left = if dial: 27200.0 else: 6800.0
+    my width = 57800.0-left
+    my row = 18600.0/n
+    my top i = 7700+i*row
+    my x t = left+width*t/total
+    my y i pitch =
+        if high == low: top(i)+0.5*row
+        else: top(i)+row*(0.82-0.64*(pitch-low)/(high-low))
+    my thick = 0.3*row/(high-low+1)
+    my half = if thick > 508: 508.0 else: thick
+    my gap = 0.06*width/total
+    my space = if gap > 160: 160.0 else: gap
+    my ring i = 7360-4730.0*i/n
+    my lane i =
+        my part = parts[i]
+        my c = color i
+        my paths(e:attack) =
+            my bars = (levels e).map: \p ->
+                my cy = y i p
+                pack [position(pt(x(e.start),cy)),position(pt(x(e.stop),cy))]
+            my tracks =
+                if not dial: bars
+                else:
+                    my a = phase part e.start
+                    my b = phase part e.stop
+                    my steps = if b-a > 90: 48 else: 12
+                    my arc_points = (0..steps).map: \k ->
+                        position: circle_at(ring(i),a+(b-a)*k/steps)
+                    bars+[pack arc_points]
+            pack [integer e.start,integer e.stop,pack tracks]
+        pack [pack [integer c.red,integer c.green,integer c.blue],integer part.cells,pack (part.events.map paths)]
+    my guide = pack ((0..<n).map lane)
+    my art = drawing 62000 34000:
+        fill night: rect(pt(0,0),pt(62000,34000))
+        text_at(align="start",ink=ivory,size=2900,pt(4080,3960),title)
+        my name = if dial: "SCORE CLOCK" else: "PIANO ROLL"
+        text_at(align="end",ink=color(0),size=1530,pt(57800,4100),name)
+        if dial:
+            fill disk: circle(pt(14100,17100),10000)
+            for j in 0..<60:
+                my a = 6*j-90
+                my r = if builtin::int_mod(j,5) == 0: 9000 else: 9400
+                paint pen(width=95,gray): line(circle_at(r,a),circle_at(9630,a))
+            for i in 0..<n:
+                paint pen(width=180,grid): circle(pt(14100,17100),ring(i))
+                for e in parts[i].events:
+                    my a = phase parts[i] e.start
+                    my b = phase parts[i] e.stop
+                    paint pen(width=310,color(i)): arc(pt(14100,17100),ring(i),a,0.88*(b-a))
+            fill night: circle(pt(14100,17100),2190)
+            text_at(ink=ivory,size=1500,pt(14100,17100),"%{n} 声")
+        my stride = builtin::int_div(total+31,32)
+        for j in 0..<builtin::int_div(total+stride-1,stride):
+            my tx = x(j*stride)
+            paint pen(width=66,grid): line(pt(tx,top(0)),pt(tx,top(n)))
+        paint pen(width=76,grid): line(pt(57800,top(0)),pt(57800,top(n)))
+        for i in 0..n:
+            paint pen(width=76,grid): line(pt(left,top(i)),pt(57800,top(i)))
+        for i in 0..<n:
+            my c = color i
+            if not dial:
+                text_at(ink=c,size=1390,pt(4930,top(i)+row/2),(i+1).show)
+            for e in parts[i].events:
+                for p in levels e:
+                    my mid = y i p
+                    fill c: rect(pt(x(e.start)+space,mid-half),pt(x(e.stop)-space,mid+half))
+        text_at(align="start",ink=gray,size=1310,pt(4160,30200),"Yulang   /   Yumark")
+        text_at(align="end",ink=ivory,size=1550,pt(57800,30100),"%{n} 声   /   %{total} マス")
+    score_view {art,guide}

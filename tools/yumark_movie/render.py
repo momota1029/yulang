@@ -246,6 +246,8 @@ def encode(path, background, effects, cue, actor, mouth, motion):
                     overlay(c, op, beat, beats, pen_beat)
                 if op[0] == "hop":
                     motion.hop(c, op)
+                if op[0] == "markers":
+                    markers(c, op, j)
             c.restore()
             motion.paint(c)
             for op in effects:
@@ -264,6 +266,24 @@ def encode(path, background, effects, cue, actor, mouth, motion):
         ff.stdin.close()
         if ff.wait():
             raise RuntimeError("FFmpeg could not encode the video cue")
+
+
+def markers(c, op, frame):
+    _, color, windows = op
+    rgb = [v / 255 for v in color]
+    for start, stop, tracks in windows:
+        if start <= frame < stop:
+            t = (frame - start) / (stop - start)
+            for points in tracks:
+                index = t * (len(points) - 1)
+                i = int(index)
+                x, y = (a + (b - a) * (index - i) for a, b in zip(points[i], points[i+1]))
+                c.set_source_rgba(*rgb, 0.35)
+                c.arc(x / 100, y / 100, 12, 0, math.tau)
+                c.fill()
+                c.set_source_rgb(1, 1, 0.94)
+                c.arc(x / 100, y / 100, 5, 0, math.tau)
+                c.fill()
 
 
 def ease(t):

@@ -389,6 +389,39 @@ write_movie(bpm=120, hosts=false, manuscript::get())
 #[cfg(feature = "pdf")]
 #[test]
 #[ignore = "requires movie Python packages, Poppler, FFmpeg and Yumark fonts"]
+fn movie_score_views_follow_the_parts_without_explicit_holds() {
+    let book = Book::new("movie-score-views");
+    book.source(include_str!("../../../examples/yumark_movie/score_view.yu"));
+    let mut command = book.cli();
+    command.args(["movie", "src/main.yu", "--score", "-o", "views.mp4"]);
+    stdout(command.output().unwrap());
+    let folder = book.0.join("views.movie");
+    let timing: serde_json::Value =
+        serde_json::from_slice(&fs::read(folder.join("timing.json")).unwrap()).unwrap();
+    assert_eq!(timing["frames"], 150);
+    let first = &timing["cues"][0];
+    assert_eq!(first["end"], 60);
+    assert_eq!(first["effects"][1][0], "markers");
+    assert_eq!(first["effects"][1][2][0][2].as_array().unwrap().len(), 1);
+    let trio = &timing["cues"][1];
+    assert_eq!(trio["notes"].as_array().unwrap().len(), 24);
+    for i in 0..3 {
+        let marker = &trio["effects"][i + 1][2][0];
+        let note = &trio["notes"][i * 8];
+        assert_eq!(marker[0], i * 15);
+        assert_eq!(marker[2].as_array().unwrap().len(), 2);
+        assert_eq!(note["start"], 96000 + i * 24000);
+        assert_eq!(note["pan"], i as i32 * 50 - 50);
+    }
+    assert_eq!(
+        fs::metadata(folder.join("score.wav")).unwrap().len(),
+        44 + 5 * 48000 * 4
+    );
+}
+
+#[cfg(feature = "pdf")]
+#[test]
+#[ignore = "requires movie Python packages, Poppler, FFmpeg and Yumark fonts"]
 fn movie_retunes_a_chord_and_reuses_the_same_drawn_performers() {
     let book = Book::new("movie-score");
     let script = r#"use std::mark::movie::*

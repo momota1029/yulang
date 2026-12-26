@@ -10,11 +10,18 @@
 | [音のかがみ](previews/mirror.mp4?raw=true) | 13 秒 | [mirror.yu](mirror.yu) |
 | [8音のからくり](previews/clockwork.mp4?raw=true) | 32 秒 | [clockwork.yu](clockwork.yu) |
 | [3 声の輪唱](previews/canon.mp4?raw=true) | 6 秒 | [canon.yu](canon.yu) |
+| [ピアノロールと音の時計](previews/score_view.mp4?raw=true) | 5 秒 | [score_view.yu](score_view.yu) |
 | [PAPER BEAT インスト版](previews/single.m4a?raw=true) | 34 秒 | [single.yu](single.yu) |
 | [12 平均律と 53 平均律の聴き比べ](previews/third.mp4?raw=true) | 6 秒 | [third.yu](third.yu) |
 | [透過 PNG で口と目を動かす](previews/portraits.mp4?raw=true) | 6 秒 | [portraits.yu](portraits.yu) と [立ち絵](poses/) |
 
 解説と立ち絵の声は VOICEVOX:四国めたん、VOICEVOX:ずんだもん。二人の絵と曲はこの作例のために作った。試聴用に解説動画の映像を再圧縮し、インスト版は WAV から AAC に変換した。解説動画の試聴版では画面上のコードが旧表記の `play` で、現在の原稿は譜面の値を `perform` で演奏する。
+
+## 譜面を描いて演奏する
+
+[譜面の図と演奏の書き方](score.md)では、`piano_roll` と `clock` に単独の譜面や声部のリストを渡す。
+`perform` と `perform_all` のあとに長さを指定しなければ、演奏が終わるまでが一区間になる。
+[短い原稿](score_view.yu)で `canon 3 2 theme` の 2 を 1 にすると、音と図の両方で間隔が半分になる。
 
 ## 短い会話を書く
 
@@ -69,6 +76,7 @@ python3 -m venv "$HOME/.local/share/yumark-instrumental"
 export YUMARK_MOVIE_PYTHON="$HOME/.local/share/yumark-instrumental/bin/python"
 "$YUMARK_MOVIE_PYTHON" -m pip install 'numpy>=2,<3' 'pillow>=11,<14' 'cairocffi==1.7.1'
 target/debug/yulang movie examples/yumark_movie/third.yu -o third.mp4
+target/debug/yulang movie examples/yumark_movie/score_view.yu --score -o score_view.mp4
 target/debug/yulang movie examples/yumark_movie/mirror.yu --score -o mirror.mp4
 target/debug/yulang movie examples/yumark_movie/canon.yu --score -o canon.mp4
 target/debug/yulang movie examples/yumark_movie/clockwork.yu --score -o clockwork.mp4
@@ -98,7 +106,7 @@ target/debug/yulang movie examples/yumark_movie/single.yu --plan --score -o sing
 | `\trace(ink=mint,width=3,beats=5,star 5 2 5)` | 5 拍で点のリストを順に結ぶ。各辺に等しい時間を割り当てる。拍数の省略時は区間の終わりまで使う。 |
 | `\spot(at=2,vertex 6 1)` | 開始の 2 拍後から指定した点を強調する。 |
 
-表の変数と関数は [stars.yu](stars.yu) に定義した。演出は直後の台詞、字幕、待ち時間の一区間だけに適用する。at は区間の先頭を 0 とする整数の拍数。音量は 0～200%。WAV はモノラルかステレオの整数 PCM を使う。原稿中の相対パスは原稿の位置、コマンドラインの相対パスは実行した場所を基準にする。
+表の変数と関数は [stars.yu](stars.yu) に定義した。演出は直後の台詞、字幕、待ち時間、演奏などの一区間だけに適用する。at は区間の先頭を 0 とする整数の拍数。音量は 0～200%。WAV はモノラルかステレオの整数 PCM を使う。原稿中の相対パスは原稿の位置、コマンドラインの相対パスは実行した場所を基準にする。
 
 紙面は 640 × 360 ポイントで、動画は 1280 × 720、毎秒 30 フレーム。作図を本文の先頭に置いた場合、trace と spot は幅 62000、高さ 34000 の作図と同じ座標を使う。紙面上の原点は左から 10、上から 8 ポイントで、座標の 100 が 1 ポイントに当たる。字幕と二人の図形が入る下部 77 ポイントは空けておく。字幕はテキスト 2 行まで。write_movie に hosts=false を渡すと丸と四角を消せる。字幕もない区間では紙面を下端まで使える。
 

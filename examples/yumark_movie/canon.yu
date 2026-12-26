@@ -13,9 +13,8 @@ my ensemble() =
         my part = voices[i]
         my path = part.events.map: \e ->
             pt(5500+51000.0*e.start/(beats-1),12500+9500*i-510*e.tones[0].step)
-        perform(division=1,pan=50*i-50,part)
         trace(ink=colors[i],width=4,at=part.events[0].start,beats=theme.cells-1,path)
-    hold beats
+    perform_all(division=1,voices)
 
 write_movie(bpm=120,hosts=false,manuscript::get())
 

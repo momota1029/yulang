@@ -1,5 +1,6 @@
 """Tuning, waveform and frame-clock regressions for a manuscript score."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +15,11 @@ from voices import RATE, decode
 
 def line(text, division=2, edo=53):
     return ["play", "reed", 60, edo, False, division, 74, 0, True, text]
+
+
+def perform(count, division, *starts):
+    events = [[i, i + 1, False, [[0, 440]]] for i in starts]
+    return ["score", ["perform", "keys", division, 70, 0, True], count, events]
 
 
 class ScoreTests(unittest.TestCase):
@@ -112,6 +118,94 @@ class ScoreTests(unittest.TestCase):
             with self.subTest(event=event), self.assertRaises(ValueError):
                 part = ["score", source, 2, [event]]
                 schedule(manuscript(["scene"], part, ["hold", 1, ""]), self.root, None)
+
+    def test_performance_ends_at_longest_part_including_rests(self):
+        film = manuscript(
+            ["scene"], ["chapter", "A"], perform(5, 4, 0), perform(3, 2, 1),
+            ["stage"], perform(1, 2), line(". . . . .", division=3),
+            ["scene"], perform(2, 3),
+        )
+        schedule(film, self.root, None)
+        first, second, last = film["cues"]
+        self.assertEqual([c["end"] for c in film["cues"]], [23, 48, 58])
+        self.assertEqual(first["effects"], [["chapter", "A"]])
+        self.assertEqual([h["frame"] for h in first["hits"]], [0, 8])
+        self.assertEqual(second["effects"], [["cover"]])
+        self.assertEqual(last["effects"], [])
+        self.assertEqual(last["notes"], [])
+        json.dumps(film)
+
+    def test_implicit_scores_share_the_absolute_subdivision_clock(self):
+        film = manuscript(
+            ["scene"], perform(1, 10, 0),
+            ["scene"], perform(3, 15, 0, 1),
+            ["scene"], perform(1, 15, 0),
+        )
+        schedule(film, self.root, None)
+        self.assertEqual([c["end"] for c in film["cues"]], [2, 5, 6])
+        middle = film["cues"][1]
+        self.assertEqual([h["frame"] for h in middle["hits"]], [0, 1])
+        self.assertEqual([n["start"] for n in middle["notes"]], [2400, 4000])
+
+    def test_score_guide_keeps_voice_clocks_separate_across_rests(self):
+        stroke = [[0, 1], [2, 3]]
+        first = [[200, 100, 50], 5, [[0, 1, [stroke]], [2, 3, [stroke]]]]
+        second = [[30, 50, 70], 5, [[2, 4, [stroke, stroke]]]]
+        chord = perform(5, 4)
+        chord[3] = [[2, 4, False, [[0, 440], [7, 660]]]]
+        film = manuscript(
+            ["scene"], perform(1, 10),
+            ["stage"], ["guide", [first, second]], ["hold", 1, ""],
+            perform(5, 4, 0, 2), chord,
+            ["scene"], perform(1, 2, 0),
+        )
+        schedule(film, self.root, None)
+        _, still, active, last = film["cues"]
+        self.assertEqual(still["effects"], [["cover"]])
+        self.assertEqual(last["effects"], [])
+        cover, top, bottom = active["effects"]
+        self.assertEqual(cover, ["cover"])
+        self.assertEqual(top[2], [[0, 3, [stroke]], [7, 11, [stroke]]])
+        self.assertEqual(bottom[2], [[7, 15, [stroke, stroke]]])
+        self.assertEqual([hit["frame"] for hit in active["hits"]], [0, 7])
+
+    def test_score_guide_checks_boundaries_and_coordinates(self):
+        for track in ([[1, 2]], [[1, 2], [3, "x"]]):
+            lane = [[20, 40, 60], 2, [[0, 1, [track]]]]
+            with self.assertRaisesRegex(ValueError, "marker"):
+                film = manuscript(["stage"], ["guide", [lane]], perform(2, 2, 0))
+                schedule(film, self.root, None)
+        with self.assertRaisesRegex(ValueError, "boundaries"):
+            film = manuscript(["stage"], ["guide", [lane]], perform(2, 2, 1))
+            schedule(film, self.root, None)
+
+    def test_explicit_timing_still_controls_perform(self):
+        film = manuscript(
+            ["scene"], perform(1, 3, 0), ["hold", 2, "caption"], perform(4, 2, 3)
+        )
+        schedule(film, self.root, None)
+        first, second = film["cues"]
+        self.assertEqual(first["end"], 30)
+        self.assertEqual(first["caption"], "caption")
+        self.assertEqual(second["end"], 60)
+        self.assertEqual(second["hits"][0]["frame"], 22)
+        short = manuscript(["scene"], perform(3, 2, 0), ["hold", 1, ""])
+        with self.assertRaisesRegex(ValueError, "part longer than cue"):
+            schedule(short, self.root, None)
+        for part in (
+            ["score", line("0"), 1, []],
+            ["drum", "kick", 2, 60, 0, True, "x"],
+        ):
+            with self.subTest(part=part), self.assertRaisesRegex(ValueError, "timed cue"):
+                manuscript(["scene"], part)
+
+    def test_implicit_score_checks_its_grid_before_expanding_beats(self):
+        for count, division in ((0, 2), (-1, 2), (1, 0), (1, 16), (10**500, 1)):
+            with self.subTest(division=division, count=count), self.assertRaises(
+                ValueError
+            ):
+                film = manuscript(["scene"], perform(count, division))
+                schedule(film, self.root, None)
 
     def test_score_excludes_voice_and_has_deterministic_percussion(self):
         film = manuscript(

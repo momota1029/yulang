@@ -9,12 +9,21 @@ from synth import DRUM_SECONDS, PATCHES
 from voices import RATE
 
 
+def is_performance(part):
+    match part:
+        case ["score", ["perform", *_], _, _]:
+            return True
+    return False
+
+
 def arrange(cue, cursor, beats, bpm, fps, frame):
     if "parts" not in cue:
         return
     hits = {}
     notes = cue["notes"] = []
     synced = False
+    guides = cue.pop("guide", None)
+    voice = 0
 
     def sample(at):
         return round((cursor + at) * (RATE * 60) / bpm)
@@ -23,6 +32,14 @@ def arrange(cue, cursor, beats, bpm, fps, frame):
         sound, division, gain, pan, sync, count, events = unpack(part, bpm, fps)
         if not 0 < count <= beats * division:
             raise ValueError(f"Scene {cue['page']}: empty score or part longer than cue")
+        if guides and is_performance(part):
+            if voice >= len(guides):
+                raise ValueError("More perform voices than score view lanes")
+            def local_frame(cell):
+                return frame(cursor + Fraction(cell, division)) - cue["start"]
+
+            cue["effects"].append(markers(guides[voice], count, events, local_frame))
+            voice += 1
         synced |= sync
         for start, stop, accent, chord in events:
             at = Fraction(start, division)
@@ -41,10 +58,39 @@ def arrange(cue, cursor, beats, bpm, fps, frame):
                     notes.append({**note, "step": step, "hz": hz})
             else:
                 notes.append({**note, "accent": accent})
+    if guides and voice and voice != len(guides):
+        raise ValueError("Fewer perform voices than score view lanes")
     if synced:
         if "pattern" in cue or "listen" in cue:
             raise ValueError("Use only one hit source: sync, rhythm or listen")
         cue["hits"] = [{"frame": f, "accent": hits[f]} for f in sorted(hits)]
+
+
+def markers(lane, count, events, local_frame):
+    """Schedule paths supplied by Yulang on the same clock as the sounding voice."""
+    match lane:
+        case [[int(r), int(g), int(b)], cells, list(paths)] if (
+            cells == count and len(paths) == len(events) and rhythm.valid_color([r, g, b])
+        ):
+            pass
+        case _:
+            raise ValueError("Score view must match the performed voice")
+    windows = []
+    for item, (start, stop, _, _) in zip(paths, events, strict=True):
+        match item:
+            case [a, b_end, list(tracks)] if a == start and b_end == stop and tracks:
+                for track in tracks:
+                    if not isinstance(track, list) or len(track) < 2:
+                        raise ValueError("Score marker needs at least two points")
+                    for point in track:
+                        if not (isinstance(point, list) and len(point) == 2 and all(
+                            type(v) in (float, int) and -62000 <= v <= 62000 for v in point
+                        )):
+                            raise ValueError("Invalid score marker point")
+            case _:
+                raise ValueError("Score view and perform need the same note boundaries")
+        windows.append([local_frame(start), local_frame(stop), tracks])
+    return ["markers", [r, g, b], windows]
 
 
 def unpack(part, bpm, fps):

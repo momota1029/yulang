@@ -16,6 +16,7 @@ scripts! {
     ResearchNotes => "mark/notes.yu",
     Slides => "mark/slides.yu",
     MarkScore => "mark/score.yu",
+    ScoreView => "mark/score_view.yu",
     Movie => "mark/movie.yu",
     Beamer => "mark/beamer.yu",
     Page => "mark/page.yu",

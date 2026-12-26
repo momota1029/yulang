@@ -14,6 +14,8 @@ from voices import CREDITS, RATE, decode
 
 FPS = 30
 BLOCK = RATE // FPS
+# write_audio uses a 32-bit RIFF size and four bytes per stereo sample.
+MAX_FRAMES = (2**32 - 1 - 36) // (4 * BLOCK)
 PREFIX = "yumark.movie/1 "
 
 
@@ -23,7 +25,44 @@ def parse(stdout):
     page = 0
     duo, portraits, parts = False, {}, []
     cover = False
+    guide = None
     pending, cues = [], []
+
+    def finish(cue, beats, text):
+        nonlocal pending, parts
+        if not isinstance(beats, (int, Fraction)) or beats <= 0:
+            raise ValueError("Every cue needs a positive duration")
+        if cover and ["cover"] not in pending:
+            pending.insert(0, ["cover"])
+        minimum = float(beats) if isinstance(beats, Fraction) else beats
+        cue.update(caption=text, minimum=minimum)
+        if parts:
+            cue["parts"] = parts
+            if guide is not None:
+                cue["guide"] = guide
+            parts = []
+        cues.append(cue)
+        pending = []
+
+    def finish_performance():
+        # Only perform can close a cue. Other simultaneous parts also set its length.
+        if not any(map(score.is_performance, parts)):
+            return
+        beats = Fraction(0)
+        for part in parts:
+            _, division, _, _, _, count, _ = score.unpack(part, bpm, FPS)
+            if count <= 0:
+                raise ValueError(f"Scene {page}: empty score")
+            beats = max(beats, Fraction(count, division))
+        if beats * 60 * FPS // bpm > MAX_FRAMES:
+            raise ValueError(f"Scene {page}: score too long for WAV output")
+        cue = {"page": page, "actor": 0, "effects": pending}
+        if beats.denominator == 1:
+            beats = beats.numerator
+        else:
+            cue["score_beats"] = [beats.numerator, beats.denominator]
+        finish(cue, beats, "")
+
     for line in stdout.split("\n"):
         if not line.startswith(PREFIX):
             if line:
@@ -59,7 +98,9 @@ def parse(stdout):
                     "Use hosts=true and declare each cast member once before scenes"
                 )
             case ["scene" | "stage"]:
+                finish_performance()
                 cover = item[0] == "stage"
+                guide = None
                 if page and (not cues or cues[-1]["page"] != page):
                     raise ValueError(f"Scene {page} has no dialogue or hold")
                 if pending or parts:
@@ -92,6 +133,9 @@ def parse(stdout):
                 text = ""
             case ["play" | "drum" | "score", *_]:
                 parts.append(item)
+                continue
+            case ["guide", list(lanes)] if lanes and guide is None:
+                guide = lanes
                 continue
             case ["cover"]:
                 pending.append(item)
@@ -130,16 +174,8 @@ def parse(stdout):
                 raise ValueError(
                     f"Scene {page}: invalid direction or argument {str(item)[:110]}"
                 )
-        if not isinstance(beats, (int, Fraction)) or beats <= 0:
-            raise ValueError("Every cue needs a positive duration")
-        if cover and ["cover"] not in pending:
-            pending.insert(0, ["cover"])
-        cue.update(caption=text, minimum=float(beats) if "pattern" in cue else beats)
-        if parts:
-            cue["parts"] = parts
-            parts = []
-        cues.append(cue)
-        pending = []
+        finish(cue, beats, text)
+    finish_performance()
     if not cues or cues[-1]["page"] != page or pending or parts:
         raise ValueError("Expected a movie ending in a timed cue")
     return {
@@ -161,7 +197,7 @@ def schedule(movie, folder: Path, voices):
 
     # At one frame per cell, ties-to-even could map consecutive half-frame
     # positions to the same frame. Keep the old clock for whole-beat scripts.
-    subdivided = any("pattern" in cue for cue in movie["cues"])
+    subdivided = any("pattern" in cue or "score_beats" in cue for cue in movie["cues"])
 
     def frame(beat):
         position = beat * 60 * FPS / bpm
@@ -184,11 +220,15 @@ def schedule(movie, folder: Path, voices):
         need = math.ceil(len(take) / BLOCK) + 2 if len(take) else 0
         if "pattern" in cue:
             beats = Fraction(len(cue["pattern"]), cue["division"])
+        elif "score_beats" in cue:
+            beats = Fraction(*cue["score_beats"])
         else:
             beats = max(cue["minimum"], math.floor(need * bpm / (60 * FPS)))
         while frame(cursor + beats) - start < need:
             beats += 1
         end = frame(cursor + beats)
+        if end > MAX_FRAMES:
+            raise ValueError("Movie too long for WAV output")
         for op in cue["effects"]:
             if op[0] in ("spot", "trace", "sfx") and op[3] >= beats:
                 raise ValueError(f"Scene {cue['page']}: {op[0]} starts outside cue")
@@ -198,7 +238,7 @@ def schedule(movie, folder: Path, voices):
         cue.update(
             start=start,
             end=end,
-            beats=float(beats) if "pattern" in cue else beats,
+            beats=float(beats) if isinstance(beats, Fraction) else beats,
             samples=len(take),
             offsets=offsets,
         )

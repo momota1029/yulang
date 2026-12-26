@@ -3,9 +3,13 @@ use std::mark::typeset::*
 use std::mark::article::*
 use std::mark::drawing::*
 use std::mark::score::{pitch, attack, score, read_score, read_drums}
+use std::mark::score_view::{piano_roll, clock}
 use std::mark::page::newpage
 use std::data::json::stringify
 use std::data::json::value::*
+
+pub use piano_roll
+pub use clock
 
 // A scene is a PDF page. The same evaluation emits the editing instructions.
 pub write_movie {bpm=120, hosts=true} manuscript =
@@ -33,7 +37,24 @@ my sheet_rows(kind:str, body:rows) =
     emit [string kind]
     rows {items:body.items + newpage().items,}
 
-pub scene(d: _ -> [typography] rows) = sheet_rows "scene": fragment d
+// A figure may be built well before this scene. Keep its guide next to the
+// drawing until the page is assigned, then send only the picture to the PDF.
+pub scene(d: _ -> [typography] rows) =
+    my body = fragment d
+    my $guide = ""
+    for s in body.items:
+        if s.kind == "score-guide":
+            if not ($guide == ""): builtin::abort "Use one score view per scene"
+            &guide = s.content
+    if $guide == "": sheet_rows "scene" body
+    else:
+        my items = body.items.fold []: \xs s ->
+            if s.kind == "score-guide": xs else: xs+[s]
+        my page = sheet_rows "stage": rows {items:items,}
+        case std::data::json::parse $guide:
+            result::ok paths -> emit [string "guide",paths]
+            result::err e -> builtin::abort e
+        page
 
 pub card(title: _ -> [typography] phrase, detail: _ -> [typography] phrase) =
     my a = words title
@@ -112,6 +133,15 @@ my send_score(source, part:score) =
 
 pub perform({sound = "keys",division=2,gain=50,pan=0,sync=false}, part:score) =
     send_score [string "perform",string sound,integer division,integer gain,integer pan,boolean sync] part
+
+pub perform_all({sound = "keys",division=2,gain=50,spread=50,sync=false}, parts:list score) =
+    my n = builtin::length parts
+    if n == 0: builtin::abort "perform_all needs at least one voice"
+    if spread < 0 or spread > 100: builtin::abort "perform_all needs spread in 0..100"
+    for i in 0..<n:
+        my pan = if n == 1: 0 else: builtin::int_div((2*i-n+1)*spread,n-1)
+        perform(sound=sound,division=division,gain=gain,pan=pan,sync=sync,parts[i])
+    rows {items:[],}
 
 pub play({sound = "keys",root=60,edo=12,steps=false,division=2,gain=50,pan=0,sync=false}, line:str) =
     my source = [string "play",string sound,integer root,integer edo,boolean steps,integer division,integer gain,integer pan,boolean sync,string line]
