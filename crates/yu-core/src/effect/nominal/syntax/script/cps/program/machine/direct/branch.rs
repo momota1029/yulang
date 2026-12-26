@@ -44,8 +44,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         let (condition, mut pc) = test(arg);
         let other = if condition { no } else { entry + 2 };
-        if let Some(body) = native::Body::read(self.p, id, pc, other)
-            && let Some(result) = body.run(arg, cmp, condition, bound, self.depth - self.used, cost)
+        if let Some(body) = native::Body::read(self.p, id, pc, other, root)
+            && let Some(result) = body.run(arg, cmp, condition, bound, self.depth - self.used)
         {
             // Leave the original return to the machine. It owns any
             // pending exits and the root frame's depth charge.

@@ -8,11 +8,12 @@ pub(super) struct Body {
     first: i64,
     second: i64,
     op: Arithmetic,
+    cost: usize,
     pub(super) ret: usize,
 }
 
 impl Body {
-    pub(super) fn read(p: &Program, id: u32, pc: usize, other: usize) -> Option<Self> {
+    pub(super) fn read(p: &Program, id: u32, pc: usize, other: usize, root: u32) -> Option<Self> {
         let leaf = match p.code[other] {
             Instr::Return(Src::Local(1) | Src::Take(1)) => None,
             Instr::Return(Src::Small(k)) => Some(i64::from(k)),
@@ -20,8 +21,18 @@ impl Body {
         };
         // Each argument consumes its own temporary. Both child results
         // must survive until the binary and be joined in that order.
-        let first = shift(p, id, pc, 2)?;
-        let second = shift(p, id, pc + 2, 3)?;
+        let (first, edge) = shift(p, id, pc, 2)?;
+        let (second, right) = shift(p, id, pc + 2, 3)?;
+        // Named calls may use Invoke even when the same body has
+        // ordinary callers. Charge the actual edge on both paths.
+        if edge != right {
+            return None;
+        }
+        let (cost, child) =
+            p.functions[id as usize].enter(p, id, Some(root), CallMode { tail: false, edge });
+        if child != root {
+            return None;
+        }
         let [
             Instr::Binary(2, op, Src::Local(2) | Src::Take(2), Src::Local(3) | Src::Take(3)),
             Instr::Return(Src::Local(2) | Src::Take(2)),
@@ -38,6 +49,7 @@ impl Body {
             first,
             second,
             op,
+            cost,
             ret: pc + 5,
         })
     }
@@ -49,7 +61,6 @@ impl Body {
         condition: bool,
         bound: i32,
         remaining: usize,
-        cost: usize,
     ) -> Option<i64> {
         // Locate the first integer where crossing the guard towards
         // the leaf terminates a branch.
@@ -74,7 +85,7 @@ impl Body {
         let height = gap.div_ceil(step);
         // Bound native stack usage independently of the script's depth.
         // The machine has already charged the outer call.
-        if height == 0 || height > 64 || height as usize * cost > remaining {
+        if height == 0 || height > 64 || height as usize * self.cost > remaining {
             return None;
         }
 
@@ -125,7 +136,7 @@ impl Body {
     }
 }
 
-fn shift(p: &Program, id: u32, pc: usize, slot: u32) -> Option<i64> {
+fn shift(p: &Program, id: u32, pc: usize, slot: u32) -> Option<(i64, Edge)> {
     let [
         Instr::Binary(dst, op, x, y),
         Instr::Call {
@@ -133,7 +144,7 @@ fn shift(p: &Program, id: u32, pc: usize, slot: u32) -> Option<i64> {
             function: Src::Function(f),
             args,
             tail: false,
-            edge: Edge::Ordinary,
+            edge: edge @ (Edge::Ordinary | Edge::Invoke),
         },
         ..,
     ] = p.code[pc..]
@@ -145,8 +156,8 @@ fn shift(p: &Program, id: u32, pc: usize, slot: u32) -> Option<i64> {
     }
     match (x, op, y) {
         (Src::Local(1), Arithmetic::Add, Src::Small(n))
-        | (Src::Small(n), Arithmetic::Add, Src::Local(1)) => Some(i64::from(n)),
-        (Src::Local(1), Arithmetic::Sub, Src::Small(n)) => Some(-i64::from(n)),
+        | (Src::Small(n), Arithmetic::Add, Src::Local(1)) => Some((i64::from(n), edge)),
+        (Src::Local(1), Arithmetic::Sub, Src::Small(n)) => Some((-i64::from(n), edge)),
         _ => None,
     }
 }
@@ -175,12 +186,12 @@ say: branches 6"#;
         let Instr::Unless(_, recurse) = p.code[f.pc + 1] else {
             panic!()
         };
-        let body = Body::read(p, id as u32, recurse, f.pc + 2).unwrap();
-        let run = |budget| body.run(6, Arithmetic::Less, false, 2, budget, 1);
+        let body = Body::read(p, id as u32, recurse, f.pc + 2, id as u32).unwrap();
+        let run = |budget| body.run(6, Arithmetic::Less, false, 2, budget);
         assert_eq!(run(2), None);
         assert_eq!(run(3), Some(-4));
         assert_eq!(
-            body.run(i64::MAX, Arithmetic::Less, false, 2, usize::MAX, 0),
+            body.run(i64::MAX, Arithmetic::Less, false, 2, usize::MAX),
             None
         );
     }
