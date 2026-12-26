@@ -142,8 +142,10 @@ impl List {
         let last = fields.len.checked_sub(1)?.checked_mul(stride)?;
         let starts = offsets.get(fields.start..)?.get(..last.checked_add(2)?)?;
         let spans = (0..fields.len).map(move |i| {
-            let j = i * stride;
-            starts[j] as usize..(starts[j + 1] - 1) as usize
+            let &[start, next] = starts[i * stride..]
+                .first_chunk()
+                .expect("validated boundary pair");
+            start as usize..(next - 1) as usize
         });
         Some((&fields.text, spans))
     }

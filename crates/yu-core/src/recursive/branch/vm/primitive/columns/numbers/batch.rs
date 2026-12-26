@@ -46,29 +46,31 @@ fn parse(text: &[u8], fields: &[Range<usize>; 4]) -> Option<[f64; 4]> {
     // Four right-aligned words in memory order. Mask all bytes of
     // neighboring fields as well as a single optional leading sign.
     let mut input = [0u64; 4];
-    let mut shifts = [0u64; 4];
+    let mut lengths = [0u64; 4];
     for i in 0..4 {
         let field = &fields[i];
-        let n = field.len();
-        if !(1..=8).contains(&n) {
-            return None;
-        }
         input[i] = u64::from_le_bytes(*text.get(..field.end)?.last_chunk()?);
-        shifts[i] = ((8 - n) * 8) as u64;
+        lengths[i] = field.len() as u64;
     }
     // SAFETY: all four lanes are initialized and the same size as
     // the vector registers. No loads through raw pointers.
-    let (raw, shifts) = unsafe {
+    let (raw, lengths) = unsafe {
         (
             std::mem::transmute::<[u64; 4], __m256i>(input),
-            std::mem::transmute::<[u64; 4], __m256i>(shifts),
+            std::mem::transmute::<[u64; 4], __m256i>(lengths),
         )
     };
     let zero = _mm256_setzero_si256();
     let all = _mm256_set1_epi64x(-1);
-    let first = _mm256_and_si256(_mm256_srlv_epi64(raw, shifts), _mm256_set1_epi64x(255));
-    let minus = _mm256_cmpeq_epi64(first, _mm256_set1_epi64x(b'-' as i64));
-    let plus = _mm256_cmpeq_epi64(first, _mm256_set1_epi64x(b'+' as i64));
+    // (len - 1) mod 2^64 fits in three bits exactly for 1..=8.
+    // Check the full length even though the vector shifts can wrap.
+    let bad_width = _mm256_srli_epi64::<3>(_mm256_sub_epi64(lengths, _mm256_set1_epi64x(1)));
+    let shifts = _mm256_slli_epi64::<3>(_mm256_sub_epi64(_mm256_set1_epi64x(8), lengths));
+    // Only the low byte of each comparison is used (bit 3 for
+    // the skip and bit 0 for the final sign).
+    let first = _mm256_srlv_epi64(raw, shifts);
+    let minus = _mm256_cmpeq_epi8(first, _mm256_set1_epi8(b'-' as i8));
+    let plus = _mm256_cmpeq_epi8(first, _mm256_set1_epi8(b'+' as i8));
     let skip = _mm256_add_epi64(
         shifts,
         _mm256_and_si256(_mm256_or_si256(minus, plus), _mm256_set1_epi64x(8)),
@@ -78,19 +80,27 @@ fn parse(text: &[u8], fields: &[Range<usize>; 4]) -> Option<[f64; 4]> {
         _mm256_xor_si256(raw, _mm256_set1_epi8(b'0' as i8)),
     );
     let dots = _mm256_cmpeq_epi8(digits, _mm256_set1_epi8((b'.' ^ b'0') as i8));
-    let count = _mm256_sad_epu8(dots, zero);
-    // 255 per dot. No more than one, with at least one other byte.
-    let multiple = _mm256_srli_epi64::<8>(count);
-    // A sign alone skips 64 bits. For a lone point we skip 56 bits
-    // and subtract an all-ones comparison mask, giving 57.
-    let one_dot = _mm256_cmpeq_epi64(count, _mm256_set1_epi64x(255));
-    let empty = _mm256_cmpgt_epi64(_mm256_sub_epi64(skip, one_dot), _mm256_set1_epi64x(56));
+    // A dot contributes 8 + the number of bytes to its right.
+    // No dot gives 0, one gives 8..=15, two or more give at least 17.
+    let marks = _mm256_sad_epu8(
+        _mm256_and_si256(dots, _mm256_set1_epi64x(0x0809_0a0b_0c0d_0e0f)),
+        zero,
+    );
+    let multiple = _mm256_srli_epi64::<4>(marks);
+    // A bare sign skips 64 bits, a lone point skips 56 and adds 8.
+    // With at least two bytes left the sum is at most 48 + 15.
+    let empty = _mm256_cmpgt_epi64(_mm256_add_epi64(skip, marks), _mm256_set1_epi64x(63));
     // Negating a byte of ones makes the higher bytes 0xff and the
     // dot byte 0x01. Shift through the dot, leave the fraction in place.
-    let high = _mm256_or_si256(_mm256_sub_epi64(zero, dots), _mm256_cmpeq_epi64(dots, zero));
+    // Without a dot the mask must retain the whole word.
+    let high = _mm256_sub_epi64(_mm256_cmpeq_epi64(dots, zero), dots);
     let joined = _mm256_blendv_epi8(_mm256_slli_epi64::<8>(digits), digits, high);
     let bad = _mm256_subs_epu8(joined, _mm256_set1_epi8(9));
-    if _mm256_testz_si256(_mm256_or_si256(bad, _mm256_or_si256(multiple, empty)), all) == 0 {
+    let invalid = _mm256_or_si256(
+        _mm256_or_si256(bad_width, bad),
+        _mm256_or_si256(multiple, empty),
+    );
+    if _mm256_testz_si256(invalid, all) == 0 {
         return None;
     }
     // Merge digits in pairs with weights [10,1], [100,1], [10000,1].
@@ -101,22 +111,34 @@ fn parse(text: &[u8], fields: &[Range<usize>; 4]) -> Option<[f64; 4]> {
     let packed = _mm256_packs_epi32(halves, zero);
     let sums = _mm256_madd_epi16(packed, _mm256_set1_epi32(0x0001_2710));
     let integers = _mm256_castsi256_si128(_mm256_permute4x64_epi64::<0xd8>(sums));
-    // The dot selects how many bytes follow it (0..=7). As in short,
-    // both operands are exact and the only rounding is the division.
-    let places = _mm256_sad_epu8(
-        _mm256_and_si256(dots, _mm256_set1_epi64x(0x0001_0203_0405_0607)),
-        zero,
+    // The low three bits of marks select the exact decimal scale.
+    // Both operands are exact, with one rounding at division.
+    // Each 10^k here is 2^k * 5^k with 5^k < 2^17. Its binary64
+    // encoding has a zero low word. Select all four high words in
+    // place with one permutation and restore the zero low words.
+    let powers = _mm256_setr_epi32(
+        scale_word(0),
+        scale_word(1),
+        scale_word(2),
+        scale_word(3),
+        scale_word(4),
+        scale_word(5),
+        scale_word(6),
+        scale_word(7),
     );
-    let powers = _mm256_setr_epi32(1, 10, 100, 1000, 10000, 100000, 1000000, 10000000);
-    let idx = _mm256_setr_epi32(0, 2, 4, 6, 0, 0, 0, 0);
-    let divisor = _mm256_permutevar8x32_epi32(powers, _mm256_permutevar8x32_epi32(places, idx));
-    let scaled = _mm256_div_pd(
-        _mm256_cvtepi32_pd(integers),
-        _mm256_cvtepi32_pd(_mm256_castsi256_si128(divisor)),
-    );
+    let high = _mm256_permutevar8x32_epi32(powers, marks);
+    let divisor = _mm256_castsi256_pd(_mm256_slli_epi64::<32>(high));
+    let scaled = _mm256_div_pd(_mm256_cvtepi32_pd(integers), divisor);
     let signed = _mm256_or_pd(scaled, _mm256_castsi256_pd(_mm256_slli_epi64::<63>(minus)));
     // SAFETY: both representations hold four initialized f64 lanes.
     Some(unsafe { std::mem::transmute::<__m256d, [f64; 4]>(signed) })
+}
+
+#[inline]
+fn scale_word(places: usize) -> i32 {
+    let bits = super::POWERS[places].to_bits();
+    debug_assert_eq!(bits as u32, 0);
+    (bits >> 32) as i32
 }
 
 #[cfg(test)]
@@ -162,6 +184,31 @@ mod tests {
                 }
                 text = saved;
             }
+        }
+    }
+
+    #[test]
+    fn every_dot_mask_and_out_of_range_width_matches_the_scalar_path() {
+        if !std::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        let mut text = *b"12345678999-.0+.1257.";
+        let mut fields = [1..9, 11..14, 14..19, 19..21];
+        for mask in 0..=255 {
+            for i in 0..8 {
+                text[i + 1] = if mask & (1 << i) == 0 { b'7' } else { b'.' };
+            }
+            let expected =
+                short::parse(&text[1..9]).map(|v| [v, -0.0, 0.125, 7.0].map(f64::to_bits));
+            // SAFETY: AVX2 support was checked above.
+            let actual = unsafe { parse(&text, &fields) }.map(|xs| xs.map(f64::to_bits));
+            assert_eq!(actual, expected, "dot mask {mask:08b}");
+        }
+        text[..9].fill(b'0');
+        for field in [0..9, 9..9] {
+            fields[0] = field;
+            // SAFETY: AVX2 support was checked above.
+            assert!(unsafe { parse(&text, &fields) }.is_none());
         }
     }
 
