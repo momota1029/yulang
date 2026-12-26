@@ -995,15 +995,30 @@ $$ f = aligned(a & = x; b & = y) $$
     );
     assert!(tex.contains(r"\newtagform{lecture}"), "{tex}");
     assert!(
-        tex.contains(r"\left.\begin{aligned}x & \leq a , \\ y & = b\end{aligned}\right\}"),
+        tex.contains(
+            r"\left.\begin{aligned}
+    x & \leq a , \\
+    y & = b
+  \end{aligned}\right\} \quad \Rightarrow z"
+        ),
         "{tex}"
     );
     assert!(
-        tex.contains(r"\left.\begin{array}{l}{p} \\ {q}\end{array}\right\}"),
+        tex.contains(
+            r"\left.\begin{array}{l}
+    {p} \\
+    {q}
+  \end{array}\right\}"
+        ),
         "{tex}"
     );
     assert!(
-        tex.contains(r"f = \begin{aligned}a & = x \\ b & = y\end{aligned}"),
+        tex.contains(
+            r"f = \begin{aligned}
+    a & = x \\
+    b & = y
+  \end{aligned}"
+        ),
         "{tex}"
     );
 }
