@@ -6,4 +6,6 @@ pub infix (matches) 3.0.0 3.0.1 = \actual -> \target -> target.accepts actual
 pub lazy infix (should_match) 1.0.0 1.0.1 = \a -> \b -> assertion::assert: \() -> case (a(), b()):
     (actual, target) ->
         if actual matches target: true
-        else: builtin::abort "expected %{target.label}, got %{actual}"
+        else:
+            say "expected %{target.label}, got %{actual}"
+            false

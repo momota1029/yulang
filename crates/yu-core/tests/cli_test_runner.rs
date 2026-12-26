@@ -284,6 +284,7 @@ fn imported_assertion_keeps_the_expected_value_and_the_failing_test_line() {
     assert_eq!(out.stdout, b"test result: 3 passed; 1 failed\n", "{text}");
     for message in [
         "FAIL amount::too_far",
+        "assertion failure [yulang.assertion-failed]",
         "expected 10 ± 2, got 13",
         "my too_far = 13 should_match target",
     ] {
