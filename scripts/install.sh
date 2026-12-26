@@ -311,8 +311,8 @@ bin_dir="$prefix/bin"
 mkdir -p "$bin_dir"
 # Old releases only contained the CLI. Replace via rename so a running
 # language server can keep its executable open until the editor restarts.
-for name in yulang yulang-lsp; do
-  if [ "$name" = yulang-lsp ] && [ ! -f "$package_root/bin/$name" ]; then continue; fi
+for name in yulang yulang-lsp yumark-app math_pdf; do
+  if [ "$name" != yulang ] && [ ! -f "$package_root/bin/$name" ]; then continue; fi
   staged="$(mktemp "$bin_dir/.$name.XXXXXX")"
   cp "$package_root/bin/$name" "$staged"
   chmod 755 "$staged"

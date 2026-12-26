@@ -4,7 +4,8 @@
 use super::origins;
 use std::{
     collections::BTreeSet,
-    ffi::OsString,
+    env,
+    ffi::{OsStr, OsString},
     io::{self, BufRead, Write},
     path::Path,
     sync::Arc,
@@ -28,11 +29,7 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
         [mode, file, _] | [mode, file, _, _, _, _, ..] if mode == "--flow" => file,
         _ => return Err("expected --session --html SOURCE OUTPUT or --session [--timings] [--map] --flow SOURCE OUTPUT [SYMBOLS MATH BODY]".into()),
     };
-    let mut editor = Editor {
-        compiler: ManuscriptSession::new(Path::new(file), "paper", "site"),
-        reused: false,
-        lines: Default::default(),
-    };
+    let mut editor = Editor::new(Path::new(file));
     for request in io::stdin().lock().lines() {
         let request = request.map_err(|e| e.to_string())?;
         let result = if request == "build" {
@@ -47,7 +44,38 @@ pub(super) fn run(args: &[OsString]) -> Result<(), String> {
     Ok(())
 }
 
+/// The publisher supplies directories 0..count. Only this dedicated child
+/// changes its working directory, never the publisher or the editor server.
+/// Each frame reopens the manuscript and runs it with fresh runtime state.
+pub(super) fn series(count: &OsStr, file: &OsStr, output: &OsStr) -> Result<(), String> {
+    if Path::new(output).file_name() != Some(output) {
+        return Err("expected an output file name inside each frame directory".into());
+    }
+    let count = count
+        .to_str()
+        .and_then(|s| s.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .ok_or("expected a positive frame count")?;
+    let root = env::current_dir().map_err(|e| e.to_string())?;
+    let file = Path::new(file).canonicalize().map_err(|e| e.to_string())?;
+    let mut editor = Editor::new(&file);
+    let args = ["--html".into(), file.into_os_string(), output.to_owned()];
+    for i in 0..count {
+        env::set_current_dir(root.join(i.to_string())).map_err(|e| format!("choice {i}: {e}"))?;
+        super::build(&args, Some(&mut editor)).map_err(|e| format!("choice {i}: {e}"))?;
+    }
+    Ok(())
+}
+
 impl Editor {
+    fn new(file: &Path) -> Self {
+        Self {
+            compiler: ManuscriptSession::new(file, "paper", "site"),
+            reused: false,
+            lines: Default::default(),
+        }
+    }
+
     pub fn compile(
         &mut self,
         text: Arc<str>,

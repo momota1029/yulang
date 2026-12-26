@@ -1,2 +1,10 @@
 [alias]
 xtask = "run -p xtask --"
+yumark-web = [
+    "rustc", "--locked", "--profile", "yumark-web", "--target", "wasm32-unknown-unknown",
+    "--message-format=json-render-diagnostics", "-p", "yumark-app", "--example", "yumark_web",
+    "--", "-C", "link-arg=-z", "-C", "link-arg=stack-size=16777216",
+    "-C", "link-arg=--stack-first", "-C", "link-arg=--export=__stack_pointer",
+    "-C", "link-arg=--export=__stack_low",
+    "-C", "link-arg=--export=__stack_high", "-C", "link-arg=--compress-relocations",
+]

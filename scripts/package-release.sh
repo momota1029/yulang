@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
 # Package one release archive for a target:
-#   yulang-<version>-<target>/bin/{yulang,yulang-lsp}[.exe], README.md, README.ja.md,
+#   yulang-<version>-<target>/bin/{yulang,yulang-lsp,yumark-app,math_pdf}[.exe],
+#   share/yulang/examples, README.md, README.ja.md,
 #   LICENSE-APACHE, LICENSE-MIT
 # as dist/yulang-<target>.tar.gz (or .zip for Windows).
 # --fonts creates a separate portable archive with the VSIX fonts and notices.
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/package-release.sh --version <version> --target <target> --binary <path> [--lsp <path>] [--fonts <dir>] [--out <dir>]" >&2
+  echo "usage: scripts/package-release.sh --version <version> --target <target> --binary <path> [--lsp <path>] [--app <path>] [--typesetter <path>] [--fonts <dir>] [--out <dir>]" >&2
 }
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-version="" target="" binary="" lsp="" fonts="" out_dir="$repo_root/dist"
+version="" target="" binary="" lsp="" app="" typesetter="" fonts="" out_dir="$repo_root/dist"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --version) version="${2:-}"; shift 2 ;;
     --target) target="${2:-}"; shift 2 ;;
     --binary) binary="${2:-}"; shift 2 ;;
     --lsp) lsp="$2"; shift 2 ;;
+    --app) app="$2"; shift 2 ;;
+    --typesetter) typesetter="$2"; shift 2 ;;
     --fonts) fonts="$2"; shift 2 ;;
     --out) out_dir="${2:-}"; shift 2 ;;
     -h | --help) usage; exit 0 ;;
@@ -52,15 +55,26 @@ if [[ "$target" == *windows* ]]; then
   archive="$out_dir/${edition}-${target}.zip"
 fi
 
-lsp_name="yulang-lsp${bin_name#yulang}"
-lsp="${lsp:-$(dirname "$binary")/$lsp_name}"
-if [[ ! -f "$lsp" ]]; then echo "package-release: language server not found: $lsp" >&2; exit 1; fi
+ext="${bin_name#yulang}"
+bin_dir="$(dirname "$binary")"
+names=(yulang yulang-lsp yumark-app math_pdf)
+sources=("$binary" "${lsp:-$bin_dir/yulang-lsp$ext}" "${app:-$bin_dir/yumark-app$ext}" "${typesetter:-$bin_dir/examples/math_pdf$ext}")
+for path in "${sources[@]}"; do
+  if [[ ! -s "$path" ]]; then echo "package-release: missing executable: $path" >&2; exit 1; fi
+done
 
 rm -rf "$stage" "$archive"
 mkdir -p "$stage/bin"
-cp "$binary" "$stage/bin/$bin_name"
-cp "$lsp" "$stage/bin/$lsp_name"
-[[ "$target" == *windows* ]] || chmod 755 "$stage/bin/$bin_name" "$stage/bin/$lsp_name"
+for i in "${!names[@]}"; do
+  dest="$stage/bin/${names[i]}$ext"
+  cp "${sources[i]}" "$dest"
+  [[ "$target" == *windows* ]] || chmod 755 "$dest"
+done
+examples="$stage/share/yulang/examples"
+mkdir -p "$examples/web" "$examples/paper" "$examples/config-file-text"
+cp "$repo_root"/apps/yumark-app/examples/*.yu "$examples/web/"
+cp "$repo_root"/apps/yumark-app/web/paper/*.yu "$examples/paper/"
+cp "$repo_root"/examples/config-file-text/{slowest.yu,access.txt,errors.yu,events.txt,report.yu} "$examples/config-file-text/"
 for f in README.md README.ja.md LICENSE-APACHE LICENSE-MIT; do cp "$repo_root/$f" "$stage/$f"; done
 if [[ -n "$fonts" ]]; then
   mkdir -p "$stage/share/yulang/fonts"

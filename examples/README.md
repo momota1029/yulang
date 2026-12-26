@@ -354,6 +354,9 @@ target/debug/yulang run examples/config-file-text/file_edit.yu
   `~"{stamp = ..}|{level = ..}|{message = ..}"` で時刻、種別、本文を取り出す。
   [見本](config-file-text/events.txt)では種別が `ERROR` の 2 行を表示する。
   本文にある `|` は残り、`INFO` の本文に `ERROR` があっても数えない。
+- [応答時間とエラーの記録](config-file-text/report.yu)は二つのファイルを 1 行ずつ読み、
+  件数、合計時間、最長の応答、最初のエラーを HTML に出力する。
+  ログの本文は HTML のテキストとしてエスケープする。
 - [ファイル編集](config-file-text/file_edit.yu)は実行のたびに
   `examples/config-file-text/todo.txt.tmp` を上書きする。
   元の `todo.txt` をコピーし、各行の最初の `todo:` を `done:` に置き換える。

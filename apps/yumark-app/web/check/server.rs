@@ -30,13 +30,23 @@ pub(super) struct Server {
 
 impl Server {
     pub fn start(dir: &Path) -> Result<Self> {
+        Self::serve(dir, false)
+    }
+
+    pub fn external_scripts(dir: &Path) -> Result<Self> {
+        let host = Self::serve(dir, true)?;
+        host.release();
+        Ok(host)
+    }
+
+    fn serve(dir: &Path, csp: bool) -> Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let address = listener.local_addr()?;
         let state = Arc::new(State::default());
         let shared = state.clone();
         let root = dir.to_owned();
         let files = regex::Regex::new(
-            r"^GET /docs/((?:latency|book)\.html|yumark-(?:app|code)-[a-f0-9]{24}\.js) HTTP/1\.[01]\r?$",
+            r"^GET /docs/((?:latency|book|variance|buttons|slider|plain)\.html|yumark-(?:app|code|events|worker)-[a-f0-9]{24}\.js) HTTP/1\.[01]\r?$",
         )?;
         let handle = thread::spawn(move || {
             for stream in listener.incoming() {
@@ -81,9 +91,16 @@ impl Server {
                 } else {
                     ("text/html", "no-store")
                 };
+                let policy = if !csp {
+                    ""
+                } else if file.starts_with("yumark-worker-") {
+                    "Content-Security-Policy: default-src 'none'; script-src 'wasm-unsafe-eval'\r\n"
+                } else {
+                    "Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'\r\n"
+                };
                 let _ = write!(
                     conn,
-                    "HTTP/1.1 200 OK\r\nContent-Type: {mime}; charset=utf-8\r\nCache-Control: {cache}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nContent-Type: {mime}; charset=utf-8\r\n{policy}Cache-Control: {cache}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
                 );
                 let _ = conn.write_all(&body);

@@ -115,4 +115,6 @@ cargo test --locked -p yu-core --features syntax,pdf --test cli_cps 'host::' -- 
   完了した成果物を引き継いで同じスクリプトの `lake --no-cache build Fresh --wfail`、
   インポート検査、`lean --trust=0 -DwarningAsError=true Fresh/Audit.lean` を続けた。
   `skip_exhausted_span` 追加後にも同じ手順を実行し、Fresh の 57,246 宣言が
-  この 2 公理の範囲に収まった。`--rust` と `--jit` の追加照合、`lean/Audit.lean` 全体は未実行である。
+  この 2 公理の範囲に収まった。続いて [Lean の全体ビルドと公理監査](2026-12-26-yumark-publish.md)
+  も実行し、`lean/Audit.lean` でも `skip_exhausted_span` の公理は
+  `propext` と `Quot.sound` だった。`--rust` と `--jit` の追加照合は未実行である。

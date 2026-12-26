@@ -1,66 +1,63 @@
-//! Wizer evaluates the very same checked application used by the desktop
-//! host. Each browser receives a fresh instance of this initial frame.
+//! The native publisher and the Web Worker instantiate the same module.
+//! Only the publisher runs the compiler. The Worker resumes its checked
+//! application from linear memory, then asks for ordinary UI operations.
 #![cfg(target_arch = "wasm32")]
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
-use wasm_bindgen::prelude::*;
+use yu_core::wasm_heap::SnapshotHeap;
 use yumark_app::{App, screen::Patch};
 
+#[global_allocator]
+static HEAP: SnapshotHeap = SnapshotHeap::new();
+
 thread_local! {
-    static APP: RefCell<Result<App, String>> = const { RefCell::new(Err(String::new())) };
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    static BUFFER: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
-// Wizer provides the author's bytes from an isolated, read-only module
-// at build time. All apps link the exact same code and the runtime no
-// longer needs this import after preparation.
-// SAFETY: the generated module takes and returns only i32 values.
-// Its byte load traps on an out-of-bounds index, never dereferencing
-// a pointer into the application's memory.
-#[link(wasm_import_module = "yumark")]
-unsafe extern "C" {
-    safe fn input_len() -> u32;
-    safe fn input_byte(index: u32) -> u32;
-    safe fn frame_len() -> u32;
-    safe fn frame_byte(index: u32) -> u32;
-}
-
-// Native evaluation reports source diagnostics first. Reject a failed
-// Wasm run or a different initial screen before producing any HTML.
-#[unsafe(export_name = "wizer.initialize")]
-pub extern "C" fn prepare() {
-    let source: Vec<_> = (0..input_len()).map(|i| input_byte(i) as u8).collect();
-    let app = std::str::from_utf8(&source)
-        .map_err(|e| e.to_string())
-        .and_then(App::new)
-        .map(|mut app| {
-            app.discard_syntax_cache();
-            app
-        });
-    let Ok(frame) = app
-        .as_ref()
-        .map_err(Clone::clone)
-        .and_then(App::screen_json)
-    else {
-        std::arch::wasm32::unreachable();
-    };
-    if frame.len() != frame_len() as usize
-        || frame
-            .bytes()
-            .enumerate()
-            .any(|(i, b)| u32::from(b) != frame_byte(i as u32))
-    {
-        std::arch::wasm32::unreachable();
-    }
-    APP.set(app);
-}
-
-#[wasm_bindgen]
-pub fn screen() -> Result<String, String> {
-    APP.with_borrow(|app| {
-        let app = app.as_ref().map_err(String::clone)?;
-        app.screen_json()
+// The host can only copy bytes into a buffer allocated by this instance.
+// Get a fresh address after each call because memory may have grown.
+#[unsafe(no_mangle)]
+pub extern "C" fn yumark_buffer(len: usize) -> *mut u8 {
+    BUFFER.with_borrow_mut(|bytes| {
+        bytes.resize(len, 0);
+        bytes.as_mut_ptr()
     })
+}
+
+fn exchange(run: impl FnOnce(&str) -> Result<String, String>) -> usize {
+    BUFFER.with_borrow_mut(|bytes| {
+        let reply = std::str::from_utf8(bytes)
+            .map_err(|e| e.to_string())
+            .and_then(run);
+        *bytes = match reply {
+            Ok(text) => text.into_bytes(),
+            Err(error) => serde_json::to_vec(&serde_json::json!({ "error": error })).unwrap(),
+        };
+        bytes.len()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn yumark_prepare() -> usize {
+    HEAP.prepare(|| exchange(prepare))
+}
+
+fn prepare(source: &str) -> Result<String, String> {
+    let mut app = App::new(source)?;
+    app.discard_syntax_cache();
+    let screen = app.screen_json()?;
+    APP.set(Some(app));
+    Ok(screen)
+}
+
+#[derive(Deserialize)]
+struct Event<'a> {
+    revision: u64,
+    #[serde(borrow)]
+    id: std::borrow::Cow<'a, str>,
+    value: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -69,16 +66,23 @@ struct Update {
     patches: Vec<Patch>,
 }
 
-// The author controls the actions, types and payloads in the checked
-// screen. The browser supplies only an ID and, for edits, the new text.
-#[wasm_bindgen]
-pub fn dispatch(revision: u64, id: &str, value: Option<String>) -> Result<String, String> {
-    APP.with_borrow_mut(|app| {
-        let app = app.as_mut().map_err(|err| err.clone())?;
-        let change = match value {
-            Some(text) => app.edit(revision, id, &text)?,
-            None => app.click(revision, id)?,
-        };
+// The checked screen chooses the handler and types. No executable source,
+// operation name or untyped argument list is accepted on the event path.
+#[unsafe(no_mangle)]
+pub extern "C" fn yumark_dispatch() -> usize {
+    exchange(|text| {
+        let Event {
+            revision,
+            id,
+            value,
+        } = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let change = APP.with_borrow_mut(|app| {
+            let app = app.as_mut().ok_or("uninitialized app")?;
+            match value {
+                Some(text) => app.edit(revision, &id, &text),
+                None => app.click(revision, &id),
+            }
+        })?;
         serde_json::to_string(&Update {
             revision: change.revision,
             patches: change.patches,

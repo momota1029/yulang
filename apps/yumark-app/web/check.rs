@@ -4,6 +4,8 @@
 
 #[path = "check/browser.rs"]
 mod browser;
+#[path = "check/external.rs"]
+mod external;
 #[path = "check/paper.rs"]
 mod paper;
 #[path = "check/server.rs"]
@@ -43,7 +45,7 @@ fn interact(tab: &mut Browser, case: &str) -> Result<()> {
 }
 
 #[test]
-#[ignore = "requires Chromium, wasm32-unknown-unknown, Wizer and wasm-bindgen"]
+#[ignore = "requires Chromium and either a bundled runtime or the wasm32-unknown-unknown target"]
 fn published_apps() -> Result<()> {
     let output = dir()?;
     let path = |name: &str| output.path().join(format!("{name}.html"));

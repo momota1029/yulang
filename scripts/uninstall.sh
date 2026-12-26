@@ -162,10 +162,10 @@ remove_path_entries() {
 if [ "$remove_all" -eq 1 ]; then
   remove_path "$prefix"
 else
-  remove_path "$prefix/bin/yulang"
-  remove_path "$prefix/bin/yulang.exe"
-  remove_path "$prefix/bin/yulang-lsp"
-  remove_path "$prefix/bin/yulang-lsp.exe"
+  for name in yulang yulang-lsp yumark-app math_pdf; do
+    remove_path "$prefix/bin/$name"
+    remove_path "$prefix/bin/$name.exe"
+  done
 
   for std_root in "$prefix/lib"/yulang-*; do
     [ -e "$std_root" ] || [ -L "$std_root" ] || continue

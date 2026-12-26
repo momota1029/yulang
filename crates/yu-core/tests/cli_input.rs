@@ -13,6 +13,22 @@ fn cli(args: &[&str]) -> Output {
 }
 
 #[test]
+fn help_lists_publishers_and_accepts_a_closed_reader() {
+    let out = cli(&["--help"]);
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("yulang web") && text.contains("yulang paper"));
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let out = Command::new(env!("CARGO_BIN_EXE_yulang"))
+        .arg("--help")
+        .stdout(writer)
+        .output()
+        .unwrap();
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+}
+
+#[test]
 fn directly_tagged_nested_positional_payloads() {
     let source = include_str!("fixtures/tagged-nested-tuple.yu");
     let output = cli(&["run", "-e", source]);

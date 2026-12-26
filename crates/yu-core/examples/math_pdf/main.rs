@@ -1,5 +1,6 @@
 //! Execute the Yulang program on every build, then paint its immutable boxes.
 //! Usage: math_pdf [--session] --html SOURCE.yu OUTPUT.html
+//!        math_pdf --html-series COUNT SOURCE.yu OUTPUT.html
 //!        math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
 //!        math_pdf [--session] [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf
 //!        math_pdf [--session] [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf SYMBOLS MATH_FONT BODY_FONT [--math FILE | --body FILE] ...
@@ -155,6 +156,11 @@ fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "--session") {
         return session::run(&args[1..]);
+    }
+    if let [mode, count, file, output] = args.as_slice()
+        && mode == "--html-series"
+    {
+        return session::series(count, file, output);
     }
     build(&args, None)
 }

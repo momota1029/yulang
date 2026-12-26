@@ -32,7 +32,7 @@ YULANG
 expected='[(3, 4, 5), (5, 12, 13), (6, 8, 10), (9, 12, 15)]'
 
 check_binary() {
-  local bin="$1" out
+  local bin="$1" out lsp
   out="$("$bin" run "$main" | tr -d '\r')"
   if [[ "$out" != "$expected" ]]; then
     echo "release smoke: unexpected output from $bin" >&2
@@ -40,7 +40,7 @@ check_binary() {
     exit 1
   fi
   "$bin" check "$main" >/dev/null
-  local lsp="$(dirname "$bin")/yulang-lsp"
+  lsp="$(dirname "$bin")/yulang-lsp"
   if [[ "$bin" == *.exe ]]; then lsp="$lsp.exe"; fi
   (cd "$repo_root" && "$python_bin" -B scripts/lsp-smoke.py "$lsp" "$bin")
 }
@@ -67,6 +67,8 @@ bin="$(find "$tmp/unpack" -type f \( -name yulang -o -name yulang.exe \) -path '
 [[ -n "$bin" ]] || { echo "release smoke: yulang binary not found in archive" >&2; exit 1; }
 [[ "$bin" == *.exe ]] || chmod 755 "$bin"
 check_binary "$bin"
+examples="$(dirname "$bin")/../share/yulang/examples"
+"$repo_root/scripts/release/web-smoke.sh" "$bin" "$examples"
 if [[ "${archive##*/}" == yulang-with-fonts-* ]]; then
   # The portable archive must work without the workflow's TeX installation.
   unset YUMARK_FONTS
@@ -116,11 +118,14 @@ YULANG_RELEASE_BASE_URL="http://127.0.0.1:$(cat "$port_file")" \
   "$repo_root/scripts/install.sh" --version smoke --prefix "$prefix" >"$tmp/install.log" 2>&1 \
   || { cat "$tmp/install.log" >&2; exit 1; }
 check_binary "$prefix/bin/yulang"
+"$repo_root/scripts/release/web-smoke.sh" "$prefix/bin/yulang" "$examples"
 env -i HOME="$HOME" PATH=/usr/bin:/bin sh -c '. "$HOME/.profile"; command -v yulang && command -v yulang-lsp' >/dev/null \
   || { echo "release smoke: yulang is not on PATH after loading the profile" >&2; exit 1; }
 
 "$repo_root/scripts/uninstall.sh" --prefix "$prefix" >/dev/null
-[[ ! -e "$prefix/bin/yulang" && ! -e "$prefix/bin/yulang-lsp" ]] || { echo "release smoke: uninstall left the binary" >&2; exit 1; }
+for name in yulang yulang-lsp yumark-app math_pdf; do
+  [[ ! -e "$prefix/bin/$name" ]] || { echo "release smoke: uninstall left $name" >&2; exit 1; }
+done
 if grep -qF "$prefix/bin" "$HOME/.profile" 2>/dev/null; then
   echo "release smoke: uninstall left the PATH entry" >&2; exit 1
 fi

@@ -2,10 +2,11 @@
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use flate2::{Compression, GzBuilder};
+use sha2::{Digest, Sha256};
 use std::{
     ffi::OsString,
     fs,
-    io::Write,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
@@ -13,32 +14,92 @@ mod paper;
 mod screen;
 mod wasm;
 
+#[derive(Clone, Copy, PartialEq)]
+enum WebMode {
+    Split,
+    Standalone,
+    Precompute,
+}
+
+/// Write all of a page's immutable dependencies before replacing the HTML.
+#[derive(Clone, Copy)]
+struct Assets<'a> {
+    temp: &'a Path,
+    dir: &'a Path,
+}
+
+impl Assets<'_> {
+    fn javascript(self, name: &str, js: &str) -> Result<String> {
+        let digest = format!("{:x}", Sha256::digest(js.as_bytes()));
+        let path = format!("yumark-{name}-{}.js", &digest[..24]);
+        publish(self.temp, &self.dir.join(&path), js.as_bytes())?;
+        Ok(path)
+    }
+}
+
+fn script_tag(files: Option<Assets<'_>>, js: impl std::fmt::Display) -> Result<String> {
+    Ok(match files {
+        None => format!("<script>{js}</script>"),
+        Some(files) => {
+            let path = files.javascript("events", &js.to_string())?;
+            format!(r#"<script src="{path}" defer></script>"#)
+        }
+    })
+}
+
 pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Result<()> {
     let mut args = args.peekable();
-    let flag = |value: &OsString| value.to_string_lossy().starts_with("--");
     let usage = if is_paper {
-        "usage: yumark-app paper [--strip-source] [--slider INITIAL] ARTICLE.yu OUTPUT.html [CHOICE ...]"
+        "usage: yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o] OUTPUT.html [CHOICE ...]]"
     } else {
-        "usage: yumark-app web [--precompute | --standalone] APP.yu OUTPUT.html"
+        "usage: yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] OUTPUT.html]"
     };
-    let strip_source = is_paper && args.next_if(|s| s == "--strip-source").is_some();
-    let mode = args.next_if(flag).unwrap_or_default();
-    let initial = if is_paper && mode == "--slider" {
-        Some(
-            args.next()
-                .context(usage)?
-                .into_string()
-                .map_err(|_| anyhow::anyhow!(usage))?,
-        )
-    } else {
-        ensure!(
-            mode.is_empty() || (!is_paper && (mode == "--precompute" || mode == "--standalone")),
-            usage
-        );
-        None
-    };
+    if args.next_if(|s| s == "--help" || s == "-h").is_some() {
+        ensure!(args.next().is_none(), usage);
+        let options = if is_paper {
+            "  --strip-source    Omit source locations\n  --slider INITIAL  Show a slider over the choices, starting at INITIAL"
+        } else {
+            "  --precompute  Store a finite button-only app without WebAssembly\n  --standalone  Embed the runtime for free input in one HTML file\nBy default the first interaction loads two neighboring JavaScript files.\nFree input with --external-js needs HTTP(S) and a Worker that allows WebAssembly."
+        };
+        if let Err(error) = writeln!(
+            io::stdout().lock(),
+            "{usage}\nThe default output is the input path with the extension .html.\n  --external-js  Write scripts to neighboring files instead of inline\n{options}"
+        ) && error.kind() != io::ErrorKind::BrokenPipe
+        {
+            return Err(error.into());
+        }
+        return Ok(());
+    }
+    let mut external = false;
+    let mut strip_source = false;
+    let mut initial = None;
+    let mut mode = WebMode::Split;
+    while let Some(flag) = args.next_if(|s| s.to_string_lossy().starts_with("--")) {
+        match flag.to_str() {
+            Some("--external-js") if !external && mode != WebMode::Standalone => external = true,
+            Some("--strip-source") if is_paper && !strip_source => strip_source = true,
+            Some("--slider") if is_paper && initial.is_none() => {
+                initial = Some(
+                    args.next()
+                        .and_then(|s| s.into_string().ok())
+                        .context(usage)?,
+                );
+            }
+            Some("--precompute") if !is_paper && mode == WebMode::Split => {
+                mode = WebMode::Precompute
+            }
+            Some("--standalone") if !is_paper && mode == WebMode::Split && !external => {
+                mode = WebMode::Standalone
+            }
+            _ => anyhow::bail!(usage),
+        }
+    }
     let input = PathBuf::from(args.next().context(usage)?);
-    let output = PathBuf::from(args.next().context(usage)?);
+    let output = match args.next() {
+        Some(s) if s == "-o" => PathBuf::from(args.next().context(usage)?),
+        Some(s) => PathBuf::from(s),
+        None => input.with_extension("html"),
+    };
     ensure!(
         output.extension().is_some_and(|v| v == "html") && input != output,
         usage
@@ -59,6 +120,7 @@ pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Resul
         .prefix("yumark-")
         .tempdir_in(&parent)?;
     let temp = dir.path();
+    let assets = Assets { temp, dir: &parent };
     let html = if is_paper {
         let choices = args
             .map(|s| {
@@ -66,16 +128,17 @@ pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Resul
                     .map_err(|_| anyhow::anyhow!("expected UTF-8 choice"))
             })
             .collect::<Result<Vec<_>>>()?;
-        paper::build(&source, temp, &choices, initial.as_deref(), strip_source)?
+        paper::build(
+            &source,
+            assets,
+            &choices,
+            initial.as_deref(),
+            strip_source,
+            external,
+        )?
     } else {
         ensure!(args.next().is_none(), usage);
-        screen::build(
-            &source,
-            &input,
-            temp,
-            &parent,
-            mode.to_str().context(usage)?,
-        )?
+        screen::build(&source, &input, assets, mode, external)?
     };
     publish(temp, &output, html.as_bytes())
 }

@@ -135,7 +135,8 @@ Linux（x86_64）、macOS（Intel と Apple Silicon）、Windows 向けのアー
 コマンドラインのツールをソースからビルドするには、次を実行します。
 
 ```sh
-cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang
+cargo build --release --locked -p yu-core -p yumark-app --features yu-core/syntax,yu-core/pdf \
+    --bin yulang --bin yumark-app --example math_pdf
 ./target/release/yulang run examples/01_struct_with.yu
 ```
 
@@ -143,9 +144,48 @@ cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang
 yulang [run] [-o PATH] [--print-roots] FILE   プログラムを実行する
 yulang check [--types] FILE                   型検査し、pub な束縛の型を表示する
 yulang test FILE                              ファイル内のテストを実行する
+yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] PAGE.html]
+yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o] PAGE.html [CHOICE ...]]
 ```
 
 `-` を渡すと標準入力から読み、`-e SOURCE` で一行のプログラムを実行します。
+
+### HTML で公開する
+
+この版から作るアーカイブでは、`yulang` と同じ場所に `yumark-app` と `math_pdf` が入ります。
+展開したディレクトリで、次のように同梱の見本を試せます。
+組版用の書体が手元にない場合は、最後の例にフォント同梱版を使います。
+
+```sh
+bin/yulang web --precompute share/yulang/examples/web/variance.yu -o sphere.html
+bin/yulang web share/yulang/examples/web/latency.yu -o log.html
+logs=share/yulang/examples/config-file-text
+bin/yulang run "$logs/errors.yu" -- "$logs/events.txt"
+bin/yulang run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > report.html
+bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
+    threshold.html "7 ms" "30 ms" "41 ms" "42 ms" "50 ms" "80 ms"
+```
+
+`errors.yu` は `~"{stamp = ..}|{level = ..}|{message = ..}"` でファイルを 1 行ずつ読み、
+種別が `ERROR` の 2 行と件数を端末に表示します。本文の `|` もそのまま残ります。
+`report.yu` は 2 ファイルを集計し、最長の応答と最初のエラーを 1 ページの HTML にします。
+エラーの本文が載るので、公開前に内容を確認します。
+
+生成した HTML は JavaScript を切って最初の画面を読めます。
+`threshold.html` では応答時間の下限を動かすと、組版済みの棒グラフと分数が切り替わります。
+同じログの本文も編集できる `log.html` は、
+隣にできる `yumark-*.js` 2 つと一緒に配るか、`--standalone` を付けて 1 ファイルにまとめます。
+自由入力版は、コメントや画面に出ない初期値も含め、ソース全体が公開される前提で作ります。
+見本には公開できるデータを使います。読者が書き換えた内容はブラウザ内で処理します。
+
+配布先でインラインスクリプトを使えない場合は、`paper` や `web --precompute` に
+`--external-js` を付け、HTML と同じ場所に生成された JS も置きます。
+自由入力の `web --external-js` は HTTP(S) で配信し、同一オリジンの Worker で
+WebAssembly を実行できる環境が必要です。`--standalone` とは併用できません。
+
+ソースから組み立てるときは自由入力用に Rust の Wasm ターゲットが必要です。
+リポジトリの[ビルドと公開の手順](apps/yumark-app/web/README.md)では、同じ書式のログを
+コマンドラインでファイルから集計する例も紹介しています。
 
 ### 保存したプログラムを繰り返し実行する
 

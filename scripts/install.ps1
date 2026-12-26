@@ -160,10 +160,10 @@ try {
 
     $binDir = Join-Path $Prefix "bin"
     New-Item -ItemType Directory -Path $binDir -Force | Out-Null
-    foreach ($name in @("yulang.exe", "yulang-lsp.exe")) {
+    foreach ($name in @("yulang.exe", "yulang-lsp.exe", "yumark-app.exe", "math_pdf.exe")) {
         $source = Join-Path $packageRoot.FullName "bin/$name"
-        # Releases through preview.1 shipped only the CLI.
-        if ($name -eq "yulang-lsp.exe" -and -not (Test-Path -LiteralPath $source)) { continue }
+        # Older releases did not include all companion binaries.
+        if ($name -ne "yulang.exe" -and -not (Test-Path -LiteralPath $source)) { continue }
         $installed = Join-Path $binDir $name
         Copy-Item -LiteralPath $source -Destination $installed -Force -ErrorAction Stop
         Write-Output "Installed $name to $installed"

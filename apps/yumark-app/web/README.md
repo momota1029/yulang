@@ -2,18 +2,98 @@
 
 [球面の次元と分散](paper/main.yu)は、次元を選ぶと本文中の分数が変わる。
 [三角形の面積](paper/area.yu)では、底辺の分割数に合わせて階段の図、図の説明、面積の上下界が変わる。
-どちらも同じ原稿から通常の HTML と PDF を作れる。配布用の HTML は単独で開ける。
+[遅い応答は何割か](paper/threshold.yu)では、応答時間の下限に合わせてグラフと分数が変わる。
+いずれも同じ原稿から通常の HTML と PDF を作れる。紙面は既定では単独で開ける HTML になる。
 JavaScript を切っても初期値の紙面が読める。
 
 | 原稿と目的 | ビルド | ブラウザで行う処理 |
 | --- | --- | --- |
-| 組版済みの紙面で図や式を動かす | `yumark-app paper` | 事前に組んだ部分を差し替える |
-| ボタンで操作する小さなアプリ | `yumark-app web --precompute` | 事前に計算した画面に切り替える |
-| 自由入力を処理するアプリ | `yumark-app web` | 最初の編集かクリックで Wasm を読み込む |
+| 組版済みの紙面で図や式を動かす | `yulang paper` | 事前に組んだ部分を差し替える |
+| ボタンで操作する小さなアプリ | `yulang web --precompute` | 事前に計算した画面に切り替える |
+| 自由入力を処理するアプリ | `yulang web` | 最初の編集かクリックで Wasm を読み込む |
+
+## 配布版で試す
+
+この版の配布アーカイブを展開し、そのディレクトリで実行する。
+`bin` の中の `yulang`、`yumark-app`、`math_pdf` は同じ場所に置く。
+自由入力用の Wasm は `yumark-app` に含まれ、原稿の処理に Rust、Python、Node.js は要らない。
+組版に必要な書体もまとめて用意するには `yulang-with-fonts` を使う。
+
+```sh
+examples=share/yulang/examples
+bin/yulang web --precompute "$examples/web/variance.yu" -o sphere.html
+bin/yulang web "$examples/web/latency.yu" -o log.html
+bin/yulang web --standalone "$examples/web/book.yu" -o book.html
+bin/yulang paper "$examples/paper/panel.yu" panel.html "n = 2" "n = 100"
+```
+
+出力先を省くと、入力と同じ場所に拡張子を `.html` に変えたファイルを作る。
+出力先は `-o` を省いても指定できる。紙面に候補を渡すときは出力先を明記する。
+`yulang web --help` と `yulang paper --help` で引数を確認できる。
+
+### 同じログの書式をファイルから読む
+
+[画面で集計する例](../examples/latency.yu)と
+[ファイルから最長の応答時間を探す例](../../../examples/config-file-text/slowest.yu)は
+どちらも `~"GET /api/:resource took :duration ms{ending = ..}"` を使う。
+画面では入力した下限を変えて絞り込める。端末では `fold_lines` がファイルを
+分割して読み、名前を指定した順に各ファイルの集計を表示する。
+
+```sh
+logs=share/yulang/examples/config-file-text
+bin/yulang run "$logs/slowest.yu" -- "$logs/access.txt"
+```
+
+見本では 3 件、合計 120 ms、最長は `/api/orders` の 72 ms になる。
+
+### 同じ集計を紙面で動かす
+
+[ログ集計アプリ](../examples/latency.yu)の最初の 4 行を使って、
+応答時間の下限だけを変える紙面を組む。次の例では、0 から 80 ミリ秒まで
+1 ミリ秒刻みで、棒の色、割合を表す分数、合計時間をあらかじめ計算する。
+
+```bash
+bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
+    threshold.html {0..80}" ms"
+```
+
+POST の行を除いた 3 件のうち、41 ミリ秒以上は 2 件で合計 113 ミリ秒、
+42 ミリ秒以上は 1 件で合計 72 ミリ秒になる。ブラウザでは、選んだ値に対応する
+組版済みの差分に切り替える。`threshold.html` だけで配布でき、Wasm は使わない。
+ログの本文も書き換えたい場合は、先の `log.html` を使う。
+
+### 区切りのあるログから取り出す
+
+[区切りのあるログ](../../../examples/config-file-text/errors.yu)は
+`~"{stamp = ..}|{level = ..}|{message = ..}"` で最初の二つの `|` を探す。
+`10:01|ERROR|東京|注文失敗` なら本文は `東京|注文失敗` になる。
+`ERROR` を種別の欄だけで判定し、ファイルごとに該当行と件数を出力する。
+
+```sh
+logs=share/yulang/examples/config-file-text
+bin/yulang run "$logs/errors.yu" -- "$logs/events.txt"
+```
+
+### 集計した結果を HTML にする
+
+[レポートの原稿](../../../examples/config-file-text/report.yu)は二つのログを読み、
+応答時間の合計と最大値、エラーの件数と最初の本文を 1 ページにまとめる。
+集計はすべて発行時に済む。表示には JavaScript も Wasm も使わない。
+
+```sh
+logs=share/yulang/examples/config-file-text
+bin/yulang run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > report.html
+```
+
+この例では `fold_lines` で各ファイルを 1 回ずつ読む。
+`std::mark::html` で文字列を単独のブロックとして扱うと、その内容は組み立て済みの HTML として
+段落に入る。ログの本文には `recorded_line` を使い、`render_inline` が `<`、`>`、`&` を
+エスケープしてから段落を作る。公開前にリクエスト名とエラーの本文が公開可能か確認する。
 
 ## 同じ原稿から紙面を作る
 
-Rust を用意し、リポジトリのルートで実行する。HTML の作成と組版は Rust で行う。
+以下ではソースから組み立てるため、`yulang` が呼び出す `yumark-app` を直接使う。
+リポジトリのルートで実行する。HTML の作成と組版は Rust で行う。
 `math_pdf` は[組版用のフォント](../../../README.md#typeset-a-yumark-manuscript)を使う。
 フォント同梱版を展開した場合は、その中の `share/yulang/fonts` を
 `YUMARK_FONTS` に指定できる。この手順で Wasm は使わない。
@@ -62,7 +142,12 @@ target/release/yumark-app paper --slider "n = 24" "$paper/panel.yu" "$out/dimens
 ### 原稿から値を受け取る
 
 - ビルダーは候補ごとに空の作業ディレクトリを用意する。候補を改行なしの UTF-8 で
-  `yumark-choice.txt` に書き、通常の `math_pdf --html` を 1 回ずつ実行する。
+  `yumark-choice.txt` に書く。複数の候補を同梱の組版器で作るときは、
+  [発行処理](../src/publish/paper/render.rs)から `math_pdf --html-series` を 1 回起動する。
+  [組版セッション](../../../crates/yu-core/examples/math_pdf/session.rs)が原稿を読み直し、
+  検査済みのコードを再利用できる場合も、計算と組版はそれぞれのディレクトリでやり直す。
+  候補が一つ以下の場合や、`MATH_PDF` で別の組版器を指定した場合は、従来の
+  `math_pdf --html` を 1 回ずつ実行する。
   [値を読むコード](paper/values.yu)は `~"n = :digits"` と `to_int` で正の整数を取り出す。
   ファイルがない通常の組版では見本の初期値を 2 とする。
   このファイルの扱いは見本とビルダーの取り決めである。
@@ -109,15 +194,23 @@ target/release/yumark-app web --precompute "$app/examples/variance.yu" "$out/var
 [本](../examples/book.yu)では原稿を入力して章を追加できる。どちらも入力が決まってから計算する。
 最初のクリックか編集時にだけ、ブラウザが計算用のファイルを読み込む。Inbox の切り替えには不要である。
 
-次の準備はビルド環境で一度行う。Wizer 11.0.3 を単独で用意し、環境変数 `WIZER` に
-実行ファイルの場所を指定する。`PATH` に `wizer` があれば指定を省ける。
+ソースから使う場合、次の手順で配布版と同様に共通の Wasm を一度だけ組み込み、
+アプリごとに異なる状態を公開時に計算できる。実行環境は全アプリで共通である。
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --bin wasm-bindgen --version '=0.2.130' --locked
-export WIZER=/path/to/wizer
-cargo build --release --locked -p yumark-app --bin yumark-app
+RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$PWD=/yulang" cargo yumark-web >/dev/null
+target_dir="$(cd "${CARGO_TARGET_DIR:-target}" && pwd)"
+export YUMARK_WEB_RUNTIME="$target_dir/wasm32-unknown-unknown/yumark-web/examples/yumark_web.wasm"
+cargo build --release --locked -p yu-core -p yumark-app --features yu-core/syntax,yu-core/pdf \
+    --bin yulang --bin yumark-app --example math_pdf
 ```
+
+開発中は `YUMARK_WEB_RUNTIME` を設定せずに `yumark-app` をビルドしてもよい。
+この場合は、自由入力を使う HTML を作るたびにビルダーが `cargo yumark-web` で更新を調べる。
+配布用に組み込む場合は、ホストと同じ版から作った Wasm を指定する。ビルド時に一度圧縮し、
+アプリを公開する時にはこの圧縮済みのバイト列を使い回す。
+`CARGO_TARGET_DIR` を設定している場合は、以下の `target/release` を対応する出力先に読み替える。
 
 ```sh
 app=apps/yumark-app
@@ -133,32 +226,69 @@ target/release/yumark-app web --standalone "$app/examples/studio.yu" "$out/studi
 | `--precompute` | HTML 1 枚 | 事前計算した画面を切り替える |
 | オプションなし | HTML と隣の `yumark-code-*.js`、`yumark-app-*.js` | 最初の操作で 2 ファイルを取得し、Worker 内の Wasm で実行する |
 | `--standalone` | Wasm も含む HTML 1 枚 | 最初の操作で Worker を起動する。ファイル全体は最初から転送する |
+| `--external-js --precompute` | HTML と操作用 JS | HTML 内の画面を切り替える |
+| `--external-js` | HTML と操作用、共通コード、初期状態、Worker の JS 計 4 本 | 操作用 JS を先に読み、初回の操作で計算用の 3 本を読む |
 
 オプションなしで公開するときは、出力先のディレクトリをまとめて静的サーバーに置く。
 計算用のファイル名は内容で決まる。同じビルドの実行コードを同じ場所に置けば、ブラウザの HTTP キャッシュを再利用できる。
 先に計算用のファイルを置き、次に HTML を更新する。古い HTML を開いている人が後で操作する場合には、
 その版のファイルも必要になる。ビルダーは古い出力を削除しない。
 
+## インラインスクリプトを使わずに公開する
+
+配布先の Content Security Policy（CSP）が HTML 内の JavaScript を許可しない場合は、
+`--external-js` を指定する。新しいディレクトリに生成し、HTML と同じ場所に JS も置く。
+
+```sh
+examples=share/yulang/examples
+mkdir -p site
+bin/yulang paper --external-js --strip-source --slider "41 ms" \
+    "$examples/paper/threshold.yu" site/index.html "30 ms" "41 ms" "42 ms" "80 ms"
+bin/yulang web --external-js --precompute "$examples/web/variance.yu" site/variance.html
+```
+
+この二つは Wasm も Worker も使わない。最初の画面は HTML に残し、
+`yumark-events-*.js` が読めたときに操作を有効にする。紙面に選択肢がなければ JS は出力しない。
+組版とレイアウトにはインラインのスタイルを使う。サイトの CSP が同一オリジンのスクリプトと
+そのスタイルを許可することを確認する。
+
+自由入力の `bin/yulang web --external-js "$examples/web/latency.yu" site/log.html` は
+HTTP または HTTPS で配信する。ファイル名が `yumark-worker-*.js` の Worker を同じ場所から読み込む。
+ページの CSP では同一オリジンの Worker を、Worker の応答に付ける CSP では
+WebAssembly のコンパイルを許可する必要がある。例えば
+[検査用のサーバー](check/server.rs)は Worker の応答に限り
+`default-src 'none'; script-src 'wasm-unsafe-eval'` を使う。
+[Worker 自身に適用される CSP](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy#csp_in_workers)
+と [WebAssembly の制御](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src#unsafe_webassembly_execution)
+も参照。ホストの設定はビルダーから変更しない。
+
+ローカルのファイルから自由入力を使う場合は標準の分割出力か `--standalone` を使う。
+`--standalone` と `--external-js` は併用できない。
+
 ## 動作と制約
 
 - `yumark-app web` が扱うのは `yumark-app` の画面と操作を定義した単一ファイルである。
   原稿に `show_app` と `my tools()` を書く。通常の CLI スクリプトや組版用の原稿はそれぞれの出力先を使う。
-- 信頼できる公開用のソースから作る。Wizer は線形メモリを保存する。
+- 信頼できる公開用のソースから作る。ビルダーは初期実行後の線形メモリのうち、変わった部分を保存する。
   コメント、初期状態、埋め込んだデータを含め、ソース全体が配布先から読めるものとして扱う。
   事前計算したページも、まだ表示していない結果を含む。
-- Wasm 版では、ビルド時に型検査と初期実行を済ませる。操作ごとに同じ検査済みプログラムを実行し、
+- [ビルダー](../src/publish/wasm/snapshot.rs)はネイティブと Wasm の両方で型検査と初期実行を済ませる。
+  画面と版がバイト単位で一致し、Wasm のスタックが元の位置に戻った場合に HTML を出力する。
+  作業用のスタックは配布対象から外し、初期化中に解放する一時領域は圧縮前にゼロで埋める。
+  最初の操作時に [Worker](worker.js) が共通モジュールのメモリを必要なページ数まで広げ、
+  アプリごとに保存した部分を書き戻す。操作ごとに同じ検査済みプログラムを実行し、
   前後の画面の差分だけを DOM に反映する。アプリの内部計算には毎回実行する部分がある。
   入力は変換の確定を待ち、最後の入力から 100 ミリ秒後に送る。操作に失敗すると確定済みの画面を保つ。
 - 入力はブラウザ内で処理し、再読み込みすると初期状態に戻る。アプリは `Host::Preview` で動き、
   ファイル、時計、ネットワークには直接アクセスできない。公開用サーバーは静的ファイルを配信する。
 - JavaScript を無効にしても最初の画面を読める。Wasm 版の操作には Web Worker、
-  WebAssembly、`DecompressionStream("gzip")` などを使う。スクリプトや `blob:` Worker、
-  `data:` モジュールを制限するサイトでは、配布先の設定との適合を確認する。
+  WebAssembly、`DecompressionStream("gzip")` などを使う。スクリプト、Wasm、`blob:` Worker を
+  制限するサイトでは、配布先の設定との適合を確認する。
 
 ## ブラウザで検査する
 
 検査は一時ディレクトリに試料を生成し、Chromium の DevTools Protocol 経由で操作する。
-紙面には上の `math_pdf` と組版用フォント、アプリには Wasm のビルド環境が必要である。
+紙面には上の `math_pdf` と組版用フォント、アプリには組み込み用の Wasm かそのビルド環境が必要である。
 
 ```sh
 export CHROMIUM=/path/to/chromium
@@ -170,3 +300,5 @@ cargo test --locked --release -p yumark-app --test yumark_web -- --ignored --tes
 [アプリの検査](check.rs)は JavaScript 無効時の初期表示、オフラインでの操作、IME の確定、
 入力エラーからの復帰を調べる。さらに一時的なループバック接続で遅延読込、入力の競合、
 共通ファイルの再利用、取得失敗時の再試行を検査する。
+[外部スクリプトの検査](check/external.rs)では、ページでインラインスクリプトと
+`blob:` Worker を許可せずに、紙面と両方式のアプリを操作する。

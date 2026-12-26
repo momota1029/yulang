@@ -2,8 +2,8 @@
 // Nothing requests either resource until the first click or edit.
 async function loadRuntime() {
     try {
-        const [code, [source, head, tail]] = await Promise.all(runtimeParts.map(loadPart));
-        boot(source, [head, code, tail]);
+        const [[source, code], state] = await Promise.all(runtimeParts.map(loadPart));
+        boot(source, [code, state]);
     } catch {
         // Keep the first event and any newer drafts until the user can
         // fetch both parts. No worker has committed a change yet.

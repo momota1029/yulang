@@ -23,3 +23,24 @@ opt-level = 1
 # unoptimized even when the target's parser is built in release mode.
 [profile.release.package.yu-syntax]
 opt-level = 3
+
+# This host build dependency runs only when bundling the common Web
+# runtime. Avoid running the compressor at opt-level 0 during packaging.
+[profile.release.package.zopfli]
+opt-level = 3
+
+[profile.dev.package.zopfli]
+opt-level = 3
+
+# Only the application runtime ships to readers. Keep the native compiler,
+# typesetter and other WebAssembly targets on their existing profiles.
+[profile.yumark-web]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[profile.yumark-web.package.yu-syntax]
+opt-level = "z"

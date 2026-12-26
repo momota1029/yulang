@@ -1,0 +1,62 @@
+// yulang run report.yu -- access.txt events.txt > report.html
+// Stream the inputs. Only numeric totals, the longest request and the
+// first ERROR survive the fold. All log text goes into escaped text nodes.
+use std::text::parse::*
+use std::mark::format::*
+use std::mark::html::*
+
+// A plain string used as a whole block is already rendered in this
+// format. Escape the recorded line as text before wrapping it in a block.
+struct recorded_line(str)
+impl RenderBlock html recorded_line:
+    type effects = []
+    our f.render_block entry =
+        if entry.0 == "": ""
+        else: f.render_block(f.render_inline entry.0)
+
+my file(name:str) = std::text::path::of_bytes:std::text::str::to_bytes name
+my (access, events) = case args::get():
+    [] -> ("examples/config-file-text/access.txt", "examples/config-file-text/events.txt")
+    [left, right] -> (left, right)
+    _ -> builtin::abort "expected an access log and an event log"
+
+my request (count, total, peak, name) (line:str) = case line:
+    ~"GET /api/:resource took :duration ms{ending = ..}"
+        if ending == "\r\n" or ending == "\n" or ending == "" ->
+        case duration.to_int:
+            just ms if not (ms < 0) ->
+                if peak < ms: (count + 1, total + ms, ms, resource)
+                else: (count + 1, total + ms, peak, name)
+            _ -> (count, total, peak, name)
+    _ -> (count, total, peak, name)
+
+my event (count, first) (line:str) = case line:
+    ~"{stamp = ..}|{level = ..}|{message = ..}" if level == "ERROR" ->
+        if count == 0: (1, stamp + "　" + message.trim_end)
+        else: (count + 1, first)
+    _ -> (count, first)
+
+my (n, total, peak, name) = std::io::file::fold_lines (file access) (0, 0, -1, "") request
+my (errors, first) = std::io::file::fold_lines (file events) (0, "") event
+my summary =
+    if n == 0: "条件に合うリクエストはなかった。"
+    else: "%{n} 件、合計 %{total} ms。最も遅い応答は /api/%{name} の %{peak} ms だった。"
+my entry =
+    if errors == 0: "エラーは記録されていなかった。"
+    else: "エラーは %{errors} 件。最初の記録は次のとおり。"
+
+say "<!doctype html><html lang=ja><meta charset=utf-8>"
+say "<meta name=viewport content='width=device-width,initial-scale=1'><meta name=robots content=noindex>"
+say "<title>応答時間とエラーの記録</title>"
+say "<style>body{margin:3rem auto;padding:0 1rem;max-width:36em;color:#182737;line-height:1.95;overflow-wrap:anywhere;font-family:'Hiragino Mincho ProN','Yu Mincho',serif}p{margin:0 0 1.5rem}p:last-child{white-space:pre-wrap}</style>"
+say "<main>"
+say: (html {tag:0,}).render manuscript::get()
+say "</main></html>"
+
+...
+
+`GET /api/` で始まり、応答時間をミリ秒で読めた行を数えた。\summary;
+
+イベントの第 2 欄が `ERROR` の行だけを取り出した。\entry;
+
+\recorded_line(first)

@@ -152,7 +152,8 @@ on the [releases page](https://github.com/momota1029/yulang/releases).
 To build the command-line tool from source:
 
 ```sh
-cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang
+cargo build --release --locked -p yu-core -p yumark-app --features yu-core/syntax,yu-core/pdf \
+    --bin yulang --bin yumark-app --example math_pdf
 ./target/release/yulang run examples/01_struct_with.yu
 ```
 
@@ -160,9 +161,50 @@ cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang
 yulang [run] [-o PATH] [--print-roots] FILE   run a program
 yulang check [--types] FILE                   type-check, and print the types of pub bindings
 yulang test FILE                              run the tests in a file
+yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] PAGE.html]
+yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [[-o] PAGE.html [CHOICE ...]]
 ```
 
 `-` reads the program from standard input, and `-e SOURCE` runs a one-liner.
+
+### Publish HTML
+
+An archive built from this revision includes `yumark-app` and `math_pdf`
+beside `yulang`. From the unpacked directory, try the bundled examples
+with the following commands. Use the edition with fonts for the last one
+if you have no local typesetting fonts.
+
+```sh
+bin/yulang web --precompute share/yulang/examples/web/variance.yu -o sphere.html
+bin/yulang web share/yulang/examples/web/latency.yu -o log.html
+logs=share/yulang/examples/config-file-text
+bin/yulang run "$logs/errors.yu" -- "$logs/events.txt"
+bin/yulang run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > report.html
+bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
+    threshold.html "7 ms" "30 ms" "41 ms" "42 ms" "50 ms" "80 ms"
+```
+
+`errors.yu` reads the file line by line with `~"{stamp = ..}|{level = ..}|{message = ..}"`.
+It prints the two `ERROR` entries and their count in the terminal. The message
+keeps any further `|` characters. `report.yu` reads both files and writes a static HTML
+summary with the slowest request and the first error. Review the message before publishing it.
+
+The first screen is readable without JavaScript. In `threshold.html`, moving
+the slider switches between typeset charts and fractions. In `log.html`,
+you can also edit the log itself. Publish
+`log.html` and its two neighboring `yumark-*.js` files together, or add
+`--standalone` for one file. Anyone who receives a free-input app may be
+able to read its source and initial data, including comments and hidden values.
+Use public sample data. Edits in the browser stay local to the page.
+
+If your host blocks inline scripts, add `--external-js` to `paper` or
+`web --precompute` and serve the generated JavaScript beside the HTML.
+For free input, `web --external-js` needs HTTP(S) and permission to run
+WebAssembly in a same-origin worker. It cannot be combined with `--standalone`.
+
+Building from source requires the Rust Wasm target for free input.
+The repository's [build and deployment guide](apps/yumark-app/web/README.md)
+also shows how to parse the same log format from files in the terminal.
 
 ### Run a saved program again
 

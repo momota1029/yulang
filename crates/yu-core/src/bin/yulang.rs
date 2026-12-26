@@ -146,9 +146,46 @@ fn abbreviate(ty: &str) -> Option<String> {
     Some(format!("{}...", short[..end].trim_end()))
 }
 
+const USAGE: &str = "usage: yulang [run] [--lock] [-o PATH] [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE | yulang lock [--update] FILE | yulang realm install PATH [--version VERSION] | yulang movie [OPTIONS] FILE";
+
+// Keep the application host and its argument parser out of the compiler.
+// In particular, never search a project's working directory for a helper.
+#[cfg(not(target_family = "wasm"))]
+fn publish(args: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, String> {
+    let host = env::current_exe()
+        .map_err(|e| e.to_string())?
+        .with_file_name(format!("yumark-app{}", env::consts::EXE_SUFFIX));
+    let status = std::process::Command::new(&host)
+        .args(args)
+        .status()
+        .map_err(|e| format!("{}: {e}. Install the complete Yulang package or build yumark-app alongside yulang.", host.display()))?;
+    Ok(status
+        .code()
+        .and_then(|n| u8::try_from(n).ok())
+        .map_or(ExitCode::FAILURE, ExitCode::from))
+}
+
 fn run() -> Result<ExitCode, String> {
-    let mut args = env::args_os()
-        .skip(1)
+    let mut args = env::args_os().skip(1).peekable();
+    #[cfg(not(target_family = "wasm"))]
+    let count = args.len();
+    #[cfg(not(target_family = "wasm"))]
+    match args.peek().and_then(|s| s.to_str()) {
+        Some("web" | "paper") => return publish(args),
+        Some("--help" | "-h") if count == 1 => {
+            use std::io::Write;
+            if let Err(error) = writeln!(
+                io::stdout().lock(),
+                "{USAGE}\n       yulang web --help     Publish an interactive app\n       yulang paper --help   Typeset a Yumark article as HTML"
+            ) && error.kind() != io::ErrorKind::BrokenPipe
+            {
+                return Err(format!("stdout: {error}"));
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
+        _ => (),
+    }
+    let mut args = args
         .map(|arg| {
             arg.into_string()
                 .map_err(|_| "arguments must be UTF-8".to_string())
@@ -193,7 +230,7 @@ fn run() -> Result<ExitCode, String> {
         _ => Some("run".to_owned()),
     };
     let mut output = None;
-    let usage = "usage: yulang [run] [--lock] [-o PATH] [--print-roots] [--depth N] [--host native|unsupported|mock-server] [FILE | - | -e SOURCE | --eval SOURCE] [-- ARG...] | yulang check [--types | --types-full] FILE | yulang test FILE | yulang lock [--update] FILE | yulang realm install PATH [--version VERSION] | yulang movie [OPTIONS] FILE";
+    let usage = USAGE;
     let mut types = false;
     let mut full = false;
     let mut print = false;

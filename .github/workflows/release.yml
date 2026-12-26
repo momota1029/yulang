@@ -1,6 +1,6 @@
 name: release
 
-# Pushing a tag v* builds the CLI, LSP and VSIX for four targets, checks each archive and
+# Pushing a tag v* builds the CLI, app host, typesetter, LSP and VSIX for four targets, checks each archive and
 # the installers, and publishes a GitHub release. Running it by hand only
 # builds and checks; nothing is published.
 on:
@@ -37,6 +37,24 @@ jobs:
           path: fonts/
           if-no-files-found: error
 
+  runtime:
+    name: build the shared Yumark application runtime
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: rustup target add wasm32-unknown-unknown
+      - name: Build WebAssembly once for all host platforms
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$PWD=/yulang"
+          cargo yumark-web > /dev/null
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yumark-web-runtime
+          path: target/wasm32-unknown-unknown/yumark-web/examples/yumark_web.wasm
+          if-no-files-found: error
+
   editor:
     name: prepare paper editor
     runs-on: ubuntu-latest
@@ -65,7 +83,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    needs: [fonts, editor]
+    needs: [fonts, editor, runtime]
     name: build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -117,9 +135,19 @@ jobs:
           name: preview-fonts
           path: preview-fonts
 
-      - name: Build yulang and yulang-lsp
+      - uses: actions/download-artifact@v8
+        with:
+          name: yumark-web-runtime
+          path: runtime
+
+      - name: Build Yulang, the language server, app host and typesetter
         shell: bash
-        run: cargo build --release --locked -p yu-core -p yulang-lsp --features yu-core/syntax,yu-core/pdf --bin yulang --bin yulang-lsp --target "${{ matrix.target }}"
+        env:
+          YUMARK_WEB_RUNTIME: ${{ github.workspace }}/runtime/yumark_web.wasm
+        run: |
+          cargo build --release --locked -p yu-core -p yulang-lsp -p yumark-app \
+            --features yu-core/syntax,yu-core/pdf --bin yulang --bin yulang-lsp \
+            --bin yumark-app --example math_pdf --target "${{ matrix.target }}"
 
       - uses: actions/download-artifact@v8
         with:
@@ -183,11 +211,17 @@ jobs:
             Set-Content -LiteralPath $main -Value 'say: 6 * 7' -Encoding utf8
             $out = & (Join-Path $prefix "bin/yulang.exe") run $main
             if ($out -ne "42") { throw "unexpected output: $out" }
+            $web = Join-Path $env:RUNNER_TEMP "button app.html"
+            & (Join-Path $prefix "bin/yulang.exe") web --precompute apps/yumark-app/examples/variance.yu $web
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $web)) { throw "installed web publisher failed" }
+            if (-not (Test-Path (Join-Path $prefix "bin/math_pdf.exe"))) { throw "missing typesetter" }
             python -B scripts/lsp-smoke.py (Join-Path $prefix "bin/yulang-lsp.exe")
             if ($LASTEXITCODE -ne 0) { throw "installed language server failed" }
             ./scripts/uninstall.ps1 -Prefix $prefix -NoModifyPath
             if (Test-Path (Join-Path $prefix "bin/yulang.exe")) { throw "uninstall left yulang.exe" }
             if (Test-Path (Join-Path $prefix "bin/yulang-lsp.exe")) { throw "uninstall left yulang-lsp.exe" }
+            if (Test-Path (Join-Path $prefix "bin/yumark-app.exe")) { throw "uninstall left yumark-app.exe" }
+            if (Test-Path (Join-Path $prefix "bin/math_pdf.exe")) { throw "uninstall left math_pdf.exe" }
             Write-Output "PowerShell install and uninstall ok"
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue

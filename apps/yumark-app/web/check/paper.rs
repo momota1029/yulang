@@ -16,6 +16,7 @@ fn published_papers() -> Result<()> {
         ("main", [2, 10, 100, 1000]),
         ("panel", [2, 10, 100, 1000]),
         ("area", [2, 4, 8, 16]),
+        ("threshold", [7, 41, 42, 80]),
     ] {
         exercise(&mut live, &mut reference, source, values)
             .with_context(|| format!("paper/{source}.yu"))?;
@@ -43,7 +44,13 @@ fn exercise(
         })
         .canonicalize()
         .context("build math_pdf or set MATH_PDF")?;
-    let labels = values.map(|n| format!("n = {n}"));
+    let labels = values.map(|n| {
+        if name == "threshold" {
+            format!("{n} ms")
+        } else {
+            format!("n = {n}")
+        }
+    });
     let path = |i: usize| root.join(format!("static-{i}.html"));
     let buttons = root.join("buttons.html");
     let range = root.join("slider.html");
@@ -107,6 +114,19 @@ fn exercise(
                     ))? == true
                 );
                 json!([[n - 1, 2 * n], [n + 1, 2 * n], [1, n]])
+            } else if name == "threshold" {
+                let (count, sum) = [(3, 120), (2, 113), (1, 72), (0, 0)][i];
+                // N(t) is the complete numerator, including its argument.
+                let terms = live.eval(
+                    r#"(() => {
+                        const rows = [...document.querySelectorAll('.equations')].at(-1);
+                        const [ratio, total] = rows.querySelectorAll('.rhs');
+                        return [ratio.querySelector('mfrac').firstElementChild.textContent,
+                                Number(total.querySelector('mn').textContent)];
+                    })()"#,
+                )?;
+                ensure!(terms == json!([format!("N({n})"), sum]), "{terms}");
+                json!([[count, 3]])
             } else {
                 json!([[1, n + 1], [n, n + 1], [1, n + 1]])
             };

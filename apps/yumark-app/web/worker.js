@@ -1,31 +1,51 @@
-// The packer supplies the matching bindgen module as a data URL.
-self.onmessage = async ({data: parts}) => {
+// The publisher has already checked, initialized and compared this
+// instance with the HTML. Only its changed memory travels with the app.
+function inflate(encoded, type) {
+    const bytes = Uint8Array.fromBase64
+        ? Uint8Array.fromBase64(encoded)
+        : Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0));
+    // A worker on a file: page can read the bytes directly. Going
+    // through a Blob stream here fails with NotReadableError on WebKit.
+    const body = new Response(bytes).body.pipeThrough(new DecompressionStream("gzip"));
+    return new Response(body, {headers: {"Content-Type": type}});
+}
+
+function restore(memory, image) {
+    const ranges = new DataView(image);
+    const pages = ranges.getUint32(0, true);
+    memory.grow(pages - memory.buffer.byteLength / 65536);
+    const heap = new Uint8Array(memory.buffer);
+    for (let i = 4; i < image.byteLength;) {
+        const offset = ranges.getUint32(i, true);
+        const length = ranges.getUint32(i + 4, true);
+        i += 8;
+        heap.set(new Uint8Array(image, i, length), offset);
+        i += length;
+    }
+}
+
+self.onmessage = async ({data: [code, state]}) => {
     try {
-        const {default: start, dispatch} = await import(runtime);
-        // Compile while decompressing. The common code and the two
-        // ends of the app image form one unmodified WebAssembly binary.
-        const stream = new ReadableStream({
-            async start(controller) {
-                for (const encoded of parts) {
-                    const bytes = Uint8Array.fromBase64
-                        ? Uint8Array.fromBase64(encoded)
-                        : Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0));
-                    const body = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-                    for await (const chunk of body) controller.enqueue(chunk);
-                }
-                controller.close();
-            },
-        });
-        const response = new Response(stream, {headers: {"Content-Type": "application/wasm"}});
-        await start({module_or_path: response});
-        self.onmessage = ({data: {revision, id, value}}) => {
+        const [{instance}, image] = await Promise.all([
+            WebAssembly.instantiateStreaming(inflate(code, "application/wasm")),
+            inflate(state, "application/octet-stream").arrayBuffer(),
+        ]);
+        const {memory, yumark_buffer: buffer, yumark_dispatch: dispatch} = instance.exports;
+        restore(memory, image);
+        const encoder = new TextEncoder();
+        const decoder = new TextDecoder("utf-8", {fatal: true});
+        self.onmessage = ({data}) => {
             try {
-                self.postMessage(JSON.parse(dispatch(BigInt(revision), id, value)));
+                const bytes = encoder.encode(JSON.stringify(data));
+                const input = buffer(bytes.length);
+                new Uint8Array(memory.buffer, input, bytes.length).set(bytes);
+                const length = dispatch();
+                const output = buffer(length);
+                const reply = decoder.decode(new Uint8Array(memory.buffer, output, length));
+                self.postMessage(JSON.parse(reply));
             } catch (e) {
-                // A rejected operation leaves both the revision and the
-                // screen in place. A Wasm trap cannot be resumed safely.
-                if (typeof e !== "string") throw e;
-                self.postMessage({error: e});
+                // A Wasm trap, unlike a rejected operation, cannot be resumed.
+                self.postMessage({fatal: String(e)});
             }
         };
         self.postMessage({ready: true});

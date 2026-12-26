@@ -13619,6 +13619,8 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Manuscript.Bindings.sound
 #print axioms Yulang.UnifiedInference.QualifiedExecution.Manuscript.Dispatch.sound
 #print axioms Yulang.ScreenPublication.replay
+#print axioms Yulang.ScreenPublication.Memory.read_changes
+#print axioms Yulang.ScreenPublication.Memory.resume
 #print axioms Yulang.DirectDictionary.exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.closed
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.uniform

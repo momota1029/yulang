@@ -82,7 +82,7 @@ impl App {
     }
 
     /// The same initial frame is encoded by the native publisher and by
-    /// Wizer. Stable field order permits a byte-for-byte build-time check.
+    /// the Wasm instance. Stable field order permits a byte-for-byte build-time check.
     pub fn screen_json(&self) -> Result<String, String> {
         #[derive(serde::Serialize)]
         struct Initial<'a> {
