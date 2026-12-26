@@ -250,3 +250,39 @@ say pic.contents"#,
     assert!(sprite.contains("M 79.0 59.0 L 81.0 59.0 L 81.0 61.0"));
     assert!(hud.contains("M 0.0 0.0 L 5.0 0.0 L 5.0 5.0"));
 }
+
+#[test]
+fn scenes_pass_the_returned_state_to_the_next_frame_in_the_same_window() {
+    let mut frames = 0;
+    let output = play(
+        r#"use std::game::*
+enum screen_state = title | flying int | result_screen int
+use screen_state::*
+scenes 200 120 title: \(f,s) ->
+    background f: ink 20 30 40
+    case s:
+        title ->
+            say "title"
+            if pressed f "space": flying 0 else: title
+        flying n ->
+            say "flight %{n}"
+            if n == 0: flying 1 else: result_screen n
+        result_screen n ->
+            say "score %{n}"
+            title"#,
+        move |request| match request {
+            "open 200 120" | "close" => String::new(),
+            "frame" if frames == 5 => "closed".into(),
+            "frame" => "0".into(),
+            "poll" | "hover" => "-1 -1".into(),
+            "keys" if frames == 0 => "\tspace\tspace".into(),
+            "keys" => "\t\t".into(),
+            picture => {
+                assert!(picture.starts_with("present 200.0 120.0\t"));
+                frames += 1;
+                String::new()
+            }
+        },
+    );
+    assert_eq!(output, "title\nflight 0\nflight 1\nscore 1\ntitle\n");
+}
