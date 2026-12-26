@@ -35,6 +35,11 @@ fn main() {
     assert!(file.syntax_diagnostics().unwrap().is_empty());
     assert_eq!(file.green().to_string(), &*src);
     let lib = Prelude::standard().unwrap();
+    let division = include_str!("numeric/division.yu").trim_end();
+    let answer = |n: i64| {
+        let sum = (1..=n).map(|i| i / -7 + (-i) % 13).sum::<i64>();
+        format!("{sum}\n")
+    };
     let cases = [
         (
             r#"my xs = (0..<8192).fold [] (\acc i -> [i] + acc)
@@ -48,16 +53,7 @@ say: (builtin::length xs, xs[0], xs[8191])"#,
 say: sum 0 [..(1..8192)]"#,
             format!("{}\n", 8192 * 8193 / 2),
         ),
-        (
-            r#"my checksum (n:int) (acc:int):int =
-    if n == 0: acc
-    else: checksum (n - 1) (acc + std::int::div n (-7) + builtin::int_mod (-n) 13)
-say: checksum 60000 0"#,
-            format!(
-                "{}\n",
-                (1i64..=60000).map(|n| n / -7 + (-n) % 13).sum::<i64>()
-            ),
-        ),
+        (division, answer(60000)),
         (
             r#"my walk (n:int) (x:float) =
     if n == 0: x
@@ -82,6 +78,17 @@ say: run 60000"#,
         let p = lib.compile_cps_program_at(source.into(), None).unwrap();
         (p, expected)
     });
+    // Optional extra programs start after the two syntax cases. Build
+    // them and compute their independent integer answers before timing.
+    let extra: Vec<_> = std::env::args()
+        .skip(1)
+        .map(|length| {
+            let n: i64 = length.parse().unwrap();
+            let src = division.replace("60000", &length);
+            let program = lib.compile_cps_program_at(src.into(), None).unwrap();
+            (program, answer(n))
+        })
+        .collect();
     let mut out = io::stdout().lock();
     writeln!(out, "ready").unwrap();
     out.flush().unwrap();
@@ -101,7 +108,11 @@ say: run 60000"#,
                     black_box(parse());
                 }
                 _ => {
-                    let (program, expected) = &programs[idx];
+                    let (program, expected) = if idx >= 8 {
+                        &extra[idx - 8]
+                    } else {
+                        &programs[idx]
+                    };
                     let bytes = program.run(131072).unwrap();
                     assert_eq!(bytes, expected.as_bytes());
                 }

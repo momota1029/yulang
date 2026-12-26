@@ -12,6 +12,8 @@ sys.path.insert(0, str(HERE.parents[2] / "tools/script-time"))
 from compare import collect, summarize
 
 CASES = dict(prepend=1, init=1, division=4, float=4, swap=4, fib=4, header=1000, parse=12)
+# Iterations per sample for each logical length, including the short-run boundary.
+LENGTHS = {"48": 512, "6000": 64, "600000": 8}
 
 
 def build(release, target, source=HERE / "measure.rs"):
@@ -28,8 +30,13 @@ def build(release, target, source=HERE / "measure.rs"):
 
 
 def measure(worker, case):
-    count = CASES[case]
-    print(list(CASES).index(case), count, file=worker.stdin, flush=True)
+    if case in LENGTHS:
+        index = len(CASES) + list(LENGTHS).index(case)
+        count = LENGTHS[case]
+    else:
+        index = list(CASES).index(case)
+        count = CASES[case]
+    print(index, count, file=worker.stdin, flush=True)
     cpu, elapsed = map(int, worker.stdout.readline().split())
     return dict(ns=cpu, wall_ns=elapsed, iterations=count)
 
@@ -39,9 +46,13 @@ def main():
     parser.add_argument("old", type=Path)
     parser.add_argument("new", type=Path)
     parser.add_argument("cpu", type=int)
-    parser.add_argument("--scalar", action="store_true", help="only compare scalar calls")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--scalar", action="store_true", help="only compare scalar calls")
+    group.add_argument("--lengths", action="store_true", help="vary the signed division loop length")
     args = parser.parse_args()
     cases = ["division", "float", "swap", "fib"] if args.scalar else list(CASES)
+    if args.lengths:
+        cases = list(LENGTHS)
 
     def run_case(worker, case, _):
         return measure(worker, cases[case])
@@ -52,7 +63,9 @@ def main():
         for name, release in [("baseline", args.old), ("candidate", args.new)]:
             binaries[name] = Path(directory) / name
             build(release, binaries[name])
-        rows = collect(binaries, args.cpu, cases, 1, measure=run_case)
+        rows = collect(binaries, args.cpu, cases, 1,
+                       args=cases if args.lengths else (),
+                       measure=run_case, pairs=5 if args.lengths else None)
     for r in rows:
         r["count"] = r.pop("iterations")
         print(json.dumps(r))
