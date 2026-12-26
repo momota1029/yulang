@@ -1,3 +1,7 @@
+my lazy infix (otherwise) like (or) = \(action: () -> [key_err] _) -> \fallback ->
+    catch action():
+        key_err::missing _, _ -> fallback()
+
 my lazy infix (returns) like (assert_eq) = checks::returning key_err::wrap
 
 use mod checks::raises
@@ -11,9 +15,7 @@ my lookup key = case key:
     "root" -> fail key_err::denied key
     _ -> fail key_err::missing key
 
-my with_default key = catch lookup key:
-    key_err::missing _, _ -> 0
-    value -> value
+my with_default key = lookup key otherwise 0
 
 my missing key =
     my accepts issue = case issue:

@@ -302,6 +302,80 @@ my delayed n = if n == 0: 42 else: fail db_err::timeout n
 "#;
 
 #[test]
+fn otherwise_only_forces_the_fallback_once_for_a_missing_key() {
+    let cases = r#"
+my read key =
+    say key
+    lookup key
+
+my find key = key_err::wrap: read key otherwise read "backup"
+say: find "home"
+say: find "lost"
+say: find "root"
+say: db_err::wrap: delayed 1 otherwise 0
+say: db_err::wrap: key_err::wrap: lookup "lost" otherwise delayed 2
+"#;
+    let out = with_checks("run", &format!("{ERRORS}{DATABASE}{cases}"));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        concat!(
+            "home\nok 42\n",
+            "lost\nbackup\nerr(missing \"backup\")\n",
+            "root\nerr(denied \"root\")\n",
+            "err(timeout 1)\nerr(timeout 2)\n",
+        )
+    );
+}
+
+#[test]
+fn otherwise_can_translate_missing_without_relabeling_denied() {
+    let cases = r#"
+error config_err:
+    required str
+    key from key_err
+
+my read name = config_err::wrap:
+    lookup name otherwise fail config_err::required name
+
+say: read "home"
+say: read "lost"
+say: read "root"
+"#;
+    let out = with_checks("run", &format!("{ERRORS}{cases}"));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        out.stdout,
+        b"ok 42\nerr(required \"lost\")\nerr key(denied \"root\")\n"
+    );
+}
+
+#[test]
+fn otherwise_composes_with_returns_and_raises_without_extra_parentheses() {
+    let cases = r#"    my retry = lookup "lost" otherwise lookup "home" returns 42
+    my exhausted = lookup "lost" otherwise lookup "backup" raises missing "backup"
+    my name = (lookup "lost").debug otherwise "anonymous" returns "anonymous"
+    my chained = lookup "lost" otherwise lookup "backup" otherwise 20 + 1 returns 21
+    my wrong = lookup "lost" otherwise lookup "root" returns 42
+"#;
+    let out = with_checks("test", &format!("{ERRORS}{cases}"));
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert_eq!(out.stdout, b"test result: 9 passed; 1 failed\n", "{text}");
+    assert!(text.contains("FAIL keys::wrong\n"), "{text}");
+    assert!(text.contains(r#"expected 42, got denied "root""#), "{text}");
+    assert!(text.contains(cases.lines().last().unwrap()), "{text}");
+}
+
+#[test]
 fn returns_compares_different_result_types_and_reports_unexpected_errors() {
     // The local operator must also typecheck when all its uses are skipped.
     let checked = with_checks("check", ERRORS);

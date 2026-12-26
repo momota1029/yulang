@@ -33,10 +33,46 @@ mod test keys:
 通常実行では両辺を評価しない。テストでは先に右辺を一度評価し、得た `wrap` の中で左辺を一度実行する。
 正常終了なら失敗、エラーなら `accepts` で種類と引数を調べる。`label` は失敗時の表示に使う。
 
+## 見つからないときだけ別の式を試す
+
+2026-12-26 のユーザー決定に従い、鍵の作例では回復するエラーの種類を `otherwise` の定義に置く。
+
+```yulang
+my lazy infix (otherwise) like (or) = \(action: () -> [key_err] _) -> \fallback ->
+    catch action():
+        key_err::missing _, _ -> fallback()
+
+my with_default key = lookup key otherwise 0
+```
+
+左辺を一度実行し、値が見つかればそのまま返す。`[key_err]` は左辺から届く操作を
+`catch` に見せる。腕を書いた `missing` のときだけ右辺を一度実行し、`denied` は外側へ渡す。
+右辺で起きた `missing` も外側に届くので、どの鍵まで探したかをテストできる。
+
+```yulang
+mod test retry:
+    my found = lookup "lost" otherwise lookup "home" returns 42
+    my exhausted = lookup "lost" otherwise lookup "backup" raises missing "backup"
+```
+
+`like (or)` で指定した結合力では、`otherwise` までが `returns` や `raises` の左辺になる。
+右辺に `fail` を書くと、必須の設定が見つからない場合だけエラーを変換できる。
+
+```yulang
+error config_err:
+    required str
+    key from key_err
+
+my read name = config_err::wrap:
+    lookup name otherwise fail config_err::required name
+```
+
+`read "lost"` は `required "lost"`、`read "root"` は `key` に包んだ `denied "root"` を
+それぞれ `err` で返す。[CLI の検査](../../crates/yu-core/tests/cli_test_runner.rs)では評価順と両方のエラーを調べる。
+
 ## 戻り値の期待値
 
-同じ作例の `with_default` は `catch` で `missing` だけを 0 に置き換える。
-`denied` は呼び出し側に残る。正常な戻り値を期待する場合にも、このエラーをどう扱うかを指定する。
+`with_default` では `denied` が呼び出し側に残る。正常な戻り値を期待する場合にも、このエラーをどう扱うかを指定する。
 鍵の作例では、ファイル先頭で局所的な演算子 `returns` に `key_err::wrap` を渡す。
 
 ```yulang
@@ -84,6 +120,10 @@ mod test keys:
 左右を結合力でまとめた後の `a op b` は、通常なら `(f a) b`、遅延なら
 `(f (\() -> a)) (\() -> b)` に対応する。後者で引数の計算が走るのは本体がその関数を呼ぶときである。
 必要な計算は既存の関数抽象と適用で表せる。構文木からの変換、結合力の選択、Rust の評価との対応は未証明。
+
+`otherwise` の `catch` は [SignatureRequests.Tree.shallowHandle](../../lean/Yulang/SignatureRequests.lean) に対応する。
+通常の値はそのまま返す。`missing` の腕は継続を再開せずに右辺を呼び、その結果を返す。
+腕の本体に同じハンドラをかけ直さないため、右辺の失敗は外側に届く。
 
 `raises` と `returns` の左辺を受ける `() -> [_] _` は[章5.4–5.5](../../spec/05-effects.md)の
 コールバックの指定である。処理する操作は `E::wrap` で決まる。
