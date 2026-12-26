@@ -219,6 +219,37 @@ mod tests {
     }
 
     #[test]
+    fn short_fields_keep_pair_order_and_round_once_for_every_decimal_position() {
+        for digits in ["01234567", "91827364", "99999999", "00000000"] {
+            for sign in ["", "-", "+"] {
+                for n in 1..=8 - sign.len() {
+                    for i in sign.len()..=sign.len() + n {
+                        let mut s = format!("{sign}{}", &digits[..n]);
+                        if i < s.len() {
+                            s.replace_range(i..=i, ".");
+                        }
+                        let actual = short::parse(s.as_bytes()).map(f64::to_bits);
+                        let expected = extended(&s).map(|(x, _)| x.to_bits());
+                        assert_eq!(actual, expected, "{s:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn required_mixes_signed_integers_decimals_and_extended_fields() {
+        let fields = ["7", "-0", "+.01", "12345678", "-9.8125", "3.", "2.5e-5"];
+        let parsed = required(fields.into_iter().map(Some)).unwrap();
+        let expected = fields.map(|s| extended(s).unwrap().0.to_bits());
+        assert!(parsed.into_iter().map(f64::to_bits).eq(expected));
+        for missing in ["", "NA", "12..3"] {
+            let items = ["-3", "5.25", missing, "9"];
+            assert!(required(items.into_iter().map(Some)).unwrap().is_empty());
+        }
+    }
+
+    #[test]
     fn a_miss_discards_the_whole_column() {
         for s in [
             " ",
