@@ -55,7 +55,46 @@ fn buffer<T>(m: usize, n: usize) -> Run<Vec<T>> {
     Ok(v)
 }
 
+fn unpack(words: &[i64]) -> Run<Vec<f64>> {
+    let mut values = buffer(words.len(), 1)?;
+    values.extend(words.iter().map(|&bits| f64::from_bits(bits as u64)));
+    Ok(values)
+}
+
 impl Column {
+    fn real_vector(input: &V) -> Run<Option<Self>> {
+        let V::List(skip, seq) = input else {
+            return Ok(None);
+        };
+        let range = *skip as usize..seq.len();
+        // An empty list supplies no numeric evidence to Column::new.
+        if range.is_empty() {
+            return Ok(None);
+        }
+        let values = match seq.storage() {
+            Sequence::Packed(data) => {
+                let Some((Base::Float, words)) = data.vector() else {
+                    return Ok(None);
+                };
+                unpack(words.get(range).ok_or(Invalid)?)?
+            }
+            // A single float already fixes the whole column's representation.
+            // Keep the ordinary rounding path for large integers and rationals.
+            Sequence::Flat(xs, _) if matches!(xs.get(range.start), Some(V::Float(_))) => {
+                let mut values = buffer(range.len(), 1)?;
+                for x in xs.range(range) {
+                    values.push(match x.exact_real() {
+                        Some(v) => v,
+                        None => number(x.clone().scalar()?)?,
+                    });
+                }
+                values
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(Self::Float(values)))
+    }
+
     fn floats(&self) -> Run<Cow<'_, [f64]>> {
         Ok(match self {
             Self::Float(xs) => Cow::Borrowed(xs),
@@ -105,10 +144,20 @@ impl Array {
 
     pub(in super::super) fn build(input: &V, matrix: bool) -> Run<V> {
         let (rows, cols) = if matrix {
+            if let Some((width, words)) = input.real_rows()
+                && !words.is_empty()
+            {
+                let data = Column::Float(unpack(words)?);
+                return Ok(Self::pack(words.len() / width, Some(width), data));
+            }
             let (m, n) = rect(input, "matrix rows have different lengths")?;
             (m, Some(n))
         } else {
-            (input.len()?, None)
+            let rows = input.len()?;
+            if let Some(data) = Column::real_vector(input)? {
+                return Ok(Self::pack(rows, None, data));
+            }
+            (rows, None)
         };
         let mut data = buffer(rows, cols.unwrap_or(1))?;
         let mut extend = |row: &V| -> Run<()> {
@@ -228,11 +277,10 @@ impl Array {
             return Ok(V::list(VecDeque::new(), Elements::Plain));
         }
         let flatten = |a: &V, len: usize| -> Run<Vec<f64>> {
-            let mut values = buffer(len, w)?;
             if let Some((_, words)) = a.real_rows() {
-                values.extend(words.iter().map(|&bits| f64::from_bits(bits as u64)));
-                return Ok(values);
+                return unpack(words);
             }
+            let mut values = buffer(len, w)?;
             for i in 0..len {
                 let row = a.at(i)?;
                 for j in 0..w {

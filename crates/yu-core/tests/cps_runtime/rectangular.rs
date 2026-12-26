@@ -207,3 +207,59 @@ say: run read"#;
     assert_eq!(first, b"11\n");
     assert_eq!(first, next);
 }
+
+#[test]
+fn dense_products_use_only_the_visible_rows_and_row_elements() {
+    let src = r#"my middle xs = case xs:
+    [_, ..inside, _] -> inside
+    _ -> []
+my rows = (0..<41).map: \i -> (0..<5).map: \j -> 1.0*(i+j)
+my a = mat (middle rows)
+my x = vec (rows[0])
+say: a * x
+say: vec (middle (rows[12]))
+say rows[40]"#;
+    let products = (1..40)
+        .map(|i| format!("{}.0", 10 * i + 30))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let stats = check(
+        src,
+        &format!("vec [{products}]\nvec [13.0, 14.0, 15.0]\n[40.0, 41.0, 42.0, 43.0, 44.0]\n"),
+    );
+    assert!(stats.grouped_steps >= 41 * 5);
+}
+
+#[test]
+fn a_dense_vector_keeps_both_slice_ends_and_the_source() {
+    let src = r#"my xs = (0..<1026).map: \i -> 1.0*i
+my inside = case xs:
+    [_, ..ys, _] -> ys
+    _ -> []
+my v = vec inside
+say: dot v v
+say: (xs[0],xs[1025])"#;
+    let sum: i64 = (1_i64..=1024).map(|i| i * i).sum();
+    let stats = check(src, &format!("{sum}.0\n(0.0, 1025.0)\n"));
+    assert!(stats.grouped_steps > 0);
+}
+
+#[test]
+fn a_float_leading_vector_keeps_signed_zero_and_rounds_mixed_values_once() {
+    check(
+        r#"say: vec [-0.0,2,1/2,9007199254740993]"#,
+        "vec [-0.0, 2.0, 0.5, 9007199254740992.0]\n",
+    );
+}
+
+#[test]
+fn a_qr_update_borrows_the_same_bounded_rectangle_as_a_dense_product() {
+    let src = r#"my rows = (0..<41).map: \i -> (0..<2).map: \j -> 1.0*(i+j)
+my inside = case rows:
+    [_, ..ys, _] -> ys
+    _ -> []
+say: qr_update [[0.0,0.0]] inside
+say rows[40]"#;
+    let stats = diff(&Prelude::standard().unwrap(), src, None, None);
+    assert!(stats.grouped_steps >= 41 * 2);
+}

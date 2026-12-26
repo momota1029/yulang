@@ -62,11 +62,14 @@ impl V {
         let Sequence::Packed(Packed {
             base: Base::Float,
             storage: Storage::Rows(data, width),
-        }) = &**sequence
+        }) = sequence.storage()
         else {
             return None;
         };
-        Some((width.get(), &data[*skip as usize * width.get()..]))
+        // Prefix bounds and offsets count rows, not scalar slots.
+        let width = width.get();
+        let rows = *skip as usize * width..sequence.len() * width;
+        Some((width, data.get(rows)?))
     }
 }
 
