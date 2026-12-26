@@ -413,7 +413,7 @@ impl Driver<'_> {
         // the constructor representation intact until this elimination site.
         let payload = payload.unwrap_or_else(|| Rc::new(Data::unit()));
         let test_payload = !matches!(&*payload, Data::Tuple(xs) if xs.is_empty())
-            && patterns::text_in_payload(arms);
+            && patterns::tested_payload(arms);
         let mut projected = Vec::new();
         let mut guarded = Vec::new();
         for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {

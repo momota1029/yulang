@@ -373,7 +373,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         if matches!(tag, Tag::Enum(key) if self.types.product_patterns(key.owner) || self.attached.variants.contains_key(&tag))
-            || super::super::super::patterns::text_in_payload(arms)
+            || super::super::super::patterns::tested_payload(arms)
         {
             return self.product_case(env, tag, payload, arms, site);
         }
@@ -424,10 +424,15 @@ impl Driver<'_> {
                 }
                 continue;
             } else if let Tag::Enum(key) = &tag {
-                let resolved = self
-                    .types_at(&head)
-                    .resolve(&head, None)?
-                    .ok_or_else(|| error(&head, Cause::Unknown(first.clone())))?;
+                let Some(resolved) = self.types_at(&head).resolve(&head, None)? else {
+                    // §3b.2. A bare name that was not opened binds the
+                    // entire value. Use the matrix path to share that
+                    // binding with its guard and body.
+                    if next.is_none() && !matches!(first.as_str(), "true" | "false") {
+                        return self.product_case(env, tag, payload, arms, site);
+                    }
+                    return Err(error(&head, Cause::Unknown(first)));
+                };
                 if resolved.owner != key.owner {
                     return Err(error(&head, Cause::WrongEnum));
                 }

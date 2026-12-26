@@ -54,6 +54,79 @@ fn destructuring_distinguishes_bindings_from_constructor_named_functions() {
 }
 
 #[test]
+fn a_bare_unopened_name_binds_the_enum_and_warns_only_on_later_arms() {
+    let source = r#"enum color = red | green | blue
+my c = color::blue
+case c:
+    red -> "r"
+    green -> "g"
+    blue -> "b""#;
+    let program = compile(source).unwrap();
+    assert_eq!(program.run(&mut Vec::new(), 100).unwrap(), ["\"r\""]);
+    let unreachable: Vec<_> = program
+        .warnings()
+        .iter()
+        .map(|warning| {
+            assert!(warning.message.contains("unreachable") && warning.message.contains("red"));
+            &source[warning.range.clone()]
+        })
+        .collect();
+    assert_eq!(unreachable, ["green", "blue"]);
+    for (arms, expected) in [
+        (
+            "case color::blue: red -> case red: color::blue -> 1, _ -> 2",
+            "1",
+        ),
+        (
+            "case color::blue: red if false -> 1, color::blue -> 2, color::red -> 3",
+            "2",
+        ),
+        ("case color::blue: color::red -> 1, color::blue -> 2", "2"),
+        ("use color::*\ncase color::blue: red -> 1, blue -> 2", "2"),
+        ("case opt::just 2: nil -> 1, just x -> x", "2"),
+    ] {
+        let src = format!("enum color = red | blue\n{arms}");
+        let program = compile(&src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        assert!(
+            program.warnings().is_empty(),
+            "{src}: {:?}",
+            program.warnings()
+        );
+        assert_eq!(
+            program.run(&mut Vec::new(), 100).unwrap(),
+            [expected],
+            "{src}"
+        );
+    }
+    let e = compile("enum color = red | blue\nred").err().unwrap();
+    assert_eq!(e.cause, Cause::Unknown("red".into()));
+}
+
+#[test]
+fn tagged_scalar_payloads_test_and_cover_the_value_behind_a_name() {
+    let src = "my f x = case x: :flag true -> 1, :flag false -> 0\n\
+               my yes = :flag true\nmy no = :flag false\n(f yes, f no)";
+    assert_eq!(run(src).0, ["(1, 0)"]);
+    assert_eq!(
+        run("my x = :flag false\ncase x: :flag true -> 1, _ -> 2").0,
+        ["2"]
+    );
+    assert_eq!(
+        run("my x = :num 4\ncase x: :num 0..2 -> 1, :num v -> v + 2").0,
+        ["6"]
+    );
+    for arms in [
+        ":flag true -> 1",
+        ":flag true if true -> 1, :flag false -> 0",
+        ":flag false -> 0, :flag false -> 1",
+    ] {
+        let src = format!("my x = :flag true\ncase x: {arms}");
+        let e = compile(&src).err().expect(&src);
+        assert_eq!(e.cause, Cause::NonExhaustiveCase, "{src}: {e:?}");
+    }
+}
+
+#[test]
 fn public_names_survive_private_shadowing_for_duplicate_detection() {
     for source in [
         "pub a=1\npub a=2\na",

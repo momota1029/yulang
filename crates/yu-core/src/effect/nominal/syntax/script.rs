@@ -1476,7 +1476,9 @@ impl Prelude {
             .collect();
         d.stored
             .finish(&root, &public, &d.attached, &d.effects.catalog)?;
-        entry.warnings.replace(d.ambiguities(&root));
+        entry
+            .warnings
+            .replace(d.entry_warnings(&root, sites.case_blocks)?);
         let mut captured = None;
         let report = match report {
             Some(Inspection::CellLayouts(_)) => return Ok(None),

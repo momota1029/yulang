@@ -573,18 +573,33 @@ f({b:10,})"#;
 }
 
 #[test]
-fn ordinary_choice_checks_do_not_change_qualified_nominal_patterns() {
+fn qualified_constructors_match_payload_choices_and_keep_their_bindings() {
     let regular =
         "pub f x = case x:\n    opt::just y -> y\n    opt::nil -> 9\n(f(opt::just 5), f(opt::nil))";
     assert_eq!(run(regular).0, ["(5, 9)"]);
-    let nested =
-        "pub f x = case x:\n    opt::just ((y, 0) | (0, y)) -> y\n    _ -> 9\nf(opt::just (0, 5))";
-    let issue = compile(nested).err().unwrap();
-    assert_eq!(
-        issue.cause,
-        Cause::Unsupported(yu_syntax::SyntaxKind::Pattern)
-    );
-    assert_eq!(&nested[issue.range], "(y, 0) | (0, y)");
+    let nested = "pub f x = case x:
+    opt::just ((y, 0) | (0, y)) -> y
+    _ -> 9
+(f(opt::just (0, 5)), f(opt::just (4, 0)), f(opt::just (3, 2)), f opt::nil)";
+    assert_eq!(run(nested).0, ["(5, 4, 9, 9)"]);
+    let bad = nested.replace("(0, y)", "(0, z)");
+    let issue = compile(&bad).err().expect(&bad);
+    assert_eq!(issue.cause, Cause::AlternativeBindings);
+    assert_eq!(&bad[issue.range], "(y, 0) | (0, z)");
+    let incomplete = nested.replace("_ -> 9", "opt::nil -> 9");
+    let issue = compile(&incomplete).err().expect(&incomplete);
+    assert_eq!(issue.cause, Cause::NonExhaustiveCase);
+}
+
+#[test]
+fn a_constructor_commits_its_first_payload_choice_before_the_guard() {
+    let src = "my f x = case x:
+    opt::just ((y, _) | (_, y)) if {say y; y > 3} -> y
+    _ -> 9
+(f(opt::just (1, 5)), f(opt::just (4, 2)), f opt::nil)";
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["(9, 4, 9)"]);
+    assert_eq!(out, "1\n4\n");
 }
 
 #[test]

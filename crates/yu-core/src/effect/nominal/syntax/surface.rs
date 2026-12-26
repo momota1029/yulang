@@ -39,6 +39,7 @@ pub(super) struct Sites {
     pub control_names: bool,
     pub local_libraries: Vec<&'static str>,
     pub needs_pattern_checks: bool,
+    pub case_blocks: bool,
     pub parser_actions: bool,
 }
 
@@ -161,6 +162,7 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 math |= node.kind() == K::InlineMathExpression.into()
                     || node.kind() == K::BlockMathExpression.into();
                 handlers |= node.kind() == K::CatchArm.into();
+                sites.case_blocks |= node.kind() == K::CaseBlock.into();
                 if !sites.parser_actions && node.kind() == K::RuleItem.into() {
                     sites.parser_actions = parser_action(node, frame.node);
                 }

@@ -979,7 +979,13 @@ impl Driver<'_> {
             covered = coverage.full(self, block);
         }
         if !covered {
-            if !matches!(subject, Data::Record(..) | Data::Tuple(_)) {
+            // Projecting a tagged value also produces a one-column
+            // matrix. Split its bits or integer intervals just as in
+            // a tuple field. Guarded tests never cover a column.
+            if !matches!(
+                subject,
+                Data::Record(..) | Data::Tuple(_) | Data::Scalar(Base::Bool | Base::Int, _)
+            ) {
                 return Err(error(block, Cause::NonExhaustiveCase));
             }
             candidates.check(self, block)?;
@@ -1455,18 +1461,25 @@ impl Driver<'_> {
     }
 }
 
-// A string or parser inside a payload can refute after a successful
-// tag test. It cannot discharge coverage for the whole constructor.
-pub(super) fn text_in_payload(arms: &Node) -> bool {
+// The argument of a successful tag still has its own tests and
+// choices. Check their coverage and bindings together (§3b.4–6).
+pub(super) fn tested_payload(arms: &Node) -> bool {
     arms.children()
         .filter(|arm| arm.kind() == K::CaseArm)
         .filter_map(|arm| arm.first_child())
         .any(|pat| {
             pat.descendants().any(|n| {
-                matches!(
+                (matches!(
                     n.kind(),
-                    K::RuleLiteral | K::RuleExpression | K::StringLiteral
-                ) && n.parent().is_some_and(|parent| parent.kind() == K::Pattern)
+                    K::RuleLiteral
+                        | K::RuleExpression
+                        | K::StringLiteral
+                        | K::IntegerPattern
+                        | K::RangePattern
+                        | K::PatternAlternationTail
+                ) || n.kind() == K::IdentifierPattern
+                    && matches!(plain_identifier(&n), Some("true" | "false")))
+                    && n.parent().is_some_and(|parent| parent.kind() == K::Pattern)
             })
         })
 }
