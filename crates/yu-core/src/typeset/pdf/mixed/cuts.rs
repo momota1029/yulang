@@ -35,14 +35,13 @@ pub(super) fn place(
     if body == 0 || paragraphs[body - 1].keep_next {
         return Err(typeset::Error::NoPagination.into());
     }
+    // Table preparation has already measured the complete box. Each cell
+    // starts a paragraph, but only an unlocked row boundary is a page cut
+    // (longtable or a tabular taller than the page).
     for i in 1..body {
         let first = &mut rows[ranges[i].start];
         first.locked = (paragraphs[i - 1].keep_next && !paragraphs[i].composition.starts_page())
-            || (first.locked
-                && first
-                    .table
-                    .as_ref()
-                    .is_some_and(|t| t.long || book.composition.is_none()));
+            || (first.locked && first.table.is_some());
     }
     let n = ranges[body - 1].end;
     let mut attached = vec![Vec::new(); if n == rows.len() { 0 } else { n }];

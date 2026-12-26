@@ -922,6 +922,12 @@ impl PageStyle {
                         break;
                     }
                     if rows[end].locked {
+                        // A full-page tabular may fit only without the
+                        // heading that asks to stay with it. Keep this
+                        // cut as a last resort, never as a scored break.
+                        if last == start && rows[end].table.as_ref().is_some_and(|t| t.height > 0) {
+                            last = end;
+                        }
                         continue;
                     }
                     if self.xe == 0

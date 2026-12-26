@@ -535,3 +535,71 @@ Done.
         .join()
         .unwrap();
 }
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn tabular_moves_as_one_box_but_long_and_oversized_tables_can_split() {
+    const HEAD: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(size=11, manuscript::get())
+
+...
+
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let prose = "Prose.\n\n".repeat(29);
+            for (rev, option, n) in [
+                (1, "", 12),
+                (2, r#", long="c""#, 12),
+                (3, "", 86),
+                (4, "", 36),
+            ] {
+                let prose = if rev == 4 {
+                    "\\section_title[Test]\n\n"
+                } else {
+                    &prose
+                };
+                let mut text =
+                    format!("{HEAD}{prose}\\table(grid=true{option})[l:30%,l:40%]{{\n\n");
+                for i in 0..n {
+                    text.push_str(&format!("\\row[Row {i} & Entry {i}]\n\n"));
+                }
+                text.push_str("}\n\nAfterwards.\n");
+                let path = Path::new("main.yu");
+                let delta = [(path.to_owned(), Some(Arc::<str>::from(text.as_str())))];
+                session.build(rev, delta, false, None).unwrap();
+                let page = |needle: &str| {
+                    let at = text.find(needle).unwrap();
+                    session
+                        .locate(rev, path, at)
+                        .unwrap()
+                        .unwrap()
+                        .placement
+                        .page
+                };
+                // The page has room for part of a table, but not all of it.
+                let first = page("Row 0");
+                let last = page(&format!("Row {}", n - 1));
+                if rev == 1 || rev == 4 {
+                    assert_eq!((first, last), (1, 1));
+                } else {
+                    assert_eq!(first, 0);
+                    assert!(last > first);
+                }
+                for i in 0..n {
+                    assert_eq!(page(&format!("Row {i}")), page(&format!("Entry {i}")));
+                }
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
