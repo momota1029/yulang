@@ -33,6 +33,38 @@ fn search(src: &str) -> Vec<String> {
 }
 
 #[test]
+fn indexing_stored_values_selects_one_environment_and_runs_the_key_once() {
+    let src = r#"my add n = \m -> {say n; n + m}
+my xs = [add 4, add 5, add 7]
+my pick n = (xs[{say "key"; n}]) 1
+(pick 2, pick 0, pick 1)"#;
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["(8, 5, 6)"]);
+    assert_eq!(out, "key\n7\nkey\n4\nkey\n5\n");
+    let tags = "my xs = [:ready, :some 2]\n\
+                my f i = case xs[i]: :ready -> 0, :some n -> n\n(f 0, f 1)";
+    assert_eq!(run(tags).0, ["(0, 2)"]);
+}
+
+#[test]
+fn indexing_a_stored_function_checks_bounds_before_calling() {
+    for (items, len) in [("[f]", 1), ("[f, f]", 2)] {
+        for index in [
+            "-1".to_owned(),
+            len.to_string(),
+            "18446744073709551616".to_owned(),
+        ] {
+            let src = format!("my f x = {{say x; x}}\nmy fs = {items}\nsay: (fs[{index}]) 3");
+            let mut out = Vec::new();
+            let error = compile(&src).unwrap().run(&mut out, 100).unwrap_err();
+            assert!(matches!(error, RunError::Abort(msg)
+                if &*msg == format!("index {index} out of bounds for length {len}")));
+            assert!(out.is_empty());
+        }
+    }
+}
+
+#[test]
 fn all_paths_result_feeds_an_ordinary_loop() {
     let s = include_str!("../../../examples/playground/all-paths.yu");
     assert_eq!(run(s).1, "[11, 12, 21, 22]\n66\n");

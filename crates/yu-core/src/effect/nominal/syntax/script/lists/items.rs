@@ -119,6 +119,39 @@ impl Data {
 }
 
 impl Driver<'_> {
+    // §2.1. An indexed function is a value. Reuse the protected
+    // producer join so that only the selected item's environment moves
+    // to the result. Neither reading the list nor indexing calls it.
+    pub(super) fn index_items(&mut self, items: &Items, index: Expr, site: &Node) -> Check<Data> {
+        let number = |i: usize| Expr::Literal(Value::Num(i.into()));
+        let lo = self.slot(number(0));
+        let hi = self.slot(number(items.len()));
+        let key = self.slot(index);
+        let offset = self.element(ListOp::CheckedOffset { lo, hi, key }, number(0));
+        // The bounds check above remains live even for [] or [x].
+        match &**items {
+            [] => return Ok(Data::Never(None)),
+            [item] => return Ok(item.clone()),
+            _ => {}
+        }
+        let index = self.slot(offset);
+        let dispatch = self.steps.len();
+        self.steps.push(Step::Jump(usize::MAX));
+        let mut targets = Vec::with_capacity(items.len());
+        let mut producers = Vec::with_capacity(items.len());
+        for item in items.iter() {
+            let entry = self.steps.len();
+            targets.push(entry);
+            self.steps.push(Step::Jump(usize::MAX));
+            producers.push((Some(entry), item.clone()));
+        }
+        self.steps[dispatch] = Step::Switch {
+            index,
+            targets: targets.into_boxed_slice(),
+        };
+        self.join_produced_closures(producers, site)
+    }
+
     // Structural tags are stored as the selected value, without the
     // nominal owner or the fixed fields of a product column.
     pub(in super::super) fn demand_symbol_list(

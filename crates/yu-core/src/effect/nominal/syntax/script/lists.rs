@@ -587,6 +587,7 @@ impl Driver<'_> {
         let index = self.scalar_input(key, arg).int(arg)?;
         match source {
             Data::Sequence(xs) => Ok(self.list_index(xs, index)),
+            Data::List(items) => self.index_items(&items, index, site),
             Data::Packed(xs) => {
                 let key = self.slot(index);
                 let op = ListOp::CheckedOffset {
