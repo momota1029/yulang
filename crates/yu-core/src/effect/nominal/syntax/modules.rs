@@ -346,6 +346,10 @@ impl Link {
         })
     }
 
+    pub(super) fn file_binding(&self, name: &str) -> bool {
+        self.flat && self.scopes[0].local.contains_key(name)
+    }
+
     fn binders(items: &[Node]) -> Result<Locals, Diagnostic> {
         let mut local = Locals::new();
         for (position, item) in items.iter().enumerate() {

@@ -268,7 +268,10 @@ impl Link {
                 id
             } else {
                 self.libraries.insert(path);
-                let keys = imports::library_keys(lib, path, module)?;
+                let keys = imports::library_declarations(lib, path, module, |item, key| {
+                    self.structures
+                        .insert(key.into(), StructureDeclaration::read(item, key.into()));
+                })?;
                 let id = self.source_scope(keys.into_iter().map(|(name, key)| {
                     (
                         name,

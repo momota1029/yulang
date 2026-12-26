@@ -1041,6 +1041,16 @@ impl Prelude {
                 Ok((node, name, position, None))
             })
             .collect::<Check<Vec<_>>>()?;
+        if link.is_none() {
+            d.bundled.open_layouts(&root, |name| {
+                structures
+                    .iter()
+                    .find_map(|(node, local, _, _)| (local == name).then_some(node))
+                    .or_else(|| {
+                        (scope.file_binding(name) || d.types.declared_type(name)).then_some(&root)
+                    })
+            })?;
+        }
         if d.effects.catalog.has_unresolved_replies() {
             for (node, name, _, repr) in &mut structures {
                 *repr = Some(d.structure_header(node, name)?);

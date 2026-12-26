@@ -16,7 +16,7 @@ pub(super) struct Modules {
     private: HashMap<&'static str, HashMap<String, Data>>,
     exports: HashMap<&'static str, HashMap<String, Data>>,
     structures: HashMap<String, (Node, bool)>,
-    local_layouts: HashMap<String, Vec<String>>,
+    local_layouts: HashMap<String, Vec<(Node, String)>>,
 }
 
 #[derive(Clone)]
@@ -165,8 +165,40 @@ impl Modules {
         self.local_layouts
             .entry(local.to_owned())
             .or_default()
-            .push(key.clone());
+            .push((module.clone(), key.clone()));
         self.structures.insert(key, (module, public));
+    }
+
+    // Flat scripts use the same import table as functions. Install
+    // aliases in the caller's root only, after local declarations are
+    // known. Loading a dependency alone must not open its constructors.
+    pub(super) fn open_layouts<'a>(
+        &mut self,
+        root: &Node,
+        declared: impl Fn(&str) -> Option<&'a Node>,
+    ) -> Check<()> {
+        if self.structures.is_empty() {
+            return Ok(());
+        }
+        for name in self.imports.spellings() {
+            let Ok(Some(key)) = self.imports.lookup(name, root) else {
+                continue;
+            };
+            if !self.structures.get(key).is_some_and(|(_, public)| *public) {
+                continue;
+            }
+            if let Some(site) = declared(name) {
+                if self.imports.conflicts(name) {
+                    return Err(error(site, Cause::Duplicate(name.into())));
+                }
+                continue;
+            }
+            self.local_layouts
+                .entry(name.to_owned())
+                .or_default()
+                .push((root.clone(), key.to_owned()));
+        }
+        Ok(())
     }
 
     // Most value names are not constructors. Reach the root only for
@@ -176,8 +208,8 @@ impl Modules {
         let source = site.ancestors().last()?;
         candidates
             .iter()
-            .find(|key| self.structures[*key].0 == source)
-            .map(String::as_str)
+            .find(|(scope, _)| *scope == source)
+            .map(|(_, key)| key.as_str())
     }
 
     // A bare word exported as a type by a loaded standard module may

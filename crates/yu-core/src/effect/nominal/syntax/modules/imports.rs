@@ -286,6 +286,17 @@ pub(in super::super) fn library_keys(
     path: &str,
     module: Module,
 ) -> Result<HashMap<String, String>, Diagnostic> {
+    library_declarations(lib, path, module, |_, _| {})
+}
+
+// A linked constructor and its annotation must share the qualified
+// identity of the exported structure, even through a renamed use.
+pub(super) fn library_declarations(
+    lib: &Prelude,
+    path: &str,
+    module: Module,
+    mut structure: impl FnMut(&Node, &str),
+) -> Result<HashMap<String, String>, Diagnostic> {
     let mut keys = HashMap::new();
     let source = lib.bundled(module)?;
     for (name, _) in operation_exports(&source)? {
@@ -293,11 +304,15 @@ pub(in super::super) fn library_keys(
     }
     for item in source
         .children()
-        .filter(|item| item.kind() == K::EnumDeclaration)
+        .filter(|item| matches!(item.kind(), K::EnumDeclaration | K::StructDeclaration))
     {
         if tokens(&item).any(|t| t.kind() == K::PubKw) {
             let name = identifier(&item)?;
-            keys.insert(name.clone(), format!("{path}::{name}"));
+            let key = format!("{path}::{name}");
+            if item.kind() == K::StructDeclaration {
+                structure(&item, &key);
+            }
+            keys.insert(name, key);
         }
     }
     for item in source.children().filter(exports::public) {
