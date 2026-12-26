@@ -180,6 +180,80 @@ fn export_from_a_buffer_without_installing_fonts() {
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn slide_insertions_follow_the_outer_delimiter_across_indent_edits() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("talk.yu", &folder, "").unwrap();
+            let header = r"use std::mark::format::*
+use std::mark::slides::*
+use std::mark::print::*
+
+write_presentation manuscript::get()
+
+...
+
+";
+            let mut revision = 0;
+            let mut positions = |source: &str| {
+                revision += 1;
+                let inputs = [(PathBuf::from("talk.yu"), Some(Arc::from(source)))];
+                session
+                    .build(revision, inputs, false, None)
+                    .unwrap()
+                    .slides
+                    .iter()
+                    .map(|s| s.insertions.clone())
+                    .collect::<Vec<_>>()
+            };
+            let title = r"\slide[区間 $[a,b)$]";
+            let braced = format!("{header}{title}{{\\small:\n    本文\n}}\n");
+            let nested = format!("{header}{title}:\n    \\small{{本文}}\n");
+            for s in [&braced, &nested, &braced] {
+                let pos = if s == &braced {
+                    s.rfind('}').unwrap()
+                } else {
+                    s.trim_end().len()
+                };
+                assert_eq!(positions(s), [vec![pos]]);
+            }
+            let steps = format!(
+                r"{header}\slide[最初]:
+    説明
+
+    \pause()
+
+    \place(x=42, y=55, width=140, height=70, wrap=false){{本文}}
+
+\slide[次]:
+    終り
+"
+            );
+            for s in [
+                steps.clone(),
+                steps.replace("    ", "\t").replace('\n', "\r\n"),
+            ] {
+                assert_eq!(
+                    positions(&s),
+                    [
+                        vec![s.find("\\pause()").unwrap(), s.find('}').unwrap() + 1],
+                        vec![s.trim_end().len()],
+                    ]
+                );
+            }
+            let repeated = format!(
+                "{header}\\my deck:\n    \\slide[同じ]:\n        本文\n\n\\deck\n\n\\deck\n"
+            );
+            assert_eq!(positions(&repeated), [Vec::<usize>::new(), vec![]]);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn slide_export_uses_only_the_image_buffers_of_the_requested_revision() {
     std::thread::Builder::new()
         .stack_size(32 << 20)

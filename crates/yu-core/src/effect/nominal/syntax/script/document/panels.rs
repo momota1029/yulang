@@ -16,6 +16,7 @@ pub(in super::super) struct Call {
 enum Kind {
     Place,
     Slide,
+    IndentedSlide,
     Pause,
 }
 
@@ -37,6 +38,15 @@ impl Script {
         self.panel_calls.iter().filter_map(|call| {
             (call.kind != Kind::Place).then_some((call.command.clone()?, call.kind == Kind::Pause))
         })
+    }
+
+    /// Slides whose outermost document has no closing brace.
+    #[doc(hidden)]
+    pub fn indented_slides(&self) -> impl Iterator<Item = Span<usize>> + '_ {
+        self.panel_calls
+            .iter()
+            .filter(|call| call.kind == Kind::IndentedSlide)
+            .filter_map(|call| call.command.clone())
     }
 
     /// Source range and command-relative integer tokens for the native editor.
@@ -134,6 +144,21 @@ impl Driver<'_> {
             Some(span.start.checked_sub(range.start)?..span.end.checked_sub(range.start)?)
         };
         let literals = token("x").zip(token("y")).map(|(x, y)| [x, y]);
+        // The opening delimiter became the format parameter during
+        // projection. Only a braced block has a direct closing token.
+        let kind = if kind == Kind::Slide
+            && args.items.last().is_some_and(|(_, arg)| {
+                arg.first_child()
+                    .filter(|n| n.kind() == K::LambdaExpression)
+                    .and_then(|n| n.last_child())
+                    .filter(|n| n.kind() == K::BlockDocumentExpression)
+                    .and_then(|n| n.last_child_or_token())
+                    .is_some_and(|tail| tail.kind() == K::YmDoc)
+            }) {
+            Kind::IndentedSlide
+        } else {
+            kind
+        };
         Some(Call {
             kind,
             slot,

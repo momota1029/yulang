@@ -33,6 +33,7 @@ impl Origins {
             return Vec::new();
         }
         let mut calls: HashMap<_, _> = script.slide_calls().collect();
+        let indented: std::collections::HashSet<_> = script.indented_slides().collect();
         let mut seen = std::collections::HashSet::new();
         for span in self.slides.iter().flatten().flatten() {
             if !seen.insert(span) {
@@ -45,10 +46,16 @@ impl Origins {
             let standard = raw.starts_with("\\slide[")
                 || raw.starts_with("\\frame[")
                 || raw.starts_with("\\frame(");
-            if *calls.get(slide)? || !standard || !raw.ends_with('}') {
+            if *calls.get(slide)? || !standard {
                 return None;
             }
-            let close = slide.end - 1;
+            let close = if indented.contains(slide) {
+                slide.end
+            } else if raw.ends_with('}') {
+                slide.end - 1
+            } else {
+                return None;
+            };
             let mut previous = slide.start;
             let mut points = Vec::with_capacity(sites.len());
             for pause in &sites[1..] {
