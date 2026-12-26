@@ -254,12 +254,13 @@ fn a_float_leading_vector_keeps_signed_zero_and_rounds_mixed_values_once() {
 
 #[test]
 fn a_qr_update_borrows_the_same_bounded_rectangle_as_a_dense_product() {
-    let src = r#"my rows = (0..<41).map: \i -> (0..<2).map: \j -> 1.0*(i+j)
+    // Cross the 128-cell threshold for a packed rectangular traversal.
+    let src = r#"my rows = (0..<83).map: \i -> (0..<2).map: \j -> 1.0*(i+j)
 my inside = case rows:
     [_, ..ys, _] -> ys
     _ -> []
 say: qr_update [[0.0,0.0]] inside
-say rows[40]"#;
+say rows[82]"#;
     let stats = diff(&Prelude::standard().unwrap(), src, None, None);
-    assert!(stats.grouped_steps >= 41 * 2);
+    assert!(stats.grouped_steps >= 83 * 2);
 }
