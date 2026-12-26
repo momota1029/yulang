@@ -376,7 +376,7 @@ impl Driver<'_> {
         link: &modules::Link,
         linked_waits: Option<&mut rows::LinkedWaits>,
         items: &[Node],
-        revision: Option<(&mut rows::Revision<'_>, &Node)>,
+        mut revision: Option<(&mut rows::Revision<'_>, &Node)>,
         mut editor: Option<&mut rows::CheckedHeaders>,
     ) -> Check<(Headers, bool)> {
         let mut headers = Vec::with_capacity(items.len());
@@ -405,9 +405,10 @@ impl Driver<'_> {
             }
             let at = link.at(i);
             let (names, value) = if modules::function(item) {
-                let (name, value) = match editor.as_deref_mut() {
-                    Some(pass) => pass.binding(self, i, item),
-                    None => self.binding(&mut Env::at(Some(i)), item, None),
+                let (name, value) = match (editor.as_deref_mut(), revision.as_mut()) {
+                    (Some(pass), _) => pass.binding(self, i, item),
+                    (_, Some((rev, _))) => rev.binding(self, i, item),
+                    _ => self.binding(&mut Env::at(Some(i)), item, None),
                 }
                 .map_err(|e| link.locate(item, e))?;
                 (smallvec::smallvec![name], value)

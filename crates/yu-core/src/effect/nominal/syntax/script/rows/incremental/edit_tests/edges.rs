@@ -18,6 +18,7 @@ fn check(s: &Incremental, source: &str, resolved: usize, copied: usize) {
     );
     let cold = initial(source);
     assert_eq!(s.previous.edges, cold.previous.edges, "{source}");
+    assert_eq!(s.previous.order, cold.previous.order, "{source}");
     if let Some(index) = s.previous.flat.get() {
         let old = &s.previous.surface.as_ref().unwrap().1;
         assert_eq!(index, &super::super::local::Index::check(old), "{source}");
@@ -42,10 +43,14 @@ fn reindex_incoming_and_outgoing_repeated_reads_then_reuse_the_new_graph() {
         assert_eq!(compare(&mut s, &next), "7\n");
         assert!(s.previous.flat.get().is_some());
         check(&s, &next, 1, 4);
+        assert_eq!(s.stats().reused_components, if at == 0 { 3 } else { 0 });
+        let before = s.previous.order.clone().unwrap();
         let after = next.replace("7", "81");
         assert_eq!(compare(&mut s, &after), "81\n");
         check(&s, &after, 0, 0);
         assert_eq!(s.stats().reused_edges, 6);
+        assert_eq!(s.stats().reused_components, 4);
+        assert!(Rc::ptr_eq(&before, s.previous.order.as_ref().unwrap()));
         assert!(s.previous.flat.get().is_some());
     }
 }
@@ -57,6 +62,7 @@ fn retain_cycles_when_the_new_function_is_recursive_and_splits_a_pair() {
     let src = base.replace("our b", "our looped y = looped y\nour b");
     assert_eq!(compare(&mut s, &src), "");
     check(&s, &src, 1, 2);
+    assert_eq!(s.stats().reused_components, 2);
     assert_eq!(s.stats().reused, 2);
     let second = format!("{src}\nour other y = c y");
     compare(&mut s, &second);

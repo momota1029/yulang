@@ -1470,9 +1470,21 @@ impl Driver<'_> {
         };
         let mut suspended = retry::Suspensions::new(linked_waits);
         let mut buffers = graph::Buffers::default();
+        // Only the first pass sees the lexical graph. A retry must
+        // partition again after method selection has added dependencies.
+        let mut initial = revision.as_deref().and_then(Revision::initial_order);
         loop {
             schedule.changed = false;
-            for component in partition(&schedule.edges, std::iter::empty()).members {
+            let saved = initial.take();
+            let fresh;
+            let order = match &saved {
+                Some(order) => order.as_slice(),
+                None => {
+                    fresh = partition(&schedule.edges, std::iter::empty()).members;
+                    &fresh
+                }
+            };
+            for component in order {
                 if schedule.scheme(&group[component[0]]).is_some() {
                     continue;
                 }
@@ -1494,13 +1506,13 @@ impl Driver<'_> {
                 schedule.requested = false;
                 if suspend
                     && schedule.frozen.is_empty()
-                    && suspended.waiting(&component, group, schedule)
+                    && suspended.waiting(component, group, schedule)
                 {
                     continue;
                 }
                 let mut pending = None;
                 if let Some(rev) = revision.as_deref_mut() {
-                    if rev.restore(&component, group, schedule, &mut pending) {
+                    if rev.restore(component, group, schedule, &mut pending) {
                         continue;
                     }
                     schedule.observed = Some(Vec::new());
@@ -1529,7 +1541,7 @@ impl Driver<'_> {
                 {
                     // An uninitialized slot cannot change during this
                     // solve, but it can change before the next cut.
-                    suspended.record(&component, group, schedule, self.missed_slot.get());
+                    suspended.record(component, group, schedule, self.missed_slot.get());
                 }
                 if let Some(rev) = revision.as_deref_mut()
                     && before == Some(self.plan_count())
@@ -1537,7 +1549,7 @@ impl Driver<'_> {
                     && schedule.missing.is_none()
                     && schedule.invalid.is_none()
                 {
-                    rev.record(pending, &component, group, schedule);
+                    rev.record(pending, component, group, schedule);
                 }
                 if let Some(e) = schedule.invalid.take() {
                     return Err(e);

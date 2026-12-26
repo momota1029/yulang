@@ -11,7 +11,7 @@ use yu_syntax::YulangLanguage;
 #[derive(Clone, Copy)]
 pub(super) struct Insertion {
     // Dense index in the function group, not the position among statements.
-    at: usize,
+    pub(super) at: usize,
 }
 
 impl Insertion {

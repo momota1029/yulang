@@ -9,16 +9,18 @@ use super::super::super::{
     surface::{Change, Surface, Update},
 };
 use super::*;
-use crate::recursive::branch::BodyCache;
+use crate::recursive::{branch::BodyCache, graph::Group as LexicalGroup};
 use rowan::GreenNode;
 #[cfg(test)]
 mod code_tests;
+mod declarations;
 mod edit;
 #[cfg(test)]
 mod edit_tests;
 mod evidence;
 mod insertion;
 mod local;
+mod order;
 pub use edit::EditError;
 #[cfg(test)]
 mod front_tests;
@@ -53,10 +55,16 @@ pub struct InferenceStats {
     /// Requests re-keyed in a compatible quote. Full solves count neither.
     pub changed_requests: usize,
     pub reused_names: usize,
+    /// Ordinary function inputs read from the current file before solving.
+    pub read_declarations: usize,
+    /// Saved inputs rebound to this file's syntax and compiled symbols.
+    pub shared_declarations: usize,
     /// Edges shared with the previous revision as one unchanged graph.
     pub reused_edges: usize,
     /// Prior lexical edges copied into a graph with new function ordinals.
     pub reindexed_edges: usize,
+    /// Prior components shared or renumbered for the initial lexical pass.
+    pub reused_components: usize,
     /// Functions whose lexical reads were resolved in this final pass.
     pub resolved_functions: usize,
     pub solved: usize,
@@ -202,7 +210,9 @@ struct Snapshot {
     surface: Option<(Option<Arc<str>>, Surface)>,
     quotes: HashMap<usize, quote::Checked>,
     names: FileNames,
+    declarations: declarations::Declarations,
     edges: Option<Rc<Vec<Candidates>>>,
+    order: Option<Rc<Vec<LexicalGroup>>>,
     bodies: BodyCache,
     render: render::Saved,
     objects: Objects,
@@ -258,14 +268,6 @@ impl Revision<'_> {
         }
     }
 
-    pub(in super::super) fn names(&mut self) -> Option<(&FileNames, &mut FileNames, &mut usize)> {
-        self.reuse_front.then_some((
-            &self.old.names,
-            &mut self.next.names,
-            &mut self.stats.reused_names,
-        ))
-    }
-
     // Save only the initial lexical candidates. Actual method edges
     // discovered during solving must be recomputed in each revision.
     pub(super) fn references(
@@ -286,17 +288,31 @@ impl Revision<'_> {
             && edges.len() == count
         {
             self.stats.reused_edges = edges.iter().map(Candidates::len).sum();
+            self.next.order = self.old.order.clone();
             edges.clone()
         } else if let Some(gap) = self.insertion
             && let Some(old) = &self.old.edges
             && old.len() + 1 == count
         {
-            Rc::new(gap.reindex(old, resolve, &mut self.stats.reindexed_edges))
+            let next = gap.reindex(old, resolve, &mut self.stats.reindexed_edges);
+            if let Some(order) = &self.old.order {
+                self.next.order = gap.extend_order(order, &next[gap.at]).map(Rc::new);
+            }
+            Rc::new(next)
         } else {
             Rc::new((0..count).map(resolve).collect())
         };
+        if let (Some(old), Some(_)) = (&self.old.order, &self.next.order) {
+            self.stats.reused_components = old.len();
+        } else {
+            self.next.order = Some(Rc::new(partition(&edges, std::iter::empty()).members));
+        }
         self.next.edges = Some(edges.clone());
         edges
+    }
+
+    pub(super) fn initial_order(&self) -> Option<Rc<Vec<LexicalGroup>>> {
+        self.next.order.clone()
     }
 
     pub(in super::super) fn bodies(&mut self) -> Option<(&BodyCache, &mut BodyCache)> {

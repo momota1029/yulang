@@ -49,7 +49,11 @@ impl Snapshot {
         range: Range<usize>,
         insert: &str,
     ) -> Option<Update> {
-        if !insert.is_empty() && (!insert.contains('=') || insert.lines().count() > 2) {
+        // When the last statement has no LF, an append supplies its
+        // terminator before the optional unit separator and declaration.
+        // added_name below checks the exact statements and their position.
+        let lines = insert.strip_prefix('\n').unwrap_or(insert);
+        if !insert.is_empty() && (!insert.contains('=') || lines.lines().nth(2).is_some()) {
             return None;
         }
         let root = old.root.green();

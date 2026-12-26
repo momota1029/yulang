@@ -331,9 +331,10 @@ impl Link {
 
     // §2.1. Imports are already resolved by the script loader. Reuse
     // module lookup for local forward references and lexical shadowing.
-    pub fn file_scope(
+    pub fn file_scope<'a>(
         items: &[Node],
         cache: Option<(&FileNames, &mut FileNames, &mut usize)>,
+        saved_name: impl Fn(usize) -> Option<&'a str>,
     ) -> Result<Self, Diagnostic> {
         let mut frame = Scope::default();
         if let Some((old, next, count)) = cache {
@@ -351,11 +352,11 @@ impl Link {
                 *count = old.names.len();
                 next.names = old.names.clone();
             } else {
-                next.names = Rc::new(Self::binders(items)?);
+                next.names = Rc::new(Self::binders(items, saved_name)?);
             }
             frame.local = next.names.clone();
         } else {
-            frame.local = Rc::new(Self::binders(items)?);
+            frame.local = Rc::new(Self::binders(items, saved_name)?);
         }
         Ok(Self {
             entry: items.first().and_then(|n| n.ancestors().last()),
@@ -371,7 +372,10 @@ impl Link {
         self.flat && self.scopes[0].local.contains_key(name)
     }
 
-    fn binders(items: &[Node]) -> Result<Locals, Diagnostic> {
+    fn binders<'a>(
+        items: &[Node],
+        saved_name: impl Fn(usize) -> Option<&'a str>,
+    ) -> Result<Locals, Diagnostic> {
         let mut local = Locals::new();
         for (position, item) in items.iter().enumerate() {
             if let Some(name) = super::yumark::anchor_name(item) {
@@ -391,15 +395,24 @@ impl Link {
             if item.kind() != K::BindingStatement {
                 continue;
             }
-            let head = item.first_child().ok_or_else(|| unsupported(item))?;
-            let pattern = one(&head, K::Pattern)?;
-            for name in super::binders::names(&pattern)? {
+            let mut add = |name| {
                 let name = Local::key_name(name);
                 let slot = Local::new(position, Some(&name));
                 local
                     .entry(name)
                     .or_insert_with(|| Vec::with_capacity(1))
                     .push(slot);
+            };
+            // Only a retained single-name function can supply a name.
+            // Keep its new ordinal and the original order of private shadows.
+            if let Some(name) = saved_name(position) {
+                add(name.to_owned());
+            } else {
+                let head = item.first_child().ok_or_else(|| unsupported(item))?;
+                let pattern = one(&head, K::Pattern)?;
+                for name in super::binders::names(&pattern)? {
+                    add(name);
+                }
             }
         }
         Ok(local)

@@ -254,6 +254,13 @@ fn paired_declaration_parse() {
                 let elapsed = start.elapsed().as_nanos();
                 let stats = s.stats();
                 assert_eq!(stats.reused_syntax, local);
+                if local {
+                    assert_eq!(
+                        (stats.read_declarations, stats.shared_declarations),
+                        (1, 1024)
+                    );
+                    assert_eq!(stats.reused_components, 1024);
+                }
                 assert_eq!((stats.solved, stats.reused), (1, 1024));
                 assert_eq!((stats.resolved_functions, stats.reindexed_edges), (1, 1023));
                 assert!(s.matches_source(&next));

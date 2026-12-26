@@ -2,6 +2,8 @@ use super::super::{binders, children, modules::Link};
 use super::*;
 use rowan::GreenNodeData;
 
+mod declaration;
+pub(super) use declaration::Declaration;
 mod dependencies;
 mod parameter_shape;
 use parameter_shape::ParameterShape;

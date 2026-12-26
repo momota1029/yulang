@@ -1094,10 +1094,10 @@ impl Prelude {
         let scope = if let Some(link) = link {
             link
         } else {
-            file_scope = super::modules::Link::file_scope(
-                &statements,
-                revision.as_deref_mut().and_then(|r| r.names()),
-            )?;
+            file_scope = match revision.as_deref_mut() {
+                Some(rev) => rev.file_scope(&statements),
+                None => super::modules::Link::file_scope(&statements, None, |_| None),
+            }?;
             &file_scope
         };
         if let Some(Inspection::Editor(Some(index), _, _)) = &mut report {
