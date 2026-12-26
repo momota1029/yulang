@@ -1,0 +1,503 @@
+// UMAP uses k including the training point. Stored neighbor tables
+// follow BiocNeighbors and contain just the k-1 other observations.
+use std::bioc::neighbors::*
+use std::bioc::manifold::{*, knn_width, symmetric_links, decay, layout, coordinate_rows}
+use std::bioc::sparse::*
+use std::bioc::delayed::*
+use std::bioc::randomized::*
+use std::bioc::communities::{*, check_graph}
+use std::stats::*
+use std::stats::numeric::*
+use std::stats::sample::{*, draw, validate}
+use std::stats::spectral::*
+
+pub role UMAP 'm:
+    pub m.umap_graph k = umap_graph k m
+    pub m.umap_graph_by connectivity mix k = umap_graph_by connectivity mix k m
+    pub m.umap_graph_distances k = umap_graph_distances k m
+    pub m.umap_graph_neighbors = umap_graph_neighbors m
+    pub m.umap_graph_neighbors_by connectivity mix = umap_graph_neighbors_by connectivity mix m
+    pub m.umap seed k dimensions epochs = umap seed k dimensions epochs m
+    pub m.umap_distances seed k dimensions epochs = umap_distances seed k dimensions epochs m
+impl UMAP 'm
+
+pub struct umap_links {
+    index:array (array int), weights:array (array float),
+    rho:array float, sigma:array float, mass:array float
+}
+
+pub struct umap_network {
+    neighbors:int, connectivity:float, mix:float, links:umap_links,
+    graph:compressed_matrix
+} with:
+    pub g.umap_query_links table = umap_query_links table g
+    pub g.umap_spectral dimensions = umap_spectral dimensions g
+    pub g.umap_spectral_approx seed iterations dimensions = umap_spectral_approx seed iterations dimensions g
+    pub g.umap_from plan seed epochs initial = umap_from plan seed epochs initial g
+    pub g.umap_seeded plan seed dimensions epochs = umap_seeded plan seed dimensions epochs g
+    pub g.fit_umap seed dimensions epochs = fit_umap seed dimensions epochs g
+    impl Display:
+        pub g.show = "umap_network(points=%{g.graph.rows}, neighbors=%{g.neighbors})"
+
+my zeros (n:int):array float = [..(0..<n).map: \_ -> 0.0]
+my counts (n:int):array int = [..(0..<n).map: \_ -> 0]
+
+// Interpolate between the positive distances. Duplicate points
+// already have strength one and do not consume the local radius.
+my radius (level:float) (row:array float) =
+    my $low = 0.0
+    my $rank = 0.0
+    for d in row:
+        if d == 0.0: next
+        if level < $rank+1.0:
+            &low = interpolate_value $low d (level-$rank)
+            last
+        &low = d
+        &rank += 1.0
+    $low
+
+my strength width gap =
+    if gap == 0.0: 1.0
+    else if width == 0.0: 0.0
+    else: decay (gap/width)
+
+// Work in units of the largest neighbor distance. For new points the
+// closest training neighbor takes the place of self during calibration.
+my bandwidth target skip (gaps:array float) =
+    my m = builtin::length gaps
+    my $fixed = 0.0
+    for j in skip..<m:
+        if gaps[j] == 0.0: &fixed += 1.0
+    if not ($fixed < target): 0.0
+    else:
+        my $s = 1.0
+        my $lo = 0.0
+        my $hi = 1.0/0.0
+        for _ in 0..<96:
+            my $mass = 0.0
+            my $slope = 0.0
+            for j in skip..<m:
+                my z = gaps[j]/$s
+                my w = decay z
+                &mass += w
+                if w > 0.0: &slope += z*w
+            my delta = target-$mass
+            if magnitude delta < 1.0e-12: last
+            if delta > 0.0: &lo = $s
+            else: &hi = $s
+            my guess = if $slope > 0.0: $s*(1.0+delta/$slope) else: -1.0
+            if $lo < guess and guess < $hi and guess > 0.25*$s and guess < 4.0*$s:
+                &s = guess
+            else if finite $hi: &s = 0.5*($lo+$hi)
+            else: &s *= 2.0
+        $s
+
+my calibrated queries k connectivity (table:neighbor_result) =
+    my skip = if queries: 1 else: 0
+    my target = ln(1.0*k)/ln(2.0)
+    my level = if not queries: connectivity else if connectivity < 1.0: 0.0 else: connectivity-1.0
+    my floor (ds:array float) =
+        my peak = ds[(builtin::length ds)-1]
+        if peak == 0.0: 0.0
+        else: peak*((sum: ds.map: \d -> d/peak)*(0.001/k))
+    my minima:array float = [..table.distance.map floor]
+    my global = mean minima
+    my calibrate i =
+        my ds = table.distance[i]
+        my rho = radius level ds
+        my peak = ds[(builtin::length ds)-1]
+        my gap d = if d > rho: (d-rho)/peak else: 0.0
+        my gaps:array float = [..ds.map gap]
+        my minimum = if rho > 0.0: minima[i] else: global
+        my width = if k == 2: 0.0 else: peak*(bandwidth target skip gaps)
+        my sigma = if width < minimum: minimum else: width
+        if not (finite sigma): builtin::abort "bioc: UMAP bandwidth outside float range"
+        my weight d = if k == 2 or not (d > rho): 1.0 else: strength sigma (d-rho)
+        my weights:array float = [..ds.map weight]
+        {weights:weights,rho:rho,sigma:sigma,mass:sum weights}
+    my data = (0..<builtin::length table.index).map calibrate
+    umap_links {index:table.index,weights:[..data.map: \a -> a.weights],
+        rho:[..data.map: \a -> a.rho],sigma:[..data.map: \a -> a.sigma],mass:[..data.map: \a -> a.mass]}
+
+// Gather each unordered pair once per orientation. Traverse source
+// rows in order to obtain strictly ordered CSC columns without sorting.
+my combine mix n (links:umap_links) =
+    my directed = neighbor_result {index:links.index,distance:links.weights,nsubjects:n}
+    my mutual a b =
+        my (small,large) = if a < b: (a,b) else: (b,a)
+        my union = large+small*(1.0-large)
+        interpolate_value (small*large) union mix
+    my size = n*(builtin::length links.index[0])
+    my g = symmetric_links (\w -> mix*w) mutual size directed
+    my $ptr = counts (n+1)
+    for h in 0..<g.size:
+        if g.values[h] > 0.0: &ptr[g.index[h]+1] += 1
+    for i in 0..<n: &ptr[i+1] += $ptr[i]
+    my $cursor = $ptr
+    my $ids:array int = [..(0..<$ptr[n])]
+    my $values = zeros $ptr[n]
+    for i in 0..<n:
+        for h in g.ptr[i]..<g.ptr[i+1]:
+            if g.values[h] == 0.0: next
+            my j = g.index[h]
+            &ids[$cursor[j]] = i
+            &values[$cursor[j]] = g.values[h]
+            &cursor[j] += 1
+    compressed_matrix {rows:n,cols:n,col_ptr:$ptr,row_index:$ids,values:$values}
+
+pub umap_graph_neighbors_by (connectivity:float) (mix:float) (table:neighbor_result) =
+    if not (finite connectivity) or connectivity < 0.0: builtin::abort "bioc: invalid UMAP connectivity"
+    probability mix
+    my k = 1+knn_width true table
+    my links = calibrated false k connectivity table
+    my g = combine mix table.nsubjects links
+    umap_network {neighbors:k,connectivity:connectivity,mix:mix,links:links,graph:g}
+
+pub umap_graph_neighbors table = umap_graph_neighbors_by 1.0 1.0 table
+
+my checked_k k n =
+    if k < 2 or k > n: builtin::abort "bioc: UMAP needs 2 to n neighbors including self"
+    k-1
+
+pub umap_graph_by connectivity mix k data =
+    my ref = data.search_index
+    my count = checked_k k (builtin::length ref.points)
+    umap_graph_neighbors_by connectivity mix: find_knn count ref
+
+pub umap_graph k data = umap_graph_by 1.0 1.0 k data
+
+pub umap_graph_distances k space =
+    my count = checked_k k space.point_count
+    umap_graph_neighbors: find_knn_distances count space
+
+pub umap_query_links (table:neighbor_result) (g:umap_network) =
+    if not (table.nsubjects == g.graph.cols): builtin::abort "bioc: wrong UMAP reference size"
+    if not (knn_width false table == g.neighbors): builtin::abort "bioc: wrong UMAP query width"
+    calibrated true g.neighbors g.connectivity table
+
+pub struct umap_curve {a:float,b:float} with:
+    pub c.umap_similarity distance = umap_similarity distance c
+
+my check_curve (c:umap_curve) =
+    positive c.a
+    positive c.b
+    c
+
+pub umap_similarity (distance:float) (c:umap_curve) =
+    check_curve c
+    if not (finite distance) or distance < 0.0: builtin::abort "bioc: invalid UMAP distance"
+    if distance == 0.0: 1.0
+    else: sigmoid: -(ln(c.a)+2.0*c.b*(ln distance))
+
+// Least-squares calibration on the conventional grid 0 .. 3*spread.
+// Fit log(a) and b in units of spread. At zero the fitted value is
+// identically one and both derivatives vanish.
+my normal_equations grid offset power =
+    my $loss = 0.0
+    my $aa = 0.0
+    my $ab = 0.0
+    my $bb = 0.0
+    my $u = 0.0
+    my $v = 0.0
+    for item in grid:
+        my (x,y) = item
+        my f = sigmoid: -(offset+power*x)
+        my delta = f-y
+        my da = f*(1.0-f)
+        my db = da*x
+        &loss += delta*delta
+        &aa += da*da
+        &ab += da*db
+        &bb += db*db
+        &u += da*delta
+        &v += db*delta
+    {loss:$loss,aa:$aa,ab:$ab,bb:$bb,u:$u,v:$v}
+
+pub fit_umap_curve (min_dist:float) (spread:float) =
+    positive spread
+    if not (finite min_dist) or min_dist < 0.0 or min_dist > spread:
+        builtin::abort "bioc: UMAP min_dist outside [0,spread]"
+    my pivot = min_dist/spread
+    my point i =
+        my d = 3.0*i/299.0
+        my y = if d < pivot: 1.0 else: decay (d-pivot)
+        (2.0*ln(d),y)
+    my grid = (1..<300).map point
+    my $offset = 0.0
+    my $power = 1.0
+    my $state = normal_equations grid $offset $power
+    for _ in 0..<32:
+        my s = $state
+        my det = s.aa*s.bb-s.ab*s.ab
+        if not (det > 0.0): builtin::abort "bioc: singular UMAP curve fit"
+        my dx = (s.u*s.bb-s.v*s.ab)/det
+        my dy = (s.v*s.aa-s.u*s.ab)/det
+        if (magnitude dx)+(magnitude dy) < 1.0e-10: last
+        my $step = 1.0
+        my $accepted = false
+        for _ in 0..<20:
+            my a = $offset+$step*dx
+            my b = $power+$step*dy
+            if b > 0.0:
+                my after = normal_equations grid a b
+                if after.loss < s.loss:
+                    &offset = a
+                    &power = b
+                    &state = after
+                    &accepted = true
+                    last
+            &step *= 0.5
+        if not $accepted: last
+    my a = exponential: $offset-2.0*$power*(ln spread)
+    check_curve: umap_curve {a:a,b:$power}
+
+pub struct umap_plan {
+    curve:umap_curve, learning_rate:float, negative_sample_rate:int, repulsion:float
+}
+
+my checked_plan (p:umap_plan) =
+    check_curve p.curve
+    positive p.learning_rate
+    if p.negative_sample_rate < 1: builtin::abort "bioc: positive UMAP negative sample rate required"
+    if not (finite p.repulsion) or p.repulsion < 0.0: builtin::abort "bioc: invalid UMAP repulsion"
+    p
+
+pub umap_options({spread=1.0, learning_rate=1.0, negative_sample_rate=5, repulsion=1.0}, min_dist:float) =
+    my curve = fit_umap_curve min_dist spread
+    checked_plan: umap_plan {curve:curve,learning_rate:learning_rate,
+        negative_sample_rate:negative_sample_rate,repulsion:repulsion}
+
+pub struct umap_fit {
+    network:umap_network, plan:umap_plan, coordinates:array (array float),
+    dimensions:int, epochs:int, seed:int, updates:int, draws:int
+} with:
+    pub f.umap_barycenters table = umap_barycenters table f
+    pub f.project_umap_neighbors seed epochs table = project_umap_neighbors seed epochs table f
+    pub f.project_umap seed epochs queries data = project_umap seed epochs queries data f
+    impl Display:
+        pub f.show = "umap_fit(points=%{f.network.graph.rows}, axes=%{f.dimensions}, epochs=%{f.epochs})"
+
+my clipped x =
+    if x > 4.0: 4.0
+    else if x < (-4.0): -4.0
+    else: x
+
+// A positive pair moves both points in training. A negative example
+// moves just the source. During projection all targets stay fixed.
+my optimize move_both (plan:umap_plan) seed (epochs:int) n d (data:array float)
+        (reference:array float) targets ptr index weights peak =
+    validate seed 0
+    checked_plan plan
+    if epochs < 0: builtin::abort "bioc: negative UMAP epoch count"
+    if not (peak > 0.0): builtin::abort "bioc: empty UMAP graph"
+    my rate = plan.negative_sample_rate
+    my b = plan.curve.b
+    my log_a = ln plan.curve.a
+    my $x = data
+    my $state = seed
+    my $updates = 0
+    my $draws = 0
+    my tail h = if move_both: $x[h] else: reference[h]
+    my step positive alpha i j =
+        my u = i*d
+        my v = j*d
+        my $distance = 0.0
+        for h in 0..<d:
+            my diff = $x[u+h]-tail (v+h)
+            &distance += diff*diff
+        my r = $distance
+        if not (finite r): builtin::abort "bioc: UMAP squared distance overflow"
+        if r > 0.0:
+            // Use log odds to avoid r^b overflow and cancellation
+            // of 1-q when two points are almost coincident.
+            my odds = log_a+b*(ln r)
+            my t = decay (magnitude odds)
+            my weak = t/(1.0+t)
+            my strong = 1.0/(1.0+t)
+            my coefficient =
+                if positive:
+                    my push = if odds < 0.0: weak else: strong
+                    -2.0*b*push/r
+                else:
+                    my pull = if odds < 0.0: strong else: weak
+                    2.0*plan.repulsion*b*pull/(0.001+r)
+            for h in 0..<d:
+                my delta = $x[u+h]-tail (v+h)
+                my change = alpha*(clipped: coefficient*delta)
+                &x[u+h] += change
+                if positive and move_both: &x[v+h] -= change
+    // Compare counts to elapsed weight directly. Even a very small
+    // edge can be skipped without computing a reciprocal or a date.
+    my $used = counts (builtin::length weights)
+    my $negative = counts (builtin::length weights)
+    for epoch in 1..<(epochs+1):
+        my alpha = plan.learning_rate*((epochs+1-epoch)/epochs)
+        for i in 0..<n:
+            for h in ptr[i]..<ptr[i+1]:
+                my amount = epoch*weights[h]
+                if amount < ($used[h]+1)*peak: next
+                &used[h] += 1
+                &updates += 1
+                step true alpha i index[h]
+                // At most two intervals have elapsed since the
+                // last positive update, including the first one.
+                for _ in 0..<(2*rate):
+                    if amount*rate < ($negative[h]+1)*peak: last
+                    &negative[h] += 1
+                    &draws += 1
+                    my (state,j) = draw $state targets
+                    &state = state
+                    if move_both and i == j: next
+                    step false alpha i j
+    check_values $x
+    {coordinates:coordinate_rows n d $x,seed:$state,updates:$updates,draws:$draws}
+
+my validate_network (network:umap_network) =
+    my g = network.graph
+    checked_k network.neighbors g.cols
+    my peak = check_graph true g
+    if peak > 1.0: builtin::abort "bioc: UMAP weights above one"
+    for i in 0..<g.cols:
+        for h in g.col_ptr[i]..<g.col_ptr[i+1]:
+            if g.row_index[h] == i: builtin::abort "bioc: self in UMAP graph"
+    peak
+
+my fit plan seed d epochs data (network:umap_network) =
+    my g = network.graph
+    my peak = validate_network network
+    my result = optimize true plan seed epochs g.rows d data [] g.cols g.col_ptr g.row_index g.values peak
+    umap_fit {network:network,plan:plan,coordinates:result.coordinates,dimensions:d,epochs:epochs,
+        seed:result.seed,updates:result.updates,draws:result.draws}
+
+pub umap_from plan seed epochs initial (network:umap_network) =
+    my a = layout initial
+    if not (a.n == network.graph.rows): builtin::abort "bioc: wrong UMAP coordinate count"
+    fit plan seed a.d epochs a.data network
+
+pub umap_seeded plan seed (dimensions:int) epochs (network:umap_network) =
+    if dimensions < 1: builtin::abort "bioc: invalid UMAP dimensions"
+    my draws = runif seed (network.graph.rows*dimensions)
+    my data:array float = [..draws.values.map: \u -> 20.0*u-10.0]
+    fit plan draws.seed dimensions epochs data network
+
+pub fit_umap seed dimensions epochs network =
+    umap_seeded (umap_options(0.1)) seed dimensions epochs network
+
+pub umap seed k dimensions epochs data = fit_umap seed dimensions epochs: umap_graph k data
+pub umap_distances seed k dimensions epochs space =
+    fit_umap seed dimensions epochs: umap_graph_distances k space
+
+// Start each held-out point at its membership-weighted mean, then
+// optionally refine it against the fixed reference. Queries do not
+// contribute to any training position or to another query's gradient.
+pub struct umap_projection {
+    coordinates:array (array float), links:umap_links, seed:int,
+    epochs:int, updates:int, draws:int
+}
+
+my positions links d (reference:array float) =
+    my q = builtin::length links.index
+    my $x = zeros (q*d)
+    for i in 0..<q:
+        my ids = links.index[i]
+        my weights = links.weights[i]
+        my total = links.mass[i]
+        if not (total > 0.0): builtin::abort "bioc: empty UMAP query support"
+        for h in 0..<builtin::length ids:
+            my w = weights[h]/total
+            for j in 0..<d: &x[i*d+j] += w*reference[ids[h]*d+j]
+    check_values $x
+    $x
+
+my fitted_coordinates (f:umap_fit) =
+    my as_list(row:array float):list float = row
+    my a = layout (f.coordinates.map as_list)
+    if not (a.n == f.network.graph.rows and a.d == f.dimensions): builtin::abort "bioc: invalid UMAP fit"
+    a.data
+
+pub umap_barycenters table (f:umap_fit) =
+    my links = umap_query_links table f.network
+    my x = positions links f.dimensions (fitted_coordinates f)
+    coordinate_rows (builtin::length links.index) f.dimensions x
+
+pub project_umap_neighbors seed epochs table (f:umap_fit) =
+    my links = umap_query_links table f.network
+    my q = builtin::length links.index
+    my d = f.dimensions
+    my k = f.network.neighbors
+    my reference = fitted_coordinates f
+    my x = positions links d reference
+    my ptr:array int = [..(0..<(q+1)).map: \i -> i*k]
+    my $index:array int = [..(0..<(q*k))]
+    my $weight = zeros (q*k)
+    my $peak = 0.0
+    for i in 0..<q:
+        for h in 0..<k:
+            my w = links.weights[i][h]
+            &index[i*k+h] = links.index[i][h]
+            &weight[i*k+h] = w
+            if w > $peak: &peak = w
+    my result = optimize false f.plan seed epochs q d x reference f.network.graph.cols ptr $index $weight $peak
+    umap_projection {coordinates:result.coordinates,links:links,seed:result.seed,
+        epochs:epochs,updates:result.updates,draws:result.draws}
+
+pub project_umap seed epochs queries data (f:umap_fit) =
+    project_umap_neighbors seed epochs (query_knn f.network.neighbors queries data) f
+
+// A spectral initial map is optional. Use the normalized Laplacian
+// only when its zero eigenspace consists of a single constant mode.
+pub struct umap_axes {
+    coordinates:array (array float), values:array float, residuals:array float
+}
+
+// 3I-L = 2I + D^(-1/2) W D^(-1/2) is positive definite, so its
+// leading singular vectors select the smallest eigenvalues of L.
+// Insert the diagonal directly into the ordered sparse columns.
+my shifted (dimensions:int) (network:umap_network) =
+    validate_network network
+    my g = network.graph
+    my n = g.cols
+    if dimensions < 1 or not (dimensions < n): builtin::abort "bioc: invalid UMAP spectral dimensions"
+    if builtin::length (weak_components g).sizes > 1:
+        builtin::abort "bioc: UMAP spectral initialization requires a connected graph"
+    my roots:array float = [..(sparse_col_sums g).map root]
+    my total = n+nnzero g
+    my $ptr = counts (n+1)
+    my $ids:array int = [..(0..<total)]
+    my $w = zeros total
+    for j in 0..<n:
+        my $diag = g.col_ptr[j]+j
+        for h in g.col_ptr[j]..<g.col_ptr[j+1]:
+            my i = g.row_index[h]
+            my offset = if i < j: h+j else: h+j+1
+            if i < j: &diag += 1
+            &ids[offset] = i
+            &w[offset] = g.values[h]/(roots[i]*roots[j])
+        &ids[$diag] = j
+        &w[$diag] = 2.0
+        &ptr[j+1] = g.col_ptr[j+1]+j+1
+    compressed_matrix {rows:n,cols:n,col_ptr:$ptr,row_index:$ids,values:$w}
+
+my axes (g:compressed_matrix) d (values:array float) (vectors:array (array float)) =
+    my n = g.cols
+    my high h = maximum: vectors[h+1].map magnitude
+    my scale = 10.0/(maximum: (0..<d).map high)
+    my position i:array float = [..(0..<d).map: \h -> scale*vectors[h+1][i]]
+    my residual h =
+        my v = vectors[h+1]
+        my y = sparse_matvec v g
+        root: sum: (0..<n).map: \i -> square(y[i]-values[h+1]*v[i])
+    umap_axes {coordinates:[..(0..<n).map position],residuals:[..(0..<d).map residual],
+        values:[..(0..<d).map: \h -> 3.0-values[h+1]]}
+
+pub umap_spectral dimensions network =
+    my g = shifted dimensions network
+    my e = symmetric_eigen: realize_matrix g
+    axes g dimensions e.values e.axes
+
+pub umap_spectral_approx seed iterations dimensions network =
+    my g = shifted dimensions network
+    my f = run_random_svd(seed=seed,iterations=iterations,dimensions+1,g)
+    my axis j:array float = [..f.v.map: \v -> v[j]]
+    my vectors:array (array float) = [..(0..(dimensions)).map axis]
+    axes g dimensions f.d vectors

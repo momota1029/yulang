@@ -68,6 +68,8 @@ mod bioc_storage;
 mod bioc_summaries;
 #[path = "script_stats/bioc_tsne.rs"]
 mod bioc_tsne;
+#[path = "script_stats/bioc_umap.rs"]
+mod bioc_umap;
 #[path = "script_stats/bioc_vectors.rs"]
 mod bioc_vectors;
 #[path = "script_stats/bioc_views.rs"]

@@ -612,6 +612,37 @@ my f = p.tsne_from plan 1 y
 
     checks = []
     for call, suffix in [
+        ("x.umap_graph 4", ".links.mass"), ("x.umap_graph_by 1.5 0.5 4", ".graph.values"),
+        ("d.umap_graph_distances 4", ".links.sigma"), ("t.umap_graph_neighbors", ".links.rho"),
+        ("t.umap_graph_neighbors_by 1 0", ".graph.row_index"),
+        ("x.umap 37 4 2 3", ".coordinates"), ("d.umap_distances 37 4 1 2", ".draws"),
+        ("g.umap_query_links links", ".weights"), ("g.umap_spectral 2", ".values"),
+        ("g.umap_spectral_approx 17 3 2", ".residuals"),
+        ("g.umap_from plan 37 2 x", ".coordinates"), ("g.umap_seeded plan 37 1 3", ".seed"),
+        ("g.fit_umap 7 1 4", ".coordinates"), ("curve.umap_similarity 2.0", ""),
+        ("f.umap_barycenters links", ""), ("f.project_umap_neighbors 43 2 links", ".coordinates"),
+        ("f.project_umap 43 2 extra x", ".coordinates"),
+    ]:
+        check("umap", call, suffix=suffix)
+    check("umap", "g.show", '"umap_network(points=8, neighbors=4)"')
+    check("umap", "f.show", '"umap_fit(points=8, axes=2, epochs=2)"')
+    yield "umap", """
+use std::bioc::umap::*
+use std::bioc::neighbors::*
+use std::stats::distance::*
+my x = [[1,0],[2,0.25],[3,-2],[4,3],[5,2],[6,1],[7,0.5],[8,0]]
+my t = x.find_knn 3
+my d = with_metric euclidean x
+my extra = [[1.5,1.0],[4.0,1.0]]
+my links = x.query_knn 4 extra
+my g = x.umap_graph 4
+my plan = umap_options(negative_sample_rate=2,0.4)
+my curve = plan.curve
+my f = g.umap_from plan 37 2 x
+""", checks
+
+    checks = []
+    for call, suffix in [
         ("g.walk_probabilities 2 [0,2,0]", ".realize"), ("g.walktrap_merges 2", ".left"),
         ("g.walktrap", ".membership"), ("g.walktrap_steps 3", ".scores"),
         ("g.walktrap_at 0.2 1", ".score"), ("g.walktrap_sweep 2 [0.0,4.0]", "[1].sizes"),

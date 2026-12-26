@@ -3611,6 +3611,14 @@ run_cmd do
 #print axioms Yulang.BiocManifold.opposite_forces
 #print axioms Yulang.BiocManifold.translation_invariant
 #print axioms Yulang.BiocManifold.continue_updates
+#print axioms Yulang.BiocManifold.complement_union
+#print axioms Yulang.BiocManifold.mixed_symmetric
+#print axioms Yulang.BiocManifold.one_way
+#print axioms Yulang.BiocManifold.reciprocal_curve
+#print axioms Yulang.BiocManifold.pair_center
+#print axioms Yulang.BiocManifold.transport
+#print axioms Yulang.BiocManifold.shifted_axis
+#print axioms Yulang.BiocManifold.spectral_residual
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

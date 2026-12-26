@@ -141,4 +141,49 @@ theorem continue_updates {S : Type} (step : S → S) (s : S) (a b : Nat) :
   | zero => rfl
   | succ b ih => exact congrArg step ih
 
+-- Directed fuzzy memberships are combined before drawing samples.
+def unionWeight (p q : K) := p + q - p*q
+
+theorem complement_union (p q : K) :
+    1 - unionWeight p q = (1-p)*(1-q) := by
+  unfold unionWeight
+  grind
+
+def mixedWeight (p q t : K) := t * unionWeight p q + (1-t) * p*q
+
+theorem mixed_symmetric (p q t : K) :
+    mixedWeight p q t = mixedWeight q p t := by
+  unfold mixedWeight unionWeight
+  grind
+
+theorem one_way (p t : K) :
+    mixedWeight p 0 t = t*p := by
+  unfold mixedWeight unionWeight
+  grind
+
+theorem reciprocal_curve (odds q : K) (h : (1 + odds) * q = 1) :
+    odds * q = 1 - q := by
+  grind
+
+-- With two moving endpoints, the attractive update preserves the
+-- center even after clipping a coordinate's step.
+theorem pair_center (x y delta : K) : (x+delta) + (y-delta) = x+y := by
+  grind
+
+-- A normalized weighted average of training positions is equivariant
+-- under translations. The sums here may cover any number of neighbors.
+theorem transport (weighted total inv shift : K) (h : total * inv = 1) :
+    (weighted + shift * total) * inv = weighted*inv + shift := by
+  grind
+
+-- On a normalized graph, the shift keeps the eigenvectors and
+-- reverses the order of the normalized Laplacian eigenvalues.
+theorem shifted_axis (x ax lambda : K) (axis : x - ax = lambda * x) :
+    2*x + ax = (3 - lambda) * x := by
+  grind
+
+theorem spectral_residual (x ax lambda : K) :
+    2*x + ax - (3-lambda)*x = -((x-ax) - lambda*x) := by
+  grind
+
 end Yulang.BiocManifold

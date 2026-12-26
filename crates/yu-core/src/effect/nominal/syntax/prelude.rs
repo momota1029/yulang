@@ -214,6 +214,7 @@ impl ScriptModule {
         ("std::bioc::manifold", Self::BiocManifold),
         ("std::bioc::isomap", Self::BiocIsomap),
         ("std::bioc::tsne", Self::BiocTsne),
+        ("std::bioc::umap", Self::BiocUmap),
         ("std::bioc::multi_assay", Self::BiocMultiAssay),
         ("std::bioc::single_cell", Self::BiocSingleCell),
         ("std::mark::pcatools", Self::PcaFigures),
