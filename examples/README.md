@@ -52,6 +52,9 @@ cargo test --locked -p yu-core --features syntax --test scripts --test junction 
 2 本の原稿のうち片方だけに版を固定する。新しい版を登録した後、出力の違いと
 `yulang lock --update` による切り替えを確かめられる。
 
+[GitHub と自分の HTTPS サーバーでの配布](realm-band-cache/remote.md) では、
+同じ 2 版から静的サイトを作る手順と、`fetch` と `lock --update` の違いを説明する。
+
 ## 統計ライブラリでデータを分析する
 
 ```sh

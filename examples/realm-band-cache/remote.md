@@ -1,0 +1,108 @@
+# GitHub と自分の HTTPS サーバーからライブラリを使う
+
+`paper.yu` に配布元を含む `use` を書く。次の二つのホスト名とパスは例なので、
+実際に配布している場所に置き換える。
+
+```yulang
+use github.com/team/theme/colors::palette as a v1.9
+use packages.example.org/lab/theme/colors::palette as b v1.9
+say (a,b)
+```
+
+最後の `/` より前がライブラリで、その後の `colors` はルートの `colors.yu` を指す。
+`palette` はこのファイルが公開する名前である。同じ名前やファイルを使っていても、
+配布元ごとに異なるライブラリとして読み込む。
+
+## 取得と更新を分ける
+
+```sh
+yulang fetch paper.yu
+yulang check paper.yu
+yulang lock paper.yu
+yulang run paper.yu
+```
+
+`fetch` は原稿からたどれる依存先を取得し、プログラムを実行しない。`check` と
+言語サーバーは手元の版だけを参照する。`lock` は検査に成功すると `yulang.lock` に
+`paper.yu` の記録を作る。初回の実行が成功した時点で固定するには `run --lock` を使う。
+`run` と `lock` も不足する版を取得できるので、最初の `fetch` は省略できる。
+
+たとえば `1.9.12` の固定後に作者が `1.9.13` を公開した場合、次の順で確認できる。
+
+```sh
+yulang fetch paper.yu
+yulang run paper.yu
+yulang lock --update paper.yu
+yulang run paper.yu
+```
+
+1 回目の `run` は固定した `1.9.12` を使う。固定版を手元から消していた場合も
+`fetch` が復元する。更新後の 2 回目は `1.9.13` を使う。`lock --update` が失敗した場合は
+元の固定が残る。別の原稿の記録は変わらない。
+
+## 静的サイトで配布する
+
+Yulang のリポジトリのルートで、[青](blue/colors.yu) と [赤](red/colors.yu) の
+2 版から配布物を作る。`yulang` はネイティブ CLI とする。
+
+```sh
+yulang realm pack examples/realm-band-cache/blue --out public/lab/theme
+yulang realm pack examples/realm-band-cache/red --out public/lab/theme
+```
+
+`public` を HTTPS で配信すると、次の 3 ファイルをそのまま利用できる。
+専用のサーバープログラムは不要である。
+
+| 公開時のパス | 内容 |
+| --- | --- |
+| `/lab/theme/yulang.json` | 版ごとの番号と配布ファイルの SHA-256 |
+| `/lab/theme/1.9.12.json` | `"blue"` を返す版 |
+| `/lab/theme/1.9.13.json` | `"red"` を返す版 |
+
+版の番号は [realm.toml](blue/realm.toml) の `realm.version` から読む。同じ版は
+上書きできない。新版を配布するときは、版ごとの JSON を置いてから一覧を更新する。
+配布するファイルには正規化した `realm.toml`、ルートにあれば `yulang.lock`、
+配下の `.yu` ファイルが含まれる。`.git`、`.yulang`、`target` は除く。
+使っていない原稿も収録されるため、公開するディレクトリの内容を事前に確認する。
+
+配布先が `packages.example.org` の場合、次の原稿は `red` と出力する。
+
+```yulang
+use packages.example.org/lab/theme/colors::palette v1.9.13
+say palette
+```
+
+## Git で配布する
+
+リポジトリのルートに `realm.toml` と `colors.yu` を置き、
+`v1.9.12` または `1.9.12` のようなタグを付ける。Git から取得する場合、
+`realm.version` は省略できる。指定する場合はタグの版にそろえる。
+同じ版の二つのタグが別々のコミットを指すとエラーになる。
+
+GitHub では初めから Git を使う。他のホストで Git を使うには、
+ライブラリ直下の `yulang.json` への要求に HTTP 404 を返し、同じライブラリの
+パスで Git の Smart HTTP を提供する。Git の取得には利用者の環境にある
+`git` コマンドが必要になる。取得時に作業ツリーの展開やサブモジュールの取得は行わない。
+
+## 接続先を制限する
+
+既定では公開アドレスの HTTPS だけに接続する。研究室内のサーバーを使うときは、
+次のようにホスト名とポートを指定する。複数の指定はコンマで区切る。
+証明書の検査はこの場合にも行う。
+
+```yulang
+use code.lab.example:8443/my-lab/yu.stats/plots::draw v1
+say: draw [1,2,3]
+```
+
+```sh
+YULANG_PRIVATE_HOSTS=code.lab.example:8443 yulang fetch paper.yu
+YULANG_OFFLINE=1 yulang run paper.yu
+```
+
+`YULANG_OFFLINE=1` は依存先の取得に伴う通信を止める。
+実行したプログラム自身には、通常のネイティブ版の入出力機能がある。
+初めて使う配布元を信頼できるかは、実行前に確認する。
+ハッシュは固定後の変更の検出に使う。配布先を移す場合は原稿の `use` も書き換える。
+
+版、別名、固定と取得の規則は [言語仕様 §2.6 と §2.7](../../spec/02-declarations.md) を参照。
