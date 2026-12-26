@@ -131,6 +131,7 @@ say: sample.aligned fit.fitted
 - [前後の行を比べる](dataframe.md#前後の行を比べる) ／ [同じグループの行を比べる](dataframe.md#グループごとに前後の行を比べる) ― `lag`、`lead`、`row_diff`、`changed`
 - [連続した区間に分ける](dataframe.md#同じ値が続いた区間ごとに集計する) ／ [群の端を取り出す](dataframe.md#群や区間の先頭と末尾を取り出す) ― `runs`、`split_before`、`first_rows`、`last_rows`
 - [列全体の累計](dataframe.md#その行までの合計や平均を求める) ／ [群や区間ごとの累計](dataframe.md#群や区間ごとに累計を取り直す) ― `running_sum`、`running_mean`、`scan_present`
+- [欠損の長さと補間](dataframe.md#欠損の長さを測って値を補う) ／ [群や区間の中での補完](dataframe.md#群や区間の中で欠損を補う) ― `gap_size`、`carry_forward`、`carry_backward`、`interpolate_at`
 - [表の結合・縦横変換・欠損補完・交差検証](preparation.md) ― `frame`、`missing`、`validation`
 - [列の組ごとに欠測を除き、件数と相関を求める](preparation.md#列の組ごとに欠測を除く) ― `missing`
 - [列位置からモデルを組み立てて予測する](model_data.md) ― `model_data`
@@ -219,6 +220,10 @@ say: sample.aligned fit.fitted
 | pandas の `g = df.groupby("id", dropna=False)`、`g.cumcount()` | `my g = d.grouped [0]` として `g.row_index`（列 0 が `id`） | [frame_groups](dataframe.md#群や区間の先頭と末尾を取り出す) |
 | 上の `g.head(2)`、`g.tail(2)` | `g.first_rows 2`、`g.last_rows 2` | [frame_groups](dataframe.md#群や区間の先頭と末尾を取り出す) |
 | 上の `g["x"].cumsum()`、`g["x"].cummin()`、`g["x"].cummax()` | `g.running_sum x`、`g.running_min x`、`g.running_max x` | [frame_groups](dataframe.md#群や区間ごとに累計を取り直す) |
+| 上の `g["x"].ffill(limit=2)`、`g["x"].bfill()` | `g.carry_forward_limit 2 x`、`g.carry_backward x` | [frame_groups](dataframe.md#群や区間の中で欠損を補う) |
+| R の data.table で数値列に `nafill(x, "locf")`、`nafill(x, "nocb")` | `x.carry_forward`、`x.carry_backward` | [dataframe](dataframe.md#欠損の長さを測って値を補う) |
+| pandas の `x.interpolate(limit_area="inside")` | `x.interpolate_rows` | [dataframe](dataframe.md#欠損の長さを測って値を補う) |
+| R の `approx(t, x, xout=t, rule=1)$y`（時刻が狭義単調増加、観測が 2 件以上） | `x.interpolate_at t` | [dataframe](dataframe.md#欠損の長さを測って値を補う) |
 | `np.cov(x, aweights=w)` / `np.cov(x, fweights=n)` | `weighted_variance w x` / `frequency_variance n x` | [weights](covariance.md) |
 | `matrixStats::weightedMedian(x,w)` / `matrixStats::weightedMad(x,w,constant=1)` | `weighted_median_r w x` / `weighted_mad_r w x` | [weights](covariance.md#同値の順序を-r-の-matrixstats-に合わせる) |
 | `tapply(x, group, median)` 相当の群別中央値 | `summarize_by median keys x`。水準は初出順 | `group` |
@@ -295,6 +300,10 @@ target/release/yulang run examples/stats/state_runs.yu
 target/release/yulang run examples/stats/rainy_days.yu
 target/release/yulang run examples/stats/sessions.yu
 target/release/yulang run examples/stats/queue_lengths.yu
+target/release/yulang run examples/stats/label_expiry.yu
+target/release/yulang run examples/stats/next_departure.yu
+target/release/yulang run examples/stats/irregular_readings.yu
+target/release/yulang run examples/stats/short_gaps.yu
 target/release/yulang run examples/stats/features.yu
 target/release/yulang run examples/stats/glm.yu
 target/release/yulang run examples/stats/anova.yu
@@ -362,6 +371,10 @@ target/release/yulang run examples/stats/fit.yu
 | [雨が続いた日数](rainy_days.yu) | 雨が降らなかった日と欠測日で区切り、雨が続いた日数と区間内の降水量の合計・平均を求める |
 | [訪問ごとの利用額](sessions.yu) | 利用者ごとに 30 分を超える空白で区切り、訪問ごとの最終時刻・操作数・合計額を出す |
 | [受付の待ち人数](queue_lengths.yu) | 待ち人数を 0 未満にしない更新式を渡し、受付ごとに現在の人数と過去最大の人数を求める |
+| [作業台のラベル](label_expiry.yu) | 同じ作業台の次の 2 件までラベルを引き継ぎ、交代時に打ち切る |
+| [次の出発までの待ち時間](next_departure.yu) | 同じ停留所での次の出発までの時間と行数を求める |
+| [不等間隔の測定値](irregular_readings.yu) | 同じ測定場所で行番号による補間と時刻による補間を比べる |
+| [短い区間だけを補う](short_gaps.yu) | 両端に観測があり、欠損が 2 行までの区間だけを補間する |
 | [店舗別の評価](preparation.yu) | 店舗表を結合し、訓練店舗の価格の中央値で欠損を補って別の店舗を予測する |
 | [群の計算と前処理](features.yu) | 群内の順位を元の行へ戻し、頑健な尺度変換と主成分分析を組み合わせる |
 | [群ごとに傾きを変える](design.yu) | 対比と交互作用を学習時と同じ順に並べて予測区間を出す |

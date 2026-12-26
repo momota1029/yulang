@@ -169,6 +169,64 @@ say: balance.options
 観測の有無を数えるときは `running_count` を使う。
 真の個数を数えるには、例えば `map_int flags: \b -> if b: 1 else: 0` で整数列に変換してから合計する。
 
+### 欠損の長さを測って値を補う
+
+前のラベルを少しの間だけ使うなら `carry_forward_limit`、両端の観測から途中の値を推定するなら
+`interpolate_rows` または `interpolate_at` を使う。どの関数も元の列を保ち、同じ行数、同じ行順で結果を返す。
+
+```yulang
+use std::stats::dataframe::{dataframe, int_column, opt_int_column, carry_forward_limit}
+
+my d = dataframe [int_column "minute" [0,1,2,5,7,8],
+    opt_int_column "x" [nil,just 10,nil,nil,just 22,nil]]
+my x = d.ints 1
+say: x.gap_size.required
+say: (x | carry_forward_limit 1).options
+say: x.interpolate_rows.options
+say: (x.interpolate_at (d.ints 0)).options
+```
+
+1 分と 7 分の観測値が 10 と 22 のとき、2 分と 5 分の値を求める。
+行を等間隔と見なすと 14 と 18、実際の時刻を使うと 12 と 18 になる。
+両端の欠損は補間しない。`carry_forward_limit 1` は 2 分と 8 分の行にだけ直前の観測値を転記する。
+
+| メソッド | 関数 | 結果 |
+| --- | --- | --- |
+| `c.carry_forward` | `carry_forward c` | 欠損を前の一番近い観測で補う |
+| `c.carry_backward` | `carry_backward c` | 欠損を後の一番近い観測で補う |
+| `c.carry_forward_limit k` | `carry_forward_limit k c` | 観測の直後から最大 `k` 行を補う |
+| `c.carry_backward_limit k` | `carry_backward_limit k c` | 観測の直前から最大 `k` 行を補う |
+| `c.rows_since_present` | `rows_since_present c` | 前の観測から何行進んだか。観測行は 0 |
+| `c.rows_until_present` | `rows_until_present c` | 次の観測まであと何行か。観測行は 0 |
+| `c.gap_size` | `gap_size c` | その行を含む連続した欠損の行数。観測行は 0 |
+| `c.interpolate_rows` | `interpolate_rows c` | 行の間隔を等しいと見なして線形補間する |
+| `c.interpolate_at t` | `interpolate_at t c` | 座標列 `t` の間隔に応じて線形補間する |
+
+引き継ぎと行数の計算には整数・浮動小数点・文字列・真偽値のどの系列も使える。
+引き継ぎは元の型を保つ。空文字列、`false`、0 はいずれも観測値になり得る。
+指定した方向に観測がなければ、引き継いだ値もそこまでの行数も欠損になる。
+上限 `k` は元の観測から数える。0 では元の観測と欠損の位置を保つ。負の値を渡すと中止する。
+
+行数を返す 3 関数の結果は `int_series`。`gap_size` は両端の欠損も数えるので、結果に欠損がない。
+上の例では `[1,0,2,2,0,1]` となる。長い欠損を丸ごと残したい場合は、
+[短い区間だけを補う例](short_gaps.yu)のように、`gap_size` を使って補間結果を採用する行を選ぶ。
+
+補間は整数列と浮動小数点列を受け取り、元の観測も含めて `float_series` を返す。
+大きな整数の観測値は結果の列では丸められることがある。補間の計算には丸める前の整数を使う。
+浮動小数点数に変換した観測値が非有限値になれば中止する。
+
+座標列には同じ長さの整数列か浮動小数点列を渡す。補間する行がなくても、
+座標の欠損、非有限値、重複、逆順があれば中止する。並べ替えは行わない。
+文字列や真偽値を渡したときは、型検査で `linear_data` や
+`axis_for` が見つからないと表示されることがある。
+
+次の観測や欠損の終わりは、その時点では分からない。時系列の予測には、前の観測だけで計算できる
+`carry_forward` や `rows_since_present` が使える。線形補間や後ろからの引き継ぎ、
+`rows_until_present`、`gap_size` を使うと、特徴量に未来の情報が入ることがある。
+
+文字列の表から `numeric_column` で取り出した列の補完には、
+[`forward_fill`、`backward_fill`、`interpolate_missing`](preparation.md) を使う。
+
 ### 列から組み立てる
 
 `dataframe columns` は 1 列以上、空でない一意な列名、各列の長さの一致を確認する。行数は 0 でもよい。
@@ -457,6 +515,53 @@ A の最初の停止は合計 8 分、最後の停止は 1 分となる。
   負になれば 0 に戻すので、空いていた時間の分を次の時間の人数から引かずに済む。
 
 区間の境界と欠損の扱いを他の実装と照合する手順は、[連続区間と累計の検査](../../notes/verification/2026-12-26-dataframe-runs.md)にまとめた。
+
+### 群や区間の中で欠損を補う
+
+記録が入り交じっていても、同じ群の中だけで前後の観測を探す。他の群の行は距離に含めない。
+`g.runs` や `g.split_before` で区切っておけば、同じ群でも別の区間から値を持ち込まない。
+
+```yulang
+use std::stats::dataframe::{dataframe, opt_int_column, str_column}
+use std::stats::frame_groups::*
+
+my d = dataframe [str_column "site" ["A","B","A","B","A","A"],
+    opt_int_column "x" [just 2,nil,nil,just 8,nil,just 5]]
+my g = d.grouped [0]
+my x = d.ints 1
+my shifts = g.split_before [false,false,false,false,true,false]
+say: (g.rows_since_present x).options
+say: (g.carry_forward x).options
+say: (shifts.carry_forward x).options
+say: (shifts | carry_backward_within x).options
+```
+
+行番号 4 の A は、前回の観測から A の記録だけを数えて 2 行進んだところにある。
+場所でまとめると 2 を引き継ぐが、交代の直後として区切ると前の値はなく、次の値は 5 になる。
+
+| メソッド | 関数 |
+| --- | --- |
+| `g.carry_forward c` | `carry_forward_within c g` |
+| `g.carry_backward c` | `carry_backward_within c g` |
+| `g.carry_forward_limit k c` | `carry_forward_limit_within k c g` |
+| `g.carry_backward_limit k c` | `carry_backward_limit_within k c g` |
+| `g.rows_since_present c` | `rows_since_present_within c g` |
+| `g.rows_until_present c` | `rows_until_present_within c g` |
+| `g.gap_size c` | `gap_size_within c g` |
+| `g.interpolate_rows c` | `interpolate_rows_within c g` |
+| `g.interpolate_at t c` | `interpolate_at_within t c g` |
+
+`c` と `t` は `g` の元の表と同じ行数、同じ行順で渡す。座標は各群の中で狭義単調増加にする。
+別の群では同じ時刻を使ってよい。たとえば 0 列目が機械、1 列目が運転状態なら、
+`my periods = (d.grouped [0]).runs [1]` で区切ってから `periods.interpolate_at t x` を使える。
+運転を再開するたびに経過時間が 0 に戻っても、停止をまたいで補間することはない。
+結果の型と欠損の扱いは[列全体での計算](#欠損の長さを測って値を補う)と同じ。
+
+- [作業台のラベル](label_expiry.yu)では、交代で区切った記録で、ラベルを次の 2 件まで引き継ぐ。
+- [次の出発までの待ち時間](next_departure.yu)では、停留所ごとに次の出発時刻を探し、あと何分か、何行先かを比べる。
+- [不等間隔の測定値](irregular_readings.yu)では、測定場所ごとに行と時刻の両方で補間する。
+
+欠損の並びを変えて Python、pandas、R と照合する手順は[欠損と補間の検査](../../notes/verification/2026-12-26-dataframe-gaps.md)にまとめた。
 
 ## 複数列で結合する　`std::stats::frame_join`
 
