@@ -4,6 +4,7 @@
 use super::*;
 
 mod branch;
+mod integer;
 
 #[derive(Clone, Copy)]
 pub(super) enum Word {
@@ -179,6 +180,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             (0, self.pc)
         };
         let regs = &mut self.words;
+        let mut warmup = 8;
         let code = &self.p.code;
         if TRACE {
             self.report.direct += 1
@@ -318,6 +320,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     self.used += cost;
                     if tail {
                         let frame = self.calls.last_mut().ok_or(Invalid)?;
+                        // A repeated call at this PC preserves its depth and
+                        // root. Try one bounded integer path per direct entry.
+                        if warmup > 0 && cost == 0 && frame.root == root && edge == Edge::Ordinary {
+                            warmup -= 1;
+                            if warmup == 0 {
+                                integer::repeat::<TRACE>(
+                                    self.p,
+                                    callee.pc,
+                                    pc,
+                                    &mut regs[next..],
+                                    self.base + next,
+                                    self.report,
+                                );
+                            }
+                        }
                         frame.cost += cost;
                         frame.root = root;
                         frame.local = (0, 0);
