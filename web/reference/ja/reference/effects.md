@@ -133,3 +133,54 @@ say: both: if choice::pick(): "表" else: "裏"
 
 `both`は`true`と`false`で1回ずつ再開し、二つのリストを連結する。
 打ち切って別の値を返す例は[エラー処理](./errors.md)、捕捉できる操作の条件は[エフェクトの仕様](https://github.com/momota1029/yulang/blob/main/spec/05-effects.md)を参照。
+
+## 関数を渡すときに`[box]`が残る理由
+
+`box`に`get`と`peek`の二つの操作を宣言し、`get`だけを呼ぶ関数`read`を渡してみよう。
+内側の`catch`が`get`に応じると1、外側まで届くと9が返る。
+
+```yulang
+act box:
+    our get: () -> int
+    our peek: () -> int
+
+pub on_get(f: () -> [box] _) = catch f():
+    box::get(), k -> 1
+    x -> x
+
+pub on_peek(f: () -> [box] _) = catch f():
+    box::peek(), k -> 1
+    x -> x
+
+pub read() = box::get()
+pub hit() = on_get read
+pub miss() = on_peek read
+
+my outer(n: int, f: () -> [box] _) = catch f():
+    box::get(), k -> n
+    box::peek(), k -> 2
+    x -> x
+
+say: outer 9 hit
+say: outer 9 miss
+```
+
+```text
+1
+9
+```
+
+`hit`では`on_get`が`get`を受け取る。`miss`では`on_peek`が`get`を素通しし、`outer`が受け取る。
+この例を`main.yu`に保存し、[`yulang check --types main.yu`](./cli.md)で二つの型を比べよう。
+
+```text
+hit: () -> [box] int
+miss: () -> [box] int
+```
+
+どちらの型にも`[box]`が残る。引数`f`の型`() -> [box] _`は、呼び出すと`box`のどの操作も要求しうる関数を表す。
+`box`を結果の行から消すには、`f()`から結果に至るどの経路でも、`get`と`peek`の両方を処理する必要がある。
+`outer`は両方に応じるので、外側に`box`の操作が届くことはない。
+
+`catch box::get()`のように操作を直接書いた場合や、計算引数そのものを捕捉した場合は、操作ごとに何が残るかを調べる。
+詳しくは[仕様の「関数引数の潜在行の残余」](https://github.com/momota1029/yulang/blob/main/spec/05-effects.md)を参照。

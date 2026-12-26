@@ -136,3 +136,54 @@ say: both: if choice::pick(): "heads" else: "tails"
 `both` resumes once with `true` and once with `false`, then concatenates the two lists.
 See [error handling](./errors.md) for an example of returning a different value without resuming.
 The [effects specification (in Japanese)](https://github.com/momota1029/yulang/blob/main/spec/05-effects.md) explains which operations a handler can catch.
+
+## Why `[box]` remains when you pass a function
+
+Declare two operations, `get` and `peek`, in `box`. Pass a function called `read` that requests only `get`.
+The inner `catch` returns 1 if it handles `get`. The outer one returns 9 if the request reaches it.
+
+```yulang
+act box:
+    our get: () -> int
+    our peek: () -> int
+
+pub on_get(f: () -> [box] _) = catch f():
+    box::get(), k -> 1
+    x -> x
+
+pub on_peek(f: () -> [box] _) = catch f():
+    box::peek(), k -> 1
+    x -> x
+
+pub read() = box::get()
+pub hit() = on_get read
+pub miss() = on_peek read
+
+my outer(n: int, f: () -> [box] _) = catch f():
+    box::get(), k -> n
+    box::peek(), k -> 2
+    x -> x
+
+say: outer 9 hit
+say: outer 9 miss
+```
+
+```text
+1
+9
+```
+
+In `hit`, `on_get` handles `get`. In `miss`, `on_peek` lets `get` through to `outer`.
+Save the example as `main.yu` and compare the two types with [`yulang check --types main.yu`](./cli.md).
+
+```text
+hit: () -> [box] int
+miss: () -> [box] int
+```
+
+Both types still include `[box]`. The parameter type `() -> [box] _` allows `f` to request either operation in `box`.
+To remove `box` from the result row, the handler must cover both `get` and `peek` on every path from `f()` to the result.
+`outer` handles both, so no `box` request escapes it.
+
+When you write an operation directly, as in `catch box::get()`, or handle a computation argument itself, Yulang checks which operations remain individually.
+See the [effect specification in Japanese](https://github.com/momota1029/yulang/blob/main/spec/05-effects.md) for details.
