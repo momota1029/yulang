@@ -2776,6 +2776,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
             let parts: Vec<_> = parts.collect();
             let scope = bindings::values::Values {
                 driver: self.d,
+                position: self.position,
                 // An identifier can hide an earlier computation. Keep
                 // this evidence to directly supplied values, not known
                 // arrow shapes or the result of another call.

@@ -120,6 +120,7 @@ fn build(
                 // An outer name can denote a computation argument.
                 let values = values::Values {
                     driver: d,
+                    position,
                     is_bound: &|key| names.contains_key(key) || is_bound(key),
                     named: &|_, _| None,
                 };

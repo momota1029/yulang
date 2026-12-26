@@ -11,6 +11,13 @@ pub(in super::super) struct Application {
 }
 
 impl Application {
+    pub(in super::super) fn path_len(&self) -> usize {
+        self.arguments
+            .iter()
+            .take_while(|n| n.kind() == K::PathTail)
+            .count()
+    }
+
     pub(in super::super) fn read(body: &Node) -> Option<Self> {
         let mut chain = body.clone();
         let mut arguments = Vec::new();
@@ -50,6 +57,7 @@ impl Driver<'_> {
     fn with_value_scope<A>(&self, env: &Env, query: impl FnOnce(Values<'_, '_>) -> A) -> A {
         query(Values {
             driver: self,
+            position: env.position,
             is_bound: &|name| !matches!(env.get(name), Some(Data::Computation(_))),
             named: &|name, head| {
                 let value = env
@@ -98,22 +106,54 @@ type Named<'a> = dyn Fn(&str, &Node) -> Option<(ValuePrefix, usize)> + 'a;
 
 pub(in super::super) struct Values<'a, 'lib> {
     pub driver: &'a Driver<'lib>,
+    pub position: Option<usize>,
     pub is_bound: &'a dyn Fn(&str) -> bool,
     pub named: &'a Named<'a>,
 }
 
-impl Values<'_, '_> {
+pub(in super::super) enum Qualified<'a> {
+    Binding(&'a Data, Option<String>),
+    Member(ValuePrefix),
+}
+
+impl<'a> Values<'a, '_> {
+    // Select the binding before counting applications. Lexical modules
+    // take precedence over implicit companions as in an ordinary call.
+    pub(in super::super) fn qualified(&self, head: &Node, path: &[Node]) -> Option<Qualified<'a>> {
+        let d = self.driver;
+        let name = identifier(head).ok()?;
+        if let Some(key) = d.linked_path_key(self.position, &name, head, path).ok()? {
+            return Some(Qualified::Binding(d.linked_value(&key)?, Some(key)));
+        }
+        let (first, rest) = path.split_first()?;
+        let (owner, leaf) = linked::member(name, first.clone(), rest.iter().cloned()).ok()?;
+        let name = identifier(&leaf).ok()?;
+        if let Some(sig) = d.attached.results.member(&owner, &name) {
+            return Some(Qualified::Member(ValuePrefix::new(
+                sig.inputs.iter().map(|_| true),
+            )));
+        }
+        if let Some(value) = d.qualified(&owner, &name, head) {
+            return Some(Qualified::Binding(value, None));
+        }
+        // A generated error handler is a value until its single call.
+        d.effects.catalog.error_handler(&owner, &name, head)?;
+        Some(Qualified::Member(ValuePrefix::new(std::iter::once(true))))
+    }
+
     pub(in super::super) fn classify(&self, call: &Application) -> Option<Instantiation> {
-        if let [path, rest @ ..] = call.arguments.as_slice()
-            && path.kind() == K::PathTail
-            && let Some(sig) = self
-                .driver
-                .attached
-                .results
-                .member(&identifier(&call.head).ok()?, &identifier(path).ok()?)
-        {
-            let prefix = ValuePrefix::new(sig.inputs.iter().map(|_| true));
-            return self.apply(prefix, 0, rest);
+        let (path, args) = call.arguments.split_at(call.path_len());
+        if !path.is_empty() {
+            let prefix = match self.qualified(&call.head, path)? {
+                Qualified::Binding(value, _) => {
+                    if args.is_empty() && !matches!(value, Data::Computation(_)) {
+                        return Some(Instantiation::Fresh);
+                    }
+                    self.driver.remaining_prefix(value)?
+                }
+                Qualified::Member(prefix) => prefix,
+            };
+            return self.apply(prefix, 0, args);
         }
         let (prefix, supplied) = match call.head.kind() {
             K::IdentifierExpression => {
@@ -125,7 +165,7 @@ impl Values<'_, '_> {
                         .driver
                         .attached
                         .results
-                        .imported(self.driver, None, &name, &call.head)
+                        .imported(self.driver, self.position, &name, &call.head)
                         .ok()??;
                     (ValuePrefix::new(sig.inputs.iter().map(|_| true)), 0)
                 }

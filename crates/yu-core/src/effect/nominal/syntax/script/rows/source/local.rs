@@ -10,8 +10,8 @@ impl Source<'_, '_> {
         &mut self,
         rhs: &Node,
     ) -> Option<(Rc<stored::Local>, std::vec::IntoIter<Node>)> {
-        use bindings::values::{Application, Values, lambda_prefix, value_prefix};
-        let call = Application::read(rhs)?;
+        use bindings::values::{Application, Qualified, Values, lambda_prefix, value_prefix};
+        let mut call = Application::read(rhs)?;
         if !self.d.attached.results.is_empty()
             && let Some(local) = self.member_template(&call)
         {
@@ -19,6 +19,7 @@ impl Source<'_, '_> {
         }
         let scope = Values {
             driver: self.d,
+            position: self.position,
             is_bound: &|name| {
                 !self
                     .params
@@ -35,8 +36,10 @@ impl Source<'_, '_> {
                 }
             },
         };
+        let n = call.path_len();
+        let (path, args) = call.arguments.split_at(n);
         let fresh = |prefix, applied| {
-            (scope.apply(prefix, applied, &call.arguments)? == Instantiation::Fresh).then_some(())
+            (scope.apply(prefix, applied, args)? == Instantiation::Fresh).then_some(())
         };
         let name = call.head;
         let template = match name.kind() {
@@ -47,13 +50,29 @@ impl Source<'_, '_> {
             }
             K::IdentifierExpression => {
                 let key = identifier(&name).ok()?;
-                if let Some(i) = self.params.get(&key) {
+                if path.is_empty()
+                    && let Some(i) = self.params.get(&key)
+                {
                     let local = self.g.locals.get(i)?;
                     fresh(local.prefix, local.applied)?;
                     local.clone()
                 } else {
-                    let value = self.d.global_at(self.position, &key, &name).ok()??;
-                    let (scheme, prefix) = if let Some(s) = self.d.stored.binding(value) {
+                    // As in ordinary lookup, an ascription or projection
+                    // stored on this particular name takes precedence.
+                    let binding;
+                    let (value, slot) = if path.is_empty() {
+                        self.d.global_entry(self.position, &key, &name).ok()??
+                    } else {
+                        binding = scope.qualified(&name, path)?;
+                        let Qualified::Binding(value, ref slot) = binding else {
+                            return None;
+                        };
+                        (value, slot.as_deref())
+                    };
+                    let stored = slot
+                        .and_then(|k| self.d.stored.values.get(k))
+                        .or_else(|| self.d.stored.binding(value));
+                    let (scheme, prefix) = if let Some(s) = stored {
                         (s.clone(), self.d.remaining_prefix(value)?)
                     } else {
                         let def = value.row_definition()?;
@@ -74,6 +93,9 @@ impl Source<'_, '_> {
             }
             _ => return None,
         };
+        if n != 0 {
+            call.arguments.drain(..n);
+        }
         Some((template, call.arguments.into_iter()))
     }
 

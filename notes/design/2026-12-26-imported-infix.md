@@ -40,8 +40,7 @@ mod test keys:
 鍵の作例では、ファイル先頭で局所的な演算子 `returns` に `key_err::wrap` を渡す。
 
 ```yulang
-my lazy infix (returns) 1.0.0 1.0.1 = \(action: () -> [_] _) ->
-    checks::returning key_err::wrap action
+my lazy infix (returns) 1.0.0 1.0.1 = checks::returning key_err::wrap
 ```
 
 これで、値が見つかる場合と既定値を返す場合、拒否される場合を並べて書ける。
@@ -80,3 +79,17 @@ mod test keys:
 [ErrorEffects](../../lean/Yulang/ErrorEffects.lean) の `wrap` は該当する要求をエラー値に変え、
 それ以外の要求を外に送る。`from` で結んだ型を含む場合は `wrapFrom` に対応する。
 この作例のために核の操作は追加しない。
+
+### 修飾名と部分適用
+
+[章4.7](../../spec/04-types.md) の判定では、`checks::returning` は一つの関数名である。
+三引数のうち `key_err::wrap` を渡す段では引数を束縛するだけで、残りの二引数を待つ。
+したがって `returns` は使用ごとに型を具体化できる。同じファイルに
+整数を期待するテストと文字列を期待するテストを並べられる。
+この判定は通常の束縛にも適用する。例えば `ops::keep 1` と、同じ宣言を取り込んだ
+`keep 1` は同じ段を消費する。引数が `0+1` のときはどちらも計算結果を共有する。
+
+[UnifiedInference](../../lean/Yulang/UnifiedInference.lean) の `Stages.head` には
+解決した宣言の情報を渡す。`::` で名前をたどるときに `Stages.apply` は増えない。
+実引数を渡すときだけ `Stages.apply` とし、関数と引数をそれぞれ `remaining` で判定する。
+Rust の名前解決からこの情報を得る部分の対応は未証明である。

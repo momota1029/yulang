@@ -82,6 +82,80 @@ fn partial_values_generalize_but_computed_arguments_stay_shared() {
 const PARTIAL_IDENTITY: &str = "my keep x y = y\n";
 
 #[test]
+fn a_module_path_names_one_value_on_either_side_of_a_partial_application() {
+    let src = r#"mod outer:
+    pub mod ops:
+        pub keep x y = y
+        pub one = 1
+error key_err:
+    missing str
+use outer::ops::keep
+"#;
+    for rhs in [
+        "outer::ops::keep 1",
+        "(outer::ops::keep) 1",
+        "outer::ops::keep(outer::ops::one)",
+        "outer::ops::keep: 1",
+        "outer::ops::keep (outer::ops::keep 1)",
+        "keep outer::ops::one",
+        "keep key_err::wrap",
+        "outer::ops::keep key_err::wrap",
+    ] {
+        let body = "if p true: p 41 + 1 else: 0";
+        assert_eq!(run(&format!("{src}my p = {rhs}\n{body}")), ["42"]);
+        assert_eq!(
+            run(&format!(
+                "{src}my check() =\n    my p = {rhs}\n    {body}\ncheck()"
+            )),
+            ["42"]
+        );
+    }
+}
+
+#[test]
+fn qualified_calls_keep_computations_and_captured_weak_inputs_shared() {
+    let src = r#"mod ops:
+    pub id x = x
+    pub keep x y = y
+    pub apply f x = f x
+    pub defaulted {n = 0} y = y
+    pub shared = keep (0+1)
+error key_err:
+    missing str
+"#;
+    for rhs in [
+        "ops::keep (0+1)",
+        "ops::keep (key_err::wrap: 1)",
+        "ops::id ops::id",
+        "ops::defaulted {}",
+        "ops::shared",
+        "ops::apply ops::shared",
+    ] {
+        conflict(&format!("{src}my p = {rhs}\nif p true: p 41 + 1 else: 0"));
+    }
+}
+
+#[test]
+fn local_aliases_preserve_the_type_published_by_the_module() {
+    let src = r#"mod ops:
+    pub id x = x
+    pub only_int: int -> int = id
+    pub pair() = (id, ())
+    pub shared = pair().0
+"#;
+    for (name, body) in [
+        ("only_int", "p true"),
+        ("shared", "if p true: p 41 + 1 else: 0"),
+    ] {
+        let source = format!("{src}my check() =\n    my p = ops::{name}\n    {body}\ncheck()");
+        let error = compile(&source)
+            .err()
+            .expect("the binding keeps its constraints");
+        assert_eq!(error.cause, Cause::InconsistentTypes, "{source}");
+    }
+}
+
+#[test]
 fn computed_product_projections_do_not_quantify_weak_callbacks_again() {
     let use_twice = "if p true: p 41+1 else: 0";
     for binding in [
