@@ -30,6 +30,19 @@ yulang run -e 'say: 40 + 2'
 printf '%s\n' 'say: 40 + 2' | yulang run -
 ```
 
+## PDFの組版、ゲームの起動、WAVとMP4の出力
+
+原稿を処理する関数と、実行するコマンドを組み合わせる。
+たとえば、`write_article`で組版した原稿は、出力先の拡張子を`.mp4`にしても動画にはならない。
+
+| 目的 | コマンドの例 | 関数と実行環境 |
+| --- | --- | --- |
+| 論文を組版する | `yulang run -o paper.pdf paper.yu` | [`write_article`とフォント](./documents.md) |
+| 窓を開く | `yulang run game.yu` | [`game`と`window`機能](./games.md) |
+| 演奏を書き出す | `yulang wav song.yu -o song.wav` | [`write_audio`と`conduct`](./music.md) |
+| 編集しながら聴く | `yulang play song.yu --watch` | [`playback`機能](./music.md) |
+| 動画にする | `yulang movie film.yu -o film.mp4` | [`write_movie`と動画用ツール](./video.md) |
+
 ## `repl`で式を試し、`:type`で型を調べる
 
 端末で`yulang repl`を実行すると、対話モード（REPL）が始まる。

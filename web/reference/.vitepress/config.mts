@@ -8,6 +8,7 @@ const base = ja ? "/ja/reference/" : "/reference/";
 const sections = new Map();
 const chapters = [
   [ja ? "使い方" : "Getting started", ["index", "cli"]],
+  [ja ? "作りたいものから探す" : "Projects", ["documents", "games", "music", "video"]],
   [ja ? "言語" : "Language", ["syntax", "functions", "operators", "types", "control", "modules", "roles", "effects"]],
   [ja ? "標準ライブラリ" : "Standard library", ["collections", "errors", "text", "parsers", "numeric", "library"]],
 ];

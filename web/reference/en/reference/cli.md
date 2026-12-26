@@ -29,6 +29,19 @@ yulang run -e 'say: 40 + 2'
 printf '%s\n' 'say: 40 + 2' | yulang run -
 ```
 
+## Choose a command for a PDF, game, WAV file, or video
+
+Choose a command that matches the function in the program.
+For instance, giving an article a filename ending in `.mp4` does not turn it into a video.
+
+| Task | Example command | Function and requirements |
+| --- | --- | --- |
+| Typeset an article | `yulang run -o paper.pdf paper.yu` | [`write_article` and fonts](./documents.md) |
+| Open a game window | `yulang run game.yu` | [`game` and the `window` feature](./games.md) |
+| Export a performance | `yulang wav song.yu -o song.wav` | [`write_audio` and `conduct`](./music.md) |
+| Listen while editing | `yulang play song.yu --watch` | [The `playback` feature](./music.md) |
+| Render a video | `yulang movie film.yu -o film.mp4` | [`write_movie` and the video tools](./video.md) |
+
 ## Try expressions with `repl` and inspect types with `:type`
 
 Run `yulang repl` in a terminal to start an interactive session (REPL).

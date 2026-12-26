@@ -5,6 +5,15 @@ Combine search terms with spaces, as in `map list`.
 
 <ReferenceLookup />
 
+## Choose a project
+
+| Project | First task | What you need |
+| --- | --- | --- |
+| [Documents and slides](./documents.md) | Insert a calculated value into a Yumark manuscript and export a PDF. | Try [Yumark in the browser](https://yulang.momota.pw/yumark/). Local typesetting needs fonts. |
+| [Games](./games.md) | Read a click and draw the next frame. | A desktop build with the `window` feature to open a window. |
+| [Music](./music.md) | Check a score and export it with `yulang wav`. | The native CLI for WAV files. Direct playback also needs the `playback` feature. |
+| [Video](./video.md) | Set the duration of a scene in beats and render an MP4 with `yulang movie`. | A typesetting setup, Python with the video dependencies, FFmpeg and related tools. Dialogue also needs speech synthesis. |
+
 ## Find a task
 
 | Task | Where to look |
@@ -41,8 +50,9 @@ The same symbol can have different meanings depending on where it appears.
 
 ## Run the examples
 
-Save one Yulang example at a time as `main.yu` and run `yulang run main.yu`.
+For examples with standard output, save one program at a time as `main.yu` and run `yulang run main.yu`.
 The block below each example shows the expected output in order.
+Follow the instructions in each section for programs that open a window or produce files such as PDFs and WAVs.
 For examples that read files, use the input files listed with the example.
 
 For a first program, start with the [guide](https://yulang.momota.pw/guide/).

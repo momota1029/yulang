@@ -46,6 +46,18 @@ function checkEdition(lang, base) {
   ]) {
     assert.ok(lookup(index, term).topics[0]?.link.startsWith(page + ".html#"), lang + " " + term);
   }
+  for (const [term, page, symbol] of [
+    [ja ? "文書" : "documents", "documents", "write_slides"],
+    [ja ? "ゲーム" : "games", "games", "frame_timing"],
+    [ja ? "音楽" : "music", "music", "read_score"],
+    [ja ? "動画" : "video", "video", "write_movie"],
+  ]) {
+    const topic = lookup(index, term).topics[0];
+    assert.equal(topic?.link.split("#")[0], page + ".html", lang + " " + term);
+    const entry = lookup(index, symbol).declarations.find(row => row.name === symbol);
+    assert.ok(entry?.doc, lang + " " + symbol);
+    assert.equal(/[ぁ-んァ-ヶ一-龯]/u.test(entry.doc), ja, lang + " " + symbol);
+  }
   const split = lookup(index, "STD::text::str::split_once").declarations[0];
   assert.equal(split.name, "split_once");
   assert.ok(split.doc.includes(ja ? "区切り" : "separator"));

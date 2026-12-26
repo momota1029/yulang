@@ -89,8 +89,10 @@ The source files and examples below show which files and build steps each task n
 | Files and log summaries | [Summarize logs with `fold_lines`](https://github.com/momota1029/yulang/blob/main/examples/config-file-text/log_stats.yu) |
 | HTTP, time, and tasks | [`std::io::http`](https://github.com/momota1029/yulang/blob/main/lib/std/io/http.yu), [`std::time`](https://github.com/momota1029/yulang/blob/main/lib/std/time.yu), [`std::control::task`](https://github.com/momota1029/yulang/blob/main/lib/std/control/task.yu) |
 | Statistics, missing data, and principal component analysis | [Statistical functions](https://github.com/momota1029/yulang/blob/main/examples/stats/README.md) and [annotated matrices](https://github.com/momota1029/yulang/blob/main/examples/bioc/README.md) (in Japanese) |
-| Typesetting, PDFs, and graphics in Yumark | [Article manuscript](https://github.com/momota1029/yulang/blob/main/examples/yumark_article/main.yu), [graphics](https://github.com/momota1029/yulang/blob/main/examples/yumark_graphics/README.md), and [statistical plots](https://github.com/momota1029/yulang/blob/main/examples/yumark_statistics/README.md) (in Japanese) |
-| Windows, physics, and video | [Window examples](https://github.com/momota1029/yulang/blob/main/examples/window/README.md) and [Yumark videos](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/README.md) (in Japanese) |
+| Typesetting, PDFs, and graphics in Yumark | [From manuscript to PDF](./documents.md), [Article manuscript](https://github.com/momota1029/yulang/blob/main/examples/yumark_article/main.yu), [graphics](https://github.com/momota1029/yulang/blob/main/examples/yumark_graphics/README.md), and [statistical plots](https://github.com/momota1029/yulang/blob/main/examples/yumark_statistics/README.md) (in Japanese) |
+| Games, input, and physics | [Drawing and input](./games.md) and [window examples](https://github.com/momota1029/yulang/blob/main/examples/window/README.md) (in Japanese) |
+| Music, WAV files, and playback | [Scores and performances](./music.md) and [a sample performance](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/band.yu) |
+| Video and MP4 files | [Scenes and timing](./video.md) and [Yumark videos](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/README.md) (in Japanese) |
 
 ## Read the declaration index
 

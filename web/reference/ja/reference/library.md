@@ -88,8 +88,10 @@ say: std::io::file::fold_lines path 0: \count line ->
 | ファイル、ログの集計 | [`fold_lines`でログを集計する例](https://github.com/momota1029/yulang/blob/main/examples/config-file-text/log_stats.yu) |
 | HTTP、時刻、タスク | [`std::io::http`](https://github.com/momota1029/yulang/blob/main/lib/std/io/http.yu)、[`std::time`](https://github.com/momota1029/yulang/blob/main/lib/std/time.yu)、[`std::control::task`](https://github.com/momota1029/yulang/blob/main/lib/std/control/task.yu) |
 | 統計、欠損値、主成分分析 | [統計の関数一覧](https://github.com/momota1029/yulang/blob/main/examples/stats/README.md)、[注釈付きの行列](https://github.com/momota1029/yulang/blob/main/examples/bioc/README.md) |
-| Yumarkで組版、PDF、作図 | [論文の原稿](https://github.com/momota1029/yulang/blob/main/examples/yumark_article/main.yu)、[作図](https://github.com/momota1029/yulang/blob/main/examples/yumark_graphics/README.md)、[統計図](https://github.com/momota1029/yulang/blob/main/examples/yumark_statistics/README.md) |
-| ウィンドウ、物理、動画 | [ウィンドウの実例](https://github.com/momota1029/yulang/blob/main/examples/window/README.md)、[Yumarkの動画](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/README.md) |
+| Yumarkで組版、PDF、作図 | [原稿からPDFへ](./documents.md)、[論文の原稿](https://github.com/momota1029/yulang/blob/main/examples/yumark_article/main.yu)、[作図](https://github.com/momota1029/yulang/blob/main/examples/yumark_graphics/README.md)、[統計図](https://github.com/momota1029/yulang/blob/main/examples/yumark_statistics/README.md) |
+| ゲーム、入力、物理 | [ゲームの描画と入力](./games.md)、[ウィンドウの実例](https://github.com/momota1029/yulang/blob/main/examples/window/README.md) |
+| 音楽、WAV、試聴 | [譜面と演奏](./music.md)、[演奏の作例](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/band.yu) |
+| 動画、MP4 | [場面と尺](./video.md)、[Yumarkの動画](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/README.md) |
 
 ## 宣言索引の読み方
 

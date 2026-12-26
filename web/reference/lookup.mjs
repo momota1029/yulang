@@ -23,8 +23,10 @@ export function lookup(index, query) {
   // This distinguishes `::` from a substring of `std::data::map`.
   const code = "`" + normalize(query) + "`";
   const rank = row => {
-    if (row.label.includes(code)) return 4;
-    if (row.search.includes("\n| " + code)) return 3;
+    if (row.label.includes(code)) return 5;
+    if (row.search.includes("\n| " + code)) return 4;
+    // A project name can occur in several chapters' headings.
+    if (!row.link.includes("#") && matches(normalize(row.title))) return 3;
     if (matches(normalize(row.heading))) return 2;
     return Number(row.search.includes(code));
   };
