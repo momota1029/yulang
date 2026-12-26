@@ -750,7 +750,12 @@ impl Driver<'_> {
             Data::Handler(_, Some(_)) => Err(error(site, Cause::Arity)),
             // Root/debug observation must not invoke a closure or inspect
             // its captured values. Keep ordinary Display resolution separate.
-            Data::Function(_) | Data::Lambda(..) | Data::Partial(_) | Data::Closure(_)
+            Data::Function(_)
+            | Data::Lambda(..)
+            | Data::Partial(_)
+            | Data::Closure(_)
+            | Data::ReferenceGet(_)
+            | Data::ReferenceRun(_)
                 if mode == Rendering::Debug =>
             {
                 Ok(text("<closure>"))

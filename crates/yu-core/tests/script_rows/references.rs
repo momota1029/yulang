@@ -133,6 +133,15 @@ fn unused_code_checks_both_directions_of_the_reference_contents() {
 }
 
 #[test]
+fn root_observation_does_not_apply_reference_methods() {
+    let src = "my $n = 0\n&n.get\n&n.run\n$n.add 1";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 100).unwrap(),
+        ["<closure>", "<closure>", "1"]
+    );
+}
+
+#[test]
 fn saved_get_reads_the_live_cell_only_on_unit_application() {
     let src = r"pub save (r: ref 'e int) = r.get
 my $n = 1
