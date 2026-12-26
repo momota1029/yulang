@@ -46,34 +46,43 @@ fn required_with<T>(
 }
 
 pub(in super::super) fn required_list(list: &List) -> Option<List> {
-    let values = if let Some((text, spans)) = list.field_spans() {
-        let parse = |span: std::ops::Range<usize>| {
-            let n = span.len();
-            if (2..=8).contains(&n) && span.end >= 8 {
-                // One full read ending at the field boundary, even for
-                // short fields. Leading bytes are masked before validation.
-                let bytes = &text.as_bytes()[..span.end];
-                let word = u64::from_be_bytes(*bytes.last_chunk()?);
-                short::word(n, bytes[span.start], word)
-                    .map(|x| (x, true))
-                    .or_else(|| extended(&text[span]))
-            } else {
-                number(&text[span])
-            }
-        };
-        #[cfg(target_arch = "x86_64")]
-        if spans.len() >= 4 && std::is_x86_feature_detected!("avx2") {
-            // SAFETY: AVX2 support was checked for this column.
-            return Some(List::floats(unsafe { batch::convert(text, spans, parse) }));
+    if let Some((text, spans)) = list.delimited_spans() {
+        return required_spans(text, spans);
+    }
+    if let Some((text, spans)) = list.field_spans() {
+        return required_spans(text, spans);
+    }
+    required(list.slice().iter().map(|item| match item {
+        Value::Text(s) => Some(s.as_ref()),
+        _ => None,
+    }))
+    .map(List::floats)
+}
+
+fn required_spans(
+    text: &str,
+    spans: impl ExactSizeIterator<Item = std::ops::Range<usize>>,
+) -> Option<List> {
+    let parse = |span: std::ops::Range<usize>| {
+        let n = span.len();
+        if (2..=8).contains(&n) && span.end >= 8 {
+            // One full read ending at the field boundary, even for
+            // short fields. Leading bytes are masked before validation.
+            let bytes = &text.as_bytes()[..span.end];
+            let word = u64::from_be_bytes(*bytes.last_chunk()?);
+            short::word(n, bytes[span.start], word)
+                .map(|x| (x, true))
+                .or_else(|| extended(&text[span]))
+        } else {
+            number(&text[span])
         }
-        required_with(spans.map(Some), parse)?
-    } else {
-        required(list.slice().iter().map(|item| match item {
-            Value::Text(s) => Some(s.as_ref()),
-            _ => None,
-        }))?
     };
-    Some(List::floats(values))
+    #[cfg(target_arch = "x86_64")]
+    if spans.len() >= 4 && std::is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 support was checked for this column.
+        return Some(List::floats(unsafe { batch::convert(text, spans, parse) }));
+    }
+    required_with(spans.map(Some), parse).map(List::floats)
 }
 
 // Emit the mask in the consumer's representation. Discard both prefixes

@@ -127,6 +127,27 @@ impl List {
         Some(fields.window(width + pos, width, rows.len() - 1))
     }
 
+    // Limit the offsets to the first and last visible boundary pairs
+    // once, so plain columns need no range-format dispatch per field.
+    pub(in super::super) fn delimited_spans(
+        &self,
+    ) -> Option<(&str, impl ExactSizeIterator<Item = Range<usize>> + Clone)> {
+        let Node::Fields(fields) = self.0.as_deref()? else {
+            return None;
+        };
+        let FieldRanges::Delimited(offsets) = fields.cells.as_ref() else {
+            return None;
+        };
+        let stride = fields.stride;
+        let last = fields.len.checked_sub(1)?.checked_mul(stride)?;
+        let starts = offsets.get(fields.start..)?.get(..last.checked_add(2)?)?;
+        let spans = (0..fields.len).map(move |i| {
+            let j = i * stride;
+            starts[j] as usize..(starts[j + 1] - 1) as usize
+        });
+        Some((&fields.text, spans))
+    }
+
     // Keep the whole backing slice available for bounded word reads
     // while projecting only the spans visible in this window.
     pub(in super::super) fn field_spans(
@@ -201,6 +222,31 @@ mod tests {
         assert_eq!(middle.slice(), [Value::Text("NA".into())]);
         lazy(&items);
         lazy(&column);
+    }
+
+    #[test]
+    fn shared_boundary_pairs_respect_strides_slices_and_final_empty_fields() {
+        for end in ["", "\n"] {
+            let text: Arc<str> =
+                format!("a,b,c\n{}d,-0,{end}", "x,12,\ny,3,4\n".repeat(400)).into();
+            let (sizes, items) = List::table(&text, ",").unwrap();
+            for pos in 0..3 {
+                let col = items.project(&sizes, pos).unwrap();
+                for xs in [
+                    col.clone(),
+                    col.trim(2, 3).unwrap(),
+                    col.trim(800, 0).unwrap(),
+                ] {
+                    let (backing, spans) = xs.delimited_spans().unwrap();
+                    assert_eq!(spans.len(), xs.len());
+                    assert!(spans.clone().eq(xs.field_spans().unwrap().1));
+                    assert!(spans.map(|r| &backing[r]).eq(xs.fields().unwrap()));
+                    lazy(&xs);
+                }
+            }
+        }
+        let (_, compact) = List::table(&"a,b\nx,y\n".into(), ",").unwrap();
+        assert!(compact.delimited_spans().is_none());
     }
 
     #[test]
