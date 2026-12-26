@@ -286,6 +286,7 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
 #[derive(Clone, Default)]
 struct Index {
     metrics: Option<article::Metrics>,
+    heading: bool,
     class_front: bool,
     labels: BTreeMap<String, (String, String)>,
     references: Vec<(String, String)>,
@@ -551,6 +552,7 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
             s.english.as_deref(),
             |word| match index.metrics {
                 Some(m) => m.escape(word),
+                None if index.heading => text::heading(word),
                 None => escape(word),
             },
             r"\-",
@@ -562,9 +564,13 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
                 }
             },
         )?,
+        "inline" if index.heading => math::heading(data)?,
         "inline" => format!("$ {} $", math::formula(data)?),
         "glue" if data.ends_with(" keep dots") => r"\dotfill{}".into(),
         "glue" if data.ends_with(" keep rule") => r"\hrulefill{}".into(),
+        "glue" if index.heading && data == "0 * 1 1 0 0 1" => {
+            r"\texorpdfstring{\hfill{}}{ }".into()
+        }
         "glue" => {
             let mut x = data.split_whitespace();
             let natural = x
@@ -1265,18 +1271,20 @@ impl Paper {
                     // heading, letting the class choose its own type size.
                     let text = if listed || data.is_empty() {
                         let metrics = index.metrics.take();
+                        index.heading = true;
                         let title = take_text(&mut spans, index)?;
+                        index.heading = false;
                         index.metrics = metrics;
                         title
                     } else {
-                        escape(data)?
+                        text::heading(data)?
                     };
                     writeln!(body, "\\{cmd}{star}{{{text}}}{label}").unwrap();
                     if listed {
                         let entry = if data.is_empty() {
                             &text
                         } else {
-                            &escape(data)?
+                            &text::heading(data)?
                         };
                         writeln!(body, r"\addcontentsline{{toc}}{{{cmd}}}{{{entry}}}").unwrap();
                     }
@@ -2000,6 +2008,38 @@ mod tests {
         assert_eq!(all.matches(r"\bibitem").count(), 3);
         assert!(all.find("First").unwrap() < all.find("Middle").unwrap());
         assert!(all.find("Middle").unwrap() < all.find("Last").unwrap());
+    }
+
+    #[test]
+    fn text_symbols_keep_their_own_spelling_in_the_outline() {
+        let tex = export(concat!(
+            "section 1 section\none\n|Part △\n",
+            "paragraph 1 \n\n|\ndivision 1 section\ntwo\n|\ntext 1 \n\n|Next △\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Another △\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            tex.matches(r"\texorpdfstring{\ensuremath{\triangle}}{△}")
+                .count(),
+            2
+        );
+        assert!(tex.contains(r"Another \ensuremath{\triangle}"));
+    }
+
+    #[test]
+    fn formula_in_a_heading_has_a_readable_pdf_bookmark_only_there() {
+        let tex = export(concat!(
+            "paragraph 1 \n\n|\ndivision 1 section\ns\n|\ntext 1 \n\n|Endpoint ",
+            "\ninline 1 \n\n|<mi>q</mi><mo>=</mo><mn>0</mn>\n",
+            "paragraph 1 \n\n|\ninline 1 \n\n|<mi>q</mi><mo>=</mo><mn>0</mn>\n"
+        ))
+        .unwrap();
+        assert!(
+            tex.contains(r"\section{Endpoint \texorpdfstring{$ q = 0 $}{q=0}}\label{s}"),
+            "{tex}"
+        );
+        assert_eq!(tex.matches(r"\texorpdfstring").count(), 1);
+        assert_eq!(tex.matches("$ q = 0 $").count(), 2);
     }
 
     #[test]

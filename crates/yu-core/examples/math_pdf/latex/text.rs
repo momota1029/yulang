@@ -1,8 +1,17 @@
 use super::{Tex, math};
 use std::fmt::Write;
 pub(super) fn escape(text: &str) -> Tex {
+    encode(text, false)
+}
+
+pub(super) fn heading(text: &str) -> Tex {
+    encode(text, true)
+}
+
+fn encode(text: &str, heading: bool) -> Tex {
     let mut out = String::new();
     for c in text.chars() {
+        let start = out.len();
         match c {
             '\\' => out.push_str(r"\textbackslash{}"),
             '{' | '}' | '$' | '%' | '#' | '&' | '_' => {
@@ -52,6 +61,12 @@ pub(super) fn escape(text: &str) -> Tex {
                 return Err(format!("unsupported character U+{:04X}", u32::from(c)));
             }
             _ => out.push(c),
+        }
+        // The author typed a single Unicode symbol. Use the math font
+        // for ink and keep the original scalar for the PDF outline.
+        if heading && out[start..].starts_with(r"\ensuremath{") {
+            out.insert_str(start, r"\texorpdfstring{");
+            write!(out, "}}{{{c}}}").unwrap();
         }
     }
     Ok(out)

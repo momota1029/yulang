@@ -1,6 +1,7 @@
 //! Lower the MathML emitted by Yumark. Outer alignments and equation tags
 //! belong to the document writer. A cell may contain several sibling atoms.
 mod annotations;
+mod bookmark;
 mod row;
 mod symbols;
 
@@ -15,14 +16,22 @@ pub(super) fn text_symbol(c: char) -> Tex {
 }
 
 pub(super) fn formula(xml: &str) -> Result<String, String> {
-    convert(xml, false)
+    convert(xml, false, render)
 }
 
 pub(super) fn display_cell(xml: &str) -> Tex {
-    convert(xml, true)
+    convert(xml, true, render)
 }
 
-fn convert(xml: &str, display: bool) -> Tex {
+pub(super) fn heading(xml: &str) -> Tex {
+    convert(xml, false, |root| {
+        let math = render(root)?;
+        let title = bookmark::text(root);
+        Ok(format!(r"\texorpdfstring{{$ {math} $}}{{{title}}}"))
+    })
+}
+
+fn convert(xml: &str, display: bool, output: impl FnOnce(Element<'_>) -> Tex) -> Tex {
     let mode = if display { " display='block'" } else { "" };
     let wrapped = format!("<formula{mode}>{xml}</formula>");
     let doc = Document::parse(&wrapped).map_err(|e| format!("invalid MathML: {e}"))?;
@@ -43,7 +52,7 @@ fn convert(xml: &str, display: bool) -> Tex {
             return Err("expected MathML elements, found non-token content".into());
         }
     }
-    render(root)
+    output(root)
 }
 
 fn space(n: Element<'_>) -> Result<&'static str, String> {

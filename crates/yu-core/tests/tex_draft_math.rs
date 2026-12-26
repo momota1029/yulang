@@ -1208,8 +1208,8 @@ fn an_explicit_contents_entry_does_not_number_the_heading() {
             r"\addcontentsline{toc}{section}{Preface}",
             r"\section*{Aside}",
             r"\section{Introduction}",
-            r"\subsection*{A map $ f $}",
-            r"\addcontentsline{toc}{subsection}{A map $ f $}",
+            r"\subsection*{A map \texorpdfstring{$ f $}{f}}",
+            r"\addcontentsline{toc}{subsection}{A map \texorpdfstring{$ f $}{f}}",
             r"\subsection{Next}",
         ] {
             assert!(tex.contains(fragment), "missing {fragment}\n{tex}");
@@ -1245,7 +1245,7 @@ jsarticle(manuscript::get())
     for fragment in [
         r"\part*{Overview}",
         r"\addcontentsline{toc}{part}{Overview}",
-        r"\section*{Maps between $ X $ and $ Y $}",
+        r"\section*{Maps between \texorpdfstring{$ X $}{X} and \texorpdfstring{$ Y $}{Y}}",
         r"\addcontentsline{toc}{section}{Maps and spaces}",
         r"\subsection*{First comparison}",
         r"\addcontentsline{toc}{subsection}{A \& B}",
@@ -1445,7 +1445,7 @@ Now we are done.}
         r"\email{aa@example.org}",
         r"\keywords{Classification}",
         r"\section{Background--examples}\label{intro}",
-        r"\section*{Special case $ x = 1 $}",
+        r"\section*{Special case \texorpdfstring{$ x = 1 $}{x=1}}",
         r"\subsection{A refinement}\label{detail}",
         r"\newtheorem{theorem}{Theorem}[section]",
         r"\newtheorem{lemma}[theorem]{Lemma}",
@@ -1769,7 +1769,7 @@ price = "$7", "\example{}"
         r"% !TeX program = lualatex",
         r"\documentclass[11pt,a4paper]{ltjsarticle}",
         r"\usepackage[margin=23mm]{geometry}",
-        r"\section*{Identity $ x = 1 $}",
+        r"\section*{Identity \texorpdfstring{$ x = 1 $}{x=1}}",
         r"\subsection{The \textbf{example}}\label{detail}",
         r"\newtheorem{lemma}{Lemma}[section]",
         r"\begin{lemma}[Value]\label{one}",
