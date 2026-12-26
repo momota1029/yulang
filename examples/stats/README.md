@@ -117,6 +117,7 @@ say: sample.aligned fit.fitted
 
 ### 表からモデルを作る
 
+- [型付きの表を列ごとに扱う](dataframe.md) ― `dataframe`
 - [表の結合・縦横変換・欠損補完・交差検証](preparation.md) ― `frame`、`missing`、`validation`
 - [列の組ごとに欠測を除き、件数と相関を求める](preparation.md#列の組ごとに欠測を除く) ― `missing`
 - [列位置からモデルを組み立てて予測する](model_data.md) ― `model_data`

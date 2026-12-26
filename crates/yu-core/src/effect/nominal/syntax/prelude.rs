@@ -207,6 +207,7 @@ impl ScriptModule {
         ("std::stats::counts", Self::StatsCounts),
         ("std::stats::covariance", Self::StatsCovariance),
         ("std::stats::cox", Self::StatsCox),
+        ("std::stats::dataframe", Self::StatsDataFrame),
         ("std::stats::design", Self::StatsDesign),
         ("std::stats::diagnostics", Self::StatsDiagnostics),
         ("std::stats::discriminant", Self::StatsDiscriminant),

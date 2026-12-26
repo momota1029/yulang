@@ -228,7 +228,7 @@ our parse_number s name index =
 
 // Test divisibility on the original integer ratio, before binary64
 // rounding could hide a fractional count or change a large identifier.
-my parse_integer s name index =
+our parse_integer s name index =
     my (negative,significand,e,scale) = decimal_parts s name index
     my coefficient = if negative: -significand else: significand
     if e < 0:

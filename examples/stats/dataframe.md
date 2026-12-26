@@ -1,0 +1,80 @@
+# 型付きの表を列ごとに扱う
+
+[統計ライブラリの入口](README.md) ／ [文字列の表を使う場合](preparation.md)
+
+## 読み込みと列の選択　`std::stats::dataframe`
+
+`delimited_frame sep schema text` は [`delimited`](README.md) の規則で見出しとセルを読み、
+各列を一度だけ変換する。手元に見出し付きの `list (list str)` があれば `typed_frame schema table` を使う。
+列の型は `column_kind` の値で位置順に渡す。行と列は 0 始まりで、見出しは行に数えない。
+
+```yulang
+use std::stats::dataframe::*
+use std::stats::*
+
+my schema = [int_type, str_type, bool_type, float_type]
+my d = delimited_frame "," schema "id,area,paid,price\n101,北,true,3.5\n102,南,0,NA\n103,北,1,0"
+my price:float_series = d.floats 3
+my high = d.filter_rows: price.matching: \x -> x > 2.0
+my cost = price.map_present: \x -> x*1.5
+my priced = d.with_column: cost.as_column "total"
+say: (high.ints 0).required
+say: (priced.floats 4).options
+say: mean price.observed
+```
+
+| 指定 | 取り出し方 | 結果 | 入力 |
+| --- | --- | --- | --- |
+| `int_type` | `d.ints j`、`frame_ints j d` | `int_series` | 整数。小数表記も元の値が割り切れる場合は可。大きな ID も整数のまま保持 |
+| `float_type` | `d.floats j`、`frame_floats j d` | `float_series` | 有限の浮動小数点数 |
+| `bool_type` | `d.bools j`、`frame_bools j d` | `bool_series` | `true`、`TRUE`、`1` または `false`、`FALSE`、`0` |
+| `str_type` | `d.strings j`、`frame_strings j d` | `str_series` | テキスト |
+
+どの列も読み込み時の空欄と `NA` は欠損になる。不正な数値や真偽値は、ほかの列が欠損している行でもエラーになる。
+列の型を取り違えた場合もそこで止まる。列名とセルの文字列を式として解釈する処理はない。
+
+`data_frame` は `nrows`、`ncols`、`names`、`schema` を持つ。`d.column_at j` または
+`frame_column_at j d` は名前と型を含む `frame_column` を返す。
+上の表の各系列は値の `array` と同じ長さの `present:array bool` を持つ。
+`present[i]` が偽なら `values[i]` は計算に使わない。
+
+- `c.at i` と `c.options` は欠損を `nil`、観測値を `just` で返す。`c.missing_count` は欠損数。
+- `c.required` は欠損があれば中止する。`c.filled x` は同じ型の値で補い、`c.observed` は観測値だけを元の順で返す。
+- `c.matching f` は観測値だけを判定し、欠損位置を偽にしたマスクを返す。
+  `c.map_present f` は観測値だけを同じ型に変換する。`c.as_column name` でマスクごと表の列に戻せる。
+
+### 列から組み立てる
+
+`dataframe columns` は 1 列以上、空でない一意な列名、各列の長さの一致を確認する。行数は 0 でもよい。
+`int_column`、`float_column`、`bool_column`、`str_column` は名前と値を受け取る。
+`masked_int_column`、`masked_float_column`、`masked_bool_column`、`masked_str_column` は第 3 引数に
+観測位置のマスクを受け取る。直接作った文字列の列では `"NA"` や `""` も値として保持できる。
+`opt_int_column`、`opt_float_column`、`opt_bool_column`、`opt_str_column` なら、
+`opt_int_column "id" [just 10,nil,just 12]` のように名前と `opt` の列を渡せる。
+
+```yulang
+use std::stats::dataframe::*
+
+my keys = int_column "id" [10,11,12]
+my good = masked_bool_column "ok" [true,false,false] [true,true,false]
+my labels = str_column "label" ["NA","","c"]
+my d = dataframe [keys,good,labels]
+my sample = (d.drop_missing [1]).take_rows [1,0,1]
+say: (sample.bools 1).options
+say: (sample.strings 2).required
+say: (d.bools 1).filled true
+```
+
+どの操作も元の表を残す。複数の列番号を指定する場合は、重複のない 1 列以上を渡す。
+
+| メソッド | 関数 | 動作 |
+| --- | --- | --- |
+| `d.select_columns_at js` | `select_frame_columns js d` | 指定順に列を選択 |
+| `d.take_rows ids` | `take_frame_rows ids d` | 指定順に行を抽出。同じ行を繰り返しても空のリストでもよい |
+| `d.filter_rows mask` | `filter_frame_rows mask d` | 行数と同じ長さの真偽値で選択 |
+| `d.complete_mask js` | `frame_complete_mask js d` | 指定した列のすべてに値がある行を真にする |
+| `d.drop_missing js` | `drop_frame_missing js d` | 上のマスクで行を絞る |
+| `d.with_column col` | `with_frame_column col d` | 同名なら元の位置に置換し、新しい列なら末尾に追加 |
+| `d.rename_column j name` | `rename_frame_column j name d` | 位置を保って改名 |
+| `a.bind_rows b` | `bind_frame_rows a b` | 列名で右を並べ替えて縦に連結。列名の集合と対応する型が同じ場合に使う |
+| `a.bind_columns b` | `bind_frame_columns a b` | 行数が同じで列名が重ならない表を横に連結 |

@@ -1,0 +1,371 @@
+// A rectangular, column-major table. Each column has one dense array
+// of its declared type and a separate presence bit for every row.
+use std::stats::frame::*
+use std::stats::missing::*
+use std::stats::table::{*, check_table, is_missing, parse_integer, parse_number}
+use std::stats::numeric::*
+
+// Keep the type on empty and wholly missing columns. Only the four
+// constants below are valid inputs to a schema.
+pub struct column_kind {code:int} derives Eq
+pub int_type = column_kind {code:0}
+pub float_type = column_kind {code:1}
+pub bool_type = column_kind {code:2}
+pub str_type = column_kind {code:3}
+
+pub struct frame_column {
+    name:str, kind:column_kind, present:array bool,
+    int_data:array int, float_data:array float, bool_data:array bool, str_data:array str
+}
+
+pub struct data_frame {nrows:int, columns:array frame_column} with:
+    pub d.ncols = builtin::length d.columns
+    pub d.names = d.columns.map: \c -> c.name
+    pub d.schema = d.columns.map: \c -> c.kind
+    pub d.column_at j = frame_column_at j d
+    pub d.ints j = frame_ints j d
+    pub d.floats j = frame_floats j d
+    pub d.bools j = frame_bools j d
+    pub d.strings j = frame_strings j d
+    pub d.take_rows ids = take_frame_rows ids d
+    pub d.filter_rows mask = filter_frame_rows mask d
+    pub d.select_columns_at ids = select_frame_columns ids d
+    pub d.complete_mask ids = frame_complete_mask ids d
+    pub d.drop_missing ids = drop_frame_missing ids d
+    pub d.with_column col = with_frame_column col d
+    pub d.rename_column j name = rename_frame_column j name d
+    pub d.bind_rows other = bind_frame_rows d other
+    pub d.bind_columns other = bind_frame_columns d other
+
+// Concrete series keep both the projected element type and the mask
+// visible in annotations. Hidden payloads never reach a user's callback.
+pub struct int_series {values:array int, present:array bool} with:
+    pub c.at i = series_at i c
+    pub c.options = series_options c
+    pub c.observed = observed c
+    pub c.missing_count = missing_count c
+    pub c.required = series_required c
+    pub c.filled(x: int) = series_fill x c
+    pub c.matching f = series_mask f c
+    pub c.map_present f = int_series {values:series_map f c,present:c.present}
+    pub c.as_column name = masked_int_column name c.values c.present
+
+pub struct float_series {values:array float, present:array bool} with:
+    pub c.at i = series_at i c
+    pub c.options = series_options c
+    pub c.observed = observed c
+    pub c.missing_count = missing_count c
+    pub c.required = series_required c
+    pub c.filled(x: float) = series_fill x c
+    pub c.matching f = series_mask f c
+    pub c.map_present f = float_series {values:series_map f c,present:c.present}
+    pub c.as_column name = masked_float_column name c.values c.present
+
+pub struct bool_series {values:array bool, present:array bool} with:
+    pub c.at i = series_at i c
+    pub c.options = series_options c
+    pub c.observed = observed c
+    pub c.missing_count = missing_count c
+    pub c.required = series_required c
+    pub c.filled(x: bool) = series_fill x c
+    pub c.matching f = series_mask f c
+    pub c.map_present f = bool_series {values:series_map f c,present:c.present}
+    pub c.as_column name = masked_bool_column name c.values c.present
+
+pub struct str_series {values:array str, present:array bool} with:
+    pub c.at i = series_at i c
+    pub c.options = series_options c
+    pub c.observed = observed c
+    pub c.missing_count = missing_count c
+    pub c.required = series_required c
+    pub c.filled(x: str) = series_fill x c
+    pub c.matching f = series_mask f c
+    pub c.map_present f = str_series {values:series_map f c,present:c.present}
+    pub c.as_column name = masked_str_column name c.values c.present
+
+my series_at i c =
+    check_row i: builtin::length c.present
+    if c.present[i]: just c.values[i] else: nil
+
+my series_options c =
+    my get i = if c.present[i]: just c.values[i] else: nil
+    (0..<builtin::length c.present).map get
+
+my series_required c =
+    for ok in c.present:
+        if not ok: builtin::abort "stats: missing value in required column"
+    c.values
+
+my series_fill x c =
+    my $out = c.values
+    for i in 0..<builtin::length c.present:
+        if not c.present[i]: &out[i] = x
+    $out
+
+my series_mask f c =
+    my keep(i: int): bool = if c.present[i]: f c.values[i] else: false
+    [..(0..<builtin::length c.present).map keep]
+
+my series_map f c =
+    my $out = c.values
+    for i in 0..<builtin::length c.present:
+        if c.present[i]: &out[i] = f c.values[i]
+    $out
+
+pub frame_column_at(j: int, d: data_frame) =
+    check_col j: builtin::length d.columns
+    d.columns[j]
+
+my expect kind j d =
+    my c = frame_column_at j d
+    if not (c.kind == kind): builtin::abort "stats: wrong type for column %{c.name}"
+    c
+
+pub frame_ints j d =
+    my c = expect int_type j d
+    int_series {values:c.int_data, present:c.present}
+
+pub frame_floats j d =
+    my c = expect float_type j d
+    float_series {values:c.float_data, present:c.present}
+
+pub frame_bools j d =
+    my c = expect bool_type j d
+    bool_series {values:c.bool_data, present:c.present}
+
+pub frame_strings j d =
+    my c = expect str_type j d
+    str_series {values:c.str_data, present:c.present}
+
+// Promotion is confined to calculations that require binary64. Group
+// keys, joins, sorting and ordinary projections use the original arrays.
+our frame_numbers(c: frame_column): array float =
+    if c.kind == float_type: c.float_data
+    else if c.kind == int_type:
+        my xs = c.int_data
+        my mask = c.present
+        my value i = if mask[i]: 1.0*xs[i] else: 0.0
+        [..(0..<builtin::length mask).map value]
+    else: builtin::abort "stats: expected a numeric column for %{c.name}"
+
+my check_row i n =
+    if i < 0 or not (i < n): builtin::abort "stats: row index out of bounds"
+
+our check_col j width =
+    if j < 0 or not (j < width): builtin::abort "stats: column index out of bounds"
+
+our check_columns(ids: list int, width: int) =
+    if builtin::length ids == 0: builtin::abort "stats: expected at least one column"
+    my $seen:array bool = [..((0..<width).map: \_ -> false)]
+    for j in ids:
+        check_col j width
+        if $seen[j]: builtin::abort "stats: repeated column index"
+        &seen[j] = true
+
+my all_present(n: int): array bool = [..((0..<n).map: \_ -> true)]
+
+pub int_column name xs = masked_int_column name xs: all_present: builtin::length xs
+pub float_column name xs = masked_float_column name xs: all_present: builtin::length xs
+pub bool_column name xs = masked_bool_column name xs: all_present: builtin::length xs
+pub str_column name xs = masked_str_column name xs: all_present: builtin::length xs
+
+pub masked_int_column(name: str, xs: list int, present: list bool) =
+    my n = same_length xs present
+    frame_column {name:name,kind:int_type,present:[..present],
+        int_data:[..xs],float_data:[],bool_data:[],str_data:[]}
+
+pub masked_float_column(name: str, xs: list float, present: list bool) =
+    my n = same_length xs present
+    for i in 0..<n:
+        if present[i] and not finite xs[i]: builtin::abort "stats: expected finite values"
+    frame_column {name:name,kind:float_type,present:[..present],
+        int_data:[],float_data:[..xs],bool_data:[],str_data:[]}
+
+pub masked_bool_column(name: str, xs: list bool, present: list bool) =
+    my n = same_length xs present
+    frame_column {name:name,kind:bool_type,present:[..present],
+        int_data:[],float_data:[],bool_data:[..xs],str_data:[]}
+
+pub masked_str_column(name: str, xs: list str, present: list bool) =
+    my n = same_length xs present
+    frame_column {name:name,kind:str_type,present:[..present],
+        int_data:[],float_data:[],bool_data:[],str_data:[..xs]}
+
+// Build dense arrays from Yulang options without reserving a sentinel
+// in the input domain. Even a column of only nil has a declared type.
+my unpack_options pad cells =
+    my n = builtin::length cells
+    my $values = [..((0..<n).map: \_ -> pad)]
+    my $present:array bool = [..((0..<n).map: \_ -> false)]
+    for i in 0..<n:
+        case cells[i]:
+            nil -> ()
+            just x ->
+                &values[i] = x
+                &present[i] = true
+    ($values,$present)
+
+pub opt_int_column(name: str, cells: list (opt int)) =
+    my (xs,mask) = unpack_options 0 cells
+    masked_int_column name xs mask
+
+pub opt_float_column(name: str, cells: list (opt float)) =
+    my (xs,mask) = unpack_options 0.0 cells
+    masked_float_column name xs mask
+
+pub opt_bool_column(name: str, cells: list (opt bool)) =
+    my (xs,mask) = unpack_options false cells
+    masked_bool_column name xs mask
+
+pub opt_str_column(name: str, cells: list (opt str)) =
+    my (xs,mask) = unpack_options "" cells
+    masked_str_column name xs mask
+
+// Check the rectangular layout once at construction. Unused storage
+// must be empty even when the active array also has length zero.
+pub dataframe(columns: list frame_column) =
+    check_table [columns.map: \c -> c.name]
+    my n = builtin::length columns[0].present
+    for c in columns: check_storage n c
+    data_frame {nrows:n,columns:[..columns]}
+
+our check_storage(n: int, c: frame_column) =
+    if not (builtin::length c.present == n): builtin::abort "stats: unequal column lengths"
+    my k = c.kind.code
+    if k < 0 or k > 3: builtin::abort "stats: invalid column type"
+    my verify j size =
+        my wanted = if j == k: n else: 0
+        if not (size == wanted): builtin::abort "stats: invalid column storage"
+    verify 0: builtin::length c.int_data
+    verify 1: builtin::length c.float_data
+    verify 2: builtin::length c.bool_data
+    verify 3: builtin::length c.str_data
+
+// Parse once. As for numeric_column, both "" and "NA" denote absence
+// at the raw-table boundary, including in a text field.
+pub typed_frame(schema: list column_kind, table: list (list str)) =
+    check_table table
+    parse_frame schema table
+
+pub delimited_frame separator schema text =
+    parse_frame schema: delimited separator text
+
+my parse_frame(schema: list column_kind, table: list (list str)) =
+    my names = table[0]
+    my width = same_length schema names
+    my n = builtin::length table - 1
+    my read j =
+        my fields = (1..<(n+1)).map: \i -> table[i][j]
+        parse_field names[j] schema[j] fields
+    data_frame {nrows:n,columns:[..(0..<width).map read]}
+
+my parse_field(name: str, kind: column_kind, fields: list str) =
+    my n = builtin::length fields
+    my mask:array bool = [..fields.map(\x -> not (is_missing x))]
+    if kind == int_type:
+        my read i = if mask[i]: parse_integer fields[i] name i else: 0
+        frame_column {name:name,kind:kind,present:mask,
+            int_data:[..(0..<n).map read],float_data:[],bool_data:[],str_data:[]}
+    else if kind == float_type:
+        my read i = if mask[i]: parse_number fields[i] name i else: 0.0
+        frame_column {name:name,kind:kind,present:mask,
+            int_data:[],float_data:[..(0..<n).map read],bool_data:[],str_data:[]}
+    else if kind == bool_type:
+        my read i =
+            my s = fields[i]
+            if not mask[i] or s == "false" or s == "FALSE" or s == "0": false
+            else if s == "true" or s == "TRUE" or s == "1": true
+            else: builtin::abort "stats: invalid boolean in %{name} at row %{i+1}"
+        frame_column {name:name,kind:kind,present:mask,
+            int_data:[],float_data:[],bool_data:[..(0..<n).map read],str_data:[]}
+    else if kind == str_type:
+        frame_column {name:name,kind:kind,present:mask,
+            int_data:[],float_data:[],bool_data:[],str_data:[..fields]}
+    else: builtin::abort "stats: invalid column type"
+
+pub select_frame_columns(ids: list int, d: data_frame) =
+    check_columns ids d.ncols
+    data_frame {nrows:d.nrows,columns:[..ids.map(\j -> d.columns[j])]}
+
+// Public selectors never allow a negative index. Joins use -1 internally
+// for absent positions (Statistics.DataFrame.cell_gather).
+my pick(pad: 'a, xs: array 'a, ids: list int) =
+    my take i = if i < 0: pad else: xs[i]
+    [..ids.map take]
+
+our gather_field(ids: list int, c: frame_column) =
+    my mask = pick false c.present ids
+    if c.kind == int_type:
+        frame_column {name:c.name,kind:c.kind,present:mask,
+            int_data:pick 0 c.int_data ids,float_data:[],bool_data:[],str_data:[]}
+    else if c.kind == float_type:
+        frame_column {name:c.name,kind:c.kind,present:mask,
+            int_data:[],float_data:pick 0.0 c.float_data ids,bool_data:[],str_data:[]}
+    else if c.kind == bool_type:
+        frame_column {name:c.name,kind:c.kind,present:mask,
+            int_data:[],float_data:[],bool_data:pick false c.bool_data ids,str_data:[]}
+    else:
+        frame_column {name:c.name,kind:c.kind,present:mask,
+            int_data:[],float_data:[],bool_data:[],str_data:pick "" c.str_data ids}
+
+pub take_frame_rows(ids: list int, d: data_frame) =
+    for i in ids: check_row i d.nrows
+    data_frame {nrows:builtin::length ids,columns:[..d.columns.map(\c -> gather_field ids c)]}
+
+our true_positions(mask: list bool) =
+    my keep ids i = if mask[i]: ids+[i] else: ids
+    (0..<builtin::length mask).fold [] keep
+
+pub filter_frame_rows(mask: list bool, d: data_frame) =
+    if not (builtin::length mask == d.nrows): builtin::abort "stats: wrong row mask length"
+    take_frame_rows (true_positions mask) d
+
+pub frame_complete_mask(ids: list int, d: data_frame) =
+    check_columns ids d.ncols
+    my $keep = d.columns[ids[0]].present
+    for k in 1..<builtin::length ids:
+        my mask = d.columns[ids[k]].present
+        for i in 0..<d.nrows:
+            if not mask[i]: &keep[i] = false
+    $keep
+
+pub drop_frame_missing ids d = filter_frame_rows (frame_complete_mask ids d) d
+
+// Replacing a column keeps its position. Adding a new name appends.
+pub with_frame_column(c: frame_column, d: data_frame) =
+    check_storage d.nrows c
+    my j = (match_keys d.names [c.name])[0]
+    if j < 0: dataframe [..d.columns,c]
+    else:
+        my $columns = d.columns
+        &columns[j] = c
+        data_frame {nrows:d.nrows,columns:$columns}
+
+pub rename_frame_column(j: int, name: str, d: data_frame) =
+    my c = frame_column_at j d
+    my $columns = d.columns
+    &columns[j] = frame_column {name:name,kind:c.kind,present:c.present,
+        int_data:c.int_data,float_data:c.float_data,bool_data:c.bool_data,str_data:c.str_data}
+    dataframe $columns
+
+our append_field(a: frame_column, b: frame_column) =
+    if not (a.kind == b.kind): builtin::abort "stats: column types differ for %{a.name} and %{b.name}"
+    frame_column {name:a.name,kind:a.kind,present:[..a.present,..b.present],
+        int_data:[..a.int_data,..b.int_data],float_data:[..a.float_data,..b.float_data],
+        bool_data:[..a.bool_data,..b.bool_data],str_data:[..a.str_data,..b.str_data]}
+
+our frame_positions(names: list str, d: data_frame) =
+    my ids = match_keys d.names names
+    for j in 0..<builtin::length ids:
+        if ids[j] < 0: builtin::abort "stats: unknown column %{names[j]}"
+    ids
+
+pub bind_frame_rows(a: data_frame, b: data_frame) =
+    my width = same_length a.columns b.columns
+    my right = frame_positions a.names b
+    my merge j = append_field a.columns[j] b.columns[right[j]]
+    data_frame {nrows:a.nrows+b.nrows,columns:[..(0..<width).map merge]}
+
+pub bind_frame_columns(a: data_frame, b: data_frame) =
+    if not (a.nrows == b.nrows): builtin::abort "stats: unequal column lengths"
+    dataframe [..a.columns,..b.columns]

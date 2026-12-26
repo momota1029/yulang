@@ -78,6 +78,7 @@ scripts! {
     StatsCounts => "stats/counts.yu",
     StatsCovariance => "stats/covariance.yu",
     StatsCox => "stats/cox.yu",
+    StatsDataFrame => "stats/dataframe.yu",
     StatsDesign => "stats/design.yu",
     StatsDiagnostics => "stats/diagnostics.yu",
     StatsDiscriminant => "stats/discriminant.yu",
