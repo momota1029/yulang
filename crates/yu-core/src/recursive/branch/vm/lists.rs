@@ -31,6 +31,8 @@ mod dense;
 pub(crate) use dense::{Dense, Linear, Operand};
 mod equality;
 mod fields;
+#[cfg(feature = "syntax")]
+pub(crate) use fields::FieldRanges;
 mod floats;
 mod integers;
 mod lines;

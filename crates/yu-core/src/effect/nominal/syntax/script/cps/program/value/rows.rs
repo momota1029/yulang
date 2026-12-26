@@ -77,7 +77,7 @@ impl Rows {
 
     fn field(&self, k: usize) -> Run<V> {
         let range = self.table.cells.get(k).ok_or(Invalid)?;
-        let field = self.text.get(range.clone()).ok_or(Invalid)?;
+        let field = self.text.get(range).ok_or(Invalid)?;
         Ok(V::pack(Value::Text(field.into())))
     }
 }

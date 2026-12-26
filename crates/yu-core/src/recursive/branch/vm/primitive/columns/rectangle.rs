@@ -1,17 +1,31 @@
 //! NestedColumns.sizes. On success the flat sequence consists of
 //! complete rows of exactly the same positive width, including the header.
+use super::super::super::lists::FieldRanges;
 use super::super::fields::each_cell;
-use std::ops::Range;
+
+mod ascii;
 
 pub(crate) struct Rectangle {
     pub(crate) width: usize,
-    pub(crate) cells: Vec<Range<usize>>,
+    pub(crate) cells: FieldRanges,
 }
 
 pub(crate) fn rectangle(text: &str, sep: &str) -> Option<Rectangle> {
     if sep.is_empty() || text.contains('"') {
         return None;
     }
+    if let [byte] = sep.as_bytes()
+        && !matches!(byte, b'\r' | b'\n')
+        && text.len() <= u32::MAX as usize
+        && text.is_ascii()
+    {
+        return ascii::read(text, *byte);
+    }
+    general(text, sep)
+}
+
+// Retain native offsets for large files and general grapheme splitting.
+fn general(text: &str, sep: &str) -> Option<Rectangle> {
     let mut cells = Vec::new();
     let mut width = 0;
     // Keep the newline until trimming, as in str_lines. The extra
@@ -37,7 +51,10 @@ pub(crate) fn rectangle(text: &str, sep: &str) -> Option<Rectangle> {
             return None;
         }
     }
-    (width > 0).then_some(Rectangle { width, cells })
+    (width > 0).then_some(Rectangle {
+        width,
+        cells: FieldRanges::Wide(cells),
+    })
 }
 
 #[cfg(test)]
@@ -63,16 +80,10 @@ mod tests {
                 .filter(|row| !row.is_empty())
                 .collect();
             assert_eq!(data.width, expected[0].len());
-            let actual: Vec<_> = data
-                .cells
-                .chunks(data.width)
-                .map(|row| {
-                    row.iter()
-                        .map(|r| Value::Text(text[r.clone()].into()))
-                        .collect::<Vec<_>>()
-                })
+            let actual: Vec<_> = (0..data.cells.len())
+                .map(|i| Value::Text(text[data.cells.get(i).unwrap()].into()))
                 .collect();
-            assert_eq!(actual, expected);
+            assert!(actual.iter().eq(expected.iter().flatten()));
         }
         for text in ["", " \n", "x,y\n1\n", "a\na,b", "a,b\n\"x,y\",2"] {
             assert!(rectangle(text, ",").is_none());

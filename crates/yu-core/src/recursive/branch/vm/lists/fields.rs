@@ -3,9 +3,33 @@
 use super::{List, Node, OnceCell, Rc, Value};
 use std::{ops::Range, sync::Arc};
 
+// The table reader chooses one offset width for the entire input.
+// Narrow offsets are promoted only when a field is read.
+pub(crate) enum FieldRanges {
+    Compact(Vec<Range<u32>>),
+    Wide(Vec<Range<usize>>),
+}
+
+impl FieldRanges {
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            Self::Compact(v) => v.len(),
+            Self::Wide(v) => v.len(),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn get(&self, i: usize) -> Option<Range<usize>> {
+        match self {
+            Self::Compact(v) => v.get(i).map(|r| r.start as usize..r.end as usize),
+            Self::Wide(v) => v.get(i).cloned(),
+        }
+    }
+}
+
 pub(super) struct Fields {
     text: Arc<str>,
-    cells: Rc<Vec<Range<usize>>>,
+    cells: Rc<FieldRanges>,
     start: usize,
     stride: usize,
     pub(super) len: usize,
@@ -18,7 +42,7 @@ impl Fields {
             return None;
         }
         let span = self.cells.get(self.start + i * self.stride)?;
-        self.text.get(span.clone())
+        self.text.get(span)
     }
 
     pub(super) fn values(&self) -> &[Value] {
@@ -27,11 +51,7 @@ impl Fields {
     }
 
     fn iter(&self) -> impl ExactSizeIterator<Item = &str> {
-        self.cells[self.start..]
-            .iter()
-            .step_by(self.stride)
-            .take(self.len)
-            .map(|r| &self.text[r.clone()])
+        (0..self.len).map(|i| self.get(i).expect("validated field range"))
     }
 
     // Both callers select a nonempty subsequence of this visible list.
