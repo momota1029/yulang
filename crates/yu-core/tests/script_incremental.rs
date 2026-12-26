@@ -691,3 +691,52 @@ say: read ()"#;
             .is_err()
     );
 }
+
+#[test]
+fn changing_a_later_demand_changes_storage_without_editing_the_producer() {
+    let source = r#"struct user_id {raw:int}
+cast(x:int): user_id = user_id {raw:x+10}
+cast(x:user_id): int = x.raw
+pub xs=[1]
+my alias=xs
+pub ys:list user_id=alias
+my n:int=ys[0]
+say n"#;
+    let mut session = Incremental::default();
+    let (initial, out) = compare(&mut session, source);
+    assert_eq!(out, "11\n");
+    let as_int = source.replace("ys:list user_id", "ys:list int");
+    let (integer, out) = compare(&mut session, &as_int);
+    assert_eq!(out, "1\n");
+    assert_ne!(initial[0], integer[0]);
+    let bad = source.replace("ys:list user_id", "ys:list bool");
+    let batch = Prelude::standard()
+        .unwrap()
+        .inspect_script(bad.clone().into())
+        .err()
+        .unwrap();
+    assert_eq!(session.inspect_script(bad.into()).err().unwrap(), batch);
+    assert_eq!(compare(&mut session, source), (initial, "11\n".into()));
+}
+
+#[test]
+fn changing_a_role_default_rechecks_the_dictionary_that_inherits_it() {
+    let source = r#"role Eq 'a:
+    our a.eq: 'a -> bool
+    our a.ne b = not (a.eq b)
+impl Eq int:
+    our x.eq y = x == y
+say: (1).ne 2"#;
+    let mut session = Incremental::default();
+    assert_eq!(compare(&mut session, source).1, "true\n");
+    let edited = source.replace("not (a.eq b)", "a.eq b");
+    assert_eq!(compare(&mut session, &edited).1, "false\n");
+    let bad = edited.replace("x == y", "x + y");
+    let batch = Prelude::standard()
+        .unwrap()
+        .inspect_script(bad.clone().into())
+        .err()
+        .unwrap();
+    assert_eq!(session.inspect_script(bad.into()).err().unwrap(), batch);
+    assert_eq!(compare(&mut session, source).1, "true\n");
+}
