@@ -4,7 +4,22 @@ use super::super::Op;
 use super::{I, Value};
 use std::fmt::Write;
 
-pub(super) fn join<'a>(code: &'a [I], read: impl Fn(&'a I) -> Option<&'a Value>) -> Option<Value> {
+pub(super) fn append(scratch: &mut String, a: &Value, b: &Value) -> Option<Value> {
+    let (Value::Text(a), Value::Text(b)) = (a, b) else {
+        return None;
+    };
+    render(scratch, a.len().checked_add(b.len())?, |out| {
+        out.push_str(a);
+        out.push_str(b);
+        Some(())
+    })
+}
+
+pub(super) fn join<'a>(
+    scratch: &mut String,
+    code: &'a [I],
+    read: impl Fn(&'a I) -> Option<&'a Value>,
+) -> Option<Value> {
     // Check the whole postfix expression before allocating or formatting.
     // Each live operand is text, so a depth counter suffices.
     let mut depth = 0usize;
@@ -32,18 +47,34 @@ pub(super) fn join<'a>(code: &'a [I], read: impl Fn(&'a I) -> Option<&'a Value>)
     }
 
     // Reborrow the same literals and captures from the immutable frame.
-    let mut out = String::new();
+    render(scratch, bytes, |out| {
+        for op in code {
+            if matches!(op, I::Op(Op::Append) | I::Display) {
+                continue;
+            }
+            match read(op)? {
+                Value::Text(s) => out.push_str(s),
+                // Small counts can write straight into the existing buffer.
+                Value::Num(n) if let Ok(word) = i64::try_from(n) => write!(out, "{word}").ok()?,
+                value => write!(out, "{value}").ok()?,
+            }
+        }
+        Some(())
+    })
+}
+
+// A published value owns its text, including across rollback and resumption.
+// Keep only the temporary formatting buffer, bounded for long-running scripts.
+fn render(
+    out: &mut String,
+    bytes: usize,
+    fill: impl FnOnce(&mut String) -> Option<()>,
+) -> Option<Value> {
+    out.clear();
     out.try_reserve(bytes).ok()?;
-    for op in code {
-        if matches!(op, I::Op(Op::Append) | I::Display) {
-            continue;
-        }
-        match read(op)? {
-            Value::Text(s) => out.push_str(s),
-            // Small counts can write straight into the existing buffer.
-            Value::Num(n) if let Ok(word) = i64::try_from(n) => write!(out, "{word}").ok()?,
-            value => write!(out, "{value}").ok()?,
-        }
+    let value = fill(out).map(|()| Value::Text(out.as_str().into()));
+    if out.capacity() > 16 * 1024 {
+        *out = String::new();
     }
-    Some(Value::Text(out.into()))
+    value
 }

@@ -108,6 +108,8 @@ struct Machine<'a> {
     frames: Vec<Frame<'a>>,
     #[cfg(feature = "syntax")]
     calls: Option<word::Machine<'a>>,
+    #[cfg(feature = "syntax")]
+    text_scratch: String,
 }
 
 impl Executable {
@@ -653,7 +655,7 @@ impl<'a> Machine<'a> {
     }
 
     #[cfg(feature = "syntax")]
-    fn direct<'s>(&'s self, body: &'s super::image::Body, bias: isize) -> Option<Exit<Value>> {
+    fn direct<'s>(&'s mut self, body: &'s super::image::Body, bias: isize) -> Option<Exit<Value>> {
         use super::Op;
         use num_traits::One;
 
@@ -661,10 +663,11 @@ impl<'a> Machine<'a> {
         // Each pattern below ends at Return and leaves the operand stack
         // unchanged. A miss has no side effects, including on a dead arm.
         body.entries[super::Base::Bool as usize].as_ref()?;
+        let stack = &self.stack;
         let read = |op: &'s I| match op {
             I::Push(v) => Some(v),
             I::Capture(i) => {
-                let cell = self.stack.get(i.checked_add_signed(bias)?)?.atom()?;
+                let cell = stack.get(i.checked_add_signed(bias)?)?.atom()?;
                 cell.tag.is_none().then_some(&cell.value)
             }
             _ => None,
@@ -685,6 +688,9 @@ impl<'a> Machine<'a> {
             [x, I::Cast(to), I::Return] => {
                 return Some(Exit::Return(read(x)?.clone().convert(*to)?));
             }
+            [a, b, I::Op(Op::Append), I::Return] => {
+                return text::append(&mut self.text_scratch, read(a)?, read(b)?).map(Exit::Return);
+            }
             [a, b, I::Op(op), I::Return] => {
                 return op.borrowed(read(a)?, read(b)?);
             }
@@ -704,7 +710,7 @@ impl<'a> Machine<'a> {
                 return Some(Exit::Return(Value::Bit(i >= end)));
             }
             [code @ .., I::Return] if matches!(code.last(), Some(I::Op(Op::Append))) => {
-                return text::join(code, read).map(Exit::Return);
+                return text::join(&mut self.text_scratch, code, read).map(Exit::Return);
             }
             _ => return None,
         };

@@ -267,6 +267,48 @@ fn direct_range_end_keeps_exact_bounds_and_requires_unit_subtraction() {
 
 #[cfg(feature = "syntax")]
 #[test]
+fn direct_text_reuses_bounded_scratch_without_changing_earlier_results() {
+    let join = scalar_body(vec![
+        I::Push(Value::Text("猫:".into())),
+        I::Capture(0),
+        I::Display,
+        I::Op(Op::Append),
+        I::Return,
+    ]);
+    let append = scalar_body(vec![
+        I::Capture(0),
+        I::Push(Value::Text("\n".into())),
+        I::Op(Op::Append),
+        I::Return,
+    ]);
+    let mut machine = Machine::default();
+    machine.stack.push(Slot::scalar(Value::float(-0.0)));
+    let Some(Exit::Return(first)) = machine.direct(&join, 0) else {
+        panic!("expected a direct display")
+    };
+    let buffer = machine.text_scratch.as_ptr();
+    machine.stack[0] = Slot::scalar(first.clone());
+    let second = machine.direct(&append, 0);
+    assert_eq!(machine.text_scratch.as_ptr(), buffer);
+
+    let large = "犬".repeat(6000);
+    machine.stack[0] = Slot::scalar(Value::Text(large.as_str().into()));
+    for (body, expected) in [
+        (&join, format!("猫:{large}")),
+        (&append, format!("{large}\n")),
+    ] {
+        assert_eq!(
+            machine.direct(body, 0),
+            Some(Exit::Return(Value::Text(expected.into())))
+        );
+        assert!(machine.text_scratch.capacity() <= 16 * 1024);
+    }
+    assert_eq!(first, Value::Text("猫:-0.0".into()));
+    assert_eq!(second, Some(Exit::Return(Value::Text("猫:-0.0\n".into()))));
+}
+
+#[cfg(feature = "syntax")]
+#[test]
 fn direct_join_rejects_tags_and_non_display_expressions_before_writing() {
     let mut machine = Machine::default();
     let tag = Key { owner: 3, tag: 1 };
