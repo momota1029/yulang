@@ -1,0 +1,14 @@
+// A turn ends when the player reaches the next tile. Enemies start
+// facing right. Ask free about the next cell before taking a step.
+pub patrol turn dx free =
+    if std::int::mod turn 2 == 1: 0
+    else if free dx: dx
+    else if free(0-dx): 0-dx
+    else: 0
+
+// Opening a chest awards a gem. An encounter either spends a gem and
+// clears the enemy, or ends the run. These functions need no window.
+pub open_chest gems = gems+1
+pub meet_enemy gems =
+    if gems > 0: just(gems-1)
+    else: nil

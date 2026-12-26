@@ -1,0 +1,75 @@
+// Transparent 16 by 16 cells, aligned with the island sprite sheet.
+my colors = [
+    ("k",ink 43 32 71), ("p",ink 124 45 112), ("r",ink 222 62 94),
+    ("s",ink 255 129 123), ("b",ink 133 56 46), ("t",ink 193 83 39),
+    ("y",ink 249 169 48), ("w",ink 255 240 159), ("f",ink 255 253 235),
+    ("a",ink 48 180 194), ("m",ink 118 248 208)
+]
+
+pub slime = pixels colors [
+    "................",
+    "..........kk....",
+    ".......kkkssk...",
+    ".....kkrsrrkk...",
+    "....kssrrrrrk...",
+    "...ksrrrrrrrrk..",
+    "..ksrrrrrrrrrk..",
+    "..krrkkrrrkkrrk.",
+    ".ksrrffkrkffrrk.",
+    ".krrrkkrrrkkrrk.",
+    ".krrsrrrrrrrsrk.",
+    ".kprrrrkkrrrrpk.",
+    ".kppprrrrrrpppk.",
+    "..kppppppppppk..",
+    "...kkkkkkkkkk...",
+    "................"
+]
+
+pub chest = pixels colors [
+    "................",
+    "................",
+    "...kkkkkkkkkk...",
+    "..kwwyyyyyywwk..",
+    ".kwtyrttttrytwk.",
+    ".kytyttttttytyk.",
+    ".kybybbbbbbybyk.",
+    ".kwwwwwyywwwwwk.",
+    ".kkkkkkyykkkkkk.",
+    ".kybbkywwykbbyk.",
+    ".kyttkykkykttyk.",
+    ".kyttbkyykbttyk.",
+    ".kybbbbkkbbbbyk.",
+    ".kwyyyyyyyyyywk.",
+    "..kkkkkkkkkkkk..",
+    "................"
+]
+
+pub opened = pixels colors [
+    "................",
+    "..kkkkkkkkkkkk..",
+    ".kwyyyyyyyyyywk.",
+    ".kybbbbbbbbbbyk.",
+    ".kybkkkkkkkkbyk.",
+    ".kybkkkkkkkkbyk.",
+    ".kybbbbbbbbbbyk.",
+    ".kwwyyyyyyyywwk.",
+    ".kbkkkkkkkkkkbk.",
+    ".kkkkkkkkkkkkkk.",
+    ".kyttkywwykttyk.",
+    ".kyttbkyykbttyk.",
+    ".kybbbbkkbbbbyk.",
+    ".kwyyyyyyyyyywk.",
+    "..kkkkkkkkkkkk..",
+    "................"
+]
+
+pub gem = pixels colors [
+    "..kkkk..",
+    ".kffmmk.",
+    "kfmmmwak",
+    "kmmmmmak",
+    ".kmaaak.",
+    "..kaak..",
+    "...kk...",
+    "........"
+]

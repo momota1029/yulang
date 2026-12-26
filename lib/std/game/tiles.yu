@@ -117,6 +117,19 @@ pub tile_rows(grid:tile_map) =
                 key
         codes.join ""
 
+// Take a snapshot before a turn. Moving a tile while visiting the list
+// cannot cause it to be visited twice.
+pub tile_entries(grid:tile_map) =
+    my $entries:list (int,int,str) = []
+    for y in 0..<grid.rows:
+        my row = grid.cells[y]
+        for x in 0..<grid.columns:
+            my slot = row[x]
+            if slot > -1:
+                my (key,_) = grid.palette[slot]
+                &entries += [(x,y,key)]
+    $entries
+
 pub tile_region(grid:tile_map, lo:point, hi:point) =
     my left = boundary lo.x grid.tile_width grid.columns false
     my top = boundary lo.y grid.tile_height grid.rows false

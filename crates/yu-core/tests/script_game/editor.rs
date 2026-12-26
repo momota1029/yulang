@@ -1,6 +1,9 @@
-use super::{Cell, Prelude, Rc, play, window_thread, with_window_host};
+use super::{Cell, Rc, island_script, play, window_thread, with_window_host};
 use std::{fs, path::Path};
 use yu_core::effect::nominal::syntax::script::{PrintJob, RunError, Script};
+
+#[path = "editor/objects.rs"]
+mod objects;
 
 #[test]
 fn edits_keep_the_old_grid_and_round_trip_through_text() {
@@ -11,12 +14,16 @@ my chip = pixels [("x",ink 40 60 30)] ["xx","xx"]
 my legend = [("土",chip),("草",chip)]
 my before = tilemap legend ["草土","土."]
 my after = replace_tile before 0 0 "."
+my snapshot = tile_entries after
 my more = replace_tile after 1 1 "草"
 my h = remember(timeline(4,before),after)
 say: tile_rows(before).join "/"
 say: tile_rows(more).join "/"
 say: tile_rows(rewind(h).current).join "/"
 say: tile_rows(h.current).join "/"
+for entry in snapshot:
+    my (x,y,code) = entry
+    say "%{x} %{y} %{code}"
 my restored = tilemap legend: tile_rows more
 for p in [pt(0,-0.1),pt 0 0,pt 2 3,pt 4 1]:
     case tile_cell restored p:
@@ -26,7 +33,7 @@ for p in [pt(0,-0.1),pt 0 0,pt 2 3,pt 4 1]:
         );
         assert_eq!(
             output,
-            "草土/土.\n.土/土草\n草土/土.\n.土/土.\nout\n0 0\n1 1\nout\n"
+            "草土/土.\n.土/土草\n草土/土.\n.土/土.\n1 0 土\n0 1 土\nout\n0 0\n1 1\nout\n"
         );
     });
 }
@@ -38,10 +45,12 @@ fn session(
     path: &Path,
     mode: &str,
     inputs: &'static [(&str, &str, &str)],
+    tones: &'static [(usize, &str)],
     mut check: impl FnMut(usize, &str) + 'static,
 ) -> Result<(), RunError> {
     let args = [mode.to_owned(), path.to_str().unwrap().to_owned()];
     let mut frame = 0;
+    let mut sounds = tones.iter();
     let closed = Rc::new(Cell::new(false));
     let done = closed.clone();
     with_window_host(
@@ -55,7 +64,12 @@ fn session(
                 "poll" => inputs[frame].0.into(),
                 "hover" => inputs[frame].1.into(),
                 "keys" => inputs[frame].2.into(),
+                tone if tone.starts_with("tone ") => {
+                    assert_eq!(sounds.next().copied(), Some((frame, tone)));
+                    String::new()
+                }
                 "close" => {
+                    assert_eq!(sounds.next(), None);
                     assert_eq!(frame, inputs.len());
                     done.set(true);
                     String::new()
@@ -107,10 +121,7 @@ fn edit_play_save_and_reopen_the_same_map_without_overwriting_external_changes()
     window_thread(|| {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("my island.map");
-        let script = Prelude::standard()
-            .unwrap()
-            .compile_script(include_str!("../../../../examples/window/lantern_isles.yu").into())
-            .unwrap();
+        let script = island_script();
         let file = path.clone();
         session(
             &script,
@@ -129,6 +140,7 @@ fn edit_play_save_and_reopen_the_same_map_without_overwriting_external_changes()
                 (NONE, NONE, "\tr\t"),
                 (NONE, NONE, "\tz\t"),
             ],
+            &[],
             move |i, pic| {
                 if i < 8 {
                     assert!(!file.exists());
@@ -170,6 +182,7 @@ fn edit_play_save_and_reopen_the_same_map_without_overwriting_external_changes()
                 (NONE, NONE, "\ts\t"),
                 (NONE, NONE, "\tz\t"),
             ],
+            &[],
             move |i, pic| match i {
                 0 => assert_eq!(tile_id(pic, 6, 3), "2"),
                 1 => assert!(pic.contains("Loaded")),
@@ -182,7 +195,7 @@ fn edit_play_save_and_reopen_the_same_map_without_overwriting_external_changes()
         )
         .unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "external change");
-        let bad = session(&script, &path, "edit", &[], |_, _| unreachable!());
+        let bad = session(&script, &path, "edit", &[], &[], |_, _| unreachable!());
         assert!(
             matches!(bad, Err(RunError::Abort(message)) if message.starts_with("tilemap: unknown tile "))
         );

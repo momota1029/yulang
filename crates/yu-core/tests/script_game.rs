@@ -4,7 +4,7 @@
 use std::{cell::Cell, rc::Rc};
 use yu_core::effect::nominal::syntax::{
     Prelude,
-    script::{Host, with_window_host},
+    script::{Host, Script, with_window_host},
 };
 
 #[path = "script_game/editor.rs"]
@@ -23,11 +23,29 @@ fn window_thread(test: fn()) {
         .unwrap_or_else(|e| std::panic::resume_unwind(e));
 }
 
-fn play(source: &str, mut host: impl FnMut(&str) -> String + 'static) -> String {
+fn island_script() -> Script {
+    // Resolve the game's child modules next to the entry, just as the CLI does.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/window/lantern_isles.yu");
+    Prelude::standard()
+        .unwrap()
+        .compile_at(
+            include_str!("../../../examples/window/lantern_isles.yu").into(),
+            Some(&path),
+            false,
+        )
+        .unwrap()
+}
+
+fn play(source: &str, host: impl FnMut(&str) -> String + 'static) -> String {
     let script = Prelude::standard()
         .unwrap()
         .compile_script(source.into())
         .unwrap();
+    play_script(&script, host)
+}
+
+fn play_script(script: &Script, mut host: impl FnMut(&str) -> String + 'static) -> String {
     let mut output = Vec::new();
     with_window_host(
         move |message| Ok(host(message)),

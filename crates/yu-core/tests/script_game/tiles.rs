@@ -147,8 +147,9 @@ fn lantern_isles_blocks_a_tree_crosses_the_bridge_and_lights_each_lantern_once()
         let mut start = String::new();
         let closed = Rc::new(Cell::new(false));
         let done = closed.clone();
-        play(
-            include_str!("../../../../examples/window/lantern_isles.yu"),
+        super::play_script(
+            // Leave the object layer empty for the original three-light route.
+            &super::island_script(),
             move |req| {
                 match req {
                     "load_png examples/window/isles.png" => return "1 64 48".into(),

@@ -7,7 +7,8 @@ use std::physics::{*, body, bounds, impact, arena, ball, peg}
 use std::game::timeline::{playback, time_scale, history, timeline, remember, rewind, replay_step, replay_start}
 use std::game::sprites::{sprite, pixels, load_png, sprite_sheet, sprite_at, animation_frame}
 use std::game::tiles::{
-    tile_map, tilemap, tile_code, tile_center, tile_cell, tile_at, replace_tile, tile_rows, tile_region
+    tile_map, tilemap, tile_code, tile_center, tile_cell, tile_at, replace_tile, tile_rows,
+    tile_entries, tile_region
 }
 pub use point
 pub use pt
@@ -53,6 +54,7 @@ pub use tile_cell
 pub use tile_at
 pub use replace_tile
 pub use tile_rows
+pub use tile_entries
 
 // time_ms is the window clock. dt is the admitted interval in seconds.
 // steps counts whole ticks, including time carried from previous frames.
