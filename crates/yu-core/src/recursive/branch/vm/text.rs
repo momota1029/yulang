@@ -40,6 +40,8 @@ pub(super) fn join<'a>(code: &'a [I], read: impl Fn(&'a I) -> Option<&'a Value>)
         }
         match read(op)? {
             Value::Text(s) => out.push_str(s),
+            // Small counts can write straight into the existing buffer.
+            Value::Num(n) if let Ok(word) = i64::try_from(n) => write!(out, "{word}").ok()?,
             value => write!(out, "{value}").ok()?,
         }
     }

@@ -167,10 +167,15 @@ impl Choices {
     // change either live operand. Even a self-copy is a logged write.
     #[inline]
     pub(super) fn transfer(&mut self, cells: &mut [Slot], src: usize, dst: usize) -> Option<()> {
-        let value = cells.get(src)?;
+        cells.get(src)?;
         self.before_write(cells, dst)?;
         if src != dst {
-            cells[dst] = value.clone();
+            let [from, to] = cells.get_disjoint_mut([src, dst]).ok()?;
+            // Only an untagged source may reuse the destination's integer digits.
+            match from {
+                Slot::Atom(a) if a.tag.is_none() => to.copy_scalar(&a.value),
+                _ => *to = from.clone(),
+            }
         }
         Some(())
     }

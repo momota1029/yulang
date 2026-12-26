@@ -654,6 +654,9 @@ impl<'a> Machine<'a> {
 
     #[cfg(feature = "syntax")]
     fn direct<'s>(&'s self, body: &'s super::image::Body, bias: isize) -> Option<Exit<Value>> {
+        use super::Op;
+        use num_traits::One;
+
         // Straight scalar initializers never read their dummy argument.
         // Each pattern below ends at Return and leaves the operand stack
         // unchanged. A miss has no side effects, including on a dead arm.
@@ -685,7 +688,22 @@ impl<'a> Machine<'a> {
             [a, b, I::Op(op), I::Return] => {
                 return op.borrowed(read(a)?, read(b)?);
             }
-            [code @ .., I::Return] if matches!(code.last(), Some(I::Op(super::Op::Append))) => {
+            // Half-open ranges use an inclusive cursor test. Over exact
+            // integers, i > end - 1 iff i >= end, including negative ends.
+            [
+                a,
+                b,
+                I::Push(Value::Num(one)),
+                I::Op(Op::Sub),
+                I::Op(Op::Greater),
+                I::Return,
+            ] if one.is_one() => {
+                let (Value::Num(i), Value::Num(end)) = (read(a)?, read(b)?) else {
+                    return None;
+                };
+                return Some(Exit::Return(Value::Bit(i >= end)));
+            }
+            [code @ .., I::Return] if matches!(code.last(), Some(I::Op(Op::Append))) => {
                 return text::join(code, read).map(Exit::Return);
             }
             _ => return None,

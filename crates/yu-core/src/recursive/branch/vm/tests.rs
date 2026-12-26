@@ -185,6 +185,17 @@ fn direct_cells_agree_with_the_stack_machine() {
             I::Op(Op::Append),
             I::Return,
         ],
+        vec![
+            I::Push(Value::Num(i64::MIN.into())),
+            I::Display,
+            I::Push(Value::Num(i64::MAX.into())),
+            I::Display,
+            I::Op(Op::Append),
+            I::Push(Value::Num(num_bigint::BigInt::from(1) << 127)),
+            I::Display,
+            I::Op(Op::Append),
+            I::Return,
+        ],
     ];
     for code in cases {
         let body = scalar_body(code);
@@ -216,6 +227,40 @@ fn direct_cells_agree_with_the_stack_machine() {
                 }
                 assert!(machine.frames.is_empty());
             }
+        }
+    }
+}
+
+#[cfg(feature = "syntax")]
+#[test]
+fn direct_range_end_keeps_exact_bounds_and_requires_unit_subtraction() {
+    use num_bigint::BigInt;
+    let test = |n: i32| {
+        scalar_body(vec![
+            I::Capture(1),
+            I::Capture(2),
+            I::Push(Value::Num(n.into())),
+            I::Op(Op::Sub),
+            I::Op(Op::Greater),
+            I::Return,
+        ])
+    };
+    let (unit, other) = (test(1), test(2));
+    let big = BigInt::from(1) << 257usize;
+    for end in [-&big, i64::MIN.into(), 0.into(), i64::MAX.into(), big] {
+        for delta in -1i32..=1 {
+            let i = &end + delta;
+            let expected = i > &end - 1i32;
+            let mut machine = Machine::default();
+            machine.stack.push(Slot::scalar(Value::Num(i)));
+            machine.stack.push(Slot::scalar(Value::Num(end.clone())));
+            assert_eq!(
+                machine.direct(&unit, -1),
+                Some(Exit::Return(Value::Bit(expected)))
+            );
+            assert!(machine.direct(&other, -1).is_none());
+            machine.stack[0] = Slot::scalar(Value::float(0.0));
+            assert!(machine.direct(&unit, -1).is_none());
         }
     }
 }
@@ -333,6 +378,25 @@ fn transfers_preserve_tags_and_arbitrary_precision_values_across_slot_reuse() {
             }
         }
     }
+}
+
+#[cfg(feature = "syntax")]
+#[test]
+fn transfers_restore_wide_integers_after_repeated_counter_writes() {
+    use num_bigint::BigInt;
+    let big = BigInt::from(1) << 513usize;
+    let original = [Value::Num(-&big), Value::Num(big), Value::Bit(true)];
+    let mut cells = original.clone().map(Slot::scalar);
+    let mut choices = choices::Choices::default();
+    choices.offer(0..2, 0, 2, true, 4, Default::default());
+    choices.transfer(&mut cells, 0, 0).unwrap();
+    choices.transfer(&mut cells, 0, 1).unwrap();
+    assert_eq!(cells[1].atom().unwrap().value, original[0]);
+    *choices.destination(&mut cells, 1).unwrap() = Slot::scalar(Value::Num(7.into()));
+    choices.transfer(&mut cells, 1, 0).unwrap();
+    assert_eq!(cells[0].atom().unwrap().value, Value::Num(7.into()));
+    assert!(choices.resolve(2, true, &mut cells).is_none());
+    assert_eq!(cells.map(|x| x.take().unwrap().value), original);
 }
 
 #[cfg(feature = "syntax")]
