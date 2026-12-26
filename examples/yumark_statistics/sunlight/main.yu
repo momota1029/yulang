@@ -1,0 +1,54 @@
+use std::stats::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::drawing::*
+mod plants;
+mod chart;
+use plants::*
+use chart::weights
+
+// yumark-app paper supplies the button label. A plain PDF uses all eight plants.
+my choice_file = std::text::path::of_bytes: std::text::str::to_bytes "yumark-choice.txt"
+my choice =
+    if std::io::file::is_file choice_file: std::io::file::read_text choice_file
+    else: "0 時間以上"
+my invalid_choice() =
+    builtin::abort "日照の指定「%{choice}」を読めない。「2 時間以上」のように 0 以上の整数と単位を指定する"
+my hours = case choice:
+    ~":digits 時間以上" -> case digits.to_int:
+        just n if not (n < 0) -> n
+        _ -> invalid_choice()
+    _ -> invalid_choice()
+
+my summary data = case data.means:
+    ok (n, a, b) ->
+        my lead =
+            if a > b: "A が %{a-b} g 重い"
+            else if b > a: "B が %{b-a} g 重い"
+            else: "平均は同じだ"
+        "%{n} 株の平均は A が %{a} g、B が %{b} g。%{lead}"
+    err _ ->
+        my longest = plants.hours.fold 0: \x y -> if x > y: x else: y
+        "該当する株はない（0 株）。下限を %{longest} 時間以下にすると比較できる"
+
+my compare cutoff =
+    my data = sample cutoff
+    my label = cutoff.show
+    fragment '{日照 \label; 時間以上。\summary(data)。
+
+\weights(plants, data)
+}
+
+write_japanese(running="日照と肥料", em=12, chars=36, lines=31, leading=21, manuscript::get())
+
+...
+
+\title: どちらの株が重い？
+
+日照時間ごとに 2 株ずつ、肥料 A と B に分けて育てた。架空の 8 株から日当たりのよい株だけを選ぶと、平均の重さはどう変わるだろうか。
+
+\compare(hours)
+
+日照が 2 時間の株はどちらも 7 g だ。それより短いと A が重く、長いと B が重い。どの株を残すかで、平均の差の向きまで変わる。

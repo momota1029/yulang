@@ -17,6 +17,49 @@
 [LakeHuron](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/LakeHuron.html)
 の観測値を収録した。図は実行時に Yulang の関数で描く。R のインストールや画像ファイルは不要。
 
+## 日照時間を選んで本文と図を一緒に変える
+
+[どちらの株が重い？](sunlight/main.yu)では、肥料 A と B で育てた架空の 8 株を比べる。
+全体では A が平均で 0.5 g 重い。日照 1 時間以上に絞ると両群の平均は等しくなり、2 時間以上では B が 0.5 g 重くなる。
+4 時間以上の株はない。灰色の棒は日照条件に合わず集計に含めなかった株、右端の「該当なし」は平均を計算できなかったことを示す。
+
+[標準書体](../yumark_graphics/README.md)を用意し、リポジトリのルートで実行する。
+
+```sh
+cargo build --locked -p yu-core -p yumark-app --features yu-core/syntax,yu-core/pdf \
+    --bin yulang --bin yumark-app --example math_pdf
+out=${CARGO_TARGET_DIR:-target}/debug
+src=examples/yumark_statistics/sunlight/main.yu
+"$out/yulang" test "$src"
+"$out/yumark-app" paper "$src" "$out/sunlight.html" \
+    "0 時間以上" "1 時間以上" "2 時間以上" "3 時間以上" "4 時間以上"
+"$out/yulang" -o "$out/sunlight.pdf" "$src"
+```
+
+[ボタン付きの HTML](../../apps/yumark-app/web/README.md) は五つの条件をあらかじめ組版しておく。
+PDF では、作業ディレクトリに `yumark-choice.txt` がなければ 8 株すべてを使う。
+固定の条件を原稿に並べるには、末尾の `\compare(hours)` を次の二段落に置き換える。
+
+```yulang
+\compare(0)
+
+\compare(2)
+```
+
+`compare` はこの原稿で定義した関数である。本文と図の間に説明を挟みたいときは、
+次のように集計結果を原稿内で束縛する。どちらの書き換えも、上記の PDF コマンドで組版する。
+
+```yulang
+\my data = sample 2;
+日照 2 時間以上。\summary(data)。
+
+\weights(plants, data)
+```
+
+[集計とテスト](sunlight/plants.yu)では、同じ日照時間の 2 株を一組として選び、全体の株数と肥料別の平均を求める。
+[図](sunlight/chart.yu)はどの組を選んだかと、計算済みの平均を受け取る。図の目盛りと間隔は、この 4 組の値に合わせてある。
+`yulang test` は下限ごとに 1 件、合計 5 件の集計結果を検査する。図の配置やボタンの操作は検査に含めない。
+
 ## 実行する
 
 [描画の例](../yumark_graphics/README.md)と同じ標準書体を使う。
