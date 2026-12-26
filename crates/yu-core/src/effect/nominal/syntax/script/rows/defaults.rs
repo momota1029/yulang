@@ -101,6 +101,7 @@ pub(super) struct Pending {
     pub site: Node,
     pub input: Id,
     pub callee: Id,
+    pub block_draws: Vec<source::BlockDraw>,
     pub args: Vec<(Id, Option<Id>, Node)>,
     pub now: Id,
     pub result: Id,
@@ -235,6 +236,12 @@ impl Graph {
         self.plans.push((call.site, insert));
         self.select_method(call.result, out);
         self.flow(out, call.result);
+        if self.is_block_document(out) {
+            self.mark_block_document(call.result);
+        }
+        for draw in call.block_draws {
+            draw.resolve(self, out);
+        }
     }
 
     pub fn solve(&mut self) -> Option<bool> {

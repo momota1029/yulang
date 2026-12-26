@@ -46,6 +46,7 @@ struct RoleKey {
 impl RowKey {
     pub(in super::super) fn read(row: &ArrowRows) -> Option<Self> {
         let ArrowRows {
+            block_document: false,
             output_record_presence: None,
             last,
             replay: None,

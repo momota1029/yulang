@@ -28,6 +28,7 @@ pub(super) use members::Selection;
 mod packets;
 mod products;
 mod quote;
+pub(super) use quote::BlockDraw;
 #[cfg(test)]
 mod state;
 use super::super::product as syntax;
@@ -612,6 +613,7 @@ fn solve_component(
         g.simple_value_bindings = Some(Vec::new());
     }
     let mut dots = Vec::new();
+    let mut results = smallvec::SmallVec::<[(Id, Id); 1]>::new();
     for (f, (params, result, now, root, defaults)) in fs.iter().zip(&bodies) {
         g.enter_module(&f.body);
         let mut source = Source {
@@ -662,11 +664,19 @@ fn solve_component(
         {
             return Some(Err(d.locate(&f.body, conflict.diagnostic(d, &f.body))));
         }
+        results.push((checked, *result));
         g.body_result(checked, *result);
     }
     g.finish_results(bodies.iter().map(|body| body.1));
     let valid = handler::solve_body(d, &locals, g, dots, schedule)?;
     if valid {
+        // The last expression can itself be a call whose argument plan
+        // was just settled. Export its origin with the result arrow.
+        for (checked, result) in results {
+            if g.is_block_document(checked) {
+                g.mark_block_document(result);
+            }
+        }
         g.close_uses();
         for (f, (params, _, _, root, _)) in fs.iter().zip(&bodies) {
             g.column_domains(f, *root, params);
@@ -1637,6 +1647,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
         for (input, row) in params.into_iter().rev() {
             output = self.g.arrow(input, output, row);
             self.g.lambda_parameter(output);
+        }
+        if body.kind() == K::BlockDocumentExpression {
+            self.g.mark_block_document(output);
         }
         if track {
             self.g.end_lambda(output, n);

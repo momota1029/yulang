@@ -13,6 +13,38 @@ mod prose;
 use fragment::Fragment;
 use path::Visit;
 
+// Only the suspended block quote consumes the surrounding format.
+// Preserve any effect wrappers when applying the original value.
+fn block_document(effects: &effects::Effects, value: &Data) -> bool {
+    // Conditional branches may have distinct code and frozen environments.
+    // Inspect only the alternatives, never execute an unselected branch.
+    let mut pending: smallvec::SmallVec<[&Data; 2]> = smallvec::smallvec![value];
+    let mut seen = std::collections::HashSet::new();
+    let mut found = false;
+    while let Some(value) = pending.pop() {
+        match value {
+            Data::Restricted(_, inner) => pending.push(inner.as_ref()),
+            Data::Callback(cb) => pending.push(&cb.callee),
+            Data::Closure(slot) if seen.insert(*slot) => {
+                let Some(bodies) = effects.closure_bodies(*slot) else {
+                    return false;
+                };
+                pending.extend(bodies);
+            }
+            Data::Closure(_) => (),
+            Data::Lambda(_, lambda, 0)
+                if lambda
+                    .last_child()
+                    .is_some_and(|body| body.kind() == K::BlockDocumentExpression) =>
+            {
+                found = true
+            }
+            _ => return false,
+        }
+    }
+    found
+}
+
 // A sibling group contains only list items. Group by marker kind in
 // the grammar, and use the first explicit number plus the sibling index.
 // A quoted document inside an item has its own independent numbering.
@@ -660,6 +692,11 @@ impl Driver<'_> {
         site: &Node,
         marker: impl FnOnce(&Self) -> Expr,
     ) -> Check<Data> {
+        // A standalone document produces a block directly. Rendering its
+        // result again would add a second paragraph or escape it twice.
+        if method == "render_block" && block_document(&self.effects, &key) {
+            return self.supply(env, key, format.value.clone(), site);
+        }
         let mut receiver = None;
         if let Some((owner, slot)) = self.lib.render_site
             && let Data::Record(Some(id), fields) = &format.value

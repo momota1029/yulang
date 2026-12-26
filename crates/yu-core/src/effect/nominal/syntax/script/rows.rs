@@ -451,6 +451,8 @@ struct Replay {
 
 #[derive(Debug)]
 struct ArrowRows {
+    // Preserve a block quote returned by a generalized document function.
+    block_document: bool,
     // The written result view is independent of forwarding from its
     // producers. This is evidence for checking defaults, not a row.
     output_record_presence: Option<Arc<defaults::RecordResultView>>,
@@ -1345,6 +1347,9 @@ impl Instance<'_> {
                     }
                 }
                 let id = g.arrow(input, output, latent);
+                if row.block_document {
+                    g.mark_block_document(id);
+                }
                 if !pos {
                     g.callable(id);
                 }

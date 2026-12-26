@@ -223,13 +223,55 @@ ListMarker := '- ' | [0-9]+ '. '
 子項目の`info`は`{depth:2,kind:"-",number:1,first:false}`になる。
 末尾の項目は親と同じ階層に戻るので、`1.`と書いても`number`は4になる。
 
+### 字下げした文書と局所定義
+
+ブロック引用と末尾原稿では、コマンドに渡す最後の`{本文}`を、行末の`:`と字下げで書ける。
+本文の最初の行はコマンドの行より深く字下げする。
+その幅を本文の基準とし、基準の字下げは本文の文字に含めない。
+空行は段落を区切る。
+空行を除き、字下げが基準より浅くなった行から外側の文書に戻る。
+
+左列の表記では、次の行から`本文`を字下げする。
+
+| 行末までの表記 | 波括弧を使う表記 |
+| --- | --- |
+| `[題]:f:` | `[題]:f{本文}` |
+| `\proof:` | `\proof{本文}` |
+| `\theorem(ref="odd"):` | `\theorem(ref="odd"){本文}` |
+| `\theorem:odd:` | `\theorem:odd{本文}` |
+| `\figure:plot[題]:` | `\figure:plot[題]{本文}` |
+
+末尾原稿の直下では、表の最後の2例がそれぞれ`odd`と`plot`を参照値として宣言する。
+`\title: Name`は同じ行の文書を、`\ref:name`は文字列`"name"`を渡す。
+
+`\my d { … }`と`\my compare h { … }`では、波括弧で囲んだ部分がブロック引用になる。
+`\my d:`と`\my compare h:`の後で改行し、本文を字下げしてもよい。
+次の抜粋では、`compare`が返した文書値を2回使う。
+
+```yulang
+\my compare h:
+    \my data = sample h;
+    \summary(data)。
+
+\my d = compare 2;
+\d
+
+\d
+```
+
+`compare 2`は`sample 2`の評価を保留した文書値を返す。
+`\d`だけの段落は周囲の描画先でその文書を描くので、`sample 2`は段落ごとに1回ずつ呼ばれる。
+`\compare(2)`だけの段落でも、返された文書値を周囲の描画先で描く。
+
 ### コマンドと参照
 
 ```text
 CommandLine   := Indent '\' Identifier ':' Horizontal+ BlockOnLine
 NameArgument  := '\' Identifier ':' Identifier ';'?
 PostfixCall   := '[' InlineDocument ']:' Identifier
-                 ('[' InlineDocument ']' | '{' BlockDocument '}' | '(' CallArguments ')')
+                 ('[' InlineDocument ']' | '{' BlockDocument '}' | '(' CallArguments ')'
+                 | IndentedArgument)
+IndentedArgument := ':' Horizontal* LineBreak IndentedBlockDocument
 ```
 
 `CommandLine`はブロック文書の行頭で認識する。

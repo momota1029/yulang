@@ -11,6 +11,43 @@ enum Draw {
     Blocks,
 }
 
+// A positional call can omit a leading record. Wait for the ordinary
+// argument plan to identify its result before choosing how to draw it.
+#[derive(Clone)]
+pub(in super::super) struct BlockDraw {
+    format: Id,
+    result: Id,
+    now: Id,
+    site: Node,
+    role: Arc<attached::Signature>,
+    contract: attached::Contract,
+}
+
+impl BlockDraw {
+    pub(in super::super) fn resolve(self, g: &mut Graph, key: Id) {
+        if g.is_block_document(key) {
+            let output = g.call(key, self.format, None, self.now);
+            g.flow(output, self.result);
+        } else {
+            let rows = handler::method_rows(g, &self.contract, self.now);
+            g.keyed_sites.push(self.site);
+            g.elements.push((
+                self.format,
+                Some(Selector {
+                    collection: false,
+                    explicit: false,
+                    consumed: Box::default(),
+                    member: None,
+                    port: key,
+                    declaration: Some(self.role),
+                    rows,
+                }),
+                self.result,
+            ));
+        }
+    }
+}
+
 #[derive(Default)]
 struct Calls {
     text: Option<Id>,
@@ -131,6 +168,11 @@ impl Source<'_, '_> {
                     node,
                 ),
             };
+            // The quotation already produces Format.block. Applying it
+            // here also puts its latent effects on this draw, once per use.
+            if method == Draw::Block && self.g.is_block_document(key) {
+                return Some(self.g.call(key, value, None, now));
+            }
             // Retain every embedding's computation, but reuse the demand
             // when both the format and the element port are identical.
             let entry = (method, key);
@@ -175,6 +217,26 @@ impl Source<'_, '_> {
             return None;
         };
         let result = self.g.port();
+        if draw == Draw::Block
+            && signature.0.unary.is_none()
+            && signature.1.wrapper.is_none()
+            && let Some(call) = self
+                .g
+                .pending_calls
+                .iter_mut()
+                .rev()
+                .find(|call| call.result == key)
+        {
+            call.block_draws.push(BlockDraw {
+                format: value,
+                result,
+                now,
+                site: site.clone(),
+                role: signature.0.clone(),
+                contract: signature.1.clone(),
+            });
+            return Some(result);
+        }
         handler::Dot {
             owner: self.owner,
             site: (self.owner, site.text_range().start().into()),

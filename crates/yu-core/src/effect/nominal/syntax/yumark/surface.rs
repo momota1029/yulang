@@ -239,6 +239,12 @@ pub(in super::super) fn definition(n: GreenNode) -> GreenNode {
                 header.extend(it.next().map(|c| c.to_owned()));
                 body.extend(it.map(|c| c.to_owned()));
             }
+            // suspend already turned the braced or indented document
+            // into a lambda. Give it the same RHS as an explicit quote.
+            NodeOrToken::Node(b) if b.kind() == K::LambdaExpression.into() => {
+                body.push(GreenNode::new(K::OperatorChain.into(), [child.to_owned()]).into());
+            }
+            _ if !body.is_empty() => body.push(child.to_owned()),
             _ => header.push(child.to_owned()),
         }
     }

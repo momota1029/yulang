@@ -237,13 +237,59 @@ The second line belongs to item 3. For the child item, `info` is
 `{depth:2,kind:"-",number:1,first:false}`. The last item returns to the
 parent level, so its `number` is 4 even though its marker reads `1.`.
 
+### Indented documents and local definitions
+
+In a block quotation or manuscript tail, a command
+can take its final `{body}` argument after a line-ending `:`. Omit the braces
+and indent the first line of the document farther than the command.
+Its indentation sets the baseline and does not count as text.
+Blank lines separate paragraphs.
+The first nonblank line with less indentation belongs to the outer document.
+
+Each form on the left takes `body` on the next line, indented.
+
+| End of the command line | Form with braces |
+| --- | --- |
+| `[title]:f:` | `[title]:f{body}` |
+| `\proof:` | `\proof{body}` |
+| `\theorem(ref="odd"):` | `\theorem(ref="odd"){body}` |
+| `\theorem:odd:` | `\theorem:odd{body}` |
+| `\figure:plot[title]:` | `\figure:plot[title]{body}` |
+
+At the top level of a manuscript tail, the last two examples declare the
+reference values `odd` and `plot`, respectively. `\title: Name` passes a
+document on the same line. `\ref:name` passes the string `"name"`.
+
+In `\my d { … }` and `\my compare h { … }`, the braces enclose a block
+quotation. Both definitions also accept an indented document starting on
+the line after `\my d:` or `\my compare h:`. This excerpt draws the
+document returned by `compare` twice.
+
+```yulang
+\my compare h:
+    \my data = sample h;
+    \summary(data).
+
+\my d = compare 2;
+\d
+
+\d
+```
+
+`compare 2` returns a document that defers the call to `sample 2`.
+Each paragraph containing only `\d` draws the document in the surrounding
+format, so `sample 2` runs once per paragraph. A paragraph containing only
+`\compare(2)` also draws the returned document in the surrounding format.
+
 ### Commands and references
 
 ```text
 CommandLine   := Indent '\' Identifier ':' Horizontal+ BlockOnLine
 NameArgument  := '\' Identifier ':' Identifier ';'?
 PostfixCall   := '[' InlineDocument ']:' Identifier
-                 ('[' InlineDocument ']' | '{' BlockDocument '}' | '(' CallArguments ')')
+                 ('[' InlineDocument ']' | '{' BlockDocument '}' | '(' CallArguments ')'
+                 | IndentedArgument)
+IndentedArgument := ':' Horizontal* LineBreak IndentedBlockDocument
 ```
 
 A line beginning with `\author: Name` passes the rest of that line as

@@ -121,6 +121,7 @@ impl Source<'_, '_> {
             args,
             now,
             result,
+            block_draws: Vec::new(),
         });
         Some(result)
     }

@@ -85,6 +85,9 @@ struct Port {
     result: lists::ResultKind,
     arrow: Option<Arrow>,
     needs_arrow: bool,
+    // A suspended block takes its format directly at a standalone use.
+    // An arrow of the same shape alone is insufficient evidence.
+    block_document: bool,
     annotated: bool,
     // This is the written, resolved result cap, not an inferred demand.
     written_scalar_result: Option<Bound>,
@@ -589,6 +592,9 @@ impl Graph {
     pub fn join_values(&mut self, left: Id, right: Id) -> Id {
         let out = self.port();
         self.branches(out, [left, right]);
+        if self.is_block_document(left) && self.is_block_document(right) {
+            self.mark_block_document(out);
+        }
         if self.ports[left].result == lists::ResultKind::Empty
             && self.ports[right].result == lists::ResultKind::Empty
         {
@@ -812,6 +818,14 @@ impl Graph {
             latent,
         });
         i
+    }
+
+    pub(super) fn mark_block_document(&mut self, value: Id) {
+        self.ports[value].block_document = true;
+    }
+
+    pub(super) fn is_block_document(&self, value: Id) -> bool {
+        self.ports[value].block_document
     }
 
     pub(super) fn arrow_input(&self, i: Id) -> Option<Id> {

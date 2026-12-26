@@ -1170,6 +1170,7 @@ impl Boundary {
             Ty::Arrow(
                 Arc::new(self.read(g, a.input, !pos)),
                 Arc::new(ArrowRows {
+                    block_document: pos && g.is_block_document(i),
                     output_record_presence: if pos {
                         g.record_result_view(a.output)
                     } else {

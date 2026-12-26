@@ -83,7 +83,11 @@ fn method_input(g: &mut Graph, method: graph::Arrow, arg: &effects::MethodArgume
     Some(demand)
 }
 
-fn method_rows(g: &mut Graph, contract: &attached::Contract, latent: Id) -> Vec<(usize, Id)> {
+pub(super) fn method_rows(
+    g: &mut Graph,
+    contract: &attached::Contract,
+    latent: Id,
+) -> Vec<(usize, Id)> {
     for op in &contract.fixed {
         g.emit(op.clone(), latent);
     }
