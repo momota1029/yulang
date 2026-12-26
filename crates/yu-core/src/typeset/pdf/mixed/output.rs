@@ -65,6 +65,9 @@ pub struct SlideCell {
     pub stack: bool,
     pub before: japanese::imported::Rule,
     pub after: japanese::imported::Rule,
+    /// Trailing strokes in the first line's rules that belong to the
+    /// grid, following any outer callout borders.
+    pub grid_strokes: usize,
     pub gap: f32,
 }
 

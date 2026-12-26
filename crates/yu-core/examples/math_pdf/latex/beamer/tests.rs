@@ -479,6 +479,7 @@ fn measured_table_preserves_rows_spans_and_a_following_paragraph() {
         stack: false,
         before: Rule::Top,
         after: Rule::Middle,
+        grid_strokes: 1,
         gap: 0.,
     };
     let stack = SlideCell {
@@ -497,6 +498,29 @@ fn measured_table_preserves_rows_spans_and_a_following_paragraph() {
         ..first
     };
     let mut top = at(31., 73., 0, 3);
+    use yu_core::typeset::pdf::mixed::SlideLayer;
+    let panel = SlideLayer {
+        x: 22.,
+        y: 58.,
+        width: 220.,
+        height: 49.,
+        ink: [10, 17, 24],
+        radii: [3., 3.],
+        transition: None,
+    };
+    top.layer = Some(panel);
+    top.rules.push(SlideLayer {
+        x: 24.,
+        radii: [0.; 2],
+        width: 1.,
+        ..panel
+    });
+    top.rules.push(SlideLayer {
+        x: 31.,
+        radii: [0.; 2],
+        height: 0.4,
+        ..panel
+    });
     top.table = Some(Box::new(SlideTable {
         x: 31.,
         y: 64.,
@@ -521,6 +545,9 @@ fn measured_table_preserves_rows_spans_and_a_following_paragraph() {
         if text == "A&B" {
             body.push_str("inline-rule 0 rule\nstrong\n|\n");
         }
+        if style != FLOW {
+            body.push_str("slide-style 9 \n\n|36 55 70\n");
+        }
         writeln!(body, "text 1 \n\n|{text}").unwrap();
         if text == "A&B" {
             body.push_str("inline-rule 0 rule\nend\n|\n");
@@ -540,6 +567,8 @@ fn measured_table_preserves_rows_spans_and_a_following_paragraph() {
     .unwrap();
     for expected in [
         r"\begin{textblock*}{200.0000bp}(31.0000bp,64.0000bp)",
+        r"\fontsize{9.000pt}{13.55000bp}",
+        r"\color[RGB]{36,55,70}",
         r"\begin{tabularx}{\linewidth}{@{}p{85.0390bp}X@{}}",
         r"\toprule",
         r"\textbf{A\&B} & \shortstack[r]{one \\ two} \\",
@@ -553,4 +582,8 @@ fn measured_table_preserves_rows_spans_and_a_following_paragraph() {
     }
     assert_eq!(tex.matches(r"\yuAt{").count(), 1, "{tex}");
     assert_eq!(tex.matches(r"A\&B").count(), 1, "{tex}");
+    let at = tex.find(r"\begin{tabularx}").unwrap();
+    assert!(tex.find(r"\yuPanelFill{22.000}").unwrap() < at);
+    assert!(tex.find(r"\yuBand{24.000}").unwrap() < at);
+    assert!(!tex.contains(r"\yuBand{31.000}"));
 }

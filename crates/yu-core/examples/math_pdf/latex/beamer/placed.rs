@@ -415,6 +415,37 @@ fn write_blocks(
     Ok(true)
 }
 
+// A tabular draws its own rules, but still needs the Beamer block and
+// any outer callout borders behind it. Plain rows keep the entire list.
+fn backdrop(out: &mut String, line: &SlideLine, skip_grid: usize) {
+    let count = line.rules.len().saturating_sub(skip_grid);
+    for layer in line
+        .layer
+        .into_iter()
+        .chain(line.rules.iter().take(count).copied())
+    {
+        let (x, y, w, h) = (layer.x, layer.y, layer.width, layer.height);
+        let [top, bottom] = layer.radii;
+        for (y, h, [r, g, b]) in layer.bands() {
+            writeln!(
+                out,
+                r"\yuBand{{{x:.3}}}{{{y:.4}}}{{{w:.3}}}{{{h:.4}}}{{{r},{g},{b}}}"
+            )
+            .unwrap();
+        }
+        let [r, g, b] = layer.ink;
+        if top > 0. || bottom > 0. {
+            writeln!(out,r"\yuPanelFill{{{x:.3}}}{{{y:.3}}}{{{w:.3}}}{{{h:.3}}}{{{r},{g},{b}}}{{{top:.3}}}{{{bottom:.3}}}").unwrap();
+        } else {
+            writeln!(
+                out,
+                r"\yuBand{{{x:.3}}}{{{y:.3}}}{{{w:.3}}}{{{h:.3}}}{{{r},{g},{b}}}"
+            )
+            .unwrap();
+        }
+    }
+}
+
 fn group_display(head: &Span, lines: &[SlideLine]) -> bool {
     lines.len() > 1
         || head.text.trim_start().starts_with("<mtable")
@@ -564,27 +595,7 @@ pub(super) fn write(
         return Ok(false);
     };
     for (row, line) in rows.iter().zip(lines) {
-        for layer in line.layer.into_iter().chain(line.rules.iter().copied()) {
-            let (x, y, w, h) = (layer.x, layer.y, layer.width, layer.height);
-            let [top, bottom] = layer.radii;
-            for (y, h, [r, g, b]) in layer.bands() {
-                writeln!(
-                    out,
-                    r"\yuBand{{{x:.3}}}{{{y:.4}}}{{{w:.3}}}{{{h:.4}}}{{{r},{g},{b}}}"
-                )
-                .unwrap();
-            }
-            let [r, g, b] = layer.ink;
-            if top > 0. || bottom > 0. {
-                writeln!(out,r"\yuPanelFill{{{x:.3}}}{{{y:.3}}}{{{w:.3}}}{{{h:.3}}}{{{r},{g},{b}}}{{{top:.3}}}{{{bottom:.3}}}").unwrap();
-            } else {
-                writeln!(
-                    out,
-                    r"\yuBand{{{x:.3}}}{{{y:.3}}}{{{w:.3}}}{{{h:.3}}}{{{r},{g},{b}}}"
-                )
-                .unwrap();
-            }
-        }
+        backdrop(out, line, 0);
         if drawing {
             // A drawing inside a table owns one physical cell, and its
             // reference point is the bottom of the measured rectangle.

@@ -538,6 +538,62 @@ Done.
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn slide_table_inside_a_rounded_block_keeps_its_grid_and_its_background() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::math::{*, tfrac}
+use std::mark::article::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+my block = rounded_block(ink(14, 27, 39), ink(89, 194, 184), ink(146, 161, 170))
+
+beamer(manuscript::get())
+
+...
+
+\frame[Symbols]:
+    \block[Two inclusions]:
+        \table(left=0, right=0)[32mm,X]:
+            \row(above="top")[\strong[記号] & 意味]
+
+            \row(above="mid", below="bottom")[$ X $ & Metric space]
+
+    Final paragraph.
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            for (revision, label) in [(1, "Metric space"), (2, "Space after editing")] {
+                let text = SOURCE.replace("Metric space", label);
+                let source = (PathBuf::from("main.yu"), Some(Arc::from(text)));
+                session.build(revision, [source], false, None).unwrap();
+                let tex = session.latex(revision).unwrap();
+                let (_, body) = tex.split_once(r"\begin{document}").unwrap();
+                let (before, after) = body.split_once(r"\begin{tabularx}").unwrap();
+                assert!(before.contains(r"\yuPanelFill{"), "{before}");
+                let (grid, end) = after.split_once(r"\end{tabularx}").unwrap();
+                assert!(grid.contains(r"\textbf{記号} & 意味 \\"), "{grid}");
+                assert!(grid.contains(&format!(r"$ X $ & {label} \\")), "{grid}");
+                for mark in [r"\toprule", r"\midrule", r"\bottomrule"] {
+                    assert_eq!(body.matches(mark).count(), 1, "{body}");
+                }
+                assert!(!grid.contains(r"\yuAt{"));
+                assert!(end.contains("Final paragraph."));
+                assert_eq!(body.matches(label).count(), 1);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn tabular_moves_as_one_box_but_long_and_oversized_tables_can_split() {
     const HEAD: &str = r#"use std::mark::format::*
 use std::mark::typeset::*

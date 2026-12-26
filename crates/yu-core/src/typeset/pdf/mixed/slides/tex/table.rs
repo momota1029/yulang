@@ -123,6 +123,7 @@ pub(super) fn record(ps: &mut [Paragraph], em: f32, leading: f32) {
                 stack: c.stack,
                 before: c.before,
                 after: c.after,
+                grid_strokes: c.rules.len(),
                 gap: c.gap as f32 * 0.001,
             }
         })
