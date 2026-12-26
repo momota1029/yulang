@@ -78,7 +78,23 @@ def cases():
         data = BLOCK + bad + (b"" if name == "truncated-utf8" else BLOCK)
         yield name, None, data, b"", err
 
+    # Keep the entire prefix in the unsigned scanner. In particular a
+    # filtered row with a bad key must still run the original error arm.
+    digits = b"5,5000\n0,4999\n999,6000\n" * 12
+    yield "filtered-key", None, digits + b"1000,0\n", b"", KEY
+    yield "filtered-key-precedence", None, digits + b"1000,bad\n", b"", NUMBER
+    for name, end in [
+        ("late-sign", b"+5,5001\n"),
+        ("late-group-overflow", b"5,9223372036854775807\n"),
+        ("late-total-overflow", b"2,9223372036854775807\n"),
+    ]:
+        data = digits + end + digits
+        yield name, None, data, answer(data), b""
+
     source = EXAMPLE.read_text()
+    upper = source.replace("value < 5000", "value > 9223372036854775807")
+    data = digits + b"3,9223372036854775807\n"
+    yield "upper-bound", upper, data, answer(data, cutoff=0), b""
     fold = "std::io::file::fold_lines path (0, 0) add"
     snapshot = source.replace("my totals =", "my saved = $groups\nmy totals =")
     yield "snapshot", snapshot + "\nsay saved[5]\n", BLOCK, answer(BLOCK) + b"(0, 0)\n", b""
