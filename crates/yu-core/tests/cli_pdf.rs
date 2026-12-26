@@ -328,6 +328,52 @@ fn movie_consonance_uses_tuned_pitches_and_actual_overlaps() {
 }
 
 #[test]
+fn movie_trades_phrases_on_one_random_stream_without_python_or_pdf() {
+    let book = Book::new("movie-trade");
+    book.source(include_str!("fixtures/movie-trade.yu"));
+    let run = book
+        .cli()
+        .env("PATH", "")
+        .args(["test", "src/main.yu"])
+        .output()
+        .unwrap();
+    assert_eq!(stdout(run), "test result: 11 passed; 0 failed\n");
+}
+
+#[test]
+fn movie_trading_rejects_invalid_rounds_and_missing_replies() {
+    let book = Book::new("movie-trade-errors");
+    for (expr, reason) in [
+        ("turns 0: trade 1 copy copy intro", "seed outside"),
+        ("turns 1: trade 0 copy copy intro", "at least one round"),
+        (
+            "turns 1: trade 1 copy noop intro",
+            "at least one note, phrase or pause",
+        ),
+        (
+            "turns 1: trade 2 copy retrograde intro",
+            "required shape `()`",
+        ),
+        ("alternate keys bass []", "at least one performance"),
+    ] {
+        book.source(&format!(
+            "use std::mark::music::*\nuse std::mark::score::*\nuse std::mark::improv::*\nuse std::mark::performance::*\nmy intro = read_score(\"0\")\nmy copy heard = phrase heard\nmy noop _ = ()\nmy result = {expr}\n"
+        ));
+        let run = book
+            .cli()
+            .env("PATH", "")
+            .args(["run", "src/main.yu"])
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            !run.status.success() && err.contains(reason),
+            "{expr}: {err}"
+        );
+    }
+}
+
+#[test]
 fn movie_improvisation_branches_and_rates_independent_scores() {
     let book = Book::new("movie-improvisation");
     book.source(include_str!("fixtures/movie-improv.yu"));

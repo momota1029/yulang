@@ -183,6 +183,68 @@ yulang wav examples/yumark_movie/solo.yu -o saved.wav -- 62
 yulang movie examples/yumark_movie/improv.yu --score -o improv.mp4
 ~~~
 
+### 二人で交互に即興する
+
+[鍵盤と木琴の動画](previews/dialogue.mp4?raw=true) ・ [音だけの原稿](trade.yu) ・ [動画原稿](dialogue.yu)
+
+一人が弾き終えたら、そのフレーズを丸ごともう一人に渡そう。
+鍵盤は相手の最後の 2 音を逆順に、木琴は同じ順に弾く。それぞれ、残りの 2 音を自分の候補から選ぶ。
+
+~~~text
+use std::mark::music::*
+use std::mark::score::*
+use std::mark::improv::*
+use std::mark::performance::*
+use std::mark::movie::*
+
+my theme = read_score("0 4 7 9")
+my amber = [read_score("4 9"),read_score("9 7"),read_score("7 4"),read_score("4 7")]
+my mint = [read_score("12 9"),read_score("2 0"),read_score("2 4"),read_score("4 2")]
+
+my mirror(heard:score) =
+    note heard.events[3].tones[0].step 1
+    note heard.events[2].tones[0].step 1
+    phrase: choose amber
+
+my follow(heard:score) =
+    note heard.events[2].tones[0].step 1
+    note heard.events[3].tones[0].step 1
+    phrase: choose mint
+
+my piano p = track(division=1,gain=67,pan=-40,"keys",p)
+my marimba p = track(division=1,gain=65,pan=40,"wood",p)
+my lines = turns 55: trade 4 mirror follow theme
+
+write_audio 100
+conduct: alternate piano marimba lines
+~~~
+
+`trade 4 mirror follow theme` は鍵盤と木琴の順で 4 往復する。鍵盤の初回は `theme` をそのまま弾く。
+最初に呼ばれる関数は木琴の `follow` で、その返事が次の鍵盤の `mirror` に届く。
+動画では、借りた 2 音に相手の色が残る。黄色が鍵盤、緑が木琴。
+
+| 開始 | 鍵盤 | 木琴 |
+| ---: | --- | --- |
+| 0 秒 | ド ミ ソ ラ | ソ ラ 高ド ラ |
+| 4.8 秒 | ラ 高ド ラ ソ | ラ ソ ミ レ |
+| 9.6 秒 | レ ミ ソ ミ | ソ ミ レ ミ |
+| 14.4 秒 | ミ レ ミ ソ | ミ ソ レ ド |
+
+`turns 55` の 55 は二人で共有する乱数の種。同じ種で 8 枚の譜面を再現できる。
+`alternate` は偶数番目の譜面に最初の演奏関数、奇数番目に次の関数を使い、順につなぐ。番号は 0 から数える。
+音色を入れ替えるには最後を `conduct: alternate marimba piano lines` に替える。
+
+この例の 2 関数は 4 音の単旋律を前提にしている。別の長さや和音にも答えたいときは、
+たとえば両方を `my mirror heard = phrase: retrograde heard` と `my follow heard = phrase heard` に替えられる。
+返事の中で `note` や `phrase` を何回使っても、次の人が受け取るのは 1 枚の譜面。
+無音で返すなら `pause 2` のように休む長さを決める。往復するたびに返事の長さが変わってもよい。
+
+~~~sh
+yulang play examples/yumark_movie/trade.yu
+yulang wav examples/yumark_movie/trade.yu -o trade.wav
+yulang movie examples/yumark_movie/dialogue.yu --score -o dialogue.mp4
+~~~
+
 ### 伴奏との響きでテイクを選ぶ
 
 [音だけの作例](duet.yu) では、同じ 12 テイクを二つの伴奏に合わせてみる。

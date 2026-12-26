@@ -99,6 +99,12 @@ pub drums part = track("kick",part)
 pub parallel pieces = combine false pieces
 -- 演奏を順番につなぎ、一つの演奏にまとめる。
 pub sequence pieces = combine true pieces
+
+-- フレーズごとに二つの演奏関数を交互に使い、演奏を順につなぐ。
+pub alternate(first, second, phrases:list score) =
+    sequence: (0..<builtin::length phrases).map: \i ->
+        if builtin::int_mod(i,2) == 0: first phrases[i]
+        else: second phrases[i]
 -- 演奏の長さを拍数で返す。1拍に満たない端数も含む。
 pub beats(song:performance) = 1.0*song.cells/song.division
 

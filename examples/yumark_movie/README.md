@@ -25,6 +25,7 @@
 | [音の庭](previews/garden.mp4?raw=true) | 9.6 秒 | [garden.yu](garden.yu) と [演奏をエフェクトで書く](score.md#演奏をエフェクトで書く) |
 | [鈴ひとつ、こだまと余韻](previews/rooms.mp4?raw=true) | 15 秒 | [rooms.yu](rooms.yu) と [こだまと余韻を重ねる](score.md#こだまと余韻を重ねる) |
 | [同じ候補から、小さく進む旋律と大きく跳ぶ旋律を選ぶ](previews/improv.mp4?raw=true) | 14.4 秒 | [improv.yu](improv.yu) と [即興を自分の関数で採点する](score.md#即興を自分の関数で採点する) |
+| [ふたりの即興](previews/dialogue.mp4?raw=true) | 19.2 秒 | [dialogue.yu](dialogue.yu) と [二人で交互に即興する](score.md#二人で交互に即興する) |
 | [伴奏を替えて旋律を選び、調律を替えて聴く](previews/resonance.mp4?raw=true) | 16 秒 | [resonance.yu](resonance.yu) と [伴奏との響きでテイクを選ぶ](score.md#伴奏との響きでテイクを選ぶ) |
 | [同じ旋律にコードを付ける](previews/answer.mp4?raw=true) | 16 秒 | [answer.yu](answer.yu) と [旋律に伴奏を付ける](score.md#旋律に伴奏を付ける) |
 | [16 音色の試聴](previews/palette.mp3?raw=true) | 40 秒 | [palette.yu](palette.yu) |

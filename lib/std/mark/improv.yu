@@ -1,6 +1,6 @@
 use std::mark::score::{score,attack,ratio_fit,score_tokens}
 use std::mark::compose::{chord,smooth}
-use std::mark::music::{playing,transcribe}
+use std::mark::music::{playing,phrase,fold_music,transcribe}
 use std::stats::sample::{draw,draw_sequence,validate}
 use std::time::{instant}
 
@@ -42,6 +42,27 @@ pub takes(seed:int, count:int, song:[improvising,playing] _) =
     validate seed count
     my play state _ = record state: transcribe song
     (draw_sequence seed count play).values
+
+-- 最初の奏者が冒頭を弾き、以後は直前の譜面に二人が交互に答える。1往復を2フレーズとして演奏する。
+pub trade(rounds:int, first:score -> [playing] (), second:score -> [playing] (), opening:score) =
+    if rounds < 1: builtin::abort "trade needs at least one round"
+    // Each reply is captured once. Reuse it for playback and the next player.
+    my $heard = opening
+    for i in 0..<rounds:
+        if i > 0:
+            my reply = transcribe: first $heard
+            &heard = reply
+        phrase $heard
+        my answer = transcribe: second $heard
+        phrase answer
+        &heard = answer
+
+-- 一つの種で演奏を再現し、各フレーズを別々の譜面として順に返す。
+pub turns(seed:int, song:[improvising,playing] _) =
+    validate seed 1
+    my append(xs:list score, part:score) = xs+[part]
+    my (_,parts) = record seed: fold_music [] append song
+    parts
 
 // Capture inside each branch so that its continuation owns the score so far.
 my explore(room:int, body:[improvising] _) = catch body:

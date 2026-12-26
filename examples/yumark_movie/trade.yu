@@ -1,0 +1,26 @@
+use std::mark::music::*
+use std::mark::score::*
+use std::mark::improv::*
+use std::mark::performance::*
+use std::mark::movie::*
+
+my theme = read_score("0 4 7 9")
+my amber = [read_score("4 9"),read_score("9 7"),read_score("7 4"),read_score("4 7")]
+my mint = [read_score("12 9"),read_score("2 0"),read_score("2 4"),read_score("4 2")]
+
+my mirror(heard:score) =
+    note heard.events[3].tones[0].step 1
+    note heard.events[2].tones[0].step 1
+    phrase: choose amber
+
+my follow(heard:score) =
+    note heard.events[2].tones[0].step 1
+    note heard.events[3].tones[0].step 1
+    phrase: choose mint
+
+my piano p = track(division=1,gain=67,pan=-40,"keys",p)
+my marimba p = track(division=1,gain=65,pan=40,"wood",p)
+my lines = turns 55: trade 4 mirror follow theme
+
+write_audio 100
+conduct: alternate piano marimba lines
