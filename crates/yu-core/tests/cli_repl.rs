@@ -35,6 +35,14 @@ fn bindings_and_roots_survive_across_inputs_without_reprinting_output() {
 }
 
 #[test]
+fn a_list_fallback_can_be_replayed_after_a_match_and_a_miss() {
+    let out =
+        repl("pub f(xs:list int)=case xs: [x,..rs] | [..rs,x]->rs,_->[]\nf []\nf [1,2]\nf []\n");
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert_eq!(out.stdout, b"[]\n[2]\n[]\n");
+}
+
+#[test]
 fn type_queries_are_local_and_never_run_the_expression() {
     let out = repl("my x = 41\n:type x + 1\n:type say x\nx");
     assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");

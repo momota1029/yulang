@@ -610,6 +610,31 @@ read (rtype {run: \f -> {f 7; ()}})"#;
     }
 
     #[test]
+    fn ordinary_list_alternative_bindings_are_only_read_after_a_match() {
+        let mut engine = Playground::new();
+        let source = include_str!(
+            "../../../crates/yu-core/tests/fixtures/ordinary-list-alternative-bindings.yu"
+        );
+        let initial = engine.evaluate(source);
+        assert!(initial.error.is_none(), "{}", initial.encode());
+        assert_eq!(
+            initial.stdout,
+            "[3]\n[3]\n[]\n[]\n[4, 5]\n7\n7\n(3, [4])\n(3, [4])\n(3, [4])\n(9, [])\n(9, [])\n"
+        );
+        let types = initial.types.to_vec();
+        let invalid = engine.evaluate("pub f(xs:list int)=case xs: [x,..rs] | [..rs,x]->rs\nsay 3");
+        assert!(invalid.stdout.is_empty() && invalid.roots.is_empty());
+        assert_eq!(invalid.error.unwrap().message, "NonExhaustiveCase");
+        let repaired = engine.evaluate(source);
+        assert!(repaired.error.is_none(), "{}", repaired.encode());
+        assert_eq!(
+            repaired.stdout,
+            "[3]\n[3]\n[]\n[]\n[4, 5]\n7\n7\n(3, [4])\n(3, [4])\n(3, [4])\n(9, [])\n(9, [])\n"
+        );
+        assert_eq!(repaired.types, types);
+    }
+
+    #[test]
     fn invalid_edits_cannot_execute_a_previous_image() {
         let mut engine = Playground::new();
         assert_eq!(engine.evaluate("say 42").stdout, "42\n");

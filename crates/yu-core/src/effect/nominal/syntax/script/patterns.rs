@@ -805,7 +805,7 @@ impl Driver<'_> {
                 if whole_list {
                     self.match_pattern(env, &subject, &pat)?
                 } else {
-                    let (mut found, _) = self.first_choice(&pat, plans, |d, plan, _| {
+                    let (mut found, _) = self.first_choice(&pat, plans, true, |d, plan, _| {
                         d.list_choice(env, &subject, plan, &pat, guard.is_none(), &mut coverage)
                             .map(|m| (m, pat.clone()))
                     })?;
@@ -927,8 +927,11 @@ impl Driver<'_> {
             }
             return Ok(found);
         }
-        let (mut result, disjunction) =
-            self.first_choice(pat, alternatives(pat)?, |d, (head, aliases), more| {
+        let (mut result, disjunction) = self.first_choice(
+            pat,
+            alternatives(pat)?,
+            false,
+            |d, (head, aliases), more| {
                 let mut found = d.match_head(env, subject, &head)?;
                 if !found.impossible() || !more {
                     for name in aliases {
@@ -936,7 +939,8 @@ impl Driver<'_> {
                     }
                 }
                 Ok((found, head))
-            })?;
+            },
+        )?;
         // Keep the tests for binding and control flow. Coverage of
         // this single arm also controls forwarding at the handler.
         if disjunction
@@ -989,6 +993,7 @@ impl Driver<'_> {
         &mut self,
         pat: &Node,
         choices: impl IntoIterator<Item = T>,
+        guard_bindings: bool,
         mut visit: impl FnMut(&mut Self, T, bool) -> Check<(Match, Node)>,
     ) -> Check<(Match, bool)> {
         let mut pending = Vec::new();
@@ -1028,10 +1033,23 @@ impl Driver<'_> {
             if !bindings.keys().eq(result.bindings.keys()) {
                 return Err(error(pat, Cause::AlternativeBindings));
             }
+            // List projections are only initialized when their length
+            // gates succeed. If every alternative misses, no choice
+            // binding may be read, even while forming the joined value.
+            let gate = if guard_bindings && !bindings.is_empty() {
+                result.test = self.merge(test, bit(true), result.test, pat)?;
+                Some(self.unless(result.test.clone(), pat)?)
+            } else {
+                None
+            };
             for ((_, left), right) in bindings.into_iter().zip(result.bindings.values_mut()) {
                 *right = self.merge(test, left, right.clone(), pat)?;
             }
-            result.test = self.merge(test, bit(true), result.test, pat)?;
+            if let Some(gate) = gate {
+                self.patch(gate);
+            } else {
+                result.test = self.merge(test, bit(true), result.test, pat)?;
+            }
             result.total |= total;
             result.optional.extend(optional);
         }

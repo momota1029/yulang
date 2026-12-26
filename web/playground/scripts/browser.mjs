@@ -138,6 +138,24 @@ single(7).1`);
     await ready();
     assert.equal(await result.evaluate(e => e.classList.contains("is-error")), true);
     assert.equal(await result.locator(".diagnostic-source-range").textContent(), ".1");
+    // Both list alternatives miss on the empty input. The fallback
+    // must run without reading the skipped rest projections.
+    const listAlternatives = "pub f(xs:list int)=case xs: [1,..rs] | [..rs,2]->rs,_->[]\nsay: f []";
+    await source.fill(listAlternatives);
+    await button.click();
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
+    assert.equal(await result.textContent(), "[]");
+    await source.fill(listAlternatives.replace("say: f []", "say: f [1,3]"));
+    await button.click();
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
+    assert.equal(await result.textContent(), "[3]");
+    await source.fill(listAlternatives);
+    await button.click();
+    await ready();
+    assert.equal(await result.evaluate(e => e.classList.contains("is-error")), false);
+    assert.equal(await result.textContent(), "[]");
     // Both standard paths denote the installed prelude reference.
     await source.fill(`pub read (r: std::control::var::ref _ str) = r.get()
 read (ref {run: \\f -> {f "wasm"; ()}})`);
