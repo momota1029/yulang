@@ -470,10 +470,7 @@ impl Driver<'_> {
                     *item = self.typed_port(item.clone(), ty, site)?.data(Some(ty));
                 }
             }
-        } else if matches!(
-            terminal,
-            Some(HostOp::File(FileOp::ReadChunk, _))
-        ) {
+        } else if matches!(terminal, Some(HostOp::File(FileOp::ReadChunk, _))) {
             let Data::Tuple(items) = &mut value else {
                 return Err(mismatch(site));
             };
