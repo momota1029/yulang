@@ -39,6 +39,11 @@ pub(super) fn prepare(file: &Path, update: bool, track: bool) -> Result<Lock, St
     Lock::for_cli(file, update, track).map_err(|e| e.to_string())
 }
 
+pub(super) fn tracked_offline(file: &Path) -> Result<Option<Lock>, String> {
+    let plan = Lock::open(file, false).map_err(|e| e.to_string())?;
+    Ok(plan.is_tracked().then_some(plan))
+}
+
 pub(super) fn after_run(plan: Option<Lock>, start: bool) -> Result<(), String> {
     if let Some(plan) = plan {
         let path = plan.path();

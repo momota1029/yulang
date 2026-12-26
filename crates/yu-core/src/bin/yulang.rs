@@ -506,9 +506,14 @@ fn run() -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     #[cfg(not(target_family = "wasm"))]
-    let mut plan = file
-        .map(|file| realm::prepare(file, false, start_lock))
-        .transpose()?;
+    // Sharing the execution path with run does not authorize downloads.
+    let mut plan = match file {
+        Some(path) if mode.as_deref() == Some("run") => {
+            Some(realm::prepare(path, false, start_lock)?)
+        }
+        Some(path) => realm::tracked_offline(path)?,
+        None => None,
+    };
     let depth = depth.unwrap_or(131_072);
     #[cfg(feature = "cps-experiment")]
     if experimental_cps {

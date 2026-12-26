@@ -120,9 +120,27 @@ fn file_checks_and_offline_runs_do_not_fetch_or_use_lexical_lookalikes() {
         "paper.yu",
         "use 127.0.0.1:8443/nested/theme/colors::palette v1.9\nsay palette\n",
     );
-    for mode in ["check", "test"] {
-        p.fails(&[mode, "paper.yu"], "yulang fetch");
+    for (mode, hint) in [
+        ("check", "yulang fetch"),
+        ("test", "yulang fetch"),
+        ("wav", "yulang fetch"),
+        ("run", "YULANG_PRIVATE_HOSTS"),
+    ] {
+        let out = p
+            .command()
+            .args([mode, "paper.yu"])
+            .env_remove("YULANG_OFFLINE")
+            .env_remove("YULANG_PRIVATE_HOSTS")
+            .output()
+            .unwrap();
+        assert!(
+            !out.status.success()
+                && out.stdout.is_empty()
+                && String::from_utf8_lossy(&out.stderr).contains(hint),
+            "{mode}: {out:?}"
+        );
     }
+    assert!(!p.root().join("paper.wav").exists());
     for args in [
         &["run", "paper.yu"][..],
         &["lock", "paper.yu"],
@@ -140,18 +158,6 @@ fn file_checks_and_offline_runs_do_not_fetch_or_use_lexical_lookalikes() {
             "{out:?}"
         );
     }
-    let out = p
-        .command()
-        .args(["run", "paper.yu"])
-        .env_remove("YULANG_OFFLINE")
-        .env_remove("YULANG_PRIVATE_HOSTS")
-        .output()
-        .unwrap();
-    assert!(
-        !out.status.success()
-            && String::from_utf8_lossy(&out.stderr).contains("YULANG_PRIVATE_HOSTS"),
-        "{out:?}"
-    );
     assert!(!p.root().join("lib").exists());
     assert!(!p.root().join("yulang.lock").exists());
 }
