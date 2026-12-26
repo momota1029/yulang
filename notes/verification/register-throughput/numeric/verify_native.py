@@ -100,6 +100,25 @@ def swaps(divisor):
     return source, "".join(results)
 
 
+def counted(step, divisor):
+    # Compare the actual output with arbitrary precision even when an
+    # intermediate addition or division needs more than 64 signed bits.
+    source = f"""my walk (i:int) (s:int):int =
+    if i == 0: s
+    else: walk (i - ({step})) (s + builtin::int_div (3*i) ({divisor}) - builtin::int_mod (-i) 11)
+"""
+    results = []
+    for count, initial in ((0, 0), (9, 1), (151, -(2**63)), (222, 2**63-1), (9201, 8)):
+        source += f"say: walk ({step*count}) ({initial})\n"
+        total = initial
+        for i in range(step*count, 0, -step):
+            q = (abs(3*i) // abs(divisor)) * (-1 if i*divisor < 0 else 1)
+            r = (abs(i) % 11) * (-1 if i > 0 else 1)
+            total += q - r
+        results.append(f"{total}\n")
+    return source, "".join(results)
+
+
 def main(binaries):
     if len(binaries) < 2:
         raise ValueError("pass the baseline and at least one candidate CLI")
@@ -109,6 +128,8 @@ def main(binaries):
     cases = [(*branches(a, b, sign), (131072, 3, 6))
              for a, b, sign in product((1, 2, 3), (1, 2, 4), (1, -1))]
     cases.extend((*swaps(d), (131072, 1)) for d in (-17, -2, 1, 7))
+    cases.extend((*counted(step, divisor), (131072, 1))
+                 for step, divisor in product((-3, 1, 4), (-9, 2, 15)))
     checks = 0
     for source, answer, depths in cases:
         for depth in depths:
