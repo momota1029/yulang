@@ -26,6 +26,24 @@ fn cli(src: &str) -> Output {
 }
 
 #[test]
+fn one_test_and_one_initialization_per_destructuring_declaration() {
+    let src = r#"mod test group:
+    my (a,b) = {println "init"; (1,2)}
+    my sum = assert (a+b == 3)
+    my second = assert (b == 2)"#;
+    let suite = Prelude::standard()
+        .unwrap()
+        .compile_tests_at(src.into(), None)
+        .unwrap();
+    let mut logs = Vec::new();
+    suite.run(50, |_, result, log| {
+        result.unwrap();
+        logs.push(log.to_vec());
+    });
+    assert_eq!(logs, [b"init\n"; 3]);
+}
+
+#[test]
 fn failure_in_the_middle_does_not_stop_or_mix_bindings() {
     let out = cli(r#"println "OUTSIDE"
 mod test output:

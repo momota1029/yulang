@@ -130,5 +130,30 @@ theorem exact_binding (p : Plan K V) (v : V) (bs) :
       rintro ⟨rfl, d⟩
       exact h (ok.mpr (keys ▸ d))
 
+/-- The module linker assigns one initializer position to the projections
+    of an already checked subject. The second component of the key selects
+    the projection even when several names share that position. -/
+def slots (i : Nat) (bs : List (K × V)) :=
+  bs.map fun b => ((i, b.1), b.2)
+
+theorem slots_lookup (i j : Nat) (k : K) (bs : List (K × V)) :
+    (slots i bs).lookup (j, k) = if j = i then bs.lookup k else none := by
+  induction bs with
+  | nil => simp [slots]
+  | cons b bs ih =>
+    rcases b with ⟨x, v⟩
+    have same : ((j, k) == (i, x)) = (decide (j = i) && (k == x)) := by
+      apply Bool.eq_iff_iff.mpr
+      simp
+    simp only [slots, List.map_cons, List.lookup] at ih ⊢
+    rw [ih, same]
+    by_cases h : j = i <;> simp [h]
+
+theorem linked_exact (p : Plan K V) (v : V) (bs) (i : Nat) (h : p.checked v = some bs) :
+    p.matchesAt v = some bs ∧ (bs.map Prod.fst).Nodup ∧
+      ∀ j k, (slots i bs).lookup (j, k) = if j = i then bs.lookup k else none := by
+  obtain ⟨matched, distinct⟩ := (exact_binding p v bs).mp h
+  exact ⟨matched, distinct, fun j k => slots_lookup i j k bs⟩
+
 end Plan
 end Fresh.Binders

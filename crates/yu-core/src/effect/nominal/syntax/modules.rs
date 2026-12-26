@@ -87,7 +87,7 @@ pub(super) struct Link {
     pub libraries: std::collections::BTreeSet<&'static str>,
     items: Vec<Node>,
     pub flat: bool,
-    // §3b.5. These private patterns bind distinct projections of one
+    // §3b.5. These patterns bind distinct projections of one
     // initializer. Simple aliases still share a single declaration key.
     projected: HashSet<usize>,
     // Type-only headers have no initialization position. Constructors
@@ -126,7 +126,7 @@ pub(super) struct Link {
     source_indices: HashMap<Node, usize>,
     owners: Vec<usize>,
     scopes: Vec<Scope>,
-    widened: HashSet<usize>,
+    widened: HashSet<String>,
     // Test modules are deliberately not installed as public namespaces.
     test_modules: Vec<(usize, String)>,
     test_reads: Option<Box<TestReads>>,
@@ -232,8 +232,8 @@ impl Local {
         name
     }
 
-    fn new(position: usize, flat_name: Option<&str>) -> Self {
-        let key = match flat_name {
+    fn new(position: usize, projection: Option<&str>) -> Self {
+        let key = match projection {
             Some(name) => format!("@{position}:{name}"),
             None => format!("@{position}"),
         };
@@ -993,13 +993,29 @@ impl Link {
             path.reverse();
             let path = path.join("::");
             let start = cases.len();
+            // A destructuring test has one initializer even if the
+            // pattern binds no names, or several.
+            for &id in &self.projected {
+                if self.owners[id] == *owner {
+                    let item = &self.items[id];
+                    let pat = item.first_child().unwrap().first_child().unwrap();
+                    cases.push((
+                        id,
+                        format!("{path}::{}", pat.text().to_string().trim()),
+                        item.clone(),
+                    ));
+                }
+            }
             for (name, ids) in frame.local.iter() {
                 for local in ids {
                     let id = local.position;
                     // Helpers still participate in name resolution and in the
                     // dependency paths from a test to its initializers.
                     let item = &self.items[id];
-                    if item.kind() == K::BindingStatement && !function(item) {
+                    if item.kind() == K::BindingStatement
+                        && !function(item)
+                        && !self.projected.contains(&id)
+                    {
                         cases.push((id, format!("{path}::{name}"), item.clone()));
                     }
                 }
@@ -1382,8 +1398,12 @@ impl<'a> At<'a> {
     }
 
     pub fn binding_key(self, name: &str) -> String {
-        let distinct = self.link.flat || self.link.projected.contains(&self.position);
+        let distinct = self.link.flat || self.projected();
         Local::new(self.position, distinct.then_some(name)).key
+    }
+
+    pub fn projected(self) -> bool {
+        self.link.projected.contains(&self.position)
     }
 
     fn resolved<S: AsRef<str>>(self, key: S) -> S {
@@ -1630,33 +1650,30 @@ impl Loader<'_> {
                         self.type_alias(id, &node)?;
                         continue;
                     }
+                    let index = self.link.items.len();
                     let (head, names) = if node.kind() != K::BindingStatement {
                         (node.clone(), vec![node.clone()])
                     } else {
                         let head = node.first_child().ok_or_else(|| unsupported(&node))?;
                         let pat = one(&head, K::Pattern)?;
-                        let names = if !function(&node)
+                        let callable = function(&node);
+                        let names = if !callable
                             && let Some(names) = super::script::scalar_alias_names(&pat)
                         {
                             super::binders::distinct(&pat)?;
                             names
-                        } else if pat.first_child().is_some_and(|n| {
-                            matches!(
-                                n.kind(),
-                                K::ParenthesizedPattern | K::RecordPattern | K::ListPattern
-                            )
-                        }) && !function(&node)
-                            && tokens(&head).any(|t| t.kind() == K::MyKw)
+                        } else if !callable
+                            && pat.first_child().is_some_and(|n| {
+                                matches!(
+                                    n.kind(),
+                                    K::ParenthesizedPattern | K::RecordPattern | K::ListPattern
+                                )
+                            })
+                            && (tokens(&head).any(|t| t.kind() == K::MyKw)
+                                || super::script::product_binding(&pat))
                         {
-                            let index = self.link.items.len();
                             self.link.projected.insert(index);
-                            let locals = Rc::make_mut(&mut self.link.scopes[id].local);
-                            for name in super::binders::names(&pat)? {
-                                let name = Local::key_name(name);
-                                let slot = Local::new(index, Some(&name));
-                                locals.entry(name).or_default().push(slot);
-                            }
-                            Vec::new()
+                            super::binders::sites(&pat)?
                         } else {
                             vec![
                                 pat.first_child()
@@ -1666,25 +1683,23 @@ impl Loader<'_> {
                         };
                         (head, names)
                     };
-                    let index = self.link.items.len();
                     let public = tokens(&head).any(|t| matches!(t.kind(), K::PubKw | K::OurKw));
+                    let projected = self.link.projected.contains(&index);
                     let scope = &mut self.link.scopes[id];
                     for binder in names {
-                        let name = if !public
-                            && binder.kind() == K::IdentifierPattern
-                            && tokens(&binder).any(|t| t.kind() == K::SigilIdentifier)
-                        {
-                            Local::key_name(super::binders::spelling(&binder)?)
-                        } else {
-                            identifier(&binder)?
-                        };
+                        let name =
+                            if !public && (projected || binder.kind() == K::IdentifierPattern) {
+                                Local::key_name(super::binders::spelling(&binder)?)
+                            } else {
+                                identifier(&binder)?
+                            };
                         if binder.kind() == K::PatternAliasTail && name == "_" {
                             continue;
                         }
                         Rc::make_mut(&mut scope.local)
                             .entry(name.clone())
                             .or_insert_with(|| Vec::with_capacity(1))
-                            .push(Local::new(index, None));
+                            .push(Local::new(index, projected.then_some(&name)));
                         if public && scope.exported.insert(name.clone(), index).is_some() {
                             return Err(error(&binder, Cause::Duplicate(name)));
                         }

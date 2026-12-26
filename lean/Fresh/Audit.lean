@@ -24,6 +24,7 @@ open Fresh
 #print axioms Fresh.Binders.exports_cost
 #print axioms Fresh.Binders.Plan.emitted
 #print axioms Fresh.Binders.Plan.exact_binding
+#print axioms Fresh.Binders.Plan.linked_exact
 #print axioms Fresh.ScriptSurface.application
 #print axioms Fresh.ScriptSurface.nodes
 #print axioms Fresh.ScriptSurface.half_open

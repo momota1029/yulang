@@ -29,6 +29,43 @@ fn external(s: &Script) -> Vec<&str> {
 }
 
 #[test]
+fn reexported_projections_share_initialization_but_not_values_or_visibility() {
+    let script = check(
+        r#"pub mod coords:
+    our (d,k) = {say "once"; (10,true)}
+    pub use d
+    my d = false
+pub use coords::k as flag
+our use coords::d as dimension
+(coords::d,coords::k,dimension,flag)"#,
+    );
+    assert_eq!(external(&script), ["coords::d", "flag"]);
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 100).unwrap(), ["(10, true, 10, true)"]);
+    assert_eq!(out, b"once\n");
+    reject(
+        "mod a:\n    our (d,k) = (10,4)\n    pub use d as k\na::k",
+        Cause::Duplicate("k".into()),
+    );
+}
+
+#[test]
+fn a_forward_reader_waits_for_the_complete_pattern() {
+    let script = check(
+        r#"mod a:
+    pub read() = (h,n,y,original.1.x)
+    pub (h as letter, {x:n,y=12}) as original = ("x",{x:33,})
+pub use a::letter as l
+pub use a::n
+(a::read(),l,n)"#,
+    );
+    assert_eq!(
+        script.run(&mut vec![], 100).unwrap(),
+        [r#"(("x", 33, 12, 33), "x", 33)"#]
+    );
+}
+
+#[test]
 fn original_and_alias_share_the_declaration_but_have_independent_visibility() {
     for aliases in [
         "our use a::id as echo\npub use a::id as echo",

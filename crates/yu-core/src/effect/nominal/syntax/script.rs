@@ -506,8 +506,7 @@ impl Script {
     }
 }
 
-// Named module declarations have one value slot. A simple alias may
-// publish several spellings for that slot, but not distinct projections.
+// A simple alias can publish several spellings of a single value.
 pub(super) fn scalar_alias_names(pat: &Node) -> Option<Vec<Node>> {
     let shape = bindings::scalar_initializer_alias(pat)?;
     let mut names = Vec::with_capacity(1 + shape.aliases.len());
@@ -545,6 +544,14 @@ fn scalar_alias_shape(pat: &Node) -> Option<bindings::BindingShape> {
             return None;
         }
     }
+}
+
+pub(super) fn product_binding(pat: &Node) -> bool {
+    bindings::BindingShape::read_parameter(pat).is_ok_and(|shape| match shape.head.kind() {
+        K::ParenthesizedPattern => product::comma(&shape.head),
+        K::RecordPattern | K::ListPattern => true,
+        _ => false,
+    })
 }
 
 impl Prelude {
@@ -1341,7 +1348,7 @@ impl Prelude {
                     group.push(f.clone());
                 }
                 for (label, key) in labels {
-                    if scope.external_value(i) {
+                    if scope.external_value(i, &key) {
                         external.insert(label.clone());
                     }
                     public.push((label, exports::Export::Global(key)));
@@ -1388,13 +1395,14 @@ impl Prelude {
                 let mut bindings = env.names.into_iter().collect::<Vec<_>>();
                 bindings.sort_unstable_by(|a, b| a.0.cmp(&b.0));
                 for (name, value) in bindings {
+                    let key = at.binding_key(&name);
                     if let Some(label) = exports::public_name(item, &name, Some(at)) {
-                        if scope.external_value(i) {
+                        if scope.external_value(i, &key) {
                             external.insert(label.clone());
                         }
-                        public.push((label, exports::Export::Global(at.binding_key(&name))));
+                        public.push((label, exports::Export::Global(key.clone())));
                     }
-                    d.globals.insert(at.binding_key(&name), value);
+                    d.globals.insert(key, value);
                 }
                 // Resolve pending readers at the first cut where all
                 // statically known captures have been initialized.

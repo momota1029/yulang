@@ -14,6 +14,35 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn file_patterns_keep_their_projections_when_linking_a_library() {
+    let src = r#"use std::mark::typeset::*
+my (d,k) = (10,4)
+my read() = (d,k)
+my (d, (k,_)) = {say "once"; (k,(d,true))}
+my {x:a = d, y = a + k} = {}
+(read(),d,k,a,y)"#;
+    let (values, log) = run(src);
+    assert_eq!(values, ["((10, 4), 4, 10, 4, 14)"]);
+    assert_eq!(log, "once\n");
+}
+
+#[test]
+fn linked_patterns_reject_duplicate_and_refutable_bindings() {
+    for binding in [
+        "my (a, (b,a))=(1,(2,3))",
+        "pub (a,b)=(1,2)\n    our {x:a}={x:3,}",
+    ] {
+        let src = format!("mod child:\n    {binding}\n0");
+        let err = compile(&src).err().unwrap();
+        assert_eq!(err.cause, Cause::Duplicate("a".into()));
+        assert_eq!(src[err.range].trim(), "a");
+    }
+    for binding in ["my (a,b)=(1,2,3)", "my [a]=[1]", "my (0,a)=(0,1)"] {
+        assert!(compile(&format!("mod child:\n    {binding}\n0")).is_err());
+    }
+}
+
+#[test]
 fn destructuring_distinguishes_bindings_from_constructor_named_functions() {
     for (src, result) in [
         (

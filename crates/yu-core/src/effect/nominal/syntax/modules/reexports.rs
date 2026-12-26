@@ -470,15 +470,16 @@ impl Link {
     ) -> impl Iterator<Item = Origin> + '_ {
         let frame = &self.scopes[scope];
         let external = self.crosses_band(scope, reader);
-        let direct = frame
-            .exported
-            .get(name)
-            .filter(|&&i| !external || self.wide_declaration(i) || self.widened.contains(&i))
-            .map(|&i| Origin {
-                key: self.at(i).key(),
-                position: Some(i),
-                private: None,
-            });
+        let direct = frame.exported.get(name).and_then(|&i| {
+            let key = self.at(i).binding_key(name);
+            (!external || self.wide_declaration(i) || self.widened.contains(&key)).then_some(
+                Origin {
+                    key,
+                    position: Some(i),
+                    private: None,
+                },
+            )
+        });
         direct.into_iter().chain(
             frame
                 .aliases
@@ -569,10 +570,10 @@ impl Link {
     ) -> Result<(), Diagnostic> {
         if let Some(wide) = wide
             && let Some(&slot) = self.scopes[owner].exported.get(&alias)
-            && self.at(slot).key() == key
+            && self.at(slot).binding_key(&alias) == key
         {
             if wide {
-                self.widened.insert(slot);
+                self.widened.insert(key);
             }
             return Ok(());
         }
@@ -643,7 +644,7 @@ impl Link {
                         name.clone(),
                         self.wide_declaration(i),
                         Origin {
-                            key: self.at(i).key(),
+                            key: self.at(i).binding_key(name),
                             position: Some(i),
                             private: None,
                         },
@@ -671,7 +672,8 @@ impl Link {
                     && origin.private.is_none()
                     && let Some(&slot) = frame.exported.get(alias)
                     && Some(slot) == origin.position
-                    && self.widened.insert(slot)
+                    && self.at(slot).binding_key(alias) == origin.key
+                    && self.widened.insert(origin.key.clone())
                 {
                     queue.push_back((owner, alias.to_owned(), true, origin.clone()));
                 }
@@ -741,8 +743,8 @@ impl Link {
         true
     }
 
-    pub(in super::super) fn external_value(&self, position: usize) -> bool {
-        (self.widened.contains(&position)
+    pub(in super::super) fn external_value(&self, position: usize, key: &str) -> bool {
+        (self.widened.contains(key)
             || self.items[position]
                 .first_child()
                 .as_ref()

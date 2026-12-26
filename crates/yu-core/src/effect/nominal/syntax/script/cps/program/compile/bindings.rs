@@ -102,6 +102,9 @@ impl Param {
 
 impl Definition {
     fn link(&mut self, link: &Link, i: usize, n: &Node) -> Check<()> {
+        if self.pattern.is_some() && link.at(i).projected() {
+            return Ok(());
+        }
         if self.pattern.is_some()
             || !self.aliases.is_empty()
             || self.name.starts_with(['$', '&'])
@@ -607,7 +610,11 @@ impl<'a> Compiler<'a> {
                         let slot = self.p.globals as u32;
                         self.p.globals += 1;
                         self.emit(Instr::Publish(slot, x));
-                        globals.push((name, slot));
+                        let key = match linked {
+                            Some(link) => link.at(i).binding_key(&name),
+                            None => name,
+                        };
+                        globals.push((key, slot));
                     }
                     self.close(old);
                     for (name, slot) in globals {

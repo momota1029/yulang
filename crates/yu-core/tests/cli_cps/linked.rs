@@ -46,6 +46,19 @@ fn compare_host(
 }
 
 #[test]
+fn linked_pattern_publishes_each_result_of_one_initializer() {
+    let src = r#"mod coords:
+    pub (d,k) = {say "once"; (10,4)}
+    my (d,k) = (k,d)
+    pub swapped() = (d,k)
+use coords::k as terms
+say: (coords::d,terms,coords::swapped())"#;
+    let (out, result) = compare(src, None, 100);
+    result.unwrap();
+    assert_eq!(out, "once\n(10, 4, (4, 10))\n");
+}
+
+#[test]
 fn declarations_reexports_and_local_parameters_keep_their_own_scopes() {
     for (text, expected) in [
         (
