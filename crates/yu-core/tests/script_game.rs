@@ -227,3 +227,26 @@ say pic.contents"#,
     assert!(b.contains(" 20 40 70 "));
     assert!(b.ends_with("M 29.5 29.5 L 30.5 29.5 L 30.5 30.5 L 29.5 30.5 Z"));
 }
+
+#[test]
+fn a_camera_inverts_scroll_and_zoom_and_leaves_the_hud_alone() {
+    let output = play(
+        r#"use std::game::*
+use std::mark::drawing::drawing
+my cam = scroll(camera {center:pt 25 15,anchor:pt 80 60,zoom:2},5,-5)
+my p = on_screen cam: pt 34 3
+my q = in_world cam p
+say "%{p.x} %{p.y} %{q.x} %{q.y}"
+my pic = drawing 160 120:
+    with_camera cam:
+        sprite_at(pt 30 10,pixels [("x",ink 180 60 30)] ["x"])
+    fill ink(10,20,30): rect(pt 0 0,pt 5 5)
+say pic.contents"#,
+        |_| panic!("a camera transform contacted the window"),
+    );
+    let (coords, picture) = output.trim().split_once('\n').unwrap();
+    assert_eq!(coords, "88.0 46.0 34.0 3.0");
+    let (sprite, hud) = picture.split_once('\t').unwrap();
+    assert!(sprite.contains("M 79.0 59.0 L 81.0 59.0 L 81.0 61.0"));
+    assert!(hud.contains("M 0.0 0.0 L 5.0 0.0 L 5.0 5.0"));
+}
