@@ -533,6 +533,32 @@ my fit = g.louvain
 
     checks = []
     for call, suffix in [
+        ("x.embedding_quality 2 y", ".local_continuity"), ("x.embedding_quality_at 1 ids y", ".shared"),
+        ("x.embedding_sweep ks y", "[1].omissions"), ("x.embedding_sweep_at ks ids y", "[0].ids"),
+        ("d.embedding_quality_distances 2 e", ".local_trustworthiness"),
+        ("d.embedding_quality_distances_at 2 ids e", ".retention"),
+        ("d.embedding_sweep_distances ks e", "[0].intrusions"),
+        ("d.embedding_sweep_distances_at ks ids e", "[1].lcmc"),
+        ("x.trustworthiness 1 y", ""), ("x.continuity 1 y", ""),
+        ("a.neighbor_overlap b", ".jaccard"),
+    ]:
+        check("manifold", call, suffix=suffix)
+    yield "manifold", """
+use std::bioc::manifold::*
+use std::bioc::neighbors::*
+use std::stats::distance::*
+my x = [[0.0,1.0],[0.4,3.0],[0.9,4.0],[2.0,0.0],[0.0,1.0],[2.5,4.0]]
+my y = [[1.0],[0.0],[2.0],[4.0],[5.0],[6.0]]
+my d = with_metric manhattan x
+my e = with_metric euclidean y
+my a = x.find_knn 1
+my b = y.find_knn 2
+my ids = [0,4,1,0]
+my ks = [2,1]
+""", checks
+
+    checks = []
+    for call, suffix in [
         ("g.walk_probabilities 2 [0,2,0]", ".realize"), ("g.walktrap_merges 2", ".left"),
         ("g.walktrap", ".membership"), ("g.walktrap_steps 3", ".scores"),
         ("g.walktrap_at 0.2 1", ".score"), ("g.walktrap_sweep 2 [0.0,4.0]", "[1].sizes"),

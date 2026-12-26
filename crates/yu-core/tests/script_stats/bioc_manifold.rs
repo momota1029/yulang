@@ -1,0 +1,126 @@
+//! Local geometry and precomputed neighbor sets.
+use super::{RunError, close, execute, roots};
+
+const DATA: &str = r#"use std::bioc::manifold::*
+use std::bioc::neighbors::*
+use std::stats::distance::*
+my a = [[0.0],[1.0],[2.0],[4.0],[9.0],[10.0],[11.0]]
+my b = [[0.0],[1.0],[10.0],[4.0],[2.0],[9.0],[11.0]]
+"#;
+
+#[test]
+fn ranks_exclude_self_and_a_sweep_preserves_the_requested_order() {
+    let body = r#"my fits = a.embedding_sweep [2,1,3,2] b
+fits[0].shared
+fits[0].intrusions
+fits[0].omissions
+fits[1].shared
+fits[2].omissions
+fits[3].intrusions
+(a.embedding_quality_at 2 [4,3,4] b).omissions
+my ties = [[0.0],[0.0],[0.0],[0.0],[0.0]]
+(ties.embedding_quality 2 ties).shared
+((a.find_knn 2).neighbor_overlap (b.find_knn 2)).shared"#;
+    assert_eq!(
+        roots(&format!("{DATA}{body}")),
+        [
+            "[1, 1, 0, 1, 0, 1, 1]",
+            "[2, 2, 7, 2, 7, 2, 2]",
+            "[3, 3, 7, 3, 6, 2, 2]",
+            "[1, 1, 0, 0, 0, 0, 0]",
+            "[2, 2, 5, 2, 4, 1, 1]",
+            "[2, 2, 7, 2, 7, 2, 2]",
+            "[6, 3, 6]",
+            "[2, 2, 2, 2, 2]",
+            "[1, 1, 0, 1, 0, 1, 1]",
+        ]
+    );
+}
+
+#[test]
+fn reversing_the_maps_exchanges_the_two_penalties() {
+    let body = r#"my result = embedding_quality 2 b a
+result.trustworthiness
+result.continuity
+result.local_trustworthiness[2]
+result.local_continuity[0]
+result.retention
+result.lcmc
+b.trustworthiness 2 a
+continuity 2 a b
+a.trustworthiness 3 a"#;
+    close(
+        &format!("{DATA}{body}"),
+        &[
+            25. / 49.,
+            23. / 49.,
+            0.,
+            4. / 7.,
+            5. / 14.,
+            1. / 42.,
+            23. / 49.,
+            25. / 49.,
+            1.,
+        ],
+    );
+}
+
+#[test]
+fn subset_reads_only_requested_pairs_but_ranks_against_every_row() {
+    let body = r#"my value i j =
+    if i == 0 and j > 0: 1.0*j
+    else: builtin::abort "unexpected pair"
+my d = indexed_distances 7 value
+my comparison = with_metric manhattan b
+my fits = d.embedding_sweep_distances_at [2,1] [0] comparison
+fits[0].intrusions
+fits[0].omissions
+fits[1].shared
+fits[1].subjects
+(d.embedding_quality_distances_at 3 [0] d).local_continuity"#;
+    assert_eq!(
+        roots(&format!("{DATA}{body}")),
+        ["[2]", "[3]", "[1]", "7", "[1.0]"]
+    );
+}
+
+#[test]
+fn overlap_handles_two_empty_sets_and_asymmetric_query_sizes() {
+    let body = r#"my left = neighbor_result {index:[[3,1],[],[],[1]],distance:[[1,1],[],[],[2]],nsubjects:4}
+my right = neighbor_result {index:[[3,1,0],[],[2],[]],distance:[[1,1,2],[],[1],[]],nsubjects:4}
+my x = left.neighbor_overlap right
+x.mean_recall
+x.mean_precision
+x.mean_jaccard
+x.precision[0]
+x.jaccard[1]"#;
+    close(
+        &format!("{DATA}{body}"),
+        &[0.75, 2. / 3., 5. / 12., 2. / 3., 1.],
+    );
+}
+
+#[test]
+fn invalid_diagnostics_fail_before_comparison() {
+    for (call, reason) in [
+        ("a.embedding_quality 0 b", "0 < k"),
+        ("a.embedding_sweep [1,4] b", "n/2"),
+        ("a.embedding_quality 1 [[1.0]]", "unmatched embedding"),
+        ("a.embedding_sweep_at [2] [] b", "empty embedding"),
+        ("a.embedding_sweep_at [2] [7] b", "out of bounds"),
+        ("a.embedding_sweep [] b", "empty embedding"),
+        ("x.neighbor_overlap x", "repeated neighbor"),
+        ("y.neighbor_overlap y", "unmatched neighbor distances"),
+        ("z.neighbor_overlap z", "nonnegative distance"),
+    ] {
+        let setup = r#"my x = neighbor_result {index:[[1,1]],distance:[[1,2]],nsubjects:2}
+my y = neighbor_result {index:[[1]],distance:[[]],nsubjects:2}
+my z = neighbor_result {index:[[1]],distance:[[-1.0]],nsubjects:2}
+"#;
+        let result = execute(&format!("{DATA}{setup}{call}"), &mut Vec::new());
+        assert!(
+            matches!(&result, Err(RunError::Abort(msg)) if msg.contains(reason)),
+            "{call}\n{result:?}"
+        );
+    }
+}

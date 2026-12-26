@@ -1,0 +1,178 @@
+// Compare two geometries of the same rows. A point never ranks itself.
+// Smaller row IDs win ties, even if several points are coincident.
+use std::bioc::{*, check_index}
+use std::bioc::neighbors::*
+use std::stats::*
+use std::stats::numeric::{*, ratio}
+use std::stats::distance::{*, points, distance_reader, valid_distance}
+use std::stats::order::{*, stable_order}
+
+pub role EmbeddingDiagnostics 'm:
+    pub m.embedding_quality k display = embedding_quality k display m
+    pub m.embedding_quality_at k ids display = embedding_quality_at k ids display m
+    pub m.embedding_sweep ks display = embedding_sweep ks display m
+    pub m.embedding_sweep_at ks ids display = embedding_sweep_at ks ids display m
+    pub m.embedding_quality_distances k display = embedding_quality_distances k display m
+    pub m.embedding_quality_distances_at k ids display = embedding_quality_distances_at k ids display m
+    pub m.embedding_sweep_distances ks display = embedding_sweep_distances ks display m
+    pub m.embedding_sweep_distances_at ks ids display = embedding_sweep_distances_at ks ids display m
+    pub m.trustworthiness k display = trustworthiness k display m
+    pub m.continuity k display = continuity k display m
+    pub m.neighbor_overlap display = neighbor_overlap display m
+impl EmbeddingDiagnostics 'm
+
+pub struct embedding_report {
+    k:int, ids:array int, subjects:int, shared:array int,
+    intrusions:array int, omissions:array int,
+    local_trustworthiness:array float, local_continuity:array float,
+    trustworthiness:float, continuity:float, retention:float, lcmc:float
+}
+
+// Validate stored neighbor tables too. Projection has a different
+// query set, so the training-row exclusion does not apply there.
+our check_neighbors within ordered (table:neighbor_result) =
+    my n = table.nsubjects
+    my q = builtin::length table.index
+    if n < 1 or not (builtin::length table.distance == q) or (within and not (n == q)):
+        builtin::abort "bioc: inconsistent neighbor dimensions"
+    my $seen:array int = [..(0..<n).map: \_ -> -1]
+    my $size = 0
+    for i in 0..<q:
+        my row = table.index[i]
+        my ds = table.distance[i]
+        my k = builtin::length row
+        if not (k == builtin::length ds): builtin::abort "bioc: unmatched neighbor distances"
+        for p in 0..<k:
+            my id = row[p]
+            check_index id n
+            if within and id == i: builtin::abort "bioc: self in neighbor list"
+            if $seen[id] == i: builtin::abort "bioc: repeated neighbor"
+            &seen[id] = i
+            my d = valid_distance ds[p]
+            if ordered and p > 0 and d < ds[p-1]: builtin::abort "bioc: unsorted neighbors"
+        &size += k
+    {size:$size,subjects:n,queries:q}
+
+our knn_width within (table:neighbor_result) =
+    my shape = check_neighbors within true table
+    if shape.queries == 0: builtin::abort "bioc: empty neighbor table"
+    my k = builtin::length table.index[0]
+    if k == 0: builtin::abort "bioc: empty neighbor list"
+    for row in table.index:
+        if not (builtin::length row == k): builtin::abort "bioc: unequal neighbor counts"
+    k
+
+// Linear in subjects plus the number of listed neighbors, including
+// varying radii. An empty set is contained in every set.
+pub neighbor_overlap (display:neighbor_result) (original:neighbor_result) =
+    my shape = check_neighbors false false original
+    my other = check_neighbors false false display
+    my n = shape.subjects
+    my q = shape.queries
+    if q < 1 or not (other.queries == q and other.subjects == n):
+        builtin::abort "bioc: unmatched neighborhood tables"
+    my $seen:array int = [..(0..<n).map: \_ -> -1]
+    my $counts:array int = [..(0..<q)]
+    for i in 0..<q:
+        for id in original.index[i]: &seen[id] = i
+        my $kept = 0
+        for id in display.index[i]:
+            if $seen[id] == i: &kept += 1
+        &counts[i] = $kept
+    my shared = $counts
+    my fraction i m = if m == 0: 1.0 else: ratio shared[i] m
+    my left i = builtin::length original.index[i]
+    my right i = builtin::length display.index[i]
+    my union_size i = (left i)+(right i)-shared[i]
+    my recall:array float = [..(0..<q).map: \i -> fraction i (left i)]
+    my precision:array float = [..(0..<q).map: \i -> fraction i (right i)]
+    my jaccard:array float = [..(0..<q).map: \i -> fraction i (union_size i)]
+    {shared:shared,recall:recall,precision:precision,jaccard:jaccard,
+        mean_recall:mean recall,mean_precision:mean precision,mean_jaccard:mean jaccard}
+
+my rank_row n read i =
+    my d j = if i == j: -1.0 else: read i j
+    my ds:array float = [..(0..<n).map d]
+    my order = stable_order ds
+    my $inverse:array int = [..(0..<n)]
+    for j in 0..<n: &inverse[order[j]] = j
+    {order:order,rank:$inverse}
+
+struct prefix {shared:int, intrusions:int, omissions:int}
+my empty = prefix {shared:0,intrusions:0,omissions:0}
+
+// Each old outsider loses one rank of penalty. Count an identical
+// newcomer just once, using a strict inequality on one side.
+my advance k a b prior =
+    my outsiders = k-1-prior.shared
+    my left = if a < k: 1 else: 0
+    my right = if b > k: 0 else: 1
+    my lost = if a > k: a-k else: 0
+    my extra = if b > k: b-k else: 0
+    prefix {shared:prior.shared+left+right,intrusions:prior.intrusions-outsiders+extra,
+        omissions:prior.omissions-outsiders+lost}
+
+my report n ids k (scores:array prefix) =
+    my counts:array int = [..scores.map: \s -> s.shared]
+    my extra:array int = [..scores.map: \s -> s.intrusions]
+    my lost:array int = [..scores.map: \s -> s.omissions]
+    my scale = k*(2*n-3*k-1)
+    my value cost = 1.0-ratio (2*cost) scale
+    my trust:array float = [..extra.map value]
+    my cont:array float = [..lost.map value]
+    my kept = mean: counts.map: \count -> ratio count k
+    embedding_report {k:k,ids:ids,subjects:n,shared:counts,intrusions:extra,omissions:lost,
+        local_trustworthiness:trust,local_continuity:cont,trustworthiness:mean trust,
+        continuity:mean cont,retention:kept,lcmc:kept-ratio k (n-1)}
+
+// Rank each geometry once per requested point, regardless of the
+// number or order of k values. Only store requested prefixes.
+pub embedding_sweep_distances_at (ks:list int) (ids:list int) display original =
+    my n = original.point_count
+    if not (n == display.point_count): builtin::abort "bioc: unmatched embedding rows"
+    my q = builtin::length ids
+    my levels = builtin::length ks
+    if levels == 0 or q == 0: builtin::abort "bioc: empty embedding request"
+    for k in ks:
+        if k < 1 or not (2*k < n): builtin::abort "bioc: need 0 < k < n/2"
+    for id in ids: check_index id n
+    my order = stable_order ks
+    my a = distance_reader original
+    my b = distance_reader display
+    my $out:array prefix = [..(0..<(q*levels)).map: \_ -> empty]
+    for i in 0..<q:
+        my x = rank_row n a ids[i]
+        my y = rank_row n b ids[i]
+        my $current = empty
+        my $previous = 0
+        for t in order:
+            my level = ks[t]
+            for k in ($previous+1)..<(level+1):
+                &current = advance k y.rank[x.order[k]] x.rank[y.order[k]] $current
+            &previous = level
+            &out[t*q+i] = $current
+    my results = $out
+    my queries:array int = [..ids]
+    my summary t =
+        my scores:array prefix = [..(0..<q).map: \i -> results[t*q+i]]
+        report n queries ks[t] scores
+    my reports:array embedding_report = [..(0..<levels).map summary]
+    reports
+
+pub embedding_sweep_distances ks display original =
+    embedding_sweep_distances_at ks [..(0..<original.point_count)] display original
+
+pub embedding_quality_distances_at k ids display original =
+    (embedding_sweep_distances_at [k] ids display original)[0]
+
+pub embedding_quality_distances k display original =
+    (embedding_sweep_distances [k] display original)[0]
+
+pub embedding_sweep_at ks ids display original =
+    embedding_sweep_distances_at ks ids (points display) (points original)
+
+pub embedding_sweep ks display original = embedding_sweep_distances ks (points display) (points original)
+pub embedding_quality_at k ids display original = (embedding_sweep_at [k] ids display original)[0]
+pub embedding_quality k display original = (embedding_sweep [k] display original)[0]
+pub trustworthiness k display original = (embedding_quality k display original).trustworthiness
+pub continuity k display original = (embedding_quality k display original).continuity

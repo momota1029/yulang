@@ -3596,6 +3596,10 @@ run_cmd do
 #print axioms Yulang.BiocWalktrap.pooled_support
 #print axioms Yulang.BiocWalktrap.modularity_merge
 #print axioms Yulang.BiocWalktrap.root_minimum
+#print axioms Yulang.BiocManifold.advance_loss
+#print axioms Yulang.BiocManifold.identical_loss
+#print axioms Yulang.BiocManifold.advance_shared
+#print axioms Yulang.BiocManifold.worst_loss
 #print axioms Yulang.ScriptBatches.readFields_exact
 #print axioms Yulang.ScriptBatches.nonempty_batch_exact
 #print axioms Yulang.ScriptBatches.reuse_fields_exact

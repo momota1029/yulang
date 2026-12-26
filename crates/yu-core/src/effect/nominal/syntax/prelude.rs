@@ -211,6 +211,7 @@ impl ScriptModule {
         ("std::bioc::som", Self::BiocSom),
         ("std::bioc::dmm", Self::BiocDmm),
         ("std::bioc::walktrap", Self::BiocWalktrap),
+        ("std::bioc::manifold", Self::BiocManifold),
         ("std::bioc::multi_assay", Self::BiocMultiAssay),
         ("std::bioc::single_cell", Self::BiocSingleCell),
         ("std::mark::pcatools", Self::PcaFigures),
