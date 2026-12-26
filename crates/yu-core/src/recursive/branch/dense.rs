@@ -57,8 +57,15 @@ pub(crate) fn canonical(x: f64) -> f64 {
 #[inline]
 pub(crate) fn dot(xs: &[f64], ys: &[f64]) -> f64 {
     debug_assert_eq!(xs.len(), ys.len());
+    dot_from(xs, ys.iter().copied())
+}
+
+// Packed lists can supply the same binary64 operands without allocating
+// and unpacking a dense vector for every row.
+#[inline]
+pub(crate) fn dot_from(xs: &[f64], ys: impl Iterator<Item = f64>) -> f64 {
     // With only + and *, a NaN propagates until the final write.
-    canonical(xs.iter().zip(ys).fold(0.0, |sum, (&x, &y)| sum + x * y))
+    canonical(xs.iter().zip(ys).fold(0.0, |sum, (&x, y)| sum + x * y))
 }
 
 pub(crate) fn pointwise(op: Linear, xs: &[f64], ys: &[f64]) -> Vec<f64> {

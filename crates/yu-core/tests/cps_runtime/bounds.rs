@@ -134,3 +134,16 @@ say (xs[16],xs[17],xs[19])"#,
     );
     assert_eq!(t.range_elements, 0);
 }
+
+#[test]
+fn short_finite_checks_validate_every_visible_word_before_skipping() {
+    let src = r#"my finite(x: float) = x-x == 0.0
+my run(xs: list float) =
+    for x in xs:
+        if not finite x: say 7
+    say 9
+run [0.0,-0.0,1e308,-1e308,1.0,2.0,3.0,4.0,5.0]
+run [0.0,-0.0,1e308,-1e308,0.0/0.0,2.0,3.0,4.0,5.0]"#;
+    let t = check(src, "9\n7\n9\n");
+    assert_eq!(t.checked_steps, 9);
+}

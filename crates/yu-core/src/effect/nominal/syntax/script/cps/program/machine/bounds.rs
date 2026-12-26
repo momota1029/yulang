@@ -1,6 +1,6 @@
-//! Checking for loops and integer intervals. The fuel is shared by
-//! the outer body and all callees. A partial result never changes the
-//! machine, including the next Step and its control handler.
+//! Checked loops, integer intervals and finite row products. The outer
+//! body and all callees share one fuel budget. A partial result never
+//! changes the machine, including the next Step and its control handler.
 use super::*;
 use batch::Source;
 use smallvec::smallvec;
@@ -35,6 +35,15 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 self.pc = exit;
                 return;
             }
+            if len >= 8
+                && position.checked_add(1) == Some(item)
+                && matches!(self.regs[self.base + position as usize], V::Small(0))
+                && matches!(source.word(0), Some(direct::Word::Float(_)))
+                && self.silent_reals(item, exit, &source, len).is_some()
+            {
+                self.pc = exit;
+                return;
+            }
             if (256..=lanes::MAX_CELLS).contains(&len) && position.checked_add(1) == Some(item) {
                 let _ = self.checked_loop(&source, len, item, position, exit);
                 if self.pc == exit {
@@ -47,6 +56,60 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         {
             self.local_range(&span, position, item, exit);
         }
+    }
+
+    // Check a silent path once under the hypothesis that the element
+    // is finite, then discharge that hypothesis on the visible slice.
+    fn silent_reals(&mut self, item: u32, exit: usize, source: &Source, len: usize) -> Option<()> {
+        let body = Frame {
+            start: item,
+            slots: smallvec![Fact::Finite],
+            up: &[],
+        };
+        let mut analysis = Analysis::new(self);
+        let Fact::Silent = analysis.run(body, self.pc + 2, 0, exit)? else {
+            return None;
+        };
+        let finite = match source {
+            Source::Reals(xs) => xs
+                .iter()
+                .all(|&bits| f64::from_bits(bits as u64).is_finite()),
+            Source::Flat(xs, start) => xs
+                .range(*start..*start + len)
+                .all(|v| matches!(v, V::Float(bits) if f64::from_bits(*bits).is_finite())),
+            _ => false,
+        };
+        if !finite {
+            return None;
+        }
+        if TRACE {
+            let (calls, tails) = (analysis.calls, analysis.tails);
+            self.report.calls += calls * len;
+            self.report.tails += tails * len;
+            self.report.checked_steps += len;
+            self.report.grouped_steps += len;
+        }
+        Some(())
+    }
+
+    // One row variable and one invariant vector. These are the only
+    // possible operands of a Dot fact, even across strict call frames.
+    pub(super) fn map_dots(&mut self, id: u32, up: &[V], seq: Src) -> Option<V> {
+        let [V::Dense(fixed)] = up else { return None };
+        let mut analysis = Analysis::new(self);
+        let Fact::Dot = analysis.call(id, up, smallvec![Fact::Row], 0)? else {
+            return None;
+        };
+        let (result, n) = fixed.dot_rows(&self.read(seq).ok()?)?;
+        if TRACE {
+            let (calls, tails, primitives) = (analysis.calls, analysis.tails, analysis.primitives);
+            self.report.calls += (calls + primitives) * n;
+            self.report.primitives += primitives * n;
+            self.report.tails += tails * n;
+            self.report.mapped += n;
+            self.report.grouped_steps += n;
+        }
+        Some(result)
     }
 
     fn silent_interval(&self, item: u32, exit: usize, span: Span) -> Option<usize> {
@@ -133,6 +196,14 @@ impl Span {
 #[derive(Clone, Copy)]
 enum Fact {
     Number(Span),
+    // Finite is the unique item of a validation loop. Dot is the
+    // unique product of a row and the fixed vector in a row map.
+    Finite,
+    Zero,
+    Row,
+    Vector,
+    Fixed,
+    Dot,
     Truth(bool),
     Prefix,
     One(Span),
@@ -150,14 +221,20 @@ impl Fact {
         match v {
             V::Small(x) => Some(Self::constant(*x)),
             V::Bit(b) => Some(Self::Truth(*b)),
+            V::Float(bits) if f64::from_bits(*bits) == 0.0 => Some(Self::Zero),
             _ => None,
         }
     }
 
     fn combine(self, op: Arithmetic, rhs: Self) -> Option<Self> {
         use Arithmetic::*;
-        if let (Self::Prefix, Add, Self::One(x)) = (self, op, rhs) {
-            return Some(Self::Appended(x));
+        match (self, op, rhs) {
+            (Self::Prefix, Add, Self::One(x)) => return Some(Self::Appended(x)),
+            (Self::Finite, Sub, Self::Finite) | (Self::Dot, Sub, Self::Dot) => {
+                return Some(Self::Zero);
+            }
+            (Self::Zero, Eq, Self::Zero) => return Some(Self::Truth(true)),
+            _ => (),
         }
         let (Self::Number(a), Self::Number(b)) = (self, rhs) else {
             return None;
@@ -188,6 +265,8 @@ struct Analysis<'a, 'p, const TRACE: bool> {
     vm: &'a Machine<'p, TRACE>,
     fuel: usize,
     calls: usize,
+    tails: usize,
+    primitives: usize,
 }
 
 impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
@@ -196,6 +275,8 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
             vm,
             fuel: 64,
             calls: 0,
+            tails: 0,
+            primitives: 0,
         }
     }
 
@@ -210,6 +291,7 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
                 Fact::of(&self.vm.read(src).ok()?)
             }
             Src::Up(_) if frame.start > 1 => Fact::of(&self.vm.read(src).ok()?),
+            Src::Up(0) if matches!(frame.up, [V::Dense(_)]) => Some(Fact::Fixed),
             Src::Up(i) => Fact::of(frame.up.get(i as usize)?),
             Src::Const(i) => Fact::of(self.vm.constants.get(i as usize)?),
             Src::Small(i) => Some(Fact::constant(i.into())),
@@ -221,7 +303,13 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
 
     fn call(&mut self, id: u32, up: &[V], slots: Slots, depth: u8) -> Option<Fact> {
         let f = self.vm.p.functions.get(id as usize)?;
-        if depth >= 8 || f.strict != Some(id) || f.next.is_some() || f.arity != slots.len() {
+        if depth >= 8
+            || f.strict != Some(id)
+            || f.records != 0
+            || !f.lists.is_empty()
+            || f.next.is_some()
+            || f.arity != slots.len()
+        {
             return None;
         }
         self.calls += 1;
@@ -248,6 +336,36 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
                 Return(src) if depth > 0 => return read(src),
                 Tag(d, _, None) => (d, Fact::Inert),
                 Copy(d, src) => (d, read(src)?),
+                Cast(d, src, i) => {
+                    let v = read(src)?;
+                    match (v, p.conversions.get(i as usize)?) {
+                        (Fact::Row, Shape::List(item))
+                            if matches!(item.as_ref(), Shape::Number(Base::Float)) =>
+                        {
+                            ()
+                        }
+                        (Fact::Fixed | Fact::Vector, Shape::Dense(Base::Float))
+                        | (Fact::Finite | Fact::Zero | Fact::Dot, Shape::Number(Base::Float)) => (),
+                        _ => return None,
+                    }
+                    (d, v)
+                }
+                Primitive(d, op, args, _) => {
+                    let value = match (op, args.slice(p)) {
+                        (Builtin::Vector, &[x]) if matches!(read(x)?, Fact::Row) => Fact::Vector,
+                        (Builtin::Dot, &[x, y])
+                            if matches!(
+                                (read(x)?, read(y)?),
+                                (Fact::Fixed, Fact::Vector) | (Fact::Vector, Fact::Fixed)
+                            ) =>
+                        {
+                            Fact::Dot
+                        }
+                        _ => return None,
+                    };
+                    self.primitives += 1;
+                    (d, value)
+                }
                 Binary(d, op, a, b) => (d, read(a)?.combine(op, read(b)?)?),
                 Not(d, src) => {
                     let Fact::Truth(t) = read(src)? else {
@@ -283,7 +401,7 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
                     function: Src::Function(id),
                     args,
                     edge: Edge::Ordinary,
-                    ..
+                    tail,
                 } if args.count <= 4 => {
                     let values = args
                         .slice(p)
@@ -291,6 +409,7 @@ impl<'a, 'p, const TRACE: bool> Analysis<'a, 'p, TRACE> {
                         .copied()
                         .map(read)
                         .collect::<Option<_>>()?;
+                    self.tails += usize::from(tail);
                     (dest, self.call(id, &[], values, depth)?)
                 }
                 _ => return None,

@@ -264,3 +264,67 @@ say rows[82]"#;
     let stats = diff(&Prelude::standard().unwrap(), src, None, None);
     assert!(stats.grouped_steps >= 83 * 2);
 }
+
+#[test]
+fn checked_row_products_borrow_only_the_visible_binary64_operands() {
+    let src = r#"my finite(x: float) = x-x == 0.0
+my checked(x: vec float, y: vec float) =
+    my s = dot x y
+    if not finite s: builtin::abort "overflow"
+    s
+my middle xs = case xs:
+    [_, ..inside, _] -> inside
+    _ -> []
+my run(rows: list (list float), x: list float) =
+    my u = vec x
+    my a = rows.map: \b -> checked u: vec b
+    my b = rows.map: \v -> dot (vec v) u
+    say (a[0], b[builtin::length b - 1])
+my rows = (0..<41).map: \i -> (0..<5).map: \j -> 1.0*(i+j)
+run (middle rows) [1.0,1.0,1.0,1.0,1.0]
+run [[1e20,1.0,-1e20],[1e20,-1e20,1.0]] [1.0,1.0,1.0]
+say rows[0]"#;
+    let stats = check(
+        src,
+        "(15.0, 205.0)\n(0.0, 1.0)\n[0.0, 1.0, 2.0, 3.0, 4.0]\n",
+    );
+    assert!(stats.grouped_steps >= 41 * 5 + 2 * (39 + 2), "{stats:?}");
+}
+
+#[test]
+fn row_products_replay_the_first_error_and_keep_effectful_callbacks() {
+    let src = r#"my run(rows: list (list float), x: list float) =
+    my u = vec x
+    rows.map: \b ->
+        my s = dot u: vec b
+        if not (s-s == 0.0): builtin::abort "first overflow"
+        s
+say 11
+say: run [[0.0,1.0],[1e308,1.0],[3.0]] [1e308,1.0]"#;
+    let (script, p) = Prelude::standard()
+        .unwrap()
+        .compile_cps_at(src.into(), None)
+        .unwrap();
+    let (mut first, mut next) = (Vec::new(), Vec::new());
+    for result in [
+        script
+            .run_with_host(&mut first, 32, Host::Preview)
+            .map(drop),
+        p.run_to(&mut next, 32),
+    ] {
+        assert!(matches!(result, Err(RunError::Abort(m)) if m.as_ref()=="first overflow"));
+    }
+    assert_eq!(first, b"11\n");
+    assert_eq!(first, next);
+
+    check(
+        r#"my run(rows: list (list float)) =
+    my v = vec [1.0]
+    rows.map: \b ->
+        my s = dot v: vec b
+        if s > 2.0: say s
+        s
+say: run [[1.0],[3.0]]"#,
+        "3.0\n[1.0, 3.0]\n",
+    );
+}

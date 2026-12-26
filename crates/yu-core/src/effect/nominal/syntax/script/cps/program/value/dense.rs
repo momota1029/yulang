@@ -193,6 +193,74 @@ impl Array {
         Ok(Self::pack(self.rows, self.cols, data))
     }
 
+    // The caller has checked the callback assuming that every row is
+    // already binary64 and each dot is finite. Validate both premises
+    // while computing the private result. No row view escapes.
+    pub(in super::super) fn dot_rows(&self, rows: &V) -> Option<(V, usize)> {
+        let (None, Column::Float(xs)) = (self.cols, &self.data) else {
+            return None;
+        };
+        let V::List(skip, seq) = rows else {
+            return None;
+        };
+        let n = seq.len() - *skip as usize;
+        if n == 0
+            || xs.is_empty()
+            || !matches!(seq.storage(), Sequence::Flat(..) | Sequence::Packed(_))
+        {
+            return None;
+        }
+        let packed = |words: &[i64]| {
+            kernel::dot_from(xs, words.iter().map(|&bits| f64::from_bits(bits as u64)))
+        };
+        let mut result = Vec::new();
+        result.try_reserve_exact(n).ok()?;
+        let mut push = |x: f64| x.is_finite().then(|| result.push(x.to_bits() as i64));
+        if let Some((width, words)) = rows.real_rows() {
+            if width != xs.len() {
+                return None;
+            }
+            for row in words.chunks_exact(width) {
+                push(packed(row))?;
+            }
+        } else {
+            let Sequence::Flat(items, _) = seq.storage() else {
+                return None;
+            };
+            // A flat list can itself contain packed views. Keep one
+            // reusable buffer only for rows of individual VM values.
+            let mut scratch = Vec::new();
+            for row in items.range(*skip as usize..seq.len()) {
+                let V::List(start, data) = row else {
+                    return None;
+                };
+                let range = *start as usize..data.len();
+                if range.len() != xs.len() {
+                    return None;
+                }
+                match data.storage() {
+                    Sequence::Packed(v) => {
+                        let (Base::Float, words) = v.vector()? else {
+                            return None;
+                        };
+                        push(packed(words.get(range)?))?;
+                    }
+                    Sequence::Flat(values, _) => {
+                        scratch.clear();
+                        scratch.try_reserve_exact(xs.len()).ok()?;
+                        for v in values.range(range) {
+                            let V::Float(bits) = v else { return None };
+                            scratch.push(f64::from_bits(*bits));
+                        }
+                        push(kernel::dot(xs, &scratch))?;
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        Some((V::packed(Base::Float, result, None), n))
+    }
+
     pub(in super::super) fn dot(&self, b: &Self) -> Run<V> {
         if self.cols.is_some() || b.cols.is_some() {
             return Err(Invalid);

@@ -66,8 +66,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
         }
         if !f.numeric {
-            if let Some(result) = self
-                .nested::<MAP>(id, up, sequence, value)
+            let dots = if MAP {
+                self.map_dots(id, up, sequence)
+            } else {
+                None
+            };
+            if let Some(result) = dots
+                .or_else(|| self.nested::<MAP>(id, up, sequence, value))
                 .or_else(|| self.indexed::<MAP>(id, up, sequence, value))
             {
                 self.regs[dst] = result;
