@@ -1251,6 +1251,14 @@ fn reject_joined_position(
     false
 }
 
+pub(super) fn missing_display(d: &Driver<'_>, g: &Graph, id: Id) -> bool {
+    // Display may remain a residual on an open function. It has no
+    // fallback on closures or on user structs without their own method.
+    g.is_arrow(id)
+        || g.declared_owner(id)
+            .is_some_and(|owner| d.attached.display_for(owner).is_none())
+}
+
 pub(super) fn solve_body(
     d: &Driver<'_>,
     locals: &HashMap<*const Definition, Id>,
@@ -1935,7 +1943,11 @@ pub(super) fn solve_body(
         g.position_input(slot.result);
     }
     g.release_methods();
-    if !g.solve()? {
+    if !g.solve()?
+        || g.explicit_display
+            .iter()
+            .any(|&id| missing_display(d, g, id))
+    {
         return Some(false);
     }
     g.positions = positions;
@@ -2057,7 +2069,7 @@ fn written_display_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a str> {
 }
 
 fn formatting_role(d: &Driver<'_>, name: &str) -> Option<Formatting> {
-    Formatting::method(name).filter(|role| *role == Formatting::Display || d.lib.standard_entry)
+    Formatting::method(name).filter(|role| role.available(d.lib))
 }
 
 fn value_method(d: &Driver<'_>, name: &str, site: &Node) -> bool {

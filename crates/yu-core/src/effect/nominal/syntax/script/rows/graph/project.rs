@@ -467,7 +467,7 @@ impl Boundary {
 
     // A receiver may depend on an associated item or the result of
     // division. Project it after those variables have been introduced.
-    fn displays(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<(Ty, Formatting)>> {
+    fn displays(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<FormatRequirement>> {
         fn open(t: &Ty) -> bool {
             match t {
                 Ty::Packed(_) => false,
@@ -480,9 +480,10 @@ impl Boundary {
         }
         // A function with many independent receivers should not scan
         // all earlier demands at each use. Keep source order separately.
-        let mut seen = HashMap::<(Formatting, Vec<Id>), Vec<Bound>>::new();
-        let mut demands = Vec::new();
+        let mut seen = HashMap::<(Formatting, Vec<Id>), Vec<(Bound, usize)>>::new();
+        let mut demands = Vec::<FormatRequirement>::new();
         for &(id, role) in &g.displays {
+            let explicit = role == Formatting::Display && g.explicit_display.contains(&id);
             self.scan(g, id, true, left, 0)?;
             let receiver = self.read(g, id, true);
             if !open(&receiver) {
@@ -492,12 +493,17 @@ impl Boundary {
                 && g.displays.len() > 1
             {
                 let bounds = seen.entry((role, ids.clone())).or_default();
-                if bounds.contains(b) {
+                if let Some(&(_, index)) = bounds.iter().find(|(bound, _)| bound == b) {
+                    demands[index].explicit |= explicit;
                     continue;
                 }
-                bounds.push(*b);
+                bounds.push((*b, demands.len()));
             }
-            demands.push((receiver, role));
+            demands.push(FormatRequirement {
+                receiver,
+                role,
+                explicit,
+            });
         }
         Some(demands)
     }

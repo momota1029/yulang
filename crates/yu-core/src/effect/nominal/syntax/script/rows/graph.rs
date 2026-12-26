@@ -304,6 +304,7 @@ pub(super) struct Graph {
     pub product_error: Option<ProductError>,
     pub selection_error: Option<SelectionError>,
     pub displays: Vec<(Id, Formatting)>,
+    pub(super) explicit_display: PortSet,
     pub display_sites: Vec<Node>,
     pub keyed_sites: Vec<Node>,
     pub operand_sites: Vec<Node>,
@@ -831,6 +832,13 @@ impl Graph {
     pub(super) fn arrow_input(&self, i: Id) -> Option<Id> {
         Some(self.ports[i].arrow?.input)
     }
+    pub(super) fn request_format(&mut self, receiver: Id, role: Formatting, explicit: bool) {
+        self.displays.push((receiver, role));
+        if explicit && role == Formatting::Display {
+            self.explicit_display.insert(receiver);
+        }
+    }
+
     pub fn is_arrow(&self, i: Id) -> bool {
         self.ports[i].arrow.is_some()
     }

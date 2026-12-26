@@ -116,6 +116,15 @@ pub(super) enum Formatting {
     Debug,
 }
 
+// A written premise may have no corresponding method site. Carry
+// its origin through generalization so a closed call still checks it.
+#[derive(Debug)]
+struct FormatRequirement {
+    receiver: Ty,
+    role: Formatting,
+    explicit: bool,
+}
+
 impl Formatting {
     pub(super) fn method(name: &str) -> Option<Self> {
         match name {
@@ -123,6 +132,14 @@ impl Formatting {
             "debug" => Some(Self::Debug),
             _ => None,
         }
+    }
+    pub(super) fn named(name: &str, lib: &Prelude) -> Option<Self> {
+        [Self::Display, Self::Debug]
+            .into_iter()
+            .find(|mode| mode.role() == name && mode.available(lib))
+    }
+    pub(super) fn available(self, lib: &Prelude) -> bool {
+        self == Self::Display || lib.standard_entry
     }
     pub(super) fn role(self) -> &'static str {
         match self {
@@ -191,7 +208,7 @@ pub struct Scheme {
     ty: Ty,
     value_record_presence: Option<Arc<defaults::RecordResultView>>,
     elements: Requirements,
-    displays: Vec<(Ty, Formatting)>,
+    displays: Vec<FormatRequirement>,
     arithmetic: Vec<Requirement>,
     dispatch: Option<Box<graph::representations::Bindings>>,
     forwarding: Option<Box<graph::representations::Links>>,
@@ -938,9 +955,9 @@ impl Scheme {
         }
         #[cfg(test)]
         stored::replay::opened(g, site, first_slot);
-        for (receiver, role) in &self.displays {
-            let id = instance.open(g, receiver, true);
-            g.displays.push((id, *role));
+        for demand in &self.displays {
+            let id = instance.open(g, &demand.receiver, true);
+            g.request_format(id, demand.role, demand.explicit);
         }
         let root = match self.template.as_deref() {
             Some(t) => t.instantiate(g, &mut instance, &self.ty),

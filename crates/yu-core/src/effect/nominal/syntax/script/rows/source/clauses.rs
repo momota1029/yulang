@@ -11,13 +11,18 @@ pub(super) fn declare(
     use attached::{PremiseKey, Upper};
     let site = &f.clauses[0];
     let mut operators = Vec::new();
+    let mut displays = Vec::new();
     let conditions = attached::Conditions::read(
         &d.attached,
         &d.effects.catalog,
         variables,
         f.clauses.iter().cloned(),
         site,
-        Some(&mut operators),
+        Some(&mut attached::BindingPremises {
+            lib: d.lib,
+            operators: &mut operators,
+            displays: &mut displays,
+        }),
     )?;
     // The projected result is already named by (receiver, role, field).
     // Do not drop a separate equation between unrelated projections.
@@ -32,6 +37,9 @@ pub(super) fn declare(
         })
     {
         return Err(unsupported(site));
+    }
+    for (input, role) in displays {
+        g.request_format(input, role, true);
     }
     for (input, op) in operators {
         // No arithmetic site is emitted for a bare premise. The

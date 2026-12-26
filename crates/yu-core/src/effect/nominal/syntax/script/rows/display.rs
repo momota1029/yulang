@@ -35,8 +35,8 @@ impl Scheme {
         for r in self.result_requirements.iter().flat_map(|r| r.iter()) {
             names.observe(&r.result);
         }
-        for (receiver, _) in &self.displays {
-            names.observe(receiver);
+        for demand in &self.displays {
+            names.observe(&demand.receiver);
         }
         for demand in &self.arithmetic {
             if demand.derived() {
@@ -259,7 +259,7 @@ impl fmt::Display for Scheme {
                 write!(f, "(out = {})", names.ty(&Ty::Input(out, upper)))?;
             }
         }
-        for (i, (receiver, role)) in self.displays.iter().enumerate() {
+        for (i, demand) in self.displays.iter().enumerate() {
             f.write_str(
                 if i == 0 && self.elements.is_empty() && self.arithmetic.is_empty() {
                     " where "
@@ -267,7 +267,7 @@ impl fmt::Display for Scheme {
                     ", "
                 },
             )?;
-            write!(f, "{}: {}", names.ty(receiver), role.role())?;
+            write!(f, "{}: {}", names.ty(&demand.receiver), demand.role.role())?;
         }
         for (i, r) in self
             .result_requirements

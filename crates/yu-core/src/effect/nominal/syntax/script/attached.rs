@@ -21,7 +21,7 @@ pub(super) mod evidence;
 #[cfg(test)]
 pub(super) mod output_replay;
 mod row_bounds;
-pub(super) use conditions::{Conditions, Need, PremiseKey, Upper};
+pub(super) use conditions::{BindingPremises, Conditions, Need, PremiseKey, Upper};
 pub(super) use contract::{Command, Contract};
 pub(super) use evidence::{InputKey, Output, Row};
 mod fold;

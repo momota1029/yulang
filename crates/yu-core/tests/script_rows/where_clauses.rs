@@ -162,6 +162,85 @@ fn standard_operator_requirements_share_the_inferred_carrier() {
 }
 
 #[test]
+fn written_formatting_roles_share_inferred_requirements() {
+    let quote = r#"pub quote(x: 'a) =
+    where 'a: Display
+    "「" + x.show + "」"
+say: quote 42"#;
+    check(quote, &[("quote", "'a -> str where 'a: Display")]);
+    let mut out = Vec::new();
+    compile(quote).run(&mut out, 128).unwrap();
+    assert_eq!(out, "「42」\n".as_bytes());
+    let both = "pub both(x: 'a) =
+    where Display 'a, Debug('a)
+    (x.show, x.debug)";
+    check(
+        both,
+        &[("both", "'a -> (str, str) where 'a: Display, 'a: Debug")],
+    );
+}
+
+#[test]
+fn unused_formatting_requirements_still_check_the_receiver() {
+    // Inferred sites retain the specific diagnostic from the emitter.
+    let hidden = "struct hidden {v:int}\nmy x = hidden {v:1,}\n";
+    for expr in ["say x", "x.show", r#""%{x}""#] {
+        let error = Prelude::standard()
+            .unwrap()
+            .compile_script(format!("{hidden}{expr}").into())
+            .err()
+            .unwrap();
+        assert!(matches!(error.cause, Cause::Unsupported(_)), "{error:?}");
+    }
+    for role in ["Display", "Debug"] {
+        let unused = format!("pub ignore(x: 'a) =\n    where 'a: {role}\n    0\n");
+        check(
+            &unused,
+            &[("ignore", &format!("'a -> int where 'a: {role}"))],
+        );
+        for arg in ["(\\x -> x)", "(hidden {v:1,})"] {
+            let src = format!("struct hidden {{v:int}}\n{unused}ignore {arg}");
+            assert_eq!(reject(src), Cause::InconsistentTypes);
+        }
+        assert_eq!(
+            reject(unused.replace("where 'a", "where 'other")),
+            Cause::Unknown("'other".into())
+        );
+    }
+}
+
+#[test]
+fn a_nominal_display_extends_the_standard_role_but_a_local_role_shadows_it() {
+    let source = r#"struct counter {n:int} with:
+    impl Display:
+        pub c.show = "count=%{c.n}"
+pub render(x:'a) =
+    where 'a: Display
+    x.show
+render 42
+render: counter {n:7,}"#;
+    check(source, &[("render", "'a -> str where 'a: Display")]);
+    assert_eq!(
+        compile(source).run(&mut Vec::new(), 128).unwrap(),
+        [r#""42""#, r#""count=7""#]
+    );
+
+    let local = r#"role Display 'a:
+    our a.pretty: str
+impl Display int:
+    our x.pretty = "mine"
+pub render(x:'a) =
+    where 'a: Display
+    x.pretty
+render 42"#;
+    check(local, &[("render", "'a -> str where 'a: Display")]);
+    assert_eq!(
+        compile(local).run(&mut Vec::new(), 128).unwrap(),
+        [r#""mine""#]
+    );
+}
+
+#[test]
 fn nominal_associated_bounds_and_unrepresented_result_arguments() {
     let src = "struct cmd 'k 'v {format:'k}
 role Read 'a 'k:

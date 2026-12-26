@@ -63,6 +63,14 @@ pub(in super::super) struct Need {
     pub rows: Vec<Row>,
 }
 
+// A binding can send standard premises directly to the caller's solver.
+// Impl prerequisites still require a decreasing dictionary head.
+pub(in super::super) struct BindingPremises<'a> {
+    pub lib: &'a Prelude,
+    pub operators: &'a mut Vec<(usize, Arithmetic)>,
+    pub displays: &'a mut Vec<(usize, rows::Formatting)>,
+}
+
 #[derive(Default)]
 pub(in super::super) struct Conditions {
     pub needs: Vec<Need>,
@@ -146,7 +154,7 @@ impl Conditions {
         vars: &HashMap<String, usize>,
         clauses: impl Iterator<Item = Node>,
         site: &Node,
-        mut operators: Option<&mut Vec<(usize, Arithmetic)>>,
+        mut binding: Option<&mut BindingPremises<'_>>,
     ) -> Check<Self> {
         let mut conditions = Self::default();
         let mut parents = Vec::new();
@@ -164,7 +172,7 @@ impl Conditions {
                     vars,
                     receiver,
                     &goal,
-                    operators.as_deref_mut(),
+                    binding.as_deref_mut(),
                 )?;
             }
         }
@@ -323,7 +331,7 @@ impl Conditions {
         vars: &HashMap<String, usize>,
         receiver: Option<Node>,
         goal: &Node,
-        operators: Option<&mut Vec<(usize, Arithmetic)>>,
+        binding: Option<&mut BindingPremises<'_>>,
     ) -> Check<()> {
         let name = identifier(goal)?;
         let (inputs, named) = arguments(receiver, goal)?;
@@ -333,19 +341,33 @@ impl Conditions {
                 .copied()
                 .ok_or_else(|| error(recv, Cause::Unknown(var)))
         };
-        // A binding can use the caller's operator solver. Impl
-        // prerequisites still require a decreasing dictionary head.
-        let Some(role) = catalog.roles.get(&name) else {
-            let (operators, op) = operators
-                .zip(catalog.operator_role(&name))
-                .ok_or_else(|| error(goal, Cause::Unknown(name)))?;
-            let [recv] = inputs.as_slice() else {
-                return Err(error(goal, Cause::Arity));
+        // open_display adds nominal instances to the standard role.
+        // Its table alone cannot discharge scalar or structural demands.
+        let role = catalog.roles.get(&name).filter(|_| {
+            !(binding.is_some()
+                && catalog.standard_display
+                && name == rows::Formatting::Display.role())
+        });
+        let Some(role) = role else {
+            let Some(binding) = binding else {
+                return Err(error(goal, Cause::Unknown(name)));
             };
-            if !named.is_empty() {
-                return Err(unsupported(goal));
+            let input = || {
+                let [recv] = inputs.as_slice() else {
+                    return Err(error(goal, Cause::Arity));
+                };
+                if !named.is_empty() {
+                    return Err(unsupported(goal));
+                }
+                parameter(recv)
+            };
+            if let Some(mode) = rows::Formatting::named(&name, binding.lib) {
+                binding.displays.push((input()?, mode));
+            } else if let Some(op) = catalog.operator_role(&name) {
+                binding.operators.push((input()?, op));
+            } else {
+                return Err(error(goal, Cause::Unknown(name)));
             }
-            operators.push((parameter(recv)?, op));
             return Ok(());
         };
         let role = role.signature.clone();
