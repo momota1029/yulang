@@ -352,6 +352,9 @@ impl Engine {
         {
             return Some(result);
         }
+        if grid.height > 1 && portable::fill_grid(code, grid, env, output).is_some() {
+            return Some((start, Route::Portable));
+        }
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         if let Some(native) = self.native.get(code, grid) {
             return Some((native.run(grid, env, start, output)?, Route::Native));

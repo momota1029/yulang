@@ -4,10 +4,12 @@ use super::*;
 mod binary;
 mod choice;
 mod compact;
+mod grid;
 mod ordered;
 mod packed;
 mod scans;
 use binary::{binary, real_word};
+pub(super) use grid::fill_grid;
 pub(super) use packed::{append, fields, map};
 
 const WIDTH: usize = 128;
