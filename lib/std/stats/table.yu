@@ -43,10 +43,8 @@ our check_table(table: list (list str)) =
 my simple_rows(separator: str, text: str) =
     my start: list (list str) = []
     my add rows (line: str) =
-        if line.trim == "" and not (line.contains separator): rows
-        else:
-            my cells = (line.split separator).map: \s -> s.trim
-            rows+[cells]
+        my cells = builtin::str_cells line separator
+        if builtin::length cells == 0: rows else: rows+[cells]
     text.lines.fold start add
 
 // Unknown-length records, newest runs first. Merge only equal-sized
@@ -160,6 +158,14 @@ our is_missing(s: str) = s == "" or s == "NA"
 // positions. Malformed values are errors even in partially missing rows.
 pub numeric_column name table =
     my fields = column name table
+    // An empty pair on a nonempty input requests full decimal parsing.
+    // Keep the original order, row numbers and diagnostics on that path.
+    my (values,present) = builtin::str_numbers fields
+    if builtin::length values == builtin::length fields:
+        {values:values, present:present}
+    else: parse_column name fields
+
+my parse_column name (fields: list str) =
     // BiocExchange.fill_exact on each projection. Avoid passing two
     // growing prefixes through a single accumulator for every field.
     my n = builtin::length fields

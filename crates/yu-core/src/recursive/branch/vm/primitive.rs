@@ -8,12 +8,14 @@ use num_traits::Zero;
 use std::sync::Arc;
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
+#[cfg(feature = "syntax")]
+pub(crate) mod columns;
 mod fields;
 #[cfg(feature = "syntax")]
 mod regular;
 mod scalar;
 #[cfg(feature = "syntax")]
-pub(crate) use fields::{length, partition, parts, plain_edge, trim};
+pub(crate) use fields::{cells, length, partition, parts, plain_edge, trim};
 mod memo;
 #[cfg(feature = "syntax")]
 mod references;
@@ -80,6 +82,12 @@ pub(crate) enum Op {
     GraphicWidth,
     #[cfg(feature = "syntax")]
     Regex(regular::Regular),
+    #[cfg(feature = "syntax")]
+    Cells,
+    #[cfg(feature = "syntax")]
+    Levels,
+    #[cfg(feature = "syntax")]
+    Numbers,
 }
 
 impl Op {
@@ -112,6 +120,10 @@ impl Op {
     }
 
     pub fn list_input(self, index: usize) -> bool {
+        #[cfg(feature = "syntax")]
+        if matches!(self, Self::Levels | Self::Numbers) {
+            return index == 0;
+        }
         index == 0
             && matches!(
                 self,
@@ -122,7 +134,7 @@ impl Op {
     pub fn list_result(self) -> bool {
         #[cfg(feature = "syntax")]
         match self {
-            Self::ReferenceRows => return true,
+            Self::ReferenceRows | Self::Cells | Self::Levels | Self::Numbers => return true,
             Self::Regex(op) => return op.lists(),
             _ => (),
         }
@@ -137,6 +149,12 @@ impl Op {
         match self {
             #[cfg(feature = "syntax")]
             Self::Regex(op) => op.signature(),
+            #[cfg(feature = "syntax")]
+            Self::Cells => (&[Str, Str], &[Str]),
+            #[cfg(feature = "syntax")]
+            Self::Levels => (&[Str], &[Str, Int]),
+            #[cfg(feature = "syntax")]
+            Self::Numbers => (&[Str], &[Base::Float, Bool]),
             Self::Starts | Self::Ends => (&[Str, Str], &[Bool]),
             Self::DecodeLossy => (&[Int], &[Str]),
             Self::Length | Self::LineCount | Self::Encode | Self::Decimals | Self::GraphicWidth => {
@@ -355,6 +373,21 @@ impl Call {
             }
             Op::Split => {
                 put(0, Slot::List(fields::split(text(0)?, text(1)?)))?;
+                return Some(Ok(()));
+            }
+            #[cfg(feature = "syntax")]
+            Op::Cells => {
+                put(0, Slot::List(List::leaf(cells(text(0)?, text(1)?))))?;
+                return Some(Ok(()));
+            }
+            #[cfg(feature = "syntax")]
+            Op::Levels | Op::Numbers => {
+                let Slot::List(list) = inputs.get(self.args[0])? else {
+                    return None;
+                };
+                let (a, b) = self.op.project(list.slice())?;
+                put(0, Slot::List(a))?;
+                put(1, Slot::List(b))?;
                 return Some(Ok(()));
             }
             Op::Decimals => {

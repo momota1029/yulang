@@ -55,10 +55,30 @@ pub(super) fn split(text: &Arc<str>, sep: &str) -> List {
 
 // None denotes the original, undivided string, including an empty separator.
 pub(crate) fn parts(text: &str, sep: &str) -> Option<Vec<Value>> {
+    split_with(text, sep, |s| Value::Text(s.into()))
+}
+
+// The unquoted reader skips a blank line only without a separator.
+// Each retained row has at least one field. Trim borrowed slices before
+// allocating their final text values.
+#[cfg(feature = "syntax")]
+pub(crate) fn cells(text: &str, sep: &str) -> Vec<Value> {
+    let part = |s: &str| Value::Text(trim(s, Op::Trim).into());
+    if let Some(fields) = split_with(text, sep, part) {
+        return fields;
+    }
+    let value = trim(text, Op::Trim);
+    if value.is_empty() && !sep.is_empty() {
+        Vec::new()
+    } else {
+        vec![Value::Text(value.into())]
+    }
+}
+
+fn split_with(text: &str, sep: &str, part: impl Fn(&str) -> Value) -> Option<Vec<Value>> {
     if sep.is_empty() {
         return None;
     }
-    let part = |s: &str| Value::Text(s.into());
     if let [byte] = sep.as_bytes() {
         let delimiter = char::from(*byte);
         if !text.contains(delimiter) {
@@ -84,6 +104,10 @@ pub(crate) fn parts(text: &str, sep: &str) -> Option<Vec<Value>> {
             parts.push(part(&text[start..at]));
             start = at + sep.len();
         }
+    }
+    if parts.is_empty() {
+        // A byte match inside a grapheme was not a separator.
+        return None;
     }
     parts.push(part(&text[start..]));
     Some(parts)
@@ -167,6 +191,19 @@ mod tests {
                 "{s:?} {sep:?}"
             );
             assert_eq!(split(&text, sep).slice(), expected, "{s:?} {sep:?}");
+            #[cfg(feature = "syntax")]
+            {
+                if at.is_none() && trim(s, Op::Trim).is_empty() {
+                    expected.clear();
+                }
+                for item in &mut expected {
+                    let Value::Text(part) = item else {
+                        unreachable!()
+                    };
+                    *part = trim(part, Op::Trim).into();
+                }
+                assert_eq!(cells(s, sep), expected, "{s:?} {sep:?}");
+            }
         }
     }
 

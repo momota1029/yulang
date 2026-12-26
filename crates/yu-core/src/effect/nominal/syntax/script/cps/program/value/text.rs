@@ -102,6 +102,21 @@ impl V {
                 }
                 array(lines)
             }
+            (Op::Cells, [line, sep]) => {
+                let cells = primitive::cells(line.text()?, sep.text()?);
+                array(cells.into_iter().map(Self::pack).collect())
+            }
+            (Op::Levels | Op::Numbers, [xs]) => {
+                // Restrict the borrowed view to both ends of a list slice.
+                if let Self::List(start, data) = xs
+                    && let Sequence::Flat(items, _) = data.storage()
+                {
+                    Self::column(op, items.range(*start as usize..data.len()))?
+                } else {
+                    let (items, _) = xs.clone().into_flat()?;
+                    Self::column(op, items.iter())?
+                }
+            }
             (Op::Split, [s, sep]) => {
                 let values = primitive::parts(s.text()?, sep.text()?).map_or_else(
                     || VecDeque::from([s.clone()]),
@@ -149,6 +164,31 @@ impl V {
                 }
             }
         })
+    }
+
+    fn column<'a>(op: primitive::Op, items: impl ExactSizeIterator<Item = &'a V>) -> Run<V> {
+        use primitive::{Op, columns};
+        let pair = match op {
+            Op::Levels => {
+                let (names, codes) = columns::encode(items, |v| v.text().ok()).ok_or(Invalid)?;
+                [
+                    Self::list(names.into(), Elements::Plain),
+                    Self::packed(Base::Int, codes, None),
+                ]
+            }
+            Op::Numbers => {
+                let (values, present) =
+                    columns::parse_column(items.map(|x| x.text().ok())).ok_or(Invalid)?;
+                let words = values.into_iter().map(|n| n.to_bits() as i64).collect();
+                let bits = present.into_iter().map(i64::from).collect();
+                [
+                    Self::packed(Base::Float, words, None),
+                    Self::packed(Base::Bool, bits, None),
+                ]
+            }
+            _ => return Err(Invalid),
+        };
+        Ok(Self::tuple(pair.into()))
     }
 
     pub(in super::super) fn scalar_result(

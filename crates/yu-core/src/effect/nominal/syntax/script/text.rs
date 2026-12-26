@@ -779,6 +779,9 @@ impl Driver<'_> {
             let root = self.bundled.loaded.get("std::text::regex")?;
             return (site.ancestors().last().as_ref() == Some(root)).then_some(op);
         }
+        if let Some(op) = Primitive::column(name) {
+            return self.link?.in_bundled_program(site).then_some(op);
+        }
         if name == "str_line_block" {
             let file = self.bundled.loaded.get("std::io::file")?;
             return (site.ancestors().last().as_ref() == Some(file))
@@ -950,6 +953,8 @@ impl Driver<'_> {
                 let seed = match ty {
                     Base::Str => product::text(""),
                     Base::Int => Expr::Literal(Value::Num(0.into())),
+                    Base::Float => Expr::Literal(Value::Float(0)),
+                    Base::Bool => Expr::Literal(Value::Bit(false)),
                     _ => unreachable!(),
                 };
                 let i = self.fixed_list_slot(seed, ty);

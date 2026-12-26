@@ -1,35 +1,10 @@
 use std::stats::*
 use std::stats::numeric::*
 
-// Dictionary encoding in first-observed order, including the empty key.
-// A hash selects a candidate slot. Only string equality identifies a group.
+// BiocFiles.level_codes. The first occurrence supplies both the level
+// and its zero-based code. Empty strings are ordinary keys here.
 pub factor(keys: list str) =
-    my n = builtin::length keys
-    my size = 2*n+1
-    // A slot points to the first position of its key. Codes at earlier
-    // positions are final and can be reused on a hit.
-    my $slots:array int = [..((0..<size).map: \_ -> -1)]
-    my $codes:array int = [..((0..<n).map: \_ -> 0)]
-    my $count = 0
-    for i in 0..<n:
-        my key = keys[i]
-        my $slot = factor_slot size key
-        for _ in 0..<size:
-            my first = $slots[$slot]
-            if first < 0:
-                &slots[$slot] = i
-                &codes[i] = $count
-                &count += 1
-                last
-            if keys[first] == key:
-                &codes[i] = $codes[first]
-                last
-            &slot = std::int::mod($slot+1,size)
-    // BiocFiles.level_codes. With all distinct names the input itself
-    // already contains the levels, in the correct order.
-    my codes:list int = [..($codes)]
-    my add a i = if codes[i] == builtin::length a: a+[keys[i]] else: a
-    my levels = if $count == n: keys else: (0..<n).fold [] add
+    my (levels,codes) = builtin::str_levels keys
     {levels:levels, codes:codes}
 
 // The hash selects a candidate slot only. Typed keys also include the

@@ -186,6 +186,13 @@ impl Compiler<'_> {
         if let Some(leaf) = name.strip_prefix("builtin::") {
             let op = match leaf {
                 "length" => Builtin::Length,
+                _ if let Some(op) = Op::column(leaf)
+                    && self
+                        .namespace
+                        .is_some_and(|(link, _)| link.in_bundled_program(site)) =>
+                {
+                    Builtin::Native(op)
+                }
                 _ if self.library.owner.as_deref() == Some("std::text::regex")
                     && let Some(op) = Op::regular(leaf) =>
                 {
