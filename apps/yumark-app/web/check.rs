@@ -2,6 +2,8 @@
 //! Run with cargo test --release -p yumark-app --test yumark_web -- --ignored.
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "check/bounded.rs"]
+mod bounded;
 #[path = "check/browser.rs"]
 mod browser;
 #[path = "check/external.rs"]

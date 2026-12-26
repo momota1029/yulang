@@ -63,6 +63,11 @@ if [[ -d "$bin_dir/../share/yulang/fonts" ]]; then
   PATH="$work/no-tools" "$bin" paper --strip-source "article/panel.yu" "paper.html" "n = 2" "n = 100"
   grep -Fq '<nav data-choices' paper.html
   grep -Fq '<svg' paper.html
+  PATH="$work/no-tools" "$bin" paper --strip-source article/projection.yu -o projection.html
+  grep -Fq 'data-bounded' projection.html
+  grep -Fq 'name="d" min="2" max="16" value="10"' projection.html
+  grep -Fq 'name="k" min="1" max="10" value="4"' projection.html
+  grep -Fq "data-paper-example='d=7&amp;k=3'" projection.html
   PATH="$work/no-tools" "$bin" paper --strip-source --slider "41 ms" "article/threshold.yu" threshold.html "41 ms" "42 ms"
   grep -Fq 'aria-valuetext="41 ms"' threshold.html
   grep -Fq '<mfrac>' threshold.html

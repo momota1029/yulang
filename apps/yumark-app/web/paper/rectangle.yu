@@ -1,0 +1,51 @@
+// yulang paper --strip-source rectangle.yu -o rectangle.html
+// yulang run rectangle.yu -o rectangle.pdf
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::inputs::*
+use std::mark::jlreq::*
+
+my horizontal = slider "d" "横 d" 1 12 9
+my vertical = slider "k" "縦 k" 1 6 4
+
+my measure(f) = formula:
+    my n = f(value horizontal, value vertical)
+    math {mathml:"<mn>%{n}</mn>",}
+my area = measure: \d k -> d*k
+my perimeter = measure: \d k -> 2*(d+k)
+
+my tiles() =
+    drawing 23400 12400:
+        layer:
+            my (d,k) = (value horizontal, value vertical)
+            my p(i:int,j:int) = pt(12400+800*(2*i-d),5450+800*(2*j-k))
+            my grid = pen(width=36,ink 148 185 187)
+            for i in 1..<d: paint grid: line(p(i,0),p(i,k))
+            for j in 1..<k: paint grid: line(p(0,j),p(d,j))
+            my edge = ink 0 102 99
+            paint pen(width=95,edge): rect(p(0,0),p(d,k))
+            text_at(ink=edge,pt(12400,6950+800*k),d.show)
+            text_at(ink=edge,pt(10900-800*d,5450),k.show)
+
+write_japanese(em=11, leading=18, chars=42, lines=41, manuscript::get())
+
+...
+
+同じ枚数の正方形のタイルを、隙間なく長方形に並べる。並べ方を変えると、周りを一周するのに必要なひもの長さも変わるだろうか。
+
+タイルの一辺を $1$ とし、横に $d$ 枚、縦に $k$ 枚並べよう。
+
+\tiles()
+
+$$
+S &= d k = \area; \
+L &= 2(d+k) = \perimeter;
+$$
+
+\example("d=12&k=3")[$12×3$]、\example("d=9&k=4")[$9×4$]、\example("d=6&k=6")[$6×6$] は、どれも面積 $S$ が $36$ になる。ひもの長さ $L$ がいちばん短いのはどれだろう。
+
+$$ L^2-16 S = 4(d-k)^2 $$
+
+右辺はいつも $0$ 以上だから、$L≥4 sqrt(S)$。ちょうど $4 sqrt(S)$ になるのは、横と縦の枚数が等しいときだ。

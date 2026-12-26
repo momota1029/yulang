@@ -83,6 +83,65 @@ bin/yulang paper --strip-source --slider "n = 40" share/yulang/examples/paper/ca
     cassini.html "n = "{35..45}
 ```
 
+### 原稿で二つのスライダーを連動させる
+
+[球面と立方体の影](paper/projection.yu)では、次元 `d` を 2 から 16 まで、項数 `k` を
+1 から `d` まで動かせる。最初は `(d,k)=(10,4)`。次元を 3 に下げると項数も 3 になる。
+本文中の `(7,3)` を選ぶと、図と式がその例に切り替わる。
+
+```sh
+article=share/yulang/examples/paper/projection.yu
+bin/yulang paper --strip-source "$article" -o projection.html
+bin/yulang run "$article" -o projection.pdf
+```
+
+原稿で [std::mark::inputs](../../../lib/std/mark/inputs.yu) を読み込む。
+`slider` の引数は入力名、表示名、下限、上限、初期値の順。
+`up_to` は上限を別の入力の現在値にする。どの値でも範囲が空にならないよう、
+子の下限を親の下限以下にする。初期値と読者の操作はこの範囲内に収める。
+
+```yu
+use std::mark::inputs::*
+
+my dimension = slider "d" "次元 d" 2 16 10
+my terms = up_to "k" "項数 k" 1 dimension 4
+my a4 = formula:
+    my d = value dimension
+    rational(3*d,d+2)
+```
+
+`rational` はこの原稿で定義した分数を返す関数。数式に `\a4;` を埋め込む。
+図は `drawing` の中で、目盛りを一度描き、曲線と階段をそれぞれ `layer` で囲む。
+各 `formula` と `layer` の評価中に `value` がどの入力を読んだかを、関数の呼び出しや
+条件分岐の先まで追う。項数だけを読む階段は 16 通り、次元だけを読む曲線は 15 通り。
+二つを同じ式で読む場合は、有効な 135 通りを調べ、結果が同じなら組版を共有する。
+
+[タイルを並べる例](paper/rectangle.yu)では、横 1〜12 枚、縦 1〜6 枚を別々に指定する。
+面積と周の長さは、どちらも二つの値を読む。`9×4` を `6×6` に変えたときは、
+面積の式を残し、周の長さの式と図を差し替える。
+
+```sh
+bin/yulang paper --strip-source share/yulang/examples/paper/rectangle.yu -o rectangle.html
+```
+
+球面の例では、本文に `\example("d=7&k=3")[$(7,3)$]` と書くと、指定した箇所がリンクになる。
+入力名は英字で始まる半角英数字、`_`、`-` の列。リンクには全入力の有効な値を一つずつ指定する。
+`projection.html#d=7&k=3` のように URL で値を共有できる。
+
+HTML は初期値の組版を含む。最初の操作か値を指定した URL を開いたときに
+[JavaScript](paper/bounded.js) が差分を展開し、変わった箇所だけを差し替える。
+前回読んだ入力に変更がなければ、その部分の候補は探し直さない。
+表示内容が同じでも、条件分岐の先で読む入力が変われば、その情報は更新する。
+JavaScript や gzip の展開機能がないブラウザと PDF では初期値の紙面を読める。
+通常は HTML 一つで配布できる。`--external-js` を付けると、読み込み用の JavaScript を別ファイルに出力する。
+この機能には同じ版の `math_pdf` を使う。コマンド行に候補を渡す場合、`--input` を使う場合、
+`MATH_PDF` で別のレンダラーを指定する場合は、原稿内のスライダーは初期値に固定される。
+
+入力は最大 32 個で、範囲の端点は符号付き 32 ビット整数。
+一つの式や描画レイヤーにつき、読み取り経路の分岐数の積と組み合わせの総数に
+それぞれ 65,536 の上限がある。組版前の各候補のデータを合わせて 64 MiB まで扱える。
+範囲が大きい場合は、次の自由入力を利用できる。
+
 ### 読者が入力する紙面
 
 [円上の有理点](paper/circle.yu)で、傾きの分子と分母を一つずつ指定する。

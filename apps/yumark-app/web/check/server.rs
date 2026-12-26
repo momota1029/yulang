@@ -46,7 +46,7 @@ impl Server {
         let shared = state.clone();
         let root = dir.to_owned();
         let files = regex::Regex::new(
-            r"^GET /docs/((?:latency|book|variance|buttons|slider|plain|response)\.html|yumark-(?:app|paper|code|events|worker)-[a-f0-9]{24}\.js) HTTP/1\.[01]\r?$",
+            r"^GET /docs/((?:latency|book|variance|buttons|slider|plain|response|projection)\.html|yumark-(?:app|paper|code|events|worker)-[a-f0-9]{24}\.js) HTTP/1\.[01]\r?$",
         )?;
         let handle = thread::spawn(move || {
             for stream in listener.incoming() {

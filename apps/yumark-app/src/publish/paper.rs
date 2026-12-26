@@ -4,6 +4,7 @@ use super::{Assets, escape, pack, script_tag};
 use anyhow::{Context, Result, ensure};
 use std::{collections::HashSet, path::Path};
 
+mod bounded;
 mod frame;
 mod input;
 mod preset;
@@ -37,7 +38,20 @@ pub(super) fn build(
             .all(|s| !s.trim().is_empty() && !s.contains('\0') && unique.insert(s)),
         "Expected distinct, nonempty choices."
     );
-    let (frames, outlines) = render::frames(source, assets.temp, choices)?;
+    let (mut frames, outlines, controls) = render::frames(source, assets.temp, choices)?;
+    if !controls.slots.is_empty() {
+        ensure!(
+            choices.is_empty() && frames.len() == 1,
+            "Expected one paper with bounded inputs."
+        );
+        return bounded::publish(
+            frames.pop().unwrap(),
+            outlines,
+            controls,
+            strip,
+            external.then_some(assets),
+        );
+    }
     compose(
         frames,
         outlines,
@@ -127,7 +141,7 @@ fn compose(
         };
         let bar = format!("<nav data-choices aria-label=\"値を選択\" hidden>{control}</nav>\n");
         let first = &mut frames[start];
-        first.controls(index, &bar)?;
+        first.controls(index, &bar, include_str!("../../web/paper/choices.css"))?;
         for i in indices {
             first.page.cells[i] = first.page.cells[i].replacen(' ', " data-choice-cell ", 1);
         }

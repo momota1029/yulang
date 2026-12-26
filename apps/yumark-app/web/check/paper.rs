@@ -233,7 +233,7 @@ pub(super) fn select_fraction(tab: &mut Browser) -> Result<()> {
     Ok(())
 }
 
-fn compare(live: &mut Browser, reference: &mut Browser, hide: bool) -> Result<()> {
+pub(super) fn compare(live: &mut Browser, reference: &mut Browser, hide: bool) -> Result<()> {
     if hide {
         live.eval("document.querySelector('[data-choices]').hidden=true")?;
     }

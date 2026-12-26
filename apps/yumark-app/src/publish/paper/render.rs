@@ -7,12 +7,13 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+use yu_core::typeset::html::inputs::{Controls, Publication};
 
 pub(super) fn frames(
     source: &Path,
     root: &Path,
     choices: &[String],
-) -> Result<(Vec<Frame>, Outlines)> {
+) -> Result<(Vec<Frame>, Outlines, Controls)> {
     let (renderer, bundled) = renderer()?;
     let fonts = env::var_os("YUMARK_FONTS")
         .map(fs::canonicalize)
@@ -36,6 +37,7 @@ pub(super) fn frames(
     }
 
     let output = "article.html";
+    let interactive = bundled && choices.is_empty();
     if bundled && count > 1 {
         let status = command()
             .current_dir(root)
@@ -50,7 +52,11 @@ pub(super) fn frames(
         let render = |i| -> Result<()> {
             let status = command()
                 .current_dir(dir(i))
-                .arg("--html")
+                .arg(if interactive {
+                    "--html-paper"
+                } else {
+                    "--html"
+                })
                 .arg(source)
                 .arg(output)
                 .status()?;
@@ -70,12 +76,19 @@ pub(super) fn frames(
         }
     }
     let mut outlines = Outlines::default();
+    let mut controls = Controls::default();
     let mut frames = Vec::with_capacity(count);
     for i in 0..count {
-        let html = fs::read_to_string(dir(i).join(output))?;
+        let mut html = fs::read_to_string(dir(i).join(output))?;
+        if interactive {
+            let result: Publication =
+                serde_json::from_str(&html).context("Invalid math_pdf paper output")?;
+            html = result.html;
+            controls = result.controls;
+        }
         frames.push(Frame::read(&html, &mut outlines)?);
     }
-    Ok((frames, outlines))
+    Ok((frames, outlines, controls))
 }
 
 // Only our companion is known to understand the series protocol.

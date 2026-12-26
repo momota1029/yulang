@@ -1,0 +1,141 @@
+// yulang paper --strip-source projection.yu -o projection.html
+// yulang run projection.yu -o projection.pdf
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::inputs::*
+use std::mark::jlreq::{*, figure}
+use std::stats::dist::pbeta
+
+my dimension = slider "d" "次元 d" 2 16 10
+my terms = up_to "k" "項数 k" 1 dimension 4
+
+// Use the integer ratios throughout. Only the plotted CDF needs real coordinates.
+my numeral(v: int) = "<mn>%{v}</mn>"
+my gap = math {mathml:"<mspace width='1em'/>",}
+my thin = math {mathml:"<mspace width='0.166667em'/>",}
+my gcd(a: int,b: int): int = if b == 0: a else: gcd(b,builtin::int_mod(a,b))
+my rational(a: int,b: int) =
+    my g = gcd a b
+    my p = numeral:builtin::int_div(a,g)
+    my q = builtin::int_div(b,g)
+    my body = if q == 1: p else: "<mfrac>" + p + numeral q + "</mfrac>"
+    math {mathml:body,}
+my a4 = formula:
+    my d = value dimension
+    rational(3*d,d+2)
+my a6 = formula:
+    my d = value dimension
+    rational(15*d*d,(d+2)*(d+4))
+my b4 = formula:
+    my k = value terms
+    rational(3*k-2,k)
+my b6 = formula:
+    my k = value terms
+    rational(15*k*k-30*k+16,k*k)
+
+// Newton's method on [1,16].
+my root(v: int) = (0..<8).fold 1.0: \u _ -> (u+v/u)/2
+my x(t: float) = 12800 + 2650*t
+my y(p: float) = 9600 - 8650*p
+my (axis,grid) = (ink 38 63 82,ink 209 221 225)
+my (green,orange) = (ink 0 115 105,ink 181 78 30)
+
+// (1 + A / sqrt(d)) / 2 has the symmetric beta law with shape (d-1)/2.
+// Sample more densely near the two endpoints for the circle. Reflect the
+// lower half to avoid evaluating both tails or subtracting nearly equal x.
+my sphere(d: int) =
+    my r = root d
+    my shape = (d-1)/2.0
+    my half = (0..<65).fold []: \points i ->
+        my t = i/64.0
+        my u = (1-t)*(1-t)/(2*(1+t*t))
+        my p = pbeta shape shape u
+        points + [((1-2*u)*r,p)]
+    my edge = if d == 16: [] else: [pt(x(-4),y 0)]
+    my left = (0..<65).fold edge: \ps i ->
+        my (s,p) = half[64-i]
+        ps + [pt(x(-s),y p)]
+    my curve = (1..<65).fold left: \ps i ->
+        my (s,p) = half[i]
+        ps + [pt(x s,y(1-p))]
+    if d == 16: curve else: curve + [pt(x 4,y 1)]
+
+// Prefix counts of the k signs, in increasing order of the number of pluses.
+my cube(k: int) =
+    my total = (0..<k).fold 1: \a _ -> a*2
+    my sums = (0..<(k+1)).fold [0]: \values i ->
+        my count = if i == 0: 1 else: builtin::int_div((values[i]-values[i-1])*(k-i+1),i)
+        values + [values[i]+count]
+    my scale = root k
+    my location(j: int) = x((2*j-k)/scale)
+    my level(j: int) = y((1.0*sums[j])/total)
+    if k < 16: paint pen(width=82,orange):line(pt(x(-4),y 0),pt(location 0,y 0))
+    for j in 0..<(k+1):
+        my above = level(j+1)
+        my here = location j
+        my next = if j == k: x 4 else: location(j+1)
+        if k < 16 or j < 16: paint pen(width=82,orange):line(pt(here,above),pt(next,above))
+        if level j - above > 302:
+            paint pen(width=58,dash=91,gap=90,orange):line(pt(here,level j),pt(here,above))
+            paint pen(width=56,fill=just(ink 255 255 255),orange):ellipse(pt(here,level j),126,126)
+        paint solid(orange):ellipse(pt(here,above),143,143)
+    paint pen(width=82,orange):line(pt(3100,3640),pt(4530,3640))
+    paint solid(orange):ellipse(pt(3815,3640),143,143)
+    text_at(size=980,ink=orange,align="start",pt(5020,3640),"立方体")
+    text_at(size=1100,ink=orange,align="start",pt(18800,8200),"k = %{k}")
+
+my comparison() =
+    drawing 24500 11350:
+        for i in 0..<3:
+            my row = y(i/2.0)
+            text_at(ink=axis,size=950,align="end",pt(1590,row),["0","0.5","1"][i])
+            paint pen(width=38,grid):line(pt(x(-4),row),pt(x 4,row))
+        for i in 0..<5:
+            my col = x(2*i-4)
+            paint pen(width=38,grid):line(pt(col,y 0),pt(col,y 1))
+            text_at(ink=axis,size=950,pt(col,10600),["−4","−2","0","2","4"][i])
+        layer:
+            my d = value dimension
+            my curve = sphere d
+            paint pen(width=110,green):polyline curve
+            paint pen(width=110,green):line(pt(3100,2290),pt(4530,2290))
+            text_at(size=980,ink=green,align="start",pt(5020,2290),"球面")
+            text_at(size=1100,ink=green,align="start",pt(18800,6790),"d = %{d}")
+        layer: cube: value terms
+
+write_japanese(em=11, leading=18, chars=42, lines=41, manuscript::get())
+
+...
+
+球面と立方体の影は、四乗の平均だけで見分けられるだろうか。
+
+$d≥2$とする。$d$次元の空間で、原点を中心とする半径$sqrt(d)$の球面から点$X$を、各座標が$±1$の立方体の頂点から点$Y$を、それぞれ一様に選ぶ。どちらも原点からの距離は$sqrt(d)$だ。最初の$k$個の座標を使って、同じ向きの直線への射影を考えよう。ここで$1≤k≤d$とする。
+
+$$ A=(X_1+⋯+X_k)/sqrt(k) ,\gap; B=(Y_1+⋯+Y_k)/sqrt(k) $$
+
+どちらも平均は$0$、分散は$1$だ。次元$d$を固定し、項数$k$を変えて四乗の平均がそろうところを探してみよう。次元を三つ増やすと、項数はいくつ増やせばいいだろう。
+
+\figure:projection[横軸の値以下になる確率。段差の高さは、その点を取る確率を表す。]{\comparison()}
+
+$$
+E[A^4] &= \a4; ,\gap; E[A^6]=\a6; \
+E[B^4] &= \b4; ,\gap; E[B^6]=\b6;
+$$
+
+\example("d=10&k=4")[$(d,k)=(10,4)$]では、四つの符号が二つずつに分かれると和が$0$になる。中央の段差は$6/16=3/8$、\example("d=16&k=6")[$(16,6)$]では$20/64=5/16$だ。球面の点が赤道に乗る確率は$0$だ。
+
+では\example("d=7&k=3")[$(7,3)$]はどうだろう。奇数個の符号の和は$0$にならず、中央の段差も消える。それでも三つとも正なら、一点$sqrt(3)$に確率$1/8$が集まる。球面の影にはどこにも段差がない。
+
+四乗の平均がそろう条件を求めよう。球面では回転対称性から$A$と$X_1$の分布は等しい。$M_j=E[X_1^j]$とおく。$(X_1\thin; cos\thin; θ+X_2\thin; sin\thin; θ)^j$の平均は一定なので、$θ$で二度微分して$θ=0$とおくと、$j≥2$で
+
+$$ M_j=(j-1)E[X_1^(j-2) X_2^2] $$
+
+二乗和$d$に$X_1^(j-2)$を掛けて平均を取れば$(d+j-2)M_j=d(j-1)M_(j-2)$を得る。立方体では四乗を展開すると、同じ符号を四回使う$k$項と、二つの符号を二回ずつ使う$3k(k-1)$項だけが平均に残る。したがって
+
+$$ E[A^4]=(3d)/(d+2) ,\gap; E[B^4]=3-2/k $$
+
+二つが等しくなるのは$d=3k-2$のときだ。奇数乗の平均はすべて$0$なので、五乗までの平均がそろう。立方体の六乗の項を$6$、$4+2$、$2+2+2$に分けると$E[B^6]=15-30/k+16/k^2$。$d=3k-2$を代入すれば、六乗で初めて差が出る。
+
+$$ E[A^6]-E[B^6]=(32(k-1))/(k^2(3k+2))>0 $$

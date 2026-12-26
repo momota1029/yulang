@@ -32,7 +32,7 @@ impl Frame {
         self.page.strip_source();
     }
 
-    pub fn controls(&mut self, index: usize, bar: &str) -> Result<()> {
+    pub fn controls(&mut self, index: usize, bar: &str, style: &str) -> Result<()> {
         static BLOCK: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"<(?:div class='(?:equations|multline)|p |h[1-6] )").unwrap()
         });
@@ -51,7 +51,6 @@ impl Frame {
                 self.page.gaps[0].find("<body>\n").context("missing body")? + "<body>\n".len();
             self.page.gaps[0].insert_str(pos, bar);
         }
-        let style = include_str!("../../../web/paper/choices.css");
         self.page.gaps[0] =
             self.page.gaps[0].replacen("<body>\n", &format!("<style>{style}</style>\n<body>\n"), 1);
         Ok(())
@@ -87,7 +86,7 @@ pub(super) struct Outlines {
 }
 impl Outlines {
     // Formula-local ids change with position. Only share identical geometry.
-    fn share(&mut self, cell: &str) -> Result<String> {
+    pub(super) fn share(&mut self, cell: &str) -> Result<String> {
         static PATH: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"<path id='(yu-\d+-\d+-\d+)' d='([^']+)'/>").unwrap());
         static USE: LazyLock<Regex> =

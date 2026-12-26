@@ -1,0 +1,25 @@
+@media screen {
+    [data-bounded]:not([hidden]) {
+        display: grid; grid-template-columns: minmax(0, 24em); row-gap: .25em;
+        justify-content: center; margin-block: 1em;
+    }
+    [data-bounded] > div {
+        display: grid; grid-template-columns: minmax(5em, auto) minmax(5em, 1fr) minmax(2em, auto);
+        align-items: center; gap: .65em;
+    }
+    [data-bounded] label { overflow-wrap: anywhere }
+    [data-bounded] input { min-width: 0; width: 100%; margin: 0; accent-color: #006663 }
+    [data-bounded] output { text-align: end; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+    a[data-setting] { color: inherit; text-decoration: none; background: none }
+    [data-setting] > :not([data-formula]) { text-decoration: underline dotted #006663; text-underline-offset: .23em }
+    [data-setting] > [data-formula]::after {
+        content: ""; position: absolute; inset-inline: 0; bottom: -.2em;
+        border-bottom: 1px dotted #006663; pointer-events: none;
+    }
+    [data-setting]:hover > [data-formula]::after { border-bottom-style: solid }
+    [data-setting]:focus-visible { outline: 2px solid #006663; outline-offset: 3px }
+}
+@media print {
+    [data-bounded] { display: none }
+    [data-setting] { color: inherit; text-decoration: none }
+}
