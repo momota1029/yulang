@@ -13,23 +13,29 @@ pub(super) fn numbers(items: &[Value]) -> Option<(List, List)> {
 pub(super) fn from_fields<'a>(
     fields: impl ExactSizeIterator<Item = Option<&'a str>>,
 ) -> Option<(List, List)> {
-    let (values, present) = collect(fields, Value::Bit, false)?;
+    let (values, present) = collect(fields, Value::Bit)?;
     Some((List::floats(values), List::leaf(present)))
 }
 
 pub(crate) fn parse_column<'a>(
     items: impl ExactSizeIterator<Item = Option<&'a str>>,
 ) -> Option<(Vec<f64>, Vec<bool>)> {
-    collect(items, std::convert::identity, false)
+    collect(items, std::convert::identity)
 }
 
-// A required projection consumes only the values. A unit mask needs
-// no allocation. A miss retries the ordinary projection, which must
-// still diagnose any invalid number before reporting missing fields.
+// A required projection consumes only the values. A miss retries the
+// ordinary projection to diagnose invalid numbers before missing fields.
 pub(crate) fn required<'a>(
     items: impl ExactSizeIterator<Item = Option<&'a str>>,
 ) -> Option<Vec<f64>> {
-    Some(collect(items, |_| (), true)?.0)
+    let mut values = Vec::with_capacity(items.len());
+    for field in items {
+        let Some((value, true)) = number(field?) else {
+            return Some(Vec::new());
+        };
+        values.push(value);
+    }
+    Some(values)
 }
 
 pub(in super::super) fn required_list(list: &List) -> Option<List> {
@@ -50,7 +56,6 @@ pub(in super::super) fn required_list(list: &List) -> Option<List> {
 fn collect<'a, B>(
     items: impl ExactSizeIterator<Item = Option<&'a str>>,
     bit: impl Fn(bool) -> B,
-    required: bool,
 ) -> Option<(Vec<f64>, Vec<B>)> {
     let mut values = Vec::with_capacity(items.len());
     let mut present = Vec::with_capacity(items.len());
@@ -58,9 +63,6 @@ fn collect<'a, B>(
         let Some((value, found)) = number(field?) else {
             return Some((Vec::new(), Vec::new()));
         };
-        if required && !found {
-            return Some((Vec::new(), Vec::new()));
-        }
         values.push(value);
         present.push(bit(found));
     }
@@ -69,53 +71,17 @@ fn collect<'a, B>(
 
 // All accepted characters are ASCII, so byte counts agree with the
 // length limit and fractional digit count in table.yu::decimal_parts.
-#[inline]
+#[inline(always)]
 pub(crate) fn number(s: &str) -> Option<(f64, bool)> {
-    let bytes = s.as_bytes();
-    if let Some((&first, rest)) = bytes.split_first() {
-        let negative = first == b'-';
-        let body = if negative || first == b'+' {
-            rest
-        } else {
-            bytes
-        };
-        if let Some(value) = short_decimal(body) {
-            return Some((if negative { -value } else { value }, true));
-        }
+    if let Some(value) = short::parse(s.as_bytes()) {
+        return Some((value, true));
     }
     extended(s)
 }
 
-// Nine bytes bound every prefix by 999,999,999. No per-digit overflow
-// checks or exponent tracking are needed. The integer and the divisor
-// are both exact in binary64, as for the general converter.
-#[inline]
-fn short_decimal(body: &[u8]) -> Option<f64> {
-    if body.is_empty() || body.len() > 9 {
-        return None;
-    }
-    let mut n = 0u32;
-    for (i, &b) in body.iter().enumerate() {
-        let d = b.wrapping_sub(b'0');
-        if d <= 9 {
-            n = n * 10 + u32::from(d);
-        } else if b == b'.' && body.len() > 1 {
-            let fraction = &body[i + 1..];
-            for &digit in fraction {
-                let d = digit.wrapping_sub(b'0');
-                if d > 9 {
-                    return None;
-                }
-                n = n * 10 + u32::from(d);
-            }
-            return Some(f64::from(n) / POWERS[fraction.len()]);
-        } else {
-            return None;
-        }
-    }
-    Some(f64::from(n))
-}
+mod short;
 
+#[inline(never)]
 fn extended(s: &str) -> Option<(f64, bool)> {
     if matches!(s, "" | "NA") {
         return Some((0.0, false));
@@ -232,8 +198,24 @@ mod tests {
                 }
             }
         }
-        assert!(short_decimal(b"999999999").is_some());
-        assert!(short_decimal(b"1000000000").is_none());
+        assert!(short::parse(b"99999999").is_some());
+        assert!(short::parse(b"100000000").is_none());
+        for n in 1..=8 {
+            for point in 0..=n {
+                let mut bytes = [b'7'; 8];
+                if point < n {
+                    bytes[point] = b'.';
+                }
+                for i in 0..n {
+                    let old = bytes[i];
+                    for b in 0..=127 {
+                        bytes[i] = b;
+                        check(std::str::from_utf8(&bytes[..n]).unwrap());
+                    }
+                    bytes[i] = old;
+                }
+            }
+        }
     }
 
     #[test]
