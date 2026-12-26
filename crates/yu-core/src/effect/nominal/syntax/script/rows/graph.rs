@@ -1242,18 +1242,37 @@ impl Graph {
         Some(ok)
     }
 
+    // Function headers can point to earlier stages and scalar leaves.
+    // If no equation touches an arrow, unification only joins leaves
+    // and cannot introduce a cycle or emit child equations. A bound on
+    // an arrow still needs the structural conflict diagnostic.
+    fn only_scalar_edges(&self) -> bool {
+        if self.has_structured_bounds() || !self.spreads.is_empty() {
+            return false;
+        }
+        let mut arrows = false;
+        for (i, p) in self.ports.iter().enumerate() {
+            if let Some(a) = p.arrow {
+                if a.input >= i || a.output >= i || p.upper.is_some() || p.lower != Bound::NEVER {
+                    return false;
+                }
+                arrows = true;
+            }
+        }
+        !arrows
+            || (self.containers.is_empty()
+                && self
+                    .pending
+                    .iter()
+                    .all(|&(s, t)| self.ports[s].arrow.is_none() && self.ports[t].arrow.is_none()))
+    }
+
     fn align_products(
         &mut self,
         width: &mut width::Width,
         prefix: Option<&mut shape::Prefix>,
     ) -> Option<bool> {
-        // With no structural head or spread, unification can only
-        // equate unknown shapes. Preserve the directional value edges
-        // and run the ordinary width, operator and bound checks.
-        if !self.has_structured_bounds()
-            && self.spreads.is_empty()
-            && self.ports.iter().all(|p| p.arrow.is_none())
-        {
+        if prefix.is_none() && self.only_scalar_edges() {
             let mut incoming = Incoming::new(self.ports.len());
             for (s, t) in self.pending.drain(..) {
                 if incoming.insert(s, t) {
@@ -1844,6 +1863,62 @@ mod alignment_tests {
         assert_eq!(graph.prepare_shapes(None), Some(true));
         assert_eq!(graph.ports[t].before.as_slice(), [b, a]);
         assert!(graph.pending.is_empty());
+    }
+
+    #[test]
+    fn isolated_stages_preserve_scalar_flow_and_bound_failures() {
+        let mut g = Graph::default();
+        let x = g.literal(Bound::scalar(Base::Int));
+        let y = g.literal(Bound::scalar(Base::Bool));
+        let result = g.port();
+        let (a, b) = (g.row(), g.row());
+        let stage = g.arrow(y, result, b);
+        g.arrow(x, stage, a);
+        for source in [y, x, y] {
+            g.flow(source, result);
+        }
+        g.require(result, Bound::scalar(Base::Int));
+        assert!(g.only_scalar_edges());
+        // Resuming a prefix runs the full shape closure on the same graph.
+        let mut full = g.clone();
+        let mut prefix = full.default_prefix().unwrap();
+        assert_eq!(full.solve_inner(Some(&mut prefix)), Some(false));
+        assert_eq!(g.solve(), Some(false));
+        assert_eq!(g.ports[result].before.as_slice(), [y, x]);
+        assert_eq!(g.ports[result].before, full.ports[result].before);
+    }
+
+    #[test]
+    fn connected_cyclic_and_bounded_arrows_keep_shape_checks() {
+        let mut g = Graph::default();
+        let (x, y, row) = (g.port(), g.port(), g.row());
+        let f = g.arrow(x, y, row);
+        assert!(g.only_scalar_edges());
+
+        let mut connected = g.clone();
+        let (a, b, latent) = (connected.port(), connected.port(), connected.row());
+        let target = connected.arrow(a, b, latent);
+        connected.flow(f, target);
+        assert!(!connected.only_scalar_edges());
+        assert_eq!(connected.prepare_shapes(None), Some(true));
+        assert_eq!(connected.ports[x].before.as_slice(), [a]);
+        assert_eq!(connected.ports[b].before.as_slice(), [y]);
+
+        let mut cyclic = g.clone();
+        cyclic.parameter_arrow(x, Some(f), Some(y));
+        assert!(!cyclic.only_scalar_edges());
+        assert_eq!(cyclic.prepare_shapes(None), None);
+
+        let mut capped = g.clone();
+        capped.require(f, Bound::scalar(Base::Int));
+        assert!(!capped.only_scalar_edges());
+        assert_eq!(capped.prepare_shapes(None), None);
+
+        g.callable(f);
+        g.supply(f, Bound::scalar(Base::Int));
+        assert!(!g.only_scalar_edges());
+        assert_eq!(g.prepare_shapes(None), Some(false));
+        assert!(matches!(g.product_error, Some(ProductError::Shape(..))));
     }
 
     #[test]
