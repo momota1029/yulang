@@ -246,6 +246,21 @@ say: dot ((b-a)*u) v"#;
 }
 
 #[test]
+fn dense_and_qr_inputs_keep_repeated_row_views_and_mixed_number_rounding() {
+    let src = r#"my middle xs = case xs:
+    [_, ..inside, _] -> inside
+    _ -> []
+my x = (0..<20).map: \i -> (0..<8).map: \j -> (i*10+j)*1.0
+my reassembled = [middle x[14],middle x[2],middle x[14]]
+say: mat reassembled
+say: mat [[-0.0,0,0,1],[2,1/2,9007199254740993,1/3]]
+say: mat [[1,0],[0,1]]
+say: qr_update [[0.0,0,0,0,0,0]] reassembled"#;
+    let stats = diff(&Prelude::standard().unwrap(), src, None, None);
+    assert!(stats.grouped_steps >= 20 * 8);
+}
+
+#[test]
 fn a_dense_vector_keeps_both_slice_ends_and_the_source() {
     let src = r#"my xs = (0..<1026).map: \i -> 1.0*i
 my inside = case xs:

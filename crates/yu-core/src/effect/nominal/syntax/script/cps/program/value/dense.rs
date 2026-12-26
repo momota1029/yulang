@@ -73,6 +73,47 @@ fn unpack(words: &[i64]) -> Run<Vec<f64>> {
     Ok(values)
 }
 
+fn append_reals<'a>(out: &mut Vec<f64>, xs: impl Iterator<Item = &'a V>) -> Run<()> {
+    for x in xs {
+        out.push(match x.exact_real() {
+            Some(v) => v,
+            None => number(x.clone().scalar()?)?,
+        });
+    }
+    Ok(())
+}
+
+// The shape and binary64 result type have already been checked. A list
+// assembled from row views can copy each visible run into its final slot.
+fn flatten(input: &V, rows: usize, width: usize) -> Run<Vec<f64>> {
+    if let Some((_, words)) = input.real_rows() {
+        return unpack(words);
+    }
+    let mut values = buffer(rows, width)?;
+    for i in 0..rows {
+        let row = input.at(i)?;
+        if let V::List(skip, seq) = &row {
+            let range = *skip as usize..seq.len();
+            match seq.storage() {
+                Sequence::Packed(data) if let Some((Base::Float, words)) = data.vector() => {
+                    let xs = words.get(range).ok_or(Invalid)?;
+                    values.extend(xs.iter().map(|&bits| f64::from_bits(bits as u64)));
+                    continue;
+                }
+                Sequence::Flat(xs, _) => {
+                    append_reals(&mut values, xs.range(range))?;
+                    continue;
+                }
+                _ => (),
+            }
+        }
+        for j in 0..width {
+            values.push(number(row.at(j)?.scalar()?)?)
+        }
+    }
+    Ok(values)
+}
+
 impl Column {
     // The caller checked the shape and provided exactly the visible words.
     // Only share when neither end of the allocation has been trimmed.
@@ -105,12 +146,7 @@ impl Column {
             // Keep the ordinary rounding path for large integers and rationals.
             Sequence::Flat(xs, _) if matches!(xs.get(range.start), Some(V::Float(_))) => {
                 let mut values = buffer(range.len(), 1)?;
-                for x in xs.range(range) {
-                    values.push(match x.exact_real() {
-                        Some(v) => v,
-                        None => number(x.clone().scalar()?)?,
-                    });
-                }
+                append_reals(&mut values, xs.range(range))?;
                 values
             }
             _ => return Ok(None),
@@ -182,6 +218,12 @@ impl Array {
                 return Ok(Self::pack(words.len() / width, Some(width), data));
             }
             let (m, n) = rect(input, "matrix rows have different lengths")?;
+            // As for a vector, the first float fixes the result type.
+            // Keep empty and all-exact matrices on the ordinary path.
+            if m != 0 && n != 0 && matches!(input.at(0)?.at(0)?, V::Float(_)) {
+                let values = flatten(input, m, n)?;
+                return Ok(Self::pack(m, Some(n), Column::Float(values)));
+            }
             (m, Some(n))
         } else {
             let rows = input.len()?;
@@ -376,21 +418,8 @@ impl Array {
         if p == 0 {
             return Ok(V::list(VecDeque::new(), Elements::Plain));
         }
-        let flatten = |a: &V, len: usize| -> Run<Vec<f64>> {
-            if let Some((_, words)) = a.real_rows() {
-                return unpack(words);
-            }
-            let mut values = buffer(len, w)?;
-            for i in 0..len {
-                let row = a.at(i)?;
-                for j in 0..w {
-                    values.push(number(row.at(j)?.scalar()?)?)
-                }
-            }
-            Ok(values)
-        };
-        let mut factor = flatten(state, p)?;
-        kernel::update(&mut factor, w, Cow::Owned(flatten(rows, m)?));
+        let mut factor = flatten(state, p, w)?;
+        kernel::update(&mut factor, w, Cow::Owned(flatten(rows, m, w)?));
         let width = std::num::NonZeroUsize::new(w).ok_or(Invalid)?;
         let words = factor.into_iter().map(|x| x.to_bits() as i64).collect();
         Ok(V::packed(Base::Float, words, Some(width)))
