@@ -114,12 +114,21 @@ mod test own:
         .arg(&path)
         .output()
         .unwrap();
-    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
     assert_eq!(out.status.code(), Some(1));
     let text = String::from_utf8(out.stderr).unwrap();
     assert_eq!(out.stdout, b"test result: 0 passed; 4 failed\n", "{text}");
     let failures: Vec<_> = text.split("FAIL ").skip(1).collect();
     assert_eq!(failures.len(), 4);
+    let child = dir.join("helper.yu");
+    assert!(
+        failures[0].contains(&format!("--> {}:4:5", child.display())),
+        "{text}"
+    );
+    assert!(
+        failures[1].contains(&format!("--> {}:4:5", path.display())),
+        "{text}"
+    );
     for (failure, (name, log)) in failures.iter().zip([
         ("helper::own::private", "y"),
         ("user::imported", "x"),
@@ -133,6 +142,56 @@ mod test own:
     }
     assert!(failures[3].starts_with("user::local"));
     assert!(!failures[3].contains("captured stdout"));
+}
+
+#[test]
+fn multiline_failure_uses_the_compiled_revision_and_the_whole_test() {
+    let dir = std::env::temp_dir().join(format!("yu-test-source-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("main.yu");
+    let child = dir.join("checks.yu");
+    let src = "mod test amount:\r\n    my multi =\r\n        my actual = 41\r\n        42 assert_eq actual\r\n    my next = assert true\r\n";
+    fs::write(&child, src).unwrap();
+    let suite = Prelude::standard()
+        .unwrap()
+        .compile_tests_at("mod checks;".into(), Some(&path))
+        .unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    let mut failures = Vec::new();
+    suite.run(100, |case, result, _| {
+        if result.is_err() {
+            failures.push(case.excerpt());
+        }
+    });
+    assert_eq!(
+        failures,
+        [format!(
+            "    --> {}:2:5\n    2 |     my multi =\n    3 |         my actual = 41\n    4 |         42 assert_eq actual",
+            child.display()
+        )]
+    );
+}
+
+#[test]
+fn long_tests_show_the_start_and_end_of_just_the_failing_declaration() {
+    let out = cli(r#"mod test:
+    my many =
+        my a = 1
+        my b = 2
+        my c = 3
+        my d = 4
+        my e = 5
+        my f = 6
+        my g = 7
+        my h = 8
+        42 assert_eq a+b+c+d+e+f+g+h
+    my other = assert true"#);
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.stdout, b"test result: 1 passed; 1 failed\n", "{text}");
+    assert!(text.contains("--> line 2, column 5"));
+    assert!(text.contains(" 2 |     my many =") && text.contains("| ..."));
+    assert!(text.contains("11 |         42 assert_eq a+b+c+d+e+f+g+h"));
+    assert!(!text.contains("my other"));
 }
 
 #[test]

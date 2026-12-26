@@ -26,7 +26,7 @@ impl<'a> Entry<'a> {
         }
     }
 
-    fn source(&self, site: &Node) -> SourceFile {
+    pub(super) fn source(&self, site: &Node) -> SourceFile {
         self.revision
             .get_or_init(|| {
                 // A range edit may own just the updated tree. As in inspect_edit,

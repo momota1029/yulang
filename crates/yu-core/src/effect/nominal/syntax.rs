@@ -42,7 +42,7 @@ pub struct Checked {
     pub unreachable: Vec<Range<usize>>,
 }
 
-/// A child module's source as it was read during this compilation.
+/// A module's source as it was read during this compilation.
 /// Keep the text and its path together so an excerpt never reopens a file.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SourceFile(Arc<(std::path::PathBuf, Arc<str>)>);
@@ -311,14 +311,33 @@ fn entry(root: Node, mut scope: declarations::Scope) -> Result<Checked, Diagnost
     })
 }
 
-// Use character positions within the line even when the CST span is
-// byte-based. Clamp the highlighted range to the first line of a call.
-fn source_span(source: &str, offset: usize, end: usize) -> String {
+// Use character positions within the line even when the CST span is byte-based.
+struct SourceLine {
+    number: usize,
+    start: usize,
+    indent: usize,
+}
+
+fn source_line(source: &str, offset: usize) -> SourceLine {
     let before = &source[..offset];
     let number = before.bytes().filter(|&c| c == b'\n').count() + 1;
     let start = before.rfind('\n').map_or(0, |x| x + 1);
-    let line = source[start..].lines().next().unwrap_or_default();
     let indent = before[start..].chars().count();
+    SourceLine {
+        number,
+        start,
+        indent,
+    }
+}
+
+// Clamp the highlighted range to the first line of a call.
+fn source_span(source: &str, offset: usize, end: usize) -> String {
+    let SourceLine {
+        number,
+        start,
+        indent,
+    } = source_line(source, offset);
+    let line = source[start..].lines().next().unwrap_or_default();
     let column = indent + 1;
     let width = source[offset..end.min(start + line.len()).max(offset)]
         .trim_end()

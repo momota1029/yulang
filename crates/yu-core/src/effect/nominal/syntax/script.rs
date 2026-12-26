@@ -1434,7 +1434,7 @@ impl Prelude {
             return Ok(None);
         }
         if let (Some(plan), Some(link)) = (tests, link) {
-            plan.finish(link);
+            plan.finish(link, entry);
         }
         let mut script = Script::new(code, d.steps, d.publish);
         script.schemes = exports::finish(public, &d.stored, report);
