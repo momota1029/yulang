@@ -1,6 +1,7 @@
 //! Emit the HTML structure and validate the MathML before laying out
 //! the collected cells. The author's manuscript executes just once.
 mod drawing;
+mod inputs;
 mod list;
 pub(super) mod reader;
 mod selection;
@@ -8,6 +9,7 @@ mod spacing;
 mod svg;
 use super::scene::{language, references::Index};
 use std::fmt::Write;
+use yu_core::typeset::html::inputs::Controls;
 
 const HEADER: &str = r#"<!doctype html>
 <html lang="ja"><meta charset="utf-8">
@@ -101,9 +103,27 @@ fn render_commands(
     entry: &std::path::Path,
     files: &[yu_core::effect::nominal::syntax::SourceFile],
 ) -> Result<String, String> {
-    with_images(commands, source, entry, files, |cells| {
+    with_images(commands, source, entry, files, None, |cells| {
         Ok(svg::images(cells))
     })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn publication(
+    layout: &super::Layout,
+    source: &str,
+    entry: &std::path::Path,
+) -> Result<yu_core::typeset::html::inputs::Publication, String> {
+    let mut controls = Controls::default();
+    let html = with_images(
+        &layout.commands,
+        source,
+        entry,
+        &layout.files,
+        Some(&mut controls),
+        |cells| Ok(svg::images(cells)),
+    )?;
+    Ok(yu_core::typeset::html::inputs::Publication { html, controls })
 }
 
 fn with_images(
@@ -111,12 +131,16 @@ fn with_images(
     source: &str,
     entry: &std::path::Path,
     files: &[yu_core::effect::nominal::syntax::SourceFile],
+    mut controls: Option<&mut Controls>,
     images: impl FnOnce(&[svg::Formula<'_>]) -> Result<Vec<Option<String>>, String>,
 ) -> Result<String, String> {
     let labels = Index::read(commands)?;
 
     let mut out = HEADER.to_string();
-    let mut formulas = Formulas::default();
+    let mut formulas = Formulas {
+        publishing: controls.is_some(),
+        ..Default::default()
+    };
     let mut point_fonts = super::scene::FontSizes::default();
     let mut boundary = spacing::Boundary::default();
     let mut open = None;
@@ -129,10 +153,18 @@ fn with_images(
     let mut block = String::new();
     let mut marker = String::new();
     let mut tag = String::new();
-    let mut sites = Vec::new();
+    let mut sites = Vec::<String>::new();
     let mut notes = Vec::new();
+    let mut examples = Vec::new();
     let mut lines = commands.lines().enumerate();
     while let Some((line, cmd)) = lines.next() {
+        let target = cmd.strip_prefix("paper-setting ");
+        let cmd = if let Some(query) = target {
+            examples.push(query);
+            lines.next().ok_or("missing inline paper example")?.1
+        } else {
+            cmd
+        };
         let (op, value) = cmd.split_once(' ').unwrap_or((cmd, ""));
         let fail = || format!("invalid HTML command {} ({op})", line + 1);
         let starts_block = matches!(
@@ -174,13 +206,28 @@ fn with_images(
             ink[0], ink[1], ink[2]
         );
         let style = if matches!(op, "display" | "inline")
-            && (value.contains("<mtext>") || value.contains("<mo form="))
+            && (value.contains("<mtext>")
+                || value.contains("<mo form=")
+                || controls.is_some()
+                    && value.contains(inputs::OPEN)
+                    && (value.contains(r"\u003cmtext>") || value.contains(r"\u003cmo form=")))
         {
             format!("{style};--body:{font}")
         } else {
             style
         };
-        let site = sites.last().cloned().unwrap_or_default();
+        let mut site = sites.last().cloned().unwrap_or_default();
+        if let Some(query) = target {
+            if controls.is_none() || !matches!(op, "inline" | "text") {
+                return Err(fail());
+            }
+            write!(
+                site,
+                " data-paper-example='{}'",
+                escape(query).replace('\'', "&#39;")
+            )
+            .unwrap();
+        }
         match op {
             "column-separator" => {}
             "enter" => {
@@ -229,8 +276,14 @@ fn with_images(
                 writeln!(out, "<img{site} alt='' src='{}' style='display:block;margin:auto;max-width:100%;width:{width};{height}object-fit:contain'>",escape(g.name)).unwrap();
             }
             "drawing" => {
-                drawing::write(&mut out, value, &site, &style, font)
-                    .map_err(|message| format!("{}: {message}", fail()))?;
+                if let Some(plan) = controls.as_deref_mut()
+                    && value.contains("\t<yu-choices>")
+                {
+                    inputs::layers(plan, &mut out, value, &site, &style, font)
+                } else {
+                    drawing::write(&mut out, value, &site, &style, font)
+                }
+                .map_err(|message| format!("{}: {message}", fail()))?;
             }
             "sketch" => {
                 let graph = super::panels::Sketch::read(value).map_err(|_| fail())?;
@@ -492,11 +545,26 @@ fn with_images(
         out.push_str("</aside>");
     }
     out.push_str("</body></html>\n");
-    let rendered = images(&formulas.cells)?;
-    if rendered.len() != formulas.cells.len() {
-        return Err("wrong number of HTML images".into());
+    let html = if let Some(controls) = controls.as_deref_mut()
+        && formulas
+            .cells
+            .iter()
+            .any(|f| f.content.contains(inputs::OPEN))
+    {
+        inputs::formulas(controls, formulas, out, images)?
+    } else {
+        let rendered = images(&formulas.cells)?;
+        if rendered.len() != formulas.cells.len() {
+            return Err("wrong number of HTML images".into());
+        }
+        formulas.finish(out, |_| rendered)
+    };
+    if let Some(controls) = controls {
+        for query in examples {
+            inputs::check_example(controls, query)?;
+        }
     }
-    Ok(formulas.finish(out, |_| rendered))
+    Ok(html)
 }
 
 fn escape(text: &str) -> String {
@@ -524,6 +592,7 @@ fn pair_style<'a>(rows: impl Iterator<Item = &'a str>) -> String {
 struct Formulas<'a> {
     face: usize,
     points: u32,
+    publishing: bool,
     cells: Vec<svg::Formula<'a>>,
     positions: Vec<spacing::Slot>,
     opening: Option<std::ops::Range<usize>>,
@@ -533,6 +602,7 @@ impl Default for Formulas<'_> {
         Self {
             face: 0,
             points: 11,
+            publishing: false,
             cells: Vec::new(),
             positions: Vec::new(),
             opening: None,
@@ -547,7 +617,11 @@ impl<'a> Formulas<'a> {
         display: bool,
         attrs: String,
     ) -> Result<(), String> {
-        validate(content)?;
+        // With substitutions the complete cells are validated just before
+        // the same batch is sent to the compositor.
+        if !self.publishing || !content.contains(inputs::OPEN) {
+            validate(content)?;
+        }
         if content.is_empty() || content == "<mrow></mrow>" {
             let mode = if display { "block" } else { "inline" };
             write!(out, "<math display='{mode}'{attrs}>{content}</math>").unwrap();
@@ -587,21 +661,7 @@ impl<'a> Formulas<'a> {
                 out.push_str("<span class='yu-keep'>");
                 out.push_str(&page[group.start..at]);
             }
-            let display = if cell.display {
-                " display='block'"
-            } else {
-                " display='inline'"
-            };
-            let content = accessible_math(cell.content);
-            if let Some(image) = image {
-                write!(
-                    out,
-                    "<span data-formula=''{attrs}>{image}<math{display}>{content}</math></span>"
-                )
-                .unwrap();
-            } else {
-                write!(out, "<math{display}{attrs}>{content}</math>").unwrap();
-            }
+            formula_html(&mut out, cell, &attrs, image.as_deref());
             if !group.is_empty() {
                 out.push_str(&page[at..group.end]);
                 out.push_str("</span>");
@@ -658,6 +718,24 @@ impl<'a> Formulas<'a> {
             true,
             format!("{marker}{site}{class} style='{style}'"),
         )
+    }
+}
+
+fn formula_html(out: &mut String, cell: svg::Formula<'_>, attrs: &str, image: Option<&str>) {
+    let display = if cell.display {
+        " display='block'"
+    } else {
+        " display='inline'"
+    };
+    let content = accessible_math(cell.content);
+    if let Some(image) = image {
+        write!(
+            out,
+            "<span data-formula=''{attrs}>{image}<math{display}>{content}</math></span>"
+        )
+        .unwrap();
+    } else {
+        write!(out, "<math{display}{attrs}>{content}</math>").unwrap();
     }
 }
 

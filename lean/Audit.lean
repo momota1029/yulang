@@ -13654,6 +13654,12 @@ run_cmd do
 #print axioms Yulang.ScreenPublication.Paper.withPresets_exact
 #print axioms Yulang.ScreenPublication.Paper.install_exact
 #print axioms Yulang.ScreenPublication.Paper.receive_exact
+#print axioms Yulang.ScreenPublication.Paper.Bounded.interval
+#print axioms Yulang.ScreenPublication.Paper.Bounded.Table.select_agrees
+#print axioms Yulang.ScreenPublication.Paper.Bounded.compile_exact
+#print axioms Yulang.ScreenPublication.Paper.Bounded.reuse_exact
+#print axioms Yulang.ScreenPublication.Paper.Bounded.replay_exact
+#print axioms Yulang.ScreenPublication.Paper.Bounded.joined_exact
 #print axioms Yulang.DirectDictionary.exact
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.closed
 #print axioms Yulang.UnifiedInference.QualifiedExecution.RoleAtUse.uniform

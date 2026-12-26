@@ -94,6 +94,7 @@ impl Program {
             &self.source,
             Path::new("article.yu"),
             self.script.render_sources(),
+            None,
             |cells| Ok(images(cells)?.into_iter().map(Some).collect()),
         )
     }

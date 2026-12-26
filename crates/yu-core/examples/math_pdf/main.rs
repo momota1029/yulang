@@ -1,6 +1,7 @@
 //! Execute the Yulang program on every build, then paint its immutable boxes.
 //! Usage: math_pdf [--session] --html SOURCE.yu OUTPUT.html
 //!        math_pdf --html-series COUNT SOURCE.yu OUTPUT.html
+//!        math_pdf --html-paper SOURCE.yu OUTPUT.json
 //!        math_pdf --html-input SOURCE.yu INPUTS.json OUTPUT.html
 //!        math_pdf [--layout] SOURCE.yu OUTPUT.pdf SYMBOLS FONT [FONT ...]
 //!        math_pdf [--session] [--timings] [--map] --flow SOURCE.yu OUTPUT.pdf
@@ -35,10 +36,7 @@ use measure::Table;
 use painter::Painter;
 use scene::Scene;
 use std::{env, fs, path::Path};
-use yu_core::effect::nominal::syntax::{
-    Prelude,
-    script::{Host, Script},
-};
+use yu_core::effect::nominal::syntax::{Prelude, script::Script};
 
 // The proof sheet uses a single size. All positions are in thousandths of an em.
 const SIZE: f32 = 36.;
@@ -115,13 +113,24 @@ fn layout<'a>(
     timing.end("compile");
     let texts = Texts::prepare_flow(bodies, args, strings, text);
     let mut commands = Vec::new();
+    // Publication mode belongs to print_job, never to std::args.
+    let program_args = match args.as_slice() {
+        [mode, profile] if mode == "--html" && profile == "--paper" => &args[..1],
+        other => other,
+    };
     let (_, boxes) = script
-        .run_with_resources(&mut commands, 65_536, Host::Native, args, |name| {
-            let path = source.with_file_name(name);
-            fs::read_to_string(&path)
-                .map(Into::into)
-                .map_err(|e| format!("resource {}: {e}", path.display()))
-        })
+        .run_with_print_options(
+            &mut commands,
+            65_536,
+            program_args,
+            |name| {
+                let path = source.with_file_name(name);
+                fs::read_to_string(&path)
+                    .map(Into::into)
+                    .map_err(|e| format!("resource {}: {e}", path.display()))
+            },
+            args,
+        )
         .map_err(|e| format!("run: {e:?}"))?;
     timing.end("execute");
     let output = flow::resolve(
@@ -177,20 +186,29 @@ fn build(
 ) -> Result<(), String> {
     let mut single = None;
     if let [mode, source, output] = args
-        && mode == "--html"
+        && (mode == "--html" || mode == "--html-paper")
     {
         let input = fs::read_to_string(source).map_err(|e| e.to_string())?;
+        let mut options = vec!["--html".into()];
+        if mode == "--html-paper" {
+            options.push("--paper".into());
+        }
         let rendered = layout(
             Path::new(source),
             &input,
-            &mut vec!["--html".into()],
+            &mut options,
             &[],
             true,
             &mut Timing::default(),
             session.as_deref_mut(),
             &mut single,
         )?;
-        let page = html::render(&rendered, &input, Path::new(source))?;
+        let page = if mode == "--html-paper" {
+            let paper = html::publication(&rendered, &input, Path::new(source))?;
+            serde_json::to_string(&paper).map_err(|e| e.to_string())?
+        } else {
+            html::render(&rendered, &input, Path::new(source))?
+        };
         fs::write(output, page).map_err(|e| e.to_string())?;
         if let Some(editor) = session {
             editor.done(None)?;

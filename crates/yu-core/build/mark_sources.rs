@@ -41,6 +41,7 @@ scripts! {
     FlowSlides => "mark/beamer/flow.yu",
     Latex => "mark/latex.yu",
     Drawing => "mark/drawing.yu",
+    PaperInputs => "mark/inputs.yu",
     Diagram => "mark/diagram.yu",
     Plot => "mark/plot.yu",
     StatisticalFigures => "mark/stats.yu",

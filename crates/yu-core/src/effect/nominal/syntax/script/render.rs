@@ -87,7 +87,33 @@ pub struct PrintJob<'a> {
     pub documents: &'a mut Vec<(String, String)>,
 }
 
+pub(super) enum Output<'a> {
+    Stream(&'a [String]),
+    Documents(PrintJob<'a>),
+}
+
 impl Script {
+    /// Supply compositor options without changing the manuscript's arguments.
+    #[doc(hidden)]
+    pub fn run_with_print_options(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        args: &[String],
+        resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+        options: &[String],
+    ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
+        self.execute(
+            out,
+            depth,
+            Host::Native,
+            args,
+            resource,
+            |_, _, _| {},
+            Output::Stream(options),
+        )
+    }
+
     /// Collect print jobs independently of console output and program arguments.
     #[doc(hidden)]
     pub fn run_with_print_job(
@@ -105,7 +131,7 @@ impl Script {
             args,
             resource,
             |_, _, _| {},
-            Some(job),
+            Output::Documents(job),
         )
     }
 
@@ -120,7 +146,15 @@ impl Script {
         report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
         job: PrintJob<'_>,
     ) -> Result<(), RunError> {
-        self.execute(out, depth, Host::Preview, &[], resource, report, Some(job))?;
+        self.execute(
+            out,
+            depth,
+            Host::Preview,
+            &[],
+            resource,
+            report,
+            Output::Documents(job),
+        )?;
         Ok(())
     }
 }

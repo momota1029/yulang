@@ -23,6 +23,9 @@ my collect(body: [canvas] _, view) = catch body:
     canvas::view(), k -> collect(k view, view)
     _ -> []
 
+// Keep a paper layer in the affine and pen context of its placement.
+our layer_commands(body: [canvas] _, view) = (collect body view).join "\t"
+
 -- 描画命令を集め、幅と高さを持つ図を作る。描画命令が一つもなければエラーになる。
 pub drawing(width: float, height: float, body: [canvas] _) =
     my view = (1.0,0.0,0.0,1.0,0.0,0.0,"60 0 0 0 -1 -1 -1 0 0")

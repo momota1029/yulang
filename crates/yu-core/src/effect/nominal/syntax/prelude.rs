@@ -169,6 +169,7 @@ impl ScriptModule {
         ("std::mark::beamer::flow", Self::FlowSlides),
         ("std::mark::latex", Self::Latex),
         ("std::mark::drawing", Self::Drawing),
+        ("std::mark::inputs", Self::PaperInputs),
         ("std::mark::diagram", Self::Diagram),
         ("std::mark::plot", Self::Plot),
         ("std::mark::stats", Self::StatisticalFigures),

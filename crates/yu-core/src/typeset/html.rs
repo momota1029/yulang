@@ -4,6 +4,8 @@
 use regex::Regex;
 use std::sync::LazyLock;
 
+pub mod inputs;
+
 pub struct Page {
     pub cells: Vec<String>,
     pub gaps: Vec<String>,

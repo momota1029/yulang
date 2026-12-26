@@ -1,7 +1,9 @@
 //! SVG text keeps the document's body family and remains selectable.
 //! Paths only contain geometry from the common checked drawing reader.
-use super::super::panels::drawing::{Align, Drawing, Part, SvgNumber};
+use super::super::panels::drawing::{Align, Drawing, Label, Part, SvgNumber};
 use std::fmt::Write;
+
+pub(super) const LIMIT: usize = 1_000_000;
 
 pub(super) fn write(
     out: &mut String,
@@ -10,16 +12,36 @@ pub(super) fn write(
     style: &str,
     font: &str,
 ) -> Result<(), String> {
-    let drawing = Drawing::read(spec, 1_000_000, |label, _| {
+    let drawing = read(spec, LIMIT)?;
+    open(out, &drawing, site, style, font);
+    parts(out, drawing);
+    out.push_str("</svg>");
+    Ok(())
+}
+
+pub(super) fn read(spec: &str, limit: usize) -> Result<Drawing<Label<'_>>, String> {
+    Drawing::read(spec, limit, |label, _| {
         let cost = label.text.chars().count();
         Ok((label, cost))
-    })?;
+    })
+}
+
+pub(super) fn open(
+    out: &mut String,
+    drawing: &Drawing<Label<'_>>,
+    site: &str,
+    style: &str,
+    font: &str,
+) {
     let w = SvgNumber(drawing.w);
     let h = SvgNumber(drawing.h);
     write!(out,
         "<svg{site} style='{style};font-family:{font};width:{}em' viewBox='0 0 {w} {h}' stroke-linejoin='round'>",
         SvgNumber(drawing.w / 1000.)
     ).unwrap();
+}
+
+pub(super) fn parts(out: &mut String, drawing: Drawing<Label<'_>>) {
     let ink = |[r, g, b]: [u8; 3]| format!("#{r:02x}{g:02x}{b:02x}");
     for part in drawing.parts {
         match part {
@@ -53,8 +75,6 @@ pub(super) fn write(
             }
         }
     }
-    out.push_str("</svg>");
-    Ok(())
 }
 
 #[test]

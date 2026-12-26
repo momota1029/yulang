@@ -109,9 +109,12 @@ our editor_latex = case options:
 our audio_only = case options:
     ["--wav"] -> not (output_path() == "")
     _ -> false
+our paper_inputs = case options:
+    ["--html","--paper"] -> true
+    _ -> false
 my web = case options:
     ["--html"] -> true
-    _ -> false
+    _ -> paper_inputs
 my flow = case options:
     ["--flow",.._] -> true
     _ -> false
@@ -2823,6 +2826,8 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), bl
     else: print_job::line: "style " + xy slot size
     my linked = (part.kind == "text" or part.kind == "inline") and (part.target.family == "web-url" or part.target.family == "text-link")
     if linked: print_command(part.target.family + " " + field(part.target.name)) else: ()
+    if paper_inputs and part.target.family == "paper-setting":
+        print_job::line: "paper-setting " + field(part.target.name)
     case part.kind:
         "text" -> write_text part.content
         "citation" -> print_job::line: "citation " + field part.content

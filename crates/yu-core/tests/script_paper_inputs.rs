@@ -1,0 +1,95 @@
+#![cfg(feature = "syntax")]
+//! A paper explores the reads of each fragment, including hidden reads in
+//! other functions. An ordinary rendering resumes just the initial branch.
+use serde_json::{Value, json};
+use yu_core::effect::nominal::syntax::{Prelude, script::RunError};
+
+fn run(source: &str, publish: bool) -> Result<String, RunError> {
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_script(source.into())
+        .unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+    let mut out = Vec::new();
+    let args = ["--html".to_string()];
+    let mut profile = args.to_vec();
+    if publish {
+        profile.push("--paper".into());
+    }
+    script.run_with_print_options(&mut out, 65536, &args, |_| unreachable!(), &profile)?;
+    Ok(String::from_utf8(out).unwrap())
+}
+
+fn read(line: &str) -> Value {
+    let json = line
+        .strip_prefix("<yu-choices>")
+        .unwrap()
+        .strip_suffix("</yu-choices>")
+        .unwrap();
+    assert!(!json.contains(['<', '\t']));
+    serde_json::from_str(json).unwrap()
+}
+
+#[test]
+fn repeats_share_the_answer_and_branches_ask_only_for_the_inputs_they_use() {
+    let source = r#"use std::mark::inputs::*
+use std::mark::typeset::*
+my d = slider "d" "次元" 2 4 3
+my k = up_to "k" "項数" 1 d 9
+my numeral(n:int) = math {mathml:"<mn>%{n}</mn>",}
+my get_terms() = value k
+my both = formula:
+    my r = get_terms()
+    my n = value d
+    if r > n or not (r == get_terms()): builtin::abort "impossible state"
+    numeral(10*n+r)
+my conditional = formula:
+    my r = get_terms()
+    if r == 1: numeral(value d) else: numeral r
+say both.mathml
+say conditional.mathml"#;
+    assert_eq!(run(source, false).unwrap(), "<mn>33</mn>\n<mn>3</mn>\n");
+    let out = run(source, true).unwrap();
+    let lines = out.lines().map(read).collect::<Vec<_>>();
+    let d = json!(["d", "次元", 2, 4, 3]);
+    let k = json!(["k", "項数", 1, 4, 3]);
+    assert_eq!(
+        lines[0],
+        json!([
+            [d, k],
+            1,
+            [
+                [[d], 2, ["<mn>21</mn>", "<mn>31</mn>", "<mn>41</mn>"]],
+                [[d], 2, ["<mn>22</mn>", "<mn>32</mn>", "<mn>42</mn>"]],
+                [[d], 3, ["<mn>33</mn>", "<mn>43</mn>"]],
+                [[d], 4, ["<mn>44</mn>"]]
+            ]
+        ])
+    );
+    assert_eq!(
+        lines[1],
+        json!([
+            [d, k],
+            1,
+            [
+                [[d], 2, ["<mn>2</mn>", "<mn>3</mn>", "<mn>4</mn>"]],
+                "<mn>2</mn>",
+                "<mn>3</mn>",
+                "<mn>4</mn>"
+            ]
+        ])
+    );
+}
+
+#[test]
+fn the_initial_render_does_not_evaluate_other_settings() {
+    let source = r#"use std::mark::inputs::*
+use std::mark::typeset::*
+my axis = slider "x" "幅" -1 1 -5
+my one = formula:
+    my x = value axis
+    if x == 1: builtin::abort "last setting"
+    math {mathml:"<mn>%{x}</mn>",}
+say one.mathml"#;
+    assert_eq!(run(source, false).unwrap(), "<mn>-1</mn>\n");
+    assert!(matches!(run(source,true), Err(RunError::Abort(s)) if s.as_ref() == "last setting"));
+}

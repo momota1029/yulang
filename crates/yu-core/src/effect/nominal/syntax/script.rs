@@ -300,7 +300,15 @@ impl Script {
         resource: impl FnMut(&str) -> Result<Arc<str>, String>,
         report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
     ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
-        self.execute(out, depth, host, args, resource, report, None)
+        self.execute(
+            out,
+            depth,
+            host,
+            args,
+            resource,
+            report,
+            render::Output::Stream(args),
+        )
     }
 
     /// Deliver expression results to the same sink as console writes, in
@@ -318,7 +326,7 @@ impl Script {
             &[],
             |path| Err(format!("no document resource provider for {path:?}")),
             |_, _, _| {},
-            None,
+            render::Output::Stream(&[]),
             root,
         )?;
         Ok(())
@@ -332,7 +340,7 @@ impl Script {
         args: &[String],
         resource: impl FnMut(&str) -> Result<Arc<str>, String>,
         report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
-        job: Option<render::PrintJob<'_>>,
+        job: render::Output<'_>,
     ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
         let mut roots = Vec::new();
         let boxes =
@@ -350,16 +358,16 @@ impl Script {
         args: &[String],
         mut resource: impl FnMut(&str) -> Result<Arc<str>, String>,
         report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
-        job: Option<render::PrintJob<'_>>,
+        job: render::Output<'_>,
         mut root: impl FnMut(&mut W, String),
     ) -> Result<DeferredBoxes<'_>, RunError> {
         let (destination, options, mut documents) = match job {
-            Some(job) => (
+            render::Output::Documents(job) => (
                 std::slice::from_ref(job.destination),
                 job.options,
                 Some(job.documents),
             ),
-            None => (&[][..], Ok(args), None),
+            render::Output::Stream(options) => (&[][..], Ok(options), None),
         };
         let mut boxes = DeferredBoxes::new(self, depth);
         let mut failure = None;

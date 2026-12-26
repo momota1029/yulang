@@ -1,4 +1,5 @@
 import Std
+import Yulang.PaperInputs
 
 /-! A host-side property of a precomputed button table. The VM's input
 contains the private state. The current screen supplies the action and
