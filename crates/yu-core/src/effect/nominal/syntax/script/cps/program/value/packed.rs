@@ -18,15 +18,20 @@ enum Storage {
 }
 
 impl Sequence {
-    // Retain only a complete vector. A prefix or one row could otherwise
-    // keep a much larger allocation alive for the lifetime of a dense value.
-    pub(super) fn full_float_vector(&self) -> Option<&[f64]> {
+    // A dense value can keep a whole immutable vector or rectangle.
+    // Prefixes and single rows could retain much larger backing stores.
+    pub(super) fn full_floats(&self) -> Option<&[f64]> {
         let Self::Packed(Packed {
             base: Base::Float,
-            storage: Storage::Vector(words),
+            storage,
         }) = self
         else {
             return None;
+        };
+        let words = match storage {
+            Storage::Vector(words) => words,
+            Storage::Rows(words, _) => words.as_ref(),
+            Storage::Row(..) => return None,
         };
         if words.capacity() > 2 * words.len() {
             return None;

@@ -74,6 +74,17 @@ fn unpack(words: &[i64]) -> Run<Vec<f64>> {
 }
 
 impl Column {
+    // The caller checked the shape and provided exactly the visible words.
+    // Only share when neither end of the allocation has been trimmed.
+    fn packed(input: &V, words: &[i64]) -> Run<Self> {
+        if let V::List(0, seq) = input
+            && seq.full_floats().is_some()
+        {
+            return Ok(Self::Shared(seq.clone()));
+        }
+        Ok(Self::Float(unpack(words)?))
+    }
+
     fn real_vector(input: &V) -> Run<Option<Self>> {
         let V::List(skip, seq) = input else {
             return Ok(None);
@@ -83,15 +94,12 @@ impl Column {
         if range.is_empty() {
             return Ok(None);
         }
-        if *skip == 0 && seq.full_float_vector().is_some() {
-            return Ok(Some(Self::Shared(seq.clone())));
-        }
         let values = match seq.storage() {
             Sequence::Packed(data) => {
                 let Some((Base::Float, words)) = data.vector() else {
                     return Ok(None);
                 };
-                unpack(words.get(range).ok_or(Invalid)?)?
+                return Self::packed(input, words.get(range).ok_or(Invalid)?).map(Some);
             }
             // A single float already fixes the whole column's representation.
             // Keep the ordinary rounding path for large integers and rationals.
@@ -113,7 +121,7 @@ impl Column {
     fn stored_floats(&self) -> Option<&[f64]> {
         match self {
             Self::Float(xs) => Some(xs),
-            Self::Shared(seq) => seq.full_float_vector(),
+            Self::Shared(seq) => seq.full_floats(),
             Self::Exact(..) => None,
         }
     }
@@ -170,7 +178,7 @@ impl Array {
             if let Some((width, words)) = input.real_rows()
                 && !words.is_empty()
             {
-                let data = Column::Float(unpack(words)?);
+                let data = Column::packed(input, words)?;
                 return Ok(Self::pack(words.len() / width, Some(width), data));
             }
             let (m, n) = rect(input, "matrix rows have different lengths")?;
@@ -436,4 +444,37 @@ fn a_full_aligned_vector_shares_its_words_and_preserves_every_bit() {
     }
     source.writable_words(Base::Float).unwrap().fill(0);
     assert!(xs.iter().map(|x| x.to_bits() as i64).eq(bits));
+}
+
+#[test]
+fn a_dense_matrix_shares_a_complete_rectangle_and_releases_hidden_rows() {
+    let words = vec![i64::MIN, 1, 2, 3, 4, 0x7ff8_0000_0000_0042];
+    let ptr = words.as_ptr().cast::<f64>();
+    let source = V::packed(Base::Float, words, std::num::NonZeroUsize::new(2));
+    let V::Dense(matrix) = Array::build(&source, true).unwrap() else {
+        panic!();
+    };
+    let xs = matrix.data.stored_floats().unwrap();
+    assert_eq!((matrix.rows, matrix.cols), (3, Some(2)));
+    if ptr.is_aligned() {
+        assert_eq!(xs.as_ptr(), ptr);
+    }
+    assert_eq!(xs[0].to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(xs[5].to_bits(), 0x7ff8_0000_0000_0042);
+
+    let V::List(_, owner) = source else { panic!() };
+    let view = V::List(
+        1,
+        Rc::new(Sequence::Prefix {
+            source: owner,
+            end: 2,
+        }),
+    );
+    let V::Dense(middle) = Array::build(&view, true).unwrap() else {
+        panic!();
+    };
+    let row = middle.data.stored_floats().unwrap();
+    assert_eq!((middle.rows, middle.cols), (1, Some(2)));
+    assert!(row.iter().map(|x| x.to_bits()).eq([2, 3]));
+    assert_ne!(row.as_ptr(), xs[2..].as_ptr());
 }

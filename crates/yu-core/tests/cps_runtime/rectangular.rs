@@ -231,6 +231,21 @@ say rows[40]"#;
 }
 
 #[test]
+fn replacing_a_packed_row_preserves_earlier_matrix_products() {
+    let src = r#"my $rows = (0..<20).map: \i -> (0..<8).map: \j -> (i+j)*1.0
+my a = mat $rows
+my u = vec [1.0,0,0,0,0,0,0,0]
+my v = vec: (0..<20).map: \i -> 1.0
+&rows[0] = [40.0,1,2,3,4,5,6,7]
+my b = mat $rows
+say: dot (a*u) v
+say: dot (b*u) v
+say: dot ((b-a)*u) v"#;
+    let stats = check(src, "190.0\n230.0\n40.0\n");
+    assert!(stats.grouped_steps >= 20 * 8);
+}
+
+#[test]
 fn a_dense_vector_keeps_both_slice_ends_and_the_source() {
     let src = r#"my xs = (0..<1026).map: \i -> 1.0*i
 my inside = case xs:
