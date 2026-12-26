@@ -20,6 +20,9 @@ impl Graph {
         let mut result = if op == Op::Encode {
             // The VM slot holds the representation, not the public type.
             products::opaque(self, text::BYTES, true)
+        } else if op == Op::Rows {
+            let row = output(Base::Str);
+            self.list(row, true)
         } else if let [ty] = outputs {
             output(*ty)
         } else {
@@ -37,6 +40,13 @@ impl Graph {
             self.require(range, Bound::RANGE);
             let row = self.row();
             result = self.arrow(range, result, row);
+            &inputs[..1]
+        } else if op == Op::Project {
+            let field_list = self.port();
+            self.pin_list(field_list, Bound::scalar(Base::Str), false);
+            let table = self.list(field_list, false);
+            let latent = self.row();
+            result = self.arrow(table, result, latent);
             &inputs[..1]
         } else {
             inputs

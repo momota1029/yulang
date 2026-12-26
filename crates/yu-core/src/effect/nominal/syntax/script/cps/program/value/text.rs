@@ -102,11 +102,13 @@ impl V {
                 }
                 array(lines)
             }
+            (Op::Rows, [source, sep]) => source.text_rows(sep.text()?)?,
+            (Op::Project, [position, table]) => table.project_column(position)?,
             (Op::Cells, [line, sep]) => {
                 let cells = primitive::cells(line.text()?, sep.text()?);
                 array(cells.into_iter().map(Self::pack).collect())
             }
-            (Op::Levels | Op::Numbers, [xs]) => {
+            (Op::Levels | Op::Numbers | Op::Required, [xs]) => {
                 // Restrict the borrowed view to both ends of a list slice.
                 if let Self::List(start, data) = xs
                     && let Sequence::Flat(items, _) = data.storage()
@@ -175,6 +177,11 @@ impl V {
                     Self::list(names.into(), Elements::Plain),
                     Self::packed(Base::Int, codes, None),
                 ]
+            }
+            Op::Required => {
+                let values = columns::required(items.map(|x| x.text().ok())).ok_or(Invalid)?;
+                let words = values.into_iter().map(|n| n.to_bits() as i64).collect();
+                return Ok(Self::packed(Base::Float, words, None));
             }
             Op::Numbers => {
                 let (values, present) =

@@ -7,14 +7,41 @@ pub(super) fn numbers(items: &[Value]) -> Option<(List, List)> {
         Value::Text(s) => Some(s.as_ref()),
         _ => None,
     });
-    let (values, present) = collect(fields, Value::Bit)?;
+    from_fields(fields)
+}
+
+pub(super) fn from_fields<'a>(
+    fields: impl ExactSizeIterator<Item = Option<&'a str>>,
+) -> Option<(List, List)> {
+    let (values, present) = collect(fields, Value::Bit, false)?;
     Some((List::floats(values), List::leaf(present)))
 }
 
 pub(crate) fn parse_column<'a>(
     items: impl ExactSizeIterator<Item = Option<&'a str>>,
 ) -> Option<(Vec<f64>, Vec<bool>)> {
-    collect(items, std::convert::identity)
+    collect(items, std::convert::identity, false)
+}
+
+// A required projection consumes only the values. A unit mask needs
+// no allocation. A miss retries the ordinary projection, which must
+// still diagnose any invalid number before reporting missing fields.
+pub(crate) fn required<'a>(
+    items: impl ExactSizeIterator<Item = Option<&'a str>>,
+) -> Option<Vec<f64>> {
+    Some(collect(items, |_| (), true)?.0)
+}
+
+pub(in super::super) fn required_list(list: &List) -> Option<List> {
+    let values = if let Some(fields) = list.fields() {
+        required(fields.map(Some))?
+    } else {
+        required(list.slice().iter().map(|item| match item {
+            Value::Text(s) => Some(s.as_ref()),
+            _ => None,
+        }))?
+    };
+    Some(List::floats(values))
 }
 
 // Emit the mask in the consumer's representation. Discard both prefixes
@@ -23,6 +50,7 @@ pub(crate) fn parse_column<'a>(
 fn collect<'a, B>(
     items: impl ExactSizeIterator<Item = Option<&'a str>>,
     bit: impl Fn(bool) -> B,
+    required: bool,
 ) -> Option<(Vec<f64>, Vec<B>)> {
     let mut values = Vec::with_capacity(items.len());
     let mut present = Vec::with_capacity(items.len());
@@ -30,6 +58,9 @@ fn collect<'a, B>(
         let Some((value, found)) = number(field?) else {
             return Some((Vec::new(), Vec::new()));
         };
+        if required && !found {
+            return Some((Vec::new(), Vec::new()));
+        }
         values.push(value);
         present.push(bit(found));
     }

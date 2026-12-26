@@ -811,7 +811,7 @@ impl Driver<'_> {
         // A single C tail can span several inputs, or just a prefix of them.
         let mut args = [0; 3];
         let mut group = None;
-        for (index, &ty) in op.signature().0.iter().enumerate() {
+        for (index, &ty) in op.signature().0.iter().take(op.source_arity()).enumerate() {
             if group.is_none()
                 && let Some((call, tail)) = rest.split_first()
                 && call.kind() == K::CallTail
@@ -840,6 +840,21 @@ impl Driver<'_> {
                     return Err(mismatch(site));
                 };
                 args = self.string_range(args[0], Rc::unwrap_or_clone(range), site)?;
+                break;
+            }
+            if op == Primitive::Project && index == 1 {
+                let Data::Columns(cols) = self.list_input(value) else {
+                    return Err(mismatch(site));
+                };
+                let [widths, fields] = *cols else {
+                    return Err(mismatch(site));
+                };
+                if !matches!(&cols.shape, lists::RowShape::List(x) if **x == lists::RowShape::Leaf)
+                {
+                    return Err(mismatch(site));
+                }
+                args[1] = self.pin_list(widths, Base::Int, site)?;
+                args[2] = self.pin_list(fields, Base::Str, site)?;
                 break;
             }
             let slot = &mut args[index];
@@ -948,6 +963,14 @@ impl Driver<'_> {
         let result = self.cells.len();
         self.steps
             .push(Step::Primitive(Box::new(Call { op, args, result })));
+        if op == Primitive::Rows {
+            let widths = self.fixed_list_slot(Expr::Literal(Value::Num(0.into())), Base::Int);
+            let fields = self.fixed_list_slot(product::text(""), Base::Str);
+            return Data::Columns(lists::Columns {
+                shape: lists::RowShape::List(Rc::new(lists::RowShape::Leaf)),
+                slots: Rc::from([widths, fields]),
+            });
+        }
         let mut allocate = |&ty: &Base| {
             if op.list_result() {
                 let seed = match ty {

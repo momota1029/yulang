@@ -209,3 +209,16 @@ say a.present"#,
         "[-0.0, 0.0, 1.25, -0.5]\n[true, false, true, true]\n",
     );
 }
+
+#[test]
+fn repeated_projections_preserve_raw_fields_and_row_order() {
+    check_linked_columns(
+        r#"use std::stats::table::*
+my t = delimited "," "k,x,y\r\n A, 001.00,bad\r\n \r\n B,-0,NA"
+say: required_column "x" t
+say: column "k" t
+say: column_at 1 t
+say t[1]"#,
+        "[1.0, -0.0]\n[A, B]\n[001.00, -0]\n[A, 001.00, bad]\n",
+    );
+}

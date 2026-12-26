@@ -85,9 +85,15 @@ pub(crate) enum Op {
     #[cfg(feature = "syntax")]
     Cells,
     #[cfg(feature = "syntax")]
+    Rows,
+    #[cfg(feature = "syntax")]
+    Project,
+    #[cfg(feature = "syntax")]
     Levels,
     #[cfg(feature = "syntax")]
     Numbers,
+    #[cfg(feature = "syntax")]
+    Required,
 }
 
 impl Op {
@@ -119,9 +125,22 @@ impl Op {
         })
     }
 
+    // A range and a nested list each use two physical input slots.
+    #[cfg(feature = "syntax")]
+    pub(crate) fn source_arity(self) -> usize {
+        match self {
+            Self::SliceRange | Self::Project => 2,
+            _ => self.signature().0.len(),
+        }
+    }
+
     pub fn list_input(self, index: usize) -> bool {
         #[cfg(feature = "syntax")]
-        if matches!(self, Self::Levels | Self::Numbers) {
+        if self == Self::Project {
+            return index == 1 || index == 2;
+        }
+        #[cfg(feature = "syntax")]
+        if matches!(self, Self::Levels | Self::Numbers | Self::Required) {
             return index == 0;
         }
         index == 0
@@ -134,7 +153,13 @@ impl Op {
     pub fn list_result(self) -> bool {
         #[cfg(feature = "syntax")]
         match self {
-            Self::ReferenceRows | Self::Cells | Self::Levels | Self::Numbers => return true,
+            Self::ReferenceRows
+            | Self::Cells
+            | Self::Levels
+            | Self::Numbers
+            | Self::Required
+            | Self::Rows
+            | Self::Project => return true,
             Self::Regex(op) => return op.lists(),
             _ => (),
         }
@@ -152,9 +177,15 @@ impl Op {
             #[cfg(feature = "syntax")]
             Self::Cells => (&[Str, Str], &[Str]),
             #[cfg(feature = "syntax")]
+            Self::Rows => (&[Str, Str], &[Int, Str]),
+            #[cfg(feature = "syntax")]
+            Self::Project => (&[Int, Int, Str], &[Str]),
+            #[cfg(feature = "syntax")]
             Self::Levels => (&[Str], &[Str, Int]),
             #[cfg(feature = "syntax")]
             Self::Numbers => (&[Str], &[Base::Float, Bool]),
+            #[cfg(feature = "syntax")]
+            Self::Required => (&[Str], &[Base::Float]),
             Self::Starts | Self::Ends => (&[Str, Str], &[Bool]),
             Self::DecodeLossy => (&[Int], &[Str]),
             Self::Length | Self::LineCount | Self::Encode | Self::Decimals | Self::GraphicWidth => {
@@ -376,8 +407,36 @@ impl Call {
                 return Some(Ok(()));
             }
             #[cfg(feature = "syntax")]
+            Op::Rows => {
+                let (widths, fields) = List::table(text(0)?, text(1)?).unwrap_or_default();
+                put(0, Slot::List(widths))?;
+                put(1, Slot::List(fields))?;
+                return Some(Ok(()));
+            }
+            #[cfg(feature = "syntax")]
+            Op::Project => {
+                let (Value::Num(pos), Some(Slot::List(widths)), Some(Slot::List(fields))) =
+                    (val(0)?, inputs.get(self.args[1]), inputs.get(self.args[2]))
+                else {
+                    return None;
+                };
+                let column = usize::try_from(pos)
+                    .ok()
+                    .and_then(|i| fields.project(widths, i));
+                put(0, Slot::List(column.unwrap_or_default()))?;
+                return Some(Ok(()));
+            }
+            #[cfg(feature = "syntax")]
             Op::Cells => {
                 put(0, Slot::List(List::leaf(cells(text(0)?, text(1)?))))?;
+                return Some(Ok(()));
+            }
+            #[cfg(feature = "syntax")]
+            Op::Required => {
+                let Slot::List(list) = inputs.get(self.args[0])? else {
+                    return None;
+                };
+                put(0, Slot::List(columns::required_list(list)?))?;
                 return Some(Ok(()));
             }
             #[cfg(feature = "syntax")]
@@ -385,7 +444,7 @@ impl Call {
                 let Slot::List(list) = inputs.get(self.args[0])? else {
                     return None;
                 };
-                let (a, b) = self.op.project(list.slice())?;
+                let (a, b) = self.op.project(list)?;
                 put(0, Slot::List(a))?;
                 put(1, Slot::List(b))?;
                 return Some(Ok(()));

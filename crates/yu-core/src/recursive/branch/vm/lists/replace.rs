@@ -23,7 +23,7 @@ impl List {
         let (left, right) = match self.0.as_deref()? {
             Node::Link { left, right, .. } if left.len() == mid => (left.clone(), right.clone()),
             // A leaf can be split into two views without copying its data.
-            Node::Leaf(_) | Node::Ints(_) | Node::Floats(_) | Node::Lines(_) => {
+            Node::Leaf(_) | Node::Ints(_) | Node::Floats(_) | Node::Lines(_) | Node::Fields(_) => {
                 (self.trim(0, len - mid)?, self.trim(mid, 0)?)
             }
             // Normalize an unbalanced append chain once. Future indexed

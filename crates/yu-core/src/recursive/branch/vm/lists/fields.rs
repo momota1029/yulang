@@ -1,0 +1,165 @@
+//! An immutable text list indexed by validated UTF-8 ranges. Slicing
+//! and column projection change only the visible span and stride.
+use super::{List, Node, OnceCell, Rc, Value};
+use std::{ops::Range, sync::Arc};
+
+pub(super) struct Fields {
+    text: Arc<str>,
+    cells: Rc<Vec<Range<usize>>>,
+    start: usize,
+    stride: usize,
+    pub(super) len: usize,
+    flat: OnceCell<Box<[Value]>>,
+}
+
+impl Fields {
+    pub(super) fn get(&self, i: usize) -> Option<&str> {
+        if i >= self.len {
+            return None;
+        }
+        let span = self.cells.get(self.start + i * self.stride)?;
+        self.text.get(span.clone())
+    }
+
+    pub(super) fn values(&self) -> &[Value] {
+        self.flat
+            .get_or_init(|| self.iter().map(|s| Value::Text(s.into())).collect())
+    }
+
+    fn iter(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.cells[self.start..]
+            .iter()
+            .step_by(self.stride)
+            .take(self.len)
+            .map(|r| &self.text[r.clone()])
+    }
+
+    // Both callers select a nonempty subsequence of this visible list.
+    pub(super) fn window(&self, first: usize, step: usize, len: usize) -> List {
+        debug_assert!(step > 0 && len > 0 && first + (len - 1) * step < self.len);
+        List(Some(Rc::new(Node::Fields(Box::new(Self {
+            text: self.text.clone(),
+            cells: self.cells.clone(),
+            start: self.start + first * self.stride,
+            stride: if len == 1 { 1 } else { self.stride * step },
+            len,
+            flat: OnceCell::new(),
+        })))))
+    }
+}
+
+#[cfg(feature = "syntax")]
+impl List {
+    pub(in super::super) fn table(text: &Arc<str>, sep: &str) -> Option<(Self, Self)> {
+        let data = super::super::primitive::columns::rectangle(text, sep)?;
+        let len = data.cells.len();
+        let widths = Self::ints(vec![i64::try_from(data.width).ok()?; len / data.width]);
+        let cells = Fields {
+            text: text.clone(),
+            cells: Rc::new(data.cells),
+            start: 0,
+            stride: 1,
+            len,
+            flat: OnceCell::new(),
+        };
+        Some((widths, Self(Some(Rc::new(Node::Fields(Box::new(cells)))))))
+    }
+
+    // NestedColumns.boundaries: verify the current widths, including
+    // after a slice or replacement. Other tables keep checked indexing.
+    pub(in super::super) fn project(&self, sizes: &List, pos: usize) -> Option<Self> {
+        let Node::Fields(fields) = self.0.as_deref()? else {
+            return None;
+        };
+        let Some(Node::Ints(super::Words::Stored(rows))) = sizes.0.as_deref() else {
+            return None;
+        };
+        let width = usize::try_from(*rows.first()?).ok()?;
+        if rows.len() < 2
+            || pos >= width
+            || rows.len().checked_mul(width)? != fields.len
+            || rows.iter().any(|n| *n != rows[0])
+        {
+            return None;
+        }
+        Some(fields.window(width + pos, width, rows.len() - 1))
+    }
+
+    pub(in super::super) fn fields(&self) -> Option<impl ExactSizeIterator<Item = &str>> {
+        let Node::Fields(fields) = self.0.as_deref()? else {
+            return None;
+        };
+        Some(fields.iter())
+    }
+}
+
+#[cfg(all(test, feature = "syntax"))]
+mod tests {
+    use super::super::{Exit, Instruction, Op, RowWindow, Slot, Walks, Words};
+    use super::*;
+
+    fn lazy(xs: &List) -> &Fields {
+        let Some(Node::Fields(fields)) = xs.0.as_deref() else {
+            panic!("expected a text view")
+        };
+        assert!(fields.flat.get().is_none());
+        fields
+    }
+
+    #[test]
+    fn reading_a_header_and_projecting_a_strided_column_keep_cells_borrowed() {
+        let (sizes, items) = List::table(&"a,b\nX,-0\nY,NA\nZ,001.0\n".into(), ",").unwrap();
+        let cells = [
+            Slot::List(sizes.clone()),
+            Slot::List(items.clone()),
+            Slot::scalar(Value::Num(0.into())),
+        ];
+        let header = Instruction {
+            op: Op::Segment {
+                lengths: smallvec::smallvec![0],
+                values: 1,
+                window: RowWindow::Item(2),
+            },
+            to: 3,
+            cast: None,
+        };
+        let mut walks = Walks::default();
+        let Some(Exit::Return(Slot::List(header))) = header.execute(&cells, &mut walks, None)
+        else {
+            panic!("expected header")
+        };
+        let column = items.project(&sizes, 1).unwrap();
+        assert_eq!(header.fields().unwrap().collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(
+            column.fields().unwrap().collect::<Vec<_>>(),
+            ["-0", "NA", "001.0"]
+        );
+        let middle = column.trim(1, 1).unwrap();
+        assert_eq!(walks.read(0, &middle, 0), Some(Value::Text("NA".into())));
+        for xs in [&header, &column, &middle] {
+            assert!(Rc::ptr_eq(&lazy(xs).cells, &lazy(&items).cells));
+        }
+        let Some(Node::Ints(Words::Stored(widths))) = sizes.0.as_deref() else {
+            panic!()
+        };
+        assert!(!widths.expanded());
+        assert_eq!(middle.slice(), [Value::Text("NA".into())]);
+        lazy(&items);
+        lazy(&column);
+    }
+
+    #[test]
+    fn only_the_current_visible_widths_authorize_strided_reads() {
+        let (sizes, cells) = List::table(&"a,b\nx,y\n0,1\n2,3\n4,5".into(), ",").unwrap();
+        let body = cells.trim(2, 2).unwrap();
+        let widths = sizes.trim(1, 1).unwrap();
+        assert!(body.project(&sizes, 0).is_none());
+        assert!(body.project(&widths, 2).is_none());
+        assert!(body.project(&List::ints(vec![2, 1, 3]), 0).is_none());
+        let ys = body.project(&widths, 1).unwrap();
+        let changed = ys.replace(1, &Value::Text("9".into())).unwrap();
+        assert_eq!(ys.slice(), ["1", "3"].map(|s| Value::Text(s.into())));
+        assert_eq!(changed.slice(), ["1", "9"].map(|s| Value::Text(s.into())));
+        lazy(&cells);
+    }
+}

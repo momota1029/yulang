@@ -18,6 +18,21 @@ pub(crate) fn encode<'a, T: Clone + 'a>(
     items: impl ExactSizeIterator<Item = &'a T>,
     key: impl Fn(&'a T) -> Option<&'a str>,
 ) -> Option<(Vec<T>, Vec<i64>)> {
+    encode_items(items, key, T::clone)
+}
+
+pub(super) fn from_fields<'a>(
+    items: impl ExactSizeIterator<Item = &'a str>,
+) -> Option<(List, List)> {
+    let (names, codes) = encode_items(items, Some, |s| Value::Text(s.into()))?;
+    Some((List::leaf(names), List::ints(codes)))
+}
+
+fn encode_items<'a, T: Copy, U>(
+    items: impl ExactSizeIterator<Item = T>,
+    key: impl Fn(T) -> Option<&'a str>,
+    keep: impl Fn(T) -> U,
+) -> Option<(Vec<U>, Vec<i64>)> {
     let mut index = HashMap::new();
     let mut names = Vec::new();
     let mut codes = Vec::with_capacity(items.len());
@@ -26,7 +41,7 @@ pub(crate) fn encode<'a, T: Clone + 'a>(
             Entry::Occupied(entry) => *entry.get(),
             Entry::Vacant(entry) => {
                 let code = i64::try_from(names.len()).ok()?;
-                names.push(item.clone());
+                names.push(keep(item));
                 entry.insert(code);
                 code
             }

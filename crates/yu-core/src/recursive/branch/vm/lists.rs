@@ -30,6 +30,7 @@ mod column;
 mod dense;
 pub(crate) use dense::{Dense, Linear, Operand};
 mod equality;
+mod fields;
 mod floats;
 mod integers;
 mod lines;
@@ -501,7 +502,10 @@ impl Instruction {
         {
             return false;
         }
-        if matches!(root.as_ref(), Node::Floats(_) | Node::Ints(_)) {
+        if matches!(
+            root.as_ref(),
+            Node::Floats(_) | Node::Ints(_) | Node::Fields(_)
+        ) {
             let Some(x) = root.read(i) else { return false };
             choices.before_write(cells, self.to).unwrap();
             cells[self.to] = Slot::scalar(x);
@@ -653,7 +657,10 @@ impl Instruction {
                 let mut span = match *window {
                     RowWindow::Item(index) | RowWindow::Replace { index, .. } => {
                         let key = number(index)?;
-                        if let Exit::Abort(msg) = fatal::checked_index(rows, key) {
+                        // Only the position is needed. Borrowing a width here
+                        // would expand the entire packed length column.
+                        if let Exit::Abort(msg) = fatal::checked_index(&Positions(rows.len()), key)
+                        {
                             return Some(Exit::Abort(msg));
                         }
                         let pos = usize::try_from(key).ok()?;
@@ -674,7 +681,10 @@ impl Instruction {
                     let updated = before.append(list(with)?)?.append(&after)?;
                     return Some(Exit::Return(Slot::List(updated)));
                 }
-                if matches!(source.0.as_deref(), Some(Node::Floats(_) | Node::Ints(_))) {
+                if matches!(
+                    source.0.as_deref(),
+                    Some(Node::Floats(_) | Node::Ints(_) | Node::Fields(_))
+                ) {
                     return Some(Exit::Return(Slot::List(
                         source.trim(start, source.len().checked_sub(end)?)?,
                     )));
@@ -808,6 +818,7 @@ enum Node {
     Floats(Packed<f64>),
     Ints(Words),
     Lines(lines::Lines),
+    Fields(Box<fields::Fields>),
     Link {
         len: usize,
         height: u32,
@@ -843,6 +854,7 @@ impl List {
             Some(Node::Floats(xs)) => xs.len(),
             Some(Node::Ints(xs)) => xs.len(),
             Some(Node::Lines(xs)) => xs.len,
+            Some(Node::Fields(xs)) => xs.len,
             Some(Node::Link { len, .. }) => *len,
         }
     }
@@ -940,6 +952,9 @@ impl List {
                     let part = Node::Floats(xs.part(start..end));
                     out = out.append(&Self(Some(Rc::new(part))))?;
                 }
+                Node::Fields(xs) => {
+                    out = out.append(&xs.window(start, 1, end - start))?;
+                }
                 Node::Lines(lines) => {
                     let part = Chunk {
                         items: lines.values().clone(),
@@ -1016,6 +1031,7 @@ impl List {
             Some(Node::Floats(xs)) => xs.view(),
             Some(Node::Ints(xs)) => xs.view(),
             Some(Node::Lines(xs)) => xs.values(),
+            Some(Node::Fields(xs)) => xs.values(),
             Some(Node::Link { len, flat, .. }) => flat.get_or_init(|| {
                 let mut out = Vec::with_capacity(*len);
                 for leaf in self.leaves() {
@@ -1048,6 +1064,7 @@ impl fatal::Indexed for List {
 impl Node {
     fn read(&self, i: usize) -> Option<Value> {
         match self {
+            Self::Fields(xs) => Some(Value::Text(xs.get(i)?.into())),
             Self::Floats(xs) => xs.get(i).copied().map(Value::float),
             Self::Ints(xs) => xs.get(i).map(|&x| Value::Num(x.into())),
             _ => self.item(i).cloned(),
@@ -1059,6 +1076,7 @@ impl Node {
             Self::One(v) => (i == 0).then_some(v),
             Self::Leaf(xs) => xs.get(i),
             Self::Lines(xs) => (i < xs.len).then(|| &xs.values()[i]),
+            Self::Fields(xs) => (i < xs.len).then(|| &xs.values()[i]),
             Self::Ints(xs) => (i < xs.len()).then(|| &xs.view()[i]),
             Self::Floats(xs) => (i < xs.len()).then(|| &xs.view()[i]),
             Self::Link { flat, .. } => flat.get()?.get(i),

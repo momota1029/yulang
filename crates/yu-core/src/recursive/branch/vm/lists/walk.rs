@@ -127,11 +127,17 @@ impl Walks {
         }
         let mut boundary = |stop| {
             let mut offset = cursor.start;
-            for size in sizes.slice().get(cursor.next..stop)? {
-                let Value::Num(n) = size else {
-                    return None;
-                };
-                offset = offset.checked_add(usize::try_from(n).ok()?)?;
+            if let Node::Ints(super::Words::Stored(words)) = root.as_ref() {
+                for &n in words.get(cursor.next..stop)? {
+                    offset = offset.checked_add(usize::try_from(n).ok()?)?;
+                }
+            } else {
+                for size in sizes.slice().get(cursor.next..stop)? {
+                    let Value::Num(n) = size else {
+                        return None;
+                    };
+                    offset = offset.checked_add(usize::try_from(n).ok()?)?;
+                }
             }
             cursor.next = stop;
             cursor.start = offset;
@@ -185,6 +191,11 @@ impl Cursor {
                 Node::Leaf(items) => {
                     let v = items.get(offset)?.clone();
                     self.advance(i, &node, offset, items.len());
+                    return Some(v);
+                }
+                Node::Fields(fields) => {
+                    let v = Value::Text(fields.get(offset)?.into());
+                    self.advance(i, &node, offset, fields.len);
                     return Some(v);
                 }
                 Node::Lines(lines) => {

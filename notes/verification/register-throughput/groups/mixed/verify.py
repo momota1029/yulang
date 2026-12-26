@@ -33,6 +33,8 @@ def cases():
         ("blank-tabs", "\t", "k\tx\n \n\t\n \t \n", "[[k, x], [, ], [, ]]"),
         ("unicode", "・", "k・x\n犬・\n・あ", "[[k, x], [犬, ], [, あ]]"),
         ("combined", "e\u0301", "ke\u0301x\n🔑e\u0301猫", "[[k, x], [🔑, 猫]]"),
+        ("bare-cr", ",", "k,x\na\rb,1\r\n", "[[k, x], [a\rb, 1]]"),
+        ("joined-before-split", ",", "k,x\n \u0301a,7\nx,\u0301b,2", "[[k, x], [ \u0301a, 7], [x,\u0301b, 2]]"),
         ("multi", "::", "k::x::y\n1::::2\n::3::", "[[k, x, y], [1, , 2], [, 3, ]]"),
         ("quoted", ",", 'k,x\r\n" a,b ","a""b"\r\n"犬\r\n猫", 2', '[[k, x], [ a,b , a"b], [犬\r\n猫, 2]]'),
     ]:
@@ -101,9 +103,64 @@ def cases():
     yield "invalid-before-missing", source + required, "", "stats: invalid number in x at row 2\n"
     yield "missing-column", table("k,y\n1,bad\n") + required, "", "stats: unknown column x\n"
 
+    # Delimited validates the entire table before any later effect or lookup.
+    for name, text, use, reason in [
+        ("header-before-use", "x,x\n1\n", "say: builtin::length t", "duplicate column name"),
+        ("width-before-number", "k,x\na,bad\n\n \t\nb,1,2", required, "ragged table at row 2"),
+        ("width-before-name", "k,y\na,2\nb", required, "ragged table at row 2"),
+    ]:
+        yield name, table(text) + 'say "parsed"\n' + use, "", f"stats: {reason}\n"
+
+    # Named projection accepts a user-built list with duplicate names or
+    # unequal widths if the selected cell exists. Indexed projection validates.
+    for name, literal, err in [
+        ("no-rows", "[]", "stats: missing column names"),
+        ("empty-name-row", "[[]]", "stats: unknown column x"),
+        ("empty-data-row", '[["x"],[]]', "index 0 out of bounds for length 0"),
+    ]:
+        yield name, f'say: column "x" {literal}', "", err + "\n"
+    dup = 'my t = [["x","x"],["ignored","2"]]\n'
+    yield "last-name", dup + required, "[2.0]\n", ""
+    yield "indexed-duplicate", dup + "say: column_at 0 t", "", "stats: duplicate column name\n"
+    sliced = """my trim row = case row:
+    [_,..inner,_] -> inner
+    _ -> []
+my t = [["x","k","x","x"],["bad","A","1.50","bad"]].map trim
+say: required_column_at 1 t"""
+    yield "indexed-row-slices", sliced, "[1.5]\n", ""
+    ragged = """my rows = [[],["k","x"],["a","bad"],["b"],[]]
+my t = case rows:
+    [_,..inside,_] -> inside
+    _ -> []
+"""
+    yield "ragged-slice", ragged + 'say: column "k" t', "[a, b]\n", ""
+    yield "bounds-before-parse", ragged + required, "", "index 1 out of bounds for length 1\n"
+    yield "width-before-index", ragged + "say: column_at 2 t", "", "stats: ragged table at row 2\n"
+
+    source = table("k,x\nx,y\n1,2\n3,4\n5,6") + """my mid = case t:
+    [_,..inside,_] -> inside
+    _ -> []
+say: column "x" mid
+say: required_column_at 1 mid"""
+    yield "visible-header", source, "[1, 3]\n[2.0, 4.0]\n", ""
+
+    source = table("k,x,y\n猫,001.00,bad\n\n犬,-0,NA") + """my raw = column "x" t
+say: required_column_at 1 t
+my $copy = t
+&copy[1] = ["鳥","8","0"]
+say: column "x" $copy
+say raw
+say: column "x" t
+say t[1]"""
+    out = "[1.0, -0.0]\n[8, -0]\n[001.00, -0]\n[001.00, -0]\n[猫, 001.00, bad]\n"
+    yield "projection-snapshot", source, out, ""
+
     # Demand each private operation at a user site with both libraries in scope.
     source = table("k,x\na,1") + 'my f = factor: column "k" t\nmy col = numeric_column "x" t\n'
-    for op, args in [("str_levels", '["a"]'), ("str_numbers", '["1"]'), ("str_cells", '"a,1" ","')]:
+    for op, args in [
+        ("str_levels", '["a"]'), ("str_numbers", '["1"]'), ("str_cells", '"a,1" ","'),
+        ("str_required", '["1"]'), ("str_rows", '"a,1" ","'), ("str_project", "1 t"),
+    ]:
         yield op, source + f"say: builtin::{op} {args}", "", None
 
 

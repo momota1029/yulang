@@ -275,7 +275,8 @@ impl V {
     // even in a program that compares nominal elements elsewhere.
     pub(in super::super) fn may_call_element(&self) -> bool {
         matches!(self, Self::List(_, seq) if matches!(seq.storage(),
-            Sequence::One(_, Elements::Plain | Elements::Mixed)
+            Sequence::Rows(_)
+            | Sequence::One(_, Elements::Plain | Elements::Mixed)
             | Sequence::Flat(_, Elements::Plain | Elements::Mixed)))
     }
 
@@ -384,7 +385,7 @@ impl Sequence {
             Self::One(_, kind) | Self::Flat(_, kind) => *kind,
             Self::Prefix { source, .. } => source.kind(),
             Self::Packed(xs) => xs.kind(),
-            Self::Block(_) | Self::Range { .. } => Elements::Plain,
+            Self::Block(_) | Self::Rows(_) | Self::Range { .. } => Elements::Plain,
         }
     }
 
@@ -394,6 +395,7 @@ impl Sequence {
             Self::Prefix { end, .. } => *end,
             Self::Flat(xs, _) => xs.len(),
             Self::Block(xs) => xs.len(),
+            Self::Rows(xs) => xs.len(),
             Self::Packed(xs) => xs.len(),
             Self::Range { len, .. } => *len,
         }
@@ -406,6 +408,7 @@ impl Sequence {
             Self::Flat(xs, _) => xs.get(i).cloned().ok_or(Invalid),
             Self::Block(xs) => xs.get(i).cloned().map(V::pack).ok_or(Invalid),
             Self::Packed(xs) => xs.get(i),
+            Self::Rows(xs) => xs.row(i),
             Self::Range { first, len } if i < *len => {
                 if let Ok(x) = i64::try_from(first)
                     && let Ok(i) = i64::try_from(i)

@@ -55,62 +55,67 @@ pub(super) fn split(text: &Arc<str>, sep: &str) -> List {
 
 // None denotes the original, undivided string, including an empty separator.
 pub(crate) fn parts(text: &str, sep: &str) -> Option<Vec<Value>> {
-    split_with(text, sep, |s| Value::Text(s.into()))
+    let mut fields = Vec::new();
+    split_with(text, sep, |s| fields.push(Value::Text(s.into()))).then_some(fields)
+}
+
+#[cfg(feature = "syntax")]
+pub(crate) fn cells(text: &str, sep: &str) -> Vec<Value> {
+    let mut fields = Vec::new();
+    each_cell(text, sep, |s| fields.push(Value::Text(s.into())));
+    fields
 }
 
 // The unquoted reader skips a blank line only without a separator.
-// Each retained row has at least one field. Trim borrowed slices before
-// allocating their final text values.
+// The single-row and rectangular readers share both boundary rules.
 #[cfg(feature = "syntax")]
-pub(crate) fn cells(text: &str, sep: &str) -> Vec<Value> {
-    let part = |s: &str| Value::Text(trim(s, Op::Trim).into());
-    if let Some(fields) = split_with(text, sep, part) {
-        return fields;
-    }
-    let value = trim(text, Op::Trim);
-    if value.is_empty() && !sep.is_empty() {
-        Vec::new()
-    } else {
-        vec![Value::Text(value.into())]
+pub(super) fn each_cell<'a>(text: &'a str, sep: &str, mut emit: impl FnMut(&'a str)) {
+    if !split_with(text, sep, |s| emit(trim(s, Op::Trim))) {
+        let value = trim(text, Op::Trim);
+        if !value.is_empty() || sep.is_empty() {
+            emit(value);
+        }
     }
 }
 
-fn split_with(text: &str, sep: &str, part: impl Fn(&str) -> Value) -> Option<Vec<Value>> {
+// Emit all fields if at least one complete separator is found.
+fn split_with<'a>(text: &'a str, sep: &str, mut emit: impl FnMut(&'a str)) -> bool {
     if sep.is_empty() {
-        return None;
+        return false;
     }
     if let [byte] = sep.as_bytes() {
         let delimiter = char::from(*byte);
         if !text.contains(delimiter) {
-            return None;
+            return false;
         }
         if (*byte == b'\n' && !text.contains('\r'))
             || (text.is_ascii() && (!matches!(byte, b'\r' | b'\n') || !text.contains("\r\n")))
         {
-            return Some(text.split(delimiter).map(part).collect());
+            text.split(delimiter).for_each(emit);
+            return true;
         }
     } else {
         if !text.contains(sep) {
-            return None;
+            return false;
         }
         if text.is_ascii() && !text.contains('\r') {
-            return Some(text.split(sep).map(part).collect());
+            text.split(sep).for_each(emit);
+            return true;
         }
     }
-    let mut parts = Vec::new();
     let mut start = 0;
     for at in matches_at_boundaries(text, sep) {
         if at >= start {
-            parts.push(part(&text[start..at]));
+            emit(&text[start..at]);
             start = at + sep.len();
         }
     }
-    if parts.is_empty() {
+    if start == 0 {
         // A byte match inside a grapheme was not a separator.
-        return None;
+        return false;
     }
-    parts.push(part(&text[start..]));
-    Some(parts)
+    emit(&text[start..]);
+    true
 }
 
 pub(crate) fn trim(text: &str, op: Op) -> &str {

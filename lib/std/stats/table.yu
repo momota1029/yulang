@@ -5,9 +5,17 @@ use std::stats::group::*
 pub delimited(separator: str, text: str) =
     if separator == "" or separator.contains "\n" or separator.contains "\r" or separator.contains "\"":
         builtin::abort "stats: invalid field separator"
-    my table = delimited_rows separator (strip_bom text)
-    check_table table
-    table
+    my body = strip_bom text
+    // A nonempty result has already checked every row width. Keep
+    // header checks and all errors in their original Yulang order.
+    my rows = builtin::str_rows body separator
+    if builtin::length rows > 0:
+        check_table [rows[0]]
+        rows
+    else:
+        my table = delimited_rows separator body
+        check_table table
+        table
 
 our strip_bom(text: str) =
     my bom = builtin::bytes_to_utf8_lossy [239,187,191]
@@ -149,15 +157,20 @@ pub required_column_at index table = required_column (indexed_names [index] tabl
 
 pub column(name: str, table: list (list str)) =
     my pos = column_index name table
-    my take a i = a+[table[i][pos]]
-    (1..<builtin::length table).fold [] take
+    my fields = builtin::str_project pos table
+    if builtin::length fields == builtin::length table - 1: fields
+    else:
+        // A caller can supply an arbitrary (even ragged) list.
+        my take a i = a+[table[i][pos]]
+        (1..<builtin::length table).fold [] take
 
 our is_missing(s: str) = s == "" or s == "NA"
 
 // Blank and NA cells are missing. Zero is only a placeholder at those
 // positions. Malformed values are errors even in partially missing rows.
-pub numeric_column name table =
-    my fields = column name table
+pub numeric_column name table = numeric_fields name: column name table
+
+my numeric_fields name (fields: list str) =
     // An empty pair on a nonempty input requests full decimal parsing.
     // Keep the original order, row numbers and diagnostics on that path.
     my (values,present) = builtin::str_numbers fields
@@ -181,10 +194,15 @@ my parse_column name (fields: list str) =
     {values:xs, present:mask}
 
 pub required_column name table =
-    my col = numeric_column name table
-    for present in col.present:
-        if not present: builtin::abort "stats: missing value in %{name}"
-    col.values
+    my fields = column name table
+    my values = builtin::str_required fields
+    if builtin::length values == builtin::length fields: values
+    else:
+        // Parse every value before diagnosing a missing field.
+        my col = numeric_fields name fields
+        for present in col.present:
+            if not present: builtin::abort "stats: missing value in %{name}"
+        col.values
 
 pub complete_cases(masks: list (list bool)) =
     my k = builtin::length masks

@@ -12,6 +12,7 @@ pub(super) mod dense;
 mod packed;
 mod products;
 mod render;
+mod rows;
 use crate::effect::nominal::syntax::script::product::Rendering;
 mod text;
 
@@ -62,6 +63,7 @@ pub(super) enum Sequence {
     Prefix { source: Rc<Sequence>, end: usize },
     Packed(packed::Packed),
     Block(crate::recursive::branch::lists::TextBlock),
+    Rows(Rc<rows::Rows>),
     Range { first: BigInt, len: usize },
 }
 
@@ -523,6 +525,7 @@ impl V {
                         step(v);
                     }
                     Sequence::Block(_)
+                    | Sequence::Rows(_)
                     | Sequence::Packed(_)
                     | Sequence::Range { .. }
                     | Sequence::Prefix { .. } => {

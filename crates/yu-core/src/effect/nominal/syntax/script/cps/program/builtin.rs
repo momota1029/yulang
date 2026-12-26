@@ -31,8 +31,7 @@ impl Builtin {
     pub fn arity(self) -> usize {
         match self {
             Self::Length | Self::Abort | Self::Vector | Self::Matrix => 1,
-            Self::Native(Op::SliceRange) => 2,
-            Self::Native(op) => op.signature().0.len(),
+            Self::Native(op) => op.source_arity(),
             Self::Dot | Self::Qr => 2,
         }
     }

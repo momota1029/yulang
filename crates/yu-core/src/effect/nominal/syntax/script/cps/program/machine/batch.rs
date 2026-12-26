@@ -182,7 +182,10 @@ impl<'a> Source<'a> {
                 let skip = *offset as usize;
                 let end = seq.len();
                 match seq.storage() {
-                    Sequence::One(..) | Sequence::Block(..) | Sequence::Prefix { .. } => None,
+                    Sequence::One(..)
+                    | Sequence::Block(..)
+                    | Sequence::Rows(_)
+                    | Sequence::Prefix { .. } => None,
                     Sequence::Packed(v) => {
                         let (base, words) = v.vector()?;
                         let xs = words.get(skip..end)?;
