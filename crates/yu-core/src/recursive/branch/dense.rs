@@ -95,7 +95,7 @@ pub(crate) fn product(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize)
     #[cfg(target_arch = "x86_64")]
     let start = if n >= 8 && k >= 8 && out.len() / n >= 4 && std::is_x86_feature_detected!("avx") {
         // SAFETY: the CPU supports all instructions emitted in tiles.
-        unsafe { tiles(out, a, b, k, n) }
+        unsafe { tiles::<false>(out, a, b, k, n) }
     } else {
         0
     };
@@ -136,13 +136,38 @@ pub(crate) fn product(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize)
     }
 }
 
+// Fill the lower triangle of a zeroed n by n matrix with row dots.
+// The caller checks finiteness before mirroring it. A false return
+// leaves the output untouched for the ordinary rectangular product.
+pub(crate) fn lower_gram(out: &mut [f64], a: &[f64], k: usize, n: usize) -> bool {
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = (out, a, k, n);
+    #[cfg(target_arch = "x86_64")]
+    if n >= 8 && std::is_x86_feature_detected!("avx") {
+        let full = n / 8 * 8;
+        // SAFETY: the CPU supports the AVX tile kernel. Its only
+        // allocation precedes the first write.
+        if unsafe { tiles::<true>(&mut out[..full * n], a, a, k, n) } == 0 {
+            return false;
+        }
+        for i in full..n {
+            let row = &a[i * k..(i + 1) * k];
+            for (dst, other) in out[i * n..=i * n + i].iter_mut().zip(a.chunks_exact(k)) {
+                *dst = dot(row, other);
+            }
+        }
+        return true;
+    }
+    false
+}
+
 // Four rows by eight columns give eight independent four-double AVX
 // accumulators. Pack a narrow panel once for all row groups to avoid
 // a full row stride between successive loads. Each cell still receives
 // all k terms in order, with a rounding after each multiply and add.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx")]
-fn tiles(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize) -> usize {
+fn tiles<const GRAM: bool>(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize) -> usize {
     const PANEL: usize = 256;
     let end = n / 8 * 8;
     let mut panel = Vec::<[f64; 8]>::new();
@@ -154,13 +179,22 @@ fn tiles(out: &mut [f64], a: &[f64], b: &[f64], k: usize, n: usize) -> usize {
         let block = &b[first * n..last * n];
         for j in (0..end).step_by(8) {
             panel.clear();
-            panel.extend(
-                block
-                    .chunks_exact(n)
-                    .map(|ys| *ys[j..].first_chunk::<8>().unwrap()),
-            );
-            let mut rows = out.chunks_exact_mut(n);
-            let mut left = a.chunks_exact(k);
+            let skip = if GRAM {
+                // Pack eight original rows as columns. Skip whole
+                // output tiles above the diagonal.
+                let group = &b[j * k..(j + 8) * k];
+                panel.extend((first..last).map(|i| std::array::from_fn(|r| group[r * k + i])));
+                j
+            } else {
+                panel.extend(
+                    block
+                        .chunks_exact(n)
+                        .map(|ys| *ys[j..].first_chunk::<8>().unwrap()),
+                );
+                0
+            };
+            let mut rows = out[skip * n..].chunks_exact_mut(n);
+            let mut left = a[skip * k..].chunks_exact(k);
             while rows.len() >= 4 {
                 let y: [&mut [f64; 8]; 4] =
                     std::array::from_fn(|_| rows.next().unwrap()[j..].first_chunk_mut().unwrap());

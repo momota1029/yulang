@@ -133,3 +133,32 @@ fn panel_edges_keep_the_scalar_product_bits() {
         }
     }
 }
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn lower_gram_preserves_row_dot_bits_through_the_border() {
+    if !std::is_x86_feature_detected!("avx") {
+        return;
+    }
+    for n in [8, 9, 12, 15, 16, 19] {
+        for k in [8, 255, 256, 257, 513] {
+            let mut a: Vec<_> = (0..n * k)
+                .map(|i| ((i * 617 + 31) % 1999) as f64 / 97.0 - 10.0)
+                .collect();
+            a[..2 * k].fill(-0.0);
+            a[0] = -1.0;
+            a[1] = 1.0 + f64::EPSILON;
+            a[k] = 1.0;
+            a[k + 1] = 1.0 - f64::EPSILON;
+            let mut out = vec![0.0; n * n];
+            assert!(lower_gram(&mut out, &a, k, n));
+            for (i, x) in a.chunks_exact(k).enumerate() {
+                for (j, y) in a.chunks_exact(k).take(i + 1).enumerate() {
+                    let bits = out[i * n + j].to_bits();
+                    assert_eq!(bits, dot(x, y).to_bits(), "n={n}, k={k}, ({i},{j})");
+                    assert_eq!(bits, dot(y, x).to_bits(), "n={n}, k={k}, ({j},{i})");
+                }
+            }
+        }
+    }
+}

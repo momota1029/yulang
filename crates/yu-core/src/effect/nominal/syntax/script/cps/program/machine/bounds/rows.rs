@@ -56,24 +56,35 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 fn multiply(a: &[i64], b: &[i64], k: usize, m: usize, n: usize) -> Option<V> {
     let a = value::dense::float_slice(a)?;
     let b = value::dense::float_slice(b)?;
-    // Transpose once. Each column now presents the operands in the
-    // same order as the original row, including at tile edges.
-    let mut right = Vec::new();
-    right.try_reserve_exact(b.len()).ok()?;
-    for j in 0..k {
-        right.extend(b[j..].iter().step_by(k).copied());
-    }
     let mut result = Vec::new();
     result.try_reserve_exact(m * n).ok()?;
     result.resize(m * n, 0.0);
-    // Check between groups of complete tiles. An early failure must
-    // not speculate an entire large product before replaying the map.
-    // Each group has at most 4 * MAX_CELLS multiply/add pairs.
-    let rows = 4 * (lanes::MAX_CELLS / right.len());
-    for (dst, src) in result.chunks_mut(rows * n).zip(a.chunks(rows * k)) {
-        dense::product(dst, src, &right, k, n);
-        if !dst.iter().all(|v| v.is_finite()) {
-            return None;
+    // A single speculative group may perform at most 4 * MAX_CELLS
+    // multiply/add pairs. Keep the ordinary grouped path above that.
+    let rows = 4 * (lanes::MAX_CELLS / b.len());
+    if m <= rows && std::ptr::eq(a, b) && dense::lower_gram(&mut result, a, k, n) {
+        // Swapping the factors preserves each finite product, including
+        // signed zero. The addition order is identical for both dots.
+        for i in 0..n {
+            for j in 0..=i {
+                let value = result[i * n + j];
+                if !value.is_finite() {
+                    return None;
+                }
+                result[j * n + i] = value;
+            }
+        }
+    } else {
+        let mut right = Vec::new();
+        right.try_reserve_exact(b.len()).ok()?;
+        for j in 0..k {
+            right.extend(b[j..].iter().step_by(k).copied());
+        }
+        for (dst, src) in result.chunks_mut(rows * n).zip(a.chunks(rows * k)) {
+            dense::product(dst, src, &right, k, n);
+            if !dst.iter().all(|v| v.is_finite()) {
+                return None;
+            }
         }
     }
     let words = result.into_iter().map(|v| v.to_bits() as i64).collect();
