@@ -17,16 +17,45 @@ fn literal(name: &str) -> bool {
     )
 }
 
-/// Count an environment on its own line or inside a grouping command
-/// such as \resizebox or \pushQED. Skip escaped control symbols and
-/// comments. An inline matrix can open and close on the same line.
-fn line_depth<'a>(line: &'a str, levels: &mut Vec<&'a str>) -> usize {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope<'a> {
+    Environment(&'a str),
+    Group,
+}
+
+/// A group can span lines inside an environment and vice versa. Only
+/// leading closes change this line's margin. Skip escaped symbols,
+/// comments and literal text even when they contain apparent delimiters.
+fn line_depth<'a>(line: &'a str, levels: &mut Vec<Scope<'a>>) -> usize {
     let mut depth = levels.len();
     let mut rest = line.trim_start_matches([' ', '\t']);
     let mut leading = true;
-    while let Some(at) = rest.find(['%', '\\']) {
+    // The drawing writer emits a path's moves and segments on their
+    // own lines. They belong to the path, one level below its command.
+    if levels.last() == Some(&Scope::Environment("tikzpicture"))
+        && (rest.starts_with('(') || rest.starts_with("-- ") || rest.starts_with(".. controls "))
+    {
+        depth += 1;
+    }
+    while let Some(at) = rest.find(['%', '\\', '{', '}']) {
         leading &= rest[..at].trim().is_empty();
         rest = &rest[at..];
+        if let Some(tail) = rest.strip_prefix('{') {
+            levels.push(Scope::Group);
+            leading = false;
+            rest = tail;
+            continue;
+        }
+        if let Some(tail) = rest.strip_prefix('}') {
+            if levels.last() == Some(&Scope::Group) {
+                levels.pop();
+                if leading {
+                    depth = levels.len();
+                }
+            }
+            rest = tail;
+            continue;
+        }
         let Some(tail) = rest.strip_prefix('\\') else {
             break;
         };
@@ -65,12 +94,12 @@ fn line_depth<'a>(line: &'a str, levels: &mut Vec<&'a str>) -> usize {
         };
         rest = after;
         if word == "begin" {
-            levels.push(env);
+            levels.push(Scope::Environment(env));
             leading = false;
             if literal(env) {
                 break;
             }
-        } else if levels.last() == Some(&env) {
+        } else if levels.last() == Some(&Scope::Environment(env)) {
             levels.pop();
             if leading {
                 depth = levels.len();
@@ -81,11 +110,13 @@ fn line_depth<'a>(line: &'a str, levels: &mut Vec<&'a str>) -> usize {
 }
 
 pub(super) fn document(out: &mut String, body: &str) {
-    let mut levels: Vec<&str> = Vec::new();
+    let mut levels = Vec::new();
     let start = out.len();
     let mut blank = false;
     for line in body.split_inclusive('\n') {
-        if let Some(&env) = levels.last().filter(|env| literal(env)) {
+        if let Some(&Scope::Environment(env)) = levels.last()
+            && literal(env)
+        {
             // Do not reindent verbatim content or its end marker.
             if line
                 .trim_start()
@@ -93,7 +124,7 @@ pub(super) fn document(out: &mut String, body: &str) {
                 .and_then(|s| s.split_once('}'))
                 .is_some_and(|(name, _)| name == env)
             {
-                levels.pop();
+                line_depth(line, &mut levels);
             }
             out.push_str(line);
             continue;
@@ -159,6 +190,35 @@ Next.";
 \end{proof}
 Next.";
         for input in [body, expected] {
+            let mut out = String::new();
+            document(&mut out, input);
+            assert_eq!(out, expected);
+        }
+    }
+
+    #[test]
+    fn multiline_arguments_and_tikz_segments_keep_their_own_level() {
+        let expected = r"\begin{frame}
+  \resizebox{\linewidth}{!}{%
+    \begin{tikzpicture}
+      \path[draw={rgb,255:red,1;green,2;blue,3}]
+        (0,0)
+        -- (1,2)
+        .. controls (3,4) and (5,6) .. (7,8);
+      \node at (0,0) {\{ \verb*+}+ \}}; % {
+    \end{tikzpicture}%
+  }
+  \textbf{\emph{%
+      Two levels.
+  }} More.
+\end{frame}
+Next.";
+        let flat = expected
+            .lines()
+            .map(str::trim_start)
+            .collect::<Vec<_>>()
+            .join("\n");
+        for input in [&flat[..], expected] {
             let mut out = String::new();
             document(&mut out, input);
             assert_eq!(out, expected);
