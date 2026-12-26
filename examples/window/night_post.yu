@@ -1,0 +1,149 @@
+use std::game::*
+
+// Fly through the five beacon gaps. One snapshot per 10 ms of flight.
+my gates = [210,130,270,160,250]
+my spacing = 120
+my goal = builtin::length gates
+my duration = spacing*goal
+my gap = 42
+struct flight {tick:int, y:int, tilt:int, score:int, done:bool}
+my origin = flight {tick:0,y:210,tilt:0,score:0,done:false}
+enum page = title | flying | result_page
+use page::*
+
+my start() = timeline(duration+1,origin)
+my $log = start()
+my $paused = false
+my $replay = false
+my $carry = 0
+
+my fly(p:flight, dy:int) =
+    my tick = p.tick+1
+    my altitude = p.y+dy
+    my y = if altitude < 74: 74 else if altitude > 326: 326 else: altitude
+    my crossing = tick == spacing*(p.score+1)
+    my center = gates[p.score]
+    my hit = crossing and (y < center-gap or y > center+gap)
+    my score = if crossing and not hit: p.score+1 else: p.score
+    flight {tick,y,tilt:dy*6,score,done:hit or score == goal}
+
+my update(f:game_frame) =
+    if pressed f "r":
+        &log = replay_start $log
+        &carry = 0
+        &paused = false
+        &replay = true
+    else if held f "left" or pressed f "left":
+        my count = if f.steps == 0 and pressed f "left": 1 else: f.steps*2
+        for _ in 0..<count: &log = rewind $log
+        &carry = 0
+        &paused = false
+        &replay = false
+    else:
+        if pressed f "p": &paused = not $paused
+        my speed = if $paused: 0 else if held f "s": 25 else: 100
+        my clock = time_scale f.steps speed $carry
+        &carry = clock.carry
+        my dy = if held f "up": -2 else if held f "down": 2 else: 0
+        for _ in 0..<clock.steps:
+            if $replay:
+                &log = replay_step $log
+            else:
+                my prev = $log.current
+                if prev.done: last
+                my now = fly prev dy
+                if now.score > prev.score: tone(760,80)
+                else if now.done: tone(160,160)
+                &log = remember $log now
+        if builtin::length $log.future == 0: &replay = false
+
+my night = ink 20 24 57
+my dusk = ink 38 46 94
+my violet = ink 72 81 154
+my cloud = ink 134 162 225
+my mint = ink 99 236 210
+my cream = ink 255 244 212
+my gold = ink 255 185 85
+my coral = ink 253 107 99
+my label x y size color s = text_at(size=size,ink=color,align="start",pt(x,y),s)
+my box color x y w h = fill color: rect(pt x y,pt(x+w,y+h))
+my palette = [("w",cream),("b",mint),("r",coral),("y",gold)]
+my craft = [
+    pixels palette ["...rr......","....rwww...","..wwwwbbww.","yyrrwwwwwww","...bbbbbb..","....rr.....","...rr......"],
+    pixels palette ["....rr.....","....rwww...","..wwwwbbww.",".yrrwwwwwww","...bbbbbb..","....rr.....","....rr....."]
+]
+my plane x y size angle ms =
+    sprite_at(zoom=size,angle=angle,pt x y,animation_frame ms 120 craft)
+
+my sky f =
+    background f night
+    fill cream: circle(pt 580 122,44)
+    fill night: circle(pt 565 109,42)
+    for p in [pt 70 80,pt 136 100,pt 262 72,pt 402 148,pt 455 98,pt 630 220,pt 670 76,
+              pt 307 208,pt 42 192,pt 370 236,pt 688 176,pt 502 64,pt 450 212]:
+        fill cloud: rect(p,offset p 3 3)
+    fill ink(53,59,121): polygon [pt 0 300,pt 100 244,pt 171 289,pt 270 256,pt 380 319,
+                        pt 520 218,pt 546 240,pt 588 210,pt 720 302,pt 720 360,pt 0 360]
+    fill dusk: polygon [pt 0 250,pt 190 332,pt 306 280,pt 420 310,
+                        pt 508 268,pt 603 305,pt 720 246,pt 720 360,pt 0 360]
+
+my course(f:game_frame) =
+    my p = $log.current
+    my x = p.tick*2
+    my cam = scroll(follow(f,pt x 210),180,0)
+    with_camera cam:
+        for i in 0..<goal:
+            my gx = (i+1)*spacing*2
+            my y = gates[i]
+            if gx > x-210 and gx < x+570:
+                my color = if i < p.score: mint else: gold
+                box(violet,gx-4,50,8,y-gap-50)
+                box(violet,gx-4,y+gap,8,350-y-gap)
+                box(color,gx-13,y-gap-7,26,7)
+                box(color,gx-13,y+gap,26,7)
+                paint pen(width=3,color): circle(pt gx y,12)
+        plane(x,p.y,4,p.tilt,p.tick*10)
+    box night 0 0 720 50
+    label 22 27 19 cream "NIGHT POST"
+    label 282 27 16 gold: "BEACONS    " + p.score.show + " / " + goal.show
+    my mode = if p.done: "END"
+    else if held f "left": "REWIND"
+    else if $paused: "PAUSED"
+    else if $replay: "REPLAY"
+    else if held f "s": "SLOW"
+    else: "LIVE"
+    label 602 27 16 mint mode
+    box night 0 350 720 70
+    box dusk 24 360 672 4
+    if p.tick > 0: box(mint,24,360,672*p.tick/duration,4)
+    label 24 391 15 cream "Up / Down   Fly       P   Pause       S   Slow       Left   Rewind       R   Replay"
+
+scenes 720 420 title: \(f,scene) ->
+    sky f
+    case scene:
+        title ->
+            label 66 136 48 cream "NIGHT POST"
+            label 68 188 20 mint "Fly through all five beacons."
+            label 68 226 17 cloud "Up and Down steer your plane."
+            plane(520,202,8,-10,f.time_ms)
+            label 68 383 19 gold "SPACE    Start flight"
+            if pressed f "space": flying else: title
+        flying ->
+            update f
+            course f
+            if $log.current.done: result_page else: flying
+        result_page ->
+            if pressed f "space":
+                &log = start()
+                &carry = 0
+                &paused = false
+                &replay = false
+            else if pressed f "r" or pressed f "left" or held f "left":
+                update f
+            course f
+            if $log.current.done:
+                box night 112 130 496 135
+                label 148 172 28 cream: if $log.current.score == goal: "Mail delivered!" else: "Missed a beacon"
+                label 148 223 16 gold "SPACE   Retry       LEFT   Rewind       R   Replay"
+                result_page
+            else: flying

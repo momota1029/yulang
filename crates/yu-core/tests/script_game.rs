@@ -334,3 +334,64 @@ say: replay_start($log).current.x"#,
     );
     assert_eq!(output, "2\ntrue\n2\n");
 }
+
+#[test]
+fn night_post_replays_silently_then_rewinds_and_finishes_on_a_different_route() {
+    let mut frame = 0;
+    let mut sounds = Vec::new();
+    let finished = Rc::new(Cell::new(false));
+    let done = finished.clone();
+    play(
+        include_str!("../../../examples/window/night_post.yu"),
+        move |request| {
+            match request {
+                "open 720 420" => (),
+                "frame" if frame == 190 => return "closed".into(),
+                "frame" => return (frame * 50).to_string(),
+                "hover" | "poll" => return "-1 -1".into(),
+                "keys" => {
+                    return match frame {
+                        0 | 189 => "\tspace\tspace",
+                        1 | 2 => "\tp\tp",
+                        3 => "s\ts\t",
+                        4 | 104..=107 => "left\t\t",
+                        54 => "\tr\tr",
+                        108..=115 | 140..=150 => "up\t\t",
+                        116..=129 | 164..=172 => "down\t\t",
+                        _ => "\t\t",
+                    }
+                    .into();
+                }
+                voice if voice.starts_with("tone ") => sounds.push(frame),
+                "close" => {
+                    assert_eq!(frame, 190);
+                    assert_eq!(sounds, [28, 52, 115, 139, 163, 187]);
+                    done.set(true);
+                }
+                picture => {
+                    assert!(picture.starts_with("present 720.0 420.0\t"));
+                    let expected = match frame {
+                        0 => "Start flight",
+                        1 => "PAUSED",
+                        3 => "SLOW",
+                        4 | 104 => "REWIND",
+                        28 => "BEACONS    1 / 5",
+                        53 | 103 => "Missed a beacon",
+                        54 | 78 => "REPLAY",
+                        115 => "BEACONS    2 / 5",
+                        188 => "Mail delivered!",
+                        189 => "BEACONS    0 / 5",
+                        _ => "NIGHT POST",
+                    };
+                    assert!(
+                        picture.contains(expected),
+                        "frame {frame} expected {expected}"
+                    );
+                    frame += 1;
+                }
+            }
+            String::new()
+        },
+    );
+    assert!(finished.get());
+}

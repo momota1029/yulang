@@ -59,6 +59,70 @@ Esc は終了用。ウィンドウが非アクティブになると押してい�
 結果の `steps` 回だけ `step_seconds` 秒ずつ更新し、`carry_ms` を次回に渡す。
 [CHIMES](chimes.yu) はこの形で物理を進め、入力と表示を自分で組み立てている。
 
+## 夜の空を飛ぶ
+
+[![NIGHT POST で一つ目の目印をくぐり、二つ目の高さまで上昇した飛行機](night_post.png)](night_post.yu)
+
+[NIGHT POST](night_post.yu) は夜の山あいを飛び、五つの目印をくぐるゲームである。
+飛行機の中心が上下の明かりの間を通るように操縦する。失敗したら、手前まで巻き戻して別の飛び方を試せる。
+
+| 操作 | キー |
+| --- | --- |
+| 出発する。結果画面からは最初から遊び直す | Space |
+| 上昇する、下降する | ↑、↓ |
+| 一時停止する、再開する | P |
+| 押している間だけ速度を 1/4 にする | S |
+| 押している間は巻き戻し、離した位置から操縦を再開する | ← |
+| 記録の先頭から無音で再生する | R |
+
+### 絵を動かす
+
+`pixels` は同じ長さの文字列を行として読み、パレットにある一文字を一画素にする。
+`.` は透明である。例えば、次の二枚を `game` の外で作っておく。
+
+```yulang
+my palette = [("x",ink 99 236 210)]
+my wings = [pixels palette ["x.x",".x."], pixels palette [".x.","x.x"]]
+```
+
+描画中に `sprite_at(zoom=6,angle=15,pt 80 90,animation_frame f.time_ms 120 wings)`
+を呼ぶと、120 ミリ秒ごとにコマが替わる。画像の中心が (80, 90) に来る。
+倍率は正の数、角度は時計回りを正とする度数である。停止中や巻き戻し中に絵の動きも
+合わせるには、窓の経過時間の代わりに飛行記録に含めた時刻を渡す。
+
+`follow f target` は対象のワールド座標を画面中央に置くカメラを返す。
+`follow(zoom=2,f,target)` で倍率を変え、`scroll cam 180 0` で中心を右に 180 動かせる。
+`with_camera cam:` の下に地形や飛行機を描き、その外に得点や操作説明を描く。
+`on_screen cam p` はワールドの点を画面の点に、`in_world cam p` はクリック位置などを
+ワールドの点に変換する。線幅と文字の大きさは一定である。
+
+### 場面と時間を切り替える
+
+`scenes 720 420 title: \(f,scene) ->` の本体で一枚を描き、次に表示する場面を返す。
+場面の型はゲームごとに決める。作例では列挙型 `page` の値を `case` で分け、
+飛行中も結果の表示中も、同じ窓と飛行記録を使う。
+
+`time_scale f.steps percent carry` は更新回数 `steps` と次回に渡す端数 `carry` を返す。
+初回の端数は 0。速度は通常が 100、一時停止が 0、1/4 速が 25 である。
+
+| 操作 | 戻り値 |
+| --- | --- |
+| `timeline limit initial` | 初期値を含めて最大 `limit` 件を保持する履歴 |
+| `remember h state` | 新しい値を加えた履歴。巻き戻した後はその先の記録を置き換える |
+| `rewind h` | 一つ前の値に戻った履歴。先頭で止まる |
+| `replay_start h` | 保持している最初の値に戻った履歴 |
+| `replay_step h` | 記録を一つ先に進めた履歴。末尾で止まる |
+
+どの操作も新しい履歴を返す。`h.current` で今の値を読む。
+作例では 10 ミリ秒ごとに位置、傾き、得点、終了判定を保存する。
+リプレイは保存した値を描くので、過去の入力を処理したり得点の音を鳴らしたりしない。
+
+履歴にはゲームで定義した構造体も保存できる。現在の処理系では、別の構造体のフィールドに
+`log:history flight` と直接型を書くと `Unsupported(TypeExpression)` になる。
+作例では履歴を単独の変数に置いている。ほかの値とまとめる場合は、
+`struct route 'a {log:'a, carry:int, paused:bool, replay:bool}` のように履歴の型を引数に取り、
+`timeline` の結果から推論させる。
+
 ## 軌道を比べる、点を結ぶ
 
 [![CHIMES で左から落とす紫の実線と、右から落とす水色の破線を比較する](chimes.png)](chimes.yu)
@@ -92,6 +156,7 @@ Esc は終了用。ウィンドウが非アクティブになると押してい�
 ```sh
 cargo build --locked -p yu-core --features window --bin yulang
 target/debug/yulang examples/window/tap.yu
+target/debug/yulang examples/window/night_post.yu
 target/debug/yulang examples/window/chimes.yu
 target/debug/yulang examples/window/paperbeat.yu
 ```

@@ -418,6 +418,8 @@ PDF、HTML、ライブプレビューに同じ原稿を使える。
 
 [`std::game` で最初のゲームを書く](window/README.md#最初のゲームを書く)。
 [TAP](window/tap.yu) はフレームごとの入力、物理、当たり判定、効果音を一つのファイルで扱う。
+[NIGHT POST](window/night_post.yu) はキーボードで飛行機を操り、失敗したところまで巻き戻して遊び直せる。
+スプライト、カメラ、シーンと時間の扱いは[作例の解説](window/README.md#夜の空を飛ぶ)を参照。
 [GPUI の窓で遊ぶ PAPER BEAT](window/README.md) では、点を押すと線の色が変わる。
 [CHIMES](window/chimes.yu) では、二つの予測軌道を比べながら球を落として五つのピンを鳴らす。
 重力と反発を計算し、衝突の速さと位置から音量と左右のバランスを決める。
