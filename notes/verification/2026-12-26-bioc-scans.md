@@ -3,7 +3,9 @@
 [範囲のメモ](../ideas/2026-12-26-bioc-coverage.md)に挙げた行列操作の比較。
 基点は `0286b8c8977f35409da1675e71c2b47a5f8432e1`。候補のライブラリは
 [疎行列](../../lib/std/bioc/sparse.yu)と[遅延行列](../../lib/std/bioc/delayed.yu)だけを差し替えた。
-他の注釈・作図機能は計測に含めていない。
+他の注釈・作図機能は計測に含めていない。ここに掲載した `bioc_scans.py` と同時に取り込んだ
+`delayed.yu` には後述の修正も含まれる。その版で最初の比較を再実行すると、
+`delayed` も修正後の処理を通る。
 
 ## 何を減らすか
 
@@ -66,15 +68,35 @@ python3 -B tools/script-time/bioc_scans.py "$before" "$after" --cpu 9
 - 修正側は `(m.fold_row_blocks 7 0.0 collect,m.fold_col_blocks 5 0.0 collect)` を返す。
   両方とも `(786432.0, 786432.0)` を各回で検査した。
 
+基点の Git オブジェクトと修正後の `release` ディレクトリ（`$after`）から、
+同じ組を返す検査用のスクリプトを作れる。
+
 ```sh
+tmp=$(mktemp -d)
 PYTHONPATH=tools/script-time python3 -B - "$after" "$tmp" <<'PY'
+import subprocess
 import sys
 from pathlib import Path
+from bioc_scans import examples
 from compare import compile_worker
-compile_worker(Path(sys.argv[1]), Path(sys.argv[2]) / "paired", "worker.rs")
+
+def base(path):
+    return subprocess.check_output(["git", "show", "0286b8c897:" + path], text=True)
+
+out = Path(sys.argv[2])
+common = next(s for name, s, _ in examples() if name == "delayed").split("say:", 1)[0]
+pos = next(s for s in base("lib/std/bioc.yu").splitlines() if s.startswith("our positions("))
+src = base("lib/std/bioc/delayed.yu")
+old = pos.replace("our ", "my ", 1) + "\n"
+old += src[src.index("my fold_blocks "):src.index("my validate_selection ")]
+(out / "old.yu").write_text(common + old +
+    "(fold_blocks true 7 0.0 collect m,fold_blocks false 5 0.0 collect m)\n")
+(out / "new.yu").write_text(common +
+    "(m.fold_row_blocks 7 0.0 collect,m.fold_col_blocks 5 0.0 collect)\n")
+compile_worker(Path(sys.argv[1]), out / "paired", "worker.rs")
 PY
 printf '0 1\n1 1\n1 1\n0 1\n0 1\n1 1\n1 1\n0 1\n' |
-  YULANG_CACHE=off taskset -c 9 "$tmp/paired" --pair '(786432.0, 786432.0)' "$old_script" "$new_script"
+  YULANG_CACHE=off taskset -c 9 "$tmp/paired" --pair '(786432.0, 786432.0)' "$tmp/old.yu" "$tmp/new.yu"
 ```
 
 先頭の 1 組を除く 3 組。基点 172.240 ms（154.715–199.062）、修正側 160.475 ms（124.678–172.382）。
