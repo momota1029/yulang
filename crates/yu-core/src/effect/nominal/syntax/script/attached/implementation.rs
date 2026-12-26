@@ -318,6 +318,20 @@ impl Catalog {
             one(&one(&ty, K::TypeApplyArgument)?, K::TypeExpression)?;
             return Err(error(&block, Cause::Ambiguous("Eq".into())));
         }
+        if !shapes.contains_key(&owner)
+            && let Ok(base) = primitive(&self.aliases, &ty)
+            && let Some(arg) = args.next().filter(|n| n.kind() == K::TypeApplyArgument)
+            && args.next().is_none()
+        {
+            return self.install_ready(
+                base.name(),
+                Keyed::Scalar(base),
+                &HashMap::new(),
+                (&head, &block, clauses),
+                effects,
+                (one(&arg, K::TypeExpression)?, None),
+            );
+        }
         let fields = shapes
             .get(&owner)
             .ok_or_else(|| error(&ty, Cause::Unknown(owner.clone())))?;
@@ -431,13 +445,20 @@ impl Catalog {
             self.type_roles.defer(owner, head, block, clauses, input);
             return Ok(());
         }
-        self.install_ready(owner, fields, vars, (head, block, clauses), effects, input)
+        self.install_ready(
+            owner,
+            Keyed::Record(fields),
+            vars,
+            (head, block, clauses),
+            effects,
+            input,
+        )
     }
 
     pub(super) fn install_ready(
         &mut self,
         owner: &str,
-        fields: &Shape,
+        target: Keyed<&Shape>,
         vars: &HashMap<String, usize>,
         (head, block, mut clauses): (&Node, &Node, Vec<Node>),
         effects: &effects::Catalog,
@@ -535,7 +556,8 @@ impl Catalog {
             // The direct projection shortcut only knows scalar and
             // parameter columns. Check structural results in the same
             // graph as every other method body.
-            if let Some([_, field]) = projection
+            if let Keyed::Record(fields) = target
+                && let Some([_, field]) = projection
                 && !declared.wrapper.as_ref().is_some_and(|c| c.arity > 1)
                 && let Output::Direct(_) = output
             {
@@ -559,7 +581,10 @@ impl Catalog {
                     receiver,
                     argument,
                     second: None,
-                    input: Input::Key(key),
+                    input: match target {
+                        Keyed::Record(_) => Input::Key(key),
+                        Keyed::Scalar(base) => Input::ScalarKey(base, key),
+                    },
                     receiver_input: false,
                     ordinary: None,
                     wrapper: declared.wrapper.clone(),
@@ -586,21 +611,26 @@ impl Catalog {
         if bodies.len() != role.methods.len() {
             return Err(error(head, Cause::InvalidConstruction));
         }
-        let layout = self
-            .layouts
-            .get_mut(owner)
-            .ok_or_else(|| error(head, Cause::Unknown(owner.to_owned())))?;
-        let layout = Arc::make_mut(layout);
-        if role.signature.projection.is_some() {
-            let ty = match output {
-                Output::Direct(Column::Fixed(b)) => Upper::Scalar(b),
-                Output::Nominal(id) => Upper::Nominal(id),
-                _ => return Err(unsupported(head)),
-            };
-            layout.projected.insert(role.signature.id, ty);
-        }
-        layout
-            .entries
+        let entries = match target {
+            Keyed::Record(_) => {
+                let layout = self
+                    .layouts
+                    .get_mut(owner)
+                    .ok_or_else(|| error(head, Cause::Unknown(owner.to_owned())))?;
+                let layout = Arc::make_mut(layout);
+                if role.signature.projection.is_some() {
+                    let ty = match output {
+                        Output::Direct(Column::Fixed(b)) => Upper::Scalar(b),
+                        Output::Nominal(id) => Upper::Nominal(id),
+                        _ => return Err(unsupported(head)),
+                    };
+                    layout.projected.insert(role.signature.id, ty);
+                }
+                &mut layout.entries
+            }
+            Keyed::Scalar(base) => self.scalar_methods.entries(base),
+        };
+        entries
             .entry((role.signature.id, key))
             .and_modify(|slot| *slot = None)
             .or_insert(Some(Dictionary {

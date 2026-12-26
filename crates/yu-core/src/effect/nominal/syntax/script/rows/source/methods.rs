@@ -227,7 +227,7 @@ impl Driver<'_> {
         let locals = HashMap::new();
         let now = g.row();
         let (parameters, children, receiver) = match body.input {
-            attached::Input::Receiver(base) => {
+            attached::Input::Receiver(base) | attached::Input::ScalarKey(base, _) => {
                 (Vec::new(), Vec::new(), g.literal(Bound::scalar(base)))
             }
             attached::Input::List(element) => {
@@ -295,7 +295,7 @@ impl Driver<'_> {
                 .ok_or_else(|| unsupported(&body.expr))?;
             params.insert(body.argument.clone(), value);
         }
-        if let attached::Input::Key(key) = body.input
+        if let attached::Input::Key(key) | attached::Input::ScalarKey(_, key) = body.input
             && body.argument != "_"
         {
             let key = match key {

@@ -300,6 +300,7 @@ pub(super) struct Graph {
     // list center, row or free parameter to instantiate.
     closed_nominals: PortSet,
     outputs: Option<attached::OutputLayouts>,
+    scalar_methods: attached::ScalarMethods,
     enum_sites: PortMap<bool>,
     // Receiver, optional role key (absent for Fold), associated result.
     pub elements: Vec<(Id, Option<Selector>, Id)>,

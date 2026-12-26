@@ -40,8 +40,8 @@ impl Solved {
 pub(super) fn publish(out: &mut Selections, s: *const Scheme, needs: &[Demand], table: &Table) {
     let mut selected = HashMap::new();
     for (slot, (_, query, item)) in needs.iter().enumerate() {
-        if let Some(role) = query.as_ref().and_then(Selector::unary)
-            && let Some(&Some(base)) = table.get(&(role.id, *item))
+        if let Some(selector) = query
+            && let Some(&Some(base)) = table.get(&(selector.role_id(), *item))
         {
             selected.insert(slot, base);
         }
@@ -71,14 +71,13 @@ impl Store {
         }
     }
 
-    fn needs_dictionary(&self) -> bool {
+    fn needs_dictionary(&self, scalar_keys: bool) -> bool {
         self.uses.iter().any(|s| {
             s.stored.is_some()
                 && s.elements.iter().any(|e| {
-                    e.key
-                        .as_ref()
-                        .and_then(|k| k.declaration.as_deref())
-                        .is_some_and(|r| r.unary.is_some())
+                    e.key.as_ref().is_some_and(|k| {
+                        scalar_keys || k.declaration.as_ref().is_some_and(|r| r.unary.is_some())
+                    })
                 })
         })
     }
@@ -110,7 +109,11 @@ impl Inspection {
             None => d.check_root(&items[j], Some(j)),
         };
         inspect(d, i)?;
-        if i != self.first || !d.stored.needs_dictionary() {
+        if i != self.first
+            || !d
+                .stored
+                .needs_dictionary(d.attached.scalar_methods.enabled())
+        {
             return Ok(());
         }
         // WeakTail.checks, order. Delay a later check error until all
@@ -156,9 +159,10 @@ fn observe(needs: &[Demand], table: &Table, selected: &HashMap<usize, Base>) {
         let owners = needs
             .iter()
             .map(|(_, q, i)| {
-                q.as_ref()
-                    .and_then(Selector::unary)
-                    .map_or_else(|| "none".to_owned(), |r| format!("some ({},{i})", r.id))
+                q.as_ref().map_or_else(
+                    || "none".to_owned(),
+                    |k| format!("some ({},{i})", k.role_id()),
+                )
             })
             .collect::<Vec<_>>()
             .join(",");

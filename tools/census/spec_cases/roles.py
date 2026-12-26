@@ -20,7 +20,7 @@ def cases(book):
     impl = ch('impl Add int')
     int_add, str_index = impl.code.split('\n\n')
     impl.add(before=add, part=int_add)
-    impl.add(before=index, part=str_index, gap=Gap('role', 'Unknown("str")', 'str'))
+    impl.run('が\n', before=index, part=str_index, after='say: ("がき".index 0).to_string')
     ch("struct box 'a { value: 'a } with:").run('42\n', before=index,
         after='my b = box {value:42}\nsay: b.index 0')
     ch('my twice(').run('8\n', after='say: twice 4')

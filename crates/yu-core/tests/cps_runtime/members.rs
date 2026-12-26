@@ -1131,3 +1131,46 @@ say: "ok".different "ok""#,
         "0\nchecking\ntrue\nfalse\n",
     );
 }
+
+#[test]
+fn scalar_keyed_members_are_captured_before_the_key_and_its_effects() {
+    check(
+        r#"role Index 'c 'k:
+    type value
+    our c.index: 'k -> value
+impl Index str int:
+    type value = char
+    our s.index i = std::text::str::index_raw s i
+my get = "が👩‍🚀".index
+say: (get 0).to_string
+say: ("が👩‍🚀"[1]).to_string
+say: ("が👩‍🚀".index 0).to_string"#,
+        "が\n👩‍🚀\nが\n",
+    );
+    check(
+        r#"use std::list::*
+impl Index str int:
+    type value = char
+    our s.index i = std::text::str::index_raw s i
+
+my get = "abc".index
+say: (get 0).to_string
+say: [4,5].index 0
+say [4,5][1]"#,
+        "a\n4\n5\n",
+    );
+    check(
+        r#"role Pick 'c 'k:
+    type answer
+    our c.pick: 'k -> [out] answer
+impl Pick int int:
+    type answer = int
+    our s.pick i =
+        say 0
+        i + s
+my get = (1).pick
+say 9
+say: get 2"#,
+        "9\n0\n3\n",
+    );
+}

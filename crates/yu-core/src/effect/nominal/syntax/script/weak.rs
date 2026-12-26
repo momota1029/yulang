@@ -198,7 +198,17 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let mut output = Some(key);
         let input = self.advance_weak(&mut output);
-        let arg = self.weak_use(input, true, arg, site)?;
+        // A stored binary method still dispatches on the solved argument.
+        // The private occurrence participates in weak equalities as usual,
+        // but must carry the representation chosen at this application.
+        let selected = match &callee {
+            Data::Keyed(_, attached::PendingInput::Key(..)) => arg.upper_tag(),
+            _ => None,
+        };
+        let mut arg = self.weak_use(input, true, arg, site)?;
+        if let Data::Inferred(_, tag @ None) = &mut arg {
+            *tag = selected;
+        }
         let result = self.supply_in(scope, callee, arg, site)?;
         self.weak_use(output, false, result, site)
     }

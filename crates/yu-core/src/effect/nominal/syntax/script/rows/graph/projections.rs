@@ -17,6 +17,7 @@ impl Graph {
         Self {
             siblings: (!effects.siblings.is_empty()).then(|| effects.siblings.clone()),
             outputs: catalog.outputs.clone(),
+            scalar_methods: catalog.scalar_methods.clone(),
             enum_parameters: catalog.kinds.descriptions.clone(),
             option_owner: catalog.option_owner,
             ..Self::default()
@@ -261,6 +262,7 @@ impl Graph {
         self.selection_error = None;
         if self.elements.is_empty()
             || (!self.has_assumptions()
+                && !self.scalar_methods.enabled()
                 && !self.variants.values().any(|(h, _)| h.layout.is_some())
                 && !self.elements.iter().any(|(_, k, _)| {
                     k.as_ref()
@@ -279,6 +281,7 @@ impl Graph {
         for (source, key, item) in std::mem::take(&mut self.elements) {
             if let Some(selector) = &key
                 && (selector.explicit
+                    || (self.scalar_methods.enabled() && self.leaf(source))
                     || selector.unary().is_some()
                     || self.has_assumptions()
                     || self
@@ -341,10 +344,7 @@ impl Graph {
                         Ok((answer.value, answer.rows))
                     })()
                 } else {
-                    let role = selector
-                        .declaration
-                        .as_ref()
-                        .map_or(attached::INDEX, |r| r.id);
+                    let role = selector.role_id();
                     let input = if selector.collection {
                         let (head, _) = self.variants.get(&selector.port)?;
                         let id = head.layout.as_ref()?.id;
@@ -354,6 +354,8 @@ impl Graph {
                             .and_then(|l| l.projected(role))
                             .map(|ty| InputKey::ListField(id, ty))
                             .ok_or(attached::Selection::Missing)
+                    } else if let Some(key) = weak.read(role, item) {
+                        key.map(InputKey::Fixed)
                     } else {
                         self.input_key(selector.port, &inputs)
                     };
@@ -373,6 +375,7 @@ impl Graph {
                             self.assumed.selected.push((source, role, key));
                         }
                         if let InputKey::Fixed(base) = key {
+                            weak.selected(role, item);
                             exact = Some(base);
                             #[cfg(test)]
                             self.record_prerequisite(source, role, base, &answer);

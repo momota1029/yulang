@@ -377,7 +377,10 @@ pub(super) fn standard_import(site: &Node, hosts: bool) -> bool {
         .map(|t| t.text().to_string())
         .collect::<Vec<_>>()
         .join("::");
-    supported(&name, hosts)
+    // std::list exports the Index contract. All selections are checked
+    // before lowering and it has no value initializers.
+    name == "std::list"
+        || supported(&name, hosts)
         || name
             .rsplit_once("::")
             .is_some_and(|(prefix, _)| supported(prefix, hosts))

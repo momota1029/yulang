@@ -591,7 +591,7 @@ impl Driver<'_> {
         site: &Node,
         arg: &Node,
     ) -> Check<Data> {
-        if matches!(&value, Data::Record(Some(_), _))
+        if self.attached.keyed_receiver(&value)
             && (self.attached.index_method("index") || self.attached.explicit_index().is_some())
         {
             return self.call_dictionary(env, value, "index", key, site, site);

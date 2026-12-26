@@ -114,6 +114,7 @@ pub(in super::super) struct Facts {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(in super::super) enum Selection {
     Field,
+    ListIndex,
     ReadReference,
     RunReference,
     Label,

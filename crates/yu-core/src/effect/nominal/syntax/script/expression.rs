@@ -1535,9 +1535,7 @@ impl Driver<'_> {
             Some(Member::Index)
         } else if let Some(op) = self.attached.arithmetic(key) {
             Some(Member::Arithmetic(op))
-        } else if unary.is_some()
-            || self.attached.has(key) && matches!(&v, Data::Record(Some(_), _))
-        {
+        } else if unary.is_some() || self.attached.has(key) && self.attached.keyed_receiver(&v) {
             Some(Member::Attached)
         } else if key == "throw"
             && matches!(
@@ -1564,8 +1562,15 @@ impl Driver<'_> {
                 return Ok(v);
             }
         }
+        // Retain the dot as the source occurrence, even if its key is
+        // supplied by a later expression. Only lists use intrinsic indexing.
+        let member = match member {
+            Some(Member::Index) if self.attached.keyed_receiver(&v) => Some(Member::Attached),
+            other => other,
+        };
         if let Some(facts) = &mut self.cps {
             let target = match &member {
+                Some(Member::Index) => Some(cps::Selection::ListIndex),
                 Some(Member::Field(_)) => Some(cps::Selection::Field),
                 Some(Member::Label(_)) => Some(cps::Selection::Label),
                 Some(Member::Arithmetic(op)) => Some(cps::Selection::Arithmetic(*op)),
@@ -1665,7 +1670,7 @@ impl Driver<'_> {
                             t,
                         );
                     }
-                    None => attached::PendingInput::Key(t.clone()),
+                    None => attached::PendingInput::Key(t.clone(), None),
                 };
                 Ok(Data::Keyed(Rc::new(v), pending))
             }

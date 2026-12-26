@@ -270,13 +270,17 @@ impl Store {
             }
             if let Some(owner) = s.stored {
                 weak_ops.extend_from_slice(&g.operators[ops..]);
-                let mut unary = g.elements[elements..]
+                let inputs: Vec<_> = g.elements[elements..]
                     .iter()
-                    .filter_map(|(_, key, item)| Some(((key.as_ref()?.unary()?.id, *item), None)))
-                    .peekable();
-                if unary.peek().is_some() {
+                    .filter_map(|(source, key, item)| {
+                        let selector = key.as_ref()?;
+                        g.weak_input(*source, selector)?;
+                        Some(((selector.role_id(), *item), None))
+                    })
+                    .collect();
+                if !inputs.is_empty() {
                     let table = g.weak_unary.get_or_insert_default();
-                    table.keys.extend(unary);
+                    table.keys.extend(inputs);
                     table.declared(&s.ty, owner, &g.shared);
                 }
                 if selections.is_some() && !s.elements.is_empty() {

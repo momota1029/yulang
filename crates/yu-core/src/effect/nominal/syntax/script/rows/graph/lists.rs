@@ -155,6 +155,17 @@ impl Graph {
         Some(())
     }
 
+    // A concrete first input does not determine a keyed dictionary.
+    // A scheme may retain a closed scalar while the key stays open.
+    pub(super) fn fixed_receiver(&self, lower: Bound, key: Option<&Selector>) -> bool {
+        let Some(selector) = key else { return false };
+        let role = selector.role_id();
+        lower
+            .scalars
+            .sole_atom()
+            .is_some_and(|b| lower == Bound::scalar(b) && self.scalar_methods.has_receiver(b, role))
+    }
+
     // §6.2, Qualified.unique_exact. A missing implementation on a
     // closed receiver is an error even if the function is never used.
     // Only a concrete producer can close the demand, never an upper bound.
@@ -183,7 +194,11 @@ impl Graph {
                 },
             );
             if key.is_some() {
-                if !open && lower != Bound::NEVER && !lower.scalars.contains(Base::Str) {
+                if !open
+                    && lower != Bound::NEVER
+                    && !lower.scalars.contains(Base::Str)
+                    && !self.fixed_receiver(lower, key.as_ref())
+                {
                     return Some(false);
                 }
                 self.elements.push((source, key, item));

@@ -120,6 +120,22 @@ impl Wave<'_> {
     }
 }
 
+impl Graph {
+    // A unary demand reads its receiver. With a fixed scalar receiver,
+    // a binary demand instead reads the still-shared argument.
+    pub(in super::super) fn weak_input(&self, source: Id, selector: &Selector) -> Option<Id> {
+        if selector.unary().is_some() {
+            Some(source)
+        } else if self.scalar_methods.enabled()
+            && self.fixed_receiver(self.receiver_bound(source), Some(selector))
+        {
+            Some(selector.port)
+        } else {
+            None
+        }
+    }
+}
+
 impl Plan {
     pub(super) fn new(g: &Graph, open: &HashSet<Id>) -> Self {
         let Some(targets) = &g.weak_unary else {
@@ -132,8 +148,10 @@ impl Plan {
             .elements
             .iter()
             .filter_map(|(s, k, v)| {
-                let key = (k.as_ref()?.unary()?.id, *v);
-                (targets.keys.contains_key(&key) && g.leaf(*s)).then_some((key, *s))
+                let k = k.as_ref()?;
+                let key = (k.role_id(), *v);
+                let port = g.weak_input(*s, k)?;
+                (targets.keys.contains_key(&key) && g.leaf(port)).then_some((key, port))
             })
             .peekable();
         if sources.peek().is_none() {

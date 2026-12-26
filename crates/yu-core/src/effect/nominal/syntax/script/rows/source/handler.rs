@@ -1823,8 +1823,15 @@ pub(super) fn solve_body(
                 folds.push((dot, default));
                 continue;
             }
-            if !ordinary_method(d, name, &dot.node)
-                && (d.attached.index_method(name) || d.attached.has(name))
+            if (d.attached.index_method(name) || d.attached.has(name))
+                && (!ordinary_method(d, name, &dot.node)
+                    // A method of some other nominal type cannot be a
+                    // candidate for this statically known scalar.
+                    || (d.attached.scalar_methods.enabled()
+                        && solved.receiver_bound(dot.value).scalars.sole_atom().is_some_and(|b| {
+                            let role = d.attached.signature(name).map_or(attached::INDEX, |(r, _)| r.id);
+                            d.attached.scalar_methods.has_receiver(b, role)
+                        })))
             {
                 let signature = if d.attached.index_method(name) {
                     None

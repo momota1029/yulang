@@ -13,6 +13,7 @@ pub(super) struct Members {
     pub(super) empty: FxHashMap<u32, usize>,
     arithmetic: FxHashMap<crate::effect::nominal::syntax::script::Arithmetic, u32>,
     keys: FxHashMap<String, u32>,
+    list_index: Option<u32>,
     applied: FxHashSet<Node>,
     displayed: FxHashSet<Node>,
 }
@@ -371,6 +372,20 @@ impl<'a> Compiler<'a> {
                 return Ok(Some((value, count)));
             }
             Some(Selection::Mixed | Selection::Effect(_)) => return Err(unsupported(site)),
+            Some(Selection::ListIndex) => {
+                if let Some(entry) = self.members.list_index {
+                    entry
+                } else {
+                    let params = [Param::transparent(), Param::transparent()];
+                    let entry = self.reserve(&params);
+                    self.function_code(entry, &params, None, None, d, |c| {
+                        let dst = c.top;
+                        Ok(c.produce(dst, Instr::Index(dst, Src::Local(1), Src::Local(2))))
+                    })?;
+                    self.members.list_index = Some(entry);
+                    entry
+                }
+            }
             Some(Selection::ReadReference) => {
                 if args
                     .first()

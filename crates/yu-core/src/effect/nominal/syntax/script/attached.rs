@@ -56,6 +56,7 @@ pub(super) struct Catalog {
     pub kinds: kinds::Registry,
     pub results: result_members::Catalog,
     pub outputs: Option<OutputLayouts>,
+    pub scalar_methods: ScalarMethods,
     pub aliases: super::super::aliases::Aliases,
     // The structures that types of a program of several modules name.
     pub annotations: Rc<HashMap<Node, super::super::modules::StructureAnnotation>>,
@@ -118,7 +119,7 @@ pub(super) enum UnaryArgs {
 #[derive(Clone)]
 pub(super) enum PendingInput {
     Index,
-    Key(Node),
+    Key(Node, Option<Base>),
     Argument(Node),
     Pair(Node, Option<Rc<Data>>),
 }
@@ -129,6 +130,7 @@ pub(super) enum Input {
     List(Upper),
     Nominal,
     Key(InputKey),
+    ScalarKey(Base, InputKey),
 }
 
 #[derive(Clone)]
@@ -152,6 +154,60 @@ pub(super) struct Dictionary {
     pub needs: Arc<[Need]>,
     pub rows: Arc<[Row]>,
     bodies: HashMap<String, Method>,
+}
+
+// A keyed dictionary on a scalar has no fields or type parameters.
+// Keep its two input identities separate from nominal layout indices.
+#[derive(Clone, Copy)]
+enum Keyed<T> {
+    Record(T),
+    Scalar(Base),
+}
+
+type Entries = HashMap<(u64, InputKey), Option<Dictionary>>;
+
+#[derive(Clone, Default)]
+pub(super) struct ScalarMethods(Option<Rc<HashMap<Base, Entries>>>);
+
+impl ScalarMethods {
+    pub fn enabled(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub fn has_receiver(&self, base: Base, role: u64) -> bool {
+        self.0
+            .as_ref()
+            .and_then(|all| all.get(&base))
+            .is_some_and(|entries| entries.keys().any(|&(id, _)| id == role))
+    }
+
+    fn entries(&mut self, base: Base) -> &mut Entries {
+        Rc::make_mut(self.0.get_or_insert_with(Default::default))
+            .entry(base)
+            .or_default()
+    }
+
+    pub fn dictionary(
+        &self,
+        base: Base,
+        role: u64,
+        key: InputKey,
+    ) -> Result<&Dictionary, Selection> {
+        let entries = self
+            .0
+            .as_ref()
+            .and_then(|all| all.get(&base))
+            .ok_or(Selection::Missing)?;
+        dictionary(entries, role, key)
+    }
+}
+
+fn dictionary(entries: &Entries, role: u64, key: InputKey) -> Result<&Dictionary, Selection> {
+    entries
+        .get(&(role, key))
+        .ok_or(Selection::Missing)?
+        .as_ref()
+        .ok_or(Selection::Ambiguous)
 }
 
 // The same selected entry supplies the associated type to the solver
@@ -180,7 +236,7 @@ pub(super) struct Layout {
     pub(super) repeated: bool,
     // An associated output on the receiver is independent of the key.
     projected: HashMap<u64, Upper>,
-    entries: HashMap<(u64, InputKey), Option<Dictionary>>,
+    entries: Entries,
 }
 
 #[derive(Clone, Debug)]
@@ -216,11 +272,7 @@ impl Layout {
     }
 
     pub fn dictionary(&self, role: u64, key: InputKey) -> Result<&Dictionary, Selection> {
-        self.entries
-            .get(&(role, key))
-            .ok_or(Selection::Missing)?
-            .as_ref()
-            .ok_or(Selection::Ambiguous)
+        dictionary(&self.entries, role, key)
     }
 }
 
@@ -688,6 +740,11 @@ impl Catalog {
         self.methods.contains_key(method)
     }
 
+    pub fn keyed_receiver(&self, value: &Data) -> bool {
+        matches!(value, Data::Record(Some(_), _))
+            || (self.scalar_methods.enabled() && value.upper_tag().is_some())
+    }
+
     #[cfg(test)]
     fn select(
         &self,
@@ -696,7 +753,7 @@ impl Catalog {
         key: &Data,
         site: &Node,
     ) -> Check<(&Method, &Dictionary, u64, InputKey)> {
-        self.select_with(owner, method, key, site, None)
+        self.select_with(Keyed::Record(owner), method, key, site, None)
     }
 
     fn input_key(&self, key: &Data, list: Option<Upper>, site: &Node) -> Check<InputKey> {
@@ -718,7 +775,7 @@ impl Catalog {
 
     fn select_with(
         &self,
-        owner: &str,
+        owner: Keyed<&str>,
         method: &str,
         key: &Data,
         site: &Node,
@@ -757,13 +814,18 @@ impl Catalog {
         };
         let input = self.input_key(key, list, site)?;
         let id = declaration.signature.id;
-        let selected = self
-            .layouts
-            .get(owner)
-            .and_then(|layout| layout.entries.get(&(id, input)))
-            .ok_or_else(|| error(site, Cause::Unknown(role.into())))?
-            .as_ref()
-            .ok_or_else(ambiguous)?;
+        let selected = match owner {
+            Keyed::Record(name) => self
+                .layouts
+                .get(name)
+                .ok_or(Selection::Missing)
+                .and_then(|layout| layout.dictionary(id, input)),
+            Keyed::Scalar(b) => self.scalar_methods.dictionary(b, id, input),
+        }
+        .map_err(|e| match e {
+            Selection::Ambiguous => ambiguous(),
+            _ => error(site, Cause::Unknown(role.into())),
+        })?;
         selected
             .bodies
             .get(method)

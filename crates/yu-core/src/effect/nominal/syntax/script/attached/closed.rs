@@ -21,7 +21,11 @@ impl<'a> Inputs<&'a Data> for Catalog {
         key: InputKey,
     ) -> Result<Found<'_, &'a Data>, Selection> {
         let Data::Record(Some(owner), _) = input else {
-            return Err(Selection::Missing);
+            let base = input.upper_tag().ok_or(Selection::Missing)?;
+            return self
+                .scalar_methods
+                .dictionary(base, role, key)
+                .map(Found::Rule);
         };
         Ok(Found::Rule(
             self.layouts

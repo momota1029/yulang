@@ -213,7 +213,7 @@ impl Catalog {
             let shape = &shapes[&p.owner];
             self.install_ready(
                 &p.owner,
-                shape,
+                Keyed::Record(shape),
                 &shape.vars,
                 (&p.head, &p.block, p.clauses),
                 effects,

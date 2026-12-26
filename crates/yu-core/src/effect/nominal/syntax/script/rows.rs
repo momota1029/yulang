@@ -327,6 +327,10 @@ impl SelectionError {
 }
 
 impl Selector {
+    fn role_id(&self) -> u64 {
+        self.declaration.as_ref().map_or(attached::INDEX, |r| r.id)
+    }
+
     fn unary(&self) -> Option<&attached::Signature> {
         self.declaration.as_deref().filter(|r| r.unary.is_some())
     }

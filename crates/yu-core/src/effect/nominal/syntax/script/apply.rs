@@ -517,7 +517,12 @@ impl Driver<'_> {
                 let value = Rc::unwrap_or_clone(xs);
                 match input {
                     attached::PendingInput::Index => self.index_value(env, value, arg, site, site),
-                    attached::PendingInput::Key(method) => {
+                    attached::PendingInput::Key(method, base) => {
+                        let tag = arg.scalar_tag();
+                        let arg = match arg {
+                            Data::Scalar(_, e) | Data::Inferred(e, _) => tag.recover(base).data(e),
+                            other => other,
+                        };
                         self.call_dictionary(env, value, &identifier(&method)?, arg, &method, site)
                     }
                     attached::PendingInput::Pair(method, None) => Ok(Data::Keyed(
@@ -1034,6 +1039,12 @@ impl Data {
     ) {
         let part = match self.owned_callee() {
             Self::Partial(p) => Rc::make_mut(p),
+            Self::Keyed(_, attached::PendingInput::Key(_, key)) => {
+                if let Some(base) = roles.as_ref().and_then(|slots| slots.get(&0)) {
+                    *key = Some(*base);
+                }
+                return;
+            }
             Self::Lambda(env, ..) => {
                 Rc::make_mut(env).role_slots = roles;
                 return;

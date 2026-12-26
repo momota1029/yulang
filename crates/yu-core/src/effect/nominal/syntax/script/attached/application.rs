@@ -74,8 +74,14 @@ impl Driver<'_> {
         let mut pending = Vec::new();
         loop {
             let mut result = loop {
-                let Data::Record(Some(owner), fields) = &current else {
-                    return Err(mismatch(site));
+                let (owner, fields) = match &current {
+                    Data::Record(Some(owner), fields) => {
+                        (Keyed::Record(owner.as_str()), Some(fields))
+                    }
+                    _ => (
+                        Keyed::Scalar(current.upper_tag().ok_or_else(|| mismatch(site))?),
+                        None,
+                    ),
                 };
                 let label = delegate.as_ref().map_or(method, |d| &d.method);
                 key = key.represented();
@@ -122,7 +128,9 @@ impl Driver<'_> {
                     None
                 };
                 let body = match entry {
-                    Method::Field(field) => break fields[field].clone(),
+                    Method::Field(field) => {
+                        break fields.ok_or_else(|| mismatch(site))?[field].clone();
+                    }
                     Method::Computed(id) => self.attached.bodies[*id].clone(),
                 };
                 if let Some(cmd) = command {
@@ -135,6 +143,7 @@ impl Driver<'_> {
                 let height = answer.map(|a| a.height);
                 let reenter = match self.check_method_body(&body)? {
                     Calls::Delegate(plan) => {
+                        let fields = fields.ok_or_else(|| mismatch(site))?;
                         if let Some(field) = &plan.key_field {
                             key = fields.get(field).ok_or_else(|| unsupported(site))?.clone();
                         }
@@ -147,6 +156,7 @@ impl Driver<'_> {
                         continue;
                     }
                     Calls::Combine(plan) => {
+                        let fields = fields.ok_or_else(|| mismatch(site))?;
                         let right = fields
                             .get(&plan.right.field)
                             .ok_or_else(|| unsupported(site))?

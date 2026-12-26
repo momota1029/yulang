@@ -678,7 +678,9 @@ impl Boundary {
                 let Ty::Output(inputs, lower) = self.read(g, source, true) else {
                     return None;
                 };
-                if inputs.is_empty() || (lower != Bound::NEVER && key.is_none()) {
+                if (inputs.is_empty() && !g.fixed_receiver(lower, key.as_ref()))
+                    || (lower != Bound::NEVER && key.is_none())
+                {
                     return None;
                 }
                 (inputs, lower)
