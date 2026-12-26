@@ -44,6 +44,9 @@ pub(super) struct Program {
     globals: usize,
     parents: Vec<u64>,
     permissions: Vec<Permission>,
+    // The same structural label can have a different grant at every
+    // parameter. Entries are indexed by that parameter's permission.
+    tag_permissions: TagPermissions,
     handlers: Vec<Handler>,
     operands: Vec<Src>,
     formats: Vec<Format>,
@@ -58,6 +61,9 @@ pub(super) struct Program {
     updates: Vec<Vec<PathItem>>,
     projections: Vec<Projection>,
 }
+
+type PayloadGrants = Box<[(Arc<str>, usize)]>;
+type TagPermissions = rustc_hash::FxHashMap<usize, PayloadGrants>;
 
 impl super::Program {
     pub(super) fn compile(

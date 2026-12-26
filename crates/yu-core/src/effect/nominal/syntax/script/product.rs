@@ -1354,7 +1354,7 @@ impl Driver<'_> {
         {
             if let Ok(center) = lists::ungroup_element(item.clone()) {
                 if let Some(tags) = symbols::annotation(&center) {
-                    return self.demand_symbol_list(arg, &tags, site);
+                    return self.demand_symbol_list(arg, &tags, site, None);
                 }
                 if let Some(owner) = self.closed_enum_annotation(&center) {
                     return self.demand_enum_list(arg, owner, site);

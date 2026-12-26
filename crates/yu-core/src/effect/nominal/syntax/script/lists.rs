@@ -171,38 +171,51 @@ pub(super) fn scalar_element(types: &super::super::declarations::Scope, arg: &No
         .ok_or_else(|| unsupported(arg))
 }
 
-impl Driver<'_> {
-    // Resolve only the installed declaration; a lexical std module
-    // always takes precedence, even when it has the same path.
-    pub(super) fn is_list_annotation(&self, ty: &Node) -> bool {
-        self.list_head(ty, false)
+// Resolve only the installed declaration. A lexical std takes precedence,
+// including while lowering the checked source to CPS.
+fn list_head(
+    lib: &Prelude,
+    link: Option<&super::super::modules::Link>,
+    ty: &Node,
+    numeric: bool,
+) -> bool {
+    let green = ty.green();
+    let Some(name) = identifier_token(&green, ty.kind()) else {
+        return false;
+    };
+    if name == "list"
+        || lib.standard_entry && (name == "array" || numeric && matches!(name, "vec" | "mat"))
+    {
+        return has_tokens(ty, [K::Identifier]);
     }
+    name == "std" && linked::standard_type_path(lib, link, ty, ["data", "list", "list"], true)
+}
 
-    fn list_head(&self, ty: &Node, numeric: bool) -> bool {
-        let green = ty.green();
-        let Some(name) = identifier_token(&green, ty.kind()) else {
-            return false;
-        };
-        if name == "list"
-            || self.lib.standard_entry
-                && (name == "array" || numeric && matches!(name, "vec" | "mat"))
-        {
-            return has_tokens(ty, [K::Identifier]);
-        }
-        name == "std" && self.standard_type_path(ty, ["data", "list", "list"], true)
+pub(super) fn list_argument(
+    lib: &Prelude,
+    link: Option<&super::super::modules::Link>,
+    ty: &Node,
+    numeric: bool,
+) -> Option<Node> {
+    if !list_head(lib, link, ty, numeric) {
+        return None;
+    }
+    let mut parts = ty.children().peekable();
+    parts.next_if(|p| p.kind() == K::BracketRow);
+    while parts.next_if(|p| p.kind() == K::TypePathTail).is_some() {}
+    match (parts.next(), parts.next()) {
+        (Some(arg), None) if arg.kind() == K::TypeApplyArgument => Some(arg),
+        _ => None,
+    }
+}
+
+impl Driver<'_> {
+    pub(super) fn is_list_annotation(&self, ty: &Node) -> bool {
+        list_head(self.lib, self.link, ty, false)
     }
 
     pub(super) fn annotation_list_argument(&self, ty: &Node) -> Check<Node> {
-        if !self.list_head(ty, true) {
-            return Err(unsupported(ty));
-        }
-        let mut parts = ty.children().peekable();
-        parts.next_if(|p| p.kind() == K::BracketRow);
-        while parts.next_if(|p| p.kind() == K::TypePathTail).is_some() {}
-        match (parts.next(), parts.next()) {
-            (Some(arg), None) if arg.kind() == K::TypeApplyArgument => Ok(arg),
-            _ => Err(unsupported(ty)),
-        }
+        list_argument(self.lib, self.link, ty, true).ok_or_else(|| unsupported(ty))
     }
 
     pub(super) fn annotation_scalar_element(&self, ty: &Node) -> Check<Base> {

@@ -143,8 +143,8 @@ pub(super) enum Boundary {
 }
 
 #[derive(Clone, Copy)]
-enum Movement {
-    Receive(Transport),
+enum Movement<'a> {
+    Receive(Transport, Option<&'a TagPermissions>),
     Pass(Transport),
     Leave(usize, usize),
 }
@@ -446,8 +446,8 @@ impl V {
         }
     }
 
-    pub fn protect(self, t: Transport) -> Self {
-        self.cross(Movement::Receive(t))
+    pub fn protect(self, t: Transport, tags: &TagPermissions) -> Self {
+        self.cross(Movement::Receive(t, (!tags.is_empty()).then_some(tags)))
     }
 
     pub fn transported(self, t: Transport) -> Self {
@@ -485,14 +485,14 @@ impl V {
         self
     }
 
-    fn cross(self, how: Movement) -> Self {
+    fn cross(self, how: Movement<'_>) -> Self {
         if !self.mobile() {
             return self;
         }
         let step = |v: &mut V| *v = std::mem::replace(v, Self::Unit).cross(how);
         let enter = |v: Self, grant: Option<usize>| {
-            if let (Movement::Receive(t), Some(grant)) = (how, grant) {
-                v.cross(Movement::Receive(Transport { grant, ..t }))
+            if let (Movement::Receive(t, _), Some(grant)) = (how, grant) {
+                v.cross(Movement::Receive(Transport { grant, ..t }, None))
             } else {
                 v.cross(how)
             }
@@ -547,6 +547,19 @@ impl V {
             }
             Self::Variant(pair, _) => {
                 let (tag, x) = Rc::unwrap_or_clone(pair);
+                if let Movement::Receive(t, Some(table)) = how
+                    && let Some(grants) = table.get(&t.grant)
+                {
+                    // Select along the actual tag path, once per crossing.
+                    // An unlisted label keeps the original hidden mask.
+                    let next = match grants.iter().find(|(name, _)| *name == tag.name) {
+                        Some(&(_, grant)) => {
+                            Movement::Receive(Transport { grant, ..t }, Some(table))
+                        }
+                        None => Movement::Receive(t, None),
+                    };
+                    return Self::tagged(tag, x.map(|v| v.cross(next)));
+                }
                 let x = x.map(|v| match tag.grants.as_ref() {
                     [] => v.cross(how),
                     [_] if !tag.named.is_empty() => {
@@ -574,11 +587,11 @@ impl V {
             }
             f => match how {
                 Movement::Leave(first, end) => f.leave_parameters(first..end),
-                Movement::Receive(t) | Movement::Pass(t) => match f {
+                Movement::Receive(t, _) | Movement::Pass(t) => match f {
                     Self::Crossed(pair, _) if pair.0 == t.inverse() => Rc::unwrap_or_clone(pair).1,
                     _ => {
                         let source = match how {
-                            Movement::Receive(_) => Boundary::Parameter,
+                            Movement::Receive(..) => Boundary::Parameter,
                             _ => Boundary::Callback,
                         };
                         Self::Crossed(Rc::new((t, f)), source)

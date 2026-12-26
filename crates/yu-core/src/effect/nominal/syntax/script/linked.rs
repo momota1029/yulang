@@ -31,6 +31,38 @@ pub(super) fn member(
     Ok((owner, leaf))
 }
 
+// Inspect the written path without allocating owned identifiers or
+// creating a cursor for each part. Only the path itself is compared
+// here when a caller will process the type arguments separately.
+pub(super) fn standard_type_path(
+    lib: &Prelude,
+    link: Option<&modules::Link>,
+    ty: &Node,
+    path: [&str; 3],
+    applied: bool,
+) -> bool {
+    let green = ty.green();
+    if !lib.standard_entry
+        || identifier_token(&green, ty.kind()) != Some("std")
+        || link.is_some_and(|l| l.shadows_standard_type(ty))
+    {
+        return false;
+    }
+    let mut parts = green
+        .children()
+        .filter_map(rowan::NodeOrToken::into_node)
+        .peekable();
+    parts.next_if(|part| part.kind() == K::BracketRow.into());
+    path.into_iter().all(|word| {
+        parts.next().is_some_and(|part| {
+            part.kind() == K::TypePathTail.into()
+                && identifier_token(part, K::TypePathTail) == Some(word)
+        })
+    }) && parts
+        .next()
+        .is_none_or(|part| applied && part.kind() != K::TypePathTail.into())
+}
+
 impl Driver<'_> {
     pub(super) fn closed_enum_annotation(&self, ty: &Node) -> Option<usize> {
         if ty.children().any(|tail| tail.kind() != K::TypePathTail) {
@@ -232,6 +264,17 @@ impl Driver<'_> {
             for tag in tags.children() {
                 if let Some(payload) = symbols::payload(&tag)? {
                     self.check_signature_value_name(&payload, true)?;
+                    // An uncalled body can fall outside graph extraction.
+                    // Resolve a tagged callback's written family names at
+                    // the declaration, just like its value endpoints.
+                    if let Some(arrow) = payload
+                        .last_child()
+                        .filter(|n| n.kind() == K::TypeArrowTail)
+                        && let Some(row) = rows::annotation(&one(&arrow, K::TypeExpression)?)
+                        && !effects::Catalog::row_parameter(&row)
+                    {
+                        self.effects.catalog.permission(&row)?;
+                    }
                 }
             }
             return Ok(());
@@ -353,30 +396,8 @@ impl Driver<'_> {
         self.standard_type_path(ty, ["data", "opt", "opt"], true)
     }
 
-    // Inspect the written path without allocating owned identifiers or
-    // creating a cursor for each part. Only the path itself is compared
-    // here when a caller will process the type arguments separately.
     pub(super) fn standard_type_path(&self, ty: &Node, path: [&str; 3], applied: bool) -> bool {
-        let green = ty.green();
-        if !self.lib.standard_entry
-            || identifier_token(&green, ty.kind()) != Some("std")
-            || self.link.is_some_and(|l| l.shadows_standard_type(ty))
-        {
-            return false;
-        }
-        let mut parts = green
-            .children()
-            .filter_map(rowan::NodeOrToken::into_node)
-            .peekable();
-        parts.next_if(|part| part.kind() == K::BracketRow.into());
-        path.into_iter().all(|word| {
-            parts.next().is_some_and(|part| {
-                part.kind() == K::TypePathTail.into()
-                    && identifier_token(part, K::TypePathTail) == Some(word)
-            })
-        }) && parts
-            .next()
-            .is_none_or(|part| applied && part.kind() != K::TypePathTail.into())
+        standard_type_path(self.lib, self.link, ty, path, applied)
     }
 
     pub(super) fn linked_headers(

@@ -1244,6 +1244,31 @@ fn annotate_value_with_result(
     Some(())
 }
 
+// A stored arrow has the same value checks inside a structural tag and
+// on an ordinary binding. Its latent row is not emitted by storage.
+fn stored_arrow_port(d: &Driver<'_>, g: &mut Graph, ty: &Node, cb: Callback) -> Option<Id> {
+    let (Some(Payload::Scalar(input)), Some(Payload::Scalar(output))) = (cb.input, cb.output)
+    else {
+        return None;
+    };
+    let arg = g.port();
+    let result = g.port();
+    g.annotate(arg, input);
+    g.annotate(result, output);
+    let (input_site, output_site, result_site) = d.stored_arrow_sites(ty)?;
+    g.demand_site(d, arg, input, &input_site, OriginKind::TypeAnnotation);
+    g.demand_site(d, result, output, &output_site, OriginKind::TypeAnnotation);
+    let row = g.row();
+    let declared = g.arrow(arg, result, row);
+    g.callable(declared);
+    g.binding_arrows.push(ty.clone());
+    if !matches!(cb.grant.permission, Permission::Hidden | Permission::Glob) {
+        let site = annotation(&result_site)?;
+        g.binding_arrow_rows.push((row, site, cb.grant.permission));
+    }
+    Some(declared)
+}
+
 fn annotate_parameter(
     d: &Driver<'_>,
     g: &mut Graph,
@@ -2278,37 +2303,10 @@ impl<'a, 'lib> Source<'a, 'lib> {
         let cb = cb
             .map_err(|e| self.schedule.invalid = Some(self.d.locate(ty, e)))
             .ok()?;
-        let (Some(Payload::Scalar(input)), Some(Payload::Scalar(output))) = (cb.input, cb.output)
-        else {
-            return None;
-        };
-        let arg = self.g.port();
-        let result = self.g.port();
-        self.g.annotate(arg, input);
-        self.g.annotate(result, output);
-        let (input_site, output_site, result_site) = self.d.stored_arrow_sites(ty)?;
-        self.g
-            .demand_site(self.d, arg, input, &input_site, OriginKind::TypeAnnotation);
-        self.g.demand_site(
-            self.d,
-            result,
-            output,
-            &output_site,
-            OriginKind::TypeAnnotation,
-        );
-        let row = self.g.row();
-        let declared = self.g.arrow(arg, result, row);
-        self.g.callable(declared);
+        let declared = stored_arrow_port(self.d, self.g, ty, cb)?;
         // Ordinary flow handles the contravariant input and covariant
         // result/latent row. The annotation supplies no operations.
         self.g.flow(value, declared);
-        self.g.binding_arrows.push(ty.clone());
-        if !matches!(cb.grant.permission, Permission::Hidden | Permission::Glob) {
-            let site = annotation(&result_site)?;
-            self.g
-                .binding_arrow_rows
-                .push((row, site, cb.grant.permission));
-        }
         Some(declared)
     }
 

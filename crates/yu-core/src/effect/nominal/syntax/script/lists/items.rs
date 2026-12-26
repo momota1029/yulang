@@ -159,13 +159,14 @@ impl Driver<'_> {
         arg: Data,
         tags: &Node,
         site: &Node,
+        caller: Option<&Env>,
     ) -> Check<Data> {
         let items = match arg {
             Data::List(xs) if xs.owner.is_none() => xs
                 .iter()
                 .map(|x| match x {
                     Data::Never(_) => Ok(x.clone()),
-                    _ => self.expect_symbol(x.clone(), tags, site),
+                    _ => self.symbol_argument(x.clone(), tags, site, caller),
                 })
                 .collect::<Check<_>>()?,
             Data::Sequence(i) if self.general_empty(i) => Vec::new(),

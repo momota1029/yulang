@@ -136,6 +136,8 @@ mod stored_lists;
 mod structured;
 #[path = "script_rows/symbols.rs"]
 mod symbols;
+#[path = "script_rows/tagged_callbacks.rs"]
+mod tagged_callbacks;
 #[path = "script_rows/task.rs"]
 mod task;
 #[path = "script_rows/type_constructors.rs"]

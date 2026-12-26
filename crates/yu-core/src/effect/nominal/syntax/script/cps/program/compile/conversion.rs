@@ -1,6 +1,7 @@
 //! Numeric representation follows a fixed annotation. A candidate type
 //! for an unchosen conditional or a default is not a demand.
 use super::*;
+use crate::effect::nominal::syntax::script::{lists, symbols};
 
 impl Compiler<'_> {
     pub(super) fn cast(&mut self, x: Src, ty: Option<Shape>) -> Src {
@@ -104,6 +105,13 @@ impl Compiler<'_> {
                 .filter(|t| matches!(t, Base::Rat | Base::Float))
                 .map(Shape::Number));
         };
+        if group.kind() == K::TypePathTail
+            && let Some(arg) =
+                lists::list_argument(self.lib, self.namespace.map(|(link, _)| link), ty, false)
+        {
+            let item = self.argument_shape(&one(&arg, K::TypeExpression)?, depth + 1)?;
+            return Ok(item.map(|shape| Shape::List(Arc::new(shape))));
+        }
         if group.kind() == K::TypeApplyArgument {
             let Some(name) = plain_identifier(ty) else {
                 return Ok(None);
@@ -129,6 +137,17 @@ impl Compiler<'_> {
         }
         if parts.next().is_some() {
             return Ok(None);
+        }
+        if group.kind() == K::PolymorphicVariantType {
+            let mut shapes = Vec::new();
+            for tag in group.children() {
+                if let Some(payload) = symbols::payload(&tag)?
+                    && let Some(shape) = self.argument_shape(&payload, depth + 1)?
+                {
+                    shapes.push((format!(":{}", identifier(&tag)?).into(), shape));
+                }
+            }
+            return Ok((!shapes.is_empty()).then(|| Shape::Variant(shapes.into())));
         }
         if group.kind() == K::NamedRecordType {
             return self.record_view(&group, depth);
@@ -184,6 +203,44 @@ impl Compiler<'_> {
             Ok(c.call(dst, Src::Up(0), &[x]))
         })?;
         Ok(Some(Shape::Callback(id)))
+    }
+
+    // A list passes the same parameter contract to each element.
+    // Recurse only through structural tags. Stored callbacks in nominal
+    // data already have their own layout grants.
+    pub(super) fn parameter_grants(&mut self, ty: &Node) -> Check<PayloadGrants> {
+        let link = self.namespace.map(|(link, _)| link);
+        let Some(parameter) = symbols::Parameter::read(self.lib, link, ty) else {
+            return Ok(Box::default());
+        };
+        self.tag_grants(parameter.tags(), 0)
+    }
+
+    fn tag_grants(&mut self, tags: &Node, depth: usize) -> Check<PayloadGrants> {
+        if depth >= 96 {
+            return Err(unsupported(tags));
+        }
+        let mut grants = Vec::new();
+        for tag in tags.children() {
+            let Some(payload) = symbols::payload(&tag)? else {
+                continue;
+            };
+            let grant = if let Some(nested) = symbols::annotation(&payload) {
+                let inner = self.tag_grants(&nested, depth + 1)?;
+                if inner.is_empty() {
+                    continue;
+                }
+                let index = self.permission(&[]);
+                self.p.tag_permissions.insert(index, inner);
+                index
+            } else if let Some(grant) = self.field_grant(Some(&payload))? {
+                grant
+            } else {
+                continue;
+            };
+            grants.push((format!(":{}", identifier(&tag)?).into(), grant));
+        }
+        Ok(grants.into_boxed_slice())
     }
 
     // Read the row of the field's own codomain. A callback passed

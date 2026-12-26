@@ -89,6 +89,23 @@ mod tests {
     }
 
     #[test]
+    fn tagged_callback_grants_survive_image_loading() {
+        round_trip(
+            r"pub act ask:
+    our get: () -> int
+my inside (a:[ask] _) = catch a: ask::get(), k -> k 1
+my outside (a:[ask] _) = catch a: ask::get(), k -> k 42
+my emit () = ask::get()
+pub both (x: :f (() -> [ask] int) | :g (() -> int)) = case x:
+    :f f -> inside (f())
+    :g g -> inside (g())
+say: outside (both (:f emit))
+say: outside (both (:g emit))",
+            b"1\n42\n",
+        );
+    }
+
+    #[test]
     fn collection_comparisons_keep_the_element_dictionary() {
         round_trip(
             r#"struct item {v:int, memo:str}

@@ -16,6 +16,7 @@ pub(super) struct Param {
     name: String,
     pub(super) delayed: bool,
     pub(super) visible: Vec<String>,
+    payloads: PayloadGrants,
     pattern: Option<Node>,
     pub(super) ty: Option<Shape>,
 }
@@ -32,6 +33,7 @@ impl Param {
             name: name.into(),
             delayed: false,
             visible: Vec::new(),
+            payloads: Box::default(),
             pattern: None,
             ty: None,
         }
@@ -74,6 +76,9 @@ impl Param {
             }
             let ty = one(&ann, K::TypeExpression)?;
             param.ty = c.argument_shape(&ty, 0)?;
+            if ty.first_child().is_some() {
+                param.payloads = c.parameter_grants(&ty)?;
+            }
             // The evaluation row of a computation and the codomain
             // row of a callback are the two sites that grant access.
             let row = ty
@@ -713,7 +718,10 @@ impl<'a> Compiler<'a> {
         let mut records = 0;
         let mut delayed = 0;
         for (i, param) in params.iter().enumerate() {
-            self.permission(&param.visible);
+            let index = self.permission(&param.visible);
+            if !param.payloads.is_empty() {
+                self.p.tag_permissions.insert(index, param.payloads.clone());
+            }
             if param
                 .pattern
                 .as_ref()

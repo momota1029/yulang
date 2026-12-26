@@ -433,6 +433,83 @@ say: case (:ready): :ready () -> 7"#,
     );
 }
 
+const TAGGED_ASK: &str = r"pub act ask:
+    our get: () -> int
+my inside (a:[ask] _) = catch a: ask::get(), k -> k 1
+my outside (a:[ask] _) = catch a: ask::get(), k -> k 42
+my emit () = ask::get()";
+
+#[test]
+fn tagged_permissions_belong_to_the_received_parameter_and_selected_branch() {
+    for (program, expected) in [
+        (
+            r"my granted (x: :f (() -> [ask] int)) = case x: :f f -> inside (f())
+my hidden (x: :f (() -> int)) = case x: :f f -> inside (f())
+my wrapper data = granted data
+my v = :f emit
+say: outside (granted v)
+say: outside (hidden v)
+say: outside (wrapper v)
+say: outside (granted v)",
+            "1\n42\n42\n1\n",
+        ),
+        (
+            r"my app(x: :outer (:f (() -> [ask] int) | :g (() -> int))) = case x: :outer v -> (case v: :f f -> inside (f()), :g f -> inside (f()))
+say: outside (app (:outer (:f emit)))
+say: outside (app (:outer (:g emit)))",
+            "1\n42\n",
+        ),
+        (
+            r"my test (x: :f (() -> [ask] int)) (y: :f (() -> int)) = (case x: :f f -> inside (f())) + (case y: :f g -> inside (g()))
+my a = test (:f emit)
+say: outside (a (:f emit))",
+            "43\n",
+        ),
+        (
+            r"pub first (xs: list (:f (() -> [ask] int))) = case xs[0]: :f f -> inside (f())
+pub mapped (xs: list (:f (() -> [ask] int))) = xs.map (\t -> case t: :f f -> inside (f()))
+say: outside (first [:f emit])
+say: outside (mapped [:f emit])
+say: outside (outside (mapped [:f emit, :f emit]))
+say: outside (mapped [])",
+            "1\n[42]\n[42, 42]\n[]\n",
+        ),
+    ] {
+        check(&format!("{TAGGED_ASK}\n{program}"), expected);
+    }
+}
+
+#[test]
+fn tagged_domains_convert_only_the_selected_payload() {
+    check(
+        r"pub numeric(x: :a float | :b int) = case x: :a n -> say n, :b n -> say n
+numeric (:a 3)
+numeric (:b 3)
+pub apply(x: :f (int -> float)) = case x: :f f -> f 3
+say: apply (:f (\n -> n))
+my v: :f (int -> float) = :f (\n -> n)
+say: case v: :f f -> f 12",
+        "3.0\n3\n3.0\n12.0\n",
+    );
+}
+
+#[test]
+fn tagged_sequence_elements_keep_numeric_and_callback_domains() {
+    for head in ["list", "std::data::list::list", "array"] {
+        let body = r"pub floatval(xs:list (:a float)) = xs.map (\v -> case v: :a n -> n)
+say: floatval [:a 3]
+pub test (xs: list (:f (() -> [ask] int))) = case xs[0]: :f f -> inside (f())
+say: outside (test [:f emit, :f emit])";
+        check(
+            &format!(
+                "{TAGGED_ASK}\n{}",
+                body.replace("list (", &format!("{head} ("))
+            ),
+            "[3.0]\n1\n",
+        );
+    }
+}
+
 #[test]
 fn grouped_tag_arms_bind_the_same_payload() {
     check(

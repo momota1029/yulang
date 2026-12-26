@@ -1172,6 +1172,7 @@ pub(in super::super) struct Parameter {
 enum ParameterMode {
     Plain,
     Annotated(Node),
+    Tagged(symbols::Parameter),
     Computation(Node),
     Function(Option<Endpoint>, Option<Endpoint>, Mask),
 }
@@ -1259,25 +1260,10 @@ impl Driver<'_> {
                 let arg = self.hidden_callback(origin, arg);
                 self.expect(arg, &ty, site)?
             }
-            ParameterMode::Function(input, output, grant) => match arg {
-                Data::Handler(spec, mut bound)
-                    if spec.parameters.unary()
-                        && spec.queue.is_none()
-                        && input.is_none()
-                        && output.is_none() =>
-                {
-                    Bound::protect_arms(&mut bound, origin, grant);
-                    Data::Handler(spec, bound)
-                }
-                arg if arg.callable() => {
-                    let mut f =
-                        Callback::cross(origin, arg, grant.clone(), &mut self.effects.crossings);
-                    f.window.annotation = Some(grant);
-                    f.checks.push((input, output, self.boundary(site)));
-                    Data::Callback(Rc::new(f))
-                }
-                value => return Err(value.incompatible(site, "function")),
-            },
+            ParameterMode::Tagged(plan) => self.bind_tagged_parameter(plan, arg, site, origin)?,
+            ParameterMode::Function(input, output, grant) => {
+                self.callback_argument(origin, arg, site, input, output, grant)?
+            }
         };
         for name in plan.aliases {
             env.insert(name, value.clone());
@@ -1286,6 +1272,55 @@ impl Driver<'_> {
             env.insert(plan.name, value);
         }
         Ok(())
+    }
+
+    pub(in super::super) fn tagged_callback(
+        &mut self,
+        origin: &Env,
+        arg: Data,
+        site: &Node,
+        ty: &Node,
+        arrow: Node,
+    ) -> Check<Data> {
+        let sig = self.callback_signature(ty, arrow, None)?;
+        self.callback_argument(
+            origin,
+            arg,
+            site,
+            sig.input,
+            sig.output,
+            Rc::new(sig.permission),
+        )
+    }
+
+    fn callback_argument(
+        &mut self,
+        origin: &Env,
+        arg: Data,
+        site: &Node,
+        input: Option<Endpoint>,
+        output: Option<Endpoint>,
+        grant: Mask,
+    ) -> Check<Data> {
+        Ok(match arg {
+            Data::Handler(spec, mut bound)
+                if spec.parameters.unary()
+                    && spec.queue.is_none()
+                    && input.is_none()
+                    && output.is_none() =>
+            {
+                Bound::protect_arms(&mut bound, origin, grant);
+                Data::Handler(spec, bound)
+            }
+            arg if arg.callable() => {
+                let mut f =
+                    Callback::cross(origin, arg, grant.clone(), &mut self.effects.crossings);
+                f.window.annotation = Some(grant);
+                f.checks.push((input, output, self.boundary(site)));
+                Data::Callback(Rc::new(f))
+            }
+            value => return Err(value.incompatible(site, "function")),
+        })
     }
 
     fn prepare_parameter(&self, pat: &Node) -> Check<Option<Parameter>> {
@@ -1328,6 +1363,10 @@ impl Driver<'_> {
                     aliases,
                     mode,
                 }));
+            } else if let Some(plan) = symbols::Parameter::read(self.lib, self.link, &ty) {
+                // Apply the selected payload's grant before any generic
+                // hidden crossing can obscure this parameter's permission.
+                ParameterMode::Tagged(plan)
             } else {
                 return Ok(None);
             };

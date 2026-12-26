@@ -347,7 +347,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     job.guard = Some(t);
                 } else {
                     let x = std::mem::replace(&mut self.regs[p], V::Unit);
-                    self.regs[p] = x.protect(t);
+                    self.regs[p] = x.protect(t, &self.p.tag_permissions);
                 }
             }
         }

@@ -52,6 +52,17 @@ fn payload_port(
     if let Some(key) = syntax::parameter_variable(ty) {
         return Some(*vars.entry(key).or_insert_with(|| g.port()));
     }
+    if ty
+        .last_child()
+        .is_some_and(|n| n.kind() == K::TypeArrowTail)
+    {
+        if input {
+            let id = g.port();
+            annotate_parameter(d, g, id, ty, vars)?.ok()?;
+            return Some(id);
+        }
+        return stored_arrow_port(d, g, ty, d.stored_arrow(ty)?.ok()?);
+    }
     let id = g.port();
     if let Some(nested) = written::annotation(ty) {
         annotate(d, g, id, &nested, vars, input)?;
