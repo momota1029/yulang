@@ -34,6 +34,11 @@ pub(super) fn reader(g: &mut Graph, fields: Product<Id>) -> Id {
     g.variant(head(), consumer, false)
 }
 
+pub(super) fn offered(g: &mut Graph, fields: Product<Id>) -> Id {
+    let consumer = route(g, fields, true);
+    g.variant(head(), consumer, true)
+}
+
 pub(super) fn annotate(
     d: &Driver<'_>,
     g: &mut Graph,
@@ -67,8 +72,7 @@ pub(super) fn annotate(
     }
     // A written row also supplies every declared tag. Thus a
     // forwarded parameter exports the complete closed annotation.
-    let offered = route(g, fields.clone(), true);
-    let supplied = g.variant(head(), offered, true);
+    let supplied = offered(g, fields.clone());
     let consumer = route(g, fields, false);
     g.annotate_variant(id, head(), consumer);
     g.flow(supplied, id);
@@ -93,7 +97,6 @@ impl Source<'_, '_> {
             _ => return None,
         };
         let fields = [(Field::Name(identifier(name).ok()?), payload)].into();
-        let consumer = route(self.g, fields, true);
-        Some(self.g.variant(head(), consumer, true))
+        Some(offered(self.g, fields))
     }
 }

@@ -56,6 +56,58 @@ values []";
 }
 
 #[test]
+fn only_fully_handled_tags_leave_the_closed_remainder() {
+    let src = r"pub convert (x: :{flag bool, num int}) = case x:
+    :flag true -> :num 1
+    :flag false -> :num 0
+    rest -> rest
+my value x = case (convert x): :num n -> n
+say (value (:flag true), value (:flag false), value (:num 7))";
+    check(src, &[("convert", "(:flag bool | :num int) -> :num int")]);
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 100).unwrap();
+    assert_eq!(out, b"(1, 0, 7)\n");
+
+    let src = r"my rest = 12
+pub f (x: :{flag bool,num int}) = case x: :flag true -> :num rest, rest -> rest
+my read x = case f x: :num y -> y, :flag _ -> 9
+(read (:flag true), read (:flag false), read (:num 2))";
+    check(
+        src,
+        &[("f", "(:flag bool | :num int) -> :flag bool | :num int")],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 100).unwrap(),
+        ["(12, 9, 2)"]
+    );
+}
+
+#[test]
+fn a_guard_keeps_the_whole_tag_available_to_the_final_binder() {
+    let src = r"pub f(x: :ready | :some int) = case x:
+    :ready if {say 3; false} -> :some 7
+    rest -> rest
+case f :ready: :ready -> 1, :some n -> n";
+    check(
+        src,
+        &[("f", "(:ready | :some int) -> [out] :ready | :some int")],
+    );
+    for (guard, expected) in [("false", "1"), ("true", "7")] {
+        let mut out = Vec::new();
+        let code = compile(&src.replace("false", guard));
+        assert_eq!(code.run(&mut out, 100).unwrap(), [expected]);
+        assert_eq!(out, b"3\n");
+    }
+    let src = "my f(x: :ready | :some int) = case x: :ready -> 0, rest -> (case rest: :ready -> 0)";
+    let err = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::NonExhaustiveCase);
+}
+
+#[test]
 fn empty_closed_type_accepts_no_concrete_tag() {
     let src = "pub keep (x: :{}) = x\npub pass (x: :{}) = keep x";
     check(src, &[("keep", ":{} -> :{}"), ("pass", ":{} -> :{}")]);

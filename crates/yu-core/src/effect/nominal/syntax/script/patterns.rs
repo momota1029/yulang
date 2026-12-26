@@ -836,8 +836,20 @@ impl Driver<'_> {
         env: &Env,
         subject: Data,
         block: &Node,
+        covered: bool,
+        arms: impl Iterator<Item = Check<(Node, Option<Node>, Node)>>,
+    ) -> Check<Data> {
+        self.projected_rows(env, subject, block, covered, arms, None)
+    }
+
+    pub(super) fn projected_rows(
+        &mut self,
+        env: &Env,
+        subject: Data,
+        block: &Node,
         mut covered: bool,
         arms: impl Iterator<Item = Check<(Node, Option<Node>, Node)>>,
+        residual: Option<(String, Data)>,
     ) -> Check<Data> {
         let mut rows = Vec::new();
         let mut fallback = Data::Never(None);
@@ -864,6 +876,21 @@ impl Driver<'_> {
         while let Some(arm) = arms.next() {
             let (pat, guard, body) = arm?;
             let mut local = env.clone();
+            if let Some((name, value)) = &residual
+                && arms.peek().is_none()
+            {
+                // The runtime must not introduce a dead alternative
+                // carrying a tag already discharged by this column.
+                if !covered && let Err(error) = std::mem::take(&mut candidates).check(self, block) {
+                    if error.cause != Cause::NonExhaustiveCase {
+                        return Err(error);
+                    }
+                    local.insert(name.clone(), value.clone());
+                    fallback = self.expr(&mut local, &body)?;
+                }
+                covered = true;
+                break;
+            }
             let annotation = match &subject {
                 Data::Scalar(..) | Data::Inferred(..) | Data::Never(_) => {
                     case_annotation(self.types_at(&pat), &pat)?

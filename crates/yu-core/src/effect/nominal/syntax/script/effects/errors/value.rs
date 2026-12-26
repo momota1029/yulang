@@ -496,7 +496,7 @@ impl Driver<'_> {
             return self.caller_case(env, Data::Symbol(tag, payload), arms, true);
         }
         let fallback = selected.ok_or_else(|| error(site, Cause::NonExhaustiveCase))?;
-        self.tag_arms(env, payload, guarded, fallback, site)
+        self.tag_arms(env, payload, guarded, fallback, None, site)
     }
 }
 

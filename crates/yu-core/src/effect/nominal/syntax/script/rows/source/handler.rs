@@ -14,6 +14,11 @@ enum Values {
     WithFallback,
 }
 
+struct ArmResult {
+    exit: Option<Key>,
+    covered: bool,
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Site {
     Inline,
@@ -434,7 +439,7 @@ impl<'lib> Source<'_, 'lib> {
                     body,
                 })
                 .collect::<Vec<_>>();
-            let exit = self.value_arms(
+            let checked = self.value_arms(
                 &arms,
                 payload,
                 result,
@@ -443,7 +448,7 @@ impl<'lib> Source<'_, 'lib> {
                 Some(self.params),
                 Values::Case,
             )?;
-            self.note_strict_exit(result, n, exit);
+            self.note_strict_exit(result, n, checked.exit);
             return Some(result);
         }
         if let Some([no, yes]) = control::boolean_arms(&case.block) {
@@ -533,7 +538,7 @@ impl<'lib> Source<'_, 'lib> {
             return self.symbol_arms(&case.block, arms, value, now);
         }
         let result = self.g.port();
-        let exit = self.value_arms(
+        let checked = self.value_arms(
             &arms,
             value,
             result,
@@ -542,7 +547,7 @@ impl<'lib> Source<'_, 'lib> {
             Some(self.params),
             Values::Case,
         )?;
-        self.note_strict_exit(result, n, exit);
+        self.note_strict_exit(result, n, checked.exit);
         Some(result)
     }
 
@@ -631,7 +636,7 @@ impl<'lib> Source<'_, 'lib> {
         position: Option<usize>,
         context: Option<&HashMap<String, Id>>,
         mode: Values,
-    ) -> Option<Option<Key>> {
+    ) -> Option<ArmResult> {
         let typed = !matches!(mode, Values::Catch);
         let fixed_arity = self.g.products.get(&value).and_then(|fields| {
             (typed
@@ -667,7 +672,7 @@ impl<'lib> Source<'_, 'lib> {
                     .collect::<std::collections::BTreeSet<_>>()
             });
         let mut record_completion = fixed_record.is_some();
-        let mut covered = matches!(mode, Values::WithFallback);
+        let mut covered = false;
         let mut final_binder = false;
         let mut exit = None;
         let mut patterns = Vec::new();
@@ -864,6 +869,22 @@ impl<'lib> Source<'_, 'lib> {
                 pattern::cover(first, patterns.iter().map(|(p, g)| (p, *g)))
                     .map(|()| Default::default())
             };
+            if matches!(mode, Values::WithFallback) {
+                // Coverage of this column may not assume a field is
+                // present when a later arm also accepts its absence.
+                let covered = match coverage {
+                    Ok(required) => required.is_empty(),
+                    Err(error) if error.cause == Cause::NonExhaustiveCase => false,
+                    Err(error) => {
+                        self.schedule.invalid = Some(self.d.locate(first, error));
+                        return None;
+                    }
+                };
+                return Some(ArmResult {
+                    exit: None,
+                    covered,
+                });
+            }
             let required = coverage
                 .map_err(|err| {
                     self.schedule.invalid = Some(self.d.locate(first, err));
@@ -875,8 +896,9 @@ impl<'lib> Source<'_, 'lib> {
                 }
             }
         }
-        Some(
-            if typed
+        Some(ArmResult {
+            covered: true,
+            exit: if typed
                 && (!structured || tuple_completion || record_completion)
                 && (final_binder || boolean_completion)
             {
@@ -884,7 +906,7 @@ impl<'lib> Source<'_, 'lib> {
             } else {
                 None
             },
-        )
+        })
     }
 
     fn direct_catch_permission(&self, target: &Node) -> Option<&Permission> {

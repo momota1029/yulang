@@ -17,18 +17,26 @@ impl Source<'_, '_> {
         subject: Id,
         now: Id,
     ) -> Option<Id> {
-        let declared = self.g.symbol_payloads(subject);
+        let mut declared = self.g.symbol_payloads(subject);
         let mut columns = BTreeMap::new();
         let mut wildcard = Vec::new();
-        for mut arm in arms {
+        let mut residual = None;
+        let count = arms.len();
+        for (index, mut arm) in arms.into_iter().enumerate() {
             let pat = pattern::ungroup(arm.pattern.as_ref()?);
             let mut fields = pat.children();
             let tag = fields.next()?;
-            if tag.kind() == K::IdentifierPattern
-                && plain_identifier(&tag) == Some("_")
-                && fields.next().is_none()
-            {
-                wildcard.push(arm);
+            if tag.kind() == K::IdentifierPattern && fields.next().is_none() {
+                let Atom::Bind(name) = Atom::read(self.d.types_at(&tag), &tag).ok()? else {
+                    return None;
+                };
+                if name.is_empty() {
+                    wildcard.push(arm);
+                } else if index + 1 == count && arm.guard.is_none() {
+                    residual = Some((name, arm.body));
+                } else {
+                    return None;
+                }
                 continue;
             }
             if tag.kind() != K::SymbolPattern {
@@ -68,7 +76,8 @@ impl Source<'_, '_> {
             });
             column.arms.push(arm);
         }
-        let fallback = wildcard.iter().any(|arm| arm.guard.is_none());
+        let all = wildcard.iter().any(|arm| arm.guard.is_none());
+        let fallback = all || residual.is_some();
         if let Some(allowed) = &declared {
             if !fallback && allowed.keys().any(|name| !columns.contains_key(name)) {
                 self.schedule.invalid =
@@ -101,7 +110,7 @@ impl Source<'_, '_> {
             let absent = declared
                 .as_ref()
                 .is_some_and(|tags| !tags.contains_key(&name));
-            self.value_arms(
+            let checked = self.value_arms(
                 &column.arms,
                 column.value,
                 result,
@@ -114,6 +123,25 @@ impl Source<'_, '_> {
                     Values::Case
                 },
             )?;
+            if checked.covered
+                && let Some(tags) = &mut declared
+            {
+                tags.remove(&name);
+            }
+        }
+        if let Some((name, body)) = residual {
+            // §4.5. A partial payload test leaves the entire tag in
+            // the remainder, including the full original payload type.
+            let mut remaining = declared?;
+            if all {
+                remaining.clear();
+            }
+            let value = super::super::symbols::offered(self.g, remaining);
+            let mut locals = self.params.clone();
+            locals.insert(name, value);
+            let mut nested = self.arm_scope(&locals, self.position);
+            let branch = nested.branch(&body, now, &mut join)?;
+            self.g.flow(branch, result);
         }
         self.g.note_branch_join(result);
         Some(result)

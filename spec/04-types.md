@@ -226,7 +226,20 @@ my bad () = keep :ready                // エラー: 許される tag がない
   ```
 
   これを引数 `list (:str str | :num int)` に当てると、`'r` は `:num int` になり、結果の型に「文字は全部処理した、残りは数字だけ」が出る。
-- **tag は一意で、payload は tag ごとに合流する**（確定, 2026-11-05）。`if b then :id 1 else :id "a"` の型は `:id (int | str)` で、`:id int | :id str` という別々の alternative は持たない。`case` が `:id x` を拾えば `x: int | str` の全体が取れ、payload の一部だけを処理して残りの payload を `'r` に残すことはできない。したがって網羅性は「tag の集合が閉じているか」で決まり、payload の中までは入らない。全部処理して残りが空になることと、網羅性（章3b.4）は同じ条件である。値の variant には effect の stack weight 相当は要らない（tag は handler に捕まえられない）。
+  閉じた型を使った例を示す。[§3b.4](03b-patterns.md) の規則により、
+  二つの腕で `:flag` の真偽値をすべて処理すると `rest` の型は `:num int` になる。
+  どちらかにガードが付けば `:flag bool` も残る。
+
+  ```yulang
+  pub convert (x: :{flag bool, num int}) = case x:
+      :flag true -> :num 1
+      :flag false -> :num 0
+      rest -> rest
+  my value x = case (convert x): :num n -> n
+  say (value (:flag true), value (:flag false), value (:num 7))    // (1, 0, 7)
+  ```
+
+- **tag は一意で、payload は tag ごとに合流する**（確定, 2026-11-05）。`if b then :id 1 else :id "a"` の型は `:id (int | str)` で、`:id int | :id str` という別々の alternative は持たない。`case` が `:id x` を拾えば `x: int | str` の全体が取れ、payload の一部だけを処理して残りの payload を `'r` に残すことはできない。残余は tag 単位で求める。ある tag の全体が処理済みかどうかは、[§3b.4](03b-patterns.md) のとおりガードのない腕の payload の被覆を調べる。全部処理して残りが空になることと、網羅性（章3b.4）は同じ条件である。値の variant には effect の stack weight 相当は要らない（tag は handler に捕まえられない）。
 - **行変数 `'r` は利用者が注釈に書かない**（確定, 2026-11-04）。注釈に書けるのは閉じた `:str str | :num int` の形だけで、`:str 'a | 'r` は推論された型として hover などに現れる（`'e?` と同じ扱い）。書けるようにするかは、必要が出てから決める。
 - 残りが空のときの網羅性との関係、effect の引き算との関係は上のとおり確定した。形式化は `lean/Yulang/Variants.lean`（`traps.md` T-variant）。
 

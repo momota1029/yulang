@@ -403,6 +403,7 @@ impl Driver<'_> {
     }
 
     fn symbol_case(&mut self, env: &Env, subject: Data, arms: &Node, site: &Node) -> Check<Data> {
+        use super::super::branch::decision::pattern::Atom;
         let Data::Symbol(label, payload) = subject else {
             return Err(mismatch(site));
         };
@@ -411,17 +412,36 @@ impl Driver<'_> {
         };
         // A structural tag without a payload denotes a tagged Unit. Keep
         // the constructor representation intact until this elimination site.
+        let explicit = payload.is_some();
         let payload = payload.unwrap_or_else(|| Rc::new(Data::unit()));
         let test_payload = !matches!(&*payload, Data::Tuple(xs) if xs.is_empty())
             && patterns::tested_payload(arms);
         let mut projected = Vec::new();
         let mut guarded = Vec::new();
-        for arm in arms.children().filter(|a| a.kind() == K::CaseArm) {
+        let mut residual = None;
+        let mut rows = arms
+            .children()
+            .filter(|a| a.kind() == K::CaseArm)
+            .peekable();
+        while let Some(arm) = rows.next() {
             let (pat, guard, body) = case_arm(&arm)?;
             let pat = super::super::branch::decision::pattern::ungroup(&pat);
             let mut fields = pat.children();
             let tag = fields.next().ok_or_else(|| unsupported(&pat))?;
-            let arg = if tag.kind() == K::IdentifierPattern && identifier(&tag)? == "_" {
+            let arg = if tag.kind() == K::IdentifierPattern {
+                let Atom::Bind(name) = Atom::read(self.types_at(&tag), &tag)? else {
+                    return Err(mismatch(&pat));
+                };
+                if !name.is_empty() {
+                    if rows.peek().is_some() || guard.is_some() {
+                        return Err(unsupported(&pat));
+                    }
+                    let original = Data::Symbol(
+                        Tag::Symbol(label.clone()),
+                        explicit.then(|| payload.clone()),
+                    );
+                    residual = Some((name, original));
+                }
                 None
             } else if tag.kind() != K::SymbolPattern {
                 return Err(unsupported(&pat));
@@ -449,23 +469,23 @@ impl Driver<'_> {
                 return Err(unsupported(&arm));
             }
             if test_payload {
-                // For a non-unit payload the only matching arm with
-                // no argument is the wildcard. A matching tag alone
-                // cannot commit an arm with a refutable argument.
+                // A tag alone cannot commit an arm with a refutable
+                // argument. A final binder receives the unprojected value.
                 projected.push((arg.unwrap_or(pat), guard, body));
             } else if let Some(test) = guard {
                 guarded.push((arg, test, body));
             } else {
-                return self.tag_arms(env, Some(payload), guarded, (arg, body), site);
+                return self.tag_arms(env, Some(payload), guarded, (arg, body), residual, site);
             }
         }
         if !projected.is_empty() {
-            self.caller_rows(
+            self.projected_rows(
                 env,
                 Rc::unwrap_or_clone(payload),
                 arms,
                 false,
                 projected.into_iter().map(Ok),
+                residual,
             )
         } else if guarded.is_empty() {
             // No arm admits this tag in the inferred symbol type.
@@ -483,6 +503,7 @@ impl Driver<'_> {
         payload: Option<Rc<Data>>,
         guarded: Vec<(Option<Node>, Node, Node)>,
         fallback: (Option<Node>, Node),
+        residual: Option<(String, Data)>,
         site: &Node,
     ) -> Check<Data> {
         let bind = |d: &mut Self, arg: Option<Node>, payload: Option<Rc<Data>>| -> Check<Env> {
@@ -499,7 +520,10 @@ impl Driver<'_> {
             let bit = self.condition_expr(&mut local, &test)?;
             pending.push(self.begin_choice(bit, &test, |d| d.scoped_expr(local, &body))?);
         }
-        let local = bind(self, fallback.0, payload)?;
+        let mut local = bind(self, fallback.0, payload)?;
+        if let Some((name, value)) = residual {
+            local.insert(name, value);
+        }
         let mut value = self.scoped_expr(local, &fallback.1)?;
         for (test, skip, yes) in pending.into_iter().rev() {
             self.patch(skip);
