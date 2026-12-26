@@ -183,6 +183,76 @@ yulang wav examples/yumark_movie/solo.yu -o saved.wav -- 62
 yulang movie examples/yumark_movie/improv.yu --score -o improv.mp4
 ~~~
 
+### 伴奏との響きでテイクを選ぶ
+
+[音だけの作例](duet.yu) では、同じ 12 テイクを二つの伴奏に合わせてみる。
+
+~~~text
+my pool = takes 62 12: solo()
+my major = smooth "C - F - G - C -"
+my minor = smooth "Am - Dm - Em - Am -"
+my pick backing = best_by (consonance backing) pool
+~~~
+
+`pick major` で選ばれるのは 3 番の「ミ レ ミ ファ ソ レ ラ ド」、
+`pick minor` では 11 番の「ミ ド ラ レ ソ ド ミ レ」。
+[動画](previews/resonance.mp4?raw=true)の右上は旋律全体の点、下の棒は各音とそのときの伴奏の点を示す。
+
+| 開始 | 伴奏 | テイク | 調律 | 響き |
+| ---: | --- | ---: | --- | ---: |
+| 0 秒 | C → F → G → C | 3 | 12 平均律 | 0.756 |
+| 4 秒 | Am → Dm → Em → Am | 11 | 12 平均律 | 0.787 |
+| 8 秒 | 同上 | 11 | 53 平均律 | 0.805 |
+| 12 秒 | 同上 | 11 | 適応調律 | 0.877 |
+
+[動画原稿](resonance.yu) は 4 秒から同じ旋律を保ち、8 秒で伴奏と旋律を `retune 53` に、
+12 秒で元の 2 声部をまとめて `adaptive_all` に渡す。最後の「レ」に注目すると、53 平均律では
+全体の点が上がっても、この音の点は 0.361 から 0.210 に下がる。
+
+`std::mark::improv` の `consonance backing line` は、同じマスを単位にした譜面 2 枚を受け取る。
+伴奏が三和音なら旋律の 1 音につき 3 組。重なるマス数を重みとして、すべての組の点を平均する。
+音を伸ばす途中で和音が変われば、その前後を別々に数える。休符と打楽器は数えず、重なる音がなければ 0 を返す。
+1 拍の分割数が異なる演奏は `parts: parallel [left,right]` でマスをそろえられる。
+
+標準の採点関数は `std::mark::score` の `ratio_fit`。調律後の周波数比を 1 オクターブ内に移し、
+1:1、6:5、5:4、4:3、3:2、8:5、5:3 とオクターブのうち最も近い比で 1 点、25 セントずれると 0.5 点になる。
+この基準は一例なので、好みに応じて `consonance_by` に渡す関数を変えよう。
+
+たとえば `duet.yu` の `my pick` を次の 3 行に替えると、コードに含まれる音を優先できる。
+両方とも同じ基準音から半音単位で書いた譜面を使い、オクターブ違いも同じ音に数える。
+
+~~~text
+my chord_tone(base:pitch, lead:pitch) =
+    if builtin::int_mod(lead.step-base.step,12) == 0: 1 else: 0
+my pick backing = best_by (consonance_by chord_tone backing) pool
+~~~
+
+適応調律後の響きで選ぶには、代わりに `my pick` を次のように書き換える。
+候補ごとに伴奏と一緒に調律してから採点する。
+
+~~~text
+my rate backing line =
+    my pair = adaptive_all [backing,line]
+    consonance pair[0] pair[1]
+my pick backing = best_by (rate backing) pool
+~~~
+
+採点と同じ調律で演奏するため、`duet.yu` の末尾の 2 行を次のように替える。
+
+~~~text
+my perform_best backing =
+    my pair = adaptive_all [backing,pick backing]
+    play_pair pair[0] pair[1]
+
+write_audio 120
+conduct: sequence [perform_best major,perform_best minor]
+~~~
+
+~~~sh
+yulang wav examples/yumark_movie/duet.yu -o duet.wav
+yulang movie examples/yumark_movie/resonance.yu --score -o resonance.mp4
+~~~
+
 ### こだまと余韻を重ねる
 
 [鈴の音を聴き比べる](previews/rooms.mp4?raw=true) ・ [原稿](rooms.yu)

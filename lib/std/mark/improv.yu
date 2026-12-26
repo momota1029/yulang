@@ -1,4 +1,4 @@
-use std::mark::score::{score}
+use std::mark::score::{score,ratio_fit}
 use std::mark::music::{playing,transcribe}
 use std::stats::sample::{draw,draw_sequence,validate}
 use std::time::{instant}
@@ -72,3 +72,39 @@ pub best_by(rate, parts:list score) =
             &best = candidate
             &high = value
     $best
+
+// Standard scores are chronological, but a hand-built score can have
+// concurrent attacks in any order. Only skip a prefix when both are ordered.
+my chronological(part:score) =
+    my $previous = 0
+    my $ordered = true
+    for e in part.events:
+        if e.start < $previous: &ordered = false
+        &previous = e.start
+    $ordered
+
+-- 伴奏と旋律で同時に鳴る音の組を指定した関数で採点し、重なるマス数で重み付けして平均する。
+pub consonance_by(rate, backing:score, line:score) =
+    my ordered = chronological backing and chronological line
+    my $first = 0
+    my $total = 0.0
+    my $weight = 0.0
+    for a in backing.events:
+        if builtin::length a.tones == 0: next
+        for i in $first..<builtin::length line.events:
+            my b = line.events[i]
+            if ordered and not (b.start < a.stop): last
+            if ordered and i == $first and not (a.start < b.stop): &first += 1
+            my start = if a.start > b.start: a.start else: b.start
+            my stop = if a.stop < b.stop: a.stop else: b.stop
+            if not (start < stop): next
+            my duration = 1.0*(stop-start)
+            for base in a.tones:
+                for lead in b.tones:
+                    my value = rate base lead
+                    &total += duration*value
+                    &weight += duration
+    if $weight == 0.0: 0.0 else: $total/$weight
+
+-- 伴奏と旋律の周波数比を重なった時間に応じて採点する。重なる音がなければ0を返す。
+pub consonance backing line = consonance_by ratio_fit backing line

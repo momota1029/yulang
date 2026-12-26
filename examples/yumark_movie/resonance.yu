@@ -1,0 +1,102 @@
+use std::mark::score::*
+use std::mark::compose::{smooth}
+use std::mark::music::*
+use std::mark::improv::*
+use std::mark::performance::*
+use std::mark::movie::*
+use std::mark::drawing::*
+use std::mark::stats::{lower_index,tick_text}
+
+my solo() =
+    for _ in 0..<8:
+        note (choose [12,14,16,17,19,21]) 1
+
+my pool = takes 62 12: solo()
+my bright = ["C","F","G","C"]
+my dark = ["Am","Dm","Em","Am"]
+my backing names = smooth: (names.map: \s -> s+" -").join " "
+my major = backing bright
+my minor = backing dark
+my pick backing = best_by (consonance backing) pool
+my play_pair backing line =
+    parallel [
+        track(division=1,gain=34,"pipe",backing),
+        mark "solo": track(division=1,gain=66,"tines",line)
+    ]
+
+my a = pick major
+my b = pick minor
+my opening = [major,a]
+my duet = [minor,b]
+
+// Keep the written notes in place while the actual frequencies change.
+my steps(part:score) = part.events.map: \e -> e.tones[0].step
+my number part =
+    my $index = 0
+    for i in 0..<builtin::length pool:
+        if steps(pool[i]) == steps(part):
+            &index = i+1
+            last
+    $index
+my points(part:score) =
+    part.events.map: \e -> pt(8750+6800*e.start,23900-1400*(e.tones[0].step-12))
+my decimal x = tick_text(lower_index(1000*x+0.5),-3)
+
+my panel(label:str, names:list str, written:score, pair:list score) = drawing 62000 34000:
+    my navy = ink 13 29 47
+    my region = ink 20 46 67
+    my rule = ink 44 73 94
+    my mist = ink 160 193 213
+    my mint = ink 104 230 204
+    my gold = ink 255 197 101
+    my cream = ink 254 248 230
+    my path = points written
+    my value = consonance pair[0] pair[1]
+    fill navy: rect(pt(0,0),pt(62000,34000))
+    text_at(align="start",ink=cream,size=2780,pt(3300,3700),label)
+    text_at(ink=mist,size=1810,pt(30600,3700),"テイク  %{number(written)} / %{builtin::length(pool)}")
+    text_at(ink=gold,size=1810,pt(49000,3700),"響き")
+    text_at(ink=gold,size=2670,pt(55400,3700),decimal value)
+
+    for i in 0..<4:
+        my x = 12150+13600*i
+        fill region: rect(pt(x-6500,7000),pt(x+6500,26200))
+        text_at(ink=mint,size=2450,pt(x,9450),names[i])
+    for i in 0..<6:
+        my y = 23900-1400*[0,2,4,5,7,9][i]
+        paint pen(width=53,rule): line(pt(5650,y),pt(59450,y))
+        text_at(ink=mist,size=1260,pt(3290,y),["ド","レ","ミ","ファ","ソ","ラ"][i])
+    paint pen(width=275,mint): polyline path
+    text_at(ink=mist,size=1170,pt(3290,29800),"響き")
+    for i in 0..<builtin::length path:
+        my p = path[i]
+        fill navy: circle(p,765)
+        fill gold: circle(p,544)
+        my single = score {cells:pair[1].cells,events:[pair[1].events[i]]}
+        my fit = consonance pair[0] single
+        text_at(ink=cream,size=1350,pt(p.x,29000),decimal fit)
+        fill rule: rect(pt(p.x-2220,30700),pt(p.x+2220,31100))
+        fill gold: rect(pt(p.x-2220,30700),pt(p.x-2220+4440*fit,31100))
+
+write_movie(bpm=120,hosts=false,manuscript::get())
+
+...
+
+\my compare label names written pair:
+    \scene:
+        \panel(label,names,written,pair)
+
+    \cover()
+
+    \hits("solo"):
+        \hop(ink=ink(255,251,232),radius=7,points(written))
+
+    \conduct(play_pair pair[0] pair[1])
+
+\compare("12平均律",bright,a,opening)
+
+\compare("12平均律",dark,b,duet)
+
+\compare("53平均律",dark,b,duet.map(retune 53))
+
+\compare("適応調律",dark,b,adaptive_all duet)

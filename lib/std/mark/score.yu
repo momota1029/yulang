@@ -1,5 +1,5 @@
 // Offsets use semitones unless steps=true. Time is in cells, with an exclusive stop.
-use std::stats::numeric::{ln, exponential}
+use std::stats::numeric::{ln, exponential, magnitude}
 use std::stats::order::{stable_order}
 
 pub struct pitch {step:int, hz:float}
@@ -26,6 +26,23 @@ my nearest(x:float, limit:int) =
 my check_hz(hz:float) =
     if not (hz > 0.0) or hz < 16.0 or hz > 16000.0:
         builtin::abort "Note outside 16..16000 Hz"
+
+// Fold octaves and inversions together. The same targets cover 3:2
+// and 4:3, 5:4 and 8:5, 6:5 and 5:3, plus unisons and octaves.
+my targets = [0.0,positions[3],positions[4],positions[5]]
+
+-- 調律後の2音が簡単な周波数比にどれだけ近いかを返す。最も近い比から25セントずれると0.5になる。
+pub ratio_fit(a:pitch, b:pitch) =
+    check_hz a.hz
+    check_hz b.hz
+    my ratio = if a.hz > b.hz: a.hz/b.hz else: b.hz/a.hz
+    my octaves = ln(ratio)/octave_log
+    my folded = magnitude: octaves-nearest(octaves,10)
+    my distance = targets.fold folded: \best target ->
+        my error = magnitude: folded-target
+        if error < best: error else: best
+    my deviation = distance*1200.0/25
+    1.0/(1.0+deviation*deviation)
 
 my resolve(root:int, edo:int, steps:bool) =
     if root < 0 or root > 127 or edo < 1 or edo > 1200:

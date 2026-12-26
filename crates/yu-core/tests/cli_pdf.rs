@@ -261,6 +261,19 @@ fn movie_music_interprets_notes_and_scores_without_audio_or_pdf() {
 }
 
 #[test]
+fn movie_consonance_uses_tuned_pitches_and_actual_overlaps() {
+    let book = Book::new("movie-consonance");
+    book.source(include_str!("fixtures/movie-consonance.yu"));
+    let run = book
+        .cli()
+        .env("PATH", "")
+        .args(["test", "src/main.yu"])
+        .output()
+        .unwrap();
+    assert_eq!(stdout(run), "test result: 12 passed; 0 failed\n");
+}
+
+#[test]
 fn movie_improvisation_branches_and_rates_independent_scores() {
     let book = Book::new("movie-improvisation");
     book.source(include_str!("fixtures/movie-improv.yu"));
