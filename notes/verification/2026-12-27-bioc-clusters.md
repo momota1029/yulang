@@ -374,3 +374,24 @@ python3 -B tools/bioc/compare_walktrap.py "$cli"
 python3 -B tools/bioc/check_bluster.py
 python3 -B tools/bioc/check_bluster.py --source bluster_1.24.1.tar.gz
 ```
+
+## 型付きの表から求める Gower 距離
+
+[施設の例](../../examples/stats/gower.md)と同じ関数を使い、
+`cluster` 2.1.8.2 の [daisy](https://stat.ethz.ch/R-manual/R-devel/library/cluster/html/daisy.html)
+と既定の選択、重み、非対称な二値、順序、順位、正の値の対数を比較した。
+8、12、19、25、32 行の合成表で全 6,366 組を照合した。比較できない 2,078 組は
+両方で欠損、残りは絶対許容誤差 2e-12、相対許容誤差 2e-10 で一致した。
+
+別に 2 の 1165 乗を起点とする整数、真偽値、分類の直積を作り、各列に欠損も加えた。
+Python の `Fraction` で重みを再計算して、上三角の 630 組、全 1,296 マスの距離と
+有効な列数を照合した。`script_stats` では両符号の 1.7e308、欠損に隠れた非数、
+極端な重み、空の表、PAM・CLARA・DIANA・平均連結法への受け渡しと中止条件も検査する。
+
+[Lean](../../lean/Yulang/StatisticsGower.lean) の対象はマスクの対称性、比較可能性、
+共通の整数目盛りでの重み付き平均の範囲と厳密な代数の恒等式。浮動小数点実装と
+R のコードの対応、任意の入力での三角不等式は主張しない。
+
+```sh
+python3 -B tools/bioc/compare_gower.py "$cli"
+```

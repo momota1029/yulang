@@ -868,6 +868,18 @@ my space = rows.pairwise_distances.precomputed
     batches.append((setup, checks))
 
     checks = []
+    compare("survey", "gower", apply=".gower_condensed")
+    compare("survey", "gower_at", "[2,0]", apply=".gower_matrix")
+    compare("survey", "gower_by", "terms", apply=".gower_details 0 1")
+    setup = """
+use std::stats::dataframe::*
+my survey = dataframe [int_column "age" [5,7,4],bool_column "y" [true,false,false],
+    str_column "size" ["M","S","L"]]
+my terms = [gower_ordered 2 ["S","M","L"],gower_symmetric 1]
+"""
+    batches.append((setup, checks))
+
+    checks = []
     compare("rows", "pam", "2", apply=".medoids")
     compare("rows", "pam_from", "[0,1]", apply=".history")
     compare("space", "assign_medoids", "[0,1]", apply=".distances")

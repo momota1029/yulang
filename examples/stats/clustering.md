@@ -19,6 +19,7 @@ say: labels.adjusted_rand_score fit.labels
 各点のシルエット係数はその点の群内と他群への平均距離を比較する。単独の群では 0 とする。
 最後は同じ行に対する k-means と階層クラスタの分割を、群番号の付け方によらず比較する。
 各群を代表する行を一つずつ選ぶ例は [PAM と CLARA](medoids.md) を参照。
+数値とカテゴリが混じった表には、[Gower 距離](gower.md)を使える。
 
 ## 距離を選ぶ　`std::stats::distance`
 

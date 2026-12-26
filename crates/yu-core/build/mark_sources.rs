@@ -124,6 +124,7 @@ scripts! {
     StatsFrameResponses => "stats/frame_responses.yu",
     StatsGlm => "stats/glm.yu",
     StatsGof => "stats/gof.yu",
+    StatsGower => "stats/gower.yu",
     StatsGroup => "stats/group.yu",
     StatsInfer => "stats/infer.yu",
     StatsIntegration => "stats/integration.yu",

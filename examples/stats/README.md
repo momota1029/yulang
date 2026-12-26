@@ -168,6 +168,7 @@ say: sample.aligned fit.fitted
 - [共分散の縮小推定・偏相関・Hotelling の検定](covariance.md) ― `covariance`
 - [多変量正規分布・多変量 t 分布・線形と二次の判別分析](vectors.md) ― `vectors`、`discriminant`
 - [距離・階層クラスタ・DBSCAN と評価指標](clustering.md) ― `distance`、`cluster`、`partitions`
+- [数量、カテゴリ、真偽値が混じった表で施設を比べる](gower.md) ― `gower` の重みと欠損の扱い
 - [群を代表する観測を選ぶ](medoids.md) ― `medoids` の PAM と CLARA
 
 ### 時系列と予測

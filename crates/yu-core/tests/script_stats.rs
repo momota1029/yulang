@@ -104,6 +104,8 @@ mod fitting;
 mod glm;
 #[path = "script_stats/gof.rs"]
 mod gof;
+#[path = "script_stats/gower.rs"]
+mod gower;
 #[path = "script_stats/integration.rs"]
 mod integration;
 #[path = "script_stats/iv.rs"]

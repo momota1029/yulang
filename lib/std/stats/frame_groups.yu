@@ -59,15 +59,13 @@ pub order_frame_rows(keys: list sort_key, d: data_frame) =
 
 pub arrange_frame keys d = take_frame_rows (order_frame_rows keys d) d
 
-// Map exactly equal floating-point keys to the same integer, treating
-// both signs of zero as equal. Hidden values never enter comparisons.
-my float_codes(c: frame_column) =
-    my ids = true_positions c.present
-    my rows = ordered c.float_data ids
-    my n = builtin::length c.present
+// Dense ranks in the input type. Hidden values do not enter the sort,
+// integers retain all bits, and both signs of floating zero compare equal.
+our dense_codes mask xs =
+    my rows = ordered xs: true_positions mask
+    my n = builtin::length mask
     my $ranks:array int = [..((0..<n).map: \_ -> 0)]
     my $level = 0
-    my xs = c.float_data
     for i in 0..<builtin::length rows:
         if i > 0 and not (xs[rows[i]] == xs[rows[i-1]]): &level += 1
         &ranks[rows[i]] = $level
@@ -143,7 +141,7 @@ my extend(c: frame_column, prior: array int) =
     if c.kind == int_type: refine int_hash prior c.present c.int_data
     else if c.kind == bool_type: refine int_hash prior c.present (flags c.bool_data)
     else if c.kind == str_type: refine factor_slot prior c.present c.str_data
-    else: refine int_hash prior c.present (float_codes c)
+    else: refine int_hash prior c.present (dense_codes c.present c.float_data)
 
 // All callers have checked that the key list is nonempty. Stop as soon
 // as every prefix is unique. Later columns cannot merge distinct groups.

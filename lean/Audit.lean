@@ -2925,6 +2925,14 @@ run_cmd do
 #print axioms Yulang.Statistics.Clustering.joined_ends
 #print axioms Yulang.Statistics.Clustering.gap_count
 #print axioms Yulang.Statistics.Clustering.leaf_range
+#print axioms Yulang.Statistics.Gower.symmetric
+#print axioms Yulang.Statistics.Gower.masked
+#print axioms Yulang.Statistics.Gower.joint_absence
+#print axioms Yulang.Statistics.Gower.bounded
+#print axioms Yulang.Statistics.Gower.comparable
+#print axioms Yulang.Statistics.Gower.change_units
+#print axioms Yulang.Statistics.Gower.rescale
+#print axioms Yulang.Statistics.Gower.append
 #print axioms Yulang.Statistics.Resampling.aligned
 #print axioms Yulang.Statistics.Resampling.moving
 #print axioms Yulang.Statistics.Resampling.circular

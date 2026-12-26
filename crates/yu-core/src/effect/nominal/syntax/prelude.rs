@@ -253,6 +253,7 @@ impl ScriptModule {
         ("std::stats::frame_responses", Self::StatsFrameResponses),
         ("std::stats::glm", Self::StatsGlm),
         ("std::stats::gof", Self::StatsGof),
+        ("std::stats::gower", Self::StatsGower),
         ("std::stats::group", Self::StatsGroup),
         ("std::stats::infer", Self::StatsInfer),
         ("std::stats::integration", Self::StatsIntegration),

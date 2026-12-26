@@ -28,6 +28,7 @@ use std::stats::forecast::*
 use std::stats::frame::*
 use std::stats::glm::*
 use std::stats::gof::*
+use std::stats::gower::*
 use std::stats::group::*
 use std::stats::infer::{*, validate_trials}
 use std::stats::integration::*
@@ -639,6 +640,9 @@ pub role Distances 'data:
 impl Distances 'data
 
 pub role Clustering 'data:
+    pub data.gower = gower data
+    pub data.gower_at ids = gower_at ids data
+    pub data.gower_by terms = gower_by terms data
     pub data.hclust_single = hclust_single data
     pub data.hclust_complete = hclust_complete data
     pub data.hclust_average = hclust_average data
