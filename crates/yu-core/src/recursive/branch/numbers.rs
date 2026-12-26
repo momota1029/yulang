@@ -21,7 +21,22 @@ pub(super) fn display(x: f64, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         0 => (fraction, -1074),
         exponent => (fraction | (1 << 52), exponent - 1023 - 52),
     };
-    let power = shift + significand.trailing_zeros() as i32;
+    let zeros = significand.trailing_zeros();
+    let power = shift + zeros as i32;
+    // Render short exact decimals with integer operations. shift <= 11
+    // keeps the whole part below 2^64. For k fractional bits the
+    // remainder times 5^k is strictly below 10^k, which fits up to k=19.
+    if power >= -19 && shift <= 11 {
+        let odd = significand >> zeros;
+        let sign = if x.is_sign_negative() { "-" } else { "" };
+        if power >= 0 {
+            return write!(f, "{sign}{}.0", odd << power);
+        }
+        let k = (-power) as usize;
+        let whole = odd >> k;
+        let digits = (odd & ((1 << k) - 1)) * 5u64.pow(k as u32);
+        return write!(f, "{sign}{whole}.{digits:0k$}");
+    }
     let places = (-power).max(1) as usize;
     write!(f, "{x:.places$}")
 }
@@ -267,9 +282,18 @@ fn binary64_display_matches_the_full_decimal_expansion() {
     }
     // Include zero, both sides of the normal boundary, powers of two,
     // neighboring values and the transition to integer spacing.
-    for e in [0_u64, 1, 2, 510, 1022, 1023, 1024, 1074, 1075, 1076, 2046] {
+    for e in [
+        0_u64, 1, 2, 510, 1022, 1023, 1024, 1074, 1075, 1076, 1086, 1087, 2046,
+    ] {
         for fraction in [0_u64, 1, 1 << 51, (1 << 52) - 1] {
             check((e << 52) | fraction);
+        }
+    }
+    // Fractional output includes leading zeroes and 19-digit products.
+    for k in 1..=20 {
+        let scale = (1u64 << k) as f64;
+        for n in [1.0, scale - 1.0, 5.0 * scale + 1.0] {
+            check((n / scale).to_bits());
         }
     }
     for bit in 0..52 {
