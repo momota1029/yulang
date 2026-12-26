@@ -163,16 +163,23 @@ impl Graph {
             return;
         }
         let root = |i| shapes.representative(i);
-        let mut outgoing = vec![Vec::new(); self.ports.len()];
-        let mut incoming = vec![Vec::new(); self.ports.len()];
-        for &(s, t) in &self.pending {
-            if joins[t] && root(s) != root(t) {
-                incoming[root(t)].push(root(s));
-                outgoing[root(s)].push(root(t));
-            }
+        let cuts = self
+            .pending
+            .iter()
+            .filter_map(|&(s, t)| (joins[t] && root(s) != root(t)).then(|| (root(s), root(t))));
+        // A mismatch needs two distinct supplied product sources.
+        // Non-product sources never enter the propagation worklist.
+        let mut sources = cuts
+            .clone()
+            .map(|(s, _)| s)
+            .filter(|&s| shapes.product(s).is_some());
+        let Some(first_product) = sources.next() else {
+            return;
+        };
+        if !sources.any(|s| s != first_product) {
+            return;
         }
-
-        let mut kinds = vec![Vec::new(); self.ports.len()];
+        let mut edges = JoinGraph::new(first, cuts);
         let mut mixed = vec![false; self.ports.len()];
         let mut supplied = vec![false; self.ports.len()];
         let mut invalid = vec![false; self.ports.len()];
@@ -203,7 +210,8 @@ impl Graph {
         let mut supplied_memo = rustc_hash::FxHashMap::default();
         let mut blocked = Vec::new();
         let mut work = Vec::new();
-        for (s, targets) in outgoing.iter().enumerate() {
+        for (s, row) in edges.active() {
+            let targets = &row.outgoing;
             if targets.is_empty() || shapes.product(s).is_none() {
                 continue;
             }
@@ -234,7 +242,7 @@ impl Graph {
                 continue;
             }
             let mut same = false;
-            for &k in &kinds[t] {
+            for &k in &edges[t].kinds {
                 let Some(found) = relation(&shapes, k, s, FIELD_DEPTH, &mut memo, &mut budget)
                 else {
                     return;
@@ -249,12 +257,12 @@ impl Graph {
                 }
             }
             if !mixed[t] && !same {
-                kinds[t].push(s);
+                edges.add_kind(t, s);
                 // Bound pending propagation as well as comparisons.
-                if outgoing[t].len() > budget.saturating_sub(work.len()) {
+                if edges[t].outgoing.len() > budget.saturating_sub(work.len()) {
                     return;
                 }
-                work.extend(outgoing[t].iter().map(|&next| (s, next)));
+                work.extend(edges[t].outgoing.iter().map(|&next| (s, next)));
             }
         }
         let seeds: Vec<_> = mixed
@@ -266,7 +274,7 @@ impl Graph {
             return;
         }
         let mut separate = vec![false; self.ports.len()];
-        for i in closure(seeds, &outgoing) {
+        for i in edges.closure(seeds, |row| &row.outgoing) {
             separate[i] = true;
         }
         // A compatible upstream record width join must remain an
@@ -279,8 +287,8 @@ impl Graph {
             if joins[t]
                 && separate[t_root]
                 && !separate[s]
-                && !incoming[s].is_empty()
-                && (shapes.product(s).is_some() || !kinds[s].is_empty())
+                && !edges[s].incoming.is_empty()
+                && (shapes.product(s).is_some() || !edges[s].kinds.is_empty())
             {
                 blocked.push(t_root);
             }
@@ -307,7 +315,7 @@ impl Graph {
                 Shape::Product(fields) => invariant_work.extend(fields.values().map(|&j| root(j))),
                 Shape::Unknown | Shape::Conflict => (),
             }
-            invariant_work.extend_from_slice(&incoming[i]);
+            invariant_work.extend_from_slice(&edges[i].incoming);
         }
 
         let mut demanded = vec![false; self.ports.len()];
@@ -319,7 +327,7 @@ impl Graph {
             .map(|(i, _)| root(i))
             .collect();
         demands.extend(self.tuple_reads.iter().map(|&i| root(i)));
-        for i in closure(demands, &incoming) {
+        for i in edges.closure(demands, |row| &row.incoming) {
             demanded[i] = true;
         }
         // A blocked region must remain intact. In particular a later
@@ -333,8 +341,8 @@ impl Graph {
         let mut decline = vec![false; self.ports.len()];
         while let Some(i) = blocked.pop() {
             if !std::mem::replace(&mut decline[i], true) {
-                blocked.extend_from_slice(&incoming[i]);
-                blocked.extend_from_slice(&outgoing[i]);
+                blocked.extend_from_slice(&edges[i].incoming);
+                blocked.extend_from_slice(&edges[i].outgoing);
             }
         }
         self.pending.retain(|&(s, t)| {

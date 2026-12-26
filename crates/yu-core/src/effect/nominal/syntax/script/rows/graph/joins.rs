@@ -61,16 +61,76 @@ fn disagree(shapes: &shape::Classes, known: &[bool], x: Id, y: Id, depth: usize)
     }
 }
 
-fn closure(mut work: Vec<Id>, edges: &[Vec<Id>]) -> Vec<Id> {
-    let mut seen = vec![false; edges.len()];
-    let mut out = Vec::new();
-    while let Some(i) = work.pop() {
-        if !std::mem::replace(&mut seen[i], true) {
-            out.push(i);
-            work.extend_from_slice(&edges[i]);
+// Only representatives touching a cut edge need adjacency and witness
+// lists. Reuse the first-source array as an index. Slot zero is the
+// shared empty row for all other ports, including isolated demands.
+struct JoinGraph {
+    slots: Vec<usize>,
+    rows: Vec<JoinRow>,
+}
+
+#[derive(Default)]
+struct JoinRow {
+    incoming: ProductLinks,
+    outgoing: ProductLinks,
+    kinds: ProductLinks,
+}
+
+impl JoinGraph {
+    fn new(mut slots: Vec<usize>, edges: impl Iterator<Item = (Id, Id)> + Clone) -> Self {
+        slots.fill(0);
+        let mut count = 1;
+        for (s, t) in edges.clone() {
+            for i in [s, t] {
+                if slots[i] == 0 {
+                    slots[i] = count;
+                    count += 1;
+                }
+            }
         }
+        let mut rows: Vec<_> = std::iter::repeat_with(JoinRow::default)
+            .take(count)
+            .collect();
+        for (s, t) in edges {
+            rows[slots[s]].outgoing.push(t);
+            rows[slots[t]].incoming.push(s);
+        }
+        Self { slots, rows }
     }
-    out
+
+    // Retain the original port order for the bounded product probe.
+    fn active(&self) -> impl Iterator<Item = (Id, &JoinRow)> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &slot)| (slot != 0).then(|| (i, &self.rows[slot])))
+    }
+
+    fn add_kind(&mut self, target: Id, source: Id) {
+        let slot = self.slots[target];
+        debug_assert_ne!(slot, 0);
+        self.rows[slot].kinds.push(source);
+    }
+
+    fn closure(&self, mut work: Vec<Id>, edges: fn(&JoinRow) -> &[Id]) -> Vec<Id> {
+        let mut seen = vec![false; self.slots.len()];
+        let mut out = Vec::new();
+        while let Some(i) = work.pop() {
+            if !std::mem::replace(&mut seen[i], true) {
+                out.push(i);
+                work.extend_from_slice(edges(&self[i]));
+            }
+        }
+        out
+    }
+}
+
+impl std::ops::Index<Id> for JoinGraph {
+    type Output = JoinRow;
+
+    fn index(&self, port: Id) -> &JoinRow {
+        &self.rows[self.slots[port]]
+    }
 }
 
 impl Graph {
@@ -83,12 +143,7 @@ impl Graph {
     // Sources of one shape are decomposed together, which equates their
     // fields. That is wrong once a structure meets anything else, at the
     // join or inside a common tuple or structure. Return those sources.
-    fn disagreeing(
-        &self,
-        shapes: &shape::Classes,
-        incoming: &[Vec<Id>],
-        outgoing: &[Vec<Id>],
-    ) -> Vec<Id> {
+    fn disagreeing(&self, shapes: &shape::Classes, edges: &mut JoinGraph) -> Vec<Id> {
         let mut known = vec![false; self.ports.len()];
         for (i, p) in self.ports.iter().enumerate() {
             let root = shapes.representative(i);
@@ -101,33 +156,32 @@ impl Graph {
         };
         // One source of each kind is enough to find a disagreement, so a
         // join passes on only those, not every source above it.
-        let mut kinds: Vec<Vec<Id>> = vec![Vec::new(); self.ports.len()];
         let mut mixed = Vec::new();
-        let mut work: Vec<(Id, Id)> = incoming
-            .iter()
-            .enumerate()
-            .flat_map(|(t, sources)| sources.iter().map(move |&s| (s, t)))
+        let mut work: Vec<(Id, Id)> = edges
+            .active()
+            .flat_map(|(t, row)| row.incoming.iter().map(move |&s| (s, t)))
             .filter(|&(s, _)| known[s])
             .collect();
         while let Some((s, t)) = work.pop() {
-            if s == t || kinds[t].contains(&s) {
+            if s == t || edges[t].kinds.contains(&s) {
                 continue;
             }
-            if incoming[t].len() > 1
-                && kinds[t]
+            if edges[t].incoming.len() > 1
+                && edges[t]
+                    .kinds
                     .iter()
                     .any(|&k| disagree(shapes, &known, k, s, FIELD_DEPTH))
             {
                 mixed.push(t);
-            } else if !kinds[t].iter().any(|&k| same_kind(k, s)) {
-                kinds[t].push(s);
-                work.extend(outgoing[t].iter().map(|&next| (s, next)));
+            } else if !edges[t].kinds.iter().any(|&k| same_kind(k, s)) {
+                edges.add_kind(t, s);
+                work.extend(edges[t].outgoing.iter().map(|&next| (s, next)));
             }
         }
         // A later join meets the same sources, and every source above a
         // mixed join takes part in it.
-        let mixed = closure(mixed, outgoing);
-        let mut above = closure(mixed, incoming);
+        let mixed = edges.closure(mixed, |row| &row.outgoing);
+        let mut above = edges.closure(mixed, |row| &row.incoming);
         above.retain(|&s| known[s]);
         above
     }
@@ -178,15 +232,11 @@ impl Graph {
         }
         let root = |id| shapes.representative(id);
 
-        let mut outgoing = vec![Vec::new(); self.ports.len()];
-        let mut incoming = vec![Vec::new(); self.ports.len()];
-        for &(s, t) in &self.pending {
-            if joins[t] {
-                let (s, t) = (root(s), root(t));
-                incoming[t].push(s);
-                outgoing[s].push(t);
-            }
-        }
+        let cuts = self
+            .pending
+            .iter()
+            .filter_map(|&(s, t)| joins[t].then(|| (root(s), root(t))));
+        let mut edges = JoinGraph::new(first, cuts);
         // A demand constrains every incoming branch, transitively. In
         // contrast, a producer cannot require anything of its siblings.
         let mut demanded = vec![false; self.ports.len()];
@@ -200,7 +250,7 @@ impl Graph {
         while let Some(t) = work.pop() {
             if !demanded[t] {
                 demanded[t] = true;
-                work.extend_from_slice(&incoming[t]);
+                work.extend_from_slice(&edges[t].incoming);
             }
         }
         // Width, invariant lists and function joins retain their own
@@ -212,11 +262,11 @@ impl Graph {
                 .filter(|(_, (head, _))| is_enum(head))
                 .map(|(&s, _)| root(s)),
         );
-        work.extend(self.disagreeing(&shapes, &incoming, &outgoing));
+        work.extend(self.disagreeing(&shapes, &mut edges));
         while let Some(t) = work.pop() {
             if !nominal[t] {
                 nominal[t] = true;
-                work.extend_from_slice(&outgoing[t]);
+                work.extend_from_slice(&edges[t].outgoing);
             }
         }
         // A common head with atomic parameters can be decomposed
@@ -229,7 +279,7 @@ impl Graph {
         let mut lower = vec![Heads::Empty; self.ports.len()];
         for (i, p) in self.ports.iter().enumerate() {
             let t = root(i);
-            if !outgoing[t].is_empty() {
+            if !edges[t].outgoing.is_empty() {
                 let head = match shapes.variant(i) {
                     Some((head, item)) => match head.owner {
                         Nominal::Enum(_) if atomic(*item) => Heads::One(head.owner),
@@ -249,7 +299,10 @@ impl Graph {
                         }
                         _ => Heads::Mixed,
                     },
-                    None if !incoming[t].is_empty() && atomic(i) && p.lower == Bound::NEVER => {
+                    None if !edges[t].incoming.is_empty()
+                        && atomic(i)
+                        && p.lower == Bound::NEVER =>
+                    {
                         continue;
                     }
                     None => Heads::Mixed,
@@ -261,7 +314,7 @@ impl Graph {
         }
         while let Some(s) = work.pop() {
             let head = lower[s];
-            for &t in &outgoing[s] {
+            for &t in &edges[s].outgoing {
                 if lower[t].include(head) {
                     work.push(t);
                 }
@@ -372,4 +425,20 @@ impl Ty {
         }
         *self = Self::join(parts);
     }
+}
+
+#[test]
+fn join_rows_preserve_port_order_multiplicity_and_isolated_demands() {
+    let input = [(8, 2), (8, 8), (1, 2), (8, 2), (8, 5)];
+    let mut graph = JoinGraph::new(vec![Id::MAX; 10], input.into_iter());
+    assert_eq!(
+        graph.active().map(|(id, _)| id).collect::<Vec<_>>(),
+        [1, 2, 5, 8]
+    );
+    assert_eq!(&graph[2].incoming[..], &[8, 1, 8]);
+    assert_eq!(&graph[8].outgoing[..], &[2, 8, 2, 5]);
+    graph.add_kind(2, 8);
+    assert_eq!(&graph[2].kinds[..], &[8]);
+    assert!(graph[3].kinds.is_empty());
+    assert_eq!(graph.closure(vec![9, 2], |r| &r.incoming), [2, 8, 1, 9]);
 }
