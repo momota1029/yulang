@@ -59,26 +59,67 @@ impl Graph {
     }
 
     pub(super) fn apply_literal_tops(&mut self, centers: &PortSet, probe: &Self) {
+        // Find paths from a fresh center to a demanded top field. Limit
+        // this walk to products: it cannot cross a function input or an
+        // invariant container. Shared subgraphs need only one visit.
+        let mut parents = PortMap::<ProductLinks>::default();
+        let mut visit = Vec::new();
         for &id in centers {
             if probe.ports[id].top {
                 self.annotate_top(id);
-            } else if let Some(fields) = probe.products.get(&id)
-                && fields.values().any(|&i| probe.ports[i].top)
-            {
-                // Keep the consumer's top slots when materializing a
-                // product. Its remaining fields still need both bounds.
-                let slots = fields
-                    .iter()
-                    .map(|(key, &field)| {
+            } else if probe.products.contains_key(&id) {
+                parents.entry(id).or_default();
+                visit.push(id);
+            }
+        }
+        let mut tops = Vec::new();
+        while let Some(id) = visit.pop() {
+            for &child in probe.products[&id].values() {
+                if probe.ports[child].top {
+                    tops.push(id);
+                } else if probe.products.contains_key(&child) {
+                    parents
+                        .entry(child)
+                        .or_insert_with(|| {
+                            visit.push(child);
+                            ProductLinks::new()
+                        })
+                        .push(id);
+                }
+            }
+        }
+        let mut marked = PortSet::default();
+        while let Some(id) = tops.pop() {
+            if marked.insert(id) {
+                tops.extend_from_slice(&parents[&id]);
+            }
+        }
+
+        // Port numbers allocated by the probe are private to it. Copy
+        // only the needed product skeleton and leave sibling slots free
+        // for the real solver to check in both directions.
+        let mut slots: PortMap<_> = centers.intersection(&marked).map(|&id| (id, id)).collect();
+        visit.extend(slots.keys().copied());
+        while let Some(id) = visit.pop() {
+            let fields = probe.products[&id]
+                .iter()
+                .map(|(key, &child)| {
+                    let field = if marked.contains(&child) {
+                        *slots.entry(child).or_insert_with(|| {
+                            visit.push(child);
+                            self.port()
+                        })
+                    } else {
                         let slot = self.port();
-                        if probe.ports[field].top {
+                        if probe.ports[child].top {
                             self.annotate_top(slot);
                         }
-                        (key.clone(), slot)
-                    })
-                    .collect();
-                self.product(id, slots, false);
-            }
+                        slot
+                    };
+                    (key.clone(), field)
+                })
+                .collect();
+            self.product(slots[&id], fields, false);
         }
         self.pending
             .retain(|&(_, to)| !(centers.contains(&to) && self.ports[to].top));

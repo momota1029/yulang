@@ -1141,6 +1141,35 @@ get c 1"#;
 }
 
 #[test]
+fn explicit_any_reaches_nested_fields_without_widening_siblings() {
+    let src = r#"our get(xs:list ((any,int),int))=xs[0].0.0
+get [(((1,2),3),4)]
+my p:list {v:{x:any,s:str},q:bool}=[{v:{x:(5,6),s:"abc",},q:true,}]
+p[0].v.x
+p[0].v.s
+p[0].q
+my a:list ((any,int),(int,any))=[(((7,8),9),(10,(11,12)))]
+a[0].0.0
+a[0].1.1"#;
+    check(src, &[("get", "list ((any, int), int) -> any")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["(1, 2)", "(5, 6)", "\"abc\"", "true", "(7, 8)", "(11, 12)"]
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my p:list ((any,int),int)=[(((1,2),true),4)]",
+        "my p:list ((any,int),int)=[(((1,2),3),false)]",
+        "my p:list ((any,int),int)=[(((1,2),3),4)]\np[0].0.0.1",
+        "my p:list {v:{x:any}}=[{v:{x:(1,2),},}]\np[0].v.x.1",
+        "my p:list ((any,int),int)=[(((1,2),3),4)]\nmy q:list (((int,int),int),int)=p",
+        "my p:list (((int,int),int),int)=[(((1,2),3),4)]\nmy q:list ((any,int),int)=p",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn explicit_any_keeps_the_argument_computation_and_return_row() {
     let src = "our give(x:[_] any)=x
 our ignore(x:[_] any)=4
