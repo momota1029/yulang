@@ -9,15 +9,15 @@ write_japanese(manuscript::get())
 ...
 
 \framed_plot(width=280, height=135, grid=just(ink 226 230 234), {
-    plot_axis(label = "x", -2, 2, [(-2.0,"−2"), (-1.0,"−1"), (0.0,"0"), (1.0,"1"), (2.0,"2")])
+    plot_axis(label = "x", -2.4, 2.4, [(-2.0,"−2"), (-1.0,"−1"), (0.0,"0"), (1.0,"1"), (2.0,"2")])
 }, {
     numeric_axis(label = "高さ", 0, 1.1, [0.0, 0.5, 1.0])
 }, {
     \frame ->
         my narrow = pen(width=110, ink 16 87 148)
         my wide = pen(width=110, dash=300, gap=300, ink 199 83 22)
-        paint narrow: graph frame 100: \x -> exponential(-2.0 * square(x))
-        paint wide: graph frame 100: \x -> exponential(-0.5 * square(x))
+        paint narrow: graph_on(frame, -2, 2, 100, \x -> exponential(-2.0 * square(x)))
+        paint wide: graph_on(frame, -2, 2, 100, \x -> exponential(-0.5 * square(x)))
         plot_legend(at=pt(0.02,0.98), left=true, frame, [
             line_key(narrow, "狭い曲線"),
             line_key(wide, "広い曲線")

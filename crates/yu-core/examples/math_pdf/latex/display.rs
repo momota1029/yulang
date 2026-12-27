@@ -20,7 +20,7 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
         // number that the next automatic equation will receive.
         return Ok(environment(
             "equation",
-            row.label.is_some() && row.custom.is_none(),
+            row.numbered() && row.custom.is_none(),
             &body,
         ));
     }
@@ -39,6 +39,7 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
         }
     }
     let mut rows = Vec::new();
+    let mut group_number = false;
     let mut after_text = true;
     for tr in elements(root)? {
         if !tr.has_tag_name("mtr") {
@@ -70,6 +71,12 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
                 row.prose = explanation(xml, td);
             }
         }
+        if split.or(long) == Some("") && row.automatic.take().is_some() {
+            if group_number {
+                return Err("repeated numbered on an equation group".into());
+            }
+            group_number = true;
+        }
         row.check(split.is_some() || long.is_some(), parent.is_some())?;
         if row.aside.is_some() && after_text {
             return Err("intertext must be between equation rows".into());
@@ -94,7 +101,7 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
             }
             return Ok(environment(
                 "multline",
-                !name.is_empty(),
+                group_number || !name.is_empty(),
                 &format!("{body}{label}"),
             ));
         }
@@ -103,7 +110,7 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
         }
         return Ok(environment(
             "equation",
-            !name.is_empty(),
+            group_number || !name.is_empty(),
             &format!("{body}{label}"),
         ));
     }
@@ -218,6 +225,7 @@ fn environment(name: &str, numbered: bool, body: &str) -> String {
 struct Row {
     cells: Vec<String>,
     label: Option<String>,
+    automatic: Option<String>,
     custom: Option<String>,
     plain: bool,
     hidden: Option<String>,
@@ -234,6 +242,7 @@ impl Row {
             let name = child.tag_name().name();
             let slot = match name {
                 "label" => &mut self.label,
+                "numbered" => &mut self.automatic,
                 "tag" | "plain-tag" => {
                     self.plain = name == "plain-tag";
                     &mut self.custom
@@ -259,7 +268,7 @@ impl Row {
     }
 
     fn numbered(&self) -> bool {
-        self.label.is_some() || self.custom.is_some()
+        self.label.is_some() || self.automatic.is_some() || self.custom.is_some()
     }
 
     fn check(&self, grouped: bool, branch: bool) -> Result<(), String> {
@@ -267,12 +276,18 @@ impl Row {
             return Err("row label inside a grouped equation".into());
         }
         if (grouped || branch)
-            && (self.custom.is_some() || self.hidden.is_some() || self.aside.is_some())
+            && (self.custom.is_some()
+                || self.automatic.is_some()
+                || self.hidden.is_some()
+                || self.aside.is_some())
         {
             return Err("row directive inside a numbered group".into());
         }
+        if self.automatic.is_some() && self.custom.is_some() {
+            return Err("numbered conflicts with tag".into());
+        }
         if self.hidden.is_some() && self.numbered() {
-            return Err("notag conflicts with tag or label".into());
+            return Err("notag conflicts with numbered, tag or label".into());
         }
         let empty = self.cells.iter().all(|s| s.trim().is_empty());
         if self.aside.is_some() {
@@ -322,6 +337,32 @@ mod tests {
             xml.push_str("</mtr>");
         }
         format!("{xml}</mtable>")
+    }
+
+    #[test]
+    fn automatic_numbers_use_the_environment_counter_without_labels() {
+        let a = "<mi>a</mi><numbered>1</numbered>";
+        let b = "<mi>b</mi>";
+        let single = format!("<mrow>{a}</mrow>");
+        let tex = |xml: &str| render(xml, &mut Index::default()).unwrap();
+        assert_eq!(tex(&single), "\\begin{equation}\na\n\\end{equation}");
+        let rows = &[&[b][..], &[a][..]];
+        let mixed = tex(&table("", rows));
+        assert!(mixed.contains("\\begin{gather}\nb\\notag"));
+        assert!(!mixed.contains("label"));
+        let split = tex(&table("data-split=''", rows));
+        assert!(split.starts_with(r"\begin{equation}"));
+        assert!(split.contains(r"\begin{gathered}"));
+        assert!(!split.contains("label"));
+        let long = tex(&table("data-multline=''", rows));
+        assert!(long.starts_with(r"\begin{multline}"));
+        for extra in ["<tag>X</tag>", "<notag>1</notag>", "<numbered>1</numbered>"] {
+            let bad = format!("<mrow>{a}{extra}</mrow>");
+            assert!(render(&bad, &mut Index::default()).is_err());
+        }
+        for attr in ["data-split='x'", "data-branches='x'"] {
+            assert!(render(&table(attr, rows), &mut Index::default()).is_err());
+        }
     }
 
     #[test]

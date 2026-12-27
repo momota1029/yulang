@@ -179,6 +179,8 @@ pub enum ArticleSkip {
     Minor,
     Theorem,
     Proof,
+    Alignment,
+    AlignmentRow,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -1430,6 +1432,14 @@ pub fn layout_book_deferred<T: BookTarget>(
                     .draw_lines(canvas, row, runs, x, edge, s.size)?;
                 // Source mapping and paint use exactly the same row origins.
                 let lines = runs.wrapped.as_ref().map_or(&p.multline, |w| &w.rows);
+                let ams_multline = p.article_ink && !p.multline.is_empty();
+                let first_tag = ams_multline && p.left_label;
+                let tag_y = if first_tag {
+                    let size = p.runs[0].size.unwrap_or(s.size);
+                    y - p.multline[0].1 as f32 * size / 1000.
+                } else {
+                    y
+                };
                 let tag_left = |width: u64| {
                     if p.left_label {
                         origin
@@ -1446,7 +1456,23 @@ pub fn layout_book_deferred<T: BookTarget>(
                         .map_or(0., |(_, w)| *w as f32 * geo.scale + s.size);
                     lines.iter().enumerate().map(move |(i, (part, above))| {
                         let slack = width - part.width as f32 * size / 1000.;
-                        let dx = if i == 0 {
+                        let dx = if ams_multline {
+                            // The two outside rows keep a 10pt margin.
+                            // leqno puts the tag beside the first, reqno
+                            // beside the last. Interior rows stay centered.
+                            let label = runs
+                                .label
+                                .as_ref()
+                                .map_or(0., |(_, w)| *w as f32 * geo.scale);
+                            let margin = 10. * (72. / 72.27);
+                            if i == 0 {
+                                ((if first_tag { label } else { 0. }) + margin).min(slack)
+                            } else if i + 1 == lines.len() {
+                                (slack - margin - if first_tag { 0. } else { label }).max(0.)
+                            } else {
+                                slack / 2.
+                            }
+                        } else if i == 0 {
                             inset * geo.scale
                         } else if i + 1 == lines.len() {
                             if p.left_label { slack } else { slack - reserve }
@@ -1514,7 +1540,21 @@ pub fn layout_book_deferred<T: BookTarget>(
                     }
                     if let Some((_, width)) = &runs.label {
                         let left = tag_left(*width);
-                        cluster(0..p.byte_len(), left, left + *width as f32 * geo.scale);
+                        let right = left + *width as f32 * geo.scale;
+                        if ams_multline {
+                            report(super::Placement {
+                                paragraph: row.paragraph,
+                                bytes: 0..p.byte_len(),
+                                page,
+                                row: line,
+                                left,
+                                right,
+                                top: tag_y - 0.75 * s.size,
+                                bottom: tag_y + 0.25 * s.size,
+                            });
+                        } else {
+                            cluster(0..p.byte_len(), left, right);
+                        }
                     }
                 }
                 let skip = runs
@@ -1559,7 +1599,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                     );
                 }
                 if let Some((label, width)) = &runs.label {
-                    label.draw(canvas, tag_left(*width), y);
+                    label.draw(canvas, tag_left(*width), tag_y);
                 }
                 if let Some((cx, cy, angle)) = turn {
                     canvas.rotate_row(Point::from_xy(cx, cy), angle);

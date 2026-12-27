@@ -703,12 +703,22 @@ pub(super) fn reflow<'a>(
             + if shaped.wrapped.is_some() {
                 0.
             } else if let Some((last, _)) = p.multline.last() {
-                let used = (f64::from(last.width) * dims[0].0 / 1000.).ceil() as u64;
+                let tagged = if p.article_ink && p.left_label {
+                    &p.multline[0].0
+                } else {
+                    last
+                };
+                let used = (f64::from(tagged.width) * dims[0].0 / 1000.).ceil() as u64;
+                let gap = if p.article_ink {
+                    (10. * (72. / 72.27) / geo.scale).ceil() as u64
+                } else {
+                    base as u64
+                };
                 if let Some((_, label)) = &shaped.label
-                    && used + label + base as u64 > u64::from(room)
+                    && used + label + gap > u64::from(room)
                 {
                     return Err(Error::Furniture(format!(
-                        "paragraph {}: no room for display label and one em gap",
+                        "paragraph {}: no room for display label and gap",
                         index + 1
                     )));
                 }

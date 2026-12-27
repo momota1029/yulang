@@ -96,6 +96,7 @@ pub(super) fn with_media(
             && head.kind == "article-grid"
         {
             let grid = article::grid(&head.text)?;
+            paper.structure.document_equations = head.family == "document";
             let base = grid.0;
             paper.grid = Some(grid);
             // The LaTeX run may choose a different document branch.
@@ -245,7 +246,7 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
             continue;
         } else if !matches!(
             kind,
-            "keep" | "enter" | "leave" | "columns" | "column-separator"
+            "keep" | "enter" | "leave" | "columns" | "column-separator" | "runin-separator"
         ) && (kind != "paper" || family == "layout" && name.starts_with("js-v1 "))
         {
             if kind == "paragraph" {
@@ -758,6 +759,15 @@ fn take_text(spans: &mut &[Span], index: &mut Index) -> Tex {
         *spans = tail;
     }
     Ok(out)
+}
+
+fn heading_text(spans: &mut &[Span], index: &mut Index) -> Tex {
+    let metrics = index.metrics.take();
+    let heading = std::mem::replace(&mut index.heading, true);
+    let title = take_text(spans, index);
+    index.heading = heading;
+    index.metrics = metrics;
+    title
 }
 
 fn close_lists(lists: &mut Vec<&str>, depth: usize, body: &mut String) {
@@ -1307,16 +1317,20 @@ impl Paper {
                     if listed || (role.is_none() && kind == "section" && data.is_empty()) {
                         star = "*";
                     }
+                    if star.is_empty() {
+                        let depth = match cmd {
+                            "subparagraph" => 5,
+                            "paragraph" => 4,
+                            "subsubsection" => 3,
+                            _ => 0,
+                        };
+                        structure.numbered_depth = structure.numbered_depth.max(depth);
+                    }
                     // A rich title carries an empty heading marker and its
                     // inline spans. Keep math and styling inside the TeX
                     // heading, letting the class choose its own type size.
                     let text = if listed || data.is_empty() {
-                        let metrics = index.metrics.take();
-                        index.heading = true;
-                        let title = take_text(&mut spans, index)?;
-                        index.heading = false;
-                        index.metrics = metrics;
-                        title
+                        heading_text(&mut spans, index)?
                     } else {
                         text::heading(data)?
                     };
@@ -1350,6 +1364,26 @@ impl Paper {
                     page.claim(part, &mut spans, index, body)?;
                     opened.push("yuClaim".to_owned());
                     heading = None;
+                }
+                "runin-start" => {
+                    let cmd = part.name;
+                    if !matches!(
+                        cmd,
+                        "paragraph" | "paragraph*" | "subparagraph" | "subparagraph*"
+                    ) {
+                        return Err("invalid run-in heading".into());
+                    }
+                    let title = heading_text(&mut spans, index)?;
+                    let (_, rest) = spans
+                        .split_first()
+                        .filter(|(s, _)| s.kind == "runin-end")
+                        .ok_or("missing end of run-in heading")?;
+                    spans = rest;
+                    let short = structured::optional(&escape(data)?);
+                    if cmd.ends_with('*') && !short.is_empty() {
+                        return Err("short title on a starred paragraph".into());
+                    }
+                    writeln!(body, "\\{cmd}{short}{{{title}}}").unwrap();
                 }
                 "step-heading" => {
                     let label = index.label(part.name, part.family, data)?;
@@ -1725,6 +1759,17 @@ impl Paper {
 \renewcommand{\refname}{参考文献}"
                 };
             format!("\\usepackage{{xeCJK}}\n{face}{names}")
+        } else if self.structure.ams.is_some()
+            && document.is_ascii()
+            && self
+                .statements
+                .titles()
+                .chain(self.structure.titles())
+                .all(|c| c.is_ascii())
+        {
+            // Keep amsart's optical text and math designs when the
+            // manuscript does not require an extended text encoding.
+            String::new()
         } else {
             r"\usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -1736,19 +1781,11 @@ impl Paper {
             beamer::preamble(ja, engine, layout, &self.body)
         } else if let Some(ams) = &self.structure.ams {
             ams.preamble(engine, &fonts, &document)
-        } else if let Some(mut out) = self
+        } else if let Some(out) = self
             .page
             .as_ref()
             .and_then(|p| p.native_preamble(&document))
         {
-            if self.statements.needs_counter() {
-                writeln!(
-                    out,
-                    r"\newcounter{{yuStatements}}[{scope}]
-\renewcommand{{\theyuStatements}}{{\the{scope}.\arabic{{yuStatements}}}}"
-                )
-                .unwrap();
-            }
             out
         } else {
             format!(
@@ -1758,10 +1795,7 @@ impl Paper {
 \usepackage{{amsmath,amsthm,amssymb,mathtools,bm}}
 \usepackage{{graphicx,tikz,booktabs}}
 {page_fonts}\usepackage[hidelinks]{{hyperref}}
-{counters}\newcounter{{yuStatements}}[{scope}]
-\renewcommand{{\theyuStatements}}{{\the{scope}.\arabic{{yuStatements}}}}
-\setcounter{{secnumdepth}}{{5}}
-\emergencystretch={emergency}
+{counters}\emergencystretch={emergency}
 ",
                 page_fonts = self
                     .page
@@ -1769,9 +1803,26 @@ impl Paper {
                     .map(|p| p.heading_fonts(ja, &document))
                     .unwrap_or_default(),
                 class_name = class.name(),
-                counters = class.preamble(ja, self.page.as_ref()),
+                counters =
+                    class.preamble(ja, self.page.as_ref(), self.structure.document_equations),
             )
         };
+        if slides.is_none() && self.structure.ams.is_none() {
+            if self.statements.needs_counter() {
+                writeln!(
+                    out,
+                    r"\newcounter{{yuStatements}}[{scope}]
+\renewcommand{{\theyuStatements}}{{\the{scope}.\arabic{{yuStatements}}}}"
+                )
+                .unwrap();
+            }
+            // Run-in titles follow the class default. Raising this for
+            // every article made an ordinary \paragraph print as 1.0.0.1.
+            let depth = self.structure.numbered_depth;
+            if !js && depth > if class == Class::Article { 3 } else { 2 } {
+                writeln!(out, r"\setcounter{{secnumdepth}}{{{depth}}}").unwrap();
+            }
+        }
         if document.contains(r"\nolinkurl{") {
             out.push_str("\\IfFileExists{xurl.sty}{\\usepackage{xurl}}{}\n");
         }
@@ -1812,10 +1863,14 @@ impl Paper {
         }
         self.statements.declare(&mut out, class)?;
         self.structure.declare(&mut out, class)?;
-        // Column modifiers and \arraybackslash need array even for
-        // ordinary tabulars with nonzero or measured cell padding.
+        // The table writer budgets one stroke width per vertical rule,
+        // including its explicit half-stroke corrections. Plain LaTeX
+        // tabular overlaps this width with the gutters.
         if document.contains(r"\setlength{\tabcolsep}{0pt}")
             || document.contains(r"\arraybackslash")
+            || document
+                .lines()
+                .any(|s| s.trim_start().starts_with(r"\begin{tabular}{") && s.contains('|'))
         {
             out.push_str("\\usepackage{array}\n");
         }
@@ -2077,6 +2132,30 @@ mod tests {
             2
         );
         assert!(tex.contains(r"Another \ensuremath{\triangle}"));
+    }
+
+    #[test]
+    fn run_in_titles_keep_class_numbering_and_inline_content() {
+        let source = concat!(
+            "paragraph 1 \n\n|\nrunin-start 1 layout\nparagraph\n|Short ] title\n",
+            "text 1 \n\n|An \n",
+            "inline 1 \n\n|<mi>x</mi>\n",
+            "runin-end 1 \n\n|\ntext 1 \n\n|Body.\n",
+            "paragraph 1 \n\n|\nrunin-start 1 layout\nsubparagraph*\n|\n",
+            "text 1 \n\n|Step\nrunin-end 1 \n\n|\ntext 1 \n\n|Continue.\n"
+        );
+        let tex = export(source).unwrap();
+        assert!(
+            tex.contains(r"\paragraph[{Short ] title}]{An \texorpdfstring{$ x $}{x}}"),
+            "{tex}"
+        );
+        assert!(tex.contains(r"\subparagraph*{Step}"));
+        assert!(!tex.contains("secnumdepth"));
+        assert!(!tex.contains("yuStatements"));
+        assert!(export(&source.replace("paragraph\n|Short", "paragraph*\n|Short")).is_err());
+        assert!(export(&source.replace("runin-end", "paragraph")).is_err());
+        let deep = export("paragraph 1 \n\n|\ndivision 4 section\na\n|Deeper\n").unwrap();
+        assert!(deep.contains(r"\setcounter{secnumdepth}{4}"), "{deep}");
     }
 
     #[test]

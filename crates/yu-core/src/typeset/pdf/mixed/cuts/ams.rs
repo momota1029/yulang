@@ -44,7 +44,12 @@ impl Skips {
                     ArticleSkip::Minor if matches(lead / 2) => (lead / 2, 7 * lead / 10, 0),
                     ArticleSkip::Theorem if matches(lead / 2) => (lead / 2, lead / 5, lead / 5),
                     ArticleSkip::Proof if matches(lead / 2) => (lead / 2, lead / 2, 0),
-                    _ if display && (before == medium || before == medium / 2) => {
+                    _ if display
+                        && (before == medium
+                            || before == medium / 2
+                            || before == 2 * medium
+                            || before == medium + medium / 2) =>
+                    {
                         (before, before, 0)
                     }
                     _ => (before, 0, 0),

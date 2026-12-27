@@ -53,13 +53,7 @@ pub(super) fn render(kind: &str, data: &str) -> Result<String, String> {
 }
 
 pub(super) fn render_article(kind: &str, data: &str, unit: f64) -> Result<String, String> {
-    // Line weights, dash lengths, coordinates and node text all share
-    // the same em. Restrict the selection to the measured picture box.
-    let font = format!(
-        "\\fontsize{{{unit:.5}bp}}{{{:.5}bp}}\\selectfont\n",
-        1.2 * unit
-    );
-    render_panel(kind, data, None, &font)
+    render_panel(kind, data, None, Some(unit))
 }
 
 // A full-page overlay, like the theme's background, uses physical units.
@@ -82,23 +76,43 @@ pub(super) fn render_with_unit(
     data: &str,
     unit: Option<u16>,
 ) -> Result<String, String> {
-    render_panel(kind, data, unit, "")
+    render_panel(kind, data, unit, None)
 }
 
-fn render_panel(kind: &str, data: &str, unit: Option<u16>, font: &str) -> Result<String, String> {
+fn render_panel(
+    kind: &str,
+    data: &str,
+    slide: Option<u16>,
+    article: Option<f64>,
+) -> Result<String, String> {
     // graphicx measures the contents once. Keep small panels at their
     // natural size and shrink wide ones to the current column or float.
     let mut out = String::new();
-    if unit.is_none() {
+    if slide.is_none() {
         out.push_str("\\resizebox{\\ifdim\\width>\\linewidth\\linewidth\\else\\width\\fi}{!}{%\n");
-        out.push_str(font);
+        if let Some(size) = article {
+            // TeX takes 1em from the selected face's quad, which is not
+            // necessarily the font size. Use the physical design unit for
+            // geometry and leave the font selection local to the labels.
+            writeln!(
+                out,
+                "\\fontsize{{{size:.5}bp}}{{{:.5}bp}}\\selectfont",
+                1.2 * size
+            )
+            .unwrap();
+        }
     }
     match kind {
         "grid" => table(&mut out, data)?,
         "sketch" => {
             let sketch = Sketch::read(data)?;
-            picture(&mut out, sketch.w.into(), sketch.h.into(), None);
-            writeln!(out, "\\draw[line width={}em]", em(sketch.stroke.into())).unwrap();
+            picture(&mut out, sketch.w.into(), sketch.h.into(), article);
+            writeln!(
+                out,
+                "\\draw[line width={}]",
+                length(sketch.stroke.into(), article)
+            )
+            .unwrap();
             for [x, y, u, v] in sketch.lines {
                 let start = Point([x.into(), y.into()]);
                 let end = Point([u.into(), v.into()]);
@@ -111,10 +125,15 @@ fn render_panel(kind: &str, data: &str, unit: Option<u16>, font: &str) -> Result
                 let cost = label.text.chars().count();
                 Ok((label, cost))
             })?;
-            picture(&mut out, drawing.w, drawing.h, unit);
+            picture(
+                &mut out,
+                drawing.w,
+                drawing.h,
+                article.or_else(|| slide.map(f64::from)),
+            );
             for part in drawing.parts {
                 match part {
-                    Part::Path(path) => draw(&mut out, path),
+                    Part::Path(path) => draw(&mut out, path, article),
                     Part::Label(label) => {
                         let anchor = match label.align {
                             Align::Start => "west",
@@ -143,7 +162,7 @@ fn render_panel(kind: &str, data: &str, unit: Option<u16>, font: &str) -> Result
         }
         _ => return Err("unknown LaTeX panel kind".into()),
     }
-    if unit.is_none() {
+    if slide.is_none() {
         out.push_str("%\n}");
     }
     Ok(out)
@@ -177,8 +196,8 @@ fn table(out: &mut String, data: &str) -> Result<(), String> {
 
 // A downward y basis affects coordinates, leaving node text upright.
 // Include the declared extent even when all the ink is near the centre.
-fn picture(out: &mut String, w: f64, h: f64, unit: Option<u16>) {
-    let unit = unit.map_or_else(|| "1em".to_owned(), |n| format!("{n}bp"));
+fn picture(out: &mut String, w: f64, h: f64, unit: Option<f64>) {
+    let unit = length(1000., unit);
     writeln!(
         out,
         r"\begin{{tikzpicture}}[x={unit},y=-{unit},line join=round]"
@@ -187,18 +206,31 @@ fn picture(out: &mut String, w: f64, h: f64, unit: Option<u16>) {
     writeln!(out, "\\path (0,0) rectangle {};", Point([w, h])).unwrap();
 }
 
-fn draw(out: &mut String, path: Path) {
+fn length(value: f64, unit: Option<f64>) -> String {
+    match unit {
+        Some(bp) => format!("{}bp", em(value * bp)),
+        None => format!("{}em", em(value)),
+    }
+}
+
+fn draw(out: &mut String, path: Path, unit: Option<f64>) {
     out.push_str("\\path[");
     if path.width > 0. {
         write!(
             out,
-            "draw={},line width={}em",
+            "draw={},line width={}",
             color(path.ink),
-            em(path.width)
+            length(path.width, unit)
         )
         .unwrap();
         if let Some([on, off]) = path.dash {
-            write!(out, ",dash pattern=on {}em off {}em", em(on), em(off)).unwrap();
+            write!(
+                out,
+                ",dash pattern=on {} off {}",
+                length(on, unit),
+                length(off, unit)
+            )
+            .unwrap();
         }
     }
     if let Some(fill) = path.fill {
@@ -262,6 +294,23 @@ mod tests {
                 .unwrap()
                 .contains(r"\par\hrule")
         );
+    }
+
+    #[test]
+    fn article_coordinates_strokes_and_dashes_use_the_same_design_size() {
+        let data = "18000 9000\tP 65 1 20 255 221 242 239 160 100 M 100 100 L 350 200";
+        let tex = super::render_article("drawing", data, 11.).unwrap();
+        assert!(tex.contains(r"\begin{tikzpicture}[x=11bp,y=-11bp,"));
+        assert!(tex.contains("line width=0.715bp,dash pattern=on 1.76bp off 1.1bp"));
+        assert!(tex.contains("rectangle (18,9)"));
+        assert!(tex.contains(r"\linewidth"));
+        assert!(!tex.contains("em,"));
+        let relative = render("drawing", data).unwrap();
+        assert!(relative.contains("x=1em,y=-1em,"));
+        assert!(relative.contains("line width=0.065em"));
+        let slide = super::render_with_unit("drawing", data, Some(10)).unwrap();
+        assert!(slide.contains("x=10bp,y=-10bp,"));
+        assert!(!slide.contains(r"\resizebox"));
     }
 
     #[test]

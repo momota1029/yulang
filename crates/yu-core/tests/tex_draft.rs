@@ -149,7 +149,7 @@ Next paragraph.
     （原文） 最初の $ \A; $。
 
     $$
-    \A;=2
+        \A;=2 \numbered
     $$
 
     最後の $ \A; $。
@@ -418,8 +418,8 @@ See \ref{intro} and \eqref{eq:first}.
     let d = request(tex, None).convert_document().unwrap();
     let yu = d["source"].as_str().unwrap();
     for s in [
-        "$$:eq_first\nx=2",
-        "$$:eq_later\ny=2",
+        "$$:eq_first\n    x=2",
+        "$$:eq_later\n    y=2",
         r"\paren_ref:eq_later;",
         r"\number_ref:eq_later;",
         r"\page_ref:eq_later;",

@@ -236,8 +236,9 @@ fn top_skip(row: &Row, style: PageStyle, leading: NonZeroU32) -> u64 {
 
 // amsart's medium skip is half the big skip (.7 baselines). TeX
 // permits a short skip when the preceding line plus two quads ends
-// before the formula starts. The inter-row jot of an alignment has
-// already been included by the math layout.
+// before the formula starts. A left-hand label and a top-level AMS
+// alignment both force normal skips. Neighbouring displays contribute
+// both their below and above skips, rows within one alignment only jot.
 fn display_skips(
     paragraphs: &[Paragraph],
     shaped: &[Shaped],
@@ -247,26 +248,44 @@ fn display_skips(
     leading: NonZeroU32,
 ) {
     let medium = u64::from(leading.get()) * 7 / 20;
+    let mut below = 0;
     for i in 0..body {
-        if !paragraphs[i].display_math {
+        let p = &paragraphs[i];
+        if !p.display_math {
+            below = 0;
             continue;
         }
         let start = ranges[i].start;
         let after_display = i > 0 && paragraphs[i - 1].display_math;
-        let aligned =
-            i + 1 < body && paragraphs[i + 1].display_math && rows[ranges[i + 1].start].before > 0;
-        let short = !aligned
+        let continued = after_display && p.article_skip == super::ArticleSkip::AlignmentRow;
+        let short = !matches!(
+            p.article_skip,
+            super::ArticleSkip::Alignment | super::ArticleSkip::AlignmentRow
+        ) && !p.left_label
             && i > 0
-            && !after_display
             && !paragraphs[i - 1].keep_next
             && rows[start - 1].table.is_none()
-            && shaped[i - 1].edges[1] + 2. <= shaped[i].edges[0];
-        if !short && !(after_display && rows[start].before > 0) {
-            rows[start].before = rows[start].before.max(medium);
+            && (after_display || shaped[i - 1].edges[1] + 2. <= shaped[i].edges[0]);
+        if continued {
+            rows[start].before = u64::from(leading.get()) / 4;
+        } else {
+            rows[start].before = rows[start]
+                .before
+                .max(below + if short { 0 } else { medium });
         }
+        // A multline is one tall object based on its last row. Set its
+        // pitch from the first row. amsmath opens that row by jot too.
+        if let Some((_, rise)) = p.multline.first()
+            && let Some(size) = p.runs.first().and_then(|run| run.size)
+        {
+            let offset = (*rise as f32 * size).round() as u32;
+            rows[start].pitch = NonZeroU32::new(leading.get().saturating_add(offset));
+            rows[start].before += u64::from(leading.get()) / 4;
+        }
+        below = if short { medium / 2 } else { medium };
         if i + 1 < body && !paragraphs[i + 1].display_math {
             let after = &mut rows[ranges[i + 1].start];
-            after.before = after.before.max(if short { medium / 2 } else { medium });
+            after.before = after.before.max(below);
         }
     }
 }

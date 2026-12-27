@@ -7,9 +7,9 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
-## Work with LaTeX in 0.3.22
+## Work with LaTeX in 0.3.23
 
-[Get the VSIX for your extension host](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.21).
+[Get the VSIX for your extension host](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.22).
 For TeX input, install [Fuzukue 3 preview.14 or later](https://github.com/momota1029/fuzukue/releases/tag/v3.0.0-preview.14)
 on that host as well. The extension finds its bundled `fuzukue-v3-server`
 in the default installation directory. Set `yumark.sync.serverPath` to the
@@ -52,10 +52,13 @@ Replaced originals are kept under `Fuzukue-backups/`.
 - Sync operates on local files. You decide which changes to commit or share.
   [Workflow and limits](https://github.com/momota1029/fuzukue/blob/main/docs/tex-sync.md)
 
-## New in 0.3.22
+## New in 0.3.23
 
-Open the [two-curve example](https://github.com/momota1029/yulang/blob/v0.2.0-preview.21/examples/yumark_graphics/comparison.yu)
+Open the [two-curve example](https://github.com/momota1029/yulang/blob/v0.2.0-preview.22/examples/yumark_graphics/comparison.yu)
 and change the first coefficient from `-2.0` to `-3.0`. The blue peak narrows.
+The axes extend from −2.4 to 2.4. To draw just the central part of the
+blue curve on the same axes, change its `graph_on(frame, -2, 2, 100, …)`
+to `graph_on(frame, -1, 1, 100, …)`. Use `graph` for the full axis.
 Changing a legend entry adjusts its box while keeping the data rectangle fixed.
 The live preview draws rotated labels and clears the whole old label after an edit.
 Drag a blue arrow button to reposition an editable slide panel.

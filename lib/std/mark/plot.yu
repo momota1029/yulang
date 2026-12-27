@@ -60,6 +60,13 @@ pub samples(n: int, lo: float, hi: float, f: float -> point) =
 pub graph(g: plane, n: int, f: float -> float) =
     series g: samples n g.low.x g.high.x: \x -> pt x f(x)
 
+// Sampling and display limits are distinct. Extra space at an axis
+// end must not evaluate f outside its domain or stretch a shorter curve.
+pub graph_on(g: plane, lo: float, hi: float, n: int, f: float -> float) =
+    if lo < g.low.x or hi > g.high.x or not (lo < hi):
+        builtin::abort "plot domain must increase within the horizontal axis"
+    series g: samples n lo hi: \x -> pt x f(x)
+
 // Framed axes keep their physical data rectangle when a tick label or
 // caption changes. Margins belong to the drawing, not to the data scale.
 my larger(a: float, b: float) = if a > b: a else: b

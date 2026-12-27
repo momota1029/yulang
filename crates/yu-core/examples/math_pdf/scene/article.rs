@@ -145,7 +145,7 @@ impl<'a> Article<'a> {
         (pitch as f32 * 1000. * PT).round() as u32
     }
 
-    fn physical_size(n: f32) -> f32 {
+    pub(super) fn physical_size(n: f32) -> f32 {
         // Fractional sizes of LaTeX's named optical designs (ltfsstrc).
         let size = match n {
             11. => 10.95,
@@ -318,7 +318,10 @@ impl<'a> Article<'a> {
 
     pub fn finish(self, book: Option<&mut Book>, paragraphs: &mut [Paragraph]) {
         let Some(book) = book else { return };
-        let roman = (!self.fonts.is_empty()).then_some((2, book.settings.size * PT));
+        // Equation tags use the same optical roman design as the body.
+        // In particular a right-hand tag is aligned by its advance.
+        let size = Self::physical_size(book.settings.size);
+        let roman = (!self.fonts.is_empty()).then(|| (self.roman(size), size));
         for p in paragraphs.iter_mut().filter(|p| p.end_label.is_some()) {
             p.article_tag(self.left_tags, roman);
         }

@@ -25,6 +25,32 @@ fn part<'a>(source: &'a str, v: &Value, prefix: &str) -> &'a str {
 }
 
 #[test]
+fn unlabelled_equations_advance_the_live_counter_without_a_synthetic_key() {
+    let tex = r"\begin{document}
+\section{Test}
+\begin{equation}a=1\end{equation}
+\[b=2\]
+\begin{equation}\begin{aligned}c&=3\\d&=4\end{aligned}\end{equation}
+\begin{equation}\label{last}e=5\end{equation}
+\end{document}";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    let f = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(f.len(), 4, "{yu}");
+    assert_eq!(part(yu, &f[0], "yu_"), "$$\n    a=1 \\numbered\n$$");
+    assert!(!part(yu, &f[1], "yu_").contains(r"\numbered"));
+    assert!(part(yu, &f[2], "yu_").starts_with("$$:\n"), "{yu}");
+    assert!(part(yu, &f[2], "yu_").ends_with(" \\numbered\n$$"));
+    assert!(part(yu, &f[3], "yu_").starts_with("$$:eq_last"));
+    assert_eq!(yu.matches(r"\numbered").count(), 2);
+    let tex = render_latex(yu);
+    assert_eq!(tex.matches(r"\begin{equation}").count(), 3, "{tex}");
+    assert_eq!(tex.matches(r"\begin{equation*}").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"\label{eq_").count(), 1, "{tex}");
+    assert!(tex.contains(r"\begin{aligned}"), "{tex}");
+}
+
+#[test]
 fn a_display_consumes_source_indentation_but_preserves_explicit_spacing() {
     let tex = r"\newcommand{\R}{\mathbb{R}}
 \begin{document}
@@ -1474,6 +1500,9 @@ Now we are done.}
 \rem{A remark.}
 "#;
     let tex = render_latex(yu);
+    assert!(!tex.contains("{lmodern}"), "{tex}");
+    let accented = render_latex(&yu.replace("First.", "Café."));
+    assert!(accented.contains(r"\usepackage[T1]{fontenc}"), "{accented}");
     for piece in [
         r"\documentclass[11pt,a4paper,reqno]{amsart}",
         r"\numberwithin{equation}{section}",
@@ -1742,6 +1771,81 @@ jsarticle(size=11, magnify=false, fixed=true, margin=20, display_spacing=(7, 2, 
 }
 
 #[test]
+fn article_keeps_run_in_titles_and_anonymous_document_counters() {
+    let yu = r#"use std::mark::ams::math::{*, align}
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::article::*
+use std::mark::print::*
+
+article(equations="document", manuscript::get())
+...
+
+# First
+
+\paragraph_title(toc_title="Short")[Bound] This is a bound.
+
+$$
+    x=13 \numbered
+$$
+
+# Next
+
+\subparagraph_title(numbered=false)[Step] The next step.
+
+$$
+    y=14 \numbered
+$$
+"#;
+    let tex = render_latex(yu);
+    for key in [
+        "\\paragraph[Short]{Bound}\nThis is a bound.",
+        "\\subparagraph*{Step}\nThe next step.",
+    ] {
+        assert!(tex.contains(key), "missing {key} in {tex}");
+    }
+    assert_eq!(tex.matches(r"\begin{equation}").count(), 2, "{tex}");
+    for key in [
+        r"\numberwithin{equation}",
+        r"\tag{",
+        r"\setcounter{secnumdepth}",
+    ] {
+        assert!(!tex.contains(key), "unexpected {key} in {tex}");
+    }
+}
+
+#[test]
+fn run_in_titles_and_an_empty_proof_title_keep_their_structure() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+my proof = newproof "証明"
+jsarticle(manuscript::get())
+...
+
+\paragraph_title[補足 $x$] ここから本文。
+
+\subparagraph_title(numbered=false)[追記]もう一段落。
+
+\proof:
+    \proof_title[\chars(".")]短い説明。
+"#;
+    let tex = render_latex(yu);
+    for key in [
+        r"\paragraph{補足 \texorpdfstring{$ x $}{x}}",
+        r"\subparagraph*{追記}",
+        r"\begin{proof}[]",
+    ] {
+        assert!(tex.contains(key), "missing {key} in {tex}");
+    }
+    assert!(!tex.contains(r"\blacksquare"));
+}
+
+#[test]
 fn jsbook_preserves_class_defaults_without_manual_layout() {
     let yu = r#"use std::mark::format::*
 use std::mark::typeset::*
@@ -1756,7 +1860,8 @@ jsbook(size=11, opening=2, manuscript::get())
 "#;
     let tex = render_latex(yu);
     assert!(
-        tex.contains(r"\documentclass[uplatex,dvipdfmx,11pt,a4paper,openleft]{jsbook}"),
+        tex.contains(r"\documentclass[uplatex,dvipdfmx,11pt,a4paper,openleft,papersize]{jsbook}")
+            && tex.contains(r"\usepackage[hidelinks,setpagesize=false]{hyperref}"),
         "{tex}"
     );
     for part in [

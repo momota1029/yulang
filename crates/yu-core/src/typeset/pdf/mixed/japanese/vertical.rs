@@ -166,9 +166,7 @@ impl PageStyle {
             Body if self.xe == 0 && p.composition.runin && r.glyphs.start == 0 => {
                 self.top_skip + self.cv * 0.5 + p.composition.parskip + self.runin_parskip(p)
             }
-            Title if self.xe > 0 => {
-                self.top_skip + 2. * self.article_quad() + self.article_pitch(Title)
-            }
+            Title if self.xe > 0 => self.top_skip + 2. * em + self.article_pitch(Title),
             Title if self.columns => 4.5 * em,
             Title => self.top_skip + 4.5 * em,
             // In the double-column float no initial topskip precedes
@@ -572,7 +570,9 @@ impl PageStyle {
                     let ex = 0.431 * em;
                     let par = parskip;
                     let front = matches!(before, Title | Subtitle | Author | Date);
-                    let quad = self.article_quad();
+                    // XeLaTeX reads the OpenType em from fontspec. The
+                    // 12pt Latin Modern Roman face also has a 12pt quad.
+                    let quad = em;
                     // The center around the title contributes a normal
                     // \topsep + \partopsep. An empty author tabular still
                     // has a baseline. A missing date contributes no line.

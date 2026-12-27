@@ -467,9 +467,16 @@ fn backdrop(out: &mut String, line: &SlideLine, skip_grid: usize) {
 fn group_display(head: &Span, lines: &[SlideLine]) -> bool {
     lines.len() > 1
         || head.text.trim_start().starts_with("<mtable")
-        || ["<label", "<tag", "<plain-tag", "<notag", "<intertext"]
-            .iter()
-            .any(|t| head.text.contains(t))
+        || [
+            "<label",
+            "<tag",
+            "<plain-tag",
+            "<numbered",
+            "<notag",
+            "<intertext",
+        ]
+        .iter()
+        .any(|t| head.text.contains(t))
 }
 
 pub(super) fn write(

@@ -68,11 +68,25 @@ impl Renderer<'_> {
         let yu_start = out.len();
         let (uses, reason) = match result {
             Ok(body) => {
+                let multiline = f.kind == "equation" || display && body.text.contains('\n');
                 let suffix = match f.kind {
                     "equation" => {
                         out.push_str("$$");
                         out.push_str(id);
-                        out.push('\n');
+                        // A multiline aligned body still owns a single
+                        // equation counter. No synthetic label is needed.
+                        if id.is_empty() && body.text.contains("\\\n") {
+                            out.push(':');
+                        }
+                        out.push_str("\n    ");
+                        if id.is_empty() {
+                            " \\numbered\n$$"
+                        } else {
+                            "\n$$"
+                        }
+                    }
+                    "display" if multiline => {
+                        out.push_str("$$\n    ");
                         "\n$$"
                     }
                     "display" => {
@@ -88,8 +102,25 @@ impl Renderer<'_> {
                     self.review.insert("automatic delimiter size");
                 }
                 self.ams.extend(&body.ams);
-                let uses = usages(&body, self.offset(f.inner), out.len());
-                out.push_str(&body.text);
+                let start = out.len();
+                let mut uses = usages(&body, self.offset(f.inner), start);
+                if multiline && body.text.contains('\n') {
+                    // Macro ranges are byte offsets in the printed source.
+                    // Leave the row separator on the preceding line.
+                    let breaks = body
+                        .text
+                        .match_indices('\n')
+                        .map(|(at, _)| start + at)
+                        .collect::<Vec<_>>();
+                    let position = |point| point + 4 * breaks.partition_point(|&at| at < point);
+                    for u in &mut uses {
+                        u.span.yu_start = position(u.span.yu_start);
+                        u.span.yu_end = position(u.span.yu_end);
+                    }
+                    out.push_str(&body.text.replace('\n', "\n    "));
+                } else {
+                    out.push_str(&body.text);
+                }
                 out.push_str(suffix);
                 (uses, None)
             }

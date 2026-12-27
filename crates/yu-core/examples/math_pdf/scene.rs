@@ -15,8 +15,8 @@ use super::{
     texts::Texts,
 };
 use yu_core::typeset::pdf::mixed::{
-    Alignment, Block, Flex, FontPoints, Glue, Hyperlink, MathBreak, Object, PageSlot, Paragraph,
-    QuarterEm, Spacing,
+    Alignment, ArticleSkip, Block, Flex, FontPoints, Glue, Hyperlink, MathBreak, Object, PageSlot,
+    Paragraph, QuarterEm, Spacing,
     book::{Book, Columns, Heading, PageStyle},
 };
 
@@ -320,6 +320,14 @@ impl Scene {
                 )
             });
             let mut literal = None;
+            // The AMS manuscript emits LaTeX design names for text and
+            // for math. The same physical em applies to both, including
+            // the 10.95pt design of an 11pt article.
+            let math_size = if article.is_some() && point_fonts.current().is_none() {
+                size.map(article::Article::physical_size)
+            } else {
+                size
+            };
             if i == 0 && (article.is_some() || beamer) {
                 continue;
             } else if let Some(data) = line.strip_prefix("display-source ") {
@@ -332,6 +340,19 @@ impl Scene {
                 let (start, data) = display_group
                     .take()
                     .ok_or_else(|| fail("missing display source"))?;
+                // align/gather/multline use normal display skips even
+                // with just one row. An aligned box is a single equation.
+                if article.is_some() && !data.starts_with("<mtable data-split=") {
+                    let mut kind = ArticleSkip::Alignment;
+                    for p in &mut paragraphs[start..] {
+                        if p.display_math {
+                            p.article_skip = kind;
+                            kind = ArticleSkip::AlignmentRow;
+                        } else {
+                            kind = ArticleSkip::Alignment;
+                        }
+                    }
+                }
                 scene
                     .display_sources
                     .push((start..paragraphs.len(), data.into()));
@@ -369,9 +390,14 @@ impl Scene {
                 if let Some((source, origins)) = &mut mapping {
                     origins.enter(spec, source).map_err(|e| fail(&e))?;
                 }
-            } else if line == "column-separator" {
+            } else if matches!(line, "column-separator" | "runin-separator") {
                 if let Some((source, origins)) = &mut mapping {
-                    origins.column_separator(source).map_err(|e| fail(&e))?;
+                    let separator = if line == "column-separator" {
+                        " & "
+                    } else {
+                        " "
+                    };
+                    origins.separator(source, separator).map_err(|e| fail(&e))?;
                 }
             } else if line == "leave" {
                 if let Some((_, origins)) = &mut mapping {
@@ -496,6 +522,26 @@ impl Scene {
                 callouts.record(paragraphs.len(), spec).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("layout multicol ") {
                 multicol.record(paragraphs.len(), spec).map_err(fail)?;
+            } else if line == "layout proof-item" {
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("proof marker outside list item"))?;
+                layout.proof_item(p).map_err(fail)?;
+            } else if matches!(line, "layout runin-title" | "layout noindent-title") {
+                // An inline title follows the paragraph start. The older
+                // standalone runin and noindent controls precede it.
+                let index = paragraphs
+                    .len()
+                    .checked_sub(1)
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("run-in title outside a paragraph"))?;
+                let kind = if line == "layout runin-title" {
+                    "runin"
+                } else {
+                    "noindent"
+                };
+                layout.record(index, kind).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("layout ") {
                 layout.record(paragraphs.len(), spec).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("paper ") {
@@ -1064,7 +1110,7 @@ impl Scene {
                         p.spaced_inline(whole, first, rest, size, &joined);
                     }
                 } else {
-                    let mut p = Paragraph::breakable_display(whole, first, rest, gap, size)
+                    let mut p = Paragraph::breakable_display(whole, first, rest, gap, math_size)
                         .map_err(|_| fail("invalid breakable display"))?;
                     p.block = block;
                     if auto {
@@ -1098,7 +1144,7 @@ impl Scene {
                     scene.charge(row.id, limit).map_err(fail)?;
                     rows.push(row);
                 }
-                let mut p = Paragraph::multline(rows, gap, size)
+                let mut p = Paragraph::multline(rows, gap, math_size)
                     .map_err(|_| fail("invalid multline dimensions"))?;
                 p.block.before = block.before;
                 p.set_initial_ink(ink);
@@ -1132,7 +1178,7 @@ impl Scene {
                         p.block.align = Alignment::Center;
                     }
                     p.set_ink(ink);
-                    p.styled_object(obj, size);
+                    p.styled_object(obj, math_size);
                     p.end_label = tag.take();
                     paragraphs.push(p);
                     open = false;
@@ -1142,7 +1188,7 @@ impl Scene {
                         .filter(|_| open)
                         .ok_or_else(|| fail("inline box outside paragraph"))?;
                     p.set_ink(ink);
-                    p.styled_object(obj, size);
+                    p.styled_object(obj, math_size);
                 }
             } else if line.split_whitespace().next() == Some("put") {
                 return Err(fail("absolute placement in flow"));

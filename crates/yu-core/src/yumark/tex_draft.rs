@@ -427,6 +427,7 @@ fn indent_argument(out: &mut String, start: usize, formulas: &mut [Formula]) {
     let mut from = start;
     let mut lines = Vec::new();
     let mut gap = false;
+    let mut display = false;
     for line in body.split('\n') {
         // Inline rendering has folded TeX line ends to ordinary spaces.
         // Keep explicit non-breaking spaces and the gaps around displays.
@@ -444,6 +445,11 @@ fn indent_argument(out: &mut String, start: usize, formulas: &mut [Formula]) {
         }
         gap = false;
         out.push_str("\n    ");
+        if display && text != "$$" {
+            out.push_str("    ");
+        } else if text == "$$" || text.starts_with("$$:") {
+            display = !display;
+        }
         lines.push((begin, out.len()));
         out.push_str(text.trim_end_matches(' '));
     }

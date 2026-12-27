@@ -50,10 +50,15 @@ impl Class {
         }
     }
 
-    pub(super) fn preamble(self, ja: bool, page: Option<&ArticlePage>) -> String {
+    pub(super) fn preamble(
+        self,
+        ja: bool,
+        page: Option<&ArticlePage>,
+        document_equations: bool,
+    ) -> String {
         if self == Self::Article {
             let mut out = String::new();
-            if !page.is_some_and(|p| p.document_equations) {
+            if !page.map_or(document_equations, |p| p.document_equations) {
                 out.push_str("\\numberwithin{equation}{section}\n");
             }
             out.push_str("\\counterwithin{figure}{section}\n\\counterwithin{table}{section}\n");

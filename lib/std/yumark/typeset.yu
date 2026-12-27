@@ -118,6 +118,7 @@ my web = case options:
 my flow = case options:
     ["--flow",.._] -> true
     _ -> false
+our print_flow = flow
 my text_pool = case options:
     ["--flow","--mtext",pool,.._] -> pool.split "\n"
     _ -> []
@@ -610,11 +611,18 @@ my radical(f: metrics, size, display, a: box) = {
 my frac(f: metrics, size, display, a: box, b: box) =
     my base = if display: 2 else: 20
     my axis = metric f size 0
-    my weight = metric f size 1
+    // cmsy8/9 have independent numerator and denominator shifts. In
+    // TeX's make_fraction the rule from cmex8/9 also determines the
+    // minimum clearance on each side (three rule widths in display).
+    my small = f.alphabet == "ams" and size == 1000 and (f.design == 8000 or f.design == 9000)
+    my (weight,up,down) = if not small: (metric f size 1,metric f size base,metric f size (base+1))
+        else if f.design == 8000: if display: (45,696,749) else: (45,409,392)
+        else: if display: (42,647,678) else: (42,410,339)
+    my gap = if display: 3*weight else: weight
     my pad = physical f 1200
     my w = maximum a.width b.width
-    my above = maximum(metric f size base, axis + half weight + metric(f, size, base+2) + a.down)
-    my below = maximum metric(f, size, base+1): b.up + metric(f, size, base+3) + half weight - axis
+    my above = maximum(up, axis + half weight + (if small: gap else: metric(f, size, base+2)) + a.down)
+    my below = maximum down: b.up + (if small: gap else: metric(f, size, base+3)) + half weight - axis
     my parts = pair(a.id, pad+half(w-a.width), 0-above, b.id, pad+half(w-b.width), below)
     my bar = stroke w 0 weight
     my id = pair parts 0 0 bar pad: 0-axis
@@ -1252,7 +1260,7 @@ my open_tag(f: metrics, level, tight, tag: str, text: str) = {
         frame {tag:tag,level:level,tight:tight,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
     else if tag == "mi" or tag == "mn" or tag == "mo":
         if text.len == 0: builtin::abort: "empty " + tag
-        my slide = f.tex and not (f.alphabet == "")
+        my slide = f.tex and not (f.alphabet == "" or f.alphabet == "ams")
         my atom = if slide and text == "…": "inner"
             else if f.tex and not (tag == "mn"): tex_atom text else if tag == "mo": atom_class text else: "ord"
         my op = atom == "op" or atom == "limits"
@@ -1917,13 +1925,13 @@ my tex_statement_count(kind: str, ch, sec, th, names: list str, nums: list int, 
         (prefix + ordinal $number (scope == "texalpha"), th, $keys + [key], $next + [$number])
     else: (hierarchy ch sec appendix book series + th.show, th+1, names, nums)
 }
-my numbered(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, names: list str, nums: list int, appendix: str, book: str, series: str, continuous: bool) = catch a:
+my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, names: list str, nums: list int, appendix: str, book: str, series: str, continuous: bool) = catch a:
     numbering::book scope, k ->
-        numbered k() ch sec eq th fig tab path names nums appendix scope series continuous
+        with_counters k() ch sec eq th fig tab path names nums appendix scope series continuous
     numbering::interlude label, k ->
         // Unnumbered interludes have a local section series. Keep the
         // containing chapter so the next numbered chapter still advances.
-        numbered k() ch 0 1 1 1 1 [] names nums appendix book label continuous
+        with_counters k() ch 0 1 1 1 1 [] names nums appendix book label continuous
     numbering::step family, k ->
         // jsbook and jsreport have section 0.1 before chapter one.
         // Equations normally restart with the chapter, not each section.
@@ -1947,13 +1955,13 @@ my numbered(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, names: 
         my prefix = if reset: family else: appendix
         my next = if reset or family == "section" or family == "chapter": [] else: path
         my local = if reset or family == "chapter": "" else: series
-        numbered k(label) c s e t f b next names nums prefix book local continuous
+        with_counters k(label) c s e t f b next names nums prefix book local continuous
     numbering::nested level, k ->
         my (label, next) = nested_number ch sec path level appendix book series
-        numbered k(label) ch sec eq th fig tab next names nums appendix book series continuous
+        with_counters k(label) ch sec eq th fig tab next names nums appendix book series continuous
     numbering::statement family, k ->
         my (label,t,keys,next) = tex_statement_count family ch sec th names nums appendix book series
-        numbered k(label) ch sec eq t fig tab path keys next appendix book series continuous
+        with_counters k(label) ch sec eq t fig tab path keys next appendix book series continuous
     v -> v
 
 my field(s: str) = {
@@ -2009,6 +2017,8 @@ my directive(kind: str, s: str) = {
 }
 pub tag s = directive "tag" s
 pub tag_plain s = directive "plain-tag" s
+// Advance the equation counter without inventing a reference target.
+pub numbered = directive "numbered" "1"
 pub notag = directive "notag" "1"
 pub intertext s = directive "intertext" s
 // Distances are thousandths of the surrounding em. Keep the source
@@ -2454,19 +2464,22 @@ my extract(source: str, kind: str) = {
         my value = (((raw.split "&lt;").join "<").split "&amp;").join "&"
         (left + right,field value)
 }
-struct equation_row {plain:str,name:str,custom:str,parens:bool,hidden:bool,aside:str}
+struct equation_row {plain:str,name:str,custom:str,parens:bool,automatic:bool,hidden:bool,aside:str}
+my has_number(r: equation_row) = r.automatic or not (r.name == "" and r.custom == "")
 my equation_info(raw: str, fixed: bool) = {
     my (source,name) = take_label raw
-    my (tagged,wrapped) = extract source "tag"
+    my (unmarked,automatic) = extract source "numbered"
+    my (tagged,wrapped) = extract unmarked "tag"
     my (a,bare) = extract tagged "plain-tag"
     if not (wrapped == "" or bare == ""): builtin::abort "repeated tag"
     my custom = if bare == "": wrapped else: bare
     my (b,hide) = extract a "notag"
     my (plain,aside) = extract b "intertext"
     if fixed and not (source == plain): builtin::abort "row directive inside a numbered group"
-    if not (hide == "") and not (custom == "" and name == ""): builtin::abort "notag conflicts with tag or label"
+    if not (automatic == "" or custom == ""): builtin::abort "numbered conflicts with tag"
+    if not (hide == "") and not (custom == "" and name == "" and automatic == ""): builtin::abort "notag conflicts with numbered, tag or label"
     if not (aside == "") and not (raw == b): builtin::abort "intertext must occupy its own row"
-    equation_row {plain:plain,name:name,custom:custom,parens:(bare == ""),hidden:not (hide == ""),aside:aside}
+    equation_row {plain:plain,name:name,custom:custom,parens:(bare == ""),automatic:not (automatic == ""),hidden:not (hide == ""),aside:aside}
 }
 // The parent advances the ordinary counter once.
 my suffix_of(i: int): str = letter_of("abcdefghijklmnopqrstuvwxyz",i)
@@ -2479,8 +2492,8 @@ my begin_branches(name: str) = {
     n
 }
 my html_line kind content = print_job::line: kind + content
-my write_tag(name: str, parent: str, i: int, custom: str, parens: bool) = {
-    if number_all or not (name == "") or not (parent == "") or not (custom == ""):
+my write_tag(name: str, parent: str, i: int, custom: str, parens: bool, automatic: bool) = {
+    if number_all or automatic or not (name == "") or not (parent == "") or not (custom == ""):
         my n = if not (custom == ""): custom else if parent == "": numbering::step "equation" else: parent + suffix_of i
         my visible = if parens: "(" + n + ")" else: n
         if not (name == ""):
@@ -2489,20 +2502,30 @@ my write_tag(name: str, parent: str, i: int, custom: str, parens: bool) = {
         print_job::line: "tag " + visible
 }
 my row_number(r: equation_row, parent, i) = {
-    if not r.hidden: write_tag r.name parent i r.custom r.parens
+    if not r.hidden: write_tag r.name parent i r.custom r.parens r.automatic
 }
 my write_para(p: para) = print_job::line: "block " + p.align + " " + xy p.indent p.before
 // Only the standard article classes supply a leading. Box dimensions
 // are in thousandths of the formula em, block spacing is in PDF points.
-struct math_spacing {height:int,gap:int,between:int,align:str}
-my display_spacing(english: bool, leading: int, font: style) =
+struct math_spacing {height:int,gap:int,between:int,align:str,ams:bool,left:bool,point:int}
+my display_spacing(english: bool, left: bool, leading: int, font: style) =
     my size = maximum 1 font.size
-    my height = std::int::div(leading*1000, size)
-    my gap = if leading == 0: 400 else: 300
+    my ams = english and leading > 0
+    my em = if ams and size == 11: 10950 else: size*1000
+    my units n = std::int::div(n*1000+half em, em)
+    my height = if ams: units (leading*1000) else: std::int::div(leading*1000, size)
+    my gap = if ams: units (leading*250+1000) else if leading == 0: 400 else: 300
     // Account for the clearance already supplied by the page layout.
     my minimum = if english: 1 else: 2
     my between = maximum(0, scaled(size, gap) - minimum)
-    math_spacing {height:height,gap:gap,between:between,align:font.paragraph.align}
+    math_spacing {height:height,gap:gap,between:between,align:font.paragraph.align,ams:ams,left:left,point:units 1000}
+// amsmath's alignment strut removes 1pt from the normal strut and
+// shifts it down by .5pt. A printed equation tag can be taller.
+my ams_strut(spacing: math_spacing, raw: box, tagged: bool) =
+    my top = scaled spacing.height 700
+    my up = maximum (top - scaled spacing.point 1500) (if tagged: 750 else: 0)
+    my down = spacing.height - top + half spacing.point
+    box {id:raw.id,width:raw.width,up:maximum up raw.up,down:maximum down raw.down,slot:(-1)}
 my put_display(b: box) = {
     print_job::line: "display " + dimensions b
 }
@@ -2583,16 +2606,18 @@ my group_center(f: metrics, b: box) = {
 }
 // Reuse the same leaves in the intact box and in the break candidates.
 // Only the intact grouped version centers its number vertically.
-my single_display(f: metrics, plain, grouped, spacing: math_spacing) = {
+my single_display(f: metrics, plain, grouped, tagged, spacing: math_spacing) = {
     // A single TeX display has the dimensions of its contents. The
     // alignment strut belongs to multiline rows, not to a standalone box.
-    my height = if f.tex: 0 else: spacing.height
+    my height = if f.tex or spacing.ams: 0 else: spacing.height
     my (raw,parts) = request_math f 0 plain true height
-    my b = strut height raw
+    my b = if spacing.ams and tagged:
+        box {id:raw.id,width:raw.width,up:maximum raw.up 750,down:maximum raw.down 250,slot:(-1)}
+    else: strut height raw
     // A TeX single-line equation has the same baseline with or without
     // a number. Recentering a short row such as x=z can even give it a
     // negative depth. Only multiline groups need a centred number.
-    my whole = if grouped and not f.tex: group_center f b else: b
+    my whole = if grouped and not (f.tex or spacing.ams): group_center f b else: b
     if parts == "": "display " + dimensions whole
     else: "display wrap " + spacing.gap.show + " " + dimensions whole + " " + parts
 }
@@ -2645,7 +2670,7 @@ my equation_line(center: box, row: list aligned, columns: list int, width) =
 
 // Each cell is boxed once. The complete width includes trailing empty
 // pairs, so centering a shorter row cannot displace its occupied cells.
-my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: str, parent: str, spacing: math_spacing, sites: list str) =
+my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: str, automatic: bool, parent: str, spacing: math_spacing, sites: list str) =
     my $measured: list (box, list aligned) = []
     for row in lines:
         my item = if row.aside == "": measure_row f row.plain else: (empty,[])
@@ -2653,19 +2678,20 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
     my items = $measured
     my (columns,width) = equation_columns items
     my between_rows = para {align:spacing.align,indent:0,before:spacing.between}
-    my row_gap = if f.tex: 100 + physical f 3000 else: spacing.gap
+    my row_gap = if f.tex and not spacing.ams: 100 + physical f 3000 else: spacing.gap
     my $stack = empty
     for i in 0..<(builtin::length items):
         if not (lines[i].aside == ""): print_job::line: "intertext " + lines[i].aside
         else:
             my (center,row) = items[i]
             my raw = equation_line center row columns width
-            my tagged = not (lines[i].custom == "" and lines[i].name == "")
+            my tagged = has_number lines[i]
             // The AMS alignment strut is a zero-width vbox with a
             // one-point negative kern, shifted down half a point. The
             // parentheses of an equation tag can exceed its ascent.
             my ascent = if tagged: 750 else: 690
-            my line = if f.tex:
+            my line = if spacing.ams: ams_strut(spacing, raw, tagged and not grouped)
+            else if f.tex:
                 box {id:raw.id,width:raw.width,up:maximum raw.up ascent,down:maximum raw.down 410,slot:(-1)}
             else: strut spacing.height raw
             if line.id < 0: builtin::abort "empty equation row"
@@ -2677,7 +2703,7 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
                     write_para between_rows
                 my site = if i < builtin::length sites: sites[i] else: ""
                 if not (site == ""): print_job::line: "enter " + field site
-                if f.tex: print_job::line: if i == 0: "layout ams-first" else: "layout ams-row"
+                if f.tex and not spacing.ams: print_job::line: if i == 0: "layout ams-first" else: "layout ams-row"
                 row_number lines[i] parent i
                 put_display line
                 if not (site == ""): print_job::line "leave"
@@ -2685,16 +2711,19 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
     if grouped:
         my centered = group_center f $stack
         my last = lines[builtin::length lines - 1]
-        if f.tex and group_name == "" and not (last.name == "" and last.custom == ""):
+        if f.tex and group_name == "" and has_number last:
             row_number last "" 0
-        else: write_tag group_name "" 0 "" true
+        else: write_tag group_name "" 0 "" true automatic
         put_display centered
     ()
-my write_multline(f: metrics, lines: list equation_row, spacing: math_spacing) = {
+my write_multline(f: metrics, lines: list equation_row, spacing: math_spacing, numbered: bool) = {
     my $line = "display multline " + spacing.gap.show
-    for row in lines:
-        my (b,_) = measure_row f row.plain
-        &line = $line + " " + dimensions(strut spacing.height b)
+    my last_row = builtin::length lines - 1
+    my tagged = if spacing.left: 0 else: last_row
+    for i in 0..<(builtin::length lines):
+        my (b,_) = measure_row f lines[i].plain
+        my line = if spacing.ams: ams_strut(spacing,b,numbered and i == tagged) else: strut spacing.height b
+        &line = $line + " " + dimensions line
     $line
 }
 my html_equations(lines: list equation_row, parent: str) =
@@ -2711,7 +2740,7 @@ my inner_alignment(lines: list equation_row) =
     my $plain = true
     for i in 0..<(builtin::length lines):
         my line = lines[i]
-        my named = not (line.name == "" and line.custom == "")
+        my named = has_number line
         if not (line.aside == "") or (i+1 < builtin::length lines and named): &plain = false
     $plain
 my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing: math_spacing, design: int, sites: list str, alphabet: str) = {
@@ -2734,16 +2763,20 @@ my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing
         if grouped:
             my (labelled,_,_) = builtin::str_partition rest "<label>"
             if labelled: builtin::abort "row label inside a grouped equation"
-        my lines = read_rows rest: grouped or branch
+        // An unnamed split or multline owns one indication for the whole
+        // group. Authored tags and per-row directives stay disallowed.
+        my (content,flag) = if grouped and name == "": extract rest "numbered" else: (rest,"")
+        my automatic = not (flag == "")
+        my lines = read_rows content: grouped or branch
         my parent = if branch and not grouped: begin_branches:strip_last family "'" else: ""
         if multline:
-            my command = if web: "display multline " + field rest else: write_multline(make(), lines, spacing)
-            write_tag field(name) "" 0 "" true
+            my command = if web: "display multline " + field content else: write_multline(make(), lines, spacing, automatic or not (name == "") or number_all)
+            write_tag field(name) "" 0 "" true automatic
             print_job::line command
         else if web:
             if split:
-                write_tag(field name, "", 0, "", true)
-                print_job::line: "display split " + field rest
+                write_tag(field name, "", 0, "", true, automatic)
+                print_job::line: "display split " + field content
             else: html_equations lines parent
         else:
             my f = make()
@@ -2754,21 +2787,21 @@ my write_display(slot: int, body: int, roman: int, pt: int, source: str, spacing
             else: false
             if one:
                 my (_,_,cell) = builtin::str_partition lines[0].plain lhs
-                my command = single_display(f, strip_last cell "</mtd>", true, spacing)
-                write_tag(field name, "", 0, "", true)
+                my command = single_display(f, strip_last cell "</mtd>", true, automatic or not (name == "") or number_all, spacing)
+                write_tag(field name, "", 0, "", true, automatic)
                 print_job::line command
             else:
                 // A bare unnumbered table in a TeX display is an
                 // aligned box. A top-level align has one site per row.
-                my nested = f.tex and builtin::length sites == 0 and not branch and inner_alignment lines
-                write_table f lines (split or nested) name parent spacing sites
+                my nested = f.tex and not spacing.ams and builtin::length sites == 0 and not branch and inner_alignment lines
+                write_table f lines (split or nested) name automatic parent spacing sites
         if flow: print_job::line "display-end" else: ()
     else:
         my row = equation_info source false
         if not (row.aside == ""): builtin::abort "intertext must be between equation rows"
         // Box construction emits drawing commands. The tag must be
         // immediately followed by its display in the finished stream.
-        my command = if web: "display " + field row.plain else: single_display(make(), row.plain, false, spacing)
+        my command = if web: "display " + field row.plain else: single_display(make(), row.plain, false, has_number row or (number_all and not row.hidden), spacing)
         row_number row "" 0
         print_job::line command
 }
@@ -2802,10 +2835,10 @@ my key(t: citation) = {
     if space or t.family == "": builtin::abort "invalid reference family"
     field: t.family + " " + t.name
 }
-my write_inline(font: style, body: int, source: str, scale: int, optical: int, alphabet: str) = {
+my write_inline(font: style, body: int, source: str, scale: int, optical: int, alphabet: str, english: bool) = {
     my pt = font.size * maximum 1 scale
     my f = measured_face font.formula body font.fonts.regular pt (font.size*optical) (scale > 0) alphabet
-    my (b,parts) = request_math f 1 source f.tex 0
+    my (b,parts) = request_math f 1 source (f.tex and not english) 0
     if parts == "": print_job::line: "inline " + dimensions b
     else: print_job::line: "inline wrap 0 " + dimensions b + " " + parts
 }
@@ -2893,11 +2926,11 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), bl
             print_job::line: command + field part.content
         "prefix-ref" -> print_job::line: "prefix-ref " + page_text part.content + "\t" + key part.target
         "ref" -> print_job::line: "ref " + key part.target
-        "inline" -> if web: print_job::line: "inline " + field part.content else: write_inline font slot part.content scale optical alphabet
+        "inline" -> if web: print_job::line: "inline " + field part.content else: write_inline font slot part.content scale optical alphabet english
         _ -> block font slot size
     if linked: print_job::line "end-link" else: ()
 
-my write_block(english: bool, leading: int, part: span, scales: (int,int,str), font: style, slot: int, size: int) =
+my write_block(english: bool, left: bool, leading: int, part: span, scales: (int,int,str), font: style, slot: int, size: int) =
     my (scale,optical,alphabet) = scales
     case part.kind:
         "font-size" -> print_job::line: "font-size " + field part.content
@@ -2969,7 +3002,7 @@ my write_block(english: bool, leading: int, part: span, scales: (int,int,str), f
         "display" ->
             my sites = if part.target.family == "tex-align": part.target.name.split "\n" else: []
             my pt = size * maximum 1 scale
-            write_display(font.formula, slot, font.fonts.regular, pt, part.content, display_spacing english leading font, size*optical, sites, alphabet)
+            write_display(font.formula, slot, font.fonts.regular, pt, part.content, display_spacing english left leading font, size*optical, sites, alphabet)
         _ -> builtin::abort "unknown span"
 // Preserve an invalid opening space for the usual diagnostic.
 my opening(p: para, gap: int) =
@@ -3180,7 +3213,7 @@ my order_credits(document:rows) =
             else: &capture = $capture + [p]
         rows {items:$main + $contact + $notes,}
 
-my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults: opt rows, leading: int, em: int) = {
+my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_block, defaults: opt rows, leading: int, em: int) = {
     my document = if english and flow: order_credits input_rows else: input_rows
     my $has_paper = false
     my $has_columns = false
@@ -3218,6 +3251,7 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
     my $continuation = -1
     my $author_count = 0
     my $minor_heading = false
+    my $after_runin = false
     my $final_dot = false
     my $frame_number = 0
     my $tex_metrics = (0,0,"")
@@ -3244,8 +3278,16 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
             if original.kind == "paragraph":
                 &author_count = if byline original: $author_count+1 else: 0
             if $author_count > 0 and ends_byline original.kind: &author_count = 0
+        // A source space between a run-in heading and its body is a
+        // separator. The class already supplied the full printed gap.
         my part =
-            if original.kind == "paragraph" and $author_count > 1:
+            if $after_runin and original.kind == "text":
+                my (found,before,rest) = builtin::str_partition original.content " "
+                if found and before == "":
+                    print_command "runin-separator"
+                    span {font:original.font,kind:"text",content:rest,target:original.target}
+                else: original
+            else if original.kind == "paragraph" and $author_count > 1:
                 my more = another_author document.items i
                 my sep = if more: ", " else if $author_count == 2: " and " else: ", and "
                 my person = first_item document.items i
@@ -3261,6 +3303,8 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
             else: original
         // Only body spans participate in paragraph, outline and gap handling.
         my kind = if initial: "" else: part.kind
+        if not (kind == "enter" or kind == "leave"):
+            &after_runin = part.target.family == "runin-gap"
         my edge = boundary kind
         my item = is_list_item kind
         my block = kind == "paragraph" or kind == "display" or kind == "sketch" or kind == "drawing" or kind == "graphic" or kind == "grid"
@@ -3309,6 +3353,7 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
             my first = if kind == "paragraph": first_item document.items i else: part
             my ams = english and print_article
             my division = is_heading first.kind
+            my runin = first.kind == "statement-end" and first.target.family == "runin-title"
             my minor = ams and division and first.target.level > 1
             if minor:
                 &minor_heading = true
@@ -3319,6 +3364,7 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
             // Beamer measures the preceding line before selecting a display skip.
             my statement = ams and (first.kind == "heading" or part.content == "proof")
             my (before, closing) = if minor: (scaled leading 500, 0)
+                else if runin and not ams: (scaled part.font.size 1400, 0)
                 else if ams and division: (scaled leading 700, scaled leading 500)
                 else if statement: (scaled leading 500, 0)
                 else if (beamer or ams) and first.kind == "display": (0, 0)
@@ -3328,7 +3374,7 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
                 else: if division: 32 else: 24
             else: maximum $after before
             my p: para = format_block part
-            if statement or ($after_display and kind == "paragraph" and not division) or first.kind == "step-heading": write_para: para {align:p.align,indent:0,before:gap}
+            if statement or ($after_display and kind == "paragraph" and not division) or first.kind == "step-heading" or (runin and (ams or first.target.name == "paragraph")): write_para: para {align:p.align,indent:0,before:gap}
             else: write_para: opening p gap
             if ams:
                 &previous_front = if front: part.target.family else: ""
@@ -3399,8 +3445,13 @@ my article(english: bool, beamer: bool, input_rows: rows, format_block, defaults
                     my font = change part.font {size:design,}
                     span {font:font,kind:part.kind,content:part.content,target:part.target}
                 else: part
-            my scales = $tex_metrics
-            write_part english size effective scales: write_block english leading effective scales
+            // amsart uses the Computer Modern design for its math
+            // alphabet, including the 10.95pt text size at 11pt.
+            my scales = if english and print_article and formula:
+                my scale = if effective.font.size == 11: 995 else: 1000
+                (scale,scale,"ams")
+            else: $tex_metrics
+            write_part english size effective scales: write_block english left leading effective scales
     if $listing: print_job::line "list-end"
     else: ()
 }
@@ -3528,7 +3579,7 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
     my doc = if base.english and not latex: rows {items:raw.items.map (resolve_design ams_base),} else: raw
     if latex:
         if not (grid == ""):
-            print_job::line "article-grid 0 "
+            print_job::line: if continuous: "article-grid 0 document" else: "article-grid 0 "
             print_job::line ""
             print_job::line: "|"+grid+" "+leading.show+" "+base.size.show
         if not (ams == ""):
@@ -3542,7 +3593,7 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
             print_job::line "english-article"
             if left: print_job::line "article-part left-tags"
         if english: print_job::line "language-start en"
-        draw_boxes(compose_math(if flow or web: numbered(article english beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous) else: sheet doc), 0)
+        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous) else: sheet doc), 0)
         if english: print_job::line "language-end" else: ()
 our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str) =
     grid_output kind path manuscript base format_block defaults leading continuous left ams "" 0.0

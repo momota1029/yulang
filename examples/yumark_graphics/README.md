@@ -72,7 +72,9 @@ src=examples/yumark_graphics/main.yu
 `turn` はその文字列にだけ作用する。次のラベルには影響しない。
 
 `samples n lo hi f` は区間を n 分割し、両端を含む n+1 個の点を返す。
-`graph g n f` は関数、`series g points` は点列を折れ線の値にする。
+`graph g n f` は横軸の全域で関数を描く。`graph_on(g, lo, hi, n, f)` は
+横軸の中の区間 `lo` から `hi` だけを n 分割して描く。両端はその区間に含まれ、
+関数を区間外で評価しない。`series g points` は点列を折れ線の値にする。
 `scatter` は点列をその場で描く。折れ線を途切れさせたい場所では列を分ける。
 `sin_rad`、`cos_rad` はラジアン、`sin_deg`、`cos_deg` は度数で引数を取る。
 
@@ -80,6 +82,9 @@ src=examples/yumark_graphics/main.yu
 
 [二つの曲線の比較](comparison.yu)では `std::mark::plot` を開き、
 `framed_plot` に横軸、縦軸、枠内を描く関数を渡す。
+横軸は −2.4 から 2.4 まで、曲線は −2 から 2 までとし、左右に 0.4 ずつ空きを取る。
+青い曲線の `graph_on(frame, -2, 2, 100, …)` を `graph_on(frame, -1, 1, 100, …)`
+にすると、同じ縮尺のまま中央の区間だけを描く。
 `-2.0` を `-3.0` に変えると青い山の幅が狭くなり、山の高さは変わらない。
 続いて `"狭い曲線"` を書き換えると凡例の幅が変わる。データの範囲と枠の寸法は保たれる。
 

@@ -138,6 +138,13 @@ impl Native {
                 _ => "",
             });
         }
+        // At non-unit magnification jsclasses knows the physical paper
+        // size before it divides the dimensions by \mag. Let that special
+        // stand: hyperref's second special uses rounded, scaled lengths.
+        let class_paper = up && true_paper && !flag("geometry") && (mag - 1.).abs() > 1e-5;
+        if class_paper {
+            options.push_str(",papersize");
+        }
         let mut preamble = format!(
             "% !TeX program = {engine}\n\\documentclass[{options}]{{{prefix}{}}}\n",
             class.name(),
@@ -266,7 +273,11 @@ impl Native {
         if lecture.is_some() {
             preamble.push_str("\\usepackage[nostruts]{titlesec}\n");
         }
-        preamble.push_str("\\usepackage[hidelinks]{hyperref}\n");
+        if class_paper {
+            preamble.push_str("\\usepackage[hidelinks,setpagesize=false]{hyperref}\n");
+        } else {
+            preamble.push_str("\\usepackage[hidelinks]{hyperref}\n");
+        }
         if up {
             preamble.push_str("\\usepackage{pxjahyper}\n");
         }

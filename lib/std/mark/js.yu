@@ -5,7 +5,7 @@ use std::mark::tabular::{*, table, row, cells, cell, shortstack}
 use std::mark::drawing::*
 use std::mark::typeset::*
 use std::mark::print::{*, reference_rows}
-use std::mark::article::{*, write_article_with_equations, paragraph_group, float_block, list_item, numbered_list, bullet_list, note, contents, center, author, affiliation, keywords}
+use std::mark::article::{*, write_article_with_equations, paragraph_group, float_block, runin_source, list_item, numbered_list, bullet_list, note, contents, center, author, affiliation, keywords}
 
 pub use table
 pub use row
@@ -222,7 +222,13 @@ my japanese family engine {
         my thm_gap = nearest((1000.0 * nearest(5000.0*pt))/one)
         my proof_gap = if engine == "xe": thm_gap else: nearest((1000.0 * nearest(500.0*zw))/one)
         my content = body.items.map: \p ->
-            if p.target.family == "depth" and not editor_latex:
+            if p.kind == "runin-mark":
+                if engine == "xe": span {font:p.font,kind:"statement-end",content:"",target:cite "plain" ""}
+                else: span {font:p.font,kind:"text",content:"■",target:cite "" ""}
+            else if p.kind == "runin-gap":
+                if engine == "xe": span {font:p.font,kind:"glue",content:"1000 0 0 1 0 0 1",target:cite "runin-gap" ""}
+                else: span {font:p.font,kind:"text",content:"　",target:cite "runin-gap" ""}
+            else if p.target.family == "depth" and not editor_latex:
                 my title = if english: "Contents" else: "目次"
                 my kind = if engine == "xe": "plain" else if family == "article": "article" else: "book"
                 span {font:p.font,kind:p.kind,content:p.content,target:cite_at "depth" (kind+" "+title) p.target.level}
@@ -486,6 +492,21 @@ pub assertion(family: str, name: str, key: str, d: _ -> [typography] rows) =
 // the same series to two declarations makes them share one live counter.
 my head_gap name = span {font:current(),kind:"statement-gap",content:name,target:cite "" ""}
 my head_text s = (paper {site:"",}).render_inline s
+// Keep a run-in title and the following prose in one editable paragraph.
+// Only the page renderer needs the class mark and the full-width gap.
+my runin_title name {numbered = true, toc_title = ""} (d: _ -> [typography] phrase) =
+    my title = d(paper {site:"",})
+    if editor_latex: runin_source name numbered toc_title title
+    else:
+        my top = name == "paragraph"
+        my start = cue (if top: "runin-title" else: "noindent-title")
+        my part kind = span {font:current(),kind:kind,content:"",target:cite "" ""}
+        my mark = if top: [part "runin-mark"] else: []
+        my bold = with_family(phrase {items:mark+title.items,}, faces(heavy=1,1))
+        phrase {items:[start]+bold.items+[part "runin-gap"],}
+pub paragraph_title = runin_title "paragraph"
+pub subparagraph_title = runin_title "subparagraph"
+
 my head_dot() = with_family(head_text ".",faces(heavy=1,1))
 my head_flag name = span {font:standard,kind:"statement-end",content:"",target:cite "heading-option" name}
 my has_head_flag parts name =
@@ -554,10 +575,26 @@ pub proof_title(d: _ -> [typography] phrase) =
     else:
         my title = proof_intro: with_body(d(paper {site:"",}),2)
         phrase {items:[head_flag "proof-title"] + title.items,}
+// amsthm starts a leading list in the very same line as the proof
+// title. Keep the actual item and its source site, including its start
+// number. Only the print layout needs to move its marker into the line.
+my proof_list(parts: list span, title: phrase) =
+    my $open = true
+    my $matched = false
+    my $result: list span = []
+    for p in parts:
+        if $open or $matched: &result = $result+[p]
+        if $open and not (p.kind == "enter" or p.kind == "leave" or p.target.family == "list"):
+            &open = false
+            if p.kind == "list-start" and p.target.family == "sequence":
+                &matched = true
+                &result = $result+title.items+[cue "proof-item",head_gap "proof"]
+    if $matched: $result else: []
 pub newproof caption {title = caption, mark = true, separate = false} (d: _ -> [typography] rows) =
     my body = fragment d
     my start = proof_intro: with_body(head_text(title+"."),2)
-    my first = case body.items:
+    my leading = if print_flow: proof_list(body.items,start) else: []
+    my first = if builtin::length leading > 0: leading else: case body.items:
         [p,..rest] ->
             if has_head_flag rest "proof-title": body.items
             else if p.kind == "paragraph": [p] + start.items + rest

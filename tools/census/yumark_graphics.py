@@ -156,6 +156,24 @@ def comparison(binary, folder):
             return [item.get("d") for item in (blue, orange, background)]
 
         initial = render(source)
+        # Only the blue series samples a shorter interval. The other
+        # curve keeps its endpoints and both margins.
+        short = render(source.replace("frame, -2, 2, 100", "frame, -1, 1, 100", 1))
+
+        def span(data):
+            points = data[1:].split("L")
+            return float(points[-1].split()[0]) - float(points[0].split()[0])
+
+        full = render(source.replace("frame, -2, 2, 100", "frame, -2.4, 2.4, 100", 1))
+        assert isclose(span(short[0]) * 2, span(initial[0]), abs_tol=0.01)
+        assert isclose(span(initial[0]) * 1.2, span(full[0]), abs_tol=0.01)
+        assert full[1:] == initial[1:] == short[1:]
+        good = html.read_text()
+        for limits in ("3, 4", "1, 1", "2, -2", "-3, 1"):
+            main.write_text(source.replace("frame, -2, 2,", "frame, " + limits + ",", 1))
+            bad = build()
+            assert not bad["ok"] and "plot domain must increase" in bad["error"], bad
+            assert html.read_text() == good
         edit = render(source.replace("狭い曲線", "少し幅の狭い曲線"))
         assert edit[:2] == initial[:2] and edit[2] != initial[2]
         change = render(source.replace("-2.0 * square", "-3.0 * square"))

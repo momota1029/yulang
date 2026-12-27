@@ -371,6 +371,24 @@ impl Layout {
     pub fn active(&self) -> bool {
         self.style.is_some()
     }
+    /// The first item of a proof has the same real, editable label as
+    /// its siblings. Right-align it after the title in the line box.
+    pub fn proof_item(&self, p: &mut Paragraph) -> Result<(), &'static str> {
+        let js = self.style.as_ref().ok_or("proof item without a class")?;
+        let (_, group) = self.sequences.last().ok_or("proof item outside a list")?;
+        let label = p.item.take().ok_or("missing proof list marker")?;
+        let left = if group.margin > 0. {
+            group.margin
+        } else if js.xe > 0 {
+            2.5
+        } else {
+            3. * js.zw / js.em
+        };
+        let sep = if js.xe > 0 { 0.5 } else { 0.5 * js.zw / js.em };
+        p.text_box(&format!("em {} right", (left - sep).max(0.)), None)?;
+        p.styled_text(&label.text, 0, None);
+        p.text_box("end", None)
+    }
     pub fn record_tabular(
         &mut self,
         index: usize,
@@ -1100,8 +1118,12 @@ impl Layout {
                     };
                 let default = if js.xe > 0 { 2.5 * em } else { 3. * js.zw };
                 let left = seq.left(em, default).min(js.width * 0.5);
-                b.side = Some(left);
-                b.left_only = true;
+                // The proof title and its first marker already occupy
+                // the first line. Keep the margin on subsequent items.
+                if !(b.proof.is_some() && seq.first && p.item.is_none()) {
+                    b.side = Some(left);
+                    b.left_only = true;
+                }
                 if let Some(mark) = p.item.take() {
                     let sep = if js.xe > 0 { 4. * PT } else { 0. };
                     b.item = Some(seq.label(mark.text, left, em, sep));
@@ -1174,7 +1196,7 @@ impl Layout {
                 p.block.align = Alignment::Left;
             }
             if let Some(entry) = &mut b.contents {
-                let unit = if js.xe > 0 { js.article_quad() } else { js.zw };
+                let unit = if js.xe > 0 { js.em } else { js.zw };
                 b.indent = Some(entry.inset * unit);
                 entry.width *= unit;
                 p.block.align = Alignment::Left;
@@ -1292,10 +1314,6 @@ impl PageStyle {
 
     fn article_size(&self, n: u32) -> f32 {
         imported::article_design(self.xe, n).map_or(n as f32 / self.unit, |size| size / self.em)
-    }
-    fn article_quad(&self) -> f32 {
-        // The 12pt Roman design has a quad of 11.75 TeX points.
-        self.em * if self.xe == 12 { 0.9791565 } else { 1. }
     }
     fn small_pitch(&self) -> f32 {
         PT * [11., 12., 13.6][usize::from(self.xe - 10)]

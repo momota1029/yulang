@@ -1,5 +1,5 @@
 use std::mark::typeset::*
-use std::mark::article::{*, center, article_summary, article_block, list_item, list_group, bullet_list, note, contents, figure_block, table_block, figcaption, tablecaption, theorem_note, newtheorem}
+use std::mark::article::{*, center, article_summary, article_block, article_runin, list_item, list_group, bullet_list, note, contents, figure_block, table_block, figcaption, tablecaption, theorem_note, newtheorem}
 use std::mark::page::{*, newpage, clearpage, thispagestyle, vspace, vskip}
 
 pub use list_item
@@ -57,6 +57,8 @@ my rich_heading depth {ref = "", numbered = false, toc = false, toc_title = ""} 
 pub section_title = rich_heading 1
 pub subsection_title = rich_heading 2
 pub subsubsection_title = rich_heading 3
+pub paragraph_title = article_runin true "paragraph"
+pub subparagraph_title = article_runin true "subparagraph"
 
 // An explicit paragraph break after a display restores indentation.
 pub new_paragraph() = rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "paragraph-start" ""}],}

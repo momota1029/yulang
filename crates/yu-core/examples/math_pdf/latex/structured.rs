@@ -5,6 +5,8 @@ use std::{collections::BTreeMap, fmt::Write};
 #[derive(Default)]
 pub(super) struct Structure {
     pub ams: Option<Ams>,
+    pub numbered_depth: u8,
+    pub document_equations: bool,
     statements: Vec<Statement>,
     last_claim: u32,
 }
@@ -75,8 +77,9 @@ impl Ams {
         if engine == "xelatex" {
             out.push_str("\\usepackage[no-math]{fontspec}\n");
         }
-        out.push_str(fonts);
-        out.push('\n');
+        if !fonts.is_empty() {
+            writeln!(out, "{fonts}").unwrap();
+        }
         if self.margin > 0. {
             writeln!(out, "\\usepackage[margin={}mm]{{geometry}}", self.margin).unwrap();
         }
@@ -331,7 +334,7 @@ pub(super) fn front_text(spans: &mut &[Span], index: &mut Index) -> Tex {
 
 // Group a closing bracket inside an optional argument. escape() has
 // already protected TeX control characters in strings.
-fn optional(title: &str) -> String {
+pub(super) fn optional(title: &str) -> String {
     match title {
         "" => String::new(),
         t if t.contains(']') => format!("[{{{t}}}]"),
@@ -364,6 +367,11 @@ pub(super) fn note(spans: &mut &[Span], index: &mut Index, title: &str, proof: b
         escape(title.trim())?
     };
     if proof {
+        // amsthm still adds a period to an explicitly empty heading.
+        // Omitting [] here would put the class's default proof name back.
+        if title == "." {
+            return Ok("[]".to_owned());
+        }
         if title.ends_with('.') {
             title.pop();
         }

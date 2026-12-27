@@ -379,11 +379,30 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
     })
 }
 
+// The basic set ends at cmr7. The 9pt and 12pt roman designs used by
+// amsart for both body text and equation tags live in the next family.
+// Only inspect the numeric header, never a running title or a text run.
+fn optical_body(line: &str) -> bool {
+    let Some(header) = line
+        .strip_prefix("paper ")
+        .and_then(|s| s.split('\t').next())
+    else {
+        return false;
+    };
+    matches!(
+        header
+            .split_once(" grid ")
+            .and_then(|(_, v)| v.split_whitespace().next()),
+        Some("9" | "12")
+    )
+}
+
 pub(super) fn extended(commands: &str) -> bool {
     let article = english_article(commands);
     commands.lines().any(|s| {
         (article
-            && (s.starts_with("style 2 ")
+            && (optical_body(s)
+                || s.starts_with("style 2 ")
                 || s.starts_with("style 10 ")
                 || s.starts_with("article-part subject ")
                 || matches!(
@@ -496,6 +515,16 @@ mod tests {
         assert!(!super::english_article("paragraph\ntext english-article\n"));
         assert!(super::extended("paragraph\nstyle mono 10\ntext path\n"));
         assert!(!super::extended("paragraph\ntext style mono 10\n"));
+        for size in [8, 9, 10, 11, 12] {
+            let paper = format!(
+                "paper 612 792 126 110 126 100 12 1 true false running grid {size} 840 359 582 false\tnone\tfixed grid 9 label\t\t\n"
+            );
+            assert!(!super::extended(&paper));
+            assert_eq!(
+                super::extended(&format!("english-article\n{paper}")),
+                matches!(size, 9 | 12)
+            );
+        }
     }
 
     #[test]

@@ -123,13 +123,47 @@ pub section_title = rich_heading 1
 pub subsection_title = rich_heading 2
 pub subsubsection_title = rich_heading 3
 
+// The class supplies the gap and any punctuation. A TeX export keeps
+// the author's title, including emphasis, inline math and the star.
+our runin_source name numbered short (title: phrase) =
+    if not numbered and not (short == ""): builtin::abort "a starred paragraph cannot take a short title"
+    my command = if numbered: name else: name+"*"
+    my begin = span {font:standard,kind:"runin-start",content:short,target:cite "layout" command}
+    my end = span {font:standard,kind:"runin-end",content:"",target:cite "" ""}
+    phrase {items:[begin]+title.items+[end],}
+
+// amsart's \@addpunct inspects the final character of the heading,
+// including the last text run inside emphasis or a source boundary.
+my runin_stop(title: phrase) =
+    my $dot = false
+    for p in title.items:
+        if p.kind == "inline": &dot = true
+        else if p.kind == "text":
+            my end = builtin::str_len p.content
+            if end > 0:
+                &dot = not (builtin::str_index_range_raw(p.content,end-1,end) == any [".","?","!",":",";",",","。","？","！"])
+    if $dot: ((paper {site:"",}).render_inline ".").items else: []
+
+our article_runin ams name {numbered = true, toc_title = ""} (d: _ -> [typography] phrase) =
+    my title = d(paper {site:"",})
+    if editor_latex: runin_source name numbered toc_title title
+    else:
+        my start = span {font:standard,kind:"statement-end",content:"",target:cite "runin-title" name}
+        my body = if ams: title.items + runin_stop title else: (with_body(title,1)).items
+        my width = if ams: "333" else: "1000"
+        my gap = span {font:current(),kind:"glue",content:width+" 0 0 1 0 0 1",target:cite "runin-gap" ""}
+        phrase {items:[start]+body+[gap],}
+pub paragraph_title = article_runin false "paragraph"
+pub subparagraph_title = article_runin false "subparagraph"
+
 // A simple manuscript has centered folios and no running title. Keep the
 // text grid here, so an author can change the measure in one place.
-pub article({chars=42,lines=38,leading=17,left = "none",right = "none",position = "center",size=10,indent=10,english=false}, manuscript) =
+pub article({chars=42,lines=38,leading=17,left = "none",right = "none",position = "center",size=10,indent=10,english=false,equations = "section"}, manuscript) =
+    if not (equations == "document" or equations == "section"): builtin::abort "article equations must be document or section"
     my grid = a4(leading=leading, lines=lines, chars, 1)
     my style = change base {size:size,paragraph:para {align:"auto",indent:indent,before:0},english:english}
     my pages() = page_setup(area=measure_grid grid,left=left,right=right,position=position,stock grid {})
-    grid_output "pdf" output_path() manuscript style article_block (just:with_style pages() style) leading false false "" (grid_info grid) (1.0 * grid_width grid)
+    grid_output "pdf" output_path() manuscript style article_block (just:with_style pages() style) leading (equations == "document") false "" (grid_info grid) (1.0 * grid_width grid)
 
 // A float and its caption share a scope. Keep the placement for the
 // document exporter. Print layouts still use their own page builder.
