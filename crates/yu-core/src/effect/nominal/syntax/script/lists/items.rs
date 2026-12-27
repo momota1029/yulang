@@ -119,6 +119,66 @@ impl Data {
 }
 
 impl Driver<'_> {
+    // A heterogeneous concatenation cannot use one column layout.
+    // Only expand rows whose outer length follows from an immutable
+    // writer. The expressions that supplied them have already run.
+    fn item_count(&self, value: &Data) -> Option<usize> {
+        if let Data::List(xs) = value {
+            return xs.owner.is_none().then_some(xs.len());
+        }
+        let mut first = arrays::Uses::sequence_register(value)?;
+        loop {
+            let writer = self.list_writer(first)?;
+            if matches!(writer, Writer::Empty | Writer::EmptyBuild(_)) {
+                return Some(0);
+            }
+            let pc = writer.builder()?;
+            let Step::List(inst) = &self.steps[pc] else {
+                return None;
+            };
+            match &inst.op {
+                ListOp::Pack(items) | ListOp::Lengths(items) => return Some(items.len()),
+                ListOp::Alias(src) if matches!(writer, Writer::View(_)) && *src < first => {
+                    first = *src
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    pub(in super::super) fn append_items(
+        &mut self,
+        a: &Data,
+        b: &Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let left = self.item_count(a).ok_or_else(|| mismatch(site))?;
+        let right = self.item_count(b).ok_or_else(|| mismatch(site))?;
+        // A chain of self-appends can double the expanded tree at each step.
+        if left.saturating_add(right) > rows::TREE_LIMIT {
+            return Err(unsupported(site));
+        }
+        let mut values = Vec::with_capacity(left + right);
+        for (value, len) in [(a, left), (b, right)] {
+            if let Data::List(items) = value {
+                values.extend_from_slice(items);
+                continue;
+            }
+            for i in 0..len {
+                let key = Expr::Literal(Value::Num(i.into()));
+                values.push(match value {
+                    Data::Sequence(xs) => self.list_index(*xs, key),
+                    Data::Columns(cols) => {
+                        let key = self.slot(key);
+                        cols.read(self, key, false, site)?
+                    }
+                    _ => return Err(mismatch(site)),
+                });
+            }
+        }
+        Ok(Data::List(Items::new(values, None)))
+    }
+
     // §2.1. An indexed function is a value. Reuse the protected
     // producer join so that only the selected item's environment moves
     // to the result. Neither reading the list nor indexing calls it.

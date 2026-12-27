@@ -98,7 +98,7 @@ pub(super) struct Uses {
 }
 
 impl Uses {
-    fn sequence_register(data: &Data) -> Option<usize> {
+    pub(super) fn sequence_register(data: &Data) -> Option<usize> {
         match data {
             Data::Sequence(i) => Some(*i),
             Data::Columns(cols) if !cols.is_empty() => Some(cols[0]),

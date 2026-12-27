@@ -774,7 +774,7 @@ impl Driver<'_> {
             self.align_columns(&mut l, &mut r);
             if let (Data::Columns(a), Data::Columns(b)) = (&l, &r) {
                 if a.shape != b.shape {
-                    return Err(mismatch(site));
+                    return self.append_items(&l, &r, site);
                 }
                 return Ok(Data::Columns(lists::Columns {
                     shape: a.shape.clone(),
@@ -784,6 +784,15 @@ impl Driver<'_> {
                         .map(|(&a, &b)| self.append_list(a, b))
                         .collect(),
                 }));
+            }
+            if matches!(
+                (&l, &r),
+                (Data::List(_), _)
+                    | (_, Data::List(_))
+                    | (Data::Sequence(_), Data::Columns(_))
+                    | (Data::Columns(_), Data::Sequence(_))
+            ) {
+                return self.append_items(&l, &r, site);
             }
             if let (Data::Pending(a), Data::Pending(b)) = (&l, &r) {
                 return self.delayed_binary(*a, *b, None, site);

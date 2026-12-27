@@ -986,6 +986,7 @@ impl Driver<'_> {
                     // A widening binding must not erase an alias's array
                     // interface. Give this name its own register only.
                     v = self.snapshot(&v, &id)?;
+                    self.mark_list_view(&v);
                     self.arrays.annotation(&v, ty, &id, true);
                 }
                 v

@@ -948,6 +948,46 @@ get [[1,2],3] 0";
 }
 
 #[test]
+fn explicit_any_joins_mixed_lists_and_spreads_into_fresh_lists() {
+    let src = r#"my ints:list int=[1]
+my pairs:list (int,int)=[(2,3)]
+my xs:list any=[..ints,..pairs]
+my ys:list any=[true,(4,5)]
+my more:list any=[6]
+my both:list any=[{say "a"; 7}]+[{say "b"; (8,9)}]
+xs+ys
+[..ys,..xs]
+(xs+ys)[2]
+[..xs,10][1]
+(xs+more)[2]
+both
+both[1]"#;
+    let mut out = Vec::new();
+    assert_eq!(
+        compile(src).run(&mut out, 128).unwrap(),
+        [
+            "[1, (2, 3), true, (4, 5)]",
+            "[true, (4, 5), 1, (2, 3)]",
+            "true",
+            "(2, 3)",
+            "6",
+            "[7, (8, 9)]",
+            "(8, 9)"
+        ]
+    );
+    assert_eq!(out, b"a\nb\n");
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my a:list int=[1]\nmy b:list (int,int)=[(2,3)]\nmy both:list any=a+b",
+        "my a:list any=[(1,2),true]\nmy b:list int=[3]\na+b",
+        "my a:list any=[1]+[(2,3)]\nmy x:int=a[0]",
+        "my a:list any=[(1,2),true]\nmy b:list int=[..a,3]",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn explicit_any_keeps_the_argument_computation_and_return_row() {
     let src = "our give(x:[_] any)=x
 our ignore(x:[_] any)=4

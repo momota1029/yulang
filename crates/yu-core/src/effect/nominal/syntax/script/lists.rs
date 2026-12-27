@@ -130,12 +130,24 @@ pub(super) use columns::{Columns, opaque_shape, shape as row_shape};
 pub(super) enum Writer {
     Fixed(Base),
     Build(usize),
+    // The widening copy at an immutable list binding preserves length.
+    // Other aliases include update slots, such as a fold accumulator.
+    View(usize),
     // An immutable result known to have length zero. It still owns
     // its builder and retains a single element center.
     EmptyBuild(usize),
     // A bare [] is never pinned in place. Each constraint first
     // creates its own alias, so the original stays polymorphic.
     Empty,
+}
+
+impl Writer {
+    pub(super) fn builder(self) -> Option<usize> {
+        match self {
+            Self::Build(pc) | Self::View(pc) | Self::EmptyBuild(pc) => Some(pc),
+            Self::Empty | Self::Fixed(_) => None,
+        }
+    }
 }
 
 pub(super) fn ungroup_element(item: Node) -> Check<Node> {
@@ -331,6 +343,7 @@ impl Driver<'_> {
             let spread = self.expr(env, &one(&item, K::OperatorChain)?)?;
             let part = match self.list_input(spread) {
                 seq @ (Data::Sequence(_) | Data::Columns(_)) => seq,
+                Data::List(items) if items.owner().is_none() => Data::List(items),
                 Data::Range(range) => {
                     let flow::Range {
                         start,
@@ -361,6 +374,7 @@ impl Driver<'_> {
         // has the same invariant element type as in the input.
         let mut flatten = |i| self.emit_list(ListOp::Flatten(i), Expr::Read(i + 1));
         match result {
+            Data::List(items) => Ok(Data::List(items.rebuild(items.to_vec()))),
             Data::Sequence(i) => Ok(Data::Sequence(flatten(i))),
             Data::Columns(cols) => {
                 let slots: Rc<[usize]> = cols.iter().copied().map(flatten).collect();
@@ -413,7 +427,7 @@ impl Driver<'_> {
                     slots,
                 }))
             }
-            _ => Err(mismatch(site)),
+            (a, b) => self.append_items(&a, &b, site),
         }
     }
 
@@ -491,6 +505,19 @@ impl Driver<'_> {
         matches!(self.list_writer(i), Some(Writer::Empty))
     }
 
+    pub(super) fn mark_list_view(&mut self, value: &Data) {
+        let Some(first) = arrays::Uses::sequence_register(value) else {
+            return;
+        };
+        if let Event::List {
+            writer: Some(w), ..
+        } = &mut self.publish[first]
+            && let Writer::Build(pc) = *w
+        {
+            *w = Writer::View(pc);
+        }
+    }
+
     pub(super) fn bind_list(&mut self, i: usize, body: &Node) -> Data {
         let literal = super::super::expressions::strip(body)
             .and_then(|chain| single(&chain))
@@ -516,7 +543,7 @@ impl Driver<'_> {
         match self.list_writer(i)? {
             Writer::Empty => None,
             Writer::Fixed(base) => Some(base),
-            Writer::Build(pc) | Writer::EmptyBuild(pc) => {
+            Writer::View(pc) | Writer::Build(pc) | Writer::EmptyBuild(pc) => {
                 let Step::List(writer) = &self.steps[pc] else {
                     unreachable!("list writer")
                 };
@@ -538,7 +565,7 @@ impl Driver<'_> {
             i = self.emit_list(ListOp::Alias(i), Expr::Read(i + 1));
             self.list_links.push((from, i));
         }
-        let Some(Writer::Build(pc) | Writer::EmptyBuild(pc)) = self.list_writer(i) else {
+        let Some(pc) = self.list_writer(i).and_then(Writer::builder) else {
             unreachable!("unconstrained list builder")
         };
         self.list_roots.push((i, target));
