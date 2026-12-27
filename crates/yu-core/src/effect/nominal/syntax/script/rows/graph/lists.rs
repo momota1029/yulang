@@ -10,7 +10,11 @@ impl ItemCenter {
             // Only a closed sequence can be shared across graphs. Its
             // constructor remains significant even inside another row.
             Ty::List(_, item, _, kind @ (Container::List | Container::Array)) => {
-                let element = Self::read(item, true)?;
+                let element = if !in_column && matches!(item.as_ref(), Ty::Top) {
+                    Self::Any
+                } else {
+                    Self::read(item, true)?
+                };
                 Some(Self::List(*kind, Box::new(element)))
             }
             Ty::Output(vars, b) if vars.is_empty() && *b != Bound::NEVER => Some(Self::Fixed(*b)),
@@ -175,7 +179,8 @@ impl Graph {
                 inputs.entry(to).or_default().push(from);
             }
         }
-        let marked = probe.top_products(inputs.values().flatten().copied());
+        let marked =
+            probe.top_products(inputs.values().flatten().copied(), |id| probe.ports[id].top);
         let mut work: Vec<_> = inputs.into_iter().collect();
         let mut remaining = TREE_LIMIT;
         while let Some((to, sources)) = work.pop() {
@@ -224,7 +229,7 @@ impl Graph {
     }
 
     pub(super) fn apply_literal_tops(&mut self, centers: &PortSet, probe: &Self) {
-        let marked = probe.top_products(centers.iter().copied());
+        let marked = probe.top_products(centers.iter().copied(), |id| probe.ports[id].top);
         for &id in centers {
             if probe.ports[id].top {
                 self.annotate_top(id);
@@ -260,7 +265,11 @@ impl Graph {
             .retain(|&(_, to)| !(centers.contains(&to) && self.ports[to].top));
     }
 
-    fn top_products(&self, roots: impl Iterator<Item = Id>) -> PortSet {
+    fn top_products(
+        &self,
+        roots: impl Iterator<Item = Id>,
+        marked_field: impl Fn(Id) -> bool,
+    ) -> PortSet {
         // Find paths from a fresh center to a demanded top field. Limit
         // this walk to products: it cannot cross a function input or an
         // invariant container. Shared subgraphs need only one visit.
@@ -275,7 +284,7 @@ impl Graph {
         let mut tops = Vec::new();
         while let Some(id) = visit.pop() {
             for &child in self.products[&id].values() {
-                if self.ports[child].top {
+                if marked_field(child) {
                     tops.push(id);
                 } else if self.products.contains_key(&child) {
                     parents
@@ -298,6 +307,14 @@ impl Graph {
         marked
     }
 
+    // A solved list of any is a concrete field. Its payload can vary,
+    // but the field itself must still satisfy the list constraints.
+    fn list_of_top(&self, id: Id) -> bool {
+        self.lists
+            .get(&id)
+            .is_some_and(|&child| self.ports[child].top)
+    }
+
     // Carry field names and tuple positions, never this graph's ports,
     // to the reader of a structural list. Bound shared path expansion.
     fn top_paths(&self, root: Id, products: &PortSet) -> Option<AnyPosition> {
@@ -306,14 +323,18 @@ impl Graph {
         let mut paths = Vec::new();
         while let Some((id, path)) = work.pop() {
             for (key, &child) in &self.products[&id] {
-                if !self.ports[child].top && !products.contains(&child) {
+                let list_element = !self.ports[child].top && self.list_of_top(child);
+                if !self.ports[child].top && !list_element && !products.contains(&child) {
                     continue;
                 }
                 remaining = remaining.checked_sub(1)?;
                 let mut next = path.clone();
                 next.push(key.clone());
-                if self.ports[child].top {
-                    paths.push(next);
+                if self.ports[child].top || list_element {
+                    paths.push(AnyPath {
+                        keys: next,
+                        list_element,
+                    });
                 } else {
                     work.push((child, next));
                 }
@@ -359,7 +380,9 @@ impl Graph {
             }
             chains.push((node, item, kinds));
         }
-        let products = self.top_products(chains.iter().map(|(_, item, _)| *item));
+        let products = self.top_products(chains.iter().map(|(_, item, _)| *item), |id| {
+            self.ports[id].top || self.list_of_top(id)
+        });
         for (node, item, kinds) in chains {
             let mut top = if self.ports[item].top {
                 AnyPosition::Item

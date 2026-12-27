@@ -107,6 +107,19 @@ impl Items {
 }
 
 impl Data {
+    fn item_field_mut(&mut self, path: &rows::AnyPath, site: &Node) -> Check<&mut Data> {
+        let mut field = self;
+        for key in &path.keys {
+            field = match (field, key) {
+                (Data::Tuple(xs), rows::Field::Index(i)) => Rc::make_mut(xs).get_mut(*i),
+                (Data::Record(_, xs), rows::Field::Name(k)) => Rc::make_mut(xs).get_mut(k),
+                _ => None,
+            }
+            .ok_or_else(|| mismatch(site))?;
+        }
+        Ok(field)
+    }
+
     pub(in super::super) fn elements(&self) -> &[Data] {
         match self {
             Data::List(xs) => xs,
@@ -248,28 +261,20 @@ impl Driver<'_> {
                 let Data::Choice(slot) = value else {
                     return Err(mismatch(site));
                 };
-                self.dispatch(slot, site, |d, mut value| {
-                    // Packing only these fields prevents a merge of their
-                    // internal columns or record keys. Ordinary siblings
-                    // still share their typed registers.
+                let mut row = self.dispatch(slot, site, |d, mut value| {
+                    // Pack fields independently before merging rows. A list
+                    // field keeps its own length and physical layout.
                     for path in paths.iter() {
-                        let mut field = &mut value;
-                        for key in path {
-                            field = match (field, key) {
-                                (Data::Tuple(xs), rows::Field::Index(i)) => {
-                                    Rc::make_mut(xs).get_mut(*i)
-                                }
-                                (Data::Record(_, xs), rows::Field::Name(k)) => {
-                                    Rc::make_mut(xs).get_mut(k)
-                                }
-                                _ => None,
-                            }
-                            .ok_or_else(|| mismatch(site))?;
-                        }
+                        let field = value.item_field_mut(path, site)?;
                         *field = d.choice_value(field.clone(), site)?;
                     }
                     Ok(value)
-                })
+                })?;
+                for path in paths.iter().filter(|p| p.list_element) {
+                    let field = row.item_field_mut(path, site)?;
+                    *field = self.selected_list(field.clone(), rows::AnyPosition::Item, site)?;
+                }
+                Ok(row)
             }
         }
     }

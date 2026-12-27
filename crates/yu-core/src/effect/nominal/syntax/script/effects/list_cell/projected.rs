@@ -76,6 +76,11 @@ impl Driver<'_> {
     ) -> Check<Data> {
         Ok(match center {
             ItemCenter::Any => Data::Choice(self.copy_closure(children, site)?),
+            ItemCenter::List(_, element) if **element == ItemCenter::Any => {
+                let child = self.copy_closure(children, site)?;
+                let end = self.transfer_cell(Expr::Literal(Value::Num(0.into())));
+                list(child, end, AnyPosition::Item)
+            }
             ItemCenter::Fixed(_) | ItemCenter::List(..) => center
                 .column_shape()
                 .and_then(|shape| self.item_slots(&shape))

@@ -56,13 +56,19 @@ pub(super) use graph::{ColumnPlan, PortableColumns};
 pub(super) enum AnyPosition {
     Item,
     ProductFields {
-        paths: Rc<[Vec<Field>]>,
+        paths: Rc<[AnyPath]>,
         center: Option<Rc<ItemCenter>>,
     },
     ListElement {
         kind: Container,
         element: Rc<Self>,
     },
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct AnyPath {
+    pub keys: Vec<Field>,
+    pub list_element: bool,
 }
 
 impl AnyPosition {

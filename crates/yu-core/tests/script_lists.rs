@@ -801,6 +801,62 @@ $q[0][0][0].v";
 }
 
 #[test]
+fn dynamic_any_list_fields_retain_their_own_lengths_and_element_constraints() {
+    let src = "my $p:list (list any,int)=[([7,(1,true)],1),([2],2)]
+case $p: [(a,n),..t] -> (builtin::length a)+n+t[0].1, [] -> 0
+my saved = $p
+&p[0]=([false,(2,true)],9)
+$p[0].0[1]
+$p[0].1+1
+saved[0].0[0]
+&p[1]=([],1)
+$p";
+    assert_eq!(
+        run(src).0,
+        [
+            "5",
+            "()",
+            "(2, true)",
+            "10",
+            "7",
+            "()",
+            "[([false, (2, true)], 9), ([], 1)]"
+        ]
+    );
+
+    // Even homogeneous initial values do not narrow the annotated
+    // inner list. A separate location retains the same constraints.
+    let prefix = "my $p:list (list any,int)=[([7],1),([2],2)]";
+    for body in [
+        "$p[0].0[0]+1",
+        "&p[0]=(true,1)",
+        "&p[0]=([1],true)",
+        "my $q = $p\n&q[0]=([1],true)",
+        "my a:list int=[3,4]\n&p[0]=(a,3)",
+    ] {
+        let src = format!("{prefix}\n{body}");
+        assert_eq!(
+            compile(&src).err().expect(&src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+
+    let src = "my $p:list (list any,list any)=[([7,(1,true)],[3,4]),([2],[(2,true)])]
+for i in 0..1: {say: $p; &p[0]=($p[0].1,$p[0].0)}
+$p";
+    let (roots, out) = run(src);
+    assert_eq!(
+        out,
+        "[([7, (1, true)], [3, 4]), ([2], [(2, true)])]\n[([3, 4], [7, (1, true)]), ([2], [(2, true)])]\n"
+    );
+    assert_eq!(
+        roots,
+        ["()", "[([7, (1, true)], [3, 4]), ([2], [(2, true)])]"]
+    );
+}
+
+#[test]
 fn dynamic_any_loop_keeps_the_outer_shape_and_the_inner_length() {
     let src = "my $q:list (list any)=[[7],[(3,true)]]
 for i in 0..1: {say: $q; &q[0]=[$q[0][0],(i,true)]}
