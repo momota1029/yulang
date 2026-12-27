@@ -1,4 +1,4 @@
-//! §3c.6, §4b.1. A mutable list of any has one invariant center, but
+//! §3c.6, §4b.1. A list with any fields has one invariant center, but
 //! writes may replace an element by a value with a different layout.
 //! Store the same tagged packets as a heterogeneous branch join. An
 //! indexed read selects the packet before opening its captures.
@@ -7,6 +7,7 @@ use crate::recursive::branch::{handlers::Closing, lists::Op as ListOp};
 use lists::{Run, Segment};
 use references::{ChildLayout, ItemShapes};
 
+mod projected;
 mod recipes;
 mod walk;
 use recipes::Recipe;
@@ -17,12 +18,26 @@ pub(super) struct Lifetime {
     read: bool,
     recipes: Vec<Recipe>,
     collecting: Option<ItemShapes>,
+    projected: Option<projected::Projected>,
 }
 
-fn list(array: usize, end: usize) -> Data {
+impl Lifetime {
+    fn new(first_region: usize) -> Self {
+        Self {
+            first_region,
+            loop_read: None,
+            read: false,
+            recipes: Vec::new(),
+            collecting: None,
+            projected: None,
+        }
+    }
+}
+
+fn list(array: usize, end: usize, top: rows::AnyPosition) -> Data {
     Data::Segments(Rc::new([Segment {
         source: Run::Items(array),
-        top: rows::AnyPosition::Item,
+        top,
         start: None,
         end,
     }]))
@@ -32,9 +47,9 @@ fn location(parts: &[Segment], site: &Node) -> Check<(usize, usize)> {
     let [
         Segment {
             source: Run::Items(array),
-            top: rows::AnyPosition::Item,
             start: None,
             end,
+            ..
         },
     ] = parts
     else {
@@ -44,25 +59,37 @@ fn location(parts: &[Segment], site: &Node) -> Check<(usize, usize)> {
 }
 
 impl Driver<'_> {
-    pub(in super::super) fn boxed_list_cell(&mut self, value: &Data, site: &Node) -> Check<Data> {
-        let (array, end) = self.box_items(value, None, site)?;
-        self.effects.item_cells.insert(
-            array,
-            Lifetime {
-                first_region: self.labels.len(),
-                loop_read: None,
-                read: false,
-                recipes: Vec::new(),
-                collecting: None,
-            },
-        );
-        Ok(list(array, end))
+    pub(in super::super) fn boxed_list_cell(
+        &mut self,
+        value: &Data,
+        top: rows::AnyPosition,
+        site: &Node,
+    ) -> Check<Data> {
+        let (array, end) = self.box_items(value, None, None, site)?;
+        self.effects
+            .item_cells
+            .insert(array, Lifetime::new(self.labels.len()));
+        Ok(list(array, end, top))
+    }
+
+    pub(in super::super) fn expect_boxed_items(
+        &mut self,
+        parts: Rc<[Segment]>,
+        item: &Node,
+        site: &Node,
+        header: bool,
+    ) -> Check<Data> {
+        let top = parts[0].top.clone();
+        let (array, end) =
+            self.box_items(&Data::Segments(parts), None, Some((item, header)), site)?;
+        Ok(list(array, end, top))
     }
 
     fn box_items(
         &mut self,
         value: &Data,
         target: Option<usize>,
+        expected: Option<(&Node, bool)>,
         site: &Node,
     ) -> Check<(usize, usize)> {
         if !value.is_sequence() {
@@ -81,10 +108,17 @@ impl Driver<'_> {
         let array = self.opaque(Kind::Closure);
         self.emit_control(Control::Closing(Closing::EmptyItems { to: array }));
         let mut arms = Vec::new();
+        if target.is_some() && matches!(value, Data::Sequence(i) if self.known_empty(*i)) {
+            return Ok((array, end));
+        }
         self.traverse(value.clone(), site, |d, item, _| {
             if let Some(target) = target {
                 return d.store_item(target, array, None, item, site);
             }
+            let item = match expected {
+                Some((ty, header)) => d.expect_in(item, ty, site, header)?,
+                None => item,
+            };
             let Data::Choice(from) = d.choice_value(item, site)? else {
                 return Err(mismatch(site));
             };
@@ -119,12 +153,19 @@ impl Driver<'_> {
         lifetime.read = true;
         lifetime.loop_read = (lifetime.first_region..self.labels.len())
             .find(|&id| self.labels[id].repeats && !self.labels[id].closed);
-        if lifetime.recipes.is_empty()
+        if let Some(plan) = &lifetime.projected {
+            let (child, loop_read) = (plan.children, lifetime.loop_read);
+            self.effects.item_cells.get_mut(&child).unwrap().loop_read = loop_read;
+        } else if lifetime.recipes.is_empty()
             && (lifetime.loop_read.is_some()
                 || !self.effects.active.is_empty()
                 || !self.effects.tails.is_empty())
         {
-            self.prepare_loop_items(array, site)?;
+            if parts[0].top == rows::AnyPosition::Item {
+                self.prepare_loop_items(array, site)?;
+            } else {
+                self.prepare_projected(array, &parts[0].top, site)?;
+            }
         }
         let to = self.copy_closure(array, site)?;
         self.steps.push(Step::Set { to, from: array });
@@ -133,7 +174,7 @@ impl Driver<'_> {
             to: end,
             from: size,
         });
-        Ok(list(to, end))
+        Ok(list(to, end, parts[0].top.clone()))
     }
 
     pub(in super::super) fn read_boxed_item(
@@ -164,7 +205,7 @@ impl Driver<'_> {
             let index = self.slot(offset);
             self.store_item(array, array, Some(index), value, site)?;
         } else {
-            let (from, size) = self.box_items(&value, Some(array), site)?;
+            let (from, size) = self.box_items(&value, Some(array), None, site)?;
             self.steps.push(Step::Set { to: array, from });
             self.steps.push(Step::Set {
                 to: end,

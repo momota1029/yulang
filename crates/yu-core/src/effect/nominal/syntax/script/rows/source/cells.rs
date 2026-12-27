@@ -114,9 +114,9 @@ impl Source<'_, '_> {
             self.g.flow(value, center);
             // A declared annotation already chooses its own layout.
             self.g.column_cell(head, center, value, env);
-            self.g.list_constructions.push((head.clone(), center));
             center
         };
+        self.g.list_constructions.push((head.clone(), center));
         members::local(self.d, self.g, head, center);
         self.g.settle(center);
         let (parent, reference) = self.local_reference(head, name, center);
@@ -164,13 +164,21 @@ impl Source<'_, '_> {
     // port. Never open a custom or selected run.
     pub(super) fn captured_cell(&mut self, value: &Data, key: &str, site: &Node) -> Option<Id> {
         let Data::Cell(cell) = value else { return None };
-        let (id, origin, slots) = cell.single_storage(site)?;
-        // A later root gets a fresh graph. Segmented cells retain
-        // their any center even when copied into an unannotated cell.
-        if matches!(slots, Data::Segments(_)) {
-            let item = self.g.port();
-            self.g.annotate_top(item);
-            let center = self.g.list(item, true);
+        let (id, origin, slots, ty) = cell.single_storage(site)?;
+        // A later root gets a fresh graph. Restore the whole invariant
+        // center, including the fixed siblings of any fields.
+        if let Data::Segments(xs) = slots {
+            let top = &xs.first()?.top;
+            let center = if let Some(ty) = ty
+                && *top != AnyPosition::Item
+            {
+                let center = self.g.port();
+                annotate_value(self.d, self.g, center, ty, false)?;
+                center
+            } else {
+                let item = top.bind_item(self.g)?;
+                self.g.list(item, true)
+            };
             let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
             return Some(reference);
         }

@@ -55,8 +55,21 @@ pub(super) use graph::{ColumnPlan, PortableColumns};
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum AnyPosition {
     Item,
-    ProductFields(Rc<[Vec<Field>]>),
+    ProductFields {
+        paths: Rc<[Vec<Field>]>,
+        center: Option<Rc<ItemCenter>>,
+    },
     ListElement,
+}
+
+// The closed part of a structural list's element type can cross
+// declaration graphs. Never retain a graph port or reopen a weak
+// variable as a fresh type at every write.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum ItemCenter {
+    Any,
+    Fixed(Bound),
+    Product(Product<Self>),
 }
 
 // Site decisions of the source solver. They belong to this image's

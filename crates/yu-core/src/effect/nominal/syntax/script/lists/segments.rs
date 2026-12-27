@@ -156,12 +156,14 @@ impl Driver<'_> {
         if let [
             Segment {
                 source: Run::Items(array),
+                top,
                 start: None,
                 ..
             },
         ] = parts
         {
-            return self.read_boxed_item(*array, key, site);
+            let item = self.read_boxed_item(*array, key, site)?;
+            return self.project_item(item, top, site);
         }
         let mut producers = Vec::with_capacity(parts.len());
         let mut base = number(0);
@@ -289,6 +291,13 @@ impl Driver<'_> {
         site: &Node,
         header: bool,
     ) -> Check<Data> {
+        if parts.iter().any(|p| matches!(p.source, Run::Items(_))) {
+            // Only the retained, selected packets are available here.
+            // Check and freeze each row with the declared element type.
+            let arg = self.annotation_list_argument(ty)?;
+            let item = one(&arg, K::TypeExpression)?;
+            return self.expect_boxed_items(parts, &item, site, header);
+        }
         for part in Rc::make_mut(&mut parts) {
             let Run::List(value) = &mut part.source else {
                 return Err(mismatch(site));

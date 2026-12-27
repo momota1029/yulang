@@ -100,12 +100,20 @@ pub(super) struct Reference {
 }
 
 impl Reference {
-    pub(super) fn single_storage(&self, site: &Node) -> Option<(usize, &Node, &Data)> {
+    pub(super) fn single_storage(
+        &self,
+        site: &Node,
+    ) -> Option<(usize, &Node, &Data, Option<&Node>)> {
         if self.targets.len() != 1 {
             return None;
         }
         let (&id, loc) = self.targets.first_key_value()?;
-        Some((id, &loc.initializer, loc.get(site).ok()?))
+        Some((
+            id,
+            &loc.initializer,
+            loc.get(site).ok()?,
+            loc.annotation.as_ref(),
+        ))
     }
 }
 
@@ -452,17 +460,30 @@ impl Driver<'_> {
         };
         // Allocate the solved row width before the first read, even
         // when no iteration executes. A computed list keeps its slots.
-        let top_list = annotation.is_some_and(|ty| self.top_list_annotation(ty))
-            || self.decisions.top_lists.get(site) == Some(&rows::AnyPosition::Item)
-            || matches!(value, Data::Segments(xs) if xs.first().is_some_and(|part| part.top == rows::AnyPosition::Item))
-            || matches!(value, Data::List(xs) if xs.top == Some(rows::AnyPosition::Item));
-        let (shape, pending) = if top_list {
+        let top_list = if annotation.is_some_and(|ty| self.top_list_annotation(ty)) {
+            Some(rows::AnyPosition::Item)
+        } else {
+            self.decisions
+                .top_lists
+                .get(site)
+                .cloned()
+                .or_else(|| match value {
+                    Data::Segments(xs) => xs.first().map(|p| p.top.clone()),
+                    Data::List(xs) => xs.top.clone(),
+                    _ => None,
+                })
+        };
+        // An open sibling has no portable type for the next root.
+        // Keep its existing column or per-position storage in that case.
+        let top_list = top_list
+            .filter(|top| !matches!(top, rows::AnyPosition::ProductFields { center: None, .. }));
+        let (shape, pending) = if top_list.is_some() {
             (None, None)
         } else {
             self.cell_columns(env, site, value, annotation)
         };
-        let slots = if top_list {
-            self.boxed_list_cell(value, site)?
+        let slots = if let Some(top) = top_list {
+            self.boxed_list_cell(value, top, site)?
         } else if let Some(shape) = shape {
             // Preserve nonempty tag and length columns. Only a literal
             // empty child can acquire its shape from a later assignment.

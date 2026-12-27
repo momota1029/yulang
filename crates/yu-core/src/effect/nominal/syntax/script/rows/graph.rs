@@ -1194,6 +1194,18 @@ impl Graph {
                 continue;
             }
             let item = old.unwrap_or_else(|| self.port());
+            // A plain write contributes a lower bound just like a literal
+            // element. Resolve any fields supplied by the destination
+            // before the incoming product fixes their physical shape.
+            if old.is_none()
+                && evidence.has_top
+                && evidence
+                    .lists
+                    .get(&center)
+                    .is_some_and(|id| evidence.products.contains_key(id))
+            {
+                self.note_branch_join(item);
+            }
             let list = self.list(item, false);
             self.flow(center, list);
             let checked = self.in_module(module, |g| g.expected(rhs, item));

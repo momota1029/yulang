@@ -70,7 +70,7 @@ impl Driver<'_> {
             ItemShape::Children(ChildLayout::List) => {
                 let array = child();
                 let end = self.transfer_cell(Expr::Literal(Value::Num(0.into())));
-                list(array, end)
+                list(array, end, rows::AnyPosition::Item)
             }
             // Allocate distinct slots even when the same value occurs
             // twice. Index must see exactly one packet per position.
@@ -167,6 +167,9 @@ impl Driver<'_> {
         if !self.frozen_item_table(array) {
             return Ok(None);
         }
+        if let Some(plan) = self.effects.item_cells[&array].projected.clone() {
+            return self.pack_projected(&plan, value, site).map(Some);
+        }
         if let Some(row) = lists::row_shape(self, value, site) {
             let (tag, slots) = self.loop_recipe(array, ItemShape::Row(row), site)?;
             self.write_packet(&slots, value.clone(), site)?;
@@ -209,7 +212,7 @@ impl Driver<'_> {
         {
             (from, end)
         } else {
-            self.box_items(value, Some(array), site)?
+            self.box_items(value, Some(array), None, site)?
         };
         let to = self.opaque(Kind::Closure);
         self.pack_items(array, children, size, to, site)?;

@@ -615,6 +615,97 @@ $q";
 }
 
 #[test]
+fn dynamic_any_product_cell_keeps_its_inferred_sibling_across_roots() {
+    let src = "our pick(b:bool,xs:list any)=if b: [(xs[0],1),((1,true),2)] else: [(3,4)]
+my $q=pick true [7]
+my old = $q
+&q[0]=((false,true),7)
+old
+case $q: [x,..t] -> (x.1+1,t), [] -> (0,[])
+our next(xs:list (any,int),i:int)=xs[i].1+1
+next $q 0
+&q=[]
+$q
+&q=[(false,9)]
+$q[0].1+1";
+    assert_eq!(
+        run(src).0,
+        [
+            "()",
+            "[(7, 1), ((1, true), 2)]",
+            "(8, [((1, true), 2)])",
+            "8",
+            "()",
+            "[]",
+            "()",
+            "10"
+        ]
+    );
+
+    for prefix in [
+        "our pick(b:bool,xs:list any)=if b: [(xs[0],1),((1,true),2)] else: [(3,4)]
+my $q=pick true [7]",
+        "my $q:list (any,int)=[(1,2),((true,3),4)]",
+    ] {
+        for invalid in [
+            "&q[0]=true",
+            "&q[0]=(false,true)",
+            "&q=[(true,false)]",
+            "my $p = $q\n&p[0]=(false,true)",
+            "&q[0]=(7,8)\n$q[0].0+1",
+            "case $q: [x,..t] -> x.0+1, [] -> 0",
+        ] {
+            let src = format!("{prefix}\n{invalid}");
+            let err = compile(&src).err().expect(&src);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}
+
+#[test]
+fn dynamic_any_loop_preserves_typed_siblings_of_dynamic_fields() {
+    let src = "my $q:list (any,int)=[(1,2),(false,4)]
+for i in 0..2: {
+    my saved = $q
+    &q[0]=((saved[0].0,i),saved[0].1+1)
+    say: saved
+}
+$q
+$q[0].1+1";
+    let (roots, out) = run(src);
+    assert_eq!(
+        out,
+        "[(1, 2), (false, 4)]\n[((1, 0), 3), (false, 4)]\n[(((1, 0), 1), 4), (false, 4)]\n"
+    );
+    assert_eq!(roots, ["()", "[((((1, 0), 1), 2), 5), (false, 4)]", "6"]);
+
+    let src = "my $q:list {v:any,w:int}=[{w:1,v:7,},{v:(3,true),w:2,}]
+for i in 0..1: {say: $q; &q[0]={w:$q[0].w+1,v:($q[0].v,i),}}
+$q
+$q[0].w+1";
+    assert_eq!(
+        run(src).0,
+        ["()", "[{v: ((7, 0), 1), w: 3}, {v: (3, true), w: 2}]", "4"]
+    );
+}
+
+#[test]
+fn dynamic_any_loop_keeps_the_outer_shape_and_the_inner_length() {
+    let src = "my $q:list (list any)=[[7],[(3,true)]]
+for i in 0..1: {say: $q; &q[0]=[$q[0][0],(i,true)]}
+$q";
+    let (roots, out) = run(src);
+    assert_eq!(out, "[[7], [(3, true)]]\n[[7, (0, true)], [(3, true)]]\n");
+    assert_eq!(roots, ["()", "[[7, (1, true)], [(3, true)]]"]);
+
+    let src = "my $q:list (any,int)=[]
+&q=[(false,2),((true,3),4)]
+for i in 0..1: {say: $q; &q[1]=$q[0]}
+$q";
+    assert_eq!(run(src).0, ["()", "()", "[(false, 2), (false, 2)]"]);
+}
+
+#[test]
 fn dynamic_any_loop_copies_the_head_and_tail_of_a_pattern_as_record_fields() {
     let src = r#"my $p:list any=["start",2,3]
 my $q:list any=[false,4]

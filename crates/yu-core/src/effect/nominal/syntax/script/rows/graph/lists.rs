@@ -3,6 +3,52 @@
 //! edges identify centers, never the shared skeleton of a hidden field.
 use super::*;
 
+impl ItemCenter {
+    fn read(ty: &Ty) -> Option<Self> {
+        match ty {
+            Ty::Top => Some(Self::Any),
+            Ty::Output(vars, b) if vars.is_empty() && *b != Bound::NEVER => Some(Self::Fixed(*b)),
+            Ty::Product(fields, layout)
+                if !layout.open && layout.optional.is_empty() && layout.spread.is_none() =>
+            {
+                Some(Self::Product(
+                    fields
+                        .iter()
+                        .map(|(k, v)| Some((k.clone(), Self::read(v)?)))
+                        .collect::<Option<_>>()?,
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    fn bind(&self, g: &mut Graph) -> Id {
+        let id = g.port();
+        match self {
+            Self::Any => g.annotate_top(id),
+            Self::Fixed(b) => g.annotate(id, *b),
+            Self::Product(fields) => {
+                let fields = fields.iter().map(|(k, v)| (k.clone(), v.bind(g))).collect();
+                g.product(id, fields, false);
+            }
+        }
+        id
+    }
+}
+
+impl AnyPosition {
+    pub(in super::super) fn bind_item(&self, g: &mut Graph) -> Option<Id> {
+        Some(match self {
+            Self::Item => ItemCenter::Any.bind(g),
+            Self::ProductFields { center, .. } => center.as_ref()?.bind(g),
+            Self::ListElement => {
+                let inner = ItemCenter::Any.bind(g);
+                g.list(inner, true)
+            }
+        })
+    }
+}
+
 // An unannotated body whose every branch constructs [] has no
 // element constraint to share with its callers. A *call* still
 // produces a single weak value, including when aliases reuse it.
@@ -236,7 +282,14 @@ impl Graph {
                 }
             }
         }
-        Some(AnyPosition::ProductFields(paths.into()))
+        let center = self
+            .selection_types(&[root])
+            .and_then(|types| ItemCenter::read(&types[0]))
+            .map(Rc::new);
+        Some(AnyPosition::ProductFields {
+            paths: paths.into(),
+            center,
+        })
     }
 
     // Only a solved invariant center licenses heterogeneous storage.

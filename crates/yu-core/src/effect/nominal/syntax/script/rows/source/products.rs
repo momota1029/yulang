@@ -879,8 +879,9 @@ impl Source<'_, '_> {
                 if ann.kind() == K::PatternTypeAnnotation
                     && let Ok(ty) = one(&ann, K::TypeExpression)
                     && self.d.is_list_annotation(&ty)
+                    && let Some(center) = self.ascribe(value, &ty)
                 {
-                    self.ascribe(value, &ty);
+                    self.g.list_constructions.push((head, center));
                 }
             } else {
                 self.g.list_constructions.push((head, value));

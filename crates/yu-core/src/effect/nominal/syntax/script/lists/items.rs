@@ -244,7 +244,7 @@ impl Driver<'_> {
             rows::AnyPosition::ListElement => {
                 self.selected_list(value, rows::AnyPosition::Item, site)
             }
-            rows::AnyPosition::ProductFields(paths) => {
+            rows::AnyPosition::ProductFields { paths, .. } => {
                 let Data::Choice(slot) = value else {
                     return Err(mismatch(site));
                 };
