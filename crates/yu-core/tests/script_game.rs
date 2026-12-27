@@ -15,8 +15,8 @@ mod live;
 #[path = "script_game/tiles.rs"]
 mod tiles;
 
-// The debug compiler can exceed the test thread's stack when resolving
-// the drawing and tile modules together. Match the native CLI worker.
+// Compiling full game examples in debug builds can exceed the default
+// test thread's stack. Match the native CLI worker.
 fn window_thread(test: fn()) {
     std::thread::Builder::new()
         .stack_size(32 << 20)
@@ -395,6 +395,10 @@ say: replay_start($log).current.x"#,
 
 #[test]
 fn night_post_replays_silently_then_rewinds_and_finishes_on_a_different_route() {
+    window_thread(check_night_post_route);
+}
+
+fn check_night_post_route() {
     let mut frame = 0;
     let mut sounds = Vec::new();
     let finished = Rc::new(Cell::new(false));
