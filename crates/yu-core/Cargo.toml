@@ -36,6 +36,7 @@ smallvec = { version = "1", features = ["union"] }
 rustybuzz = { version = "0.20.1", optional = true }
 http = { version = "1", optional = true }
 unicode-ident = { version = "1", optional = true }
+unicode-normalization = { version = "0.1", optional = true }
 unicode-script = { version = "0.5.9", optional = true }
 rowan = { version = "0.15", optional = true }
 yu-syntax = { path = "../yu-syntax", optional = true }
@@ -65,7 +66,6 @@ base64 = { version = "0.22", optional = true }
 ureq = { version = "3.5.0", optional = true, default-features = false, features = ["rustls"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
 yu-hdf5-matrix = { path = "../../tools/bioc/yu-hdf5/matrix", optional = true }
-unicode-normalization = { version = "0.1", optional = true }
 krilla = { version = "0.8.2", default-features = false, features = ["raster-images", "pdf"], optional = true }
 hayro = { version = "0.7.1", optional = true, default-features = false }
 png = { version = "0.18.1", optional = true }
