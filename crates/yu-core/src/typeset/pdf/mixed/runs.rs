@@ -362,6 +362,23 @@ pub(super) fn reflow<'a>(
             .checked_add((right_pad / geo.scale).round() as u32)
             .ok_or(Error::Geometry)?;
     }
+    let full = if p.composition.display_margin > 0.
+        && side == 0
+        && right == 0
+        && marker.is_none()
+        && shaped.frames.is_empty()
+        && shaped.label.is_none()
+        && p.composition.column_width().is_none()
+        && let Some(eq) = &p.equation
+    {
+        eq.display_measure(
+            full,
+            (p.composition.display_margin / geo.scale).floor() as u32,
+            dims[0].0,
+        )
+    } else {
+        full
+    };
     let text_width = full
         .checked_sub(side.checked_add(right).ok_or(Error::Geometry)?)
         .and_then(|w| w.checked_sub(marker.map_or(0, |m| m.inset)))
@@ -569,6 +586,7 @@ pub(super) fn reflow<'a>(
             g,
             &shaped.owners,
             &mut shaped.links,
+            &mut shaped.hyphens,
             em,
             &pieces,
             first,

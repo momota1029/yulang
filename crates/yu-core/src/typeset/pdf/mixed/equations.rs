@@ -92,6 +92,29 @@ impl Equation {
         self.parts.len()
     }
 
+    fn minimum(&self) -> u64 {
+        self.parts.iter().fold(0u64, |w, (gap, b)| {
+            let fixed = if matches!(gap, MathBreak::Binary(_)) {
+                0
+            } else {
+                gap.space()
+            };
+            w + u64::from(fixed) + u64::from(b.width)
+        })
+    }
+
+    // TeX leaves an unusually wide unnumbered display at the left
+    // margin, after using all the available medium-space shrink. Only
+    // preserve that single row if the entire ink fits on the sheet.
+    pub(super) fn display_measure(&self, room: u32, margin: u32, em: f64) -> u32 {
+        let needed = (self.minimum() as f64 * em / 1000.).ceil() as u32;
+        if needed > room && needed - room <= margin {
+            needed
+        } else {
+            room
+        }
+    }
+
     /// TeX can use the finite shrink of medmuskip before breaking an
     /// overwide formula. Only consume explicit binary-operator gaps.
     /// Keep the glyph boxes, relation spacing and number reserve intact.
@@ -173,15 +196,7 @@ impl Equation {
         if !elastic {
             return wrapped;
         }
-        let minimum = self.parts.iter().fold(0u64, |w, (gap, b)| {
-            let fixed = if matches!(gap, MathBreak::Binary(_)) {
-                0
-            } else {
-                gap.space()
-            };
-            w + u64::from(fixed) + u64::from(b.width)
-        });
-        wrapped.max((last - 0.02) * 1000. / minimum as f32)
+        wrapped.max((last - 0.02) * 1000. / self.minimum() as f32)
     }
 
     // The final row alone shares its measure with the label. Fit in the
@@ -350,6 +365,24 @@ mod tests {
             joined: vec![],
             gap: 2,
         }
+    }
+
+    #[test]
+    fn a_wide_display_can_use_only_the_available_outer_margin() {
+        let eq = example(0);
+        // Eleven units of ink and five relation spaces. The display
+        // cannot borrow a single extra unit beyond the allowed margin.
+        assert_eq!(eq.display_measure(12, 4, 1000.), 16);
+        assert_eq!(eq.display_measure(12, 3, 1000.), 12);
+        assert_eq!(eq.display_measure(16, 5, 1000.), 16);
+        assert_eq!(eq.display_measure(16, 1, 1000.01), 17);
+        assert_eq!(eq.display_measure(16, 0, 1000.01), 16);
+        // Prefer all finite shrink before using any extra margin.
+        let elastic = example(usize::MAX);
+        assert_eq!(elastic.display_measure(9, 5, 1000.), 11);
+        let row = elastic.fit_binary_glue(11, 0, 1000.).unwrap();
+        assert_eq!(row.envelope.width, 11);
+        assert_eq!(row.offsets[0].last(), Some(&(5, 9)));
     }
 
     #[test]

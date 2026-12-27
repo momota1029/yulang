@@ -198,6 +198,8 @@ pub struct BlockStyle {
     pub(super) mono: Option<super::Typewriter>,
     pub(super) italic_ends: Vec<usize>,
     pub(super) xe: bool,
+    emergency_stretch: f32,
+    pub(super) display_margin: f32,
     // LuaTeX-ja's JFM allows the space after 。 to contract. Its
     // kanjiskip still uses the class size after an inline font change.
     lua_skip: Option<f32>,
@@ -1126,6 +1128,16 @@ impl Layout {
             b.mono = fonts.mono;
             b.ink_metrics = js.bx_xe || js.xe > 0;
             b.xe = js.xe > 0;
+            // jsclasses and BXjscls set \emergencystretch to 3zw.
+            if !b.xe && !js.custom {
+                b.emergency_stretch = 3. * js.zw;
+                if p.display_math && !js.columns && book.columns.is_none() && b.cell.is_none() {
+                    // A parity change can put a different margin on the
+                    // right. Keep an em of clearance on both sheet faces.
+                    b.display_margin =
+                        (book.settings.width - js.left.max(js.even) - js.width - js.em).max(0.);
+                }
+            }
             if p.display_math && b.cell.is_none() {
                 b.role = Role::Display;
                 if p.end_label.is_some() && roman {

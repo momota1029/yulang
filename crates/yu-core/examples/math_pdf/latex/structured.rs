@@ -167,7 +167,11 @@ struct Statement {
 // Never interpolate user-supplied commands as environment names. A
 // declaration's printed title and counter identity remain independent.
 fn environment(title: &str) -> &'static str {
-    match title.to_ascii_lowercase().as_str() {
+    // A qualified caption such as "Auxiliary Lemma" can still use
+    // the ordinary lemma environment. Keep the full caption in the
+    // declaration. Only the fixed names below can become TeX commands.
+    let noun = title.split_whitespace().next_back().unwrap_or_default();
+    match noun.to_ascii_lowercase().as_str() {
         "theorem" | "定理" => "theorem",
         "lemma" | "補題" => "lemma",
         "proposition" | "命題" => "proposition",

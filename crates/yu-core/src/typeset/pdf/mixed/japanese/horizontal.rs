@@ -6,7 +6,7 @@
 //! Keep the shared shaper's clusters and legal break points.
 pub(super) mod optimum;
 
-use super::super::{Glyphs, spacing::western, typeset};
+use super::super::{Glyphs, Hyphenation, KrillaGlyph, glue::english, spacing::western, typeset};
 use super::{Alignment, Content, Paragraph};
 use std::ops::{Add, Sub};
 use typeset::{Line, Piece};
@@ -279,10 +279,47 @@ fn accumulate(metrics: &mut [Metric]) {
     }
 }
 
+#[derive(Default)]
 struct Boundary {
     trim: f64,
     visible: usize,
     end: usize,
+    byte: usize,
+    visible_byte: usize,
+    hard: bool,
+    hyphenated: bool,
+    dash: Option<english::Dash>,
+}
+
+// Merge the dictionary's ordered byte offsets with the line ends
+// already supplied by the text and math shapers. A discretionary
+// hyphen has no source bytes. It is painted only at a selected cut.
+fn add_discretionaries(points: &mut Vec<Boundary>, cuts: Vec<(usize, usize, english::Dash)>) {
+    if cuts.is_empty() {
+        return;
+    }
+    let mut out = Vec::with_capacity(points.len() + cuts.len());
+    let mut cuts = cuts.into_iter().peekable();
+    let mut start = 0;
+    for point in points.drain(..) {
+        while let Some((byte, at, dash)) = cuts.next_if(|&(byte, _, _)| byte < point.byte) {
+            if byte > start && byte < point.visible_byte {
+                out.push(Boundary {
+                    end: at,
+                    visible: at,
+                    trim: -f64::from(dash.width),
+                    byte,
+                    visible_byte: byte,
+                    hard: false,
+                    hyphenated: true,
+                    dash: Some(dash),
+                });
+            }
+        }
+        start = point.byte;
+        out.push(point);
+    }
+    *points = out;
 }
 
 #[derive(Clone, Copy)]
@@ -293,16 +330,21 @@ struct Choice {
     columns: u32,
 }
 
+#[derive(Clone, Copy)]
+struct Pass {
+    tolerance: f64,
+    extra: f64,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn choose(
     points: &[Boundary],
-    pieces: &[Piece],
     metrics: &[Metric],
     first: u32,
     width: u32,
     correction: f64,
     p: &Paragraph,
-    tolerance: f64,
+    pass: Pass,
     checks: &mut usize,
 ) -> Option<Vec<Choice>> {
     let justify = p.block.align == Alignment::Justify;
@@ -326,6 +368,7 @@ fn choose(
     // For ragged text a single suffix cost per breakpoint is enough.
     // Justification needs the prefix cost of each feasible line fitness.
     let mut paths = justify.then(|| optimum::Paths::new(n + 1));
+    let mut reachable = 0;
     for index in 0..n {
         let i = if justify { index } else { n - index - 1 };
         let parents = paths.as_ref().map(|p| p.parents(i));
@@ -346,10 +389,35 @@ fn choose(
             let mut total = metrics[b - 1].sum - start;
             total.width -= points[j].trim;
             let slack = available - total.width;
-            if slack + total.shrink < -0.001 {
+            let overflow = -slack - total.shrink;
+            if overflow > 0.001 {
+                // A hyphen disappears if the word continues.
+                if points[j].dash.is_some() {
+                    continue;
+                }
+                // TeX's artificial demerits when the last active break
+                // would disappear. Only allow a small overhang (half a
+                // fullwidth character). Large objects must still reflow.
+                if pass.extra > 0. && i == reachable && overflow <= pass.extra / 6. {
+                    let (cost, previous) = parents?[0];
+                    if cost.is_finite() {
+                        paths.as_mut()?.consider(
+                            i,
+                            0,
+                            previous,
+                            Choice {
+                                cost,
+                                next: j,
+                                ratio: -1.,
+                                columns: room as u32,
+                            },
+                        );
+                        reachable = j;
+                    }
+                }
                 break;
             }
-            let hard = pieces[j - 1].hard;
+            let hard = points[j].hard;
             let ratio = if slack < -0.001 {
                 slack / total.shrink
             } else if hard || j == n || !justify {
@@ -371,12 +439,16 @@ fn choose(
                 optimum::badness((-ratio).max(0.))
             } else if !justify {
                 1000. * (slack / available).max(0.)
+            } else if pass.extra > 0. && slack > 0.001 && j < n {
+                // Only the search gets extra stretch. The output uses
+                // the selected line's real interword glue.
+                optimum::badness(slack / (total.stretch + pass.extra))
             } else if slack > 0.001 && total.stretch <= 0.001 {
                 10_000.
             } else {
                 optimum::badness(ratio)
             };
-            if badness > tolerance {
+            if badness > pass.tolerance {
                 if hard {
                     break;
                 }
@@ -388,8 +460,16 @@ fn choose(
             let fit = optimum::fitness(ratio, badness);
             let (prior, previous) = parents.map_or((choices[j].cost, 0), |p| p[fit]);
             let mut cost = (10. + badness).powi(2) + prior;
-            if !hard && let Some(next) = metrics.get(points[j].end) {
+            if points[j].hyphenated {
+                cost += 50. * 50.;
+                if points[i].hyphenated {
+                    cost += 10_000.;
+                }
+            } else if !hard && let Some(next) = metrics.get(points[j].end) {
                 cost += next.penalty;
+            }
+            if j == n && points[i].hyphenated {
+                cost += 5_000.;
             }
             if !hard && b == a + 1 && slack > 0.5 * available {
                 cost += 1e8;
@@ -423,6 +503,9 @@ fn choose(
             };
             if let Some(paths) = &mut paths {
                 paths.consider(i, fit, previous, line());
+                if cost.is_finite() {
+                    reachable = reachable.max(j);
+                }
             } else if cost < choices[i].cost || ragged && cost == choices[i].cost {
                 choices[i] = line();
             }
@@ -446,6 +529,7 @@ pub(in super::super) fn layout(
     g: &mut Glyphs,
     owners: &[usize],
     links: &mut [super::super::runs::Link],
+    hyphens: &mut Vec<(usize, std::sync::Arc<KrillaGlyph>)>,
     em: impl Fn(usize) -> f64,
     pieces: &[Piece],
     first: u32,
@@ -836,11 +920,8 @@ pub(in super::super) fn layout(
             }
         }
     }
-    let mut points = vec![Boundary {
-        end: 0,
-        visible: 0,
-        trim: 0.,
-    }];
+    let mut points = Vec::with_capacity(pieces.len() + 1);
+    points.push(Boundary::default());
     for piece in pieces {
         let visible = g.boundary(piece.visible)?;
         // xeCJK cancels the space to the right of a full-width mark
@@ -865,6 +946,17 @@ pub(in super::super) fn layout(
             visible,
             end: g.boundary(piece.end)?,
             trim,
+            byte: piece.end,
+            visible_byte: piece.visible,
+            hard: piece.hard,
+            // An explicit hyphen already has ink, but a break there pays
+            // the same hyphen penalty as a word split by the dictionary.
+            hyphenated: article
+                && !any
+                && !piece.hard
+                && piece.visible == piece.end
+                && p.text[..piece.end].ends_with('-'),
+            dash: None,
         });
     }
     // Both margins and the sheet's outer width were rounded down for
@@ -875,21 +967,43 @@ pub(in super::super) fn layout(
     // pass. A loose line from a later pass must not beat that solution.
     // Keep a shared budget for very wide pages and zero-width material.
     let mut checks = 2_000_000usize;
-    let passes: &[f64] = if article && p.block.align == Alignment::Justify {
-        &[100., 200., f64::INFINITY]
-    } else {
-        &[f64::INFINITY]
+    let ordinary = |tolerance| Pass {
+        tolerance,
+        extra: 0.,
     };
-    let choices = passes.iter().find_map(|&tolerance| {
+    let justify = article && p.block.align == Alignment::Justify;
+    let extra = f64::from(p.composition.emergency_stretch / scale);
+    let passes = [
+        justify.then_some(ordinary(100.)),
+        justify.then_some(ordinary(200.)),
+        (justify && !any && extra > 0.).then_some(Pass {
+            tolerance: 200.,
+            extra,
+        }),
+        Some(ordinary(f64::INFINITY)),
+    ];
+    let choices = passes.into_iter().flatten().find_map(|pass| {
+        if pass.tolerance == 200. && pass.extra == 0. && !any && extra > 0. && checks > 0 {
+            let default = Hyphenation::default();
+            let patterns = match &p.english {
+                Some(lang) => lang.hyphenation.as_ref(),
+                None => Some(&default),
+            };
+            if let Some(patterns) = patterns {
+                let cuts =
+                    english::discretionary_points(patterns, p, g, owners, shapers, &em, checks);
+                checks = checks.saturating_sub(cuts.len());
+                add_discretionaries(&mut points, cuts);
+            }
+        }
         choose(
             &points,
-            pieces,
             &metrics,
             first,
             width,
             correction,
             p,
-            tolerance,
+            pass,
             &mut checks,
         )
     })?;
@@ -897,15 +1011,15 @@ pub(in super::super) fn layout(
     let mut pos = 0.;
     let mut i = 0;
     let mut ends = links.iter_mut().peekable();
-    while i < pieces.len() {
+    while i + 1 < points.len() {
         let Choice {
             next,
             ratio,
             columns,
             ..
         } = choices[i];
-        let part = &pieces[next - 1];
-        let start = if i == 0 { 0 } else { pieces[i - 1].end };
+        let part = &points[next];
+        let start = points[i].byte;
         let room = if i == 0 { first } else { width };
         let first_fill = fills.partition_point(|&k| k < points[i].end);
         let after = fills.partition_point(|&k| k < points[next].visible);
@@ -922,9 +1036,12 @@ pub(in super::super) fn layout(
             }
         }
         let columns = if first_fill < after { room } else { columns };
+        if let Some(dash) = &part.dash {
+            hyphens.push((part.visible, dash.glyph.clone()));
+        }
         lines.push(Line {
-            source: start..part.end,
-            visible_end: part.visible,
+            source: start..part.byte,
+            visible_end: part.visible_byte,
             columns,
         });
         for k in points[i].end..points[next].end {
@@ -942,7 +1059,7 @@ pub(in super::super) fn layout(
                     }
                 }
                 advance += gap;
-            } else if k + 1 == points[next].visible {
+            } else if k + 1 == points[next].visible && points[next].dash.is_none() {
                 advance -= points[next].trim;
             }
             pos += advance.max(0.);

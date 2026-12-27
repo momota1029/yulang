@@ -10,9 +10,9 @@ use super::Slot;
 use std::sync::Arc;
 
 #[derive(Clone)]
-struct Dash {
-    glyph: Arc<KrillaGlyph>,
-    width: u32,
+pub(in super::super) struct Dash {
+    pub(in super::super) glyph: Arc<KrillaGlyph>,
+    pub(in super::super) width: u32,
 }
 
 impl Dash {
@@ -35,6 +35,40 @@ impl Dash {
             width,
         })
     }
+}
+
+pub(in super::super) fn discretionary_points(
+    patterns: &super::super::Hyphenation,
+    p: &Paragraph,
+    g: &Glyphs,
+    owners: &[usize],
+    shapers: &[Shaper<'_, '_>],
+    em: impl Fn(usize) -> f64,
+    budget: usize,
+) -> Vec<(usize, usize, Dash)> {
+    let mut points = Vec::new();
+    let mut last = None;
+    patterns.points(&p.text, |byte| {
+        if points.len() > budget {
+            return;
+        }
+        let Some(at) = g.boundary(byte) else { return };
+        if at == 0 || at == g.items.len() || g.items[at].text_range.start != byte {
+            return;
+        }
+        let k = owners[at - 1];
+        let run = p.runs[k];
+        if run.content != Content::Text || p.runs[owners[at]].content != Content::Text {
+            return;
+        }
+        if last.as_ref().is_none_or(|(owner, _)| *owner != k) {
+            last = Some((k, Dash::new(&shapers[run.face], em(at - 1))));
+        }
+        if let Some((_, Some(dash))) = &last {
+            points.push((byte, at, dash.clone()));
+        }
+    });
+    points
 }
 
 pub(in super::super) struct EnglishLines {
@@ -87,30 +121,13 @@ impl EnglishLines {
         if justify {
             word_spaces(g, &p.text, slots);
         }
-        let mut points = Vec::new();
-        if let Some(patterns) = p.english.as_ref().and_then(|s| s.hyphenation.as_ref()) {
-            let mut last = None;
-            patterns.points(&p.text, |byte| {
-                if points.len() > *budget {
-                    return;
-                }
-                let Some(at) = g.boundary(byte) else { return };
-                if at == 0 || at == g.items.len() || g.items[at].text_range.start != byte {
-                    return;
-                }
-                let k = owners[at - 1];
-                let run = p.runs[k];
-                if run.content != Content::Text || p.runs[owners[at]].content != Content::Text {
-                    return;
-                }
-                if last.as_ref().is_none_or(|(owner, _)| *owner != k) {
-                    last = Some((k, Dash::new(&shapers[run.face], em(at - 1))));
-                }
-                if let Some((_, Some(dash))) = &last {
-                    points.push((byte, at, dash.clone()));
-                }
+        let points = p
+            .english
+            .as_ref()
+            .and_then(|s| s.hyphenation.as_ref())
+            .map_or_else(Vec::new, |patterns| {
+                discretionary_points(patterns, p, g, owners, shapers, &em, *budget)
             });
-        }
         *budget = budget
             .checked_sub(points.len())
             .ok_or(typeset::Error::PieceLimit)?;
