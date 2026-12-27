@@ -361,6 +361,40 @@ fn dynamic_any_copy_keeps_its_center_and_owns_its_writes() {
 }
 
 #[test]
+fn dynamic_any_loops_revisit_the_updated_packets() {
+    let src = "my $p:list any=[..(1..2),(4,5),true]
+for i in 0..1: {say: $p; &p[i]=(i,2); &p[3]=i}
+$p";
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["()", "[(0, 2), (1, 2), (4, 5), 1]"]);
+    assert_eq!(out, "[1, 2, (4, 5), true]\n[(0, 2), 2, (4, 5), 0]\n");
+}
+
+#[test]
+fn dynamic_any_loops_check_whole_stores_and_match_each_new_length() {
+    let src = "my $p:list any=[..(1..2),(4,5),true]
+for i in 0..1: &p=[.. $p,i]
+$p
+for i in 0..2: &p = case $p: [_,..xs] -> xs, [] -> []
+$p
+for i in 0..4: &p = case $p: [_,..xs] -> xs, [] -> []
+$p";
+    assert_eq!(
+        run(src).0,
+        [
+            "()",
+            "[1, 2, (4, 5), true, 0, 1]",
+            "()",
+            "[true, 0, 1]",
+            "()",
+            "[]"
+        ]
+    );
+    let bad = "my $p:list any=[1,2]\nmy a:list int=[1]\nfor i in 0..1: &p=a";
+    assert!(compile(bad).is_err());
+}
+
+#[test]
 fn reference_update_preserves_alias_and_checks_both_index_bounds() {
     assert_eq!(
         search(

@@ -86,12 +86,9 @@ impl Driver<'_> {
     ) -> Check<()> {
         let root = match item.kind() {
             K::OperatorChain | K::PostfixIfExpression | K::Manuscript => item.clone(),
-            // A top-level loop is emitted directly. Collect its dot types in
-            // the same graph as a nested loop, without publishing a binding.
-            K::ForStatement if self.selections.is_some() => {
-                self.probe_members(item, position);
-                return Ok(());
-            }
+            // A loop body needs the same invariant write checks and
+            // list construction plans at top level as in a block.
+            K::ForStatement => item.clone(),
             K::BindingStatement => {
                 let Some(body) = item.last_child().and_then(|n| n.first_child()) else {
                     return Ok(());
