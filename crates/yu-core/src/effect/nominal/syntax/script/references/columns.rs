@@ -13,7 +13,49 @@ use std::{
 // types. A scalar write also occupies its position in the sequence.
 type Slot = Rc<OnceCell<lists::RowShape>>;
 pub(in super::super) type Layouts = rustc_hash::FxHashMap<Node, VecDeque<Layout>>;
-pub(in super::super) type ItemShapes = Rc<RefCell<Vec<ItemShape>>>;
+
+// A copy can run before the source's first write, then run again on
+// the back edge. Each new shape must reach all such destinations once.
+// Edges are weak because copying in both directions is valid.
+#[derive(Clone, Default)]
+pub(in super::super) struct ItemShapes(Rc<RefCell<ShapeFlow>>);
+
+#[derive(Default)]
+struct ShapeFlow {
+    shapes: Vec<ItemShape>,
+    copies: Vec<std::rc::Weak<RefCell<ShapeFlow>>>,
+}
+
+impl ItemShapes {
+    pub(in super::super) fn learn(&self, shape: ItemShape) {
+        let mut work = vec![self.0.clone()];
+        while let Some(cell) = work.pop() {
+            let mut flow = cell.borrow_mut();
+            if !flow.shapes.contains(&shape) {
+                flow.shapes.push(shape.clone());
+                work.extend(flow.copies.iter().filter_map(std::rc::Weak::upgrade));
+            }
+        }
+    }
+
+    pub(in super::super) fn copy_to(&self, target: &Self) {
+        if Rc::ptr_eq(&self.0, &target.0) {
+            return;
+        }
+        let to = Rc::downgrade(&target.0);
+        let known = {
+            let mut flow = self.0.borrow_mut();
+            if flow.copies.iter().any(|dest| dest.ptr_eq(&to)) {
+                return;
+            }
+            flow.copies.push(to);
+            flow.shapes.clone()
+        };
+        for shape in known {
+            target.learn(shape);
+        }
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(in super::super) enum ItemShape {
@@ -122,7 +164,7 @@ impl Driver<'_> {
                 (Vec::new(), Some(shapes))
             }
             Some(Planning::Apply(demand)) => match demand(site) {
-                Some(Layout::Items(shapes)) => (shapes.take(), None),
+                Some(Layout::Items(shapes)) => (shapes.0.take().shapes, None),
                 _ => Default::default(),
             },
             None => Default::default(),

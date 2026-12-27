@@ -579,6 +579,42 @@ $q";
 }
 
 #[test]
+fn dynamic_any_loop_propagates_late_writes_through_cyclic_copies() {
+    let src = "my $p:list any=[1,2]
+my $q:list any=[false,3]
+my $r:list any=[0]
+for i in 0..3: {
+    my old = $r
+    &r[0]=$q[0]
+    &q[0]=$p[0]
+    &p[0]=[$q[0]]
+}
+$p
+$q
+$r";
+    assert_eq!(
+        run(src).0,
+        ["()", "[[[[[1]]]], 2]", "[[[[1]]], 3]", "[[[1]]]"]
+    );
+}
+
+#[test]
+fn dynamic_any_loop_copies_a_pattern_tail_before_the_source_changes_shape() {
+    let src = "my $p:list any=[1,2]
+my $q:list any=[false,3]
+for i in 0..2: {
+    say: $q
+    &q = (case $p: [_,..xs] -> xs, [] -> [])
+    &p[1]=(i,true)
+}
+$p
+$q";
+    let (roots, out) = run(src);
+    assert_eq!(out, "[false, 3]\n[2]\n[(0, true)]\n");
+    assert_eq!(roots, ["()", "[1, (2, true)]", "[(1, true)]"]);
+}
+
+#[test]
 fn reference_update_preserves_alias_and_checks_both_index_bounds() {
     assert_eq!(
         search(

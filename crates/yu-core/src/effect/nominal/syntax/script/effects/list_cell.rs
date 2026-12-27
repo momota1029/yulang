@@ -190,6 +190,19 @@ impl Driver<'_> {
         let Data::Choice(from) = self.choice_value(value, site)? else {
             return Err(mismatch(site));
         };
+        // A choice may have joined several cells. Each contributes
+        // later writes to the next iteration, even through a slice.
+        if let Some(dest) = &self.effects.item_cells[&target].collecting
+            && let Some(arms) = self.effects.closures.get(&self.effects.origin(from))
+        {
+            for arm in arms.iter() {
+                if let Some(owner) = self.effects.item_owners.get(&arm.tag)
+                    && let Some(src) = &self.effects.item_cells[owner].collecting
+                {
+                    src.copy_to(dest);
+                }
+            }
+        }
         if self.effects.accepts_callback(target, from) {
             store(self, from);
             return Ok(());

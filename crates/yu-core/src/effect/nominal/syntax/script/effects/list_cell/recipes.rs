@@ -125,7 +125,7 @@ impl Driver<'_> {
         // writes of this shape, including nested ones, reuse the tag.
         let plan = cell.collecting.clone().ok_or_else(|| unsupported(site))?;
         let alt = self.item_recipe(array, shape.clone(), site)?;
-        plan.borrow_mut().push(shape);
+        plan.learn(shape);
         let mut cases = self.effects.closures[&array].to_vec();
         cases.push(alt);
         self.effects.closures.insert(array, cases.into());
