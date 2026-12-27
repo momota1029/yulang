@@ -884,3 +884,31 @@ fn explicit_any_respects_shadowing_and_junction_values() {
     let src = "our pick(x:any)=if any [true,false]: x else: 1\npick 3";
     assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["3"]);
 }
+
+#[test]
+fn explicit_any_cannot_select_a_method_by_its_argument() {
+    let prefix = "role Pick 'a 'k:
+    type v
+    our a.pick: 'k -> v
+struct c {n:int} with:
+    impl Pick int:
+        type v=int
+        our p.pick x=x+p.n
+my obj=c {n:1}";
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "our bad(x:any)=obj.pick x",
+        "my a:any=1\nobj.pick a",
+        "my f o x=o.pick x\nmy a:any=1\nf obj a",
+    ] {
+        let src = format!("{prefix}\n{body}");
+        assert_eq!(
+            lib.compile_script(src.clone().into())
+                .err()
+                .expect(&src)
+                .cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}

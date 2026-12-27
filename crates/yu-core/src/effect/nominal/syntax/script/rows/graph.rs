@@ -1248,6 +1248,11 @@ impl Graph {
         let sent = self.operations.len();
         let mut divisions = divisions::Plan::new(self);
         loop {
+            // Selection consumes the demand. Check both dictionary inputs
+            // before each wave, including edges added by earlier answers.
+            if self.has_top && !self.propagate_top() {
+                return Some(false);
+            }
             match self.discharge_projections(&mut divisions)? {
                 projections::Discharge::Stable => break,
                 projections::Discharge::Conflict => return Some(false),
@@ -1290,9 +1295,6 @@ impl Graph {
             && self.is_arrow(root)
         {
             self.projections.push(root);
-        }
-        if self.has_top && !self.propagate_top() {
-            return Some(false);
         }
         if !self.resolve_operators()? {
             return Some(false);
@@ -1609,7 +1611,10 @@ impl Graph {
         !self.operators.iter().any(|&(id, ..)| top(id))
             && !self.comparisons.iter().any(|&(a, b, _)| top(a) || top(b))
             && !self.displays.iter().any(|&(id, _)| top(id))
-            && !self.elements.iter().any(|&(id, ..)| top(id))
+            && !self
+                .elements
+                .iter()
+                .any(|(id, key, _)| top(*id) || key.as_ref().is_some_and(|k| top(k.port)))
     }
 
     fn solve_bounds(&mut self) -> Option<bool> {
