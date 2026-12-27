@@ -1703,8 +1703,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn expr(&mut self, n: &Node, now: Id) -> Option<Id> {
+        self.expr_with(n, |source| source.expression(n, now))
+    }
+
+    fn expr_with(&mut self, n: &Node, collect: impl FnOnce(&mut Self) -> Option<Id>) -> Option<Id> {
         self.g.erase_source_closure(n);
-        let id = self.expression(n, now)?;
+        let id = collect(self)?;
         if self.g.source_closures_enabled() {
             if n.kind() == K::LambdaExpression || self.member_value(self.params, n) {
                 self.g.record_source_closure(n, n);
@@ -2281,30 +2285,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
             events::bit(self.g, name == "true");
             return Some(self.g.literal(Bound::scalar(Base::Bool)));
         }
-        if let Some(p) = self.params.get(name) {
-            self.g.mention(name, *p);
-            self.g.read_local(site);
-            if let Some(local) = self.g.locals.get(p).cloned() {
-                if local.lambda_value && local.applied == 0 {
-                    self.g.record_source_closure(site, site);
-                }
-                return Some(local.instantiate_at(self.g, Some(site)));
-            }
-            if self.g.field_uses.contains_key(p) {
-                let use_site = self.g.port();
-                self.g.field_uses.get_mut(p)?.push(use_site);
-                return Some(use_site);
-            }
-            if self.g.general_empty.contains(p) {
-                return Some(self.g.empty_literal());
-            }
-            if let Some(&r) = self.g.computations.get(p) {
-                self.g.include(r, now);
-                return Some(self.g.forced_value(*p));
-            }
-            #[cfg(test)]
-            events::read(self.g, *p);
-            return Some(self.g.reference(*p));
+        if let Some(&p) = self.params.get(name) {
+            return self.local_name(name, p, site, now);
         }
         let id = match self.resolve(name, site)? {
             Reference::Global(v) => self.global(v, Some(site))?,
@@ -2312,6 +2294,32 @@ impl<'a, 'lib> Source<'a, 'lib> {
         };
         self.read_global(site, id);
         Some(id)
+    }
+
+    fn local_name(&mut self, name: &str, p: Id, site: &Node, now: Id) -> Option<Id> {
+        self.g.mention(name, p);
+        self.g.read_local(site);
+        if let Some(local) = self.g.locals.get(&p).cloned() {
+            if local.lambda_value && local.applied == 0 {
+                self.g.record_source_closure(site, site);
+            }
+            return Some(local.instantiate_at(self.g, Some(site)));
+        }
+        if self.g.field_uses.contains_key(&p) {
+            let use_site = self.g.port();
+            self.g.field_uses.get_mut(&p)?.push(use_site);
+            return Some(use_site);
+        }
+        if self.g.general_empty.contains(&p) {
+            return Some(self.g.empty_literal());
+        }
+        if let Some(&r) = self.g.computations.get(&p) {
+            self.g.include(r, now);
+            return Some(self.g.forced_value(p));
+        }
+        #[cfg(test)]
+        events::read(self.g, p);
+        Some(self.g.reference(p))
     }
 
     fn read_global(&mut self, site: &Node, id: Id) {
@@ -3067,10 +3075,15 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     }
                     return self.global_call(self.d.linked_value(&key)?, head, parts, now);
                 }
-            } else if !self.params.contains_key(name)
-                && !matches!(name, "true" | "false")
+            } else if !matches!(name, "true" | "false")
                 && self.marker.as_ref().is_none_or(|(m, _)| m != head)
             {
+                // The head is already decoded. Keep the expression sites and
+                // instantiate each read, but reuse the lexical lookup.
+                if let Some(&p) = self.params.get(name) {
+                    let f = self.expr_with(head, |source| source.local_name(name, p, head, now))?;
+                    return self.arguments(f, parts, now);
+                }
                 if let Some(link) = self.d.link
                     && link.imports_reference(self.position, name, head).ok()?
                 {
