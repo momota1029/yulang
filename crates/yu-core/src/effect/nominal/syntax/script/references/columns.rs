@@ -132,6 +132,9 @@ impl Driver<'_> {
         {
             return Ok(pending.empty.clone());
         }
+        if let Data::Segments(parts) = slots {
+            return self.snapshot_boxed_list(parts, site);
+        }
         self.cell_snapshot(slots, site)
     }
 

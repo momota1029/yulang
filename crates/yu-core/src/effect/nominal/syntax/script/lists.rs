@@ -122,7 +122,7 @@ mod packed;
 mod segments;
 pub(super) use items::{Entry, Items};
 pub(super) use packed::Packed;
-pub(super) use segments::{Segment, length as segments_length};
+pub(super) use segments::{Run, Segment, length as segments_length};
 pub(super) mod pattern;
 pub(super) use columns::{Columns, opaque_shape, shape as row_shape};
 
@@ -230,6 +230,15 @@ impl Driver<'_> {
 
     pub(super) fn annotation_list_argument(&self, ty: &Node) -> Check<Node> {
         list_argument(self.lib, self.link, ty, true).ok_or_else(|| unsupported(ty))
+    }
+
+    pub(super) fn top_list_annotation(&self, ty: &Node) -> bool {
+        self.is_list_annotation(ty)
+            && self
+                .annotation_list_argument(ty)
+                .and_then(|arg| one(&arg, K::TypeExpression))
+                .and_then(ungroup_element)
+                .is_ok_and(|item| self.types_at(&item).top_annotation(&item))
     }
 
     pub(super) fn annotation_scalar_element(&self, ty: &Node) -> Check<Base> {

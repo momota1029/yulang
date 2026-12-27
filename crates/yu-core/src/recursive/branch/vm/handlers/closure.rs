@@ -36,6 +36,16 @@ pub(crate) enum Closing {
         parts: [[usize; 3]; 2],
         to: usize,
     },
+    // A list of tagged values. Construction pushes one already
+    // evaluated element at a time. Replacement takes a checked offset.
+    EmptyItems {
+        to: usize,
+    },
+    StoreItem {
+        array: usize,
+        index: Option<usize>,
+        from: usize,
+    },
     // A packed array of immutable constructors. The compiler checks
     // its range before projecting a child (RecursiveTags.indexed).
     Index {
@@ -89,6 +99,7 @@ pub(in super::super) struct Closure {
 
 enum Fields {
     Pack(Box<[Slot]>),
+    Items(Vec<Slot>),
     Joined(Box<children::Join>),
     Moved(Box<Transfer>),
 }
@@ -108,6 +119,7 @@ impl std::ops::Deref for Fields {
     fn deref(&self) -> &[Slot] {
         match self {
             Self::Pack(fields) => fields,
+            Self::Items(items) => items,
             // Physical captures of an internal link. Child lookups
             // use array_item, never the layout of the node itself.
             Self::Joined(link) => &link.children,
@@ -120,6 +132,7 @@ impl Fields {
     fn take(&mut self) -> Vec<Slot> {
         match std::mem::replace(self, Self::Pack(Box::default())) {
             Self::Pack(fields) => fields.into_vec(),
+            Self::Items(items) => items,
             Self::Joined(link) => link.take(),
             Self::Moved(t) => vec![Slot::Closure(t.previous), Slot::Closure(t.packed)],
         }
@@ -158,7 +171,7 @@ impl Closure {
 
     pub(super) fn transfer(&self) -> Option<(&Rc<Closure>, &Permission, Option<*const ()>)> {
         match &self.fields {
-            Fields::Pack(_) | Fields::Joined(_) => None,
+            Fields::Pack(_) | Fields::Items(_) | Fields::Joined(_) => None,
             Fields::Moved(t) => Some((
                 &t.previous,
                 &t.grant,
@@ -204,6 +217,15 @@ impl Closing {
         let closure = |i| kind(i) == Kind::Closure && mask(i).is_some();
         match self {
             Self::Json(call) => call.valid(pc, steps, mask, kind),
+            Self::EmptyItems { to } => closure(*to),
+            Self::StoreItem { array, index, from } => {
+                closure(*array)
+                    && closure(*from)
+                    && index.is_none_or(|i| {
+                        kind(i) == Kind::Scalar
+                            && mask(i) == Some(Union::atom(crate::interval::Base::Int))
+                    })
+            }
             Self::AppendChildren { parts, to } => {
                 closure(*to)
                     && parts.iter().all(|&[array, lo, hi]| {
@@ -325,6 +347,49 @@ impl Closing {
         choices: &mut Choices,
     ) -> Option<usize> {
         match self {
+            Self::EmptyItems { to } => {
+                let out = Rc::new(Closure {
+                    tag: pc - 1,
+                    fields: Fields::Items(Vec::new()),
+                });
+                put(Some(*to), Some(Slot::Closure(out)), cells, choices)?;
+            }
+            Self::StoreItem { array, index, from } => {
+                let Slot::Closure(value) = cells.get(*from)?.clone() else {
+                    return None;
+                };
+                let offset = match index {
+                    Some(i) => {
+                        let super::super::Value::Num(n) = &cells.get(*i)?.atom()?.value else {
+                            return None;
+                        };
+                        Some(usize::try_from(n).ok()?)
+                    }
+                    None => None,
+                };
+                // Register the old handle with every live continuation
+                // before testing uniqueness. Saved reads keep their slots.
+                let Slot::Closure(xs) = choices.destination(cells, *array)? else {
+                    return None;
+                };
+                if Rc::get_mut(xs).is_none() {
+                    let Fields::Items(items) = &xs.fields else {
+                        return None;
+                    };
+                    *xs = Rc::new(Closure {
+                        tag: xs.tag,
+                        fields: Fields::Items(items.clone()),
+                    });
+                }
+                let Fields::Items(items) = &mut Rc::get_mut(xs)?.fields else {
+                    return None;
+                };
+                if let Some(i) = offset {
+                    *items.get_mut(i)? = Slot::Closure(value);
+                } else {
+                    items.push(Slot::Closure(value));
+                }
+            }
             Self::Json(call) => {
                 let out = call.run(pc, cells.get(call.from)?)?;
                 put(Some(call.to), Some(out), cells, choices)?;

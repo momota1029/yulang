@@ -162,9 +162,18 @@ impl Source<'_, '_> {
     // when its element type has no scalar tag. All aliases share one
     // port. Never open a custom or selected run.
     pub(super) fn captured_cell(&mut self, value: &Data, key: &str, site: &Node) -> Option<Id> {
-        let cells = self.g.linked_cells.as_ref()?;
         let Data::Cell(cell) = value else { return None };
         let (id, origin, slots) = cell.single_storage(site)?;
+        // A later root gets a fresh graph. Segmented cells retain
+        // their any center even when copied into an unannotated cell.
+        if matches!(slots, Data::Segments(_)) {
+            let item = self.g.port();
+            self.g.annotate_top(item);
+            let center = self.g.list(item, true);
+            let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
+            return Some(reference);
+        }
+        let cells = self.g.linked_cells.as_ref()?;
         if let Some(&reference) = cells.get(&id) {
             return Some(reference);
         }

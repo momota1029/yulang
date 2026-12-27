@@ -82,6 +82,7 @@ pub(super) struct Region {
     exits: Vec<usize>,
     pub result: Option<Data>,
     pub closed: bool,
+    pub repeats: bool,
 }
 
 // The loop cursor uses inclusive integers. Matching the public enum
@@ -678,6 +679,7 @@ impl Driver<'_> {
             }
             _ => return Err(unsupported(site)),
         };
+        self.labels[label].repeats = true;
         // The range expressions run once. An unbounded range emits no test.
         let first = if sequence.is_none() {
             range.at_offset(start)

@@ -453,7 +453,12 @@ impl Driver<'_> {
         // Allocate the solved row width before the first read, even
         // when no iteration executes. A computed list keeps its slots.
         let (shape, pending) = self.cell_columns(env, site, value, annotation);
-        let slots = if let Some(shape) = shape {
+        let slots = if annotation.is_some_and(|ty| self.top_list_annotation(ty))
+            || matches!(value, Data::Segments(_))
+            || matches!(value, Data::List(xs) if xs.top == Some(rows::AnyPosition::Item))
+        {
+            self.boxed_list_cell(value, site)?
+        } else if let Some(shape) = shape {
             // Preserve nonempty tag and length columns. Only a literal
             // empty child can acquire its shape from a later assignment.
             let columns = if let Data::Columns(cols) = value {
@@ -603,6 +608,16 @@ impl Driver<'_> {
                 self.first_write(loc, &rhs, index.is_none(), site)?;
             }
             let mut dst = loc.get(site)?;
+            if let Data::Segments(parts) = dst {
+                let gate = (place.targets.len() > 1)
+                    .then(|| self.selected(place, key, site))
+                    .transpose()?;
+                self.write_boxed_list(parts, index.clone(), rhs.clone(), site)?;
+                if let Some(gate) = gate {
+                    self.patch(gate);
+                }
+                continue;
+            }
             if let Some(i) = &index {
                 if let seq @ (Data::Sequence(_) | Data::Columns(_)) = self.list_input(dst.clone()) {
                     let branch = if place.targets.len() > 1 {

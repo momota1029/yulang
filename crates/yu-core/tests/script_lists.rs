@@ -251,6 +251,116 @@ case p: [x,..xs] -> x, [] -> 0"#;
 }
 
 #[test]
+fn dynamic_any_writes_keep_old_values_and_evaluate_each_operand_once() {
+    let src = r#"my $p:list any=[..(1..3),(4,5),true]
+my saved = $p
+my tail=case $p: [_,..xs] -> xs, [] -> []
+&p[{say "idx";3}]={say "value";[true,false]}
+&p[0]=false
+saved
+tail
+$p
+$p[3]"#;
+    let (roots, out) = run(src);
+    assert_eq!(out, "idx\nvalue\n");
+    assert_eq!(
+        roots,
+        [
+            "()",
+            "()",
+            "[1, 2, 3, (4, 5), true]",
+            "[2, 3, (4, 5), true]",
+            "[false, 2, 3, [true, false], true]",
+            "[true, false]"
+        ]
+    );
+}
+
+#[test]
+fn dynamic_any_writes_change_length_and_move_elements_in_a_loop() {
+    let src = r#"my $p:list any=[..(1..3),(4,5),true]
+for i in 0..2: &p[i] = $p[i+1]
+$p
+&p=[]
+$p
+&p=[(1,2),3]
+&p=[.. $p,6]
+$p"#;
+    assert_eq!(
+        run(src).0,
+        [
+            "()",
+            "[2, 3, (4, 5), (4, 5), true]",
+            "()",
+            "[]",
+            "()",
+            "()",
+            "[(1, 2), 3, 6]"
+        ]
+    );
+    let src = "our f(n:int,i:int)={my $p:list any=[..(1..n),(7,8)]; &p[i]=false; $p}
+f 2 1
+f 0 0";
+    assert_eq!(run(src).0, ["[1, false, (7, 8)]", "[false]"]);
+}
+
+#[test]
+fn dynamic_any_writes_check_the_logical_length() {
+    for (items, len, index) in [
+        ("[..(1..3),(4,5),true]", 5, "-1"),
+        ("[..(1..3),(4,5),true]", 5, "5"),
+        ("[..(1..3),(4,5),true]", 5, "18446744073709551616"),
+        ("[]", 0, "0"),
+    ] {
+        let src = format!("my $p:list any={items}\n&p[{index}]=true");
+        let err = compile(&src).unwrap().run(&mut Vec::new(), 32).unwrap_err();
+        assert!(matches!(err, RunError::Abort(msg)
+            if &*msg == format!("index {index} out of bounds for length {len}")));
+    }
+}
+
+#[test]
+fn dynamic_any_cells_keep_the_annotated_center_across_roots() {
+    for bad in [
+        "my $p:list any=[1,2]\n$p[0]+1",
+        "my $p:list any=[(1,2)]\n$p[0].0",
+        "my $p:list any=[1,2]\nmy q:list int = $p",
+        "my $p:list any=[1,2]\n&p[0]+=1",
+        "my $p:list any=[1,2]\n&p[true]=1",
+        "my $p:list any=[1,2]\ncase $p: [x,..] -> x+1, _ -> 0",
+        "my $p:list any=[1,2]\nmy q:list int=[3]\n&p=q",
+        "my $p:list int=[1,2]\n&p[0]=false",
+    ] {
+        assert!(compile(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn dynamic_any_writes_restore_local_cells_on_each_resumption() {
+    let src = "all_paths {my $p:list any=[..(1..2),true];
+        my i=if flip::coin():0 else:1; &p[i]=(i,3); say: $p; i}";
+    let (roots, out) = run(&format!("{FLIP}{src}"));
+    assert_eq!(roots, ["[0, 1]"]);
+    assert_eq!(out, "[(0, 3), 2, true]\n[1, (1, 3), true]\n");
+}
+
+#[test]
+fn dynamic_any_copy_keeps_its_center_and_owns_its_writes() {
+    let init = "my $p:list any=[..(1..2),(4,5),true]\nmy $q = $p";
+    let src = format!("{init}\n&q=[.. $q,false]\n&q[0]=true\n$p\n$q");
+    assert_eq!(
+        run(&src).0,
+        [
+            "()",
+            "()",
+            "[1, 2, (4, 5), true]",
+            "[true, 2, (4, 5), true, false]"
+        ]
+    );
+    assert!(compile(&format!("{init}\nmy a:list int=[1]\n&q=a")).is_err());
+}
+
+#[test]
 fn reference_update_preserves_alias_and_checks_both_index_bounds() {
     assert_eq!(
         search(

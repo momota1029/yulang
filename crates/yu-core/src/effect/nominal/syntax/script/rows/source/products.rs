@@ -867,6 +867,18 @@ impl Source<'_, '_> {
         slots: &mut HashMap<String, Id>,
     ) {
         if let Ok([head, ann]) = children(pat, [K::IdentifierPattern, K::PatternTypeAnnotation]) {
+            // A top-level $ binding has a sigil token, not a plain
+            // identifier. Give its initializer the same element demand
+            // as a local reference, without exporting an immutable name.
+            if let Ok(ty) = one(&ann, K::TypeExpression)
+                && tokens(&head)
+                    .next()
+                    .is_some_and(|t| t.kind() == K::SigilIdentifier && t.text().starts_with('$'))
+                && self.d.top_list_annotation(&ty)
+            {
+                self.ascribe(value, &ty);
+                return;
+            }
             if let Ok(ty) = one(&ann, K::TypeExpression)
                 && let Ok(name) = identifier(&head)
             {

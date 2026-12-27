@@ -5,10 +5,17 @@ use super::*;
 
 #[derive(Clone)]
 pub(in super::super) struct Segment {
-    pub source: Data,
+    pub source: Run,
     // The first retained item in this source. None denotes zero.
     pub start: Option<usize>,
     pub end: usize,
+}
+
+#[derive(Clone)]
+pub(in super::super) enum Run {
+    List(Data),
+    // A frozen handle whose elements have independent choice tags.
+    Items(usize),
 }
 
 fn number(n: usize) -> Expr {
@@ -26,34 +33,35 @@ impl Driver<'_> {
         let mut parts = Vec::new();
         for value in [a, b] {
             let base = length(&parts);
-            let mut add = |d: &mut Self, source: &Data, start: Option<usize>, size: Expr| {
+            let mut add = |d: &mut Self, source: Run, start: Option<usize>, size: Expr| {
                 let end = d.slot(Expr::Binary(
                     Op::Add,
                     Box::new(base.clone()),
                     Box::new(size),
                 ));
-                parts.push(Segment {
-                    source: source.clone(),
-                    start,
-                    end,
-                });
+                parts.push(Segment { source, start, end });
             };
             match value {
                 Data::Segments(xs) => {
                     for part in xs.iter() {
-                        add(self, &part.source, part.start, Expr::Read(part.end + 1));
+                        add(
+                            self,
+                            part.source.clone(),
+                            part.start,
+                            Expr::Read(part.end + 1),
+                        );
                     }
                 }
                 Data::List(xs) if xs.owner().is_none() => {
                     if !xs.is_empty() {
-                        add(self, value, None, number(xs.len()));
+                        add(self, Run::List(value.clone()), None, number(xs.len()));
                     }
                 }
                 _ => {
                     let first =
                         arrays::Uses::sequence_register(value).ok_or_else(|| mismatch(site))?;
                     let size = self.list_length(first);
-                    add(self, value, None, size);
+                    add(self, Run::List(value.clone()), None, size);
                 }
             }
         }
@@ -62,7 +70,7 @@ impl Driver<'_> {
         let mut left = rows::TREE_LIMIT;
         for part in &parts {
             let width = match &part.source {
-                Data::List(items) => items.len(),
+                Run::List(Data::List(items)) => items.len(),
                 _ => 1,
             };
             left = left.checked_sub(width).ok_or_else(|| unsupported(site))?;
@@ -130,6 +138,16 @@ impl Driver<'_> {
             let key = self.slot(index);
             self.element(ListOp::CheckedOffset { lo, hi, key }, number(0))
         };
+        if let [
+            Segment {
+                source: Run::Items(array),
+                start: None,
+                ..
+            },
+        ] = parts
+        {
+            return self.read_boxed_item(*array, key, site);
+        }
         let mut producers = Vec::with_capacity(parts.len());
         let mut base = number(0);
         for (i, part) in parts.iter().enumerate() {
@@ -147,7 +165,10 @@ impl Driver<'_> {
                 }
                 None => offset,
             };
-            let value = self.read_run(&part.source, offset, walk, site)?;
+            let value = match &part.source {
+                Run::List(value) => self.read_run(value, offset, walk, site)?,
+                Run::Items(array) => self.read_boxed_item(*array, offset, site)?,
+            };
             producers.push((Some(self.steps.len()), value));
             self.steps.push(Step::Jump(usize::MAX));
             if let Some(at) = skip {
@@ -205,7 +226,7 @@ impl Driver<'_> {
         })?;
         let end = self.slot(size.require(Base::Int, site)?);
         Ok(Data::Segments(Rc::new([Segment {
-            source,
+            source: Run::List(source),
             start: None,
             end,
         }])))

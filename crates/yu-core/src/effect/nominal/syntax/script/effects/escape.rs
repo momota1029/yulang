@@ -650,7 +650,10 @@ fn relocate_product(
             for part in Rc::make_mut(xs) {
                 part.start = part.start.map(|i| map(Source::Cell(i)));
                 part.end = map(Source::Cell(part.end));
-                relocate(&mut part.source, site, map)?;
+                match &mut part.source {
+                    lists::Run::List(source) => relocate(source, site, map)?,
+                    lists::Run::Items(slot) => *slot = map(Source::Cell(*slot)),
+                }
             }
         }
         Data::Packed(xs) => {

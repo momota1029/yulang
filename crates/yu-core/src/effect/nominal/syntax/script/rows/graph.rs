@@ -1213,8 +1213,21 @@ impl Graph {
                 break;
             }
         }
+        if !writes.is_empty() && evidence.has_top && !evidence.propagate_top() {
+            return Some(false);
+        }
         for (center, index, rhs, old, module) in writes {
             self.require(index, Bound::scalar(Base::Int));
+            // The read/write center is invariant. A plain replacement
+            // at a solved top slot contributes no new payload shape.
+            if old.is_none()
+                && evidence
+                    .lists
+                    .get(&center)
+                    .is_some_and(|&item| evidence.ports[item].top)
+            {
+                continue;
+            }
             let item = old.unwrap_or_else(|| self.port());
             let list = self.list(item, false);
             self.flow(center, list);

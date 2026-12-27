@@ -37,6 +37,7 @@ pub(super) use file::path;
 mod fresh;
 mod graph;
 mod late;
+mod list_cell;
 mod local;
 mod methods;
 mod net;
@@ -89,6 +90,7 @@ pub(super) struct Effects {
     replies: HashMap<usize, reply::Sites>,
     parents: HashMap<usize, Rc<Vec<u64>>>,
     closures: HashMap<usize, Rc<[escape::Alternative]>>,
+    item_cells: HashMap<usize, list_cell::Lifetime>,
     trees: HashMap<usize, Rc<tail::Tree>>,
     // A data-only recipe is independent of the current captures. A
     // function payload, by contrast, keeps its own protection history.
