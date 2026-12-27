@@ -1357,10 +1357,11 @@ pub(super) fn solve_body(
             if g.field_writes.contains(&dot.result) {
                 return true;
             }
-            // No structural field can compete if this component has
-            // no product shape. Avoid cloning the graph just for [].
+            // A known list cannot have a competing structural index
+            // field. Include its element before a sibling product can
+            // impose a shape on the read's result at a join.
             if dot.index.is_some() {
-                if g.products.is_empty()
+                if (g.products.is_empty() || g.list_center(dot.value).is_some())
                     && d.attached
                         .explicit_index()
                         .is_none_or(|(_, c)| c.wrapper.is_none())

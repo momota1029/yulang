@@ -912,6 +912,26 @@ view []";
 }
 
 #[test]
+fn a_known_list_read_supplies_any_before_structural_index_selection() {
+    let src = r#"our pick(b:bool,xs:list any)=if b: [xs[0],(1,true)] else: [3]
+our dual(xs:list any)={my t={index:(\i -> i+1),}; [xs[0],(t[2],true)]}
+pick true [1,2]
+pick false []
+dual ["x"]"#;
+    check(
+        src,
+        &[
+            ("pick", "bool -> list any -> array any"),
+            ("dual", "list any -> array any"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["[1, (1, true)]", "[3]", r#"["x", (3, true)]"#]
+    );
+}
+
+#[test]
 fn inferred_any_in_a_product_does_not_widen_sibling_fields() {
     let src = "our pairs(xs:list any)=[(xs[0],1),((1,true),2)]
 my ys=pairs [3]
