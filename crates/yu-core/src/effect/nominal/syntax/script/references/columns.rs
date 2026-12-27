@@ -13,7 +13,14 @@ use std::{
 // types. A scalar write also occupies its position in the sequence.
 type Slot = Rc<OnceCell<lists::RowShape>>;
 pub(in super::super) type Layouts = rustc_hash::FxHashMap<Node, VecDeque<Layout>>;
-pub(in super::super) type ItemShapes = Rc<RefCell<Vec<lists::RowShape>>>;
+pub(in super::super) type ItemShapes = Rc<RefCell<Vec<ItemShape>>>;
+
+#[derive(Clone)]
+pub(in super::super) enum ItemShape {
+    Row(lists::RowShape),
+    // A heterogeneous list has its own set of tagged element layouts.
+    Items(ItemShapes),
+}
 
 pub(in super::super) enum Layout {
     Columns(Slot),
@@ -102,7 +109,7 @@ impl Driver<'_> {
     pub(in super::super) fn loop_item_shapes(
         &self,
         site: &Node,
-    ) -> (Vec<lists::RowShape>, Option<ItemShapes>) {
+    ) -> (Vec<ItemShape>, Option<ItemShapes>) {
         match self.cell_planning {
             Some(Planning::Collect(layouts)) => {
                 let shapes = ItemShapes::default();

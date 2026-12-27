@@ -4,24 +4,19 @@
 //! indexed read selects the packet before opening its captures.
 use super::*;
 use crate::recursive::branch::{handlers::Closing, lists::Op as ListOp};
-use lists::{RowShape, Run, Segment};
+use lists::{Run, Segment};
+use references::ItemShapes;
+
+mod recipes;
+use recipes::Recipe;
 
 pub(super) struct Lifetime {
     first_region: usize,
     loop_read: Option<usize>,
     read: bool,
     recipes: Vec<Recipe>,
-    collecting: Option<references::ItemShapes>,
-}
-
-struct Recipe {
-    tag: usize,
-    shape: RowShape,
-    slots: Data,
-}
-
-fn scalar(value: &Data) -> bool {
-    matches!(value, Data::Scalar(..) | Data::Inferred(..))
+    collecting: Option<ItemShapes>,
+    nested: bool,
 }
 
 fn list(array: usize, end: usize) -> Data {
@@ -57,6 +52,7 @@ impl Driver<'_> {
                 read: false,
                 recipes: Vec::new(),
                 collecting: None,
+                nested: false,
             },
         );
         Ok(list(array, end))
@@ -221,127 +217,10 @@ impl Driver<'_> {
         Ok(())
     }
 
-    // A loop can revisit an Open emitted before its writes. Declare
-    // the packet tags up front. All registers and the actual write
-    // checks belong to this driver, including on repeated instantiations.
-    fn prepare_loop_items(&mut self, array: usize, site: &Node) -> Check<()> {
-        let (mut shapes, collecting) = self.loop_item_shapes(site);
-        self.effects.item_cells.get_mut(&array).unwrap().collecting = collecting;
-        let root = self.effects.origin(array);
-        let mut cases = self.effects.closures[&root].to_vec();
-        shapes.push(RowShape::Leaf);
-        for alt in &cases {
-            if let Data::Tuple(xs) = &alt.body
-                && xs.iter().all(scalar)
-                && let Some(shape) = lists::row_shape(self, &alt.body, site)
-            {
-                shapes.push(shape);
-            }
-        }
-        for shape in shapes {
-            if !self.effects.item_cells[&array]
-                .recipes
-                .iter()
-                .any(|r| r.shape == shape)
-            {
-                cases.push(self.item_recipe(array, shape, site)?);
-            }
-        }
-        self.effects.origins.remove(&array);
-        self.effects.closures.insert(array, cases.into());
-        Ok(())
-    }
-
-    fn item_recipe(
-        &mut self,
-        array: usize,
-        shape: RowShape,
-        site: &Node,
-    ) -> Check<escape::Alternative> {
-        let slots = self.item_slots(&shape).ok_or_else(|| unsupported(site))?;
-        let mut body = slots.clone();
-        let layout = Self::capture_layout(&mut body, site)?;
-        let tag = self.steps.len();
-        self.emit_control(Control::Closing(Closing::Recipe { layout }));
-        self.effects
-            .item_cells
-            .get_mut(&array)
-            .unwrap()
-            .recipes
-            .push(Recipe { tag, shape, slots });
-        Ok(escape::Alternative {
-            tag,
-            other: Vec::new(),
-            body,
-        })
-    }
-
-    fn item_slots(&mut self, shape: &RowShape) -> Option<Data> {
-        let blank = || lists::center(&[]);
-        Some(match shape {
-            RowShape::Leaf => Data::Inferred(Expr::Read(self.transfer_cell(blank()) + 1), None),
-            RowShape::Unit => Data::unit(),
-            RowShape::Tuple(fields) => Data::Tuple(
-                fields
-                    .iter()
-                    .map(|field| self.item_slots(field))
-                    .collect::<Option<_>>()?,
-            ),
-            RowShape::Record(name, fields) => Data::Record(
-                name.clone(),
-                Rc::new(
-                    fields
-                        .iter()
-                        .map(|(k, field)| Some((k.clone(), self.item_slots(field)?)))
-                        .collect::<Option<_>>()?,
-                ),
-            ),
-            RowShape::List(child) if **child == RowShape::Leaf => {
-                Data::Sequence(self.list_slot(blank()))
-            }
-            RowShape::List(child) => Data::Columns(lists::Columns {
-                shape: child.as_ref().clone(),
-                slots: (0..child.width())
-                    .map(|_| self.list_slot(blank()))
-                    .collect(),
-            }),
-            _ => return None,
-        })
-    }
-
-    fn make_loop_item(&mut self, array: usize, value: &Data, site: &Node) -> Check<Option<usize>> {
-        let cell = &self.effects.item_cells[&array];
-        if cell.recipes.is_empty() || !self.frozen_item_table(array) {
-            return Ok(None);
-        }
-        let Some(shape) = lists::row_shape(self, value, site) else {
-            return Ok(None);
-        };
-        let recipe = if let Some(r) = cell.recipes.iter().find(|r| r.shape == shape) {
-            r
-        } else if let Some(plan) = cell.collecting.clone() {
-            // This pass is never executed. Learn one additional shape
-            // and carry it to later reads in the isolated lowering.
-            plan.borrow_mut().push(shape.clone());
-            let alt = self.item_recipe(array, shape, site)?;
-            let root = self.effects.origin(array);
-            let mut cases = self.effects.closures[&root].to_vec();
-            cases.push(alt);
-            self.effects.closures.insert(root, cases.into());
-            self.effects.item_cells[&array].recipes.last().unwrap()
-        } else {
-            return Ok(None);
-        };
-        let tag = recipe.tag;
-        self.write_packet(&recipe.slots.clone(), value.clone(), site)?;
-        let to = self.opaque(Kind::Closure);
-        self.emit_control(Control::Closing(Closing::Make { tag, to }));
-        Ok(Some(to))
-    }
-
     fn frozen_item_table(&self, array: usize) -> bool {
         let lifetime = &self.effects.item_cells[&array];
-        lifetime.loop_read.is_some_and(|id| !self.labels[id].closed)
+        lifetime.nested
+            || lifetime.loop_read.is_some_and(|id| !self.labels[id].closed)
             || (lifetime.read
                 && (!self.effects.tails.is_empty() || !self.effects.active.is_empty()))
     }

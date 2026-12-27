@@ -501,6 +501,43 @@ fn dynamic_any_loop_keeps_errors_on_the_invalid_use_after_the_loop() {
 }
 
 #[test]
+fn dynamic_any_loop_keeps_a_table_for_each_nested_heterogeneous_list() {
+    let src = "my $p:list any=[0,1]
+for i in 0..1: {
+    my old = $p
+    my x:list any=[..(1..i),(i,i+1)]
+    &p[i]=[x,x]
+    say: old
+}
+$p";
+    let (roots, out) = run(src);
+    assert_eq!(out, "[0, 1]\n[[[(0, 1)], [(0, 1)]], 1]\n");
+    assert_eq!(
+        roots,
+        ["()", "[[[(0, 1)], [(0, 1)]], [[1, (1, 2)], [1, (1, 2)]]]"]
+    );
+}
+
+#[test]
+fn dynamic_any_loop_captures_the_inner_list_at_the_time_of_the_write() {
+    let src = "my $p:list any=[1,2]
+my $q:list any=[..(1..3),(4,5)]
+for i in 0..1: {my a = $p; &p[i] = $q; &q[0]=i; say: a}
+$p
+$q";
+    let (roots, out) = run(src);
+    assert_eq!(out, "[1, 2]\n[[1, 2, 3, (4, 5)], 2]\n");
+    assert_eq!(
+        roots,
+        [
+            "()",
+            "[[1, 2, 3, (4, 5)], [0, 2, 3, (4, 5)]]",
+            "[1, 2, 3, (4, 5)]"
+        ]
+    );
+}
+
+#[test]
 fn reference_update_preserves_alias_and_checks_both_index_bounds() {
     assert_eq!(
         search(
