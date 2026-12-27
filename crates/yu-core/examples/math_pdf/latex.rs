@@ -304,6 +304,7 @@ struct Index {
     cited: BTreeSet<String>,
     manual: BTreeSet<String>,
     beamer_bib: BTreeSet<String>,
+    beamer_cites: Option<manual::Style>,
     document_captions: BTreeSet<&'static str>,
     starred_caption: bool,
     here_float: bool,
@@ -1801,7 +1802,11 @@ impl Paper {
         };
         let engine = if ja { "xelatex" } else { "pdflatex" };
         let mut out = if let Some(layout) = slides {
-            beamer::preamble(ja, engine, layout, &self.body)
+            let mut out = beamer::preamble(ja, engine, layout, &self.body);
+            if let Some(style) = self.index.beamer_cites {
+                out.push_str(style.preamble());
+            }
+            out
         } else if let Some(ams) = &self.structure.ams {
             ams.preamble(engine, &fonts, &document)
         } else if let Some(out) = self

@@ -68,6 +68,7 @@ struct Columns {
 
 #[derive(Default)]
 struct List {
+    env: &'static str,
     // Itemize does not increment the LaTeX enumerate depth.
     counter: Option<i32>,
 }
@@ -422,22 +423,25 @@ pub(super) fn write(
                             .take_while(|s| s.kind != "list-end")
                             .find(|s| s.kind == "list-label")
                             .is_some_and(|s| s.text.ends_with('.'));
-                let env = if numbered { "enumerate" } else { "itemize" };
+                let env = if numbered {
+                    "enumerate"
+                } else if p.text == "description" {
+                    "description"
+                } else {
+                    "itemize"
+                };
                 lists.push(List {
+                    env,
                     counter: numbered.then_some(0),
                 });
                 writeln!(paper.body, "\\begin{{{env}}}").unwrap();
             }
             "list-end" => {
                 let list = lists.pop().ok_or("end outside a frame list")?;
-                let env = if list.counter.is_some() {
-                    "enumerate"
-                } else {
-                    "itemize"
-                };
-                writeln!(paper.body, "\\end{{{env}}}").unwrap();
+                writeln!(paper.body, "\\end{{{}}}", list.env).unwrap();
             }
-            "list-spacing" if p.family == "itemsep" => {
+            "list-spacing" if matches!(p.family, "itemsep" | "itemsep-mm") => {
+                let unit = if p.family == "itemsep-mm" { "mm" } else { "ex" };
                 let n = p
                     .name
                     .parse::<u16>()
@@ -446,7 +450,7 @@ pub(super) fn write(
                     .ok_or("invalid item separation")?;
                 writeln!(
                     paper.body,
-                    "\\setlength{{\\itemsep}}{{{}ex}}",
+                    "\\setlength{{\\itemsep}}{{{}{unit}}}",
                     f64::from(n) / 1000.
                 )
                 .unwrap();

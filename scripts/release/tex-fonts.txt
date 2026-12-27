@@ -36,3 +36,8 @@ lmmono8-regular.otf
 lmmono9-regular.otf
 lmmono10-regular.otf
 lmmono12-regular.otf
+lmsans8-oblique.otf
+lmsans9-oblique.otf
+lmsans10-oblique.otf
+lmsans12-oblique.otf
+lmsans17-oblique.otf

@@ -332,7 +332,14 @@ const MONO: [(&str, &str); 4] = [
     ("lmmono10-regular.otf", "LMMono10-Regular"),
     ("lmmono12-regular.otf", "LMMono12-Regular"),
 ];
-pub(super) const OPTIONAL: [&[(&str, &str)]; 8] = [
+const SANS_OBLIQUE: [(&str, &str); 5] = [
+    ("lmsans8-oblique.otf", "LMSans8-Oblique"),
+    ("lmsans9-oblique.otf", "LMSans9-Oblique"),
+    ("lmsans10-oblique.otf", "LMSans10-Oblique"),
+    ("lmsans12-oblique.otf", "LMSans12-Oblique"),
+    ("lmsans17-oblique.otf", "LMSans17-Oblique"),
+];
+pub(super) const OPTIONAL: [&[(&str, &str)]; 9] = [
     &IPA,
     &SLIDES,
     &LIBERATION,
@@ -341,6 +348,7 @@ pub(super) const OPTIONAL: [&[(&str, &str)]; 8] = [
     &REGULAR,
     &MATH_TEXT,
     &MONO,
+    &SANS_OBLIQUE,
 ];
 use yu_core::typeset::pdf::mixed::SlideFonts;
 
@@ -358,6 +366,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         gothic_regular,
         _math,
         mono,
+        sans_oblique,
     ] = OPTIONAL.map(|family| {
         let fonts = faces.get(index..index + family.len())?;
         if !matches_family(fonts, family) {
@@ -375,6 +384,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         liberation,
         symbols,
         italic,
+        sans_oblique,
         mono: mono.map(yu_core::typeset::pdf::mixed::Typewriter),
     })
 }

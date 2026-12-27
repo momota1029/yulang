@@ -21,13 +21,50 @@ fn text(part: &Span<'_>, value: &str) -> bool {
     part.kind == "text" && part.text == value
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Style {
+    Labels,
+    AuthorYear,
+    AuthorYearSquare,
+}
+
+impl Style {
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "beamer" => Some(Self::Labels),
+            "author-year" => Some(Self::AuthorYear),
+            "author-year-square" => Some(Self::AuthorYearSquare),
+            _ => None,
+        }
+    }
+
+    pub(super) fn preamble(self) -> &'static str {
+        match self {
+            Self::Labels => "",
+            Self::AuthorYear => "\n\\usepackage[round]{natbib}\n",
+            Self::AuthorYearSquare => {
+                "\n\\usepackage[round]{natbib}\n\\bibpunct{[}{]}{,}{a}{}{,}\n"
+            }
+        }
+    }
+}
+
 /// Collect the whole presentation before writing a frame. A citation
 /// generally precedes the frame with its bibliography.
-pub(super) fn slide_entries(spans: &[Span], index: &mut Index) {
+pub(super) fn slide_entries(spans: &[Span], index: &mut Index) -> Result<(), String> {
     let mut active = false;
     for part in spans {
         match part.kind {
-            "references-start" => active = part.family == "beamer",
+            "references-start" => {
+                let next = Style::parse(part.family);
+                active = next.is_some();
+                if active {
+                    if index.beamer_cites.is_some() && index.beamer_cites != next {
+                        return Err("conflicting Beamer citation styles".into());
+                    }
+                    index.beamer_cites = next;
+                }
+            }
             "references-end" => active = false,
             _ if active && entry(part) => {
                 index.beamer_bib.insert(part.name.to_owned());
@@ -35,6 +72,7 @@ pub(super) fn slide_entries(spans: &[Span], index: &mut Index) {
             _ => (),
         }
     }
+    Ok(())
 }
 
 /// Collapse a complete bracketed group emitted by citation(s). A bare
@@ -44,9 +82,31 @@ pub(super) fn slide_citation(
     rest: &mut &[Span],
     index: &Index,
 ) -> Result<Option<String>, String> {
+    let natbib = matches!(
+        index.beamer_cites,
+        Some(Style::AuthorYear | Style::AuthorYearSquare)
+    );
+    if natbib
+        && first.kind == "ref"
+        && first.family == "tex-bib"
+        && index.beamer_bib.contains(first.name)
+    {
+        let key = id(first.name);
+        return Ok(match first.text.as_ref() {
+            "author" => Some(format!("\\citeauthor{{{key}}}")),
+            "byline" => Some(format!("[\\citeauthor{{{key}}}]")),
+            "year" => Some(format!("\\citeyear{{{key}}}")),
+            _ => None,
+        });
+    }
     if index.beamer_bib.is_empty() || !text(first, "[") {
         return Ok(None);
     }
+    let command = if natbib && first.family == "citep" {
+        "citep"
+    } else {
+        "cite"
+    };
     let mut names = Vec::new();
     let mut cursor = *rest;
     while let [target, after, tail @ ..] = cursor {
@@ -59,7 +119,7 @@ pub(super) fn slide_citation(
         names.push(id(target.name));
         if text(after, "]") {
             *rest = tail;
-            return Ok(Some(format!("\\cite{{{}}}", names.join(","))));
+            return Ok(Some(format!("\\{command}{{{}}}", names.join(","))));
         }
         // The inline reader may coalesce the comma with its locator.
         if after.kind != "text" {
@@ -80,7 +140,10 @@ pub(super) fn slide_citation(
             if text(p, "]") && !note.is_empty() {
                 let locator = escape(note.trim())?;
                 *rest = &tail[i + 1..];
-                return Ok(Some(format!("\\cite[{locator}]{{{}}}", names.join(","))));
+                return Ok(Some(format!(
+                    "\\{command}[{locator}]{{{}}}",
+                    names.join(",")
+                )));
             }
             if p.kind != "text" || p.text.contains(['[', ']', '\n']) {
                 break;
@@ -143,7 +206,7 @@ impl List {
                     "refname"
                 };
                 writeln!(out, "\n\\begingroup").unwrap();
-                if part.family == "beamer" {
+                if let Some(style) = Style::parse(part.family) {
                     let sample = if part.text.is_empty() {
                         &widest.text
                     } else {
@@ -155,7 +218,9 @@ impl List {
                         .ok()
                         .filter(|v| (0.0..=12.).contains(v))
                         .ok_or("invalid bibliography item separation")?;
-                    writeln!(out, r"\setbeamertemplate{{bibliography item}}[text]").unwrap();
+                    if style == Style::Labels {
+                        writeln!(out, r"\setbeamertemplate{{bibliography item}}[text]").unwrap();
+                    }
                     writeln!(out, r"\begin{{thebibliography}}{{{}}}", escape(sample)?).unwrap();
                     if gap > 0. {
                         writeln!(out, r"\setlength{{\itemsep}}{{{gap}ex}}").unwrap();

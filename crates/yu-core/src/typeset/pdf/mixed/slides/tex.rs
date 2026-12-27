@@ -23,6 +23,7 @@ pub struct SlideFonts {
     pub liberation: Option<usize>,
     pub symbols: Option<usize>,
     pub italic: Option<usize>,
+    pub sans_oblique: Option<usize>,
     pub mono: Option<super::super::Typewriter>,
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -317,7 +318,9 @@ impl Paragraph {
         let numbered = label
             .strip_suffix('.')
             .is_some_and(|s| s.parse::<u16>().is_ok());
-        let explicit = style.flow.is_some_and(|s| s.explicit_label);
+        let explicit = style
+            .flow
+            .is_some_and(|s| s.explicit_label || s.side == 'v');
         let item = (bullet || numbered || explicit) && style.label.is_none();
         let marker_len = marker.len();
         let symbol = fonts
@@ -338,7 +341,13 @@ impl Paragraph {
             self.composition.side = Some(style.flow.map_or(2., flow::Setting::indent) * quad);
             self.composition.left_only = true;
         }
-        let hang = if item {
+        let hang = if style.flow.is_some_and(|f| f.side == 'y') {
+            // natbib sets \bibhang at package load in the normal size.
+            // These paragraphs have no visible label and skip label shaping.
+            self.composition.side = Some(quad);
+            self.composition.left_only = true;
+            quad
+        } else if item {
             let width = if dot || explicit {
                 pt * 0.5
             } else if symbol.is_some() {
@@ -450,16 +459,23 @@ impl Paragraph {
                             if bold { 3 } else { 2 }
                         } else if bold {
                             7
-                        } else if pt < 8.5 {
-                            14
-                        } else if pt < 9.5 {
-                            9
-                        } else if pt > 15. {
-                            11
-                        } else if pt >= 11.5 {
-                            8
                         } else {
-                            10
+                            let design = if pt < 8.5 {
+                                0
+                            } else if pt < 9.5 {
+                                1
+                            } else if pt < 11.5 {
+                                2
+                            } else if pt <= 15. {
+                                3
+                            } else {
+                                4
+                            };
+                            if let Some(slot) = fonts.sans_oblique.filter(|_| r.face == 2) {
+                                slot + design
+                            } else {
+                                [14, 9, 10, 8, 11][design]
+                            }
                         }
                     } else {
                         1

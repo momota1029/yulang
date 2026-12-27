@@ -538,24 +538,139 @@ pub list_spacing({paragraph=0.0,depth=1,before=3.0,between=3.0,after=3.0,tight_b
     cue "list-spacing": " s "+mp(paragraph*pt_unit)+" "+depth.show+" "+normal+" "+shrink
 pub default_list_spacing() = list_spacing {}
 my end_list = deck_event "list-end" ""
-my slides_list(kind:str,spacing:rows,sep:float,body:rows) =
+my slides_list(kind:str,spacing:rows,ex:float,mm:float,body:rows) =
+    my absolute = not (mm < 0.0)
+    if not (ex < 0.0) and absolute: builtin::abort "expected only one item separation"
+    my sep = if absolute: mm else: ex
     if sep > 12.0 or (sep < 0.0 and not (sep == 0.0-1.0)): builtin::abort "invalid item separation"
     my begin_list = deck_event "list-start" kind
     my space = if sep < 0.0: spacing.items else: spacing.items.map: \s ->
-        span {font:s.font,kind:s.kind,content:s.content,target:cite "itemsep" (mp sep)}
+        span {font:s.font,kind:s.kind,content:s.content,target:cite (if absolute: "itemsep-mm" else: "itemsep") (mp sep)}
     my items = (list_body kind body).items
-    rows {items:[begin_list]+space+items+[end_list],}
-pub itemize({spacing=normal_list,itemsep=0.0-1.0},d: _ -> [typography] rows) = slides_list "bullets" spacing itemsep (fragment d)
-pub enumerate({spacing=normal_list,itemsep=0.0-1.0},d: _ -> [typography] rows) = slides_list "numbers" spacing itemsep (fragment d)
+    my list = [begin_list]+space+items+[end_list]
+    if kind == "description" and not editor_latex:
+        rows {items:[deck_event "justification" "v"]+list+flush_left().items,}
+    else: rows {items:list,}
+pub itemize({spacing=normal_list,itemsep=0.0-1.0,itemsep_mm=0.0-1.0},d: _ -> [typography] rows) = slides_list "bullets" spacing itemsep itemsep_mm (fragment d)
+pub enumerate({spacing=normal_list,itemsep=0.0-1.0,itemsep_mm=0.0-1.0},d: _ -> [typography] rows) = slides_list "numbers" spacing itemsep itemsep_mm (fragment d)
+pub description({spacing=normal_list,itemsep=0.0-1.0,itemsep_mm=0.0-1.0},d: _ -> [typography] rows) = slides_list "description" spacing itemsep itemsep_mm (fragment d)
+// Manually ordered author-year entries. Keep the key in the source so
+// an edit to a later bibitem also updates a title or an earlier citation.
+my citation_part(key:str,part:str) =
+    phrase {items:[span {font:current(),kind:"ref",content:part,target:cite "tex-bib" ("bib-"+key)}],}
+pub cited_author({brackets=false},key:str) = citation_part key (if brackets: "byline" else: "author")
+pub cited_year(key:str) = citation_part key "year"
+pub parenthetical(d: _ -> [typography] phrase) =
+    my mark text = span {font:current(),kind:"text",content:text,target:cite "citep" ""}
+    phrase {items:[mark "["]+(fragment d).items+[mark "]"],}
+my entry(p:span) = p.kind == "caption" and p.target.family == "tex-bib"
+my year_ref(p:span) = p.kind == "ref" and p.target.family == "tex-bib"
+my word(p:span,text:str) = p.kind == "text" and p.content == text
+// Source boundaries enclose the individual keys of an edited citation.
+// Ignore them only for lookahead. The output keeps all of them.
+my next_is_ref(data:list span,start:int) =
+    my $found = false
+    for j in start..<(builtin::length data):
+        my p = data[j]
+        if not (p.kind == "enter" or p.kind == "leave"):
+            &found = year_ref p
+            last
+    $found
+my cited(entries:list span,p:span) =
+    my $name = ""
+    my $year = ""
+    for item in entries:
+        if item.target.name == p.target.name:
+            my (ok,name,rest) = builtin::str_partition item.content "("
+            my (_,year,_) = builtin::str_partition rest ")"
+            &name = if ok: name.trim else: item.content
+            &year = year.trim
+    ($name,$year)
+// In a group the same author is printed once. Keep each year linked
+// separately, including a repeated year's suffix ("2026a,b").
+my year_suffix(prior:str,year:str) =
+    if prior.len == 5 and year.len == 5 and builtin::str_index_range_raw prior 0 4 == builtin::str_index_range_raw year 0 4:
+        ","+builtin::str_index_range_raw year 4 5
+    else: ", "+year
+my author_year(doc:rows) =
+    my $style = ""
+    if not editor_latex:
+        for p in doc.items:
+            if p.kind == "author-year": &style = p.content
+    if $style == "": doc
+    else:
+        my square = $style == "author-year-square"
+        my left = if square: "[" else: "("
+        my right = if square: "]" else: ")"
+        my $entries:list span = []
+        for p in doc.items:
+            if entry p: &entries = $entries+[p]
+        my $out:list span = []
+        my $group = false
+        my $paren = false
+        my $last = ""
+        my $year = ""
+        my $in_list = false
+        my data = doc.items
+        my n = builtin::length data
+        for i in 0..<n:
+            my p = data[i]
+            my next_ref = p.kind == "text" and (p.content == "[" or p.content.trim == ",") and next_is_ref data (i+1)
+            if p.kind == "author-year": &in_list = true
+            else if p.kind == "author-year-end": &in_list = false
+            else if $in_list and word p "[" and i+1 < n and entry(data[i+1]): ()
+            else if $in_list and entry p:
+                my anchor = span {font:p.font,kind:"caption",content:"",target:cite "texpoint" p.target.name}
+                &out = $out+[anchor]
+            else if $in_list and word p "] " and i > 0 and entry(data[i-1]): ()
+            else if word p "[" and next_ref:
+                &group = true
+                &paren = p.target.family == "citep"
+                &last = ""
+                &year = ""
+            else if $group and p.kind == "enter" and i+1 < n and data[i+1].kind == "text" and data[i+1].content.trim == "," and next_is_ref data (i+2):
+                // The separator is now part of a generated citation. Keep
+                // its source interval without promising literal glyphs.
+                my (_,_,at) = builtin::str_partition p.content ":"
+                &out = $out+[span {font:p.font,kind:"enter",content:"embed:"+at,target:p.target}]
+            else if $group and p.kind == "text" and p.content.trim == "," and next_ref: ()
+            else if year_ref p:
+                my (name,year) = cited $entries p
+                my same = $group and $last == name and not (name == "")
+                my lead = if $last == "": (if $paren: left else: "") else if $paren: (if square: ", " else: "; ") else if $year == "": ", " else: right+", "
+                my join = if $paren: (if square: " " else: ", ") else: " "+left
+                my shown = if p.content == "author": name
+                    else if p.content == "byline": "["+name+"]"
+                    else if p.content == "year": year
+                    else if same: year_suffix $year year
+                    else: lead+name+(if year == "": "" else: join+year)
+                my end = if $group or year == "" or not (p.content == ""): "" else: right
+                my link = span {font:p.font,kind:"text",content:shown+end,target:cite "text-link" p.target.name}
+                &out = $out+[link]
+                if $group:
+                    &last = name
+                    &year = year
+            else if $group and word p "]":
+                if $paren or not ($year == ""):
+                    &out = $out+[span {font:p.font,kind:"text",content:right,target:cite "" ""}]
+                &group = false
+                &paren = false
+                &last = ""
+            else: &out = $out+[p]
+        rows {items:$out,}
 // Each labelled entry is a paragraph. The first line reserves the width
 // of the widest label, subsequent lines start at the text column.
 // Like the local Beamer itemsep, the gap is expressed in ex.
-pub thebibliography({itemsep=0.0},widest:str,d: _ -> [typography] rows) =
+pub thebibliography({itemsep=0.0,style = "labels"},widest:str,d: _ -> [typography] rows) =
     if itemsep < 0.0 or itemsep > 12.0: builtin::abort "invalid bibliography item separation"
+    if not (style == "labels" or style == "author-year" or style == "author-year-square"): builtin::abort "unknown citation style"
     my list = (fragment d).items
     if editor_latex:
-        my begin = span {font:standard,kind:"references-start",content:widest,target:cite "beamer" itemsep.show}
+        my begin = span {font:standard,kind:"references-start",content:widest,target:cite (if style == "labels": "beamer" else: style) itemsep.show}
         rows {items:[begin]+list+[deck_event "references-end" ""],}
+    else if not (style == "labels"):
+        my start = [deck_event "author-year" style,deck_event "justification" ("y "+mp itemsep)]
+        rows {items:start+list+[deck_event "author-year-end" ""]+flush_left().items,}
     else:
         my $out = [deck_event "justification" ("w "+mp itemsep)]
         my $close = false
@@ -674,7 +789,7 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
             my gap = if p.content == "normal" or p.content == "small" or p.content == "footnote":
                 default_spacing t.page.size $parskip p.content
             else: p.content
-            &spacing = if p.target.family == "itemsep": gap+" itemsep "+p.target.name else: gap
+            &spacing = if p.target.family == "itemsep" or p.target.family == "itemsep-mm": gap+" "+p.target.family+" "+p.target.name else: gap
         else if p.kind == "skip": &gap = $gap + p.target.level
         else if p.kind == "rounded": &side = p.content+" "+mp(t.page.left)+" "+mp(t.page.measure)
         else if p.kind == "justification": &side = p.content
@@ -1010,7 +1125,7 @@ my default_frame(t:design,s:frame_state,title:phrase,body:rows) =
         if p.kind == "list-label" and p.target.family == "explicit": &flow = true
         if p.kind == "drawing" or p.kind == "graphic" or p.kind == "slide-flow": &flow = true
         if p.kind == "stretch" or p.kind == "skip" or p.kind == "font-size" or p.kind == "subtitle-start" or p.kind == "display": &flow = true
-        if p.kind == "list-spacing" and (not (p.content == "normal") or p.target.family == "itemsep"): &flow = true
+        if p.kind == "list-spacing" and (not (p.content == "normal") or p.target.family == "itemsep" or p.target.family == "itemsep-mm"): &flow = true
         if p.kind == "rounded" or p.kind == "justification": &flow = true
     if $structured or $front:
         my mode = cite s.align (if s.plain: "plain" else: "")
@@ -1144,7 +1259,7 @@ pub beamer({classic=false,basic=false,theme = "",colors = "",bullets = "",jot=3.
     my style = design {basic:basic,steps:steps,head:header,foot:footer,page:page,fonts:font,heading:title,theme:outer_style}
     my document = compose_pages: \f ->
         my regular = if basic: 1 else: 0
-        my source = color(with_family(f.render manuscript,faces(heavy=1,regular)),font.text)
+        my source = author_year: color(with_family(f.render manuscript,faces(heavy=1,regular)),font.text)
         my frame_fn = if stock_theme: default_frame style else: build_frame style
         frame_settings style stock_theme (compose_frames page.align frame_fn source)
     write_screen page.width page.height page.w page.h page.size (integer_part page.left) (integer_part page.right) page.foot document

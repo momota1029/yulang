@@ -60,7 +60,7 @@ fn label_gap(p: &Paragraph) -> Option<(usize, usize)> {
         if !name.trim_start().starts_with('[') || !name.ends_with(']') {
             return None;
         }
-    } else if !flow.explicit_label && name.trim_start() != "•" {
+    } else if !flow.explicit_label && flow.side != 'v' && name.trim_start() != "•" {
         return None;
     }
     p.runs
@@ -76,7 +76,7 @@ fn arrange_labels(ps: &mut [Paragraph], widths: &[f32]) {
     let entry = |p: &Paragraph| {
         p.slide_format
             .and_then(|f| f.flow)
-            .and_then(|f| f.bibliography)
+            .and_then(|f| f.bibliography.map(|gap| (f.side, gap)))
     };
     let mut at = 0;
     for group in ps.chunk_by_mut(|a, b| entry(a) == entry(b)) {
@@ -90,13 +90,26 @@ fn arrange_labels(ps: &mut [Paragraph], widths: &[f32]) {
                     let em = p.runs[run].size.unwrap_or(p.composition.quad);
                     let gap = em * p.glues[glue].width as f32 / 1000.;
                     p.glues[glue].keep = true;
-                    let side = p.composition.side.unwrap_or(2. * em);
-                    p.slide_format.as_mut().unwrap().hang = (w + gap).min(side);
+                    let flow = p.slide_format.unwrap().flow.unwrap();
+                    if flow.side == 'v' {
+                        // Beamer's default description width is 2cm.
+                        let sep = 0.5 * flow.quad() * 72.0 / 72.27;
+                        let edge = 72.0 / 2.54 * 2. + sep;
+                        p.composition.side = Some(edge);
+                        p.glues[glue].width = (1000. * sep / em).round() as u32;
+                        p.slide_format.as_mut().unwrap().hang = (w + sep).min(edge);
+                    } else {
+                        let side = p.composition.side.unwrap_or(2. * em);
+                        p.slide_format.as_mut().unwrap().hang = (w + gap).min(side);
+                    }
                 }
             }
             continue;
         }
         let flow = group[0].slide_format.unwrap().flow.unwrap();
+        if flow.side == 'y' {
+            continue;
+        }
         let widest = samples.iter().copied().fold(0., f32::max);
         let sep = 0.5 * flow.quad() * 72.0 / 72.27;
         let edge = widest + sep;

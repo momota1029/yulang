@@ -46,7 +46,7 @@ fn units(ps: &[Paragraph], rows: &[Row], shrink: &[u64], bases: &[u64]) -> Vec<U
         let mut top = u64::MAX;
         let mut bottom = 0;
         loop {
-            let ascent = if setting(p).bibliography.is_some() && i == start {
+            let ascent = if setting(p).side == 'w' && i == start {
                 rows[i].up.max(super::em(1.5 * p.composition.quad))
             } else {
                 rows[i].up
@@ -112,7 +112,7 @@ pub(super) fn split(
     shrink: &[u64],
     start: u64,
     bottom: u64,
-    width: f32,
+    [width, height]: [f32; 2],
     extra: [u64; 2],
 ) -> bool {
     if rows.is_empty() || ps.iter().any(|p| p.slide_breaks.is_none()) {
@@ -197,15 +197,40 @@ pub(super) fn split(
         let stretch = u64::from(last_fill.saturating_sub(first_fill));
         let free = bottom.saturating_sub(used);
         let excess = used.saturating_sub(bottom);
+        // The centered autobreak skips are finite (.4 and .6 paperheight).
+        // natbib's topsep and normal bibsep contribute 2pt of stretch
+        // each. An explicit \vfill takes precedence over all three.
+        let paper = (height * 1000.).round() as u64;
+        let bib_flex = |j: usize, p: &Paragraph| {
+            let s = setting(p);
+            if s.side == 'y'
+                && s.column.is_none()
+                && ((j == 0 && page == 0)
+                    || (j > unit.start
+                        && rows[j - 1].paragraph != rows[j].paragraph
+                        && s.bibliography == Some(0)))
+            {
+                1993
+            } else {
+                0u64
+            }
+        };
+        let total_flex = range
+            .clone()
+            .map(|j| bib_flex(j, &ps[rows[j].paragraph]))
+            .sum::<u64>();
+        let mut prior_flex = 0;
         for j in range {
             let i = rows[j].paragraph;
             let p = &mut ps[i];
+            prior_flex += bib_flex(j, p);
             let fill = u64::from(setting(p).fill.saturating_sub(first_fill)).min(stretch);
             let shift = match first.align {
                 't' => free * fill / (1 + stretch),
                 'b' => free * (1 + fill) / (1 + stretch),
                 's' => free * fill / stretch.max(1),
                 _ if stretch > 0 => free * fill / stretch,
+                _ if total_flex > 0 => free * (paper * 2 / 5 + prior_flex) / (paper + total_flex),
                 _ => free * 2 / 5,
             };
             let reduce = if excess == 0 {

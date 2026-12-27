@@ -68,7 +68,7 @@ pub(super) fn assemble(
     mut spans: &[Span],
     layout: Layout,
 ) -> Result<(), String> {
-    super::manual::slide_entries(spans, &mut paper.index);
+    super::manual::slide_entries(spans, &mut paper.index)?;
     while let Some((first, tail)) = spans.split_first() {
         if first.kind != "slide-start" {
             return Err(format!("{} outside a slide", first.kind));

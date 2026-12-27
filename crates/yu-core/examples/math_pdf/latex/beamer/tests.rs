@@ -50,6 +50,36 @@ fn editable_title_and_section_have_no_placed_furniture() {
 }
 
 #[test]
+fn beamer_uses_live_author_year_fields_and_description_labels() {
+    let input = concat!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\nslide-flow 0 center\n\n|0.95\n",
+        "text 0 \n\n|See \nref 0 tex-bib\nbib-book\n|byline\ntext 0 \n\n| and \n",
+        "text 0 citep\n\n|[\nref 0 tex-bib\nbib-book\n|\ntext 0 citep\n\n|]\n",
+        "list-start 0 \n\n|description\nlist-spacing 0 itemsep-mm\n300\n|normal\n",
+        "list-label 0 explicit\n\n|[Title]\ntext 0 \n\n|Details.\nlist-end 0 \n\n|\n",
+        "references-start 0 author-year-square\n0\n|Writer(2024)\nparagraph 0 \n\n|\n",
+        "text 0 \n\n|[\ncaption 0 tex-bib\nbib-book\n|Writer(2024)\ntext 0 \n\n|] \n",
+        "text 0 \n\n|A book.\nreferences-end 0 \n\n|\nslide-end 0 \n\n|\n"
+    );
+    let tex = export(input).unwrap();
+    for part in [
+        r"\usepackage[round]{natbib}",
+        r"\bibpunct{[}{]}{,}{a}{}{,}",
+        r"[\citeauthor{book}]",
+        r"\citep{book}",
+        r"\begin{description}",
+        r"\setlength{\itemsep}{0.3mm}",
+        r"\item[{[Title]}]",
+        r"\bibitem[Writer(2024)]{book}",
+    ] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+    assert!(!tex.contains(r"\setbeamertemplate{bibliography item}[text]"));
+    let round = export(&input.replace("author-year-square", "author-year")).unwrap();
+    assert!(!round.contains(r"\bibpunct"));
+}
+
+#[test]
 fn break_settings_cannot_inject_frame_options_and_fraction_is_bounded() {
     let input = concat!(
         "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\n",

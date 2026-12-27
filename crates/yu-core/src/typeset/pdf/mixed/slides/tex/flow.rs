@@ -40,7 +40,7 @@ struct Spacing {
     between: i32,
     after: i32,
     shrink: [u32; 3],
-    itemsep: Option<u16>,
+    itemsep: Option<(u16, bool)>,
     ambient: i32,
 }
 
@@ -71,13 +71,13 @@ impl Spacing {
             *value = n.min(space.max(0)) as u32;
         }
         let field = args.next();
-        let (itemsep, ambient) = if field == Some("itemsep") {
+        let (itemsep, ambient) = if matches!(field, Some("itemsep" | "itemsep-mm")) {
             let n = args
                 .next()
                 .and_then(|s| s.parse::<u16>().ok())
                 .filter(|&v| v <= 12000)
                 .ok_or("invalid item separation")?;
-            (Some(n), args.next())
+            (Some((n, field == Some("itemsep-mm"))), args.next())
         } else {
             (None, field)
         };
@@ -168,12 +168,12 @@ impl Setting {
             .filter(|k| {
                 matches!(
                     *k,
-                    "l" | "c" | "r" | "m" | "e" | "h" | "p" | "H" | "P" | "w" | "d"
+                    "l" | "c" | "r" | "m" | "e" | "h" | "p" | "H" | "P" | "w" | "y" | "v" | "d"
                 )
             })
             .and_then(|s| s.chars().next())
             .ok_or("invalid horizontal alignment")?;
-        let bibliography = if side == 'w' {
+        let bibliography = if matches!(side, 'w' | 'y') {
             Some(
                 args.next()
                     .and_then(|v| v.parse::<u16>().ok())
@@ -541,7 +541,7 @@ impl Cursor {
         }
         // Beamer's \bibitem puts a raised hyperlink target on the
         // opening line, followed by a quarter-em deep label box.
-        let (up, depth) = if flow.bibliography.is_some() && item {
+        let (up, depth) = if flow.side == 'w' && item {
             let size = p.composition.quad;
             (up.max(em(1.5 * size)), depth.max(em(0.25 * size)))
         } else {
@@ -569,7 +569,25 @@ impl Cursor {
         }
         if item {
             if let Some(sep) = flow.bibliography {
-                if self.side == 'w' {
+                if flow.side == 'y' {
+                    // natbib uses a hanging paragraph, zero parsep and the
+                    // class's normal itemsep even at \footnotesize.
+                    if self.side == 'y' {
+                        before += if sep == 0 {
+                            self.shrink += 2989;
+                            2989
+                        } else {
+                            (f64::from(sep) * f64::from(p.composition.quad) * flow.ex_ratio())
+                                .round() as u64
+                        };
+                    } else {
+                        before += match (flow.class, lead) {
+                            (11000, 11955) => 5978,
+                            (11000, 10959) | (10000, 10959) => 3985,
+                            _ => 2989,
+                        };
+                    }
+                } else if self.side == 'w' {
                     // thebibliography resets topsep and itemsep, keeping
                     // the current size's parsep and a local itemsep in ex.
                     let gap = match (flow.class, lead) {
@@ -581,7 +599,7 @@ impl Cursor {
                         + (f64::from(sep) * f64::from(p.composition.quad) * flow.ex_ratio()).round()
                             as u64;
                 }
-            } else if let Some(ex) = spacing.itemsep
+            } else if let Some((amount, mm)) = spacing.itemsep
                 && self.level >= level
             {
                 let parse = match (flow.class, lead) {
@@ -589,9 +607,12 @@ impl Cursor {
                     (11000, 10959) | (10000, 10959) => 1993,
                     _ => 0,
                 };
-                skip += parse
-                    + (f64::from(ex) * f64::from(p.composition.quad) * flow.ex_ratio()).round()
-                        as i64;
+                let unit = if mm {
+                    72. / 25.4
+                } else {
+                    f64::from(p.composition.quad) * flow.ex_ratio()
+                };
+                skip += parse + (f64::from(amount) * unit).round() as i64;
                 if parse > 0 {
                     self.shrink += 996;
                 }
@@ -943,7 +964,7 @@ pub(super) fn stack(
         } else {
             bottom.min(em(height - foot))
         };
-        return pagination::split(ps, rows, &shrink, start, limit, width, extra);
+        return pagination::split(ps, rows, &shrink, start, limit, [width, height], extra);
     }
     // A vbox with a negative glue ratio uses the finite minus components
     // of topsep, itemsep, parsep and display skips before scaling the frame.
