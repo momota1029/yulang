@@ -3,17 +3,17 @@
 use super::super::super::super::branch::recursion::Library;
 use super::super::super::bindings::Declaration;
 use super::*;
-use std::{borrow::Cow, cell::OnceCell};
+use std::cell::OnceCell;
 
 pub(in super::super::super) struct Deferred<'a> {
     // Statement positions include expressions. The solver's indices do not.
     slots: Vec<Option<Slot<'a>>>,
+    public: usize,
     gap: insertion::Insertion,
     header: GreenNode,
 }
 
 struct Slot<'a> {
-    key: &'a str,
     declaration: &'a Rc<Declaration>,
     scheme: &'a Arc<Scheme>,
     value: OnceCell<Box<Data>>,
@@ -26,7 +26,7 @@ impl<'old> Revision<'old> {
         &self,
         d: &Driver<'a>,
         items: &[Node],
-    ) -> Option<Box<Deferred<'a>>>
+    ) -> Option<(usize, Box<Deferred<'a>>)>
     where
         'old: 'a,
     {
@@ -71,6 +71,7 @@ impl<'old> Revision<'old> {
         }
 
         let mut slots = Vec::with_capacity(items.len());
+        let mut public = 0;
         let mut at = None;
         let mut index = 0;
         for (i, item) in items.iter().enumerate() {
@@ -93,14 +94,15 @@ impl<'old> Revision<'old> {
                 return None;
             }
             let scheme = old.checked_singleton(index, item, edges.get(index)?)?;
-            let name = declaration.name();
-            let Cow::Borrowed(key) = link.at(i).declaration_key(name) else {
-                return None;
-            };
-            // The extension verified a unique, uncompiled object per
-            // binding. Each borrowed key belongs to this exact position.
+            // The fresh file splice preserved the unique binding at each
+            // retained position. Exports need its scheme, not its lexical
+            // key. Actual reads still use ordinary lookup and file_local.
+            debug_assert!(matches!(
+                link.at(i).declaration_key(declaration.name()),
+                std::borrow::Cow::Borrowed(_)
+            ));
+            public += usize::from(declaration.public);
             slots.push(Some(Slot {
-                key,
                 declaration,
                 scheme,
                 value: OnceCell::new(),
@@ -112,11 +114,15 @@ impl<'old> Revision<'old> {
         }
         #[cfg(test)]
         COUNTS.with(|c| c.set((c.get().0 + n, c.get().1)));
-        Some(Box::new(Deferred {
-            slots,
-            gap: insertion::Insertion { at: at? },
-            header: header.to_owned(),
-        }))
+        Some((
+            position,
+            Box::new(Deferred {
+                slots,
+                public,
+                gap: insertion::Insertion { at: at? },
+                header: header.to_owned(),
+            }),
+        ))
     }
 
     pub(in super::super::super) fn infer_added(
@@ -186,9 +192,12 @@ impl Snapshot {
 }
 
 impl<'a> Deferred<'a> {
-    pub(in super::super::super) fn header(&self, i: usize) -> Option<(&str, &'a str)> {
-        let slot = self.slots[i].as_ref()?;
-        Some((slot.declaration.name(), slot.key))
+    pub(in super::super::super) fn header(&self, i: usize) -> Option<&Declaration> {
+        Some(self.slots[i].as_ref()?.declaration)
+    }
+
+    pub(in super::super::super) fn public_count(&self) -> usize {
+        self.public
     }
 
     pub(in super::super::super) fn get(

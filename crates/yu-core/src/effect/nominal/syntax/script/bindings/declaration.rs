@@ -12,12 +12,18 @@ pub(in super::super) struct Declaration {
     syntax: GreenNode,
     name: Box<str>,
     recursive: bool,
+    pub(in super::super) public: bool,
     params: ArrayVec<Option<TextSize>, 4>,
     reads: ArrayVec<TextSize, 4>,
 }
 
 impl Declaration {
-    pub(in super::super) fn record(item: &Node, name: &str, value: &Data) -> Option<Self> {
+    pub(in super::super) fn record(
+        item: &Node,
+        name: &str,
+        value: &Data,
+        public: bool,
+    ) -> Option<Self> {
         let Data::Function(f) = value else {
             return None;
         };
@@ -64,6 +70,7 @@ impl Declaration {
             syntax: item.green().into_owned(),
             name: name.into(),
             recursive: f.recursive.get(),
+            public,
             params,
             reads,
         })

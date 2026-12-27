@@ -362,3 +362,52 @@ fn dependent_or_recursive_insertions_keep_the_full_solver_group() {
         assert_eq!(s.previous.edges.as_ref().unwrap()[0].len(), 2);
     }
 }
+
+#[test]
+fn a_retained_header_uses_the_last_successful_visibility_and_order() {
+    let mut src = "our a x = x\nsay (café 0)\nmy café x = a x\nour tail y = false".to_owned();
+    let mut s = initial(&src);
+    for (from, to, line, labels) in [
+        (
+            "my café",
+            "our café",
+            "my hid z = 2\n",
+            vec!["a", "café", "tail"],
+        ),
+        (
+            "our café",
+            "my café",
+            "our été z = 3\n",
+            vec!["a", "été", "tail"],
+        ),
+    ] {
+        assert_eq!(change(&mut s, &mut src, from, to), "0\n");
+        let at = src.find("say").unwrap();
+        let old = s.previous.entries.len();
+        let bad = "our broken z = missing z\n";
+        assert!(s.inspect_edit(at..at, bad).is_err());
+        assert!(s.matches_source(&src));
+        Deferred::take_counts();
+        let (image, report) = s.inspect_edit(at..at, line).unwrap();
+        assert_eq!(Deferred::take_counts().0, old);
+        src.insert_str(at, line);
+        let (full, expected) = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.as_str().into())
+            .unwrap();
+        assert_eq!(report, expected);
+        assert_eq!(
+            image
+                .schemes()
+                .iter()
+                .map(|(s, _)| s.as_str())
+                .collect::<Vec<_>>(),
+            labels
+        );
+        assert_eq!(assert_output(&image, &full), "0\n");
+        let snap = &s.previous;
+        snap.names
+            .borrow()
+            .check_table(&snap.surface.as_ref().unwrap().1.root);
+    }
+}

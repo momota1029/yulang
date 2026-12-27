@@ -7,8 +7,25 @@ use super::*;
 
 type Names = smallvec::SmallVec<[String; 1]>;
 type Published<'a> = smallvec::SmallVec<[(String, std::borrow::Cow<'a, str>); 1]>;
-// A deferred function publishes its labels without opening a runtime value.
-pub(super) type Headers<'a> = Vec<Option<(Published<'a>, Option<Data>)>>;
+// A verified insertion only needs an ordinary header for the new
+// statement. Retained declarations already have slots in Deferred.
+pub(super) struct Headers<'a> {
+    start: usize,
+    entries: Vec<Option<(Published<'a>, Data)>>,
+}
+
+impl<'a> Headers<'a> {
+    pub(super) fn take(&mut self, i: usize) -> Option<(Published<'a>, Data)> {
+        self.entries.get_mut(i.checked_sub(self.start)?)?.take()
+    }
+
+    pub(super) fn definitions(&self) -> impl Iterator<Item = &Rc<bindings::Definition>> {
+        self.entries
+            .iter()
+            .flatten()
+            .filter_map(|(_, value)| value.row_definition())
+    }
+}
 
 // Expression and operation patterns use distinct path-tail nodes.
 // Split both at the final member, preserving the full companion path.
@@ -420,16 +437,20 @@ impl<'link> Driver<'link> {
         mut revision: Option<(&mut rows::Revision<'old>, &Node)>,
         mut editor: Option<&mut rows::CheckedHeaders>,
     ) -> Check<(Headers<'link>, bool)> {
-        let mut headers = Vec::with_capacity(items.len());
         let mut entry_literals = Vec::new();
         let mut has_initializers = false;
-        if let Some((rev, _)) = &revision
+        let positions = if let Some((rev, _)) = &revision
             && editor.is_none()
-            && let Some(slots) = rev.deferred(self, items)
+            && let Some((i, slots)) = rev.deferred(self, items)
             && self.open_methods().next().is_none()
         {
             self.deferred = Some(slots);
-        }
+            i..i + 1
+        } else {
+            0..items.len()
+        };
+        let start = positions.start;
+        let mut headers = Vec::with_capacity(positions.len());
         let hint = if self.deferred.is_some() {
             1
         } else {
@@ -439,15 +460,8 @@ impl<'link> Driver<'link> {
         };
         self.globals.names.reserve(hint);
         let mut open = Vec::with_capacity(hint);
-        for (i, item) in items.iter().enumerate() {
-            if let Some((name, key)) = self.deferred.as_ref().and_then(|f| f.header(i)) {
-                let mut published = Published::new();
-                if exports::public(item) {
-                    published.push((name.to_owned(), key.into()));
-                }
-                headers.push(Some((published, None)));
-                continue;
-            }
+        for i in positions {
+            let item = &items[i];
             if let Some(name) = super::super::yumark::anchor_name(item) {
                 let at = link.at(i);
                 let key = at.declaration_key(&name);
@@ -460,7 +474,7 @@ impl<'link> Driver<'link> {
                     item,
                 )?;
                 self.globals.insert(key.into_owned(), value.clone());
-                headers.push(Some((label.into_iter().collect(), Some(value))));
+                headers.push(Some((label.into_iter().collect(), value)));
                 continue;
             }
             if item.kind() != K::BindingStatement {
@@ -468,15 +482,16 @@ impl<'link> Driver<'link> {
                 continue;
             }
             let at = link.at(i);
-            let (names, value) = if modules::function(item) {
+            let (names, value, public) = if modules::function(item) {
+                let public = exports::public(item);
                 let (name, value) = match (editor.as_deref_mut(), revision.as_mut()) {
                     (Some(pass), _) => pass.binding(self, i, item),
-                    (_, Some((rev, _))) => rev.binding(self, i, item),
+                    (_, Some((rev, _))) => rev.binding(self, i, item, public),
                     _ => self.binding(&mut Env::at(Some(i)), item, None),
                 }
                 .map_err(|e| link.locate(item, e))?;
-                (smallvec::smallvec![name], value)
-            } else if let Some(literal) = self
+                (smallvec::smallvec![name], value, public)
+            } else if let Some((names, value)) = self
                 .linked_literal(item)
                 .map_err(|e| link.locate(item, e))?
             {
@@ -485,7 +500,7 @@ impl<'link> Driver<'link> {
                 if editor.is_some() && matches!(link.source_of(item), Some(None)) {
                     entry_literals.push((i, item.clone()));
                 }
-                literal
+                (names, value, exports::public(item))
             } else {
                 has_initializers = true;
                 headers.push(None);
@@ -497,12 +512,12 @@ impl<'link> Driver<'link> {
             }
             for name in names {
                 let key = at.declaration_key(&name);
-                if let Some(label) = exports::public_name(item, name, at) {
+                if let Some(label) = exports::public_name(public, name, at) {
                     published.push((label, key.clone()));
                 }
                 self.globals.insert(key.into_owned(), value.clone());
             }
-            headers.push(Some((published, Some(value))));
+            headers.push(Some((published, value)));
         }
         // Local methods can call these functions and vice versa. The
         // receiver decides the method edge during the ordinary SCC solve.
@@ -524,7 +539,13 @@ impl<'link> Driver<'link> {
         } else {
             self.infer_linked_rows(&open, linked_waits)?;
         }
-        Ok((headers, has_initializers))
+        Ok((
+            Headers {
+                start,
+                entries: headers,
+            },
+            has_initializers,
+        ))
     }
 
     // Use the same scalar literal classification as the ordered path.

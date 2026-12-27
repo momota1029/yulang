@@ -38,9 +38,7 @@ impl Driver<'_> {
         headers: &linked::Headers<'_>,
     ) -> HashMap<usize, Vec<Rc<Definition>>> {
         let pending: Vec<_> = headers
-            .iter()
-            .flatten()
-            .filter_map(|(_, v)| v.as_ref()?.row_definition())
+            .definitions()
             .filter(|f| f.inferred.get().is_none())
             .collect();
         if pending.is_empty() {

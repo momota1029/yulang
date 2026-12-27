@@ -93,6 +93,7 @@ impl Revision<'_> {
         d: &mut Driver<'_>,
         i: usize,
         item: &Node,
+        public: bool,
     ) -> Check<(String, Data)> {
         let input = &mut self.next.declarations;
         // The old slots remain read-only until the entire check succeeds.
@@ -121,7 +122,7 @@ impl Revision<'_> {
         if self.reuse_front
             && let Some(slot) = slot
         {
-            let saved = Declaration::record(item, &name, &value).map(Rc::new);
+            let saved = Declaration::record(item, &name, &value, public).map(Rc::new);
             if slot < input.0.len() {
                 input.0[slot] = saved;
             } else if saved.is_some() {

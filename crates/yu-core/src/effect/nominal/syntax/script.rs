@@ -1335,6 +1335,9 @@ impl Prelude {
             revision.as_deref_mut().map(|r| (r, &root)),
             editor,
         )?;
+        if let Some(slots) = &d.deferred {
+            public.reserve(slots.public_count() + 1);
+        }
         let mut cast_headers = cast_headers.into_iter();
         // A declaration-only library has no cuts to schedule. Test
         // discovery also records lexical reads during this traversal.
@@ -1362,14 +1365,22 @@ impl Prelude {
                 continue;
             }
             let position = Some(i);
-            if let Some((labels, value)) = headers.get_mut(i).and_then(Option::take) {
+            if let Some(header) = d.deferred.as_ref().and_then(|slots| slots.header(i)) {
+                // Deferred only admits flat, independent function insertions.
+                // Publish in source order without opening the retained body.
+                if header.public {
+                    public.push((header.name().to_owned(), exports::Export::Deferred(i)));
+                }
+                continue;
+            }
+            if let Some((labels, value)) = headers.take(i) {
                 if has_initializers
-                    && let Some(f) = value.as_ref().and_then(Data::row_definition)
+                    && let Some(f) = value.row_definition()
                     && f.inferred.get().is_none()
                 {
                     deferred.push(f.clone());
                 }
-                if let Some(Data::Function(f)) = &value
+                if let Data::Function(f) = &value
                     && f.erased().is_some()
                 {
                     group.push(f.clone());
@@ -1380,12 +1391,7 @@ impl Prelude {
                     if !plain && scope.external_value(i, &key) {
                         external.insert(label.clone());
                     }
-                    let export = if value.is_none() {
-                        exports::Export::Deferred(i)
-                    } else {
-                        exports::Export::Global(key)
-                    };
-                    public.push((label, export));
+                    public.push((label, exports::Export::Global(key)));
                 }
                 continue;
             }
@@ -1428,9 +1434,10 @@ impl Prelude {
                 let at = scope.at(i);
                 let mut bindings = env.names.into_iter().collect::<Vec<_>>();
                 bindings.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+                let visible = exports::public(item);
                 for (name, value) in bindings {
                     let key = at.binding_key(&name);
-                    if let Some(label) = exports::public_name(item, name, at) {
+                    if let Some(label) = exports::public_name(visible, name, at) {
                         if !plain && scope.external_value(i, &key) {
                             external.insert(label.clone());
                         }

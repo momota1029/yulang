@@ -51,12 +51,8 @@ impl Data {
     }
 }
 
-pub(in super::super) fn public_name(
-    item: &Node,
-    name: String,
-    at: modules::At<'_>,
-) -> Option<String> {
-    if name == "_" || !public(item) {
+pub(super) fn public_name(visible: bool, name: String, at: modules::At<'_>) -> Option<String> {
+    if name == "_" || !visible {
         return None;
     }
     if at.link.flat {
