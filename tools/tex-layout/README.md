@@ -74,7 +74,12 @@ jsclasses の見出しは本文や数式のフォントを変えずに拡大す�
 
 ## 寸法表の再生成
 
-`metrics.py` は TeX Live の `kpsewhich` を使って Computer Modern と newtx の TFM を読み、数式と欧文の寸法表を再生成する。newtx の検算には `ntxmi`、`ntxsy`（いずれも本文・7pt・5pt 用）と `ntxmia` が必要になる。通常のビルドには生成済みの表を使う。
+`metrics.py` は TeX Live の `kpsewhich` を使って Computer Modern、Euler Fraktur、RSFS、newtx の TFM を読み、数式と欧文の寸法表を再生成する。newtx の検算には `ntxmi`、`ntxsy`（いずれも本文・7pt・5pt 用）と `ntxmia` が必要になる。通常のビルドには生成済みの表を使う。
+
+TeX 原稿の `cal(X)`、`scr(X)`、`frak(X)` にはそれぞれ別の寸法を使う。
+`scr` は RSFS の 10・7・5 ポイント用の寸法と STIX Two Math の字形を組み合わせる。
+`frak` は Euler Fraktur の寸法と本文の数式フォントを使う。実際の字形は元の TeX と異なる。
+数式中のコンマ、ピリオド、斜線の前後は文字の組み合わせと添字の大きさに応じて調整する。
 
 Beamer の `-newtx` 指定では欧文・ギリシャ文字と一部の記号に newtxmath の寸法を使う。字形は STIX Two Math なので、輪郭や対応外の記号まで同じになるわけではない。STIX Two Math を利用できない場合は通常の数式書体で組む。
 

@@ -5,6 +5,7 @@ use std::fmt::Write;
 pub(super) enum Group {
     Same,
     Spaced,
+    Quote(&'static str),
     Float(&'static str),
 }
 
@@ -36,6 +37,15 @@ impl Group {
         }
         match mode {
             "same" => return Ok(Self::Same),
+            "quote" | "quotation" => {
+                let env = if mode == "quote" {
+                    "quote"
+                } else {
+                    "quotation"
+                };
+                write!(out, "\n\\begin{{{env}}}").unwrap();
+                return Ok(Self::Quote(env));
+            }
             "float" | "centered" => {
                 out.push_str(SKIP);
                 return Ok(Self::Spaced);
@@ -78,6 +88,7 @@ impl Group {
         match self {
             Self::Same => {}
             Self::Spaced => out.push_str(SKIP),
+            Self::Quote(env) => writeln!(out, "\n\\end{{{env}}}").unwrap(),
             Self::Float(env) => {
                 if !out.ends_with('\n') {
                     out.push('\n');

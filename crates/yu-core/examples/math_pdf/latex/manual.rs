@@ -235,12 +235,44 @@ impl List {
                     )
                     .unwrap();
                 }
+                let mut itemsep = None;
+                if matches!(part.family, "compact-references" | "named-references") {
+                    let (gap, name) = part
+                        .name
+                        .split_once(' ')
+                        .ok_or("missing bibliography label")?;
+                    itemsep = Some(
+                        gap.parse::<f32>()
+                            .ok()
+                            .filter(|n| (0.0..=72.).contains(n))
+                            .ok_or("invalid bibliography item separation")?,
+                    );
+                    if !name.is_empty() {
+                        let label = index.label(name, "section", "")?;
+                        writeln!(out, r"\phantomsection{label}").unwrap();
+                        writeln!(
+                            out,
+                            r"\pdfbookmark[1]{{{}}}{{nav-{}}}",
+                            escape(&part.text)?,
+                            index.label_key(name)
+                        )
+                        .unwrap();
+                    }
+                    if part.family == "compact-references"
+                        && page.is_some_and(|p| p.compact_bibliography())
+                    {
+                        out.push_str("\\compactreferences\n");
+                    }
+                }
                 writeln!(
                     out,
                     r"\begin{{thebibliography}}{{{}}}",
                     escape(&widest.text)?
                 )
                 .unwrap();
+                if let Some(n) = itemsep {
+                    writeln!(out, r"\setlength{{\itemsep}}{{{n}pt}}").unwrap();
+                }
                 if part.family == "bibliography" {
                     out.push_str(match part.name {
                         "left" => "\\raggedright\n",
@@ -287,8 +319,8 @@ impl List {
             *rest = tail;
             return Ok(true);
         }
-        // Only consume a complete, bracketed list of known keys. Other
-        // punctuation, locators and standalone bibrefs stay inline.
+        // Only consume a complete, bracketed list of known keys. Keep
+        // its optional locator (including inline math) on the live cite.
         let mut names = Vec::new();
         let mut cursor = *rest;
         while let [target, after, tail @ ..] = cursor {
@@ -304,10 +336,31 @@ impl List {
                 *rest = tail;
                 return Ok(true);
             }
-            if !text(after, ", ") {
-                break;
+            if text(after, ", ") && tail.first().is_some_and(|s| s.kind == "ref") {
+                cursor = tail;
+                continue;
             }
-            cursor = tail;
+            if after.kind == "text"
+                && let Some(prefix) = after.text.strip_prefix(", ")
+            {
+                let count = tail
+                    .iter()
+                    .take_while(|s| matches!(s.kind, "text" | "inline" | "glue") && !text(s, "]"))
+                    .count();
+                if tail.get(count).is_some_and(|s| text(s, "]")) {
+                    let mut note = escape(prefix)?;
+                    note.push_str(&super::take_text(&mut &tail[..count], index)?);
+                    if !note.is_empty() {
+                        if note.contains(']') {
+                            note = format!("{{{note}}}");
+                        }
+                        write!(out, r"\cite[{note}]{{{}}}", names.join(",")).unwrap();
+                        *rest = &tail[count + 1..];
+                        return Ok(true);
+                    }
+                }
+            }
+            break;
         }
         Ok(false)
     }
@@ -330,6 +383,13 @@ mod tests {
         assert!(out.contains(r"\begin{thebibliography}{A\&B}"));
         assert!(out.contains(r"\bibitem{other}"));
         assert!(out.contains(r"\bibitem[A\&B]{first}"));
+        let located = input.replacen(
+            "bib-other\n|\ntext 1 \n\n|]\n",
+            "bib-other\n|\ntext 1 \n\n|, 補題[2]\ntext 1 \n\n|]\n",
+            1,
+        );
+        let out = export(&located).unwrap();
+        assert!(out.contains(r"\cite[{補題[2]}]{first,other}"), "{out}");
         for (align, command) in [
             ("left", r"\raggedright"),
             ("right", r"\raggedleft"),

@@ -4,6 +4,72 @@ use super::super::{Index, Span, take_text};
 use super::{ArticlePage, Metrics};
 use std::fmt::Write;
 
+// A lecture title and its byline are separate paragraphs. TeX chooses
+// the baseline at \par, while the paragraph's font is still active.
+// Lift only shared attributes. Preserve mixed runs and explicit sizes.
+fn title_line(spans: &mut &[Span], index: &mut Index) -> super::super::Tex {
+    let count = spans
+        .iter()
+        .take_while(|p| matches!(p.kind, "text" | "inline" | "glue"))
+        .count();
+    let line = &spans[..count];
+    let plain = |p: &&Span| p.kind != "glue";
+    if let Some(first) = line.iter().find(plain)
+        && let Some(size) = super::super::named_size(first, index)
+        && line
+            .iter()
+            .filter(plain)
+            .all(|p| super::super::named_size(p, index) == Some(size))
+        && spans
+            .get(count)
+            .is_none_or(|p| matches!(p.kind, "statement-end" | "paragraph"))
+    {
+        let bold = line.iter().filter(plain).all(|p| p.family == "tex-strong");
+        let ink = first.article_ink.filter(|&rgb| {
+            line.iter()
+                .filter(plain)
+                .all(|p| p.article_ink == Some(rgb))
+        });
+        let mut runs = line.to_vec();
+        let mut result = format!(r"{{\{size}");
+        if bold {
+            result.push_str(r"\bfseries\gtfamily");
+        }
+        if let Some([r, g, b]) = ink {
+            write!(result, r"\color[RGB]{{{r},{g},{b}}}").unwrap();
+        }
+        for p in &mut runs {
+            if p.kind != "glue" {
+                p.article_size = None;
+                if ink.is_some() {
+                    p.article_ink = None;
+                }
+                if bold {
+                    p.family = "";
+                }
+            }
+        }
+        let text = take_text(&mut runs.as_slice(), index)?;
+        *spans = &spans[count..];
+        // The final group ends before \end{center} ends the paragraph.
+        let end = match *spans {
+            [gap, next, ..]
+                if gap.family == "layout"
+                    && gap.name.starts_with("gap ")
+                    && next.name == "center" =>
+            {
+                r"\par"
+            }
+            [next, ..] if next.family == "layout" && next.name == "center" => r"\par",
+            _ => "",
+        };
+        write!(result, r" {text}{end}}}").unwrap();
+        Ok(result)
+    } else {
+        Ok(format!("{}\\par", take_text(spans, index)?))
+    }
+}
+
 // XeTeX has no jcharwidowpenalty. Preserve the pTeX preference for
 // keeping at least two Japanese letters before the final full stop.
 impl ArticlePage {
@@ -148,15 +214,20 @@ impl ArticlePage {
         let is_role =
             |p: &Span, kind: &str| p.kind == "paragraph" && p.family == "layout" && p.name == kind;
         match name {
-            "center" => {
+            "center" | "center-headline" => {
                 if self.is_native() {
+                    let title = name == "center-headline";
                     out.push_str("\n\\begin{center}\n");
                     loop {
-                        let text = take_text(spans, index)?;
+                        let text = if title {
+                            title_line(spans, index)?
+                        } else {
+                            take_text(spans, index)?
+                        };
                         out.push_str(&text);
                         match *spans {
                             [next, tail @ ..] if is_role(next, "center") => {
-                                out.push_str("\\par\n");
+                                out.push_str(if title { "\n" } else { "\\par\n" });
                                 *spans = tail;
                             }
                             [gap, next, tail @ ..]
@@ -166,7 +237,11 @@ impl ArticlePage {
                                     && is_role(next, "center") =>
                             {
                                 let gap = self.unscaled(super::gap(gap.name)?);
-                                writeln!(out, r"\\[{gap:.4}bp]").unwrap();
+                                if title {
+                                    writeln!(out, "\n\\vspace{{{gap:.4}bp}}").unwrap();
+                                } else {
+                                    writeln!(out, r"\\[{gap:.4}bp]").unwrap();
+                                }
                                 *spans = tail;
                             }
                             _ => break,
@@ -327,6 +402,33 @@ mod tests {
         assert!(tex.contains(r"CJKglue={\hskip 0pt plus .1em minus .01em\relax}"));
         assert!(tex.contains(r"\tolerance=1000"));
         assert!(!sample("Text only.").contains(r"\tolerance=1000"));
+    }
+
+    #[test]
+    fn quoted_paragraphs_close_together_before_the_next_heading() {
+        let body = concat!(
+            "statement-end 1 layout\ngroup quote\n|\n",
+            "statement-end 1 layout\nend-size 9\n|\n",
+            "paragraph 1 \n\n|\ntext 1 tex-strong\n\n|概要\nglue 1 \n\n|1000 0 0 1 0 0 1\n",
+            "text 1 \n\n|最初の段落。\nparagraph 1 \n\n|\ntext 1 \n\n|続き。\n",
+            "statement-end 1 layout\nendgroup\n|\n",
+            "paragraph 1 layout\nunit-short 付録\n|\nsection 1 section\napp\n|記号と式\n",
+        );
+        for env in ["quote", "quotation"] {
+            let input = format!(
+                "{PAGE}{}",
+                body.replace("group quote", &format!("group {env}"))
+            );
+            let tex = export(&input).unwrap();
+            let (before, after) = tex.split_once(&format!(r"\end{{{env}}}")).unwrap();
+            assert_eq!(before.matches(&format!(r"\begin{{{env}}}")).count(), 1);
+            assert!(
+                before.contains(r"\textbf{概要}\quad 最初の段落。") && before.contains("続き。"),
+                "{tex}"
+            );
+            assert!(after.contains(r"\section*{記号と式}"), "{tex}");
+            assert!(export(&input.replace("endgroup", "group same")).is_err());
+        }
     }
 
     #[test]

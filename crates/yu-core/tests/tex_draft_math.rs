@@ -1048,9 +1048,12 @@ a\thinspace()b\medspace()c\thickspace()d\enspace()e\quad()f\qquad()g
     );
     assert!(latex.contains("A~B and A B and A"), "{latex}");
     assert_eq!(latex.matches("A~B").count(), 1, "{latex}");
-    for width in ["0.167", "0.222", "0.278", "0.5", "1", "2"] {
-        assert!(latex.contains(&format!("\\hspace{{{width}em}}")), "{latex}");
-    }
+    // Fixed spaces use their ordinary LaTeX commands. The space after
+    // a control word is a delimiter, leaving the following letter intact.
+    assert!(
+        latex.contains(r"a\,b\:c\;d\enspace e\quad f\qquad g"),
+        "{latex}"
+    );
 }
 
 #[test]

@@ -197,6 +197,8 @@ pub(super) fn heading(
     page: Option<&ArticlePage>,
 ) -> Result<(&'static str, &'static str), String> {
     let (kind, star) = match role {
+        Some("unit-short") => ("unit-short", "*"),
+        Some(v) if v.starts_with("unit-short ") => ("unit-short", "*"),
         Some(v) => v.strip_suffix("-star").map_or((v, ""), |name| (name, "*")),
         None => ("", ""),
     };
@@ -234,6 +236,7 @@ pub(super) fn gap(name: &str) -> Result<f32, String> {
 
 pub(super) fn layout_marker(
     name: &str,
+    spans: &mut &[Span],
     page: Option<&ArticlePage>,
     out: &mut String,
     noindent: &mut bool,
@@ -245,13 +248,14 @@ pub(super) fn layout_marker(
         "clear" => out.push_str("\n\\clearpage\n"),
         "thispage plain" => out.push_str("\\thispagestyle{plain}\n"),
         "thispage empty" => out.push_str("\\thispagestyle{empty}\n"),
-        _ => return class_marker(name, page, out, noindent),
+        _ => return class_marker(name, spans, page, out, noindent),
     }
     Ok(true)
 }
 
 fn class_marker(
     name: &str,
+    spans: &mut &[Span],
     page: Option<&ArticlePage>,
     out: &mut String,
     noindent: &mut bool,
@@ -304,21 +308,32 @@ fn class_marker(
             let (size, gap) = name[5..]
                 .split_once(' ')
                 .ok_or("invalid body size and spacing")?;
-            let gap = gap
-                .parse::<u32>()
-                .ok()
-                .filter(|&n| n <= 144001)
-                .ok_or("invalid paragraph spacing")?;
-            let skip = if gap == 0 {
-                page.parskip
-            } else {
-                page.unscaled((gap - 1) as f32 / 1000.)
-            };
             out.push_str("\n\\par");
             page.font(out, size)?;
-            writeln!(out, r"\setlength{{\parskip}}{{{skip:.5}bp}}").unwrap();
+            out.push('\n');
+            page.set_parskip(out, gap)?;
         }
-        _ if name.starts_with("end-size ") => page.font(out, &name[9..])?,
+        _ if name.starts_with("end-size ") => {
+            let size = &name[9..];
+            page.font(out, size)?;
+            // A size chosen before \par also governs the next paragraph
+            // when body_font immediately selects the same size.
+            if let [next, tail @ ..] = *spans
+                && next.kind == "statement-end"
+                && next.family == "layout"
+                && let Some((n, gap)) = next
+                    .name
+                    .strip_prefix("body ")
+                    .and_then(|s| s.split_once(' '))
+                && n == size
+            {
+                out.push_str("\\par\n");
+                page.set_parskip(out, gap)?;
+                *spans = tail;
+            } else {
+                out.push(' ');
+            }
+        }
         _ => return Ok(false),
     }
     Ok(true)
@@ -480,7 +495,21 @@ impl ArticlePage {
             xe: self.xe,
         }
     }
-    fn font(&self, out: &mut String, size: &str) -> Result<(), String> {
+    fn set_parskip(&self, out: &mut String, gap: &str) -> Result<(), String> {
+        let gap = gap
+            .parse::<u32>()
+            .ok()
+            .filter(|&n| n <= 144001)
+            .ok_or("invalid paragraph spacing")?;
+        let skip = if gap == 0 {
+            self.parskip
+        } else {
+            self.unscaled((gap - 1) as f32 / 1000.)
+        };
+        writeln!(out, r"\setlength{{\parskip}}{{{skip:.5}bp}}").unwrap();
+        Ok(())
+    }
+    pub(super) fn font(&self, out: &mut String, size: &str) -> Result<(), String> {
         let n = size
             .parse::<u8>()
             .ok()
@@ -489,7 +518,7 @@ impl ArticlePage {
         if self.is_native()
             && let Some(name) = size_command(n)
         {
-            write!(out, r"\{name} ").unwrap();
+            write!(out, r"\{name}").unwrap();
             return Ok(());
         }
         if self.skips.is_some() && self.jsclasses() {
@@ -523,7 +552,7 @@ impl ArticlePage {
         let (size, leading) = self.font_metrics().font(n);
         write!(
             out,
-            r"\fontsize{{{size:.5}bp}}{{{:.5}bp}}\selectfont ",
+            r"\fontsize{{{size:.5}bp}}{{{:.5}bp}}\selectfont",
             leading / self.spread
         )
         .unwrap();

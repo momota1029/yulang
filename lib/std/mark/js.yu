@@ -454,7 +454,7 @@ my numeric_label(p: span) =
         case builtin::str_decimals [p.content]:
             [_] -> p.content.len
             _ -> 0
-my bibliography_rows(body: rows) =
+my bibliography_rows(body: rows, sep: float) =
     my xs = body.items
     my $width = 0
     for p in xs:
@@ -470,7 +470,8 @@ my bibliography_rows(body: rows) =
         if n > 0 and $paragraph > (-1) and i > 0 and i+1 < builtin::length xs and xs[i-1].content == "[" and xs[i+1].content == "] ":
             my at = $paragraph
             my start = $out[at]
-            &out[at] = structural ("bib-entry "+$width.show+" "+n.show) start
+            my gap = if sep < 0.0: "" else: " " + sep.show
+            &out[at] = structural ("bib-entry "+$width.show+" "+n.show+gap) start
             &paragraph = 0-1
             &close = i+1
         if $close == i:
@@ -479,22 +480,47 @@ my bibliography_rows(body: rows) =
             &out = $out + [bracket,gap]
         else: &out = $out + [p]
     rows {items:$out,}
-pub reference_section({compact=false, align = "auto"}, title: str, d: _ -> [typography] rows) =
+my reference_body compact align (head:rows) (list:rows) title sep enter leave =
     my tag = if compact: "sub-star" else: "section-star"
-    my head = heading 1 "" title
     my parts = head.items.map: \h ->
         if h.kind == "division": section_span tag true h
         else: h
-    my list = fragment d
     if print_flow and not compact:
         case head.items:
             [p,h,w,k] ->
                 my anchor = span {font:h.font,kind:"reference-title",content:"",target:h.target}
                 my text = span {font:h.font,kind:"text",content:title,target:cite "" ""}
-                my intro = rows {items:[structural "reference-heading" p,anchor,text,w,k],}
-                reference_rows align title intro (bibliography_rows list)
+                my intro = rows {items:[structural "reference-heading" p]+enter+[anchor,text,w,k]+leave,}
+                reference_rows align title intro (bibliography_rows list sep)
             _ -> reference_rows align title head list
-    else: reference_rows align title (styled_block tag (rows {items:parts,})) list
+    else:
+        my entries = if print_flow and not (sep < 0.0): bibliography_rows list sep else: list
+        my intro = case parts:
+            [p,..rest] -> rows {items:[p]+enter+rest+leave,}
+            _ -> head
+        reference_rows align title (styled_block tag intro) entries
+pub reference_section({compact=false, align = "auto"}, title: str, d: _ -> [typography] rows) =
+    reference_body compact align (heading 1 "" title) (fragment d) title (-1.0) [] []
+// A bookmark on the bibliography is an editable heading, complete
+// with the same key used by page links, the source map and the footer.
+pub bibliography_section({compact=false, itemsep=0.0}, d: _ -> [typography] rows) =
+    my body = fragment d
+    my render (p:span) (h:span) w k rest enter leave =
+        if not (p.kind == "paragraph" and h.kind == "division"):
+            builtin::abort "expected a bibliography heading"
+        else if editor_latex:
+            my style = if compact: "compact-references" else: "named-references"
+            my mark = cite style (itemsep.show + " " + h.target.name)
+            my boundary kind = span {font:standard,kind:kind,content:h.content,target:mark}
+            rows {items:[boundary "references-start"]+rest+[boundary "references-end"],}
+        else:
+            reference_body compact "auto" (rows {items:[p,h,w,k],}) (rows {items:rest,}) h.content itemsep enter leave
+    case body.items:
+        [p,a,h,w,k,b,..rest] ->
+            if a.kind == "enter" and b.kind == "leave": render p h w k rest [a] [b]
+            else: render p a h w ([k,b]+rest) [] []
+        [p,h,w,k,..rest] -> render p h w k rest [] []
+        _ -> builtin::abort "expected a bibliography heading"
 pub unlisted(name: str, d: _ -> [typography] rows) =
     my body = fragment d
     my parts = body.items.map: \h ->
@@ -504,7 +530,22 @@ pub unlisted(name: str, d: _ -> [typography] rows) =
 pub marked(name: str, d: _ -> [typography] rows) = styled_block ("unit " + name): fragment d
 pub boxed_text(d: _ -> [typography] rows) = styled_block "box": fragment d
 pub first_page(d: _ -> [typography] rows) = styled_block "unit-first": fragment d
-pub quote(n: int, d: _ -> [typography] rows) = styled_block "quote": paragraph(with_size(fragment d,n),para {align:"auto",indent:0,before:6})
+my quoted(tag: str, n: int, d: _ -> [typography] rows) =
+    if editor_latex:
+        my size = if n == 10: [] else: [cue ("end-size " + n.show)]
+        paragraph_group(tag, rows {items:size + fragment(d).items,})
+    else:
+        my body = paragraph(with_size(fragment d,n),para {align:"auto",indent:0,before:6})
+        my $parts = body.items
+        my $kind = tag
+        for i in 0..<(builtin::length body.items):
+            my p = body.items[i]
+            if p.kind == "paragraph":
+                &parts[i] = structural $kind p
+                &kind = tag + " next"
+        rows {items:$parts,}
+pub quote = quoted "quote"
+pub quotation = quoted "quotation"
 pub summary_block(kind: str, d: _ -> [typography] rows) = styled_block kind: fragment d
 pub abstract({name = "Abstract"}, d: _ -> [typography] _) =
     if editor_latex:

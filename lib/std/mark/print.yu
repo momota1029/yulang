@@ -162,6 +162,8 @@ pub center(d: _ -> [typography] rows) =
     my parts = body.items.map: \p ->
         if p.kind == "paragraph" and not (p.target.family == "layout"):
             span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" "center"}
+        else if editor_latex and p.kind == "paragraph" and p.target.name == "headline":
+            span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" "center-headline"}
         else: p
     rows {items:parts,}
 pub missing(kind: str, key: str) =

@@ -225,6 +225,7 @@ pub struct BlockStyle {
     runin: bool,
     noindent: bool,
     new_par: bool,
+    quote_next: bool,
     ams_first: bool,
     ams_row: bool,
     // Some(true) starts a listing, Some(false) continues one.
@@ -242,6 +243,8 @@ pub struct BlockStyle {
     pub(super) side: Option<f32>,
     pub(super) left_only: bool,
     pub(super) hanging: bool,
+    bib_sep: Option<f32>,
+    bib_width: Option<(u8, u8)>,
     pub(super) quad: f32,
     pub(super) indent: Option<f32>,
 }
@@ -825,19 +828,26 @@ impl Layout {
                 return Ok(());
             }
             "bib-entry" => {
-                let js = self.style.as_ref().ok_or("bibliography without a class")?;
+                self.style.as_ref().ok_or("bibliography without a class")?;
                 let digits = |s: &str| s.parse::<u8>().ok().filter(|v| (1..=8).contains(v));
-                let (widest, label) = text
-                    .split_once(' ')
-                    .and_then(|(a, b)| Some((digits(a)?, digits(b)?)))
+                let mut fields = text.split_ascii_whitespace();
+                let (widest, label) = fields
+                    .next()
+                    .and_then(digits)
+                    .zip(fields.next().and_then(digits))
                     .filter(|(a, b)| a >= b)
                     .ok_or("invalid bibliography number width")?;
-                // \settowidth\labelwidth{[99]} plus jsclasses' 0.5zw
-                // separation. A single digit shifts by one digit width.
-                b.side = Some((5. / 9. + 0.5 * f32::from(widest)) * js.em + 0.5 * js.zw);
+                if let Some(n) = fields.next() {
+                    let sep = n
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|v| (0.0..=72.).contains(v) && fields.next().is_none())
+                        .ok_or("invalid bibliography item spacing")?;
+                    b.bib_sep = Some(sep * PT);
+                }
+                b.bib_width = Some((widest, label));
                 b.left_only = true;
                 b.hanging = true;
-                b.indent = Some(0.5 * f32::from(widest - label) * js.em);
                 Role::Body
             }
             "list-next" => {
@@ -855,7 +865,13 @@ impl Layout {
             "caption" => Role::Caption,
             "long-caption" => Role::LongCaption,
             "center" => Role::Center,
-            "quote" => Role::Quote,
+            "quote" | "quotation" => {
+                b.quote_next = text == "next";
+                if name == "quotation" {
+                    b.indent = self.style.as_ref().map(|js| js.indent);
+                }
+                Role::Quote
+            }
             "unit-first" => {
                 b.first_unit = true;
                 b.short_rule = true;
@@ -1086,6 +1102,25 @@ impl Layout {
             }
             b.size = current_size;
             b.parskip = parskip;
+            if let Some((widest, label)) = b.bib_width {
+                // \settowidth measures the sample in the current Roman
+                // face. The class set \labelsep to 0.5zw at document size.
+                let ratio = relative_size(b.size).0;
+                let em = js.latin_size(js.em * ratio);
+                let design = if js.fixed_design {
+                    10. * ratio
+                } else {
+                    em / PT
+                };
+                let (bracket, digit) = match design.round() as u8 {
+                    8 => (0.295143, 0.531258),
+                    9 => (0.285492, 0.5138855),
+                    12.. => (0.271988, 0.489578),
+                    _ => (0.277779, 0.500002),
+                };
+                b.side = Some((2. * bracket + digit * f32::from(widest)) * em + 0.5 * js.zw);
+                b.indent = Some(digit * f32::from(widest - label) * em);
+            }
             b.enabled = true;
             b.italic = fonts.italic;
             b.mono = fonts.mono;
@@ -1261,8 +1296,13 @@ impl Layout {
                 counter = 0;
             }
             if b.role == Role::Quote {
-                b.side = Some((3. * js.zw).min(js.width * 0.2));
+                // jsclasses uses a list with zero right margin and parsep.
+                let left = if js.columns { 2. } else { 3. };
+                b.side = Some((left * js.zw).min(js.width * 0.2));
                 b.left_only = true;
+                if b.noindent {
+                    b.indent = None;
+                }
                 p.block.indent = 0;
             }
             if b.centered && b.role == Role::Body {
@@ -1587,7 +1627,8 @@ impl PageStyle {
                 _ => body_pitch,
             }
         };
-        let small = n == 9 || role == Quote && p.runs.first().is_some_and(|r| r.size == Some(9.));
+        let small = baseline_size == 9
+            || role == Quote && p.runs.first().is_some_and(|r| r.size == Some(9.));
         p.composition.quad = if small {
             self.latin_size(self.em * 0.9) * 1.027771
         } else if role == Headline {
@@ -1619,12 +1660,13 @@ impl PageStyle {
         }
         let old = std::mem::take(&mut p.runs);
         let mut index = vec![];
+        let mut label_space = p.composition.hanging;
         for (i, r) in old.iter().enumerate() {
             index.push(p.runs.len());
             let n = r.size.unwrap_or(self.unit);
             let ratio = if let Some(points) = r.points {
                 points.size * unit / self.em
-            } else if role == Index {
+            } else if role == Index || (role == Sub && p.composition.starred) {
                 factor
             } else if matches!(
                 role,
@@ -1709,7 +1751,10 @@ impl PageStyle {
                 p.runs.push(Run {
                     face,
                     size: Some(
-                        if matches!(r.content, Content::Glue(_))
+                        if matches!(r.content, Content::Glue(_)) && std::mem::take(&mut label_space)
+                        {
+                            self.em
+                        } else if matches!(r.content, Content::Glue(_))
                             && p.composition.frames().any(|f| {
                                 f.bytes.start == r.start
                                     || f.bytes.end == r.start + '\u{fffc}'.len_utf8()

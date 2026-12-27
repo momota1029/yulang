@@ -832,10 +832,11 @@ my attach(f: metrics, p: frame, sub: box, sup: box) = {
     my italic = if slot < 0: maximum 0 ((-2)-slot)
         else if f.tex and integral_count p.mark > 0: scaled size (if p.level == 0: 444 else: 194)
         else: signed size data[f.offset+glyph_index(f,slot)+3]
-    // TeX drops a script relative to a box or a large operator. The
-    // height of an ordinary closing glyph excludes the preceding group.
+    // TeX makes an operator nucleus into a box even in text style.
+    // An inline sum is only one em tall, but its scripts still use
+    // sup_drop and sub_drop. Ordinary glyphs retain character rules.
     my op = p.atom == "op" or p.atom == "limits" or integral_count p.mark > 0
-    my tall = slot == (-1) or (op and p.a.up + p.a.down > scaled size 1100)
+    my tall = slot == (-1) or (op and (f.tex or p.a.up + p.a.down > scaled size 1100))
     if p.level == 0 and p.atom == "limits": limits f size italic p.a sub sup
     else: scripts(f, size, em_at f next_level(p), p.level == 0, p.tight, italic, tall, p.a, sub, sup)
 }
@@ -1432,8 +1433,20 @@ my script_capital(f: metrics, level, text: str) =
     if first < 0: builtin::abort "scr requires STIXTwoMath-Regular.otf"
     my (found, before, _) = builtin::str_partition "ABCDEFGHIJKLMNOPQRSTUVWXYZ" text
     if not found or not(text.len == 1): builtin::abort "expected one script capital"
-    my b = glyph f em_at(f,level): first+before.len
-    box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-1)}
+    my size = em_at f level
+    if f.tex:
+        // Text, script and nested script can select different RSFS
+        // designs. Carry the slant to the subscript without indexing
+        // the companion glyph in the primary MATH table.
+        my pt = tex_points f.design (if level < 2: 0 else: level-1)
+        my bank = if pt < 6500: 3 else if pt < 7500: 2 else: 1
+        my slot = first + before.len + 26*bank
+        my b = glyph f size slot
+        my italic = metric f size: data[f.offset+18]+4*slot+3
+        box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-2)-italic}
+    else:
+        my b = glyph f size: first+before.len
+        box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-1)}
 // Select actual heavy glyphs before measuring, including in scripts.
 my heavy_token(text: str) =
     my plain = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ΓΔΘΛΞΠΣΥΦΨΩαβγδεζηθικλμνξοπρςστυφχψωϵϑϕϱϖ"
@@ -1647,22 +1660,40 @@ my break_info(height, prev: frame, kind, gap) = dimensions(strut height prev.a) 
 // Keep the current frame in scalar slots. An element immediately followed
 // by its matching close reduces in place, without packing either frame
 // into a list of columns. Only nested elements need the ancestor stack.
-// OML kern pairs with comma and period. These are ordinary
-// adjacent math characters even if TeX assigns a punctuation class.
-my comma_kern(s: str) =
+// OML kern pairs in cmmi5..cmmi12 are multiples of one optical
+// step. For a slash the kern on its right can also add space.
+my punctuation_steps(s: str, slash: bool) =
     if not (s.len == 1): 0 else:
-        my (a,_,_) = builtin::str_partition "FJPUΓΥ" s
-        my (b,_,_) = builtin::str_partition "CHKMNSTXZfjrΠΨδνρσ" s
+        my (a,_,_) = builtin::str_partition (if slash: "CT" else: "FJPU") s
+        my (b,_,_) = builtin::str_partition (if slash: "FHJKMPSUZ" else: "CHKMNSTXZfjrδνρσ") s
         my (c,_,_) = builtin::str_partition "VWY" s
-        if a: 111 else if b: 56 else if c: 167 else: 0
+        if a: if slash: 1 else: 4
+        else if b: 2
+        else if c: if slash: 4 else: 6
+        else if slash and (s == "N" or s == "X"): 3
+        else: 0
 my pair_kern(f: metrics, p: frame, words: list str, i) =
-    if not f.tex or not (p.tag == "mi") or not (i+2 < builtin::length words): p
-    else if words[i+2] == "mo>," or words[i+2] == "mo>.":
-        my n = scaled (em_at f p.level) (comma_kern p.mark)
-        my a = p.a
-        my k = box {id:a.id,width:maximum(0,a.width-n),up:a.up,down:a.down,slot:a.slot}
-        frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
-    else: p
+    if not f.tex or not (i+2 < builtin::length words): p
+    else:
+        my next = words[i+2]
+        my steps = if p.tag == "mi" and (next == "mo>," or next == "mo>."):
+            punctuation_steps p.mark false
+        else if f.alphabet == "newtx": 0
+        else if p.tag == "mi" and next == "mo>/": punctuation_steps p.mark true
+        else if p.tag == "mo" and p.mark == "/":
+            if next == "mi>Y": (-2)
+            else if next == any ["mi>A","mi>M","mi>N","mi>Z"]: 2
+            else: 0
+        else: 0
+        if steps == 0: p else:
+            my pt = tex_points f.design: maximum 0: p.level-1
+            my design = if f.alphabet == "newtx": 5 else: tex_design pt
+            my units = [34723,32407,30755,29514,28549,27779,27199]
+            my v = (em_at f p.level)*units[design]*steps
+            my n = std::int::div (v + (if v < 0: (-500000) else: 500000)) 1000000
+            my a = p.a
+            my k = box {id:a.id,width:maximum(0,a.width-n),up:a.up,down:a.down,slot:a.slot}
+            frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
 my math_parts(f: metrics, level, m: math, wrap, height) =
     my $parts = ""
     my $whole = empty
@@ -2945,9 +2976,20 @@ my key(t: citation) = {
     if space or t.family == "": builtin::abort "invalid reference family"
     field: t.family + " " + t.name
 }
+// jsclasses names the size by a whole number, but the actual math
+// design and its script ratios use the same fractional em as the prose.
+my formula_points(n: int, scale: int, alphabet: str) =
+    if scale == 0 or not (alphabet == ""): n*scale
+    else if n == 6: 5*scale
+    else if n == 14: scaled scale 14400
+    else if n == 17: scaled scale 17280
+    else if n == 20: scaled scale 20740
+    else if n == 22: scaled scale 24880
+    else: n*scale
 my write_inline(font: style, body: int, source: str, scale: int, optical: int, alphabet: str, english: bool) = {
-    my pt = font.size * maximum 1 scale
-    my f = measured_face font.formula body font.fonts.regular pt (font.size*optical) (scale > 0) alphabet
+    my pt = if scale > 0: formula_points font.size scale alphabet else: font.size
+    my design = formula_points font.size optical alphabet
+    my f = measured_face font.formula body font.fonts.regular pt design (scale > 0) alphabet
     my (b,parts) = request_math f 1 source (f.tex and not english) 0
     if parts == "": print_job::line: "inline " + dimensions b
     else: print_job::line: "inline wrap 0 " + dimensions b + " " + parts
@@ -3115,8 +3157,9 @@ my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part:
         "heading" -> write_heading part
         "display" ->
             my sites = if part.target.family == "tex-align": part.target.name.split "\n" else: []
-            my pt = size * maximum 1 scale
-            write_display(font.formula, slot, font.fonts.regular, pt, part.content, display_spacing english left leading font base jot, size*optical, sites, alphabet)
+            my pt = if scale > 0: formula_points size scale alphabet else: size
+            my design = formula_points size optical alphabet
+            write_display(font.formula, slot, font.fonts.regular, pt, part.content, display_spacing english left leading font base jot, design, sites, alphabet)
         _ -> builtin::abort "unknown span"
 // Preserve an invalid opening space for the usual diagnostic.
 my opening(p: para, gap: int) =

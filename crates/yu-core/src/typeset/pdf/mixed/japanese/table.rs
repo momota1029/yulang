@@ -516,6 +516,9 @@ impl Cell {
             Alignment::Left
         };
     }
+    pub(super) fn centered(self) -> bool {
+        self.spec.centered
+    }
     pub(super) fn scale(self) -> f32 {
         self.spec.scale
     }

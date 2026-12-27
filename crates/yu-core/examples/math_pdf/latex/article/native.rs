@@ -21,7 +21,8 @@ struct Lecture {
     before: f64,
     after: f64,
     alone: f64,
-    headings: BTreeMap<&'static str, bool>,
+    headings: BTreeMap<&'static str, (&'static str, u8)>,
+    rules: BTreeMap<&'static str, String>,
     has_mark: bool,
     running: bool,
 }
@@ -277,6 +278,7 @@ impl Native {
                 after: skip("rule_after"),
                 alone: skip("rule_only"),
                 headings: BTreeMap::new(),
+                rules: BTreeMap::new(),
                 has_mark: false,
                 running: !heads.is_empty(),
             })
@@ -296,9 +298,6 @@ impl Native {
 \usetagform{{lecture}}"
             )
             .unwrap();
-        }
-        if lecture.is_some() {
-            preamble.push_str("\\usepackage[nostruts]{titlesec}\n");
         }
         if class_paper {
             preamble.push_str("\\usepackage[hidelinks,setpagesize=false]{hyperref}\n");
@@ -342,6 +341,9 @@ impl Native {
 }
 
 impl ArticlePage {
+    pub(in super::super) fn compact_bibliography(&self) -> bool {
+        self.class == Class::Article && self.native.as_ref().is_some_and(|n| n.lecture.is_some())
+    }
     // The panel stream gives drawing coordinates in thousandths of
     // the manuscript's design unit. jsclasses can select a different
     // text em and may also magnify the DVI as a whole.
@@ -353,26 +355,36 @@ impl ArticlePage {
         &mut self,
         role: Option<&str>,
         command: &'static str,
-        numbered: bool,
-    ) -> Option<String> {
+    ) -> Option<(&'static str, String, bool)> {
         let lecture = self.native.as_mut()?.lecture.as_mut()?;
         let (role, mark) = role?.split_once(' ').unwrap_or((role?, ""));
-        if !matches!(role, "unit" | "unit-short" | "unit-first")
-            || !matches!(command, "section" | "subsection" | "subsubsection")
-        {
+        if !matches!(role, "unit" | "unit-short" | "unit-first") {
             return None;
         }
-        lecture.headings.entry(command).or_insert(numbered);
-        if !mark.is_empty() && role == "unit" {
+        let (name, level) = match command {
+            "section" if role == "unit-first" => ("firsthead", 1),
+            "section" => ("parthead", 1),
+            "subsection" => ("subparthead", 2),
+            "subsubsection" => ("subsubparthead", 3),
+            _ => return None,
+        };
+        lecture.headings.insert(name, (command, level));
+        let mark = if !mark.is_empty() && matches!(role, "unit" | "unit-short") {
             lecture.has_mark = true;
-            return Some(format!("\\markboth{{{}}}{{}}\n", running::label(mark)?));
-        }
-        Some(String::new())
+            format!("\\markboth{{{}}}{{}}\n", running::label(mark)?)
+        } else {
+            String::new()
+        };
+        Some((name, mark, role == "unit"))
     }
 
-    pub(in super::super) fn lecture_rule(&self, data: &str, after_heading: bool) -> Option<String> {
-        let native = self.native.as_ref()?;
-        let lecture = native.lecture.as_ref()?;
+    pub(in super::super) fn lecture_rule(
+        &mut self,
+        data: &str,
+        after_heading: bool,
+    ) -> Option<String> {
+        let native = self.native.as_mut()?;
+        let lecture = native.lecture.as_mut()?;
         let before = if after_heading {
             lecture.before
         } else {
@@ -380,12 +392,22 @@ impl ArticlePage {
         };
         let rule = super::super::panels::horizontal_rule(data, native.mag as f32, Some(self.width))
             .ok()?;
-        Some(format!(
-            "\\par\\vspace{{{}bp}}{}\\vspace{{{}bp}}\n",
+        let code = format!(
+            "\\par\\vspace{{{}bp}}{}\\vspace{{{}bp}}",
             decimal(before),
             rule.trim().strip_prefix(r"\par")?,
             decimal(lecture.after)
-        ))
+        );
+        let name = if after_heading && lecture.before != lecture.alone {
+            "headruleline"
+        } else {
+            "breakline"
+        };
+        if lecture.rules.entry(name).or_insert_with(|| code.clone()) == &code {
+            Some(format!("\\{name}\n"))
+        } else {
+            Some(format!("{code}\n"))
+        }
     }
 
     pub(in super::super) fn native_preamble(&self, document: &str) -> Option<String> {
@@ -402,15 +424,41 @@ impl ArticlePage {
         }
         if let Some(lecture) = &native.lecture {
             let size = if lecture.large { "LARGE" } else { "Large" };
-            for (cmd, &numbered) in &lecture.headings {
-                let label = if numbered {
-                    format!("\\the{cmd}")
-                } else {
-                    String::new()
-                };
-                let gap = if numbered { "1em" } else { "0pt" };
-                writeln!(out,r"\titleformat{{\{cmd}}}{{\sffamily\gtfamily\bfseries\color[HTML]{{{}}}\{size}}}{{{label}}}{{{gap}}}{{}}
-\titlespacing*{{\{cmd}}}{{0pt}}{{0pt}}{{0pt}}",lecture.color).unwrap();
+            // Only replace the heading of this local bibliography. In
+            // particular, ordinary \section and subsequent lists keep
+            // their class definitions and the running mark is untouched.
+            if document.contains(r"\compactreferences") {
+                writeln!(
+                    out,
+                    r"\usepackage{{etoolbox}}
+\makeatletter
+\newcommand{{\compactreferences}}{{%
+  \patchcmd{{\thebibliography}}{{\section*{{\refname}}}}{{%
+    \par\addvspace{{1.55ex plus .6ex}}\noindent
+    {{\sffamily\bfseries\gtfamily\color[HTML]{{{}}}\refname}}\par\nobreak\vspace{{.2ex}}}}{{}}{{}}%
+  \let\@mkboth\@gobbletwo}}
+\makeatother",
+                    lecture.color
+                )
+                .unwrap();
+            }
+            // Keep section numbers, bookmarks and running marks live without
+            // changing the class's own \section in the same manuscript.
+            if !lecture.headings.is_empty() {
+                out.push_str("\\makeatletter\n");
+                for (&name, &(cmd, level)) in &lecture.headings {
+                    let face = if name == "firsthead" {
+                        ""
+                    } else {
+                        r"\sffamily"
+                    };
+                    writeln!(out,r"\newcommand{{\{name}}}{{\@startsection{{{cmd}}}{{{level}}}{{\z@}}{{\z@}}{{\z@}}%
+  {{\normalfont{face}\gtfamily\bfseries\color[HTML]{{{}}}\{size}}}}}",lecture.color).unwrap();
+                }
+                out.push_str("\\makeatother\n");
+            }
+            for (name, rule) in &lecture.rules {
+                writeln!(out, r"\newcommand{{\{name}}}{{{rule}}}").unwrap();
             }
             if lecture.has_mark && lecture.running && !out.contains(r"\fancyhead[R]") {
                 out.push_str("\\fancyhead[R]{\\small\\gtfamily\\leftmark}\n");

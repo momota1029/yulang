@@ -203,6 +203,15 @@ fn optional_typewriter_faces_use_their_own_punctuation_and_depths() {
 }
 
 #[test]
+fn a_shared_tfms_kerning_program_takes_its_first_match() {
+    // CMR10 contains more than one entry for these pairs. The log for
+    // "ka va" shows -0.55556 pt in both places at 10 pt.
+    for c in [b'k', b'v'] {
+        assert_eq!(widths::kern(2, c, b'a'), -58254);
+    }
+}
+
+#[test]
 fn bibliography_periods_keep_a_normal_word_space() {
     let mut p = Paragraph::default();
     let normal = space(&p, 2, "the").unwrap();

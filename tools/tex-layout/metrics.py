@@ -49,7 +49,9 @@ def read_metrics(name):
                 continue
             if skip <= 128 and op >= 128:
                 offset = k_start + (op - 128) * 256 + arg
-                kerns[i, other] = struct.unpack_from(">i", data, 4 * offset)[0]
+                # A shared program can repeat a pair (e.g. cmmi X/).
+                # TeX takes the first match, before the shared suffix.
+                kerns.setdefault((i, other), struct.unpack_from(">i", data, 4 * offset)[0])
             if skip >= 128:
                 break
             pc += skip + 1
@@ -133,6 +135,11 @@ def lookup():
     add("msbm", "⋉⋊", 110)
     add("msbm", "ϰ", 123)
     add("msbm", "𝔸𝔹ℂ𝔻𝔼𝔽𝔾ℍ𝕀𝕁𝕂𝕃𝕄ℕ𝕆ℙℚℝ𝕊𝕋𝕌𝕍𝕎𝕏𝕐ℤ", 65)
+    # Euler Fraktur. Keep the two dedicated OMS operators Re and Im.
+    add("eufm", "𝔄𝔅ℭ𝔇𝔈𝔉𝔊ℌ", 65)
+    add("eufm", "𝔍𝔎𝔏𝔐𝔑𝔒𝔓𝔔", 74)
+    add("eufm", "𝔖𝔗𝔘𝔙𝔚𝔛𝔜ℨ", 83)
+    add("eufm", "𝔞𝔟𝔠𝔡𝔢𝔣𝔤𝔥𝔦𝔧𝔨𝔩𝔪𝔫𝔬𝔭𝔮𝔯𝔰𝔱𝔲𝔳𝔴𝔵𝔶𝔷", 97)
     add("cmbx", "𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙", 65)
     add("cmbx", "𝐚𝐛𝐜𝐝𝐞𝐟𝐠𝐡𝐢𝐣𝐤𝐥𝐦𝐧𝐨𝐩𝐪𝐫𝐬𝐭𝐮𝐯𝐰𝐱𝐲𝐳", 97)
     add("cmbx", "𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗", 48)
@@ -212,6 +219,17 @@ def generate():
     yield "        _ => return None,"
     yield "    })"
     yield "}"
+    yield ""
+    yield "// RSFS and calligraphic capitals have distinct widths and slant."
+    yield "// ursfs.fd selects rsfs5 at 5/6pt, rsfs7 at 7pt and rsfs10 above."
+    yield "#[rustfmt::skip]"
+    yield "pub(super) const SCRIPT: [[[i32; 4]; 26]; 3] = ["
+    for name in ("rsfs10", "rsfs7", "rsfs5"):
+        yield "    ["
+        for index in range(65, 91):
+            yield f"        {tfm(name)[index]}, // {chr(index)}"
+        yield "    ],"
+    yield "];"
 
 
 def generate_newtx():

@@ -177,6 +177,7 @@ fn columns_for(
 pub(super) enum Placement<'a> {
     Body,
     AfterRunIn,
+    Centered,
     Slide {
         base: u16,
         current: u16,
@@ -216,7 +217,7 @@ pub(super) fn render(
     // environment gives a centered table its own paragraph and group.
     let center = match placement {
         Placement::Slide { centered, .. } => centered || spec.centered,
-        Placement::AfterRunIn => spec.centered && spec.long.is_none(),
+        Placement::AfterRunIn | Placement::Centered => spec.centered && spec.long.is_none(),
         _ => false,
     };
     let mut out = String::from(if center {

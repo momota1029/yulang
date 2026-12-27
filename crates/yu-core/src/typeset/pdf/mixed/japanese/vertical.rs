@@ -257,9 +257,17 @@ impl PageStyle {
         let mut breaks = vec![];
 
         let em = self.em;
+        // A tabular enters the vertical list as one tall line. Its
+        // lineskip is a physical TeX point, including class magnification.
+        let table_line = if self.xe == 0 {
+            self.table_skip / 12.
+        } else {
+            PT
+        };
         let mut after_display = 0.;
         let mut after_figure = 0.;
         let mut pre_float_depth = 0;
+        let mut in_title = false;
         for i in 0..rows.len() {
             let (rest, t) = rows.split_at_mut(i);
             let (r, tail) = t.split_first_mut().unwrap();
@@ -269,6 +277,9 @@ impl PageStyle {
             }
             let p = &ps[r.paragraph];
             let role = p.composition.role;
+            if role != Center {
+                in_title = role == Headline;
+            }
             if role == Box && page && r.table.is_none() {
                 if rest.last().is_none_or(|prev| prev.paragraph != r.paragraph) {
                     r.up += mp(p.composition.side.unwrap_or(0.));
@@ -456,12 +467,15 @@ impl PageStyle {
                     }
                 }
                 if matches!(role, Center | Quote | Headline) {
-                    if matches!(before, Center | Headline) {
+                    if role == Quote && before == Quote && p.composition.quote_next {
+                        v = 0.;
+                    } else if matches!(before, Center | Headline) {
                         v = if role == Quote {
                             self.cv * 0.5 + parskip
                         } else if self.xe == 0
                             && role == Center
                             && before == Center
+                            && !in_title
                             && p.composition.gap != 0
                         {
                             // A centered \\[length] continues the paragraph.
@@ -512,6 +526,12 @@ impl PageStyle {
                 }
                 if matches!(before, Sub | Claim) {
                     v += self.sub_after * scale;
+                }
+                if p.composition.hanging
+                    && ps[prev.paragraph].composition.hanging
+                    && let Some(gap) = p.composition.bib_sep
+                {
+                    v = gap;
                 }
                 if role == Part && !self.part_page {
                     v += 4. * 0.430556 * em;
@@ -834,9 +854,9 @@ impl PageStyle {
                         // there is no intervening paragraph.
                         self.long_table_pre(before, v - parskip)
                     } else if matches!(before, Section | Subsection | SmallSection) {
-                        v + ps[prev.paragraph].composition.parskip + PT
+                        v + ps[prev.paragraph].composition.parskip + table_line
                     } else {
-                        ps[prev.paragraph].composition.parskip + self.cv * 0.5 + PT
+                        ps[prev.paragraph].composition.parskip + self.cv * 0.5 + table_line
                     };
                 } else if prev.table.as_ref().is_some_and(|t| t.last) {
                     step = extent;
@@ -854,8 +874,23 @@ impl PageStyle {
                     } else if self.xe > 0 && p.composition.runin {
                         step = extent + mp(PT);
                         v = parskip + 3.25 * 0.431 * em;
+                    } else if self.xe == 0
+                        && !self.columns
+                        && matches!(role, Section | Subsection | SmallSection)
+                    {
+                        // The null box in jsclasses' \@startsection follows
+                        // the deep tabular with \lineskip. The heading is
+                        // a full baseline below that box. The before-skip
+                        // cancels the negative baseline, leaving only the
+                        // half-line at the end of a center environment.
+                        step = prev.down + mp(table_line) + pitch.max(r.up);
+                        let centered = ps[prev.paragraph]
+                            .composition
+                            .cell
+                            .is_some_and(|c| c.centered());
+                        v = parskip + if centered { self.cv * 0.5 } else { 0. };
                     } else {
-                        v += self.cv * 0.5 + PT;
+                        v += self.cv * 0.5 + table_line;
                     }
                 } else if first && role == LongCaption {
                     step = extent;
@@ -1161,12 +1196,19 @@ impl PageStyle {
                     let penalty = if next.runin && rows[at].paragraph != rows[end].paragraph {
                         -300
                     } else if rows[at].paragraph == rows[end].paragraph {
-                        150 * i32::from(rows[at].glyphs.start == 0)
-                            + 150
-                                * i32::from(
-                                    end + 1 >= stop
-                                        || rows[end + 1].paragraph != rows[end].paragraph,
-                                )
+                        // TeX uses \displaywidowpenalty on the penultimate
+                        // line of the paragraph that enters display math.
+                        let widow = match rows.get(end + 1).filter(|_| end + 1 < stop) {
+                            Some(r) if r.paragraph == rows[end].paragraph => 0,
+                            Some(r)
+                                if ps[r.paragraph].composition.role == Display
+                                    && !ps[r.paragraph].composition.new_par =>
+                            {
+                                50
+                            }
+                            _ => 150,
+                        };
+                        150 * i32::from(rows[at].glyphs.start == 0) + widow
                     } else if self.xe == 0 && next.contents.is_some_and(|line| line.primary) {
                         if self.part_page { -301 } else { -300 }
                     } else if self.xe == 0

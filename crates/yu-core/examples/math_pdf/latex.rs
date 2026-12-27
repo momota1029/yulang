@@ -662,6 +662,12 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
         "glue" if data.ends_with(" keep dots") => r"\dotfill{}".into(),
         "glue" if data.ends_with(" keep rule") => r"\hrulefill{}".into(),
         "glue" if data == "0 0 0 1 0 0 1" => r"\allowbreak{}".into(),
+        "glue" if data == "167 0 0 1 0 0 1" => r"\,".into(),
+        "glue" if data == "222 0 0 1 0 0 1" => r"\:".into(),
+        "glue" if data == "278 0 0 1 0 0 1" => r"\;".into(),
+        "glue" if data == "500 0 0 1 0 0 1" => r"\enspace ".into(),
+        "glue" if data == "1000 0 0 1 0 0 1" => r"\quad ".into(),
+        "glue" if data == "2000 0 0 1 0 0 1" => r"\qquad ".into(),
         "glue" if index.heading && data == "0 * 1 1 0 0 1" => {
             r"\texorpdfstring{\hfill{}}{ }".into()
         }
@@ -1021,11 +1027,38 @@ impl Paper {
                 } else {
                     &mut *body
                 };
-                if article::layout_marker(part.name, page.as_ref(), destination, &mut noindent)? {
+                if article::layout_marker(
+                    part.name,
+                    &mut spans,
+                    page.as_ref(),
+                    destination,
+                    &mut noindent,
+                )? {
                     continue;
                 }
                 if let Some(mode) = part.name.strip_prefix("group ") {
                     let group = groups::Group::open(&groups, mode, body, index)?;
+                    if matches!(group, groups::Group::Quote(_)) {
+                        // The environment starts the first paragraph. Keep
+                        // the optional local size inside it, on its own line.
+                        body.push('\n');
+                        if let [size, tail @ ..] = spans
+                            && size.kind == "statement-end"
+                            && size.family == "layout"
+                            && let Some(n) = size.name.strip_prefix("end-size ")
+                            && let Some(page) = page.as_ref()
+                        {
+                            page.font(body, n)?;
+                            body.push('\n');
+                            spans = tail;
+                        }
+                        if let [p, tail @ ..] = spans
+                            && p.kind == "paragraph"
+                            && p.family.is_empty()
+                        {
+                            spans = tail;
+                        }
+                    }
                     groups.push(group);
                     continue;
                 }
@@ -1072,6 +1105,10 @@ impl Paper {
                         structure.ams.is_some(),
                         if follows_title {
                             imported_table::Placement::AfterRunIn
+                        } else if page.as_ref().is_some_and(ArticlePage::is_native)
+                            && groups.is_empty()
+                        {
+                            imported_table::Placement::Centered
                         } else {
                             imported_table::Placement::Body
                         },
@@ -1486,7 +1523,9 @@ impl Paper {
                     } else {
                         text::heading(data)?
                     };
-                    writeln!(body, "\\{cmd}{star}{{{text}}}{label}").unwrap();
+                    let lesson = page.as_mut().and_then(|p| p.lesson_heading(role, cmd));
+                    let name = lesson.as_ref().map_or(cmd, |(name, _, _)| *name);
+                    writeln!(body, "\\{name}{star}{{{text}}}{label}").unwrap();
                     if listed {
                         let entry = if data.is_empty() {
                             &text
@@ -1495,12 +1534,9 @@ impl Paper {
                         };
                         writeln!(body, r"\addcontentsline{{toc}}{{{cmd}}}{{{entry}}}").unwrap();
                     }
-                    if let Some(mark) = page
-                        .as_mut()
-                        .and_then(|p| p.lesson_heading(role, cmd, kind == "division"))
-                    {
+                    if let Some((_, mark, wide)) = lesson {
                         body.push_str(&mark);
-                        lesson_end = Some(body.len());
+                        lesson_end = wide.then_some(body.len());
                     }
                     if cmd == "chapter"
                         && star == "*"
@@ -1645,7 +1681,7 @@ impl Paper {
                 "drawing"
                     if part.family == "layout"
                         && part.name == "rule"
-                        && let Some(rule) = page.as_ref().and_then(|p| {
+                        && let Some(rule) = page.as_mut().and_then(|p| {
                             // The drawing has its own invisible paragraph
                             // markers. Only visible content separates the
                             // heading's rule from a stand-alone rule.

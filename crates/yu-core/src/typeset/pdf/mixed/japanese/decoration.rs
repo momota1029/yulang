@@ -506,7 +506,9 @@ impl PageStyle {
         }
         if !cover
             && !plain
-            && (!self.left_head.is_empty() || !self.right_head.is_empty() || self.custom)
+            && (!self.left_head.is_empty()
+                || !self.right_head.is_empty()
+                || !self.left_foot.is_empty())
         {
             let depth = if self.xe > 0 {
                 0.30 * self.small_pitch()
