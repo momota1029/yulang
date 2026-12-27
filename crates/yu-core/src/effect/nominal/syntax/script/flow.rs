@@ -635,6 +635,20 @@ impl Driver<'_> {
                 }
                 return self.close(label, Data::unit(), site);
             }
+            Data::Segments(xs) => (
+                Range {
+                    checked_start: None,
+                    edges: None,
+                    start: Expr::Literal(Value::Num(start.into())),
+                    end: Some(Expr::Binary(
+                        Op::Sub,
+                        Box::new(lists::segments_length(&xs)),
+                        Box::new(Expr::Literal(Value::Num(1.into()))),
+                    )),
+                    bounded: None,
+                },
+                Some(Data::Segments(xs)),
+            ),
             Data::Packed(xs) => (
                 Range {
                     checked_start: None,
@@ -682,6 +696,7 @@ impl Driver<'_> {
         let item = match sequence {
             Some(Data::Sequence(xs)) => self.list_step(xs, index.clone()),
             Some(Data::Packed(xs)) => self.packed_item(&xs, index.clone(), site)?,
+            Some(Data::Segments(xs)) => self.segment_item(&xs, index.clone(), true, site)?,
             Some(Data::Columns(cols)) => {
                 let key = self.slot(index.clone());
                 cols.read(self, key, true, site)?

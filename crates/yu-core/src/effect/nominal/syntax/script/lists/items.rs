@@ -155,11 +155,12 @@ impl Driver<'_> {
         if !self.decisions.top_lists.contains(site) {
             return Err(mismatch(site));
         }
-        let left = self.item_count(a).ok_or_else(|| mismatch(site))?;
-        let right = self.item_count(b).ok_or_else(|| mismatch(site))?;
+        let (Some(left), Some(right)) = (self.item_count(a), self.item_count(b)) else {
+            return self.append_segments(a, b, site);
+        };
         // A chain of self-appends can double the expanded tree at each step.
         if left.saturating_add(right) > rows::TREE_LIMIT {
-            return Err(unsupported(site));
+            return self.append_segments(a, b, site);
         }
         let mut values = Vec::with_capacity(left + right);
         for (value, len) in [(a, left), (b, right)] {

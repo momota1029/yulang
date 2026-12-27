@@ -205,6 +205,16 @@ impl Driver<'_> {
                 (branch, Data::Scalar(Base::Int, index))
             }
             Data::List(xs) => return Ok(xs.get(offset).cloned().map(|item| (None, item))),
+            Data::Segments(xs) => {
+                let index = Expr::Literal(Value::Num(offset.into()));
+                let test = Expr::Binary(
+                    Op::Greater,
+                    Box::new(lists::segments_length(xs)),
+                    Box::new(index.clone()),
+                );
+                let branch = self.unless(Data::Scalar(Base::Bool, test), site)?;
+                (Some(branch), self.segment_item(xs, index, true, site)?)
+            }
             Data::Packed(xs) => {
                 let index = xs.front(offset);
                 let within =

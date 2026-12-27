@@ -787,8 +787,8 @@ impl Driver<'_> {
             }
             if matches!(
                 (&l, &r),
-                (Data::List(_), _)
-                    | (_, Data::List(_))
+                (Data::List(_) | Data::Segments(_), _)
+                    | (_, Data::List(_) | Data::Segments(_))
                     | (Data::Sequence(_), Data::Columns(_))
                     | (Data::Columns(_), Data::Sequence(_))
             ) {
@@ -981,6 +981,7 @@ impl Driver<'_> {
                     self.list_length(*cols.first().ok_or_else(|| mismatch(site))?)
                 }
                 Data::Packed(xs) => xs.len(),
+                Data::Segments(xs) => lists::segments_length(&xs),
                 Data::List(xs) => Expr::Literal(Value::Num(xs.len().into())),
                 _ => return Err(mismatch(site)),
             };
@@ -1660,6 +1661,7 @@ impl Driver<'_> {
                     | Data::Columns(_)
                     | Data::Packed(_)
                     | Data::List(_)
+                    | Data::Segments(_)
                     | Data::Range(_)
                     | Data::Pending(_) => (),
                     Data::Record(Some(name), _) => {

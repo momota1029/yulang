@@ -747,6 +747,7 @@ impl Driver<'_> {
             Data::Columns(_) => Err(unsupported(site)),
             Data::Dense(value) => Ok(self.show_dense(*value, mode)),
             Data::Sequence(i) => Ok(self.list_show(*i, quoted)),
+            Data::Segments(_) => self.render_segments(value, site, mode),
             Data::Pending(i) => {
                 // Layout resolution may still select a scalar. In that case
                 // quote a nested string exactly as for a known scalar.
@@ -1018,7 +1019,11 @@ impl Driver<'_> {
                 arg = self.list_input(arg);
                 if !matches!(
                     arg,
-                    Data::Sequence(_) | Data::List(_) | Data::Columns(_) | Data::Never(_)
+                    Data::Sequence(_)
+                        | Data::List(_)
+                        | Data::Segments(_)
+                        | Data::Columns(_)
+                        | Data::Never(_)
                 ) && !(first.kind() == K::ListPattern && matches!(arg, Data::Packed(_)))
                 {
                     return Err(mismatch(site));
@@ -1390,10 +1395,8 @@ impl Driver<'_> {
             self.scalar_input(arg, site)
         };
         self.arrays.annotation(&arg, ty, site, false);
-        if matches!(
-            arg,
-            Data::List(_) | Data::Packed(_) | Data::Sequence(_) | Data::Columns(_)
-        ) && self.is_list_annotation(ty)
+        if arg.is_sequence()
+            && self.is_list_annotation(ty)
             && let apply = self.annotation_list_argument(ty)?
             && let Ok(item) = one(&apply, K::TypeExpression)
         {

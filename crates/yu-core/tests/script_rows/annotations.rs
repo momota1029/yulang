@@ -989,6 +989,76 @@ both[1]"#;
 }
 
 #[test]
+fn explicit_any_spreads_count_logical_elements_and_skip_empty_runs() {
+    let src = r#"our make(n:int):list any=[..(1..n),{say "once"; (4,5)},..(7..8)]
+my xs=make 2
+xs
+make 0
+builtin::length xs
+xs[0]
+xs[2]
+xs[4]
+xs.fold 0 (\s x -> s+1)"#;
+    check(src, &[("make", "int -> [out] list any")]);
+    let mut out = Vec::new();
+    assert_eq!(
+        compile(src).run(&mut out, 256).unwrap(),
+        [
+            "[1, 2, (4, 5), 7, 8]",
+            "[(4, 5), 7, 8]",
+            "5",
+            "1",
+            "(4, 5)",
+            "8",
+            "5"
+        ]
+    );
+    assert_eq!(out, b"once\nonce\n");
+}
+
+#[test]
+fn explicit_any_append_accepts_computed_lengths_and_preserves_bounds() {
+    use yu_core::effect::nominal::syntax::script::RunError;
+    let src = "our cat(xs:list any,ys:list any)=xs+ys
+my left:list any=if false: [1] else: [1,2]
+my right:list any=if true: [(3,4),(5,6)] else: [(3,4)]
+my joined=cat left right
+joined
+joined[2]
+[..joined, false]
+my $count=0
+for x in joined:
+    &count=$count+1
+$count";
+    check(src, &[("cat", "list any -> list any -> list any")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        [
+            "[1, 2, (3, 4), (5, 6)]",
+            "(3, 4)",
+            "[1, 2, (3, 4), (5, 6), false]",
+            "()",
+            "4"
+        ]
+    );
+    let make = "my xs:list any=[..(1..2),(4,5),..(7..8)]";
+    for index in [-1, 5] {
+        let result = compile(&format!("{make}\nxs[{index}]")).run(&mut Vec::new(), 128);
+        assert!(
+            matches!(result, Err(RunError::Abort(s)) if *s == format!("index {index} out of bounds for length 5"))
+        );
+    }
+    let lib = Prelude::standard().unwrap();
+    for narrow in ["xs[2].0", "my x:int=xs[0]", "my ys:list int=xs"] {
+        assert!(
+            lib.compile_script(format!("{make}\n{narrow}").into())
+                .is_err(),
+            "{narrow}"
+        );
+    }
+}
+
+#[test]
 fn explicit_any_keeps_the_argument_computation_and_return_row() {
     let src = "our give(x:[_] any)=x
 our ignore(x:[_] any)=4

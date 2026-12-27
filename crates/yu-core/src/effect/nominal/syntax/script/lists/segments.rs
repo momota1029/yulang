@@ -1,0 +1,141 @@
+//! §4b.1. Lists whose invariant element is any can have disjoint
+//! physical layouts. Keep each run and its exclusive end in logical
+//! element coordinates. No element is read while building the list.
+use super::*;
+
+#[derive(Clone)]
+pub(in super::super) struct Segment {
+    pub source: Data,
+    pub end: usize,
+}
+
+fn number(n: usize) -> Expr {
+    Expr::Literal(Value::Num(n.into()))
+}
+
+pub(in super::super) fn length(parts: &[Segment]) -> Expr {
+    parts
+        .last()
+        .map_or_else(|| number(0), |part| Expr::Read(part.end + 1))
+}
+
+impl Driver<'_> {
+    pub(super) fn append_segments(&mut self, a: &Data, b: &Data, site: &Node) -> Check<Data> {
+        let mut parts = Vec::new();
+        for value in [a, b] {
+            let base = length(&parts);
+            let mut add = |d: &mut Self, source: &Data, size: Expr| {
+                let end = d.slot(Expr::Binary(
+                    Op::Add,
+                    Box::new(base.clone()),
+                    Box::new(size),
+                ));
+                parts.push(Segment {
+                    source: source.clone(),
+                    end,
+                });
+            };
+            match value {
+                Data::Segments(xs) => {
+                    for part in xs.iter() {
+                        add(self, &part.source, Expr::Read(part.end + 1));
+                    }
+                }
+                Data::List(xs) if xs.owner().is_none() => {
+                    if !xs.is_empty() {
+                        add(self, value, number(xs.len()));
+                    }
+                }
+                _ => {
+                    let first =
+                        arrays::Uses::sequence_register(value).ok_or_else(|| mismatch(site))?;
+                    let size = self.list_length(first);
+                    add(self, value, size);
+                }
+            }
+        }
+        // Indexing emits one alternative per dynamic run or static
+        // item. Bound the generated code independently of runtime length.
+        let mut left = rows::TREE_LIMIT;
+        for part in &parts {
+            let width = match &part.source {
+                Data::List(items) => items.len(),
+                _ => 1,
+            };
+            left = left.checked_sub(width).ok_or_else(|| unsupported(site))?;
+        }
+        Ok(Data::Segments(parts.into()))
+    }
+
+    // The bounds check reports the logical index and the total length.
+    // The guard must precede every local read, including a read of an
+    // empty column. Equal adjacent ends simply skip the empty run.
+    pub(in super::super) fn segment_item(
+        &mut self,
+        parts: &[Segment],
+        index: Expr,
+        walk: bool,
+        site: &Node,
+    ) -> Check<Data> {
+        let key = if walk {
+            index
+        } else {
+            let lo = self.slot(number(0));
+            let hi = self.slot(length(parts));
+            let key = self.slot(index);
+            self.element(ListOp::CheckedOffset { lo, hi, key }, number(0))
+        };
+        let mut producers = Vec::with_capacity(parts.len());
+        let mut base = number(0);
+        for (i, part) in parts.iter().enumerate() {
+            let end = Expr::Read(part.end + 1);
+            let skip = if i + 1 == parts.len() {
+                None
+            } else {
+                let test = Expr::Binary(Op::Greater, Box::new(end.clone()), Box::new(key.clone()));
+                Some(self.unless(Data::Scalar(Base::Bool, test), site)?)
+            };
+            let offset = Expr::Binary(Op::Sub, Box::new(key.clone()), Box::new(base));
+            let value = match &part.source {
+                Data::Sequence(xs) if walk => self.list_step(*xs, offset),
+                Data::Sequence(xs) => self.list_index(*xs, offset),
+                Data::Columns(xs) => {
+                    let local = self.slot(offset);
+                    xs.read(self, local, walk, site)?
+                }
+                Data::List(xs) => self.index_items(xs, offset, site)?,
+                _ => return Err(mismatch(site)),
+            };
+            producers.push((Some(self.steps.len()), value));
+            self.steps.push(Step::Jump(usize::MAX));
+            if let Some(at) = skip {
+                self.patch(at);
+            }
+            base = end;
+        }
+        self.join_produced_choices(producers, site)
+    }
+
+    pub(in super::super) fn render_segments(
+        &mut self,
+        source: &Data,
+        site: &Node,
+        mode: product::Rendering,
+    ) -> Check<Expr> {
+        use product::{append, text};
+        let out = self.store(Base::Str, text("["));
+        let sep = self.store(Base::Str, text(""));
+        self.traverse(source.clone(), site, |d, value, _| {
+            let prefix = append(
+                out.clone().require(Base::Str, site)?,
+                sep.clone().require(Base::Str, site)?,
+            );
+            let next = append(prefix, d.render(&value, site, mode)?);
+            let next = d.store(Base::Str, next);
+            d.write(&out, next, site)?;
+            let comma = d.store(Base::Str, text(", "));
+            d.write(&sep, comma, site)
+        })?;
+        Ok(append(out.require(Base::Str, site)?, text("]")))
+    }
+}

@@ -46,6 +46,7 @@ impl Data {
             Self::Symbol(..) | Self::Variant(..) => Family::Enum,
             Self::Tuple(xs) => Family::Tuple(xs.len()),
             Self::List(_)
+            | Self::Segments(_)
             | Self::ListView(_)
             | Self::Packed(_)
             | Self::Sequence(_)

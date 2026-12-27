@@ -139,6 +139,23 @@ impl Driver<'_> {
         let choice = producers
             .first()
             .is_some_and(|(_, first)| producers.iter().any(|(_, value)| first.needs_choice(value)));
+        self.join_produced(producers, site, choice)
+    }
+
+    pub(in super::super) fn join_produced_choices(
+        &mut self,
+        producers: Vec<(Option<usize>, Data)>,
+        site: &Node,
+    ) -> Check<Data> {
+        self.join_produced(producers, site, true)
+    }
+
+    fn join_produced(
+        &mut self,
+        producers: Vec<(Option<usize>, Data)>,
+        site: &Node,
+        choice: bool,
+    ) -> Check<Data> {
         let mut arms = Vec::with_capacity(producers.len());
         let mut transfers = Vec::with_capacity(producers.len());
         for (incoming, value) in producers {
@@ -614,6 +631,12 @@ fn relocate_product(
         | Data::Variant(i, _)
         | Data::Choice(i) => *i = map(Source::Cell(*i)),
         Data::ListView(xs) => relocate(Rc::make_mut(xs), site, map)?,
+        Data::Segments(xs) => {
+            for part in Rc::make_mut(xs) {
+                part.end = map(Source::Cell(part.end));
+                relocate(&mut part.source, site, map)?;
+            }
+        }
         Data::Packed(xs) => {
             let xs = Rc::make_mut(xs);
             xs.array = map(Source::Cell(xs.array));

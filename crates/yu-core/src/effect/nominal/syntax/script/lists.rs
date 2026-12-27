@@ -119,8 +119,10 @@ mod columns;
 mod equality;
 mod items;
 mod packed;
+mod segments;
 pub(super) use items::{Entry, Items};
 pub(super) use packed::Packed;
+pub(super) use segments::{Segment, length as segments_length};
 pub(super) mod pattern;
 pub(super) use columns::{Columns, opaque_shape, shape as row_shape};
 
@@ -342,7 +344,7 @@ impl Driver<'_> {
             }
             let spread = self.expr(env, &one(&item, K::OperatorChain)?)?;
             let part = match self.list_input(spread) {
-                seq @ (Data::Sequence(_) | Data::Columns(_)) => seq,
+                seq @ (Data::Sequence(_) | Data::Columns(_) | Data::Segments(_)) => seq,
                 Data::List(items) if items.owner().is_none() => Data::List(items),
                 Data::Range(range) => {
                     let flow::Range {
@@ -375,6 +377,7 @@ impl Driver<'_> {
         let mut flatten = |i| self.emit_list(ListOp::Flatten(i), Expr::Read(i + 1));
         match result {
             Data::List(items) => Ok(Data::List(items.rebuild(items.to_vec()))),
+            Data::Segments(_) => Ok(result),
             Data::Sequence(i) => Ok(Data::Sequence(flatten(i))),
             Data::Columns(cols) => {
                 let slots: Rc<[usize]> = cols.iter().copied().map(flatten).collect();
@@ -628,6 +631,7 @@ impl Driver<'_> {
         match source {
             Data::Sequence(xs) => Ok(self.list_index(xs, index)),
             Data::List(items) => self.index_items(&items, index, site),
+            Data::Segments(parts) => self.segment_item(&parts, index, false, site),
             Data::Packed(xs) => {
                 let key = self.slot(index);
                 let op = ListOp::CheckedOffset {
