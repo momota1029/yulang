@@ -10,7 +10,26 @@ pub(super) struct Inputs {
 }
 
 impl Inputs {
-    pub fn collect(g: &Graph, roots: impl Iterator<Item = Id>) -> Self {
+    pub fn new(g: &Graph) -> Self {
+        // Each request contributes two endpoints. When the seed stream
+        // alone covers a full scan in length, partition the borrowed
+        // predecessor lists directly, without copying or renumbering.
+        if g.operators.len() + g.comparisons.len() >= g.ports.len().div_ceil(2) {
+            let full = partition(&g.ports, std::iter::empty());
+            return Self {
+                index: full.index,
+                members: full.members,
+            };
+        }
+        let roots = g
+            .operators
+            .iter()
+            .flat_map(|&(a, b, _)| [a, b])
+            .chain(g.comparisons.iter().flat_map(|&(a, b, _)| [a, b]));
+        Self::collect(g, roots)
+    }
+
+    fn collect(g: &Graph, roots: impl Iterator<Item = Id>) -> Self {
         let mut index = vec![Id::MAX; g.ports.len()];
         let mut ports = Vec::with_capacity(roots.size_hint().0);
         let mut local = |id: Id, ports: &mut Vec<Id>| {
@@ -142,6 +161,29 @@ mod tests {
             assert_eq!(g.resolve_operators(), Some(true));
             assert_eq!(g.operators.len(), usize::from(direct));
             assert_eq!(g.ports[alias].before.as_slice(), [source]);
+        }
+    }
+
+    #[test]
+    fn a_joined_division_supplies_a_comparison_in_sparse_and_dense_graphs() {
+        for extra in [0, 24] {
+            let mut g = Graph::default();
+            let a = g.literal(Bound::scalar(Base::Int));
+            let b = g.literal(Bound::scalar(Base::Int));
+            let input = g.port();
+            let out = g.port();
+            for _ in 0..extra {
+                g.port();
+            }
+            g.ports[input].before.extend([a, b]);
+            g.request(input, out, Arithmetic::Div);
+            g.comparisons.push((out, out, None));
+            assert_eq!(g.resolve_operators(), Some(true));
+            assert_eq!(g.ports[input].before.as_slice(), [a, b]);
+            assert_eq!(g.ports[out].before.as_slice(), [input]);
+            assert_eq!(g.ports[out].lower, Bound::scalar(Base::Rat));
+            assert_eq!(g.ports[out].upper, Some(Bound::scalar(Base::Float)));
+            assert!(g.operators.is_empty());
         }
     }
 }

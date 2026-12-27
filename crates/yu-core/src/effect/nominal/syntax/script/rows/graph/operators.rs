@@ -242,12 +242,7 @@ impl Graph {
                 self.ports[out].before.push(carrier);
             }
         }
-        let roots = self
-            .operators
-            .iter()
-            .flat_map(|&(a, b, _)| [a, b])
-            .chain(self.comparisons.iter().flat_map(|&(a, b, _)| [a, b]));
-        let scc = inputs::Inputs::collect(self, roots);
+        let scc = inputs::Inputs::new(self);
         for &out in divisions.keys() {
             self.ports[out].before.pop();
         }
