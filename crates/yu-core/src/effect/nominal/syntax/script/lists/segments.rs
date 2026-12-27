@@ -240,16 +240,21 @@ impl Driver<'_> {
                 })
             })
             .ok_or_else(|| mismatch(site))?;
-        // Opening a captured list gives it a new register, losing its
-        // writer. Preserve a known zero length before that relocation.
-        let freeze = |v| match v {
+        let yes = self.freeze_list(yes, &top);
+        let no = self.freeze_list(no, &top);
+        let source = self.choose_list(branch, yes, no, site)?;
+        self.selected_list(source, top, site)
+    }
+
+    // Opening a captured list gives it a new register, losing its
+    // writer. Preserve a known zero length before that relocation.
+    pub(in super::super) fn freeze_list(&self, value: Data, top: &rows::AnyPosition) -> Data {
+        match value {
             Data::Sequence(i) if self.known_empty(i) => {
                 Data::List(Items::literal(Vec::new(), Some(top.clone())))
             }
             v => v,
-        };
-        let source = self.choose_list(branch, freeze(yes), freeze(no), site)?;
-        self.selected_list(source, top, site)
+        }
     }
 
     pub(super) fn selected_list(

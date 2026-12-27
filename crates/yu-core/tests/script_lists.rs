@@ -732,6 +732,75 @@ $p[0].1[0].0+$p[1].1[0].0";
 }
 
 #[test]
+fn dynamic_any_nested_product_lists_keep_fields_after_empty_writes() {
+    let src = "my $p:list (list (any,int))=[[(7,1),((1,true),2)],[(2,3)]]
+case $p: [[(x,n),..xs],..t] -> n+xs[0].1, _ -> 0
+my old = $p
+&p[0]=[]
+case $p[0]: [x,..t] -> x.1+1, [] -> 0
+$p
+&p=[[],[(true,4)]]
+$p[1][0].1+1
+old[0][1].0";
+    assert_eq!(
+        run(src).0,
+        ["3", "()", "0", "[[], [(2, 3)]]", "()", "5", "(1, true)"]
+    );
+
+    let prefix = "my $p:list (list (any,int))=[[(7,1),((1,true),2)],[(2,3)]]";
+    for body in [
+        "&p[0]=[(1,true)]",
+        "&p[0]=[true]",
+        "&p[0]=true",
+        "my $q = $p\n&q[0]=[(1,true)]",
+    ] {
+        let src = format!("{prefix}\n{body}");
+        assert_eq!(
+            compile(&src).err().expect(&src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+
+    // A bound alias is checked by the branch constraints.
+    for body in [
+        "my xs = $p[0]\nxs[0].0+1",
+        "my a:list (int,int)=[(2,3)]\n&p[0]=a",
+    ] {
+        let src = format!("{prefix}\n{body}");
+        assert_eq!(
+            compile(&src).err().expect(&src).cause,
+            Cause::Branch(yu_core::recursive::branch::Error::Inconsistent),
+            "{src}"
+        );
+    }
+
+    let empty = format!("{prefix}\n&p[0]=[]\n$p[0][0]");
+    assert!(matches!(compile(&empty).unwrap().run(&mut Vec::new(),32),
+        Err(RunError::Abort(msg)) if &*msg == "index 0 out of bounds for length 0"));
+}
+
+#[test]
+fn dynamic_any_nested_product_lists_keep_independent_loop_snapshots() {
+    let src = "my $p:list (list (any,int))=[[(7,1),((1,true),2)],[(2,3)]]
+for i in 0..1: {my s = $p; &p[i]=[..s[0],(i,i)]; say: s}
+$p[1][3].1+1
+$p[0][1].0";
+    let (roots, out) = run(src);
+    assert_eq!(
+        out,
+        "[[(7, 1), ((1, true), 2)], [(2, 3)]]\n[[(7, 1), ((1, true), 2), (0, 0)], [(2, 3)]]\n"
+    );
+    assert_eq!(roots, ["()", "2", "(1, true)"]);
+
+    let src = "my $q:list (list (list {v:any,n:int}))=[[[{n:1,v:7,},{v:(2,true),n:3,}]]]
+for i in 0..1: {say: $q; &q[0]=[[{v:[i],n:i+1,}]]}
+$q[0][0][0].n+1
+$q[0][0][0].v";
+    assert_eq!(run(src).0, ["()", "3", "[1]"]);
+}
+
+#[test]
 fn dynamic_any_loop_keeps_the_outer_shape_and_the_inner_length() {
     let src = "my $q:list (list any)=[[7],[(3,true)]]
 for i in 0..1: {say: $q; &q[0]=[$q[0][0],(i,true)]}

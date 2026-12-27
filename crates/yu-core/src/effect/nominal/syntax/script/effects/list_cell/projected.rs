@@ -29,16 +29,22 @@ impl Driver<'_> {
             },
         );
         self.effects.closures.insert(children, Rc::new([]));
-        self.prepare_loop_items(children, site)?;
+        if let AnyPosition::ListElement { element, .. } = top
+            && **element != AnyPosition::Item
+        {
+            self.prepare_projected(children, element, site)?;
+        } else {
+            self.prepare_loop_items(children, site)?;
+        }
         let slots = match top {
             AnyPosition::ProductFields {
                 center: Some(center),
                 ..
             } => self.projected_slots(center, children, site)?,
-            AnyPosition::ListElement => {
+            AnyPosition::ListElement { element, .. } => {
                 let child = self.copy_closure(children, site)?;
                 let end = self.transfer_cell(Expr::Literal(Value::Num(0.into())));
-                list(child, end, AnyPosition::Item)
+                list(child, end, element.as_ref().clone())
             }
             _ => return Err(unsupported(site)),
         };
@@ -127,7 +133,8 @@ impl Driver<'_> {
             }
             (Data::Segments(parts), _) => {
                 let (to, end) = location(parts, site)?;
-                let (from, size) = self.box_items(value, Some(children), None, site)?;
+                let (from, size) =
+                    self.box_items(value, Some((children, &parts[0].top)), None, site)?;
                 self.steps.push(Step::Set { to, from });
                 self.steps.push(Step::Set {
                     to: end,

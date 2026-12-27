@@ -241,8 +241,8 @@ impl Driver<'_> {
     ) -> Check<Data> {
         match top {
             rows::AnyPosition::Item => Ok(value),
-            rows::AnyPosition::ListElement => {
-                self.selected_list(value, rows::AnyPosition::Item, site)
+            rows::AnyPosition::ListElement { element, .. } => {
+                self.selected_list(value, element.as_ref().clone(), site)
             }
             rows::AnyPosition::ProductFields { paths, .. } => {
                 let Data::Choice(slot) = value else {

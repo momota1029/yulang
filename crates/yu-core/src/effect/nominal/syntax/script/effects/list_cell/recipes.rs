@@ -212,7 +212,7 @@ impl Driver<'_> {
         {
             (from, end)
         } else {
-            self.box_items(value, Some(array), None, site)?
+            self.box_items(value, Some((array, &rows::AnyPosition::Item)), None, site)?
         };
         let to = self.opaque(Kind::Closure);
         self.pack_items(array, children, size, to, site)?;

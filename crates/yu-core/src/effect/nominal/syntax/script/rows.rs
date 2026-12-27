@@ -59,7 +59,20 @@ pub(super) enum AnyPosition {
         paths: Rc<[Vec<Field>]>,
         center: Option<Rc<ItemCenter>>,
     },
-    ListElement,
+    ListElement {
+        kind: Container,
+        element: Rc<Self>,
+    },
+}
+
+impl AnyPosition {
+    pub(super) fn closed(&self) -> bool {
+        match self {
+            Self::Item => true,
+            Self::ProductFields { center, .. } => center.is_some(),
+            Self::ListElement { element, .. } => element.closed(),
+        }
+    }
 }
 
 // The closed part of a structural list's element type can cross

@@ -475,8 +475,7 @@ impl Driver<'_> {
         };
         // An open sibling has no portable type for the next root.
         // Keep its existing column or per-position storage in that case.
-        let top_list = top_list
-            .filter(|top| !matches!(top, rows::AnyPosition::ProductFields { center: None, .. }));
+        let top_list = top_list.filter(rows::AnyPosition::closed);
         let (shape, pending) = if top_list.is_some() {
             (None, None)
         } else {

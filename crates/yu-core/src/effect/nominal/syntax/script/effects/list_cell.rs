@@ -88,7 +88,7 @@ impl Driver<'_> {
     fn box_items(
         &mut self,
         value: &Data,
-        target: Option<usize>,
+        target: Option<(usize, &rows::AnyPosition)>,
         expected: Option<(&Node, bool)>,
         site: &Node,
     ) -> Check<(usize, usize)> {
@@ -154,8 +154,13 @@ impl Driver<'_> {
         lifetime.loop_read = (lifetime.first_region..self.labels.len())
             .find(|&id| self.labels[id].repeats && !self.labels[id].closed);
         if let Some(plan) = &lifetime.projected {
-            let (child, loop_read) = (plan.children, lifetime.loop_read);
-            self.effects.item_cells.get_mut(&child).unwrap().loop_read = loop_read;
+            let (mut child, loop_read) = (plan.children, lifetime.loop_read);
+            loop {
+                let inner = self.effects.item_cells.get_mut(&child).unwrap();
+                inner.loop_read = loop_read;
+                let Some(next) = &inner.projected else { break };
+                child = next.children;
+            }
         } else if lifetime.recipes.is_empty()
             && (lifetime.loop_read.is_some()
                 || !self.effects.active.is_empty()
@@ -203,9 +208,9 @@ impl Driver<'_> {
             let key = self.slot(key);
             let offset = self.element(ListOp::CheckedOffset { lo, hi: end, key }, zero);
             let index = self.slot(offset);
-            self.store_item(array, array, Some(index), value, site)?;
+            self.store_item((array, &parts[0].top), array, Some(index), value, site)?;
         } else {
-            let (from, size) = self.box_items(&value, Some(array), None, site)?;
+            let (from, size) = self.box_items(&value, Some((array, &parts[0].top)), None, site)?;
             self.steps.push(Step::Set { to: array, from });
             self.steps.push(Step::Set {
                 to: end,
@@ -217,12 +222,16 @@ impl Driver<'_> {
 
     fn store_item(
         &mut self,
-        target: usize,
+        (target, top): (usize, &rows::AnyPosition),
         array: usize,
         index: Option<usize>,
         value: Data,
         site: &Node,
     ) -> Check<()> {
+        let value = match top {
+            rows::AnyPosition::ListElement { element, .. } => self.freeze_list(value, element),
+            _ => value,
+        };
         let from = self.item_source(target, value, site)?;
         self.emit_control(Control::Closing(Closing::StoreItem { array, index, from }));
         Ok(())

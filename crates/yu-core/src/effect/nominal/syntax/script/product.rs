@@ -1433,7 +1433,10 @@ impl Driver<'_> {
             if let Data::List(xs) = &arg
                 && matches!(
                     xs.top,
-                    Some(rows::AnyPosition::ProductFields { .. } | rows::AnyPosition::ListElement)
+                    Some(
+                        rows::AnyPosition::ProductFields { .. }
+                            | rows::AnyPosition::ListElement { .. }
+                    )
                 )
             {
                 let values = xs

@@ -78,9 +78,9 @@ impl AnyPosition {
         Some(match self {
             Self::Item => ItemCenter::Any.bind(g),
             Self::ProductFields { center, .. } => center.as_ref()?.bind(g),
-            Self::ListElement => {
-                let inner = ItemCenter::Any.bind(g);
-                g.list(inner, true)
+            Self::ListElement { kind, element } => {
+                let inner = element.bind_item(g)?;
+                g.sequence(inner, true, *kind)
             }
         })
     }
@@ -333,28 +333,50 @@ impl Graph {
     // Seeing an unrelated any elsewhere in the file is insufficient.
     pub(in super::super) fn take_top_lists(&mut self) -> Vec<(Node, AnyPosition)> {
         let mut sites = std::mem::take(&mut self.top_lists);
-        let products = self.top_products(
-            self.list_constructions
-                .iter()
-                .filter_map(|(_, id)| self.lists.get(id).copied()),
-        );
+        if !self.has_top {
+            self.list_constructions.clear();
+            return sites;
+        }
+        // A list of lists must re-open the inner list with its own
+        // projection. Stop at the first non-list or opaque item. Use
+        // the column projection depth bound for cyclic or deep graphs.
+        let mut chains = Vec::new();
         for (node, id) in std::mem::take(&mut self.list_constructions) {
-            let Some(&item) = self.lists.get(&id) else {
+            let Some(mut item) = self.lists.get(&id).copied() else {
                 continue;
             };
-            if self.ports[item].top {
-                sites.push((node, AnyPosition::Item));
-            } else if products.contains(&item) {
-                if let Some(plan) = self.top_paths(item, &products) {
-                    sites.push((node, plan));
+            let mut kinds = Vec::new();
+            while !self.ports[item].top && kinds.len() < 128 {
+                let Some(&child) = self.lists.get(&item) else {
+                    break;
+                };
+                let kind = self.family(item);
+                if matches!(kind, Container::Matrix | Container::Vector) {
+                    break;
                 }
-            } else if self
-                .lists
-                .get(&item)
-                .is_some_and(|&inner| self.ports[inner].top)
-            {
-                sites.push((node, AnyPosition::ListElement));
+                kinds.push(kind);
+                item = child;
             }
+            chains.push((node, item, kinds));
+        }
+        let products = self.top_products(chains.iter().map(|(_, item, _)| *item));
+        for (node, item, kinds) in chains {
+            let mut top = if self.ports[item].top {
+                AnyPosition::Item
+            } else if products.contains(&item)
+                && let Some(fields) = self.top_paths(item, &products)
+            {
+                fields
+            } else {
+                continue;
+            };
+            for kind in kinds.into_iter().rev() {
+                top = AnyPosition::ListElement {
+                    kind,
+                    element: Rc::new(top),
+                };
+            }
+            sites.push((node, top));
         }
         sites
     }
