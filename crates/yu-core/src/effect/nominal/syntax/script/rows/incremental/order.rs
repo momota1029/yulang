@@ -11,6 +11,16 @@ impl Insertion {
             return None;
         }
 
+        let cut = self.order_cut(old);
+        let shift = |g: &Group| -> Group { g.iter().map(|&i| self.shift(i)).collect() };
+        let mut next = Vec::with_capacity(old.len() + 1);
+        next.extend(old[..cut].iter().map(shift));
+        next.push(smallvec::smallvec![at]);
+        next.extend(old[cut..].iter().map(shift));
+        Some(next)
+    }
+
+    pub(super) fn order_cut(self, old: &[Group]) -> usize {
         // Transpose DFS visits roots in increasing order. Here the new
         // vertex is a root (first, or unreachable from all old vertices)
         // and visits only itself. Old finish times keep their relative order.
@@ -20,13 +30,7 @@ impl Insertion {
         // since all lower vertices were already seen. The first lower root
         // thus marks the cut. Pass two cannot enter the new vertex from an
         // old one, so every old component keeps its exact member order.
-        let cut = old.iter().position(|g| g[0] < at).unwrap_or(old.len());
-        let shift = |g: &Group| -> Group { g.iter().map(|&i| i + usize::from(i >= at)).collect() };
-        let mut next = Vec::with_capacity(old.len() + 1);
-        next.extend(old[..cut].iter().map(shift));
-        next.push(smallvec::smallvec![at]);
-        next.extend(old[cut..].iter().map(shift));
-        Some(next)
+        old.iter().position(|g| g[0] < self.at).unwrap_or(old.len())
     }
 }
 

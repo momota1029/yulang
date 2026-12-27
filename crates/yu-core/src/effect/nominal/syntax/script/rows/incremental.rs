@@ -176,6 +176,7 @@ impl Incremental {
             compatible: false,
             insertion: None,
             added_header: None,
+            isolated: None,
             recordable: false,
             retained: Vec::new(),
         };
@@ -212,12 +213,17 @@ impl Incremental {
             let names = revision.name_insertion.take();
             let insertion = revision.insertion;
             let header = revision.added_header.take();
+            let isolated = revision.isolated.take();
             let retained = std::mem::take(&mut revision.retained);
             drop(revision);
             if let Some(names) = names {
                 next.commit_names(&mut self.previous, names);
             }
-            next.commit_components(&mut self.previous, insertion, header, retained);
+            if let Some((gap, header)) = isolated {
+                next.commit_isolated(&mut self.previous, gap, header);
+            } else {
+                next.commit_components(&mut self.previous, insertion, header, retained);
+            }
             next.inherit_index(&mut self.previous, change);
             self.previous = next;
         } else {
@@ -285,6 +291,9 @@ pub(in super::super) struct Revision<'a> {
     // One verified new function header. Splice the shared prefix and
     // suffix only on publication, just like the lexical name table.
     added_header: Option<GreenNode>,
+    // The solver saw only one standalone row. All old rows and the
+    // lexical graph are still in the previous snapshot until publication.
+    isolated: Option<(insertion::Insertion, GreenNode)>,
     recordable: bool,
     // First member of each validated component, in the old numbering.
     retained: Vec<usize>,

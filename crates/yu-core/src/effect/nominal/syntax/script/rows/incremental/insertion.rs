@@ -102,7 +102,7 @@ impl Insertion {
         next
     }
 
-    fn shift(self, i: usize) -> usize {
+    pub(super) fn shift(self, i: usize) -> usize {
         i + usize::from(i >= self.at)
     }
 

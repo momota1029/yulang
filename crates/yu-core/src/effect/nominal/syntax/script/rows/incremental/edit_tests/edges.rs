@@ -227,6 +227,72 @@ fn component_slots_move_only_after_success_and_keep_forward_targets() {
 }
 
 #[test]
+fn isolated_splices_reuse_owned_graphs_and_preserve_shared_graphs() {
+    let mut src = "our twice x = leaf (leaf x)\nour leaf x = 3\nsay (twice 0)".to_owned();
+    let mut s = initial(&src);
+    let ptrs = |s: &Incremental| {
+        (
+            Rc::as_ptr(s.previous.edges.as_ref().unwrap()),
+            Rc::as_ptr(s.previous.order.as_ref().unwrap()),
+        )
+    };
+    let before = ptrs(&s);
+    src.insert_str(src.find("our leaf").unwrap(), "our extra y = true\n");
+    assert_eq!(compare(&mut s, &src), "3\n");
+    assert_eq!(ptrs(&s), before);
+    check(&s, &src, 1, 2);
+
+    let prior = initial(&src);
+    let edges = s.previous.edges.clone();
+    let order = s.previous.order.clone();
+    src.insert_str(0, "my first y = false\n");
+    assert_eq!(compare(&mut s, &src), "3\n");
+    assert_ne!(ptrs(&s).0, before.0);
+    assert_ne!(ptrs(&s).1, before.1);
+    assert_eq!(edges, prior.previous.edges);
+    assert_eq!(order, prior.previous.order);
+    check(&s, &src, 1, 2);
+    assert_eq!(change(&mut s, &mut src, "3", "81"), "81\n");
+    check(&s, &src, 0, 0);
+}
+
+#[test]
+fn an_uncached_independent_row_leaves_only_its_own_bucket_empty() {
+    let base = "our twice x = leaf (leaf x)\nour leaf x = 3";
+    for (at, offset, added) in [
+        (0, 0, "our extra y = true\n"),
+        (1, base.find("our leaf").unwrap(), "our extra y = true\n"),
+        (2, base.len(), "\nour extra y = true"),
+    ] {
+        let mut src = base.to_owned();
+        src.insert_str(offset, added);
+        let mut old = initial(base).previous;
+        let expected = initial(&src).previous;
+        let mut next = Snapshot::default();
+        next.commit_isolated(
+            &mut old,
+            insertion::Insertion { at },
+            expected.environment[at].clone(),
+        );
+        assert_eq!(next.edges, expected.edges);
+        assert_eq!(next.order, expected.order);
+        assert_eq!(next.entries.len(), 2);
+        assert!(!next.entries.contains_key(&at));
+        for (i, c) in &next.entries {
+            let input = &expected.entries[i].inputs;
+            assert_eq!(c.inputs.members, input.members);
+            assert!(
+                c.inputs
+                    .dependencies
+                    .iter()
+                    .map(|d| d.0)
+                    .eq(input.dependencies.iter().map(|d| d.0))
+            );
+        }
+    }
+}
+
+#[test]
 fn a_full_parse_still_requires_the_original_lexical_proof() {
     let src = "our leaf x = 7\r\nour relay x = leaf x\r\nsay (relay 0)";
     let mut s = initial(src);

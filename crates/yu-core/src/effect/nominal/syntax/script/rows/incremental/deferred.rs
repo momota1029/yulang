@@ -9,6 +9,7 @@ pub(in super::super::super) struct Deferred<'a> {
     // Statement positions include expressions. The solver's indices do not.
     slots: Vec<Option<Slot<'a>>>,
     public: usize,
+    edge_count: usize,
     gap: insertion::Insertion,
     header: GreenNode,
 }
@@ -75,6 +76,7 @@ impl<'old> Revision<'old> {
 
         let mut slots = Vec::with_capacity(items.len());
         let mut public = 0;
+        let mut edge_count = 0;
         let mut at = None;
         let mut index = 0;
         for (i, item) in flat.nodes().enumerate() {
@@ -96,7 +98,9 @@ impl<'old> Revision<'old> {
             if !declaration.matches_green(item) {
                 return None;
             }
-            let scheme = old.checked_singleton(index, item, edges.get(index)?)?;
+            let row = edges.get(index)?;
+            let scheme = old.checked_singleton(index, item, row)?;
+            edge_count += row.len();
             // The fresh file splice preserved the unique binding at each
             // retained position. Exports need its scheme, not its lexical
             // key. Actual reads still use ordinary lookup and file_local.
@@ -122,6 +126,7 @@ impl<'old> Revision<'old> {
             Box::new(Deferred {
                 slots,
                 public,
+                edge_count,
                 gap: insertion::Insertion { at: at? },
                 header: header.to_owned(),
             }),
@@ -140,34 +145,73 @@ impl<'old> Revision<'old> {
         d.infer_revision(group, self)?;
         let saved = d.deferred.as_ref().expect("verified insertion");
         let gap = saved.gap;
-        let edges = self.old.edges.as_ref().unwrap();
-        let order = self.old.order.as_ref().unwrap();
+        let n = self.old.environment.len();
         debug_assert!(self.next.edges.as_ref().unwrap()[0].is_empty());
-        if let Some(mut c) = self.next.entries.remove(&0) {
-            debug_assert!(c.inputs.dependencies.is_empty());
-            c.inputs.members[0].0 = gap.at;
-            self.next.entries.insert(gap.at, c);
-        }
-        self.insertion = Some(gap);
-        self.added_header = Some(saved.header.clone());
-        self.next.edges = Some(Rc::new(gap.reindex(
-            edges,
-            |_| Candidates::new(),
-            &mut self.stats.reindexed_edges,
-        )));
-        self.next.order = gap.extend_order(order, &[]).map(Rc::new);
-        if gap.at < edges.len() {
-            self.next.entries.reserve(edges.len());
-        }
-        self.retained.extend(0..edges.len());
-        self.stats.reused_components = order.len();
-        self.stats.reused = edges.len();
-        self.stats.shared_declarations = edges.len();
+        self.isolated = Some((gap, saved.header.clone()));
+        self.stats.reindexed_edges = saved.edge_count;
+        self.stats.reused_components = n;
+        self.stats.reused = n;
+        self.stats.shared_declarations = n;
         Ok(())
     }
 }
 
 impl Snapshot {
+    // checked_singleton established one entry for every dense index,
+    // with dependencies in exact lexical order. The inserted function
+    // has no outgoing edges. No old function can refer to its fresh name.
+    pub(super) fn commit_isolated(
+        &mut self,
+        old: &mut Self,
+        gap: insertion::Insertion,
+        header: GreenNode,
+    ) {
+        let at = gap.at;
+        let n = old.environment.len();
+        self.environment = std::mem::take(&mut old.environment);
+        self.environment.insert(at, header);
+        self.edges = old.edges.take();
+        self.order = old.order.take();
+        let edges = Rc::make_mut(self.edges.as_mut().unwrap());
+        let order = Rc::make_mut(self.order.as_mut().unwrap());
+        let cut = gap.order_cut(order);
+
+        let mut carry = self.entries.remove(&0);
+        if let Some(c) = &mut carry {
+            debug_assert!(c.inputs.dependencies.is_empty());
+            c.inputs.members[0].0 = at;
+        }
+        self.entries = std::mem::take(&mut old.entries);
+        if at < n {
+            // Shift the row contents through the existing buckets. Even
+            // earlier rows may depend on a later function. If the new
+            // result was not cacheable, leave its bucket vacant.
+            for (i, row) in edges.iter_mut().enumerate() {
+                let c = self.entries.get_mut(&i).expect("complete singleton table");
+                gap.relocate(&mut c.inputs);
+                for (edge, (target, _)) in row.iter_mut().zip(&c.inputs.dependencies) {
+                    *edge = *target;
+                }
+                if i >= at {
+                    if let Some(prev) = &mut carry {
+                        std::mem::swap(c, prev);
+                    } else {
+                        carry = self.entries.remove(&i);
+                    }
+                }
+            }
+            for group in order.iter_mut() {
+                debug_assert_eq!(group.len(), 1);
+                group[0] = gap.shift(group[0]);
+            }
+        }
+        if let Some(last) = carry {
+            self.entries.insert(n, last);
+        }
+        edges.insert(at, Candidates::new());
+        order.insert(cut, smallvec::smallvec![at]);
+    }
+
     // A complete set of portable singleton outputs and an acyclic graph
     // allow the same ordered input check in the old numbering. No target
     // is unresolved, and the insertion preserves every old lexical edge.
