@@ -98,13 +98,7 @@ impl Evaluate for Replay<'_> {
             },
             |_, _, _| {},
             |_, _| None,
-            |i, _| {
-                matches!(
-                    self.script.publish.get(i?)?,
-                    Event::Private | Event::List { .. }
-                )
-                .then_some(())
-            },
+            |i, _| matches!(self.script.emissions.get(i?)?, Emission::Local).then_some(()),
         );
         match result {
             Some(Exit::Return(Outcome::Value(Value::Text(text)))) => Ok(text.to_string()),

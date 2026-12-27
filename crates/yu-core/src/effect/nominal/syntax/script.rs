@@ -123,6 +123,10 @@ pub struct Script {
     warnings: Vec<Warning>,
     code: Program,
     steps: Vec<Step>,
+    emissions: Box<[Emission]>,
+    // The compiler's replay and certificate tests also inspect the
+    // exact register kinds after checking.
+    #[cfg(test)]
     publish: Vec<Event>,
     words: Option<WordPlan>,
     word_calls: Option<Box<CallPlan>>,
@@ -178,6 +182,8 @@ impl Script {
         Self {
             code,
             steps,
+            emissions: publish.iter().map(Emission::from).collect(),
+            #[cfg(test)]
             publish,
             words,
             word_calls,
@@ -382,7 +388,7 @@ impl Script {
         // observable without appending a root for every connection.
         let streaming = std::cell::Cell::new(false);
         let steps = &self.steps;
-        let publish = &self.publish;
+        let publish = &self.emissions;
         // A writer can re-enter the same script. The inner call executes
         // normally, without sharing mutable caches or a recording in progress.
         let mut memo = self.memo.as_ref().and_then(|m| m.try_borrow_mut().ok());
@@ -401,15 +407,15 @@ impl Script {
         let mut emit = |index: Option<usize>, value: &Value| {
             let event = match index {
                 Some(i) => publish.get(i)?,
-                None => &Event::Write,
+                None => &Emission::Write,
             };
             match event {
-                Event::Pending(_) => return None,
-                Event::Private | Event::List { .. } | Event::Opaque(_) => (),
-                Event::Root | Event::ScalarRoot if streaming.get() => (),
-                Event::Root => root(trace.borrow_mut().out, value.to_string()),
-                Event::ScalarRoot => root(trace.borrow_mut().out, display(value)),
-                Event::Destination => {
+                Emission::Pending => return None,
+                Emission::Local | Emission::Opaque => (),
+                Emission::Root | Emission::ScalarRoot if streaming.get() => (),
+                Emission::Root => root(trace.borrow_mut().out, value.to_string()),
+                Emission::ScalarRoot => root(trace.borrow_mut().out, display(value)),
+                Emission::Destination => {
                     let Value::Text(path) = value else {
                         return None;
                     };
@@ -424,7 +430,7 @@ impl Script {
                         stack.push((path.to_string(), String::new()));
                     }
                 }
-                Event::Command => {
+                Emission::Command => {
                     let Value::Text(line) = value else {
                         return None;
                     };
@@ -437,7 +443,7 @@ impl Script {
                         return None;
                     }
                 }
-                Event::Write => {
+                Emission::Write => {
                     let Value::Text(s) = value else { return None };
                     if let Err(e) = trace.borrow_mut().write(s) {
                         failure = Some(e);
@@ -452,12 +458,7 @@ impl Script {
                 &self.code,
                 steps,
                 depth,
-                |i| {
-                    !matches!(
-                        publish[i],
-                        Event::Private | Event::List { .. } | Event::Opaque(_)
-                    )
-                },
+                |i| !matches!(publish[i], Emission::Local | Emission::Opaque),
                 |i, v| emit(Some(i), v),
             )
         } else {
@@ -1801,6 +1802,38 @@ enum Event {
     Write,
     Destination,
     Command,
+}
+
+// Register publication once the program has been checked. A long
+// manuscript may have millions of short-lived list registers. The
+// executor does not need a writer, type tag or pending slot per entry.
+// Deferred evaluations may use locals but must still reject opaque
+// registers, even though neither is printed by the ordinary runner.
+#[derive(Clone, Copy)]
+enum Emission {
+    Local,
+    Pending,
+    Opaque,
+    Root,
+    ScalarRoot,
+    Write,
+    Destination,
+    Command,
+}
+
+impl From<&Event> for Emission {
+    fn from(event: &Event) -> Self {
+        match event {
+            Event::Private | Event::List { .. } => Self::Local,
+            Event::Pending(_) => Self::Pending,
+            Event::Opaque(_) => Self::Opaque,
+            Event::Root => Self::Root,
+            Event::ScalarRoot => Self::ScalarRoot,
+            Event::Write => Self::Write,
+            Event::Destination => Self::Destination,
+            Event::Command => Self::Command,
+        }
+    }
 }
 
 struct Driver<'a> {
