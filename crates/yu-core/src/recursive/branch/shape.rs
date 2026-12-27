@@ -2,6 +2,7 @@
 //! Each slot can move from bottom to a concrete head once. A worklist
 //! carries this information through forward references and cycles.
 use super::{Diagnostic, Error, Expr, Function, cases::Plan};
+use crate::recursive::graph::edges::{Edges, Lists};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(super) enum Shape {
@@ -76,11 +77,9 @@ pub(super) fn resolve_scoped(
 ) -> Result<Vec<Shape>, Diagnostic> {
     let bindings = module.unwrap_or_default();
     let count = functions.len();
-    let mut flow = Flow {
-        count,
-        slots: (0..count).map(Slot::new).collect(),
-        work: Vec::new(),
-    };
+    // Reserve the frame space without exposing unbound locals to reads.
+    let locals = functions.iter().map(|f| f.bindings.len()).sum();
+    let mut flow = Flow::new(count, locals);
     for (i, f) in functions.iter().enumerate() {
         let report = |error| Diagnostic { function: i, error };
         // Only preceding bindings are visible. The suffix starting at
@@ -97,9 +96,9 @@ pub(super) fn resolve_scoped(
     // initializer may still receive a scalar through a module link.
     // Publish its head to every reader before emitting branch joins.
     for ((i, j), equal) in links.pairs() {
-        flow.slots[count + i].users.push(count + j);
+        flow.slots[count + i].users.push(&mut flow.lists, count + j);
         if equal {
-            flow.slots[count + j].users.push(count + i);
+            flow.slots[count + j].users.push(&mut flow.lists, count + i);
         }
     }
     let mut heads = flow.propagate(|| {})?;
@@ -116,14 +115,14 @@ pub(super) fn resolve_scoped(
 
 struct Slot {
     owner: usize,
-    users: smallvec::SmallVec<[usize; 1]>,
+    users: Edges,
 }
 
 impl Slot {
     fn new(owner: usize) -> Self {
         Self {
             owner,
-            users: Default::default(),
+            users: Edges::new(),
         }
     }
 }
@@ -131,15 +130,39 @@ impl Slot {
 struct Flow {
     count: usize,
     slots: Vec<Slot>,
-    work: Vec<(usize, Shape)>,
+    lists: Lists,
+    work: Vec<usize>,
+    // Only nominal seeds need a payload. The position identifies the
+    // seed even when several different heads target the same slot.
+    named: Vec<(usize, Shape)>,
 }
 
 impl Flow {
+    fn new(count: usize, locals: usize) -> Self {
+        let mut slots = Vec::with_capacity(count + locals);
+        slots.extend((0..count).map(Slot::new));
+        Self {
+            count,
+            slots,
+            lists: Lists::new(),
+            work: Vec::new(),
+            named: Vec::new(),
+        }
+    }
+
+    fn seed(&mut self, out: usize, head: Shape) {
+        debug_assert_ne!(head, Shape::Bottom);
+        if head != Shape::Scalar {
+            self.named.push((self.work.len(), head));
+        }
+        self.work.push(out);
+    }
+
     fn target(&mut self, i: usize, out: usize) -> Result<(), Error> {
         if i >= self.count {
             return Err(Error::MissingTarget(i));
         }
-        self.slots[i].users.push(out);
+        self.slots[i].users.push(&mut self.lists, out);
         Ok(())
     }
 
@@ -151,12 +174,12 @@ impl Flow {
         bindings: &[super::Binding],
     ) -> Result<(), Error> {
         match e {
-            Expr::Read(0) => self.work.push((out, Shape::Scalar)),
+            Expr::Read(0) => self.seed(out, Shape::Scalar),
             Expr::Read(n) => {
                 let slot = self.slots[first..]
                     .get_mut(n - 1)
                     .ok_or(Error::Unbound(*n))?;
-                slot.users.push(out);
+                slot.users.push(&mut self.lists, out);
             }
             Expr::Capture(pos) => {
                 let slot = super::Binding::value(bindings, *pos)?;
@@ -164,16 +187,16 @@ impl Flow {
                     .get_mut(slot)
                     .ok_or(Error::Unbound(*pos))?
                     .users
-                    .push(out);
+                    .push(&mut self.lists, out);
             }
             Expr::Call(i, _) => self.target(*i, out)?,
-            Expr::Make(layout, ..) => self.work.push((
+            Expr::Make(layout, ..) => self.seed(
                 out,
                 Shape::Named {
                     owner: layout.owner,
                     width: layout.width(),
                 },
-            )),
+            ),
             Expr::Case(plan, _) => {
                 for i in plan.targets() {
                     self.target(i, out)?;
@@ -200,7 +223,7 @@ impl Flow {
             | Expr::Index(..)
             | Expr::CapturedIndex(..)
             | Expr::Format(..)
-            | Expr::Display(_) => self.work.push((out, Shape::Scalar)),
+            | Expr::Display(_) => self.seed(out, Shape::Scalar),
         }
         Ok(())
     }
@@ -209,17 +232,27 @@ impl Flow {
     // assignment to a slot adds exactly one job per outgoing edge.
     fn propagate(mut self, mut on_pop: impl FnMut()) -> Result<Vec<Shape>, Diagnostic> {
         let mut heads = vec![Shape::Bottom; self.slots.len()];
-        while let Some((i, head)) = self.work.pop() {
-            on_pop();
-            if heads[i] == head {
-                continue;
+        // Every job pushed by this seed carries the very same head.
+        // Drain that suffix before selecting another seed, preserving
+        // the old LIFO order and hence the first conflicting owner.
+        while let Some(base) = self.work.len().checked_sub(1) {
+            let head = self
+                .named
+                .pop_if(|(pos, _)| *pos == base)
+                .map_or(Shape::Scalar, |(_, head)| head);
+            while self.work.len() > base {
+                let i = self.work.pop().unwrap();
+                on_pop();
+                if heads[i] == head {
+                    continue;
+                }
+                let slot = &self.slots[i];
+                heads[i] = heads[i].join(head).map_err(|error| Diagnostic {
+                    function: slot.owner,
+                    error,
+                })?;
+                self.work.extend_from_slice(slot.users.slice(&self.lists));
             }
-            let slot = &self.slots[i];
-            heads[i] = heads[i].join(head).map_err(|error| Diagnostic {
-                function: slot.owner,
-                error,
-            })?;
-            self.work.extend(slot.users.iter().map(|&j| (j, head)));
         }
         Ok(heads)
     }

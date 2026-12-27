@@ -33,6 +33,11 @@ impl Solved {
         } = self;
         let executable = specialize::link(code, rows, &signatures, layouts, public, cache)?;
         signatures.truncate(public);
+        // A script may have one public entry and thousands of private
+        // initializers. Release their storage with the other linking tables.
+        if public < signatures.capacity() / 2 {
+            signatures.shrink_to_fit();
+        }
         Ok(Program {
             executable,
             #[cfg(feature = "syntax")]
@@ -258,6 +263,10 @@ pub(super) fn solve(
             calls: frame.calls,
         });
     }
+    // No head or local slot is consulted by interval propagation.
+    drop(heads);
+    drop(slots);
+    drop(fixed);
     shared.append(&mut graph, &mut rows, public);
     // The script records initializer offsets. Keep these constraints
     // private to inference, with no invocation or additional VM read.

@@ -2,6 +2,8 @@
 //! call can run the action suffix, value arms and operation arms again.
 //! Keep return addresses separate from the normal fall-through edge.
 use super::*;
+mod edges;
+use edges::Edges;
 mod origin;
 pub(super) use origin::Origin;
 mod reinstall;
@@ -92,7 +94,7 @@ type Successors = smallvec::SmallVec<[usize; 2]>;
 pub(super) struct Graph {
     owner: usize,
     end: usize,
-    edges: Vec<Successors>,
+    edges: Edges,
     // A slice at this PC can reach the arm iff the child row still
     // contains the triggering slot. Fresh entrants use ordinary edges.
     gates: HashMap<usize, Vec<(usize, usize)>>,
@@ -106,7 +108,7 @@ impl Graph {
         let g = Self {
             owner: 0,
             end: edges.len(),
-            edges: edges.into_iter().map(Successors::from_vec).collect(),
+            edges: Edges::rows(edges.into_iter().map(Successors::from_vec).collect()),
             gates: HashMap::new(),
             suspended: HashSet::new(),
         };
@@ -123,7 +125,7 @@ impl Graph {
             return Self {
                 owner,
                 end: steps.len(),
-                edges: Vec::new(),
+                edges: Edges::default(),
                 gates: HashMap::new(),
                 suspended: HashSet::new(),
             };
@@ -134,9 +136,17 @@ impl Graph {
 
     fn reach(&self, mut todo: Vec<usize>) -> Vec<bool> {
         let mut live = vec![false; self.edges.len()];
-        while let Some(i) = todo.pop() {
-            if !std::mem::replace(&mut live[i], true) {
-                todo.extend_from_slice(&self.edges[i]);
+        while let Some(mut i) = todo.pop() {
+            while !std::mem::replace(&mut live[i], true) {
+                // Follow the last successor directly, in the same LIFO
+                // order as pushing the whole row then popping it.
+                let Some((&next, rest)) = self.edges[i].split_last() else {
+                    break;
+                };
+                if !rest.is_empty() {
+                    todo.extend_from_slice(rest);
+                }
+                i = next;
             }
         }
         live
@@ -146,9 +156,7 @@ impl Graph {
         let mut g = Self {
             owner,
             end: steps.len(),
-            edges: std::iter::repeat_with(Successors::new)
-                .take(steps.len() - owner)
-                .collect(),
+            edges: Edges::new(steps.len() - owner),
             gates: HashMap::new(),
             suspended: HashSet::new(),
         };
@@ -195,7 +203,7 @@ impl Graph {
                     Control::Finish { owner: id, .. } if *id < owner => continue,
                     Control::Finish { owner: id, .. } => {
                         if let Some(&ret) = returns.get(id) {
-                            g.edges[pc - owner].push(ret);
+                            g.edges.push(pc - owner, ret);
                             continue;
                         }
                         // A transparent function boundary has just
@@ -210,13 +218,9 @@ impl Graph {
         // A path from another instruction reaches the entrance.
         // A strict suffix starting at this PC starts past that entrance.
         if !entries.is_empty() {
-            for edge in g.edges.iter_mut().flatten() {
-                if let Some(&entry) = entries.get(edge) {
-                    *edge = entry;
-                }
-            }
+            g.edges.redirect(&entries);
             for (pc, entry) in entries {
-                g.edges[entry].push(pc);
+                g.edges.push(entry, pc);
             }
         }
         g
@@ -224,14 +228,8 @@ impl Graph {
 
     fn edge(&mut self, from: usize, to: usize) {
         if self.owner < to && to < self.end {
-            self.edges[from - self.owner].push(to - self.owner);
+            self.edges.push(from - self.owner, to - self.owner);
         }
-    }
-
-    fn vertex(&mut self) -> usize {
-        let i = self.edges.len();
-        self.edges.push(Successors::new());
-        i
     }
 
     // Factor fan-out through one vertex per (owner, operation, direction),
@@ -247,8 +245,8 @@ impl Graph {
         for arm in &h.clauses {
             let (handle, _) = *hubs
                 .entry(arm.operation)
-                .or_insert_with(|| (self.vertex(), self.vertex()));
-            self.edges[handle].push(arm.entry - self.owner);
+                .or_insert_with(|| (self.edges.vertex(), self.edges.vertex()));
+            self.edges.push(handle, arm.entry - self.owner);
         }
         for site in &routes.intercepted {
             let (handle, resume) = hubs[&site.op];
@@ -257,26 +255,30 @@ impl Graph {
                 if let Some(slot) = site.slot {
                     self.gates.entry(site.pc).or_default().push((slot, handle));
                 }
-                *entries.entry(pc).or_insert_with(|| self.vertex())
+                *entries.entry(pc).or_insert_with(|| self.edges.vertex())
             } else {
                 pc
             };
-            self.edges[from].push(handle);
+            self.edges.push(from, handle);
             // A wrapped call may continue *inside* the procedure.
-            self.edges[resume].push(if site.packed {
-                pc
-            } else {
-                successor(site.pc, &steps[site.pc]) - self.owner
-            });
+            self.edges.push(
+                resume,
+                if site.packed {
+                    pc
+                } else {
+                    successor(site.pc, &steps[site.pc]) - self.owner
+                },
+            );
         }
-        let ret = self.vertex();
+        let ret = self.edges.vertex();
         if h.after < self.end {
-            self.edges[ret].push(h.after - self.owner);
+            self.edges.push(ret, h.after - self.owner);
         }
         for &(call, op) in &routes.wraps {
             let (_, resume) = hubs[&op];
-            self.edges[call - self.owner].push(resume);
-            self.edges[ret].push(successor(call, &steps[call]) - self.owner);
+            self.edges.push(call - self.owner, resume);
+            self.edges
+                .push(ret, successor(call, &steps[call]) - self.owner);
         }
         ret
     }

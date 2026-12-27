@@ -63,7 +63,7 @@ enum Access {
 // First exhaust the paths that stop at cuts. Every remaining reachable
 // vertex lies beyond one of those first cuts. A path back into the direct
 // region adds nothing: its exits have already been explored or deferred.
-fn classify(edges: &[Successors], cuts: impl Iterator<Item = usize>) -> Vec<Access> {
+fn classify(edges: &Edges, cuts: impl Iterator<Item = usize>) -> Vec<Access> {
     let mut access = vec![Access::Unseen; edges.len()];
     for i in cuts {
         access[i] = Access::Cut;
@@ -97,9 +97,14 @@ fn first_interceptions_and_suspended_sites_match_two_reachability_queries() {
     // Every directed graph on three vertices, including self loops and
     // alternate paths around a cut. Scan to a fixed point independently.
     for graph in 0u16..512 {
-        let edges: Vec<Successors> = (0..3)
-            .map(|i| (0..3).filter(|j| graph & (1 << (3 * i + j)) != 0).collect())
-            .collect();
+        let mut edges = Edges::new(3);
+        for i in 0..3 {
+            for j in 0..3 {
+                if graph & (1 << (3 * i + j)) != 0 {
+                    edges.push(i, j);
+                }
+            }
+        }
         for mask in 0u8..8 {
             let cut = |i: usize| mask & (1 << i) != 0;
             let access = classify(&edges, (0..3).filter(|&i| cut(i)));
@@ -107,10 +112,10 @@ fn first_interceptions_and_suspended_sites_match_two_reachability_queries() {
                 let mut seen = [false, true, false];
                 loop {
                     let prior = seen;
-                    for (i, row) in edges.iter().enumerate() {
+                    for i in 0..3 {
                         if prior[i] && !(stop && cut(i)) {
-                            for &j in row {
-                                seen[j] = true;
+                            for (j, visited) in seen.iter_mut().enumerate() {
+                                *visited |= graph & (1 << (3 * i + j)) != 0;
                             }
                         }
                     }

@@ -13,6 +13,7 @@ pub(crate) struct Components {
 }
 
 mod collect;
+pub(crate) mod edges;
 mod finish;
 mod publish;
 #[cfg(test)]

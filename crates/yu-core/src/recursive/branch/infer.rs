@@ -170,8 +170,7 @@ pub(super) struct Call {
     pub out: usize,
 }
 
-mod edges;
-use edges::{Edges, Lists};
+use crate::recursive::graph::edges::{Edges, Lists};
 
 struct Row {
     lower: Union,

@@ -1,23 +1,23 @@
 //! A row usually has zero or one edge per direction. Only the other rows
-//! own a list in the system's arena. No index into a Vec<Row> or Vec<List>
-//! can reach the high bit: both element types occupy more than one byte
+//! own a list in the system's arena. No index into a vertex array or a list arena
+//! can reach the high bit: both element types occupy at least one word
 //! and allocations are bounded by isize::MAX, also on wasm32.
 use smallvec::SmallVec;
 
 type List = SmallVec<[usize; 2]>;
-pub(super) type Lists = Vec<List>;
+pub(crate) type Lists = Vec<List>;
 
 const MANY: usize = 1 << (usize::BITS - 1);
 const EMPTY: usize = usize::MAX;
 
-pub(super) struct Edges(usize);
+pub(crate) struct Edges(usize);
 
 impl Edges {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(EMPTY)
     }
 
-    pub(super) fn push(&mut self, lists: &mut Lists, to: usize) {
+    pub(crate) fn push(&mut self, lists: &mut Lists, to: usize) {
         debug_assert!(to < MANY);
         if self.0 == EMPTY {
             self.0 = to;
@@ -30,7 +30,7 @@ impl Edges {
         }
     }
 
-    pub(super) fn slice<'a>(&'a self, lists: &'a Lists) -> &'a [usize] {
+    pub(crate) fn slice<'a>(&'a self, lists: &'a Lists) -> &'a [usize] {
         if self.0 == EMPTY {
             &[]
         } else if self.0 < MANY {
@@ -40,9 +40,20 @@ impl Edges {
         }
     }
 
+    // Redirect control transfers to nested handler entrances. The new
+    // targets are vertex indices in the same graph, so the high bit stays free.
+    #[cfg(feature = "syntax")]
+    pub(crate) fn slice_mut<'a>(&'a mut self, lists: &'a mut Lists) -> &'a mut [usize] {
+        match self.0 {
+            EMPTY => &mut [],
+            i if i < MANY => std::slice::from_mut(&mut self.0),
+            i => &mut lists[i - MANY],
+        }
+    }
+
     // Precision constraints are temporary. A promoted row keeps its slot
     // even when removing the temporary suffix empties the list.
-    pub(super) fn pop(&mut self, lists: &mut Lists) {
+    pub(crate) fn pop(&mut self, lists: &mut Lists) {
         debug_assert!(!self.slice(lists).is_empty());
         if self.0 < MANY {
             self.0 = EMPTY;
@@ -51,7 +62,7 @@ impl Edges {
         }
     }
 
-    pub(super) fn take(&mut self, lists: &mut Lists) -> Vec<usize> {
+    pub(crate) fn take(&mut self, lists: &mut Lists) -> Vec<usize> {
         let id = std::mem::replace(&mut self.0, EMPTY);
         match id {
             EMPTY => vec![],

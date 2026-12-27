@@ -1,4 +1,4 @@
-use super::{Diagnostic, Error, Expr, Flow, Function, Shape, Slot, resolve};
+use super::{Diagnostic, Error, Expr, Flow, Function, Shape, resolve};
 
 #[test]
 fn local_slots_are_dense_and_private_to_one_frame() {
@@ -72,11 +72,10 @@ fn expected(edges: &[(usize, usize)], seeds: &[(usize, Shape)]) -> Option<[Shape
 }
 
 fn check(edges: &[(usize, usize)], seeds: &[(usize, Shape)], want: Option<[Shape; 3]>) {
-    let mut flow = Flow {
-        count: 3,
-        slots: (0..3).map(Slot::new).collect(),
-        work: seeds.to_vec(),
-    };
+    let mut flow = Flow::new(3, 0);
+    for &(i, shape) in seeds {
+        flow.seed(i, shape);
+    }
     for &(i, j) in edges {
         flow.target(i, j).unwrap();
     }
@@ -112,4 +111,24 @@ fn all_three_slot_graphs_agree_with_reachability_and_the_pop_bound() {
             check(&repeated, &seeds, want);
         }
     }
+}
+
+#[test]
+fn nominal_and_scalar_seeds_report_the_first_conflicting_reader() {
+    let mut flow = Flow::new(4, 0);
+    flow.target(0, 1).unwrap();
+    flow.target(0, 2).unwrap();
+    flow.target(2, 3).unwrap();
+    flow.seed(0, HEADS[2]);
+    flow.seed(1, Shape::Scalar);
+    flow.seed(3, HEADS[3]);
+    // The last seed goes first, then the scalar. The first seed then
+    // follows 0 -> 2 -> 3 before it could conflict on the edge 0 -> 1.
+    assert_eq!(
+        flow.propagate(|| {}),
+        Err(Diagnostic {
+            function: 3,
+            error: Error::Inconsistent
+        })
+    );
 }

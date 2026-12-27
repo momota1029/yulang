@@ -58,7 +58,7 @@ impl Reinstall {
         let graph = Graph {
             owner: 0,
             end: 2,
-            edges: vec![smallvec::smallvec![1], Successors::new()],
+            edges: Edges::rows(vec![smallvec::smallvec![1], Successors::new()]),
             gates: HashMap::new(),
             suspended: HashSet::new(),
         };
