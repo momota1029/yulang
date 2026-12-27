@@ -92,6 +92,7 @@ impl Modules {
                 .is_some_and(|root| self.console_source(&root))
     }
 
+    #[cfg(test)]
     pub(super) fn console_value(&self, name: &str, site: &Node) -> Option<&Data> {
         if !self.in_console(site) {
             return None;
