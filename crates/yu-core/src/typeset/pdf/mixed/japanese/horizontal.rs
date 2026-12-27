@@ -510,7 +510,9 @@ pub(in super::super) fn layout(
                     // releases positive excess on the right. A centred
                     // colon thus cannot help fit one more glyph.
                     Close
-                } else if p.composition.xe && text == "§" {
+                } else if p.composition.xe && text == "§"
+                    || article && run.face >= 2 && super::super::latin::is_mark(text)
+                {
                     Latin
                 } else if article && matches!(text, "！" | "？" | "‼" | "⁇" | "⁈" | "⁉") {
                     Terminal

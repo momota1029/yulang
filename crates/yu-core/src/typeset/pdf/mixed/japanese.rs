@@ -1812,6 +1812,7 @@ impl PageStyle {
                     && (c.is_ascii_graphic()
                         || matches!(c, ' ' | '\u{a0}')
                         || self.xe > 0 && c == '§'
+                        || mono.is_none() && super::latin::western_mark(&p.text, byte, c)
                         || super::spacing::western(c))
                     && (c != '\\' || mono.is_some());
                 let bold = matches!(

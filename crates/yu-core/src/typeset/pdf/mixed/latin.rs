@@ -8,6 +8,39 @@ const EM: f64 = 1_048_576.;
 
 const MONO: usize = 22;
 
+// OT1 stores opening/closing quotation marks and dashes at the
+// ligature slots of corresponding TeX inputs. Japanese punctuation
+// keeps the JFM treatment when it encloses Japanese text.
+fn mark(c: char) -> Option<u8> {
+    Some(match c {
+        '“' => 92,
+        '”' => 34,
+        '‘' => 96,
+        '’' => 39,
+        '–' => 123,
+        '—' => 124,
+        _ => return None,
+    })
+}
+
+pub(super) fn western_mark(text: &str, pos: usize, c: char) -> bool {
+    if mark(c).is_none() {
+        return false;
+    }
+    let latin = |ch: char| ch.is_ascii_graphic() || super::spacing::western(ch);
+    let before = || text[..pos].chars().next_back().is_some_and(latin);
+    let after = || text[pos + c.len_utf8()..].chars().next().is_some_and(latin);
+    match c {
+        '“' | '‘' => after(),
+        '”' | '’' => before(),
+        _ => before() || after(),
+    }
+}
+
+pub(super) fn is_mark(text: &str) -> bool {
+    text.len() == 3 && text.chars().next().and_then(mark).is_some()
+}
+
 fn code(face: usize, text: &str) -> Option<u8> {
     // OT1 typewriter deliberately has literal punctuation in place of
     // the roman ligatures and accents. Preserve a whole shaped cluster.
@@ -27,6 +60,7 @@ fn code(face: usize, text: &str) -> Option<u8> {
         b"fl" => Some(13),
         b"ffi" => Some(14),
         b"ffl" => Some(15),
+        [0xe2, 0x80, _] => mark(text.chars().next()?),
         // OT1 and Unicode differ at these positions.
         [
             b'"' | b'\'' | b'<' | b'>' | b'\\' | b'^' | b'_' | b'\x60' | b'{' | b'|' | b'}' | b'~',
@@ -64,12 +98,15 @@ fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {
 // LaTeX's nonfrenchspacing sfcode values. Closing punctuation retains
 // the previous factor and an initial capital suppresses a sentence space.
 pub(super) fn space_factor(before: &str) -> f64 {
-    let mut chars = before.trim_end_matches([')', ']', '\'']).chars().rev();
+    let mut chars = before
+        .trim_end_matches([')', ']', '\'', '’', '”'])
+        .chars()
+        .rev();
     match chars.next() {
         Some('A'..='Z') => 0.999,
         Some(c @ ('.' | '?' | '!' | ':' | ';' | ',')) => {
             if matches!(
-                chars.find(|ch| !matches!(ch, ')' | ']' | '\'')),
+                chars.find(|ch| !matches!(ch, ')' | ']' | '\'' | '’' | '”')),
                 Some('A'..='Z')
             ) {
                 return 1.;
@@ -96,12 +133,15 @@ pub(super) fn space(p: &Paragraph, slot: usize, before: &str) -> Option<[f64; 3]
     let [stretch, shrink, extra] = widths::SPACE[face - 2].map(|n| f64::from(n) / EM);
     // thebibliography resets the period's sfcode to 1000. Author
     // initials and the title do not acquire sentence-ending space.
-    let factor =
-        if p.composition.hanging && before.trim_end_matches([')', ']', '\'']).ends_with('.') {
-            1.
-        } else {
-            space_factor(before)
-        };
+    let factor = if p.composition.hanging
+        && before
+            .trim_end_matches([')', ']', '\'', '’', '”'])
+            .ends_with('.')
+    {
+        1.
+    } else {
+        space_factor(before)
+    };
     Some([
         stretch * factor,
         shrink / factor,
@@ -186,6 +226,28 @@ pub(super) fn advances(
             .ok_or(Error::Overflow)?;
     }
     Ok(())
+}
+
+#[test]
+fn roman_quotes_take_the_font_metrics_only_in_western_text() {
+    assert!(western_mark("“Word", 0, '“'));
+    assert!(western_mark("p.”", 2, '”'));
+    assert!(!western_mark("“引用”", 0, '“'));
+    assert!(western_mark("2–5", 1, '–'));
+    assert_eq!(space_factor("“Word.”"), 3.);
+    assert_eq!(space_factor("“A.”"), 1.);
+    for (text, n) in [
+        ("“", 92),
+        ("”", 34),
+        ("‘", 96),
+        ("’", 39),
+        ("–", 123),
+        ("—", 124),
+    ] {
+        assert_eq!(code(2, text), Some(n));
+        assert_eq!(code(MONO, text), None);
+        assert!(metric(2, n).is_some());
+    }
 }
 
 #[test]
