@@ -17,11 +17,20 @@ impl Edges {
         Self(EMPTY)
     }
 
+    // An instruction with one successor only needs the store. Keep
+    // promotion and list growth out of the caller's instruction loop.
+    #[inline]
     pub(crate) fn push(&mut self, lists: &mut Lists, to: usize) {
         debug_assert!(to < MANY);
         if self.0 == EMPTY {
             self.0 = to;
-        } else if self.0 < MANY {
+        } else {
+            self.append(lists, to);
+        }
+    }
+
+    fn append(&mut self, lists: &mut Lists, to: usize) {
+        if self.0 < MANY {
             let first = self.0;
             self.0 = MANY | lists.len();
             lists.push(List::from_buf([first, to]));

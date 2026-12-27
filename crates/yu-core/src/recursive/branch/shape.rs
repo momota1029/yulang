@@ -232,14 +232,15 @@ impl Flow {
     // assignment to a slot adds exactly one job per outgoing edge.
     fn propagate(mut self, mut on_pop: impl FnMut()) -> Result<Vec<Shape>, Diagnostic> {
         let mut heads = vec![Shape::Bottom; self.slots.len()];
-        // Every job pushed by this seed carries the very same head.
-        // Drain that suffix before selecting another seed, preserving
-        // the old LIFO order and hence the first conflicting owner.
-        while let Some(base) = self.work.len().checked_sub(1) {
-            let head = self
-                .named
-                .pop_if(|(pos, _)| *pos == base)
-                .map_or(Shape::Scalar, |(_, head)| head);
+        // Each seed and all jobs it pushes carry the same head. Process
+        // a run of scalar seeds down to the next nominal seed, or just
+        // that nominal seed. The LIFO order still decides the first error.
+        while !self.work.is_empty() {
+            let (base, head) = match self.named.last() {
+                None => (0, Shape::Scalar),
+                Some(&(pos, _)) if pos + 1 < self.work.len() => (pos + 1, Shape::Scalar),
+                Some(_) => self.named.pop().unwrap(),
+            };
             while self.work.len() > base {
                 let i = self.work.pop().unwrap();
                 on_pop();

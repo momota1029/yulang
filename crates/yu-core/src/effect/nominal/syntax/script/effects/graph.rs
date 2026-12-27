@@ -11,6 +11,7 @@ pub(super) use reinstall::{Reinstall, Suffix};
 mod order;
 mod suspension;
 pub(super) use order::Before;
+use rustc_hash::FxHashMap;
 use std::collections::HashSet;
 
 #[derive(Default)]
@@ -160,8 +161,9 @@ impl Graph {
             gates: HashMap::new(),
             suspended: HashSet::new(),
         };
-        let mut returns = HashMap::new();
-        let mut entries = HashMap::new();
+        // Only compiler-assigned PCs and operation indices are keys here.
+        let mut returns = FxHashMap::default();
+        let mut entries = FxHashMap::default();
         for (pc, step) in steps.iter().enumerate().skip(owner + 1) {
             match step {
                 Step::Defer(body) => {
@@ -238,10 +240,10 @@ impl Graph {
         &mut self,
         routes: &Routes,
         h: &Code,
-        entries: &mut HashMap<usize, usize>,
+        entries: &mut FxHashMap<usize, usize>,
         steps: &[Step],
     ) -> usize {
-        let mut hubs = HashMap::new();
+        let mut hubs = FxHashMap::default();
         for arm in &h.clauses {
             let (handle, _) = *hubs
                 .entry(arm.operation)

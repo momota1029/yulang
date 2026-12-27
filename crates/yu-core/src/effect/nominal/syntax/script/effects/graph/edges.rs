@@ -1,7 +1,7 @@
 //! The instruction range is fixed before linking nested handlers. A PC
 //! usually has one successor. Keep that target in its own slot and grow
 //! only the rows for branches and the separate synthetic vertices.
-use super::{HashMap, Successors};
+use super::{FxHashMap, Successors};
 use crate::recursive::graph::edges::{Edges as Row, Lists};
 use std::ops::Index;
 
@@ -38,6 +38,7 @@ impl Edges {
         id
     }
 
+    #[inline]
     pub(super) fn push(&mut self, from: usize, to: usize) {
         if let Some(row) = self.slots.get_mut(from) {
             row.push(&mut self.branches, to);
@@ -48,7 +49,7 @@ impl Edges {
 
     // Rewrite only the edges already present. Adding the fall-through
     // from an entrance before this pass would redirect it to itself.
-    pub(super) fn redirect(&mut self, entries: &HashMap<usize, usize>) {
+    pub(super) fn redirect(&mut self, entries: &FxHashMap<usize, usize>) {
         let redirect = |row: &mut [usize]| {
             for edge in row {
                 if let Some(&entry) = entries.get(edge) {
@@ -99,7 +100,7 @@ mod tests {
         ] {
             edges.push(src, dst);
         }
-        edges.redirect(&HashMap::from([(1, gate)]));
+        edges.redirect(&[(1, gate)].into_iter().collect());
         edges.push(gate, 1);
         assert_eq!(&edges[0], &[gate]);
         assert_eq!(&edges[1], &[gate, 2, gate]);
