@@ -1,6 +1,6 @@
 //! Extend a closed library by one fresh unary binding. No old body can
 //! mention the added name, so only the new vertex can introduce a cycle.
-use super::super::{Library, Prelude, Site, function_scope, methods};
+use super::super::{Flat, Library, Prelude, Site, function_scope, methods};
 use super::{Edits, K, Node, Object, Objects, Prefix, Rc};
 use crate::effect::nominal::syntax::declarations;
 
@@ -12,9 +12,9 @@ impl Objects {
         &self,
         lib: &Prelude,
         types: &declarations::Scope,
-        items: impl Iterator<Item = Node>,
+        root: &Node,
         statement: usize,
-    ) -> Option<(Library, Self)> {
+    ) -> Option<(Library, Self, Rc<Flat>)> {
         let old = self.closed.len();
         if old == 0 {
             return None;
@@ -23,21 +23,23 @@ impl Objects {
         let mut names = Vec::with_capacity(size);
         let mut sites = Vec::with_capacity(size);
         let mut gap = None;
-        for (position, item) in items.enumerate() {
+        let items = Flat::new(root);
+        for (position, item) in items.nodes().enumerate() {
             let i = names.len();
             let (name, site) = if position == statement {
-                let (name, param, rhs) = lib.recursive_binding(&item, types).ok()?;
+                let (name, param, rhs) = lib.recursive_binding(items.item(position), types).ok()?;
                 gap = Some((i, param.filter(|p| !p.annotated())?, rhs.clone()));
                 (Rc::<str>::from(name), Site::Body(rhs))
-            } else if item.kind() == K::BindingStatement {
+            } else if item.kind() == K::BindingStatement.into() {
                 let prev = i - usize::from(gap.is_some());
                 let entry = self.slots.get(prev)?.as_ref()?;
                 if entry.body.param.annotated() {
                     return None;
                 }
-                let site = Site::retained(item, &entry.body.header, &entry.body.rhs)?;
+                let site =
+                    Site::retained(&items, position, item, &entry.body.header, &entry.body.rhs)?;
                 (self.names[prev].clone(), site)
-            } else if item.kind() == K::OperatorChain {
+            } else if item.kind() == K::OperatorChain.into() {
                 continue;
             } else {
                 return None;
@@ -116,7 +118,7 @@ impl Objects {
             declarations: size,
             ..Library::default()
         };
-        Some((library, next))
+        Some((library, next, items))
     }
 }
 
@@ -135,9 +137,9 @@ mod tests {
         let lib = Prelude::standard().unwrap();
         let root = lib.parse(text.into()).unwrap();
         let mut next = Objects::default();
-        let mut library = lib
-            .recursive_library(
-                || root.children(),
+        let (mut library, _) = lib
+            .flat_library(
+                &root,
                 &lib.exports,
                 Some(ObjectCache {
                     old: &old,
@@ -178,9 +180,9 @@ mod tests {
         let root = lib.parse(text.into()).unwrap();
         for (inferred, active) in [(true, false), (false, false), (false, true)] {
             let mut next = Objects::default();
-            let mut added = lib
-                .recursive_library(
-                    || root.children(),
+            let (mut added, _) = lib
+                .flat_library(
+                    &root,
                     &lib.exports,
                     Some(ObjectCache {
                         old: &old,
@@ -233,7 +235,7 @@ mod tests {
         let root = lib
             .parse("our a x = b x\nour new_fn x = 1\nour b x = x".into())
             .unwrap();
-        let (mut library, next) = old.extend(lib, &lib.exports, root.children(), 1).unwrap();
+        let (mut library, next, _) = old.extend(lib, &lib.exports, &root, 1).unwrap();
         assert!(Rc::ptr_eq(
             &library.prefix.as_ref().unwrap().slots,
             &next.slots
@@ -272,7 +274,7 @@ mod tests {
         let text = "our a x = 7\nsay (a 0)\nour café z = 9\nour b x = 7";
         let root = lib.parse(text.into()).unwrap();
         Library::take_opened_bodies();
-        let (mut library, next) = old.extend(lib, &lib.exports, root.children(), 2).unwrap();
+        let (mut library, next, _) = old.extend(lib, &lib.exports, &root, 2).unwrap();
         assert!(next.acyclic_extension());
         assert_eq!(Library::take_opened_bodies(), 0);
         let [a, gap, b] = [0, 2, 3].map(|i| root.children().nth(i).unwrap());

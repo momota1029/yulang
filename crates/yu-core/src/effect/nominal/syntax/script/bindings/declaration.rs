@@ -77,7 +77,11 @@ impl Declaration {
     }
 
     pub(in super::super) fn matches(&self, item: &Node) -> bool {
-        std::ptr::eq(&*self.syntax, item.green().as_ref())
+        self.matches_green(&item.green())
+    }
+
+    pub(in super::super) fn matches_green(&self, item: &rowan::GreenNodeData) -> bool {
+        std::ptr::eq(&*self.syntax, item)
     }
 
     pub(in super::super) fn name(&self) -> &str {

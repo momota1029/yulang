@@ -49,7 +49,10 @@ impl Drop for Revision<'_> {
 }
 
 impl Revision<'_> {
-    pub(in super::super::super) fn file_scope(&mut self, items: &[Node]) -> Check<Link> {
+    pub(in super::super::super) fn file_scope(
+        &mut self,
+        items: &modules::Statements,
+    ) -> Check<Link> {
         if self.reuse_front
             && self.plain_script()
             && let Some(change) = &self.change
@@ -75,7 +78,7 @@ impl Revision<'_> {
             }
             self.next
                 .declarations
-                .inherit(&self.old.declarations, items, change);
+                .inherit(&self.old.declarations, items.all(), change);
         }
         let old = self.old.names.borrow();
         let cache = self.reuse_front.then_some((
@@ -83,7 +86,7 @@ impl Revision<'_> {
             self.next.names.get_mut(),
             &mut self.stats.reused_names,
         ));
-        Link::file_scope(items, cache, |i| {
+        Link::file_scope(items.all(), cache, |i| {
             self.next.declarations.get(i).map(|f| f.name())
         })
     }

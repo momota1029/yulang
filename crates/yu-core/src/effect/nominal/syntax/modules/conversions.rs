@@ -34,7 +34,7 @@ impl Link {
     pub(in super::super) fn conversions(&self) -> Vec<Conversions> {
         let mut own = vec![Vec::new(); self.scopes.len()];
         let mut public = vec![std::collections::BTreeMap::new(); self.scopes.len()];
-        for (i, item) in self.items.iter().enumerate() {
+        for (i, item) in self.items.all().iter().enumerate() {
             if item.kind() == K::CastDeclaration {
                 own[self.owners[i]].push((i, None));
                 if let Some(wide) = reexports::visibility(item) {
@@ -97,7 +97,7 @@ impl Readers {
         let slots = link.binding_slots();
         let mut inputs = vec![Vec::new(); link.items.len()];
         let mut readers = vec![Vec::new(); link.items.len()];
-        for (pos, item) in link.items.iter().enumerate() {
+        for (pos, item) in link.items.all().iter().enumerate() {
             if !matches!(
                 item.kind(),
                 K::BindingStatement | K::OperatorChain | K::PostfixIfExpression

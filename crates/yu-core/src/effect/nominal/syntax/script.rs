@@ -847,14 +847,13 @@ impl Prelude {
             )
         };
         let mut statements = Vec::new();
+        let mut flat_items = None;
         if link.is_none() {
             let cache = revision.as_deref_mut().and_then(|r| r.objects());
             d.library = if plain {
-                // local::flat admitted only bindings and operator chains.
-                // Both passes can share the same red nodes in source order.
-                statements.reserve(root.green().children().len().div_ceil(2));
-                statements.extend(root.children());
-                self.recursive_library(|| statements.iter().cloned(), &d.types, cache)?
+                let (library, items) = self.flat_library(&root, &d.types, cache)?;
+                flat_items = Some(items);
+                library
             } else {
                 self.recursive_library(stream, &d.types, cache)?
             };
@@ -1113,19 +1112,25 @@ impl Prelude {
                 _ => return Err(unsupported(item)),
             }
         }
-        d.result_imports(&roles, &mut statements)?;
+        let statements = if let Some(items) = flat_items {
+            debug_assert!(statements.is_empty() && roles.is_empty());
+            items
+        } else {
+            d.result_imports(&roles, &mut statements)?;
+            super::modules::Statements::Ready(statements)
+        };
         let file_scope;
         let scope = if let Some(link) = link {
             link
         } else {
             file_scope = match revision.as_deref_mut() {
                 Some(rev) => rev.file_scope(&statements),
-                None => super::modules::Link::file_scope(&statements, None, |_| None),
+                None => super::modules::Link::file_scope(statements.all(), None, |_| None),
             }?;
             &file_scope
         };
         if let Some(Inspection::Editor(Some(index), _, _)) = &mut report {
-            index.resolve(scope, &statements, Some((self, &d.bundled.imports)));
+            index.resolve(scope, statements.all(), Some((self, &d.bundled.imports)));
         }
         d.selections = match &report {
             Some(Inspection::Editor(_, query, _) | Inspection::Completion(query)) => Some(*query),
@@ -1134,10 +1139,14 @@ impl Prelude {
         d.link = Some(scope);
         let typeset = scope.uses_typeset();
         if typeset || !anchors.is_empty() {
-            structures.push((d.load_references(&statements, &anchors, typeset)?, None));
+            structures.push((
+                d.load_references(statements.all(), &anchors, typeset)?,
+                None,
+            ));
         }
         if link.is_none() && d.bundled.imports.has_named() {
             for item in statements
+                .all()
                 .iter()
                 .filter(|i| i.kind() == K::BindingStatement)
             {
@@ -1309,12 +1318,12 @@ impl Prelude {
         if sites.needs_pattern_checks || link.as_ref().is_some_and(|l| l.needs_pattern_checks) {
             // The active declaration stream includes unused bodies. Even there,
             // a binding must be total independently of specializing calls.
-            for item in scope.headers.iter().chain(&statements) {
+            for item in scope.headers.iter().chain(statements.all()) {
                 d.check_binding_patterns(item)?;
             }
         }
         if !plain {
-            for item in scope.headers.iter().chain(&statements) {
+            for item in scope.headers.iter().chain(statements.all()) {
                 d.check_local_written_type_names(item)?;
             }
         }
@@ -1348,10 +1357,19 @@ impl Prelude {
         };
         let mut deferred = Vec::new();
         let mut inspection = rows::Store::inspection(&statements);
-        for (i, item) in statements.iter().enumerate() {
+        for i in 0..statements.len() {
             while let Some((_, label, key)) = aliases.next_if(|(before, _, _)| *before == i) {
                 public.push((label, exports::Export::Global(key.into())));
             }
+            if let Some(header) = d.deferred.as_ref().and_then(|slots| slots.header(i)) {
+                // Deferred only admits flat, independent function insertions.
+                // Publish in source order without opening the retained body.
+                if header.public {
+                    public.push((header.name().to_owned(), exports::Export::Deferred(i)));
+                }
+                continue;
+            }
+            let item = &statements[i];
             if item.kind() == K::TypeDeclaration {
                 let name = identifier(item)?;
                 let owner = scope.structure(&scope.at(i).key()).unwrap_or(&name);
@@ -1365,14 +1383,6 @@ impl Prelude {
                 continue;
             }
             let position = Some(i);
-            if let Some(header) = d.deferred.as_ref().and_then(|slots| slots.header(i)) {
-                // Deferred only admits flat, independent function insertions.
-                // Publish in source order without opening the retained body.
-                if header.public {
-                    public.push((header.name().to_owned(), exports::Export::Deferred(i)));
-                }
-                continue;
-            }
             if let Some((labels, value)) = headers.take(i) {
                 if has_initializers
                     && let Some(f) = value.row_definition()
@@ -1492,7 +1502,7 @@ impl Prelude {
         #[cfg(test)]
         let prerequisites = d.prerequisite_table(&report_bodies);
         if !plain {
-            for item in &statements {
+            for item in statements.all() {
                 d.require_binding_arrows(item)?;
             }
         }

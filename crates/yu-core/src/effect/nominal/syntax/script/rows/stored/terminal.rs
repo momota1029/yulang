@@ -2,6 +2,7 @@
 //! Check their uses once, before emitting any of them, if a weak
 //! dictionary needs the result. Never speculate across a binding.
 use super::*;
+use crate::effect::nominal::syntax::modules::Statements;
 
 type Selected = Rc<HashMap<usize, Base>>;
 pub(super) type Selections = HashMap<*const Scheme, Selected>;
@@ -54,12 +55,11 @@ pub(super) fn publish(out: &mut Selections, s: *const Scheme, needs: &[Demand], 
 }
 
 impl Store {
-    pub(in super::super::super) fn inspection(items: &[Node]) -> Inspection {
-        let first = items
-            .iter()
-            .rposition(|n| {
+    pub(in super::super::super) fn inspection(items: &Statements) -> Inspection {
+        let first = (0..items.len())
+            .rfind(|&i| {
                 !matches!(
-                    n.kind(),
+                    items.kind(i),
                     K::OperatorChain | K::ForStatement | K::PostfixIfExpression
                 )
             })
@@ -93,7 +93,7 @@ impl Inspection {
     pub(in super::super::super) fn check(
         &mut self,
         d: &mut Driver<'_>,
-        items: &[Node],
+        items: &Statements,
         i: usize,
         exports: &[(String, exports::Export<'_>)],
         mut revision: Option<&mut Revision<'_>>,

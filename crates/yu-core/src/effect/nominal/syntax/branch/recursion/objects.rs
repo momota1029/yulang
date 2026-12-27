@@ -290,9 +290,9 @@ fn split_a_recursive_pair_then_link_in_a_different_order() {
     {
         let root = lib.parse(source.into()).unwrap();
         let mut next = Objects::default();
-        let mut library = lib
-            .recursive_library(
-                || root.children(),
+        let (mut library, _) = lib
+            .flat_library(
+                &root,
                 &lib.exports,
                 Some(Cache {
                     old: &old,

@@ -7,6 +7,7 @@ use std::{collections::HashSet, rc::Rc};
 mod header;
 mod objects;
 mod site;
+use super::super::modules::{Flat, Statements};
 use header::Parameter;
 use objects::Object;
 pub(in super::super) use objects::{Cache as ObjectCache, Objects};
@@ -194,19 +195,34 @@ impl Library {
 }
 
 impl Prelude {
+    // Only the verified flat stream admits indexed statement access.
+    // If the old library cannot be extended, the two ordinary passes
+    // still share one complete traversal of the current file.
+    pub(in super::super) fn flat_library(
+        &self,
+        root: &Node,
+        types: &super::super::declarations::Scope,
+        mut cache: Option<ObjectCache<'_>>,
+    ) -> Result<(Library, Statements), Diagnostic> {
+        if let Some(cache) = cache.as_mut()
+            && let Some(at) = cache.fresh
+            && let Some((library, next, items)) = cache.old.extend(self, types, root, at)
+        {
+            *cache.next = next;
+            return Ok((library, Statements::Indexed(items)));
+        }
+        let mut items = Vec::with_capacity(root.green().children().len().div_ceil(2));
+        items.extend(root.children());
+        let library = self.recursive_library(|| items.iter().cloned(), types, cache)?;
+        Ok((library, Statements::Ready(items)))
+    }
+
     pub(in super::super) fn recursive_library<I: Iterator<Item = Node>>(
         &self,
         items: impl Fn() -> I,
         types: &super::super::declarations::Scope,
-        mut cache: Option<ObjectCache<'_>>,
+        cache: Option<ObjectCache<'_>>,
     ) -> Result<Library, Diagnostic> {
-        if let Some(cache) = cache.as_mut()
-            && let Some(at) = cache.fresh
-            && let Some((library, next)) = cache.old.extend(self, types, items(), at)
-        {
-            *cache.next = next;
-            return Ok(library);
-        }
         let mut seen = HashSet::new();
         let mut shadowed = HashSet::new();
         let mut candidates = Vec::new();

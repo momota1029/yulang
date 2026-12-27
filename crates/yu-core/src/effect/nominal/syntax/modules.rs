@@ -17,7 +17,9 @@ mod conversions;
 use super::prelude::ScriptModule;
 use super::surface::Sites;
 mod file_names;
+mod statements;
 pub(super) use file_names::NameInsertion;
+pub(super) use statements::{Flat, Statements};
 mod files;
 pub(super) type Sources = HashMap<PathBuf, std::sync::Arc<str>>;
 use files::Directories;
@@ -87,7 +89,7 @@ pub(super) struct Link {
     pub math: bool,
     chapters: chapters::Chapters,
     pub libraries: std::collections::BTreeSet<&'static str>,
-    items: Vec<Node>,
+    items: Statements,
     pub flat: bool,
     // §3b.5. These patterns bind distinct projections of one
     // initializer. Simple aliases still share a single declaration key.
@@ -373,15 +375,15 @@ impl Link {
         } else {
             Rc::new(Self::binders(items, saved_name, 0)?)
         };
-        Ok(Self::file_frame(items, local))
+        Ok(Self::file_frame(Statements::Ready(items.to_vec()), local))
     }
 
-    fn file_frame(items: &[Node], local: Rc<Locals>) -> Self {
+    fn file_frame(items: Statements, local: Rc<Locals>) -> Self {
         Self {
-            entry: items.first().and_then(|n| n.ancestors().last()),
-            items: items.to_vec(),
+            entry: items.entry(),
             flat: true,
             owners: vec![0; items.len()],
+            items,
             scopes: vec![Scope {
                 local,
                 ..Scope::default()
@@ -1073,7 +1075,7 @@ impl Link {
             .then(|| root.children())
             .into_iter()
             .flatten()
-            .chain(link.into_iter().flat_map(|l| l.items.iter().cloned()))
+            .chain(link.into_iter().flat_map(|l| l.items.all().iter().cloned()))
     }
 
     // A lone reference import may also have a Link. Only separate
@@ -1086,6 +1088,7 @@ impl Link {
     // check. Keep declaration order, including interleaved child modules.
     pub fn control_items(&self) -> impl Iterator<Item = &Node> {
         self.items
+            .all()
             .iter()
             .zip(&self.owners)
             .filter_map(|(item, &id)| self.scopes[id].control_names.then_some(item))
@@ -1095,6 +1098,7 @@ impl Link {
     // a weak result. No module is loaded or initialized by the query.
     pub fn subsequent(&self, position: usize) -> impl Iterator<Item = (usize, &Node)> {
         self.items
+            .all()
             .iter()
             .enumerate()
             .skip(position + 1)
@@ -1118,7 +1122,7 @@ impl Link {
             && !self.hdf5
             && !self.read_stream
             && !self.math)
-            .then_some(&self.items)
+            .then(|| self.items.all())
     }
 
     // Zero is reserved for the entry file. Nonzero ids address the
@@ -1242,8 +1246,7 @@ impl Link {
             let key = self.header_key(owner, name, site, &prebound)?;
             return Ok(key.filter(|k| !self.structures.contains_key(*k)));
         }
-        if position.is_none()
-            && self.items.first().and_then(Node::parent) != site.ancestors().last()
+        if position.is_none() && self.items.get(0).and_then(Node::parent) != site.ancestors().last()
         {
             return Ok(None);
         }
@@ -1383,7 +1386,7 @@ impl<'a> At<'a> {
         let start = self.position + 1;
         let owner = self.link.owners[self.position];
         (start..)
-            .zip(&self.link.items[start..])
+            .zip(&self.link.items.all()[start..])
             .take_while(move |&(i, _)| self.link.owners[i] == owner)
     }
 

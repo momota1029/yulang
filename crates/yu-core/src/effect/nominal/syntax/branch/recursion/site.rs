@@ -1,25 +1,30 @@
 //! Locations belong to one library image. Retaining a checked object
 //! shares code across edits, never a cursor into the previous file.
-use super::{K, Node};
+use super::{Flat, K, Node, Rc};
 use crate::effect::nominal::syntax::script::same_tree;
 use rowan::{GreenNodeData, NodeOrToken};
 use std::cell::OnceCell;
 
 pub(super) enum Site {
     Body(Node),
-    Retained { item: Node, body: OnceCell<Node> },
+    Retained {
+        items: Rc<Flat>,
+        position: usize,
+        body: OnceCell<Node>,
+    },
 }
 
 impl Site {
     // Check the same two levels as binding_parts without opening either
     // cursor. same_tree includes the header and expression node kinds.
     pub(super) fn retained(
-        item: Node,
+        items: &Rc<Flat>,
+        position: usize,
+        green: &GreenNodeData,
         header: &GreenNodeData,
         rhs: &GreenNodeData,
     ) -> Option<Self> {
         {
-            let green = item.green();
             let mut parts = green.children().filter_map(NodeOrToken::into_node);
             let head = parts.next()?;
             let body = parts.next()?;
@@ -35,7 +40,8 @@ impl Site {
             }
         }
         Some(Self::Retained {
-            item,
+            items: items.clone(),
+            position,
             body: OnceCell::new(),
         })
     }
@@ -43,10 +49,16 @@ impl Site {
     pub(super) fn body(&self) -> &Node {
         match self {
             Self::Body(site) => site,
-            Self::Retained { item, body } => body.get_or_init(|| {
+            Self::Retained {
+                items,
+                position,
+                body,
+            } => body.get_or_init(|| {
                 #[cfg(test)]
                 OPENED.with(|n| n.set(n.get() + 1));
-                item.last_child()
+                items
+                    .item(*position)
+                    .last_child()
                     .and_then(|b| b.first_child())
                     .expect("checked binding shape")
             }),
@@ -56,7 +68,9 @@ impl Site {
     pub(super) fn belongs_to(&self, item: &Node) -> bool {
         match self {
             Self::Body(site) => site.parent().and_then(|p| p.parent()).as_ref() == Some(item),
-            Self::Retained { item: owner, .. } => owner == item,
+            Self::Retained {
+                items, position, ..
+            } => items.item(*position) == item,
         }
     }
 }

@@ -433,7 +433,7 @@ impl<'link> Driver<'link> {
         &mut self,
         link: &'link modules::Link,
         linked_waits: Option<&mut rows::LinkedWaits>,
-        items: &[Node],
+        items: &modules::Statements,
         mut revision: Option<(&mut rows::Revision<'old>, &Node)>,
         mut editor: Option<&mut rows::CheckedHeaders>,
     ) -> Check<(Headers<'link>, bool)> {
@@ -447,7 +447,9 @@ impl<'link> Driver<'link> {
             self.deferred = Some(slots);
             i..i + 1
         } else {
-            0..items.len()
+            // The ordinary solver reads the complete stream. Open it
+            // linearly instead of looking up every range separately.
+            0..items.all().len()
         };
         let start = positions.start;
         let mut headers = Vec::with_capacity(positions.len());
@@ -531,7 +533,7 @@ impl<'link> Driver<'link> {
         {
             rev.infer_added(self, &open)?;
         } else if let Some((rev, root)) = revision
-            && rev.prepare(self, root, items, &open)
+            && rev.prepare(self, root, items.all(), &open)
         {
             self.infer_revision(&open, rev)?;
         } else if let Some(pass) = editor {

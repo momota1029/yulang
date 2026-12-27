@@ -25,11 +25,14 @@ impl<'old> Revision<'old> {
     pub(in super::super::super) fn deferred<'a>(
         &self,
         d: &Driver<'a>,
-        items: &[Node],
+        items: &modules::Statements,
     ) -> Option<(usize, Box<Deferred<'a>>)>
     where
         'old: 'a,
     {
+        let modules::Statements::Indexed(flat) = items else {
+            return None;
+        };
         let inserted = &self.name_insertion.as_ref()?.statements;
         let position = inserted.end - 1;
         let old = self.old;
@@ -74,13 +77,13 @@ impl<'old> Revision<'old> {
         let mut public = 0;
         let mut at = None;
         let mut index = 0;
-        for (i, item) in items.iter().enumerate() {
+        for (i, item) in flat.nodes().enumerate() {
             if i == position {
                 at = Some(index);
                 slots.push(None);
                 continue;
             }
-            if item.kind() != K::BindingStatement {
+            if item.kind() != K::BindingStatement.into() {
                 slots.push(None);
                 continue;
             }
@@ -90,7 +93,7 @@ impl<'old> Revision<'old> {
                 i.checked_sub(inserted.len())?
             };
             let declaration = old.declarations.get(prev)?;
-            if !declaration.matches(item) {
+            if !declaration.matches_green(item) {
                 return None;
             }
             let scheme = old.checked_singleton(index, item, edges.get(index)?)?;
@@ -168,15 +171,17 @@ impl Snapshot {
     // A complete set of portable singleton outputs and an acyclic graph
     // allow the same ordered input check in the old numbering. No target
     // is unresolved, and the insertion preserves every old lexical edge.
-    fn checked_singleton(&self, i: usize, item: &Node, edges: &[usize]) -> Option<&Arc<Scheme>> {
+    fn checked_singleton(
+        &self,
+        i: usize,
+        item: &rowan::GreenNodeData,
+        edges: &[usize],
+    ) -> Option<&Arc<Scheme>> {
         let c = self.entries.get(&i)?;
         let ([(j, syntax)], [scheme]) = (&c.inputs.members[..], &c.output[..]) else {
             return None;
         };
-        if i != *j
-            || !std::ptr::eq(&**syntax, item.green().as_ref())
-            || edges.len() != c.inputs.dependencies.len()
-        {
+        if i != *j || !std::ptr::eq(&**syntax, item) || edges.len() != c.inputs.dependencies.len() {
             return None;
         }
         for (&target, (saved, interface)) in edges.iter().zip(&c.inputs.dependencies) {

@@ -301,13 +301,62 @@ fn public_schemes_do_not_open_their_definitions() {
             let old = s.previous.entries.len();
             src.insert_str(at, line);
             Deferred::take_counts();
+            modules::Statements::take_opened();
             Library::take_opened_bodies();
             assert_eq!(compare(&mut s, &src), stdout);
             assert_eq!(Deferred::take_counts(), (old, opened));
             assert_eq!(Library::take_opened_bodies(), opened);
+            // Only the inserted function, expressions (including a REPL
+            // separator) and distinct lexical reads need current cursors.
+            let expressions = src
+                .lines()
+                .filter(|line| line.starts_with("say ") || *line == "()")
+                .count();
+            assert_eq!(
+                modules::Statements::take_opened(),
+                1 + expressions + opened,
+                "{src}"
+            );
             assert_eq!((s.stats().solved, s.stats().reused), (1, old));
             check(&s, &src, 1, 3);
         }
+    }
+}
+
+#[test]
+fn only_live_statements_open_after_a_flat_insertion() {
+    use std::fmt::Write;
+    let mut src = String::from("our leaf x = 1\n");
+    for i in 0..1023 {
+        writeln!(src, "our f{i} x = leaf x").unwrap();
+    }
+    src.push_str("say (f1022 0)\n");
+    let mut s = initial(&src);
+    for (at, insert) in [
+        (src.find("our f512 ").unwrap(), "our café y = false\n"),
+        (0, "my another y = true\n"),
+    ] {
+        src.insert_str(at, insert);
+        modules::Statements::take_opened();
+        let (script, types) = s.inspect_edit(at..at, insert).unwrap();
+        // New declaration, say, f1022 and leaf, regardless of insertion point.
+        assert_eq!(modules::Statements::take_opened(), 4);
+        let (batch, expected) = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.as_str().into())
+            .unwrap();
+        assert_eq!(types, expected);
+        let signatures = |script: &Script| {
+            script
+                .schemes()
+                .iter()
+                .map(|(name, scheme)| (name.clone(), scheme.to_string()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(signatures(&script), signatures(&batch));
+        assert_eq!(assert_output(&script, &batch), "1\n");
+        assert!(s.matches_source(&src));
+        check(&s, &src, 1, 1023);
     }
 }
 

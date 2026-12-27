@@ -1,7 +1,7 @@
 //! §2.1. The flat-file name table has one owner between compilations.
 //! A verified fresh binding cannot change the order of private shadows.
 //! Keep the buckets and key buffers, and make just this splice reversible.
-use super::{FileNames, K, Link, Local, Locals, Node, Rc, binding_header, one};
+use super::{FileNames, K, Link, Local, Locals, Rc, Statements, one};
 use std::ops::Range;
 
 pub(in super::super) struct NameInsertion {
@@ -18,18 +18,18 @@ impl FileNames {
     // and a new spelling. A REPL separator can precede the binding.
     pub(in super::super) fn insert(
         &mut self,
-        items: &[Node],
+        items: &Statements,
         statements: Range<usize>,
     ) -> Option<(Link, NameInsertion)> {
-        let added = items.get(statements.clone())?;
-        if self.headers.len() + added.len() != items.len() {
+        if self.headers.len() + statements.len() != items.len()
+            || statements.end > items.len()
+            || !(statements.len() == 1
+                || statements.len() == 2 && items.kind(statements.start) == K::OperatorChain)
+        {
             return None;
         }
-        let item = match added {
-            [item] => item,
-            [unit, item] if unit.kind() == K::OperatorChain => item,
-            _ => return None,
-        };
+        let position = statements.end - 1;
+        let item = &items[position];
         if item.kind() != K::BindingStatement {
             return None;
         }
@@ -44,23 +44,18 @@ impl FileNames {
         if table.contains_key(&name) {
             return None;
         }
-        let position = statements.end - 1;
         if statements.start < self.headers.len() {
             relocate(table, statements.start, statements.end);
         }
         table.insert(name.clone(), vec![Local::new(position, Some(&name))]);
         self.headers.splice(
             statements.start..statements.start,
-            added.iter().map(|n| {
-                if n.kind() == K::BindingStatement {
-                    binding_header(&n.green()).map(ToOwned::to_owned)
-                } else {
-                    None
-                }
-            }),
+            statements
+                .clone()
+                .map(|i| (i == position).then(|| header.green().into_owned())),
         );
         Some((
-            Link::file_frame(items, self.names.clone()),
+            Link::file_frame(items.clone(), self.names.clone()),
             NameInsertion { statements, name },
         ))
     }
@@ -95,11 +90,11 @@ fn relocate(table: &mut Locals, from: usize, to: usize) {
 
 #[cfg(test)]
 impl FileNames {
-    pub(in super::super) fn check_table(&self, root: &Node) {
+    pub(in super::super) fn check_table(&self, root: &super::Node) {
         let items = root.children().collect::<Vec<_>>();
         let expected = Link::binders(&items, |_| None, 0).unwrap();
         assert_eq!(*self.names, expected);
-        let link = Link::file_frame(&items, self.names.clone());
+        let link = Link::file_frame(Statements::Ready(items.clone()), self.names.clone());
         for (name, locals) in &expected {
             for local in locals {
                 let at = link.at(local.position);

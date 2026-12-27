@@ -99,11 +99,8 @@ impl Link {
 
     pub fn manuscript(&self, position: Option<usize>) -> Option<usize> {
         if self.flat {
-            return self
-                .items
-                .last()
-                .filter(|n| n.kind() == K::Manuscript)
-                .map(|_| self.items.len() - 1);
+            let last = self.items.len().checked_sub(1)?;
+            return (self.items.kind(last) == K::Manuscript).then_some(last);
         }
         let mut scope = position.map_or(0, |i| self.owners[i]);
         loop {
