@@ -286,7 +286,9 @@ impl Scene {
         let mut slides = slides::Slides::default();
         let beamer = commands.lines().next() == Some("beamer-169");
         let mut spacing = Spacing::default();
-        let mut ink = [0; 3];
+        let mut body_ink = [0; 3];
+        let links = labels.colors;
+        let mut toc_row = None;
         let mut layout = yu_core::typeset::pdf::mixed::japanese::Layout::default();
         let mut callouts = yu_core::typeset::pdf::mixed::callout::Groups::default();
         let mut multicol = yu_core::typeset::pdf::mixed::multicol::Groups::default();
@@ -320,6 +322,19 @@ impl Scene {
                 )
             });
             let mut literal = None;
+            let toc = toc_row == Some(paragraphs.len()) && open;
+            let ink = match (links, link.as_ref()) {
+                (Some(colors), Some((_, _, Hyperlink::Web(_)))) => colors.url,
+                (Some(colors), _) if toc => {
+                    if matches!(colors.toc, "all" | "section") {
+                        colors.link
+                    } else {
+                        body_ink
+                    }
+                }
+                (Some(colors), Some(_)) => colors.link,
+                _ => body_ink,
+            };
             // The AMS manuscript emits LaTeX design names for text and
             // for math. The same physical em applies to both, including
             // the 10.95pt design of an 11pt article.
@@ -542,7 +557,12 @@ impl Scene {
                     "noindent"
                 };
                 layout.record(index, kind).map_err(fail)?;
+            } else if line.starts_with("layout link-colors ") {
+                continue;
             } else if let Some(spec) = line.strip_prefix("layout ") {
+                if spec.starts_with("toc ") {
+                    toc_row = Some(paragraphs.len() + 1);
+                }
                 layout.record(paragraphs.len(), spec).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("paper ") {
                 if scene.book.is_some() {
@@ -589,7 +609,7 @@ impl Scene {
                 };
             } else if let Some(rgb) = line.strip_prefix("ink ") {
                 let mut fields = rgb.split_whitespace();
-                for c in &mut ink {
+                for c in &mut body_ink {
                     *c = fields
                         .next()
                         .and_then(|s| s.parse::<u8>().ok())
@@ -944,7 +964,21 @@ impl Scene {
                     .last_mut()
                     .filter(|_| open)
                     .ok_or_else(|| fail("page reference outside paragraph"))?;
-                p.set_ink(ink);
+                if let Some(colors) = links
+                    && toc
+                    && !line.starts_with("page ")
+                {
+                    p.outline_links(
+                        matches!(colors.toc, "section" | "all"),
+                        matches!(colors.toc, "page" | "all"),
+                        body_ink,
+                    );
+                }
+                p.set_ink(match links {
+                    Some(style) if toc && !matches!(style.toc, "all" | "page") => body_ink,
+                    Some(style) => style.link,
+                    None => ink,
+                });
                 // Beamer's frame number and PDF page number diverge at
                 // the first pause. The complete stream determines both
                 // before layout, so a page slot would display the wrong
@@ -987,17 +1021,21 @@ impl Scene {
                     .last_mut()
                     .filter(|_| open)
                     .ok_or_else(|| fail("reference outside paragraph"))?;
-                p.set_ink(ink);
+                let reference_ink = match links {
+                    Some(style) if op == "citation" || target.family == "tex-bib" => style.cite,
+                    Some(_) if toc => ink,
+                    Some(style) => style.link,
+                    None => layout.link_ink().unwrap_or(ink),
+                };
+                p.set_ink(reference_ink);
                 if let Some(class) = &article {
                     class.text(p, &text, face, size, Some(target.paragraph));
                 } else {
-                    let mut ref_face = face;
-                    if let Some(color) = layout.link_ink() {
-                        p.set_ink(color);
-                        if op == "paren-ref" && layout.sans_label() {
-                            ref_face = 9;
-                        }
-                    }
+                    let ref_face = if op == "paren-ref" && layout.sans_label() {
+                        9
+                    } else {
+                        face
+                    };
                     p.reference(&text, ref_face, size, target.paragraph);
                 }
             } else if let Some(text) = line

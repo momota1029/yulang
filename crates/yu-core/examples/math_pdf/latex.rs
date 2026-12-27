@@ -13,6 +13,7 @@ mod imported_diagram;
 mod imported_table;
 mod indent;
 mod labels;
+mod link_colors;
 mod listing;
 mod manual;
 mod math;
@@ -56,6 +57,7 @@ pub(super) fn with_labels(
     aliases: &[(String, String)],
 ) -> Tex {
     let mut spans = parse(input)?;
+    let links = link_colors::take(&mut spans)?;
     listing::prepare(&mut spans);
     if !slides.is_empty() {
         // A fresh export may select a different document branch. Never
@@ -106,7 +108,7 @@ pub(super) fn with_labels(
         paper.index.source_keys = keys;
         layout = assemble_output(&mut paper, &mut spans, displays)?;
     }
-    paper.finish(layout)
+    paper.finish(layout, links)
 }
 
 fn assemble_output(
@@ -1809,7 +1811,11 @@ impl Paper {
         Ok(())
     }
 
-    fn finish(self, slides: Option<beamer::Layout>) -> Tex {
+    fn finish(
+        self,
+        slides: Option<beamer::Layout>,
+        links: Option<super::scene::references::LinkColors>,
+    ) -> Tex {
         if !self.catalogue && !self.index.citations.is_empty() {
             return Err("citation without bibliography".into());
         }
@@ -2084,7 +2090,9 @@ impl Paper {
         if !self.index.listings.is_empty() {
             out.push_str(listing::PREAMBLE);
         }
-        if self.outline && slides.is_none() {
+        if let Some(links) = links {
+            link_colors::setup(&mut out, links, slides.is_some(), self.outline);
+        } else if self.outline && slides.is_none() {
             // Native outlines link the title and the printed page number.
             out.push_str("\\hypersetup{linktoc=all}\n");
         }

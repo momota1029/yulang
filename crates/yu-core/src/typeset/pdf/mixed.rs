@@ -183,8 +183,16 @@ pub enum ArticleSkip {
     AlignmentRow,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct OutlineLinks {
+    title: bool,
+    page: bool,
+    leaders: [u8; 3],
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Paragraph {
+    outline_links: Option<OutlineLinks>,
     callouts: Vec<callout::Layer>,
     multicol: Option<multicol::Column>,
     pub english: Option<std::sync::Arc<English>>,
@@ -396,6 +404,17 @@ impl Paragraph {
         self.styled_text(text, face, size);
         self.references
             .push((start..self.text.len(), Hyperlink::Paragraph(target)));
+    }
+
+    /// Select the clickable areas of a contents row. Keep the original
+    /// references for source mapping and reserve the page number even
+    /// when the printed page is not itself a link.
+    pub fn outline_links(&mut self, title: bool, page: bool, leaders: [u8; 3]) {
+        self.outline_links = Some(OutlineLinks {
+            title,
+            page,
+            leaders,
+        });
     }
 
     /// Link a reserved page number to the first line of its target.
@@ -1590,8 +1609,20 @@ pub fn layout_book_deferred<T: BookTarget>(
                     if range.start >= row.glyphs.end {
                         break;
                     }
+                    let page_slot = range.end == g.items.len()
+                        && matches!(p.runs[runs.owners[range.start]].content, Content::Page(_));
+                    if let Some(policy) = p.outline_links
+                        && !(if page_slot { policy.page } else { policy.title })
+                    {
+                        continue;
+                    }
                     let left = x(range.start.max(row.glyphs.start));
-                    let right = x(range.end.min(row.glyphs.end));
+                    let mut right = x(range.end.min(row.glyphs.end));
+                    // Only the reserved page number is shifted. The text
+                    // link ends before the dot leaders that fill the gap.
+                    if shift > 0. && range.end + 1 == end {
+                        right -= shift * diagram_scale * geo.scale;
+                    }
                     let [left, top, right, bottom] = bounds(left, right);
                     let rect = Rect::from_xywh(left, top, right - left, bottom - top)
                         .ok_or(Error::Geometry)?;
@@ -1737,7 +1768,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                                         run.face,
                                         ".",
                                         size,
-                                        color,
+                                        p.outline_links.map_or(color, |policy| policy.leaders),
                                     );
                                 }
                             }

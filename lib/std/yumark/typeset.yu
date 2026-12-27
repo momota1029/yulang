@@ -3018,7 +3018,10 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), bl
     // The row pitch includes half an em of padding. Compact default
     // article cells only, preserving any distinct author-supplied size.
     my size = if part.kind == "grid" and body_em == font.size: scaled font.size 900 else: font.size
-    if not web and part.kind == "text" and part.target.family == "literal":
+    // A bare address exports as a typeset URL. A link with the
+    // author's own caption keeps the caption's face.
+    my address = part.target.family == "web-url" and part.content == part.target.name
+    if not web and part.kind == "text" and (part.target.family == "literal" or address):
         print_job::line: "style mono " + size.show
     else: print_job::line: "style " + xy slot size
     my linked = (part.kind == "text" or part.kind == "inline") and

@@ -2,8 +2,68 @@
 //! Both the counter policy and the exact text belong to the Yulang program.
 use std::collections::BTreeMap;
 
+// Keep link paint independent of the reference text, destination and
+// equation counters. The same checked colours feed both output paths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LinkColors {
+    pub link: [u8; 3],
+    pub cite: [u8; 3],
+    pub url: [u8; 3],
+    pub toc: &'static str,
+}
+
+impl LinkColors {
+    pub fn read(spec: &str) -> Result<Self, &'static str> {
+        let mut parts = spec.split_ascii_whitespace();
+        let mut next = || {
+            let raw = parts.next()?;
+            let hex = raw.strip_prefix('#').unwrap_or(raw);
+            if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            let [_, r, g, b] = u32::from_str_radix(hex, 16).ok()?.to_be_bytes();
+            Some([r, g, b])
+        };
+        let link = next().ok_or("invalid link color")?;
+        let cite = next().ok_or("invalid citation color")?;
+        let url = next().ok_or("invalid URL color")?;
+        let toc = match parts.next() {
+            Some("all") => "all",
+            Some("section") => "section",
+            Some("page") => "page",
+            Some("none") => "none",
+            _ => return Err("invalid contents link option"),
+        };
+        if parts.next().is_some() {
+            return Err("extra link color arguments");
+        }
+        Ok(Self {
+            link,
+            cite,
+            url,
+            toc,
+        })
+    }
+}
+
+#[test]
+fn link_colors_accept_only_rgb_and_known_contents_modes() {
+    let got = LinkColors::read("#fD3517 00Aa00 00bbee all").unwrap();
+    assert_eq!(got.link, [253, 53, 23]);
+    assert_eq!(got.cite, [0, 170, 0]);
+    assert_eq!(got.url, [0, 187, 238]);
+    for bad in [
+        "fff 000000 000000 none",
+        "000000 000000 000000 extra",
+        "000000 000000 000000 page red",
+        "000000 gg1122 000000 section",
+    ] {
+        assert!(LinkColors::read(bad).is_err());
+    }
+}
+
 pub(crate) struct Label<'a> {
-    family: &'a str,
+    pub(super) family: &'a str,
     pub text: &'a str,
     description: &'a str,
     pub paragraph: usize,
@@ -15,6 +75,7 @@ pub(crate) struct Index<'a> {
     entries: BTreeMap<&'a str, Label<'a>>,
     works: BTreeMap<&'a str, Label<'a>>,
     pub paragraphs: usize,
+    pub colors: Option<LinkColors>,
 }
 
 fn key(pair: &str) -> Result<(&str, &str), String> {
@@ -37,6 +98,7 @@ impl<'a> Index<'a> {
     pub fn read(commands: &'a str) -> Result<Self, String> {
         let mut entries = BTreeMap::new();
         let mut works = BTreeMap::new();
+        let mut colors = None;
         let mut lines = commands.lines().enumerate().peekable();
         let mut description = None;
         let mut count = 0usize;
@@ -45,7 +107,9 @@ impl<'a> Index<'a> {
         let mut physical = 0usize;
         while let Some((i, command)) = lines.next() {
             let next = lines.peek().map_or("", |&(_, l)| l);
-            if command == "slide-start" {
+            if let Some(spec) = command.strip_prefix("layout link-colors ") {
+                colors = Some(LinkColors::read(spec)?);
+            } else if command == "slide-start" {
                 frame_number += 1;
                 physical += 1;
                 slide = Some((count, physical));
@@ -146,6 +210,7 @@ impl<'a> Index<'a> {
             entries,
             works,
             paragraphs: count,
+            colors,
         })
     }
 

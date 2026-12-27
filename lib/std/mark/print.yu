@@ -171,6 +171,12 @@ pub page_ref name = page_slot "8888" name
 pub anchor({number = ""}, key: str) = phrase {items:[span {font:standard,kind:"caption",content:number,target:cite "texpoint" ("point-" + key)}],}
 pub anchor_ref(key: str) = phrase {items:[span {font:current(),kind:"auto-ref",content:"point-"+key,target:cite "texpoint" ""}],}
 pub anchor_page(key: str) = page_slot "8" ("point-" + key)
+// Document-wide link colours in six-digit RGB. A shared colour is
+// enough when cross-references, citations and URLs use the same ink.
+pub link_colors({link = "000000", cite = link, url = link, toc = "section"}) =
+    my settings = "link-colors "+link+" "+cite+" "+url+" "+toc
+    rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite_at "layout" settings 0}],}
+
 pub nocite(names: str) = phrase {items:[span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("nocite " + names)}],}
 // jsarticle can keep 付録A in section headings and use A.1 inside the appendix.
 pub appendix({short=false},level: str) =

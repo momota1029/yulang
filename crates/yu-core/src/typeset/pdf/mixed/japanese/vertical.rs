@@ -323,6 +323,18 @@ impl PageStyle {
                 breaks.push(i);
                 r.locked = false;
             }
+            // \l@part ends with \nobreak. The entry immediately after
+            // it belongs on the same contents page, even if the part
+            // entry itself would fit on the preceding page.
+            else if first
+                && p.composition.contents.is_some()
+                && ps[prev.paragraph]
+                    .composition
+                    .contents
+                    .is_some_and(|line| line.part)
+            {
+                r.locked = true;
+            }
             // The paragraph immediately before displayed math carries
             // TeX's predisplaypenalty of 10000. A break there would
             // strand the introduction with no equation.
@@ -1011,7 +1023,13 @@ impl PageStyle {
                                 u64::from(ps[r.paragraph].line_pitch.map_or(1, NonZeroU32::get));
                             let space = (r.baseline - prev.baseline)
                                 .saturating_sub(pitch.max(prev.down + r.up + mp(0.1 * em)));
-                            let (plus, minus) = if (a == Display) != (b == Display) {
+                            let (plus, minus) = if let Some(line) =
+                                ps[r.paragraph].composition.contents
+                            {
+                                // The primary entries use one jsc@mpt, the
+                                // dotted lines use a fifth of that amount.
+                                (if line.primary { 0.1 * em } else { 0.02 * em }, 0.)
+                            } else if (a == Display) != (b == Display) {
                                 self.display_flex.unwrap_or((0.3 * em, 0.4 * em))
                             } else if matches!(a, Section | Subsection | SmallSection) {
                                 // The terminating proof skip is before
@@ -1141,6 +1159,17 @@ impl PageStyle {
                                     end + 1 >= stop
                                         || rows[end + 1].paragraph != rows[end].paragraph,
                                 )
+                    } else if self.xe == 0 && next.contents.is_some_and(|line| line.primary) {
+                        if self.part_page { -301 } else { -300 }
+                    } else if self.xe == 0
+                        && ps[rows[at].paragraph]
+                            .composition
+                            .contents
+                            .is_some_and(|line| line.chapter)
+                    {
+                        // jsbook's \@highpenalty discourages a break
+                        // immediately after the chapter title.
+                        301
                     } else if matches!(next.role, Section | Subsection | SmallSection) {
                         -300
                     } else if matches!(next.role, Statement | Entry | Node)
