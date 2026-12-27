@@ -210,6 +210,47 @@ pub collect(flag:bool): array int = [f 0, ..(if flag: (f(1)..f(2)) else: (f(3)..
 }
 
 #[test]
+fn dynamic_any_patterns_slice_logical_elements_across_runs() {
+    let src = r#"my p:list any=[..(1..3),(4,5),true]
+case p: [x,..xs,y] -> (x,xs,y), _ -> (0,[],0)
+my tail=case p: [_,..t] -> t, [] -> []
+case tail: [_,..t,_] -> t, _ -> []
+case p: [_,..xs,_] -> [..xs,..xs], _ -> []
+case p: [_,..xs,_,_,_,_] -> xs, _ -> []
+std::data::list::view_raw p"#;
+    assert_eq!(
+        run(src).0,
+        [
+            "(1, [2, 3, (4, 5)], true)",
+            "[3, (4, 5)]",
+            "[2, 3, (4, 5), 2, 3, (4, 5)]",
+            "[]",
+            "list_view::node [1, 2] [3, (4, 5), true]",
+        ]
+    );
+}
+
+#[test]
+fn dynamic_any_patterns_guard_reads_and_keep_the_center() {
+    let src = r#"our split(xs:list any)=case xs: [x,..rest,y] -> builtin::length rest, _ -> -1
+my p:list any=if true: [] else: [(1,2),false]
+split p
+split [..(1..3),(1,2)]
+case p: [x,..xs] -> x, [] -> 0"#;
+    assert_eq!(run(src).0, ["-1", "2", "0"]);
+    for bad in [
+        "case p: [a,..] -> a+1, [] -> 0",
+        "case p: [_,..xs] -> xs[2].0, _ -> 0",
+        "my a:list int=[1]\ncase p: [_,..xs] -> xs, _ -> a",
+    ] {
+        assert!(
+            compile(&format!("my p:list any=[..(1..3),(4,5),true]\n{bad}")).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn reference_update_preserves_alias_and_checks_both_index_bounds() {
     assert_eq!(
         search(

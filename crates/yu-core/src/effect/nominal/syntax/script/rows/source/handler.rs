@@ -476,6 +476,9 @@ impl<'lib> Source<'_, 'lib> {
         if lists::pattern::uses_list(&case.block) {
             let value = self.expr(&case.subject, now)?;
             let (result, exit) = self.list_arms(value, &case.block, now)?;
+            if self.d.may_use_any {
+                self.g.list_constructions.push((case.block.clone(), result));
+            }
             self.note_strict_exit(result, n, exit);
             return Some(result);
         }

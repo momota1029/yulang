@@ -919,10 +919,7 @@ impl Driver<'_> {
                 whole_list = view.is_none()
                     && arms.peek().is_none()
                     && guard.is_none()
-                    && matches!(
-                        subject,
-                        Data::List(_) | Data::Packed(_) | Data::Sequence(_) | Data::Columns(_)
-                    )
+                    && subject.is_sequence()
                     && matches!(plans.as_slice(), [plan] if plan.whole_binder(self));
                 if whole_list {
                     self.match_pattern(env, &subject, &pat)?

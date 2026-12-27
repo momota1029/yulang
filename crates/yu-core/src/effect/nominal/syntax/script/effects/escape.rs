@@ -648,6 +648,7 @@ fn relocate_product(
         Data::ListView(xs) => relocate(Rc::make_mut(xs), site, map)?,
         Data::Segments(xs) => {
             for part in Rc::make_mut(xs) {
+                part.start = part.start.map(|i| map(Source::Cell(i)));
                 part.end = map(Source::Cell(part.end));
                 relocate(&mut part.source, site, map)?;
             }

@@ -247,9 +247,7 @@ impl Driver<'_> {
 
     pub(super) fn view_input(&mut self, xs: Data, site: &Node) -> Check<Data> {
         match self.list_input(xs) {
-            value @ (Data::List(_) | Data::Packed(_) | Data::Columns(_) | Data::Sequence(_)) => {
-                Ok(value)
-            }
+            value if value.is_sequence() => Ok(value),
             _ => Err(mismatch(site)),
         }
     }

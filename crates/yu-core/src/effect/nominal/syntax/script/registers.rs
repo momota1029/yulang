@@ -228,7 +228,10 @@ impl Driver<'_> {
         }
         if yes.is_sequence()
             && no.is_sequence()
-            && self.decisions.top_lists.get(site) == Some(&rows::AnyPosition::Item)
+            // A segmented source already carries the solved list-any
+            // invariant, including inside a tuple returned by a case arm.
+            && (matches!((&yes, &no), (Data::Segments(_), _) | (_, Data::Segments(_)))
+                || self.decisions.top_lists.get(site) == Some(&rows::AnyPosition::Item))
             && !matches!((&yes, &no), (Data::Sequence(_), Data::Sequence(_)))
             && !matches!((&yes, &no), (Data::Columns(a), Data::Columns(b)) if a.shape == b.shape)
         {

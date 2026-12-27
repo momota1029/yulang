@@ -269,6 +269,7 @@ impl Plan {
         let src = match value {
             Data::List(xs) => return Ok(Expr::Literal(Value::Num(xs.len().into()))),
             Data::Packed(xs) => return Ok(xs.len()),
+            Data::Segments(xs) => return Ok(segments_length(xs)),
             Data::Sequence(i) => *i,
             Data::Columns(cols) => cols[0],
             _ => return Err(mismatch(site)),
@@ -345,6 +346,29 @@ impl Plan {
         let index = match position {
             Projection::Whole => return Ok(value.clone()),
             Projection::Rest | Projection::Half(_) => {
+                if let Data::Segments(xs) = value {
+                    let number = |i: usize| Expr::Literal(Value::Num(i.into()));
+                    let (lo, hi) = if let Projection::Half(right) = position {
+                        let lo = d.slot(number(0));
+                        let hi = d.slot(size.clone());
+                        let mid = d.element(ListOp::Midpoint { lo, hi }, number(0));
+                        if *right {
+                            (mid, size.clone())
+                        } else {
+                            (number(0), mid)
+                        }
+                    } else {
+                        (
+                            number(self.front),
+                            Expr::Binary(
+                                Op::Sub,
+                                Box::new(size.clone()),
+                                Box::new(number(self.back)),
+                            ),
+                        )
+                    };
+                    return Ok(d.segment_window(xs, lo, hi));
+                }
                 let mut trim = |source: usize| {
                     let op = if let Projection::Half(right) = position {
                         ListOp::Half {
@@ -383,6 +407,7 @@ impl Plan {
             ),
         };
         match value {
+            Data::Segments(xs) => d.segment_item(xs, index, true, site),
             Data::Sequence(i) => Ok(d.list_index(*i, index)),
             Data::Columns(cols) => {
                 let key = d.slot(index);

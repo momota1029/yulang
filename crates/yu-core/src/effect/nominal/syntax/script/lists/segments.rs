@@ -6,6 +6,8 @@ use super::*;
 #[derive(Clone)]
 pub(in super::super) struct Segment {
     pub source: Data,
+    // The first retained item in this source. None denotes zero.
+    pub start: Option<usize>,
     pub end: usize,
 }
 
@@ -24,7 +26,7 @@ impl Driver<'_> {
         let mut parts = Vec::new();
         for value in [a, b] {
             let base = length(&parts);
-            let mut add = |d: &mut Self, source: &Data, size: Expr| {
+            let mut add = |d: &mut Self, source: &Data, start: Option<usize>, size: Expr| {
                 let end = d.slot(Expr::Binary(
                     Op::Add,
                     Box::new(base.clone()),
@@ -32,25 +34,26 @@ impl Driver<'_> {
                 ));
                 parts.push(Segment {
                     source: source.clone(),
+                    start,
                     end,
                 });
             };
             match value {
                 Data::Segments(xs) => {
                     for part in xs.iter() {
-                        add(self, &part.source, Expr::Read(part.end + 1));
+                        add(self, &part.source, part.start, Expr::Read(part.end + 1));
                     }
                 }
                 Data::List(xs) if xs.owner().is_none() => {
                     if !xs.is_empty() {
-                        add(self, value, number(xs.len()));
+                        add(self, value, None, number(xs.len()));
                     }
                 }
                 _ => {
                     let first =
                         arrays::Uses::sequence_register(value).ok_or_else(|| mismatch(site))?;
                     let size = self.list_length(first);
-                    add(self, value, size);
+                    add(self, value, None, size);
                 }
             }
         }
@@ -65,6 +68,48 @@ impl Driver<'_> {
             left = left.checked_sub(width).ok_or_else(|| unsupported(site))?;
         }
         Ok(Data::Segments(parts.into()))
+    }
+
+    // §3b.3. After a successful length test, intersect each run with
+    // [lo, hi). Keep the sources flat, including when a tail is matched
+    // again or appended. Equal ends denote empty intersections.
+    pub(super) fn segment_window(&mut self, parts: &[Segment], lo: Expr, hi: Expr) -> Data {
+        let min = |x: Expr, y: Expr| {
+            Expr::Branch(
+                Box::new(Expr::Binary(
+                    Op::Less,
+                    Box::new(x.clone()),
+                    Box::new(y.clone()),
+                )),
+                Box::new(x),
+                Box::new(y),
+            )
+        };
+        let lo = Expr::Read(self.slot(lo) + 1);
+        let hi = Expr::Read(self.slot(hi) + 1);
+        let mut skipped = number(0);
+        let mut window = Vec::with_capacity(parts.len());
+        for part in parts {
+            let limit = Expr::Read(part.end + 1);
+            let prefix = Expr::Read(self.slot(min(lo.clone(), limit.clone())) + 1);
+            let end = self.slot(Expr::Binary(
+                Op::Sub,
+                Box::new(min(hi.clone(), limit)),
+                Box::new(prefix.clone()),
+            ));
+            let delta = Expr::Binary(Op::Sub, Box::new(prefix.clone()), Box::new(skipped));
+            let start = self.slot(match part.start {
+                None => delta,
+                Some(i) => Expr::Binary(Op::Add, Box::new(Expr::Read(i + 1)), Box::new(delta)),
+            });
+            window.push(Segment {
+                source: part.source.clone(),
+                start: Some(start),
+                end,
+            });
+            skipped = prefix;
+        }
+        Data::Segments(window.into())
     }
 
     // The bounds check reports the logical index and the total length.
@@ -96,6 +141,12 @@ impl Driver<'_> {
                 Some(self.unless(Data::Scalar(Base::Bool, test), site)?)
             };
             let offset = Expr::Binary(Op::Sub, Box::new(key.clone()), Box::new(base));
+            let offset = match part.start {
+                Some(first) => {
+                    Expr::Binary(Op::Add, Box::new(Expr::Read(first + 1)), Box::new(offset))
+                }
+                None => offset,
+            };
             let value = self.read_run(&part.source, offset, walk, site)?;
             producers.push((Some(self.steps.len()), value));
             self.steps.push(Step::Jump(usize::MAX));
@@ -153,7 +204,11 @@ impl Driver<'_> {
             Ok(Data::Scalar(Base::Int, len))
         })?;
         let end = self.slot(size.require(Base::Int, site)?);
-        Ok(Data::Segments(Rc::new([Segment { source, end }])))
+        Ok(Data::Segments(Rc::new([Segment {
+            source,
+            start: None,
+            end,
+        }])))
     }
 
     pub(in super::super) fn render_segments(
