@@ -35,11 +35,17 @@ impl Graph {
             .collect()
     }
 
-    // §4b.1, §6.5. At construction the elements are lower bounds.
-    // Ask the consumers which fresh centers are fixed to any before
-    // materializing the producers' shapes on those centers.
-    pub(super) fn resolve_top_literals(&mut self) {
+    // §4b.1, §6.5. Elements and branch arms contribute lower bounds.
+    // Resolve positive any on either side of the join before imposing
+    // a sibling's structural shape on those bounds.
+    pub(super) fn resolve_top_joins(&mut self) {
         let mut centers = self.literal_centers();
+        centers.extend(
+            self.covariant_joins
+                .iter()
+                .copied()
+                .filter(|&id| self.free_leaf(id)),
+        );
         while !centers.is_empty() && self.pending.iter().any(|(_, to)| centers.contains(to)) {
             let mut probe = self.snapshot();
             probe.pending.retain(|(_, to)| !centers.contains(to));
@@ -47,6 +53,7 @@ impl Graph {
             if probe.align_products(&mut width, None) != Some(true) || !probe.propagate_top() {
                 return;
             }
+            self.join_input_tops(&centers, &mut probe);
             self.apply_literal_tops(&centers, &probe);
             // An outer list demand exposes its inner demand only when
             // linked to its elements. Restore each such group once.
@@ -54,6 +61,65 @@ impl Graph {
             centers.retain(|&id| probe.leaf(id) && !probe.ports[id].top);
             if centers.len() == before {
                 return;
+            }
+        }
+    }
+
+    // After the cut, an indexed read or fold can resolve its own
+    // element independently of the other inputs. Follow positive
+    // product fields only. A list center is invariant and an arrow
+    // input would reverse the direction of the bound.
+    fn join_input_tops(&self, centers: &PortSet, probe: &mut Graph) {
+        let mut inputs = PortMap::<ProductLinks>::default();
+        for &(from, to) in &self.pending {
+            if centers.contains(&to) {
+                inputs.entry(to).or_default().push(from);
+            }
+        }
+        let marked = probe.top_products(inputs.values().flatten().copied());
+        let mut work: Vec<_> = inputs.into_iter().collect();
+        let mut remaining = TREE_LIMIT;
+        while let Some((to, sources)) = work.pop() {
+            if probe.ports[to].top {
+                continue;
+            }
+            if sources.iter().any(|&id| probe.ports[id].top) {
+                if probe.free_leaf(to) {
+                    probe.annotate_top(to);
+                }
+                continue;
+            }
+            let Some(&root) = sources.iter().find(|id| marked.contains(id)) else {
+                continue;
+            };
+            // A product path needs a common skeleton. Leave width and
+            // arity differences to the ordinary product solver.
+            let fields = probe.products[&root].clone();
+            if fields.len() > remaining
+                || !sources.iter().all(|id| {
+                    probe
+                        .products
+                        .get(id)
+                        .is_some_and(|other| other.keys().eq(fields.keys()))
+                })
+            {
+                continue;
+            }
+            remaining -= fields.len();
+            if probe.free_leaf(to) {
+                let fresh = fields
+                    .keys()
+                    .map(|key| (key.clone(), probe.port()))
+                    .collect();
+                probe.product(to, fresh, false);
+            }
+            if let Some(dest) = probe.products.get(&to) {
+                for (key, &child) in dest {
+                    if fields.contains_key(key) {
+                        let from = sources.iter().map(|s| probe.products[s][key]).collect();
+                        work.push((child, from));
+                    }
+                }
             }
         }
     }

@@ -840,6 +840,79 @@ opaque()"#;
 }
 
 #[test]
+fn inferred_any_from_a_read_or_spread_absorbs_a_structural_sibling() {
+    let src = "our mix(xs:list any)=[xs[0],(1,true)]
+our spread(xs:list any)=[(2,false),..xs]
+our choose(xs:list any,b:bool)=if b: xs[0] else: (3,true)
+mix [1,2]
+spread [1,2]
+choose [1,2] false
+choose [1,2] true";
+    check(
+        src,
+        &[
+            ("mix", "list any -> array any"),
+            ("spread", "list any -> array any"),
+            ("choose", "list any -> bool -> any"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["[1, (1, true)]", "[(2, false), 1, 2]", "(3, true)", "1"]
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my a:list any=[1,2]\nmy xs=[a[0],(1,true)]\nxs[0]+1",
+        "my a:list any=[1,2]\nmy b:list (int,bool)=[a[0],(1,true)]",
+        "my a:list any=[1,2]\nmy b:list int=[3]\n[a[0],(1,true)]+b",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn inferred_any_in_a_product_does_not_widen_sibling_fields() {
+    let src = "our pairs(xs:list any)=[(xs[0],1),((1,true),2)]
+my ys=pairs [3]
+ys
+ys[0].1+ys[1].1
+ys[1].0";
+    check(src, &[("pairs", "list any -> array (any, int)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["[(3, 1), ((1, true), 2)]", "3", "(1, true)"]
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my x:any=1\nmy a=[(x,2),((1,true),1)]\na[0].0.0",
+        "my x:any=1\nmy a=[(x,2),((1,true),false)]\na[0].1+1",
+        "my x:any=1\nmy a:list ((int,bool),int)=[(x,2),((1,true),1)]",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn inferred_any_record_field_survives_reopening_the_function_result() {
+    let src = "our rows(x:any)=[{v:x,w:1,},{v:(1,true),w:2,}]
+my ys=rows 3
+ys[0].w+ys[1].w
+ys[1].v";
+    check(src, &[("rows", "any -> array {v: any, w: int}")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["3", "(1, true)"]
+    );
+    let bad = format!("{src}\nys[0].v+1");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}
+
+#[test]
 fn explicit_any_accepts_structural_elements_at_list_construction() {
     let src = r#"our id(x:list any)=x
 our head(x:list any)=x[0]

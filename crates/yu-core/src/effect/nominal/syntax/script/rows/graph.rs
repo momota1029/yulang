@@ -1238,7 +1238,7 @@ impl Graph {
 
     fn prepare_shapes(&mut self, prefix: Option<&mut shape::Prefix>) -> Option<bool> {
         if self.has_top {
-            self.resolve_top_literals();
+            self.resolve_top_joins();
         }
         let mut width = width::Width::new(self);
         if !self.align_products(&mut width, prefix)? {

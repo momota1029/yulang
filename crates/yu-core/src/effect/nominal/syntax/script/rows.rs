@@ -1276,6 +1276,12 @@ impl Instance<'_> {
                             .collect();
                         g.product(id, view, false);
                     }
+                    // Reopening a positive record reconstructs the join
+                    // of its original producers. Resolve any-valued
+                    // fields before aligning the other producers again.
+                    if layout.sources.len() > 1 {
+                        g.note_branch_join(id);
+                    }
                     for src in &layout.sources {
                         let item = match src {
                             defaults::Origin::Parameter(i) => {
