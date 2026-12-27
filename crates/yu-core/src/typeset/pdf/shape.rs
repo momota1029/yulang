@@ -270,19 +270,57 @@ pub struct FormulaText {
     pub down: u64,
 }
 
+/// Measure independent formula literals and drawing labels from one face.
+/// Reuse the font and script plans, never a previous label's text ranges.
+pub struct FormulaShaper<'font> {
+    face: Face<'font>,
+    plans: Plans,
+    bounds: HashMap<u16, Option<rustybuzz::ttf_parser::Rect>>,
+}
+
+impl<'font> FormulaShaper<'font> {
+    pub fn new(bytes: &'font [u8]) -> Result<Self, Error> {
+        Ok(Self {
+            face: Face::from_slice(bytes, 0).ok_or(Error::Font)?,
+            plans: Plans::default(),
+            bounds: HashMap::new(),
+        })
+    }
+
+    pub fn measure(&mut self, text: &str) -> Result<FormulaText, Error> {
+        let face = &self.face;
+        let run = shape(face, Some(&mut self.plans), 0, 0, text)?;
+        Ok(FormulaText::from_run(face, run, |id| {
+            *self
+                .bounds
+                .entry(id)
+                .or_insert_with(|| face.glyph_bounding_box(rustybuzz::ttf_parser::GlyphId(id)))
+        }))
+    }
+}
+
 impl FormulaText {
     pub fn measure(bytes: &[u8], text: &str) -> Result<Self, Error> {
         let face = Face::from_slice(bytes, 0).ok_or(Error::Font)?;
+        let run = shape(&face, None, 0, 0, text)?;
+        Ok(Self::from_run(&face, run, |id| {
+            face.glyph_bounding_box(rustybuzz::ttf_parser::GlyphId(id))
+        }))
+    }
+
+    fn from_run(
+        face: &Face<'_>,
+        run: Vec<(KrillaGlyph, u32)>,
+        mut bounds: impl FnMut(u16) -> Option<rustybuzz::ttf_parser::Rect>,
+    ) -> Self {
         let units = face.units_per_em() as u64;
         let mut width = 0u64;
         let mut up = 0;
         let mut down = 0;
-        let mut glyphs = Vec::new();
-        for (g, advance) in shape(&face, None, 0, 0, text)? {
+        let mut glyphs = Vec::with_capacity(run.len());
+        for (g, advance) in run {
             width += u64::from(advance);
-            if let Some(rect) =
-                face.glyph_bounding_box(rustybuzz::ttf_parser::GlyphId(g.glyph_id.to_u32() as u16))
-            {
+            if let Some(rect) = bounds(g.glyph_id.to_u32() as u16) {
                 let dy = (g.y_offset * units as f32).round() as i32;
                 up = up.max(i32::from(rect.y_max) + dy);
                 down = down.max(-i32::from(rect.y_min) - dy);
@@ -290,12 +328,12 @@ impl FormulaText {
             glyphs.push(g);
         }
         let em = |v: u64| (v * 1000).div_ceil(units);
-        Ok(Self {
+        Self {
             glyphs,
             width: em(width),
             up: em(up as u64),
             down: em(down as u64),
-        })
+        }
     }
 }
 
@@ -359,5 +397,47 @@ fn plans_match_cold_shaping_across_scripts_and_offsets() {
             shaper.append(&mut actual, 2, start, "אב"),
             Err(Error::Direction { paragraph: 2, byte }) if byte == start
         ));
+    }
+}
+
+#[test]
+#[ignore = "set YUMARK_FONTS to the directory with the regular and bold HaranoAji fonts"]
+fn formula_shaper_preserves_metrics_clusters_and_errors_across_labels() {
+    let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+    for font in ["HaranoAjiMincho-Regular.otf", "HaranoAjiGothic-Medium.otf"] {
+        let bytes = std::fs::read(dir.join(font)).unwrap();
+        let mut shaper = FormulaShaper::new(&bytes).unwrap();
+        for text in [
+            "",
+            "AV",
+            "距離 15 度",
+            "軌跡",
+            "か\u{3099}",
+            "office",
+            " ",
+            "אב",
+            "\u{10ffff}",
+            "AV",
+        ] {
+            let expected = FormulaText::measure(&bytes, text);
+            let actual = shaper.measure(text);
+            match (actual, expected) {
+                (Ok(a), Ok(b)) => {
+                    assert_eq!((a.width, a.up, a.down), (b.width, b.up, b.down));
+                    assert_eq!(a.glyphs.len(), b.glyphs.len());
+                    for (g, h) in a.glyphs.iter().zip(&b.glyphs) {
+                        assert_eq!(g.glyph_id, h.glyph_id);
+                        assert_eq!(g.text_range, h.text_range);
+                        assert_eq!(
+                            (g.x_advance, g.x_offset, g.y_offset),
+                            (h.x_advance, h.x_offset, h.y_offset)
+                        );
+                    }
+                }
+                (Err(a), Err(b)) => assert_eq!(format!("{a:?}"), format!("{b:?}")),
+                _ => panic!("inconsistent label {text:?} for {font}"),
+            }
+        }
+        assert!(shaper.plans.0.len() > 1);
     }
 }

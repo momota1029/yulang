@@ -2,7 +2,7 @@
 //! face is local to that lookup, so unused alternatives require no glyphs.
 use rustybuzz::ttf_parser::{Face, name_id};
 use std::collections::BTreeSet;
-use yu_core::typeset::pdf::FormulaText;
+use yu_core::typeset::pdf::{FormulaShaper, FormulaText};
 
 #[derive(Default)]
 pub struct Texts {
@@ -167,8 +167,14 @@ impl Texts {
             } else {
                 &strings
             };
+            if values.is_empty() {
+                continue;
+            }
+            let Ok(mut shaper) = FormulaShaper::new(bytes) else {
+                continue;
+            };
             for text in values {
-                let Ok(run) = FormulaText::measure(bytes, text) else {
+                let Ok(run) = shaper.measure(text) else {
                     continue;
                 };
                 let key = text

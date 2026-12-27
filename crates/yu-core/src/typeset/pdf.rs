@@ -9,7 +9,7 @@ use std::{num::NonZeroU32, ops::Range};
 mod draw;
 pub mod mixed;
 mod shape;
-pub use shape::FormulaText;
+pub use shape::{FormulaShaper, FormulaText};
 mod spacing;
 pub(crate) mod words;
 pub use spacing::{JAPANESE_CLOSE, JAPANESE_OPEN, is_letter as is_japanese_letter};

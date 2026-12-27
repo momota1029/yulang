@@ -1,5 +1,6 @@
 use super::{Align, Ink, Label};
-use yu_core::typeset::pdf::FormulaText;
+use std::collections::{BTreeMap, btree_map::Entry};
+use yu_core::typeset::pdf::{FormulaShaper, FormulaText};
 
 pub struct PlacedLabel {
     pub face: usize,
@@ -13,15 +14,22 @@ pub struct PlacedLabel {
 impl Label<'_> {
     // A label may be computed dynamically. Shape the actual value once
     // with the body face selected at this drawing, before line layout.
-    pub fn shape(
+    pub fn shape<'font>(
         &self,
         size: [f64; 2],
         face: usize,
-        fonts: &[impl AsRef<[u8]>],
+        fonts: &'font [impl AsRef<[u8]>],
+        shapers: &mut BTreeMap<usize, FormulaShaper<'font>>,
     ) -> Result<(PlacedLabel, usize), String> {
-        let bytes = fonts.get(face).ok_or("unknown drawing label font")?;
-        let run = FormulaText::measure(bytes.as_ref(), self.text)
-            .map_err(|error| format!("cannot shape drawing label: {error:?}"))?;
+        let fail = |error| format!("cannot shape drawing label: {error:?}");
+        let shaper = match shapers.entry(face) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let bytes = fonts.get(face).ok_or("unknown drawing label font")?;
+                entry.insert(FormulaShaper::new(bytes.as_ref()).map_err(fail)?)
+            }
+        };
+        let run = shaper.measure(self.text).map_err(fail)?;
         let baseline = self.place(size, &run)?;
         let cost = run.glyphs.len();
         Ok((

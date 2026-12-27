@@ -298,6 +298,7 @@ impl Scene {
         };
         let mut drawing_face = None;
         let mut slide_formats = Vec::new();
+        let mut label_shapers = std::collections::BTreeMap::new();
         let mut slide_graphics = std::collections::BTreeMap::new();
         let mut stock = std::collections::BTreeMap::new();
         let mut slide_fills = Vec::new();
@@ -754,11 +755,12 @@ impl Scene {
                                 && label.text.chars().any(
                                     |c| matches!(c,'\u{3000}'..='\u{9fff}'|'\u{ff00}'..='\u{ffef}'),
                                 )
-                                && let Ok(shaped) = label.shape(bounds, slot, bodies)
+                                && let Ok(shaped) =
+                                    label.shape(bounds, slot, bodies, &mut label_shapers)
                             {
                                 return Ok(shaped);
                             }
-                            label.shape(bounds, face, bodies)
+                            label.shape(bounds, face, bodies, &mut label_shapers)
                         })
                         .map_err(|message| fail(&message))?;
                         // Only the display object has integer extents. Keep
