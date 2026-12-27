@@ -32,14 +32,14 @@ fn navigation(text: &str, links: &str) -> Option<String> {
 }
 
 pub(super) fn write(out: &mut String, fields: &BTreeMap<&str, &str>, leading: f64) -> Option<()> {
-    headers(out, fields, leading, false)
+    headers(out, fields, leading, None)
 }
 
 pub(super) fn headers(
     out: &mut String,
     fields: &BTreeMap<&str, &str>,
     leading: f64,
-    native: bool,
+    native_mag: Option<f64>,
 ) -> Option<()> {
     if !["left_head", "right_head", "left_foot"]
         .iter()
@@ -53,20 +53,36 @@ pub(super) fn headers(
             .map_or(Some(default), |s| s.parse::<f64>().ok())?;
         (0.0..=max).contains(&value).then_some(value)
     };
+    let native = native_mag.is_some();
     let rule = size("head_rule", 0., 64.)?;
-    let sep = size("headsep", 25. * 72. / 72.27, 200.)?;
-    // Preserve the measured text origin. Setting headheight alone after
-    // geometry would move every line, including those on plain pages.
-    let height = leading.max(14.) + rule;
+    if !native || fields.get("geometry") == Some(&"true") {
+        // Geometry keeps the measured text origin when these lengths
+        // change, including on plain pages.
+        let sep = size("headsep", 25. * 72. / 72.27, 200.)?;
+        let height = leading.max(14.) + rule;
+        writeln!(
+            out,
+            r"\geometry{{headheight={height:.6}bp,headsep={sep:.6}bp}}"
+        )
+        .unwrap();
+    }
     writeln!(
         out,
-        r"\geometry{{headheight={height:.6}bp,headsep={sep:.6}bp}}
-\usepackage{{fancyhdr}}
+        r"\usepackage{{fancyhdr}}
 \pagestyle{{fancy}}
-\fancyhf{{}}
-\renewcommand{{\headrulewidth}}{{{rule:.6}bp}}"
+\fancyhf{{}}"
     )
     .unwrap();
+    if let Some(mag) = native_mag {
+        // The class magnifies TeX dimensions. Recover the authored point
+        // size and let fancyhdr supply its own standard 0.4pt rule.
+        let pt = super::native::decimal(rule * 72.27 / (72. * mag));
+        if pt != "0.4" {
+            writeln!(out, r"\renewcommand{{\headrulewidth}}{{{pt}pt}}").unwrap();
+        }
+    } else {
+        writeln!(out, r"\renewcommand{{\headrulewidth}}{{{rule:.6}bp}}").unwrap();
+    }
     for (key, name) in [
         ("left_head", "fancyhead[L]"),
         ("right_head", "fancyhead[R]"),
@@ -103,6 +119,19 @@ fn linked_footer_escapes_the_text_and_keys() {
     );
     assert_eq!(navigation("A&B", "sec_a,sec_b").unwrap(), r"A\&B");
     assert!(!navigation("X", r"]\input{x}").unwrap().contains(r"\input"));
+}
+
+#[test]
+fn class_headers_match_the_magnification_without_loading_geometry() {
+    let mut fields = BTreeMap::from([("right_head", "右"), ("head_rule", "0.436363636")]);
+    let mut head = String::new();
+    headers(&mut head, &fields, 17.45, Some(1.095)).unwrap();
+    assert!(head.contains(r"\fancyhead[R]{\small 右}"));
+    assert!(!head.contains("geometry") && !head.contains("headrulewidth"));
+    fields.insert("head_rule", "0.65454545");
+    head.clear();
+    headers(&mut head, &fields, 17.45, Some(1.095)).unwrap();
+    assert!(head.contains(r"\renewcommand{\headrulewidth}{0.6pt}"));
 }
 
 #[test]

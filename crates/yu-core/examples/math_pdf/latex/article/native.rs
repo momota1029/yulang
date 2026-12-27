@@ -26,7 +26,7 @@ struct Lecture {
     running: bool,
 }
 
-fn decimal(n: f64) -> String {
+pub(super) fn decimal(n: f64) -> String {
     format!("{n:.5}")
         .trim_end_matches('0')
         .trim_end_matches('.')
@@ -152,7 +152,7 @@ impl Native {
         let mm = |n: f64| decimal(n / (MM * mag));
         let pt = |n: f64| decimal(n / (PT * mag));
         let mut heads = String::new();
-        running::headers(&mut heads, f, leading, true)?;
+        running::headers(&mut heads, f, leading, Some(mag))?;
         let mut geometry = Vec::new();
         if flag("geometry") {
             if true_paper && (mag - 1.).abs() > 1e-5 {
@@ -174,22 +174,35 @@ impl Native {
                     geometry.push(format!("{edge}={}mm", mm(n)));
                 }
             }
+            if flag("setfooter") {
+                geometry.push(format!("footskip={}mm", mm(length("footskip")?)));
+            }
+            if flag("setheader") && heads.is_empty() {
+                geometry.push(format!("headsep={}mm", mm(length("headsep")?)));
+            }
+        } else {
+            // A running head does not imply a geometry layout. Loading
+            // geometry here would reset the class grid and parse jsclasses'
+            // bare papersize option as a key missing its value.
+            for (name, explicit) in [
+                ("headheight", f.contains_key("headheight")),
+                ("headsep", flag("setheader")),
+                ("footskip", flag("setfooter")),
+            ] {
+                if explicit {
+                    writeln!(
+                        preamble,
+                        r"\setlength{{\{name}}}{{{}pt}}",
+                        pt(length(name)?)
+                    )
+                    .unwrap();
+                }
+            }
         }
-        if flag("setfooter") {
-            geometry.push(format!("footskip={}mm", mm(length("footskip")?)));
+        if !geometry.is_empty() {
+            writeln!(preamble, r"\usepackage[{}]{{geometry}}", geometry.join(",")).unwrap();
         }
-        if flag("setheader") && heads.is_empty() {
-            geometry.push(format!("headsep={}mm", mm(length("headsep")?)));
-        }
-        if !geometry.is_empty() || !heads.is_empty() {
-            let opts = if geometry.is_empty() {
-                String::new()
-            } else {
-                format!("[{}]", geometry.join(","))
-            };
-            writeln!(preamble, r"\usepackage{opts}{{geometry}}").unwrap();
-            preamble.push_str(&heads);
-        }
+        preamble.push_str(&heads);
         if heads.is_empty() && value("numbering") == Some("none") {
             preamble.push_str("\\pagestyle{empty}\n");
         }
