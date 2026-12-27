@@ -525,6 +525,7 @@ fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
 fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
     let data = &s.text;
     let body = match s.kind {
+        "text" if s.family == "beamer-title" => r"\insertframetitle".into(),
         "text" if matches!(s.family, "tex-external-ref" | "tex-external-pageref") => {
             index.external_value(s)?
         }

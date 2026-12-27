@@ -26,9 +26,14 @@ pub(super) fn open(
     let fill = rgb(style.fill);
     let stroke = rgb(style.stroke);
     let w = style.weight;
+    let corners = if style.radius > 0. {
+        format!("arc={}bp", style.radius)
+    } else {
+        "sharp corners".to_owned()
+    };
     writeln!(
         body,
-        "\n\\begin{{tcolorbox}}[enhanced,breakable,sharp corners,boxsep=0pt,"
+        "\n\\begin{{tcolorbox}}[enhanced,breakable,{corners},boxsep=0pt,"
     )
     .unwrap();
     writeln!(body, "  colback={fill},colframe={stroke},").unwrap();

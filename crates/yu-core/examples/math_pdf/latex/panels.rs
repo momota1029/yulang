@@ -62,6 +62,19 @@ pub(super) fn render_article(kind: &str, data: &str, unit: f64) -> Result<String
     render_panel(kind, data, None, &font)
 }
 
+// A full-page overlay, like the theme's background, uses physical units.
+// A smaller drawing in a full-page panel keeps its normal centered fit.
+pub(super) fn covers_sheet(data: &str, unit: u16, w: u16, h: u16) -> bool {
+    let mut terms = data.split_ascii_whitespace();
+    [w, h].into_iter().all(|dim| {
+        let Some(n) = terms.next().and_then(|v| v.parse::<f64>().ok()) else {
+            return false;
+        };
+        let clearance = f64::from(dim) - n * f64::from(unit) / 1000.;
+        (0.0..=0.02).contains(&clearance)
+    })
+}
+
 // A full-slide drawing with a physical unit is anchored to the top left.
 // Fitting it to the text width would also move progress bars and rules.
 pub(super) fn render_with_unit(

@@ -513,7 +513,7 @@ impl SlideLayer {
             })
         })
     }
-    fn paint(&self, canvas: &mut dyn Page) -> Result<(), Error> {
+    pub(in super::super::super) fn paint(&self, canvas: &mut dyn Page) -> Result<(), Error> {
         let Self {
             x,
             y,

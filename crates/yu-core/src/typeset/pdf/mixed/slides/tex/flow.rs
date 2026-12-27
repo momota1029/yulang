@@ -84,6 +84,7 @@ impl Spacing {
 #[derive(Clone, Copy, PartialEq)]
 struct Column {
     group: u32,
+    before: i32,
     align: char,
     em: u8,
     x: u32,
@@ -193,6 +194,16 @@ impl Setting {
             key = args.next();
         }
         let column = if let Some(key) = key {
+            let (key, before) = if key == "column-skip" {
+                let skip = args
+                    .next()
+                    .and_then(|n| n.parse::<i32>().ok())
+                    .filter(|n| n.unsigned_abs() <= 64000)
+                    .ok_or("invalid gap before columns")?;
+                (args.next().ok_or("missing column set")?, skip)
+            } else {
+                (key, 0)
+            };
             let group = key
                 .parse::<u32>()
                 .ok()
@@ -221,6 +232,7 @@ impl Setting {
             }
             Some(Column {
                 group,
+                before,
                 align,
                 em,
                 x,
@@ -414,6 +426,16 @@ fn paragraph_breaks_and_column_positions_are_independent() {
     assert!(explicit.new_paragraph && !legacy.new_paragraph);
     assert!(explicit.same_column(legacy));
     assert!(read("new-par new-par").is_err());
+    assert_eq!(
+        read("new-par column-skip -1250 1 T 11 25000 192000")
+            .unwrap()
+            .column
+            .unwrap()
+            .before,
+        -1250
+    );
+    assert!(read("column-skip 64001 1 t 11 25000 192000").is_err());
+    assert!(read("column-skip -1").is_err());
 }
 
 const PT: f64 = 72. / 72.27;
@@ -435,9 +457,22 @@ struct Cursor {
     shrink: u64,
     after_shrink: u64,
     initial: i64,
+    // Delay the final balanced skip until there is another paragraph.
+    // Minipages discard that glue, and adjacent boxes share the skip.
+    panel: Option<(u64, i64)>,
     plain: bool,
 }
 impl Cursor {
+    fn leave_panel(&mut self) {
+        if let Some((pitch, parskip)) = self.panel.take() {
+            // Restoring prevdepth changes the reference baseline, not
+            // the physical extent of the box we just painted.
+            let depth = pitch * 3 / 10;
+            self.base =
+                (self.base + self.depth + pitch / 2 - depth).saturating_add_signed(-parskip);
+            self.depth = depth;
+        }
+    }
     fn height(&self) -> u64 {
         self.base + self.depth + self.after
     }
@@ -460,6 +495,10 @@ impl Cursor {
             return;
         }
         let center = flow.side == 'c' || flow.side == 'r';
+        let boxed = p.callouts.iter().any(|layer| layer.balanced_start);
+        if !boxed {
+            self.leave_panel();
+        }
         let block = matches!(flow.side, 'h' | 'p');
         let spacing = flow.spacing;
         // A display or a continuation paragraph does not end its item.
@@ -494,7 +533,12 @@ impl Cursor {
         let starts_paragraph = self.side == '\0'
             || flow.new_paragraph
             || !p.display_math && self.below_display.is_none();
-        if starts_paragraph && (!item || self.level == 0) && flow.column.is_none() && !block {
+        if starts_paragraph
+            && (!item || self.level == 0)
+            && flow.column.is_none()
+            && !block
+            && !p.callouts.iter().any(|layer| layer.balanced())
+        {
             skip += i64::from(spacing.parskip);
         }
         if let Some(pitch) = next_list_pitch {
@@ -559,7 +603,16 @@ impl Cursor {
         // beamerbaseboxes.sty: 4 bp above the heading, a transition
         // (-1 + 6 - .5 pt), 2 pt of padding in the lower vbox, then
         // .5 pt and 2 bp beneath its final baseline and depth.
-        let advance = if flow.rounded.is_some() && flow.side == 'h' {
+        let advance = if boxed && self.side != '\0' {
+            // The half-baseline gap is measured from at least 0.3 lines
+            // below the preceding baseline. No interline glue follows.
+            let reference = if self.panel.is_some() {
+                self.depth
+            } else {
+                self.depth.max(normal * 3 / 10)
+            };
+            reference + normal / 2 + height
+        } else if flow.rounded.is_some() && flow.side == 'h' {
             self.depth + 996 + 4000 + up
         } else if flow.rounded.is_some() && flow.side == 'p' && self.side == 'h' {
             // A zero-width heading has no 6pt transition or -.5pt
@@ -600,6 +653,11 @@ impl Cursor {
             0
         };
         self.level = level;
+        self.panel = p
+            .callouts
+            .iter()
+            .any(|layer| layer.balanced_end)
+            .then_some((normal, i64::from(spacing.parskip)));
         self.empty_heading = flow.side == 'h' && up == 0 && depth == 0;
         self.side = flow.side;
     }
@@ -651,6 +709,7 @@ impl Cursor {
     }
 }
 fn minipages(layout: &mut Cursor, ps: &mut [Paragraph], rows: &[Row], group: Column) {
+    layout.leave_panel();
     let (size, pitch) = setting(&ps[rows[0].paragraph]).font(i32::from(group.em) * 1000);
     let ex = f64::from(size) * PT * setting(&ps[rows[0].paragraph]).ex_ratio();
     let mut up = 0;
@@ -665,19 +724,38 @@ fn minipages(layout: &mut Cursor, ps: &mut [Paragraph], rows: &[Row], group: Col
             next += 1;
         }
         let last = rows[next - 1].paragraph;
-        let mut cell = Cursor::default();
+        // Discard the first row's implicit leading but retain an explicit
+        // skip *inside* this minipage. A skip before the set belongs to
+        // the parent cursor and must move all columns by the same amount.
+        let before = i64::from(setting(&ps[first]).before);
+        let balanced =
+            group.align == 'T' && ps[first].callouts.iter().any(|layer| layer.balanced_start);
+        // The initial negative ex in a top-aligned minipage is cancelled
+        // by the first box's addvspace, leaving only half a baseline.
+        let inset = if balanced {
+            before + (f64::from(pitch) * PT / 2.).round() as i64
+        } else {
+            before
+        };
+        let mut cell = Cursor {
+            initial: -before,
+            ..Cursor::default()
+        };
         cell.append(ps, &rows[at..next], &mut []);
         let ascent = rows[at].up;
-        let leading = i64::from(ps[first].slide_format.unwrap().baseline) - ascent as i64;
+        let leading = i64::from(ps[first].slide_format.unwrap().baseline) - ascent as i64 - inset;
         // A minipage discards its final glue, including a list's topsep.
         let height = (cell.base + cell.depth).saturating_add_signed(-leading);
         let pivot = match group.align {
+            'T' if balanced => 0,
             'T' => ex.round() as u64,
             't' => ascent,
             'b' => height.saturating_sub(cell.depth),
             _ => height / 2 + (f64::from(size) * PT * 0.25).round() as u64,
         };
-        if group.align != 'T' {
+        // Top-aligned text may hang above its reference point. A painted
+        // frame must clear the preceding row all the way to its top edge.
+        if group.align != 'T' || !ps[first].callouts.is_empty() {
             up = up.max(pivot)
         }
         down = down.max(height.saturating_sub(pivot));
@@ -692,7 +770,7 @@ fn minipages(layout: &mut Cursor, ps: &mut [Paragraph], rows: &[Row], group: Col
             lead
         }
     })
-    .saturating_add_signed(std::mem::take(&mut layout.initial));
+    .saturating_add_signed(std::mem::take(&mut layout.initial) + i64::from(group.before));
     layout.depth = down;
     layout.shrink += layout.after_shrink;
     layout.after_shrink = 0;

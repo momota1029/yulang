@@ -54,9 +54,11 @@ impl Style {
         let mut f = span.slide_tag()?.split_ascii_whitespace();
         let raw = f.next()?;
         let mincho = raw.starts_with("mincho-");
+        let full = raw.starts_with("full-");
         let raw = raw
             .strip_prefix("medium-")
             .or_else(|| raw.strip_prefix("mincho-"))
+            .or_else(|| raw.strip_prefix("full-"))
             .unwrap_or(raw);
         let name = ["-sansmath", "-serifmath", "-newtx"]
             .iter()
@@ -65,6 +67,8 @@ impl Style {
         let face = match name {
             "ja" | "ja-bold" if mincho => r"\yuMincho",
             "ja-latin" | "ja-latin-bold" if mincho => r"\yuLatinMincho",
+            "ja" | "ja-bold" if full => r"\yuStock",
+            "ja-latin" | "ja-latin-bold" if full => r"\yuLatinFull",
             "ipa" => r"\yuIpa",
             "ja" | "ja-bold" | "heros" | "bold" => r"\yuGothic",
             "ja-latin" | "ja-latin-bold" => r"\yuLatin",

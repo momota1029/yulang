@@ -9,6 +9,9 @@ const MAX_DEPTH: usize = 12;
 pub struct Style {
     pub bar: bool,
     pub weight: f32,
+    /// Inner corner radius, in PDF points.
+    pub radius: f32,
+    pub balanced: bool,
     pub padding: [f32; 4],
     pub fill: [u8; 3],
     pub stroke: [u8; 3],
@@ -36,16 +39,49 @@ impl Style {
         };
         let fill = [color()?, color()?, color()?];
         let stroke = [color()?, color()?, color()?];
+        let mut it = it.peekable();
+        let radius = if !bar && it.next_if_eq(&"round").is_some() {
+            it.next()
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|r| (0.0..=144.).contains(r))
+                .ok_or("invalid callout radius")?
+        } else {
+            0.
+        };
+        let balanced = it.next_if_eq(&"balanced").is_some();
         if it.next().is_some() {
             return Err("extra callout arguments");
         }
         Ok(Self {
             bar,
             weight,
+            radius,
+            balanced,
             padding,
             fill,
             stroke,
         })
+    }
+}
+
+#[test]
+fn optional_callout_corners_keep_old_frames_and_reject_invalid_dimensions() {
+    let parse =
+        |suffix: &str| Style::parse(&format!("frame 0.5 2 3 2 3 220 239 237 30 40 50{suffix}"));
+    let sharp = parse("").unwrap();
+    assert_eq!(sharp.radius, 0.);
+    assert!(!sharp.balanced);
+    let round = parse(" round 4.5 balanced").unwrap();
+    assert_eq!(round.radius, 4.5);
+    assert!(round.balanced);
+    for suffix in [
+        " round",
+        " round NaN",
+        " round -1",
+        " round 145",
+        " balanced balanced",
+    ] {
+        assert!(parse(suffix).is_err());
     }
 }
 
@@ -112,6 +148,8 @@ impl Groups {
                     title,
                     first,
                     last,
+                    balanced_start: g.style.balanced && i == g.start,
+                    balanced_end: g.style.balanced && i + 1 == g.end,
                 });
                 if title && i + 1 < g.end {
                     p.keep_next = true;
@@ -131,6 +169,13 @@ pub(super) struct Layer {
     title: bool,
     first: bool,
     last: bool,
+    pub(super) balanced_start: bool,
+    pub(super) balanced_end: bool,
+}
+impl Layer {
+    pub(super) fn balanced(&self) -> bool {
+        self.style.balanced
+    }
 }
 impl Layer {
     fn edges(self) -> (f32, f32) {
@@ -184,20 +229,51 @@ impl Area {
         }
         // The editable Beamer writer consumes the very same rectangles as
         // the PDF painter, including only one copy per multi-line panel.
-        let mut rule = |x, y, width, height, ink| {
+        let mut panel = |x, y, width, height, ink, radii| {
+            let layer = SlideLayer {
+                x,
+                y,
+                width,
+                height,
+                ink,
+                radii,
+                transition: None,
+            };
             if let Some(rules) = rules.as_deref_mut() {
-                rules.entry(self.paragraph).or_default().push(SlideLayer {
-                    x,
-                    y,
-                    width,
-                    height,
-                    ink,
-                    radii: [0.; 2],
-                    transition: None,
-                });
+                rules.entry(self.paragraph).or_default().push(layer);
             }
-            canvas.rule(x, y, width, height, ink)
+            layer.paint(canvas)
         };
+        if s.radius > 0. {
+            // Paint two solid panels so the PDF and the editable Beamer
+            // export agree even for a thick border or a very short box.
+            let half = w.min(h) / 2.;
+            let b = s.weight.min(half);
+            let outer = (b + s.radius).min(half);
+            if b > 0. || self.title_bottom.is_some() {
+                panel(self.left, self.top, w, h, s.stroke, [outer; 2])?;
+            }
+            if b < half {
+                let inner = outer - b;
+                let y = self
+                    .title_bottom
+                    .unwrap_or(self.top + b)
+                    .max(self.top + b)
+                    .min(self.bottom - b);
+                let height = self.bottom - b - y;
+                if height > 0. {
+                    let radius = inner.min(height / 2.);
+                    let top = if self.title_bottom.is_none() {
+                        radius
+                    } else {
+                        0.
+                    };
+                    panel(self.left + b, y, w - 2. * b, height, s.fill, [top, radius])?;
+                }
+            }
+            return Ok(());
+        }
+        let mut rule = |x, y, width, height, ink| panel(x, y, width, height, ink, [0.; 2]);
         rule(self.left, self.top, w, h, s.fill)?;
         if let Some(y) = self.title_bottom {
             rule(self.left, self.top, w, y - self.top, s.stroke)?;

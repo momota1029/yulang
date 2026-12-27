@@ -651,6 +651,183 @@ Done.
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn slide_space_before_columns_moves_both_cells_and_the_next_paragraph_once() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::article::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+beamer(margin=7.0,size=10,manuscript::get())
+
+...
+
+\frame(align = "top")[Measurements]:
+    Above
+
+    \vspace(OUTER)
+
+    \columns(align = "T", text_only = true):
+        \column(0.48):
+            \vspace(INNER)
+
+            West
+
+        \column(0.48):
+            East
+
+    Below
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let mut positions = |revision, outer, inner| {
+                let text = SOURCE.replace("OUTER", outer).replace("INNER", inner);
+                let inputs = [(PathBuf::from("main.yu"), Some(Arc::<str>::from(text)))];
+                assert_eq!(
+                    session.build(revision, inputs, false, None).unwrap().count,
+                    1
+                );
+                let tex = session.latex(revision).unwrap();
+                let body = tex.split_once(r"\begin{document}").unwrap().1;
+                ["Above", "West", "East", "Below"].map(|word| {
+                    let before = body.split_once(word).unwrap_or_else(|| panic!("{body}")).0;
+                    before
+                        .rsplit_once(r"\yuAt{")
+                        .unwrap()
+                        .1
+                        .split_once("}{")
+                        .unwrap()
+                        .1
+                        .split_once('}')
+                        .unwrap()
+                        .0
+                        .parse::<f32>()
+                        .unwrap()
+                })
+            };
+            let initial = positions(1, "0.0", "0.0");
+            for (shifted, delta) in [
+                (positions(2, "5.0", "0.0"), [0., 5., 5., 5.]),
+                (positions(3, "-1.0", "0.0"), [0., -1., -1., -1.]),
+            ] {
+                for i in 0..4 {
+                    let mm = (shifted[i] - initial[i]) * 25.4 / 72.;
+                    assert!((mm - delta[i]).abs() < 0.01, "{initial:?} -> {shifted:?}");
+                }
+            }
+            let inside = positions(4, "0.0", "2.0");
+            assert_eq!(initial[0], inside[0]);
+            assert!(((inside[1] - initial[1]) * 25.4 / 72. - 2.).abs() < 0.01);
+            assert_eq!(initial[2], inside[2]);
+            // The outer paragraph still has its own minimum baseline skip.
+            assert!(inside[3] > initial[3] && inside[3] <= initial[3] + 2. * 72. / 25.4 + 0.01);
+            let both = positions(5, "5.0", "2.0");
+            for i in 1..4 {
+                assert!(((both[i] - inside[i]) * 25.4 / 72. - 5.).abs() < 0.01);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn slide_title_rule_and_balanced_panels_keep_their_geometry_after_an_edit() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::article::*
+use std::mark::beamer::*
+use std::mark::beamer::theme::*
+use std::mark::print::*
+
+my panel = callout(radius=3.0, balanced=true, weight=1.0, padding=(5.0,5.0,5.0,5.0))
+my bar = title_rule(width=220.0, before=3.0, color=ink(32,64,96))
+beamer(size=11,margin=10.0,font=slide_font(family="ja-latin",japanese="full"),title=title_style(inset=8.0,underline=bar),manuscript::get())
+
+...
+
+\frame(align="top")[Findings]:
+    本文
+
+    \panel[]:
+        First
+
+    \vspace(2.0)
+
+    \columns(align = "T", text_only = true):
+        \column(0.48):
+            \panel[]:
+                Left
+
+        \column(0.48):
+            \panel[]:
+                Right
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let mut previous = 0.;
+            for (revision, text) in [
+                (1, SOURCE.to_owned()),
+                (2, SOURCE.replace("First", "First\n\n        Second")),
+            ] {
+                let input = (PathBuf::from("main.yu"), Some(Arc::from(text)));
+                assert_eq!(
+                    session.build(revision, [input], false, None).unwrap().count,
+                    1
+                );
+                assert!(session.pdf(revision).unwrap().starts_with(b"%PDF"));
+                let tex = session.latex(revision).unwrap();
+                let body = tex.split_once(r"\begin{document}").unwrap().1;
+                assert!(body.contains(r"\frametitle{Findings}"), "{body}");
+                assert!(body.contains(r"\yuLatinFull"), "{body}");
+                assert_eq!(body.matches("Findings").count(), 1);
+                assert!(body.contains(r"\insertframetitle"), "{body}");
+                assert!(
+                    !body.contains(r"\yuStart"),
+                    "a measured heading would print twice: {body}"
+                );
+                assert!(
+                    body.contains(r"\yuAt{36.346}") && body.contains("red,32;green,64;blue,96"),
+                    "{body}"
+                );
+                let panels: Vec<_> = body
+                    .split(r"\yuPanelFill{")
+                    .skip(1)
+                    .map(|rest| {
+                        let fields: Vec<_> = rest.lines().next().unwrap().split("}{").collect();
+                        let dim =
+                            |i: usize| fields[i].trim_end_matches('}').parse::<f32>().unwrap();
+                        assert_eq!(dim(5), dim(6));
+                        (dim(1), dim(3), dim(5))
+                    })
+                    .collect();
+                assert_eq!(panels.len(), 6, "{body}");
+                assert_eq!((panels[0].2, panels[1].2), (4., 3.));
+                assert_eq!(panels[2].0, panels[4].0);
+                let gap = panels[2].0 - panels[0].0 - panels[0].1;
+                let expected = (0.5 + 0.7 + 0.5) * 13.6 * 72. / 72.27 + 2. * 72. / 25.4;
+                assert!((gap - expected).abs() < 0.01, "{body}");
+                assert!(panels[2].0 > previous);
+                previous = panels[2].0;
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn slide_figure_follows_the_title_and_moves_the_caption_when_replaced() {
     const SOURCE: &str = r#"use std::mark::format::*
 use std::mark::typeset::*

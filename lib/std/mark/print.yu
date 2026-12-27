@@ -230,12 +230,14 @@ pub badge({fill=(55,90,144),ink=(255,255,255),outline=false},text:str) =
     my parts = [space,label,space]
     my body = if editor_latex: parts else: [box_cue ("line "+tag)]+parts+[box_cue "line end"]
     phrase {items:body,}
-pub callout({fill=(242,242,242),stroke=(64,64,64),weight=0.5,bar=false,padding=(14.17,8.5,14.17,8.5)},
+pub callout({fill=(242,242,242),stroke=(64,64,64),weight=0.5,bar=false,padding=(14.17,8.5,14.17,8.5),radius=0.0,balanced=false},
             title: _ -> [typography] phrase,d: _ -> [typography] rows) =
     my (l,t,r,b) = padding
     my mode = if bar: "bar" else: "frame"
     my metrics = weight.show+" "+l.show+" "+t.show+" "+r.show+" "+b.show
-    my start = box_cue ("callout begin "+mode+" "+metrics+" "+box_ink(fill)+" "+box_ink(stroke))
+    my corner = if bar or radius == 0.0: "" else: " round "+radius.show
+    my spacing = if balanced: " balanced" else: ""
+    my start = box_cue ("callout begin "+mode+" "+metrics+" "+box_ink(fill)+" "+box_ink(stroke)+corner+spacing)
     my f = paper {site:"",}
     my label = if editor_latex: in_text title else: color(strong title,rgb {red:255,green:255,blue:255})
     my $present = false

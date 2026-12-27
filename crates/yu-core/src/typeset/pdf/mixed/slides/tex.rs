@@ -83,7 +83,7 @@ impl Paragraph {
         // Keep the Latin and math face names intact for their own metrics.
         let raw = fields.next().ok_or("missing slide face")?;
         let (japanese, latin) = match raw.split_once('-') {
-            Some((j @ ("mincho" | "medium"), latin)) => (j, latin),
+            Some((j @ ("mincho" | "medium" | "full"), latin)) => (j, latin),
             _ => ("", raw),
         };
         let font = match latin {
@@ -332,11 +332,14 @@ impl Paragraph {
             pt
         };
         self.composition.ink_metrics = true;
-        self.composition.xe = font == "ipa";
-        let ja_scale = if matches!(
-            font,
-            "heros" | "bold" | "ja" | "ja-bold" | "ja-latin" | "ja-latin-bold"
-        ) {
+        // Unscaled xeCJK faces use a full em and quanjiao punctuation,
+        // even when the Latin face matches a LuaTeX-ja slide.
+        self.composition.xe = font == "ipa" || japanese == "full";
+        let ja_scale = if japanese != "full"
+            && matches!(
+                font,
+                "heros" | "bold" | "ja" | "ja-bold" | "ja-latin" | "ja-latin-bold"
+            ) {
             0.962216
         } else {
             1.

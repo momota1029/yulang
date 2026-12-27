@@ -6,7 +6,59 @@ mod placed;
 use super::{Paper, Span, Tex, panels, take_text};
 use exclusion::Rect;
 pub(super) use layout::Layout;
+use std::borrow::Cow;
 use std::fmt::Write;
+
+// The theme measures a title in its own panel. Keep the editable text
+// in Beamer's \frametitle and paint \insertframetitle at that baseline.
+// A title wrapped across several rows still needs its individual runs.
+fn panel_heading<'a, 'b>(
+    body: &'a [Span<'b>],
+    heading: &mut String,
+    paper: &mut Paper,
+) -> Result<Cow<'a, [Span<'b>]>, String> {
+    let Some(pos) = body
+        .iter()
+        .position(|s| s.kind == "place-start" && s.family == "frame-title")
+    else {
+        return Ok(Cow::Borrowed(body));
+    };
+    let (panel, _) = split(&body[pos + 1..], "place-end")?;
+    let [head, first, ..] = panel else {
+        return Ok(Cow::Borrowed(body));
+    };
+    let items = &panel[1..];
+    if head.kind != "paragraph"
+        || head.slide_tag().is_none()
+        || head.lines.len() > 1
+        || !matches!(first.kind, "text" | "inline")
+        || !items
+            .iter()
+            .all(|s| matches!(s.kind, "text" | "inline" | "glue"))
+    {
+        return Ok(Cow::Borrowed(body));
+    }
+    let mut source = items.to_vec();
+    for part in &mut source {
+        if part.slide_style == first.slide_style {
+            part.slide_style = None;
+        }
+    }
+    let mut spans = source.as_slice();
+    let mut index = paper.index.clone();
+    let title = take_text(&mut spans, &mut index)?;
+    if !spans.is_empty() || title.trim().is_empty() {
+        return Ok(Cow::Borrowed(body));
+    }
+    *heading = title;
+    paper.index = index;
+    let mut result = body.to_vec();
+    let at = pos + 2;
+    result[at].kind = "text";
+    result[at].family = "beamer-title";
+    result.drain(at + 1..at + items.len());
+    Ok(Cow::Owned(result))
+}
 
 pub(super) fn assemble(
     paper: &mut Paper,
@@ -26,10 +78,16 @@ pub(super) fn assemble(
         if title.first().is_some_and(|p| p.kind == "paragraph") {
             title = &title[1..];
         }
-        let heading = take_text(&mut title, &mut paper.index)?;
+        let mut heading = take_text(&mut title, &mut paper.index)?;
         if !title.is_empty() {
             return Err("slide title must be one inline paragraph".into());
         }
+        let titled = if heading.is_empty() && placed_title.is_none() {
+            panel_heading(body, &mut heading, paper)?
+        } else {
+            Cow::Borrowed(body)
+        };
+        let body = &*titled;
         writeln!(
             paper.body,
             "\\begin{{frame}}[plain]\n\\frametitle{{{heading}}}"
@@ -77,7 +135,14 @@ pub(super) fn assemble(
         } else {
             body
         };
-        render_frame(paper, body, layout, placed_title, heading.trim().is_empty())?;
+        render_frame(
+            paper,
+            body,
+            layout,
+            placed_title,
+            heading.trim().is_empty(),
+            matches!(titled, Cow::Owned(_)),
+        )?;
         paper.body.push_str(&notes);
         paper.body.push_str("\\null\n\\end{frame}\n");
         spans = rest;
@@ -102,6 +167,7 @@ fn render_frame(
     layout: Layout,
     title: Option<&super::SlideLine>,
     empty_heading: bool,
+    title_panel: bool,
 ) -> Result<(), String> {
     let mut positions = Vec::new();
     let mut flow = String::new();
@@ -174,7 +240,10 @@ fn render_frame(
     let mut layout = layout;
     // A font-free export has panel coordinates but no measured body rows.
     // Respect the head band supplied by the imported frame in this case.
-    if flow.trim().is_empty() && title.is_none() && empty_heading && layers.contains(r"\SlideText{")
+    if flow.trim().is_empty()
+        && title.is_none()
+        && (empty_heading || title_panel)
+        && layers.contains(r"\SlideText{")
     {
         paper.body.push_str(&layers);
         paper.body.push_str(&running);
@@ -202,13 +271,13 @@ fn render_frame(
         writeln!(paper.body, r"\def\yuInset{{{top}bp}}").unwrap();
     }
     exclusion::windows(&positions, &mut paper.body, layout);
-    paper
-        .body
-        .push_str(if title.is_some() || (inset.is_some() && empty_heading) {
+    paper.body.push_str(
+        if title.is_some() || title_panel || (inset.is_some() && empty_heading) {
             "\\yuFont\\setbox\\yuStack=\\vbox{}\n"
         } else {
             "\\yuStart\n"
-        });
+        },
+    );
     paper.body.push_str(&flow);
     paper.body.push_str("\\yuFinish\n\\end{textblock*}\n");
     paper.body.push_str(&layers);
@@ -381,11 +450,14 @@ fn render_step(
         } else if content.iter().any(|s| s.kind == "slide-image") {
             return Err("image requires its own placed rectangle".into());
         } else if let [panel] = content
-            && background
             && x == 0
             && y == 0
             && panel.kind == "drawing"
             && let Some(unit) = panel.slide_size.filter(|v| (1..=72).contains(v))
+            && (background
+                || width == layout.page_width
+                    && height == layout.page_height
+                    && panels::covers_sheet(&panel.text, unit, width, height))
         {
             let graphics = panels::render_with_unit(panel.kind, &panel.text, Some(unit))?;
             writeln!(layers, r"\nointerlineskip\hbox{{{graphics}}}").unwrap();
@@ -544,6 +616,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
 \usepackage{xeCJK}
 \setCJKmainfont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiMincho-Regular.otf}
 \setCJKsansfont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiMincho-Regular.otf}
+\setCJKmonofont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiGothic-Medium.otf}
 \renewcommand{\figurename}{図}
 \renewcommand{\tablename}{表}"
     } else if positioned
@@ -576,7 +649,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else if ja {
         include_str!("beamer/placed.tex")
     } else {
-        r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily\let\yuMincho\sffamily\let\yuLatinMincho\sffamily"
+        r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily\let\yuMincho\sffamily\let\yuLatinMincho\sffamily\let\yuLatinFull\sffamily"
     };
     format!(
         "% !TeX program = {engine}\n{}\n{fonts}\n{clip}\n{tables}{}\n{placed}\n{helpers}\n{}\n",

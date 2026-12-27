@@ -49,9 +49,14 @@ struct slide_fonts {family:str,japanese:str,math:str,text:rgb,background:rgb,mar
 pub slide_font({family = "ja",japanese = "",math = "",text=ink(0,0,0),background=ink(255,255,255),marker=ink(0,0,127),number=ink(0,0,127),paragraph=0.0}) =
     slide_fonts {family:family,japanese:japanese,math:math,text:text,background:background,marker:marker,number:number,paragraph:paragraph}
 
-struct headings {size:float,lead:float,above:float,below:float,color:rgb,centered:bool,section:float,gap:float,muted:rgb,boxed:bool,subtitle:float,subtitle_gap:float,subtitle_lead:float,subtitle_ink:rgb}
-pub title_style({size=14.4,lead=18.0,above=0.0,below=0.0,color=ink(22,54,82),centered=false,section=0.0,gap=0.0,muted=ink(89,100,130),boxed=false,subtitle=0.0,subtitle_gap=0.0,subtitle_lead=12.0,subtitle_ink=ink(0,0,0)}) =
-    headings {size:size,lead:lead,above:above,below:below,color:color,centered:centered,section:section,gap:gap,muted:muted,boxed:boxed,subtitle:subtitle,subtitle_gap:subtitle_gap,subtitle_lead:subtitle_lead,subtitle_ink:subtitle_ink}
+// An inset title and its rule share a left edge. Dimensions are PDF
+// points, as for the surrounding title skips. Zero width uses the line.
+struct heading_rule {width:float,weight:float,before:float,color:rgb}
+pub title_rule({width=0.0,weight=pt_unit,before=0.0,color=ink(22,54,82)}) =
+    heading_rule {width:width,weight:weight,before:before,color:color}
+struct headings {size:float,lead:float,above:float,below:float,color:rgb,centered:bool,section:float,gap:float,muted:rgb,boxed:bool,subtitle:float,subtitle_gap:float,subtitle_lead:float,subtitle_ink:rgb,inset:float,underline:heading_rule}
+pub title_style({size=14.4,lead=18.0,above=0.0,below=0.0,color=ink(22,54,82),centered=false,section=0.0,gap=0.0,muted=ink(89,100,130),boxed=false,subtitle=0.0,subtitle_gap=0.0,subtitle_lead=12.0,subtitle_ink=ink(0,0,0),inset=0.0,underline=title_rule(weight=0.0)}) =
+    headings {size:size,lead:lead,above:above,below:below,color:color,centered:centered,section:section,gap:gap,muted:muted,boxed:boxed,subtitle:subtitle,subtitle_gap:subtitle_gap,subtitle_lead:subtitle_lead,subtitle_ink:subtitle_ink,inset:inset,underline:underline}
 
 pub struct frame_state {n:int,total:int,main:int,section:str,tag:str,parts:list str,phase:int,portion:float,appendix:bool,plain:bool,align:str,running:list span}
 struct running_head {space:float,margin:float,width:float,baseline:float,active:rgb,muted:rgb,progress:float,track:rgb,rule:float,stroke:rgb}
@@ -70,7 +75,7 @@ my face(style:design,bold:bool) =
     my f = style.fonts.family
     my latin = if bold and not (f == "ipa"): f+"-bold" else: f
     my j = style.fonts.japanese
-    if j == "mincho" or j == "medium": j+"-"+latin else: latin
+    if j == "mincho" or j == "medium" or j == "full": j+"-"+latin else: latin
 our on_slide(content:rows) =
     my style = change standard {size:14,heavy:true,ink:ink(22,54,82)}
     my heading = span {font:style,kind:"paragraph",content:"",target:cite "" ""}
@@ -148,11 +153,15 @@ my title_lines(t:design,s:frame_state) =
     else:
         my step = if opt.boxed and opt.section > 0.0: 0.5*(opt.size+opt.lead) else: opt.lead
         (y+step*pt_unit,0.0)
+my underline_y(t:design,y:float) =
+    my pitch = if t.page.size == 10: 12.0 else if t.page.size == 12: 14.5 else: 13.6
+    y+t.heading.underline.before+pitch*pt_unit
 my body_top(t:design,s:frame_state,titled:bool,sub:bool) =
     my (y,_) = title_lines t s
     my em = if t.page.size == 11: 10.95 else: 1.0*t.page.size
     my start = y+t.heading.below
     if not titled: if s.plain: 0.0 else: header_height t s
+    else if t.heading.underline.weight > 0.0: underline_y(t,y)+t.heading.below+0.25*em*pt_unit
     else if t.head.rule > 0.0: start+(13.6+0.25*em)*pt_unit
     else if sub: start+(18.0+0.25*em+0.12*0.962216*t.heading.subtitle)*pt_unit
     else: start+(0.25*em+0.12*0.962216*t.heading.size)*pt_unit
@@ -167,12 +176,17 @@ my body_bottom(t:design,s:frame_state) =
 my line_spec(t:design,size:float,lead:float,x:float,y:float,bold:bool) =
     my origin = mp(x-1.0*integer_part(x))+" "+mp(y)
     face(t,bold)+" "+mp(size)+" "+mp(lead)+" "+origin
+my title_indent(t:design) =
+    my indent = t.heading.inset
+    if indent > 0.0 and indent+10.0 < t.page.measure: indent else: 0.0
 my heading_line(t:design,size:float,lead:float,y:float,bold:bool,c:rgb,title:phrase) =
-    my pos = integer_part t.page.left
-    my span_width = integer_part(t.page.measure+0.99999999)
+    my indent = if bold: title_indent t else: 0.0
+    my left = t.page.left+indent
+    my pos = integer_part left
+    my span_width = integer_part(t.page.measure-indent+0.99999999)
     my width = if span_width+pos > t.page.w: t.page.w-pos else: span_width
     my placed = if y < 1.0: 1.0 else if y > 100.0: 100.0 else: y
-    my info = line_spec t size lead t.page.left placed bold + (if t.heading.centered and bold: " center" else: "")
+    my info = line_spec t size lead left placed bold + (if t.heading.centered and bold: " center" else: "")
     my parts = title.items.map: \p -> inked p c (near size) t.fonts.text
     placed_line info pos width 110: phrase {items:parts,}
 my section_line(t:design,s:frame_state,at:float) =
@@ -199,7 +213,11 @@ my phase_line(t:design,s:frame_state) = {
 my title_block(t:design,s:frame_state,title:phrase) =
     my (at,section_at) = title_lines t s
     my label = section_line t s section_at
-    my line = heading_line t t.heading.size t.heading.lead at true t.heading.color title
+    // Mark the title independently of a preceding running or section label.
+    my line = (heading_line t t.heading.size t.heading.lead at true t.heading.color title).map: \p ->
+        if p.kind == "place-start":
+            span {font:p.font,kind:p.kind,content:p.content,target:cite "frame-title" ""}
+        else: p
     my phases = if phase_visible t s: phase_line t s else: []
     phases+label+line
 
@@ -487,6 +505,7 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
     my $spacing = no_list $parskip
     my $lists:list str = []
     my $column = ""
+    my $column_skip = ""
     my $paragraph = ""
     my $gap = 0
     my $trailing = 0
@@ -538,8 +557,13 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
         else if p.kind == "list-label" or p.kind == "bullet":
             &out = $out+frame_bullet t p
         else if p.kind == "column":
-            if $column == "": &outer_side = $side
-            &column = p.content
+            if $column == "":
+                &outer_side = $side
+                &column_skip = if $gap == 0: "" else: " column-skip "+($gap).show
+            // A minipage discards its trailing glue. Do not carry it
+            // into the next column or the paragraph after the set.
+            &gap = 0
+            &column = if p.content == "": "" else: $column_skip+p.content
             &side = if $column == "": $outer_side else: "l"
         else if p.kind == "new-par": &paragraph = " new-par"
         else if p.kind == "list-start": &lists = [$spacing]+$lists
@@ -665,6 +689,13 @@ my wall(t:design,s:frame_state,titled:bool) =
             fill(steps.track,rect(pt(rx*1.0,fy*1.0),pt(fx*1.0,1.0*near(100.0*bottom))))
         if titled and band > 0:
             fill(head.stroke,rect(pt(rx*1.0,(ry-band)*1.0),pt(rx2*1.0,ry*1.0)))
+        if titled and t.heading.underline.weight > 0.0:
+            my rule = t.heading.underline
+            my (baseline,_) = title_lines t s
+            my line = underline_y(t,baseline)
+            my left = page.left+title_indent t
+            my right = if rule.width > 0.0 and left+rule.width < page.width: left+rule.width else: page.left+page.measure
+            fill(rule.color,rect(pt(100.0*left,100.0*(line-rule.weight)),pt(100.0*right,100.0*line)))
         if head.width == 0.0 and head.progress > 0.0 and not s.plain and not s.appendix and builtin::length s.parts > 0:
             my left = 100*integer_part page.left
             my right = 100*(w-integer_part page.right)
