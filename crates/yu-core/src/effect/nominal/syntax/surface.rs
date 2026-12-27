@@ -6,6 +6,7 @@ use rowan::{Children, GreenNode, GreenNodeData, GreenToken, NodeOrToken};
 
 mod edit;
 mod infix;
+pub(super) mod lexical;
 pub(super) mod reference;
 pub(super) use infix::operator_bindings;
 mod sparse;
@@ -86,6 +87,16 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Result<Surface, Diagnosti
 }
 
 pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface, Diagnostic> {
+    project_indexed(root, source, &mut None)
+}
+
+pub(super) fn project_indexed(
+    root: &GreenNodeData,
+    source: &str,
+    index: &mut Option<lexical::Index>,
+) -> Result<Surface, Diagnostic> {
+    // Expression-only files can have many lines but very few spellings.
+    let hint = root.children().len().div_ceil(2).min(128);
     let mut sites = Sites::default();
     let mut qualified = Vec::new();
     let mut handlers = false;
@@ -105,7 +116,28 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
     let mut offset = 0;
     let root = loop {
         let frame = stack.last_mut().unwrap();
-        match frame.rest.next() {
+        let mut part = frame.rest.next();
+        let mut kind = frame.node.kind();
+        if let Some(words) = index
+            && let Some(child) = part
+        {
+            match lexical::classify(root, frame, child) {
+                lexical::Part::Name(word) => {
+                    words.add(word, hint);
+                    // The single identifier token still needs its actual
+                    // parent kind for the library and control flags below.
+                    kind = child.kind();
+                    part = Some(NodeOrToken::Token(word));
+                }
+                lexical::Part::Plain(t) => {
+                    offset += usize::from(t.text_len());
+                    continue;
+                }
+                lexical::Part::Branch => {}
+                lexical::Part::Other => *index = None,
+            }
+        }
+        match part {
             Some(NodeOrToken::Node(node)) if documentation(node) => {
                 let end = offset + usize::from(node.text_len());
                 let token = GreenToken::new(K::BlockComment.into(), &source[offset..end]);
@@ -189,7 +221,6 @@ pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface
                 stack.push(Frame::new(node, offset));
             }
             Some(NodeOrToken::Token(t)) => {
-                let kind = frame.node.kind();
                 if t.kind() == K::StringStart.into()
                     && t.text().len() >= 3
                     && let Err((at, actual, expected)) = super::message::heredoc::Layout::measure(

@@ -5,6 +5,7 @@ use super::{
     Arc, Candidates, Change, Component, Definition, Inputs, K, Rc, Scheme, Snapshot, same_tree,
     spellings,
 };
+use crate::effect::nominal::syntax::surface::lexical::{bare_name, nested};
 use rowan::{GreenNodeData, GreenTokenData, Language, NodeOrToken};
 use yu_syntax::YulangLanguage;
 
@@ -243,13 +244,6 @@ fn unit(node: &GreenNodeData) -> bool {
         && spellings(group).eq([(K::LParen, "("), (K::RParen, ")")])
 }
 
-fn bare_name(part: &GreenNodeData) -> Option<&GreenTokenData> {
-    let mut children = part.children();
-    let token = children.next()?.into_token()?;
-    (children.next().is_none() && token.kind() == K::Identifier.into() && !token.text().is_empty())
-        .then_some(token)
-}
-
 // Only direct lexical names, applications, grouping and integer literals.
 // A prelude lookup may have had no local edge in the old graph, so reject
 // every occurrence of the new name, even in a parameter. Do not infer
@@ -292,21 +286,7 @@ pub(super) fn lexical_tokens(
                     identifier(word);
                     continue;
                 }
-                if !matches!(
-                    kind,
-                    K::BindingStatement
-                        | K::BindingHeader
-                        | K::BindingBody
-                        | K::Pattern
-                        | K::PatternMlApplicationTail
-                        | K::PatternCallTail
-                        | K::OperatorChain
-                        | K::MlArgument
-                        | K::IntegerLiteral
-                        | K::ParenthesizedExpression
-                        | K::CallTail
-                        | K::ColonApplicationTail
-                ) {
+                if !nested(kind) {
                     return false;
                 }
                 if parts.len() != 0 {

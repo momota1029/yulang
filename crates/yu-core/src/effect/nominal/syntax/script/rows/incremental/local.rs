@@ -1,11 +1,14 @@
 //! Reparse a line between two verified, unchanged statements. This is
 //! confined to one standard-prelude script. There is no lexer restart
 //! state for an arbitrary Yulang line.
-use super::{Change, K, Node, Prelude, Snapshot, Surface, Update, insertion, same_tree};
-use crate::effect::nominal::syntax::binders;
-use rowan::{GreenNodeData, GreenTokenData, Language, NodeOrToken, TextRange, TextSize};
+use super::{Change, Node, Prelude, Snapshot, Surface, Update, insertion, same_tree};
+use crate::effect::nominal::syntax::{
+    binders,
+    surface::lexical::{self, simple_token},
+};
+pub(super) use lexical::Index;
+use rowan::{GreenNodeData, GreenTokenData, NodeOrToken, TextRange, TextSize};
 use std::ops::Range;
-use yu_syntax::YulangLanguage;
 
 impl Snapshot {
     // The first different byte may be deep inside a shared prefix such
@@ -129,66 +132,10 @@ impl Snapshot {
     }
 }
 
-// The index is valid only for the checked flat grammar below. Include
-// parameters and uses (even of the prelude), not just exported names.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Index(rustc_hash::FxHashMap<Word, usize>);
-
-// bare_name admits only Identifier tokens. Index their exact bytes, so
-// a repeated occurrence can borrow its spelling without cloning a leaf.
-// Keep one parentless green token per distinct spelling.
-#[derive(Debug)]
-struct Word(rowan::GreenToken);
-
-impl std::borrow::Borrow<str> for Word {
-    fn borrow(&self) -> &str {
-        self.0.text()
-    }
-}
-
-impl std::hash::Hash for Word {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.0.text().hash(state);
-    }
-}
-
-impl PartialEq for Word {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.text() == other.0.text()
-    }
-}
-impl Eq for Word {}
-
 impl Index {
     pub(super) fn check(s: &Surface, names: usize) -> Option<Self> {
         let mut index = Self::default();
-        flat(s, |word| {
-            if index.0.is_empty() {
-                index.0.reserve(names);
-            }
-            index.add(word)
-        })
-        .then_some(index)
-    }
-
-    fn absent(&self, name: &GreenTokenData) -> bool {
-        !matches!(name.text(), "my" | "our") && !self.0.contains_key(name.text())
-    }
-
-    fn add(&mut self, name: &GreenTokenData) {
-        if let Some(count) = self.0.get_mut(name.text()) {
-            *count += 1;
-        } else {
-            self.0.insert(Word(name.to_owned()), 1);
-        }
-    }
-
-    fn remove(&mut self, name: &GreenTokenData) {
-        let n = self.0.get_mut(name.text()).expect("indexed identifier");
-        *n -= 1;
-        if *n == 0 {
-            self.0.remove(name.text());
-        }
+        flat(s, |word| index.add(word, names)).then_some(index)
     }
 }
 
@@ -203,7 +150,7 @@ impl Snapshot {
             Some(Change::Declaration { removed, added, .. }) => {
                 let start = removed.start;
                 old.identifiers(removed, |name| index.remove(name));
-                self.identifiers(start..start + added, |name| index.add(name));
+                self.identifiers(start..start + added, |name| index.add(name, 0));
             }
             // In this grammar the only replaceable literal is a decimal integer.
             Some(Change::Literal | Change::Text(None)) => {}
@@ -259,52 +206,16 @@ fn same_parts(a: &GreenNodeData, i: usize, b: &GreenNodeData, j: usize, count: u
 // indentation, embedded newlines or offset-bearing side tables. The same
 // predicate must hold for the old surface and for the parsed window.
 fn flat(s: &Surface, mut identifier: impl FnMut(&GreenTokenData)) -> bool {
-    if s.sites.infixes.active()
-        || s.sites.infixes.has_imports()
-        || !s.sites.embeds.is_empty()
-        || !s.sites.anchors.is_empty()
-        || !s.sites.local_libraries.is_empty()
-        || s.sites.control_names
-        || s.sites.needs_pattern_checks
-        || s.sites.parser_actions
-        || s.handlers
-        || s.flow
-        || s.args
-        || s.float_rows
-        || s.hdf5
-        || s.read_stream
-        || s.time
-        || s.files
-        || s.net
-        || s.config
-        || s.testing
-        || s.math
-        || s.math_type
-    {
-        return false;
-    }
-    s.root
-        .green()
-        .children()
-        .enumerate()
-        .all(|(i, part)| match part {
-            NodeOrToken::Token(t) => {
-                i % 2 == 1 && t.kind() == K::Newline.into() && t.text() == "\n"
-            }
-            NodeOrToken::Node(n) => {
-                i % 2 == 0
-                    && (n.kind() == K::BindingStatement.into()
-                        || n.kind() == K::OperatorChain.into())
-                    && insertion::lexical_tokens(n, None, simple_token, &mut identifier)
-            }
-        })
-}
-
-fn simple_token(token: &GreenTokenData) -> bool {
-    match YulangLanguage::kind_from_raw(token.kind()) {
-        K::MyKw | K::OurKw | K::Equals | K::LParen | K::RParen | K::Comma => true,
-        K::Integer => token.text().bytes().all(|c| c.is_ascii_digit()),
-        K::Whitespace => token.text().bytes().all(|c| c == b' '),
-        _ => false,
-    }
+    lexical::eligible(s)
+        && s.root
+            .green()
+            .children()
+            .enumerate()
+            .all(|(i, part)| match part {
+                NodeOrToken::Token(t) => lexical::separator(i, t),
+                NodeOrToken::Node(n) => {
+                    lexical::statement(i, n)
+                        && insertion::lexical_tokens(n, None, simple_token, &mut identifier)
+                }
+            })
 }

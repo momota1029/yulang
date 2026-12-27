@@ -151,14 +151,19 @@ impl Incremental {
         };
         let lib = Prelude::standard()?;
         let mut types = Vec::new();
+        let mut next = Snapshot::default();
         let (surface, change) = match update {
             Some(u) => (u.surface, Some(u.change)),
-            None => (
-                lib.surface(text.as_ref().expect("fresh source").clone())?,
-                None,
-            ),
+            None => {
+                let source = text.as_ref().expect("fresh source").clone();
+                let prepared = lib.script_syntax(source, None, None, |_| {})?;
+                let (surface, index) = Prelude::prepared_indexed(prepared, reuse_front)?;
+                if index.is_some() {
+                    next.flat = std::cell::OnceCell::from(index);
+                }
+                (surface, None)
+            }
         };
-        let mut next = Snapshot::default();
         let mut revision = Revision {
             reuse_front,
             change,
@@ -226,7 +231,8 @@ impl Incremental {
 
 #[derive(Default)]
 struct Snapshot {
-    // Checked on demand only when an edit could splice whole declarations.
+    // Captured during projection when possible. Other surfaces are
+    // checked on demand when an edit could splice whole declarations.
     flat: std::cell::OnceCell<Option<local::Index>>,
     surface: Option<(Option<Arc<str>>, Surface)>,
     quotes: HashMap<usize, quote::Checked>,
@@ -285,10 +291,11 @@ pub(in super::super) struct Revision<'a> {
 }
 
 impl Revision<'_> {
-    // local::flat verifies every node before publishing a name index.
-    // This excludes imports, type declarations and all written types.
+    // Projection and the splice guard both verify every node before
+    // publishing a name index. This excludes imports and written types.
     pub(in super::super) fn plain_script(&self) -> bool {
         match self.change {
+            None => matches!(self.next.flat.get(), Some(Some(_))),
             Some(Change::Declaration { .. }) => true,
             Some(Change::Literal | Change::Text(None)) => {
                 matches!(self.old.flat.get(), Some(Some(_)))

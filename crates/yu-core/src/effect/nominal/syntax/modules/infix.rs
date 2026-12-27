@@ -93,12 +93,34 @@ impl Prelude {
     }
 
     pub(in super::super) fn prepared_surface(
-        (parsed, infixes): Prepared,
+        prepared: Prepared,
     ) -> Result<surface::Surface, Diagnostic> {
+        Self::prepared_indexed(prepared, false).map(|(surface, _)| surface)
+    }
+
+    pub(in super::super) fn prepared_indexed(
+        (parsed, infixes): Prepared,
+        collect: bool,
+    ) -> Result<(surface::Surface, Option<surface::lexical::Index>), Diagnostic> {
         validate(&parsed)?;
-        let surface = project(&parsed, infixes)?;
+        let mut index = None;
+        let surface = if collect
+            && parsed.header().operators().is_empty()
+            && !infixes.active()
+            && !infixes.has_imports()
+        {
+            index = Some(surface::lexical::Index::default());
+            let mut result = surface::project_indexed(parsed.green(), parsed.source(), &mut index)?;
+            result.sites.infixes = infixes;
+            if index.is_some() && !surface::lexical::eligible(&result) {
+                index = None;
+            }
+            result
+        } else {
+            project(&parsed, infixes)?
+        };
         super::super::binders::exports(&surface.root)?;
-        Ok(surface)
+        Ok((surface, index))
     }
 
     pub(in super::super) fn script_syntax(

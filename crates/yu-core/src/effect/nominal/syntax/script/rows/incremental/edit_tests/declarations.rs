@@ -17,6 +17,62 @@ fn local(s: &mut Incremental, src: &mut String, from: &str, to: &str, output: &s
 }
 
 #[test]
+fn projected_spelling_counts_match_the_independent_tree_walk() {
+    let lib = Prelude::standard().unwrap();
+    let deep = format!("{}café{}", "(".repeat(32), ")".repeat(32));
+    for (source, plain) in [
+        ("our café café = café\nmy f xx = café xx\nsay (f 0)", true),
+        ("my a x = x\n()\nmy a x = 2\nsay (a 3)\n", true),
+        (&format!("our café x = 1\n{deep}"), true),
+        ("our f x = x\nour g (y) = y", false),
+        ("our f x = x\nour g y = y // tail\n", false),
+        ("our f x = x\nour g y = y\r\n", false),
+        ("our f x = x\nmy g y = \"文\"", false),
+        ("our f x = x\nmy g y = clock", false),
+        ("our f x = x\nmy g y = any", false),
+        ("our f x = x\nmy g y = assert", false),
+        ("our f x = x\nmy g y = 1_000", false),
+    ] {
+        let parsed = lib
+            .script_syntax(source.into(), None, None, |_| {})
+            .unwrap();
+        let ordinary = Prelude::prepared_surface(parsed.clone()).unwrap();
+        let (indexed, index) = Prelude::prepared_indexed(parsed, true).unwrap();
+        assert_eq!(ordinary.root.green(), indexed.root.green(), "{source}");
+        assert_eq!(indexed.sites.control_names, ordinary.sites.control_names);
+        assert_eq!(indexed.time, ordinary.time);
+        assert_eq!(indexed.testing, ordinary.testing);
+        assert_eq!(index.is_some(), plain, "{source}");
+        assert_eq!(index, local::Index::check(&ordinary, 0), "{source}");
+    }
+}
+
+#[test]
+fn a_full_reparse_replaces_all_counts_and_failures_preserve_them() {
+    let (mut s, _) = checked("our old z = 9\nsay (old 2)");
+    let mut src = "our café x = x\nour twice x = café (café x)\nsay (twice 7)".to_owned();
+    assert_eq!(super::super::front_tests::compare(&mut s, &src), "7\n");
+    assert!(!s.stats().reused_syntax);
+    let verify = |s: &Incremental| {
+        let surface = &s.previous.surface.as_ref().unwrap().1;
+        let index = s.previous.flat.get().unwrap();
+        assert!(index.is_some());
+        assert_eq!(index, &local::Index::check(surface, 0));
+    };
+    verify(&s);
+    assert_eq!(change(&mut s, &mut src, "7", "18"), "18\n");
+    verify(&s);
+    assert!(matches!(
+        s.inspect_edit(0..0, "our old z = missing z\n"),
+        Err(EditError::Compile(_))
+    ));
+    verify(&s);
+    assert_eq!(change(&mut s, &mut src, "", "\nour old z = 1"), "18\n");
+    assert_eq!(s.stats().reused_names, 2);
+    verify(&s);
+}
+
+#[test]
 fn replacing_whole_functions_resolves_new_targets_with_unchanged_headers() {
     let (mut s, mut src) =
         checked("our leaf x = 1\nour peer x = 8\nour relay x = leaf x\nsay (relay 7)");
@@ -248,7 +304,7 @@ fn paired_declaration_parse() {
                 if !local {
                     // Disable only the fragment path. Inference and code
                     // generation start with the same ordinary snapshot.
-                    s.previous.flat.set(None).unwrap();
+                    s.previous.flat = std::cell::OnceCell::from(None);
                 }
                 Declaration::take_opened_lists();
                 Deferred::take_counts();
