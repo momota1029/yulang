@@ -53,6 +53,22 @@ impl Graph {
             if probe.align_products(&mut width, None) != Some(true) || !probe.propagate_top() {
                 return;
             }
+            // A join of lists equates their invariant element centers.
+            // Restore those edges before looking inside the literals,
+            // so either arm can supply the other one's any demand.
+            let mut lists: PortSet = centers
+                .intersection(&self.covariant_joins)
+                .copied()
+                .collect();
+            for &(from, to) in &self.pending {
+                if !probe.lists.contains_key(&from) {
+                    lists.remove(&to);
+                }
+            }
+            if !lists.is_empty() {
+                centers.retain(|id| !lists.contains(id));
+                continue;
+            }
             self.join_input_tops(&centers, &mut probe);
             self.apply_literal_tops(&centers, &probe);
             // An outer list demand exposes its inner demand only when

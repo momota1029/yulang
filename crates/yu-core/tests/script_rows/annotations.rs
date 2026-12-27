@@ -871,6 +871,47 @@ choose [1,2] true";
 }
 
 #[test]
+fn list_branches_share_the_any_center_before_literal_items_are_aligned() {
+    let src = "our pick(b:bool,xs:list any)=if b: [xs[0],(1,true)] else: xs
+our fresh(b:bool,xs:list any)=if b: [(1,true)] else: [xs[0]]
+our view(xs:list any)=case xs: [x,..tail] -> [(x,true)], [] -> xs
+pick true [1,2]
+pick false [1,2]
+fresh true [1]
+fresh false [2]
+view [1,2]
+view []";
+    check(
+        src,
+        &[
+            ("pick", "bool -> list any -> list any"),
+            ("fresh", "bool -> list any -> array any"),
+            ("view", "list any -> list any"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [
+            "[1, (1, true)]",
+            "[1, 2]",
+            "[(1, true)]",
+            "[2]",
+            "[(1, true)]",
+            "[]"
+        ]
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my src:list any=[1,2]\nmy ints:list int=[1]\nif true: ints else: src",
+        "my src:list any=[1,2]\nmy pairs:list (int,bool)=[(1,true)]\nif true: src else: pairs",
+        "my src:list any=[1,2]\nmy z=if true: [(1,true)] else: src\nz[0].0",
+        "my src:list any=[1,2]\nmy z=if true: [(1,true)] else: [src[0]]\nz[0]+1",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn inferred_any_in_a_product_does_not_widen_sibling_fields() {
     let src = "our pairs(xs:list any)=[(xs[0],1),((1,true),2)]
 my ys=pairs [3]
