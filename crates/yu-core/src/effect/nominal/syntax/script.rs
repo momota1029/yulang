@@ -1135,6 +1135,9 @@ impl Prelude {
             _ => None,
         };
         d.link = Some(scope);
+        // The surface scan includes every identifier named `any`, even
+        // in type positions. The lightweight file scope has no sites.
+        d.may_use_any = sites.control_names || scope.control_names;
         let typeset = scope.uses_typeset();
         if typeset || !anchors.is_empty() {
             structures.push((
@@ -1784,6 +1787,7 @@ struct Driver<'a> {
     library: super::branch::recursion::Library,
     types: super::declarations::Scope,
     link: Option<&'a super::modules::Link>,
+    may_use_any: bool,
     selections: Option<&'a editor::Members>,
     entry: Option<&'a Entry<'a>>,
     cells: render::Cells,

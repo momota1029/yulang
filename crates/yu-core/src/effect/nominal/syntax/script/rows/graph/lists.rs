@@ -16,6 +16,74 @@ pub(super) enum ResultKind {
 }
 
 impl Graph {
+    pub(in super::super) fn literal_center(&mut self) -> Id {
+        let id = self.port();
+        self.ports[id].literal_center = true;
+        id
+    }
+
+    pub(super) fn literal_centers(&self) -> PortSet {
+        self.containers
+            .iter()
+            .filter_map(|(&id, &kind)| {
+                let center = *self.lists.get(&id)?;
+                (kind == Container::Literal
+                    && self.ports[center].literal_center
+                    && self.free_leaf(center))
+                .then_some(center)
+            })
+            .collect()
+    }
+
+    // §4b.1, §6.5. At construction the elements are lower bounds.
+    // Ask the consumers which fresh centers are fixed to any before
+    // materializing the producers' shapes on those centers.
+    pub(super) fn resolve_top_literals(&mut self) {
+        let mut centers = self.literal_centers();
+        while !centers.is_empty() && self.pending.iter().any(|(_, to)| centers.contains(to)) {
+            let mut probe = self.snapshot();
+            probe.pending.retain(|(_, to)| !centers.contains(to));
+            let mut width = width::Width::new(&mut probe);
+            if probe.align_products(&mut width, None) != Some(true) || !probe.propagate_top() {
+                return;
+            }
+            self.apply_literal_tops(&centers, &probe);
+            // An outer list demand exposes its inner demand only when
+            // linked to its elements. Restore each such group once.
+            let before = centers.len();
+            centers.retain(|&id| probe.leaf(id) && !probe.ports[id].top);
+            if centers.len() == before {
+                return;
+            }
+        }
+    }
+
+    pub(super) fn apply_literal_tops(&mut self, centers: &PortSet, probe: &Self) {
+        for &id in centers {
+            if probe.ports[id].top {
+                self.annotate_top(id);
+            } else if let Some(fields) = probe.products.get(&id)
+                && fields.values().any(|&i| probe.ports[i].top)
+            {
+                // Keep the consumer's top slots when materializing a
+                // product. Its remaining fields still need both bounds.
+                let slots = fields
+                    .iter()
+                    .map(|(key, &field)| {
+                        let slot = self.port();
+                        if probe.ports[field].top {
+                            self.annotate_top(slot);
+                        }
+                        (key.clone(), slot)
+                    })
+                    .collect();
+                self.product(id, slots, false);
+            }
+        }
+        self.pending
+            .retain(|&(_, to)| !(centers.contains(&to) && self.ports[to].top));
+    }
+
     pub fn empty_site(&mut self, id: Id, node: &Node) {
         if self.ports[id].result == ResultKind::Empty {
             self.column_site(node, id, None, None);

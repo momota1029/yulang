@@ -1833,7 +1833,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 if items.peek().is_none() {
                     return Some(self.g.empty_literal());
                 }
-                let center = self.g.port();
+                let center = self.g.literal_center();
                 let mut exit = None;
                 for item in items {
                     // §3.2. Fold contributes a lower bound to a fresh

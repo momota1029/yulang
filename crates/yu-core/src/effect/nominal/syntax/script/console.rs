@@ -16,6 +16,7 @@ impl Prelude {
             types: super::super::declarations::Scope::child(self.exports.clone()),
             library: Default::default(),
             link: None,
+            may_use_any: false,
             selections: None,
             entry: None,
             cells: Default::default(),

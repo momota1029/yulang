@@ -840,6 +840,80 @@ opaque()"#;
 }
 
 #[test]
+fn explicit_any_accepts_structural_elements_at_list_construction() {
+    let src = r#"our id(x:list any)=x
+our head(x:list any)=x[0]
+our get(x:array any)=x[0]
+our hidden():list any=[(9,10)]
+id [(1,2),(3,4)]
+head [{v:1,}]
+head [just 1,nil]
+get [[2,3]]
+hidden()
+head [{say "once"; (5,6)}]"#;
+    check(
+        src,
+        &[
+            ("id", "list any -> list any"),
+            ("head", "list any -> any"),
+            ("get", "array any -> any"),
+            ("hidden", "() -> list any"),
+        ],
+    );
+    let mut out = Vec::new();
+    assert_eq!(
+        compile(src).run(&mut out, 128).unwrap(),
+        [
+            "[(1, 2), (3, 4)]",
+            "{v: 1}",
+            "opt::just 1",
+            "[2, 3]",
+            "[(9, 10)]",
+            "(5, 6)"
+        ]
+    );
+    assert_eq!(out, b"once\n");
+}
+
+#[test]
+fn explicit_any_can_fix_a_weak_list_through_aliases_and_nested_uses() {
+    let src = "our id(x:list any)=x
+my one=[(1,2)]
+my other=one
+my ys:list any=other
+my nested=[[(3,4)]]
+my rows:list (list any)=nested
+my pairs:list (any,int)=[((5,6),7)]
+my records:list {v:any}=[{v:(8,9),}]
+id one
+ys
+rows[0][0]
+pairs[0].1
+records[0].v";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["[(1, 2)]", "[(1, 2)]", "(3, 4)", "7", "(8, 9)"]
+    );
+}
+
+#[test]
+fn explicit_any_keeps_invariant_list_centers_and_other_field_demands() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "our id(x:list any)=x\nmy xs:list (int,int)=[(1,2)]\nid xs",
+        "my xs:list any=[(1,2)]\nmy ys:list (int,int)=xs",
+        "my xs=[(1,2)]\nmy ys:list any=xs\nxs[0].1",
+        "my xs=[(1,2)]\nxs[0].1\nmy ys:list any=xs",
+        "my xs:list (list any)=[[(1,2)]]\nxs[0][0].1",
+        "my xs:list (any,int)=[((1,2),true)]",
+        "my xs:list (any,int)=[((1,2),3)]\nxs[0].0.1",
+        "my xs:list {v:any}=[{v:(8,9),}]\nxs[0].v.1",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn explicit_any_keeps_the_argument_computation_and_return_row() {
     let src = "our give(x:[_] any)=x
 our ignore(x:[_] any)=4

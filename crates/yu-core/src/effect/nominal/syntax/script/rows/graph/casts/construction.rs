@@ -253,6 +253,19 @@ impl Graph {
         d: &Driver<'_>,
         binding: Option<(usize, &HashMap<String, Id>)>,
     ) {
+        // A later use may pin the weak center before the binding is
+        // captured. The surface scan includes every spelling of `any`,
+        // including annotations inside transparent aliases.
+        if let Some((position, bindings)) = binding
+            && d.may_use_any
+        {
+            let centers = self.literal_centers();
+            if !centers.is_empty()
+                && let Some(future) = self.later_constraints(d, position, bindings)
+            {
+                self.apply_literal_tops(&centers, &future);
+            }
+        }
         let Some(casts) = &mut self.casts else { return };
         if casts.construction.pending.is_empty() {
             return;

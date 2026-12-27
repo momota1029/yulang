@@ -100,6 +100,9 @@ struct Port {
     // A Div output is a producer even before its dictionary is known.
     dividing: bool,
     list_pin: bool,
+    // Only the original list expression owns construction lower bounds.
+    // Reopened lists can have the same container kind.
+    literal_center: bool,
     // True only for a constructor upper bound. An array producer
     // alone cannot fix the interface of an enclosing literal's row.
     array_required: bool,
@@ -1125,6 +1128,7 @@ impl Graph {
     pub(super) fn default_prefix(&self) -> Option<shape::Prefix> {
         if self.pending.is_empty()
             || !self.indexed_writes.is_empty()
+            || self.has_top
             || self.casts.is_some()
             || !self.operators.is_empty()
             || self.has_nominal_heads()
@@ -1247,6 +1251,9 @@ impl Graph {
     }
 
     fn prepare_shapes(&mut self, prefix: Option<&mut shape::Prefix>) -> Option<bool> {
+        if self.has_top {
+            self.resolve_top_literals();
+        }
         let mut width = width::Width::new(self);
         if !self.align_products(&mut width, prefix)? {
             return Some(false);

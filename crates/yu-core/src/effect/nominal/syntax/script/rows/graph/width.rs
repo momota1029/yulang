@@ -67,8 +67,11 @@ impl Width {
         for (key, &b) in target {
             if let Some(&a) = supplied.get(key) {
                 if a != b {
-                    g.pending.push_back((a, b));
-                    if g.field_writes.contains(&b) {
+                    // Like Graph::flow, T ≤ any needs no shape equation.
+                    if !g.ports[b].top {
+                        g.pending.push_back((a, b));
+                    }
+                    if g.field_writes.contains(&b) && !g.ports[a].top {
                         g.pending.push_back((b, a));
                     }
                 }
