@@ -85,9 +85,9 @@ fn application_name(node: &Node) -> Check<Option<std::borrow::Cow<'_, str>>> {
     if let Some(name) = plain_identifier(node) {
         return Ok(Some(std::borrow::Cow::Borrowed(name)));
     }
-    if tokens(node)
+    if spellings(&node.green())
         .next()
-        .is_some_and(|t| matches!(t.kind(), K::Identifier | K::YmInlineCode))
+        .is_some_and(|(kind, _)| matches!(kind, K::Identifier | K::YmInlineCode))
     {
         return identifier(node).map(|s| Some(std::borrow::Cow::Owned(s)));
     }
@@ -295,9 +295,9 @@ impl Driver<'_> {
         }
         if let Some((op, rest)) = nodes.split_first()
             && op.kind() == K::PrefixOperatorUse
-            && let Some(mark) = tokens(op)
+            && let Some(mark) = spellings(&op.green())
                 .next()
-                .and_then(|t| self.lib.escapes.operations.get(t.text()))
+                .and_then(|(_, word)| self.lib.escapes.operations.get(word))
         {
             return self.escaped_group(env, n, op, mark, rest);
         }
@@ -371,20 +371,19 @@ impl Driver<'_> {
             if let Some(name) = labels::name(n) {
                 return self.lookup(env, &name, n);
             }
-            if let Some(t) = tokens(n).next()
-                && t.kind() == K::SigilIdentifier
-            {
+            let green = n.green();
+            if let Some((K::SigilIdentifier, text)) = spellings(&green).next() {
                 if let Some(name) = references::key(n) {
                     return self.lookup(env, &name, n);
                 }
-                let v = self.lookup(env, t.text(), n)?;
+                let v = self.lookup(env, text, n)?;
                 return self.read_reference(env, &v, n);
             }
-            owned = identifier(n)?;
-            if tokens(n).count() != 1 {
+            owned = identifier_text(n)?;
+            if spellings(&green).count() != 1 {
                 return Err(unsupported(n));
             }
-            owned.as_str()
+            owned.as_ref()
         };
         match name {
             "true" | "false" => Ok(Data::literal(Value::Bit(name == "true"))),
@@ -501,8 +500,9 @@ impl Driver<'_> {
                 right,
             } => {
                 let op = op.borrow();
-                let token = tokens(op).next().ok_or_else(|| unsupported(op))?;
-                let f = self.lookup(env, token.text(), op)?;
+                let green = op.green();
+                let (_, word) = spellings(&green).next().ok_or_else(|| unsupported(op))?;
+                let f = self.lookup(env, word, op)?;
                 if !lazy {
                     let f = self.pipe_call(env, f, left.as_ref(), site)?;
                     return self.pipe_call(env, f, right.as_ref(), site);
@@ -611,12 +611,13 @@ impl Driver<'_> {
         op: &Node,
         arg: &Tree<N, P>,
     ) -> Check<Data> {
-        let word = tokens(op).next().ok_or_else(|| unsupported(op))?;
-        if let Some(f) = self.lookup_value(env, word.text(), op)? {
+        let green = op.green();
+        let (_, word) = spellings(&green).next().ok_or_else(|| unsupported(op))?;
+        if let Some(f) = self.lookup_value(env, word, op)? {
             let value = self.group(env, arg, site)?;
             return self.supply(env, f, value, op);
         }
-        let method = &self.lib.projections[word.text()];
+        let method = &self.lib.projections[word];
         let value = if let Tree::Operand(nodes) = arg
             && let Some(v) = self.error_operand(env, nodes.as_ref(), site)?
         {
@@ -1124,11 +1125,11 @@ impl Driver<'_> {
             return Err(unsupported(site));
         };
         if first.kind() == K::NullfixOperatorUse
-            && let Some(op) = tokens(first).next()
-            && env.get(op.text()).is_none()
-            && self.lookup_global(env, op.text(), first)?.is_none()
+            && let Some((_, op)) = spellings(&first.green()).next()
+            && env.get(op).is_none()
+            && self.lookup_global(env, op, first)?.is_none()
         {
-            return self.loop_transfer(env, first, rest, site, op.text());
+            return self.loop_transfer(env, first, rest, site, op);
         }
         let mut receivers = self.receivers(env, nodes)?;
         let (mut v, mut rest) = self.application_head(env, nodes, first, rest, site)?;
@@ -1217,7 +1218,7 @@ impl Driver<'_> {
 
     fn open_range(&mut self, v: Data, t: &Node) -> Check<Data> {
         let mut start = self.scalar_input(v, t).int(t)?;
-        let first = match tokens(t).next().as_ref().map(|t| t.text()) {
+        let first = match spellings(&t.green()).next().map(|(_, word)| word) {
             Some("..") => flow::Edge::Included,
             Some("<..") => {
                 start = flow::increment(start);

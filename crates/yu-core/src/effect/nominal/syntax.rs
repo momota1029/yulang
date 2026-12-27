@@ -569,10 +569,12 @@ fn one_value_name(chain: &Node) -> Result<Node, Diagnostic> {
 }
 
 fn label_name(n: &Node) -> Option<String> {
-    let mut ts = tokens(n);
-    let t = ts.next()?;
-    (ts.next().is_none() && t.kind() == K::SigilIdentifier && t.text().starts_with('\''))
-        .then(|| t.text().to_owned())
+    let green = n.green();
+    let mut ts = spellings(&green);
+    let (K::SigilIdentifier, text) = ts.next()? else {
+        return None;
+    };
+    (ts.next().is_none() && text.starts_with('\'')).then(|| text.to_owned())
 }
 
 // Borrow from an immutable CST without allocating token cursors. Mutable
