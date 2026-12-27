@@ -9,8 +9,7 @@ use crate::{
     fatal::Exit,
     interval::Base,
     recursive::branch::{
-        Binding, CallPlan, Expr, Function, Memo, Op, Outcome, Program, Step, Union, Value,
-        WordPlan,
+        CallPlan, Expr, Function, Memo, Op, Outcome, Program, Step, Union, Value, WordPlan,
         handlers::{ArgSource, Arguments, Kind},
     },
 };
@@ -1557,6 +1556,17 @@ impl Prelude {
         if let Some(interfaces) = d.interfaces.take() {
             interfaces.finish()?;
         }
+        // List centers, overload resolution and scalar expansion are
+        // complete. Release their tables before allocating the interval
+        // graph. Only CPS lowering can still read the global environment.
+        drop(d.list_links);
+        drop(d.list_roots);
+        drop(d.attached);
+        drop(d.decisions);
+        drop(d.scalar_calls);
+        if captured.is_none() {
+            d.globals = Env::default();
+        }
         let links = crate::recursive::branch::Links {
             equal: d.weak.ties,
             flow,
@@ -1581,7 +1591,6 @@ impl Prelude {
         let code = match assembled {
             Ok(code) => code,
             Err(cells) => {
-                let slots: Vec<_> = (0..cells.len()).map(Binding::Value).collect();
                 let f = Function {
                     bindings: cells,
                     body: Expr::Literal(Value::Bit(false)),
@@ -1591,9 +1600,8 @@ impl Prelude {
                 let diagnostic = |e: crate::recursive::branch::Diagnostic| {
                     error(&d.library.sites[e.function], Cause::Branch(e.error))
                 };
-                let prepared = Program::prepare_module(
+                let prepared = Program::prepare_script(
                     d.library.functions,
-                    &slots,
                     links,
                     revision.and_then(|r| r.bodies()),
                 )

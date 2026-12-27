@@ -95,7 +95,14 @@ pub(super) fn compile(
     } else {
         Mode::General
     };
-    solve(functions, module, roles, links, mode)?.link(cache)
+    solve(
+        functions,
+        module.map(super::Bindings::Table),
+        roles,
+        links,
+        mode,
+    )?
+    .link(cache)
 }
 
 // Only the script entry remaps every private interval error to the
@@ -129,13 +136,13 @@ fn independent(expr: &Expr, available: usize) -> bool {
 
 pub(super) fn solve(
     mut functions: Vec<Function>,
-    module: Option<&[super::Binding]>,
+    module: Option<super::Bindings<'_>>,
     mut roles: Option<super::demands::Plan>,
     mut links: super::Links,
     mode: Mode,
 ) -> Result<Solved, Diagnostic> {
     let public = functions.len();
-    let bindings = module.unwrap_or_default();
+    let bindings = module.unwrap_or(super::Bindings::Table(&[]));
     let heads = if module.is_none() {
         shape::resolve(&functions)?
     } else {
@@ -319,7 +326,7 @@ struct Frame<'a> {
     fixed: &'a fixed::Fixed,
     prior: Option<&'a [infer::Function]>,
     public: usize,
-    bindings: &'a [super::Binding],
+    bindings: super::Bindings<'a>,
     module_frame: bool,
     layouts: &'a mut std::collections::BTreeMap<usize, std::sync::Arc<Layout>>,
     graph: &'a mut System,
@@ -400,7 +407,7 @@ impl Frame<'_> {
                 Place::scalar(slot)
             }
             Expr::Read(i) if self.module_frame && i > 0 => self.capture(i - 1)?,
-            Expr::Capture(pos) => self.capture(super::Binding::value(self.bindings, pos)?)?,
+            Expr::Capture(pos) => self.capture(self.bindings.value(pos)?)?,
             Expr::Read(i) => {
                 self.code.push(I::Load(i));
                 *self.slots.get(i).ok_or(Error::Unbound(i))?
@@ -458,7 +465,7 @@ impl Frame<'_> {
             Expr::Make(layout, tag, arg) => self.make(layout, tag, arg)?,
             Expr::Case(plan, input) => self.dispatch(&plan, *input)?,
             Expr::CapturedIndex(pos, key) => {
-                let Some(&super::Binding::List(span, annotation)) = self.bindings.get(pos) else {
+                let Some(super::Binding::List(span, annotation)) = self.bindings.get(pos) else {
                     return Err(Error::Unbound(pos));
                 };
                 let result = self.captured_index(span, *key)?;

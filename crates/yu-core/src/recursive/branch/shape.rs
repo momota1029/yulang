@@ -72,10 +72,10 @@ pub(super) fn resolve(functions: &[Function]) -> Result<Vec<Shape>, Diagnostic> 
 
 pub(super) fn resolve_scoped(
     functions: &[Function],
-    module: Option<&[super::Binding]>,
+    module: Option<super::Bindings<'_>>,
     links: &super::Links,
 ) -> Result<Vec<Shape>, Diagnostic> {
-    let bindings = module.unwrap_or_default();
+    let bindings = module.unwrap_or(super::Bindings::Table(&[]));
     let count = functions.len();
     // Reserve the frame space without exposing unbound locals to reads.
     let locals = functions.iter().map(|f| f.bindings.len()).sum();
@@ -171,7 +171,7 @@ impl Flow {
         e: &Expr,
         first: usize,
         out: usize,
-        bindings: &[super::Binding],
+        bindings: super::Bindings<'_>,
     ) -> Result<(), Error> {
         match e {
             Expr::Read(0) => self.seed(out, Shape::Scalar),
@@ -182,7 +182,7 @@ impl Flow {
                 slot.users.push(&mut self.lists, out);
             }
             Expr::Capture(pos) => {
-                let slot = super::Binding::value(bindings, *pos)?;
+                let slot = bindings.value(*pos)?;
                 self.slots[self.count..]
                     .get_mut(slot)
                     .ok_or(Error::Unbound(*pos))?

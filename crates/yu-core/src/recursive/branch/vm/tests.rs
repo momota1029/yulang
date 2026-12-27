@@ -582,3 +582,39 @@ fn prelink_validation_follows_transitive_slot_and_range_reads() {
         }
     }
 }
+
+#[cfg(feature = "syntax")]
+#[test]
+fn script_capture_positions_match_explicit_slots_and_bounds() {
+    use super::super::{Binding, Error};
+    for len in [0, 1, 3] {
+        let slots = (0..len).map(Binding::Value).collect::<Vec<_>>();
+        for pos in (0..=len).chain([usize::MAX]) {
+            let functions = vec![
+                Function {
+                    bindings: (0..len)
+                        .map(|i| Expr::Literal(Value::Bit(i == 0)))
+                        .collect(),
+                    body: Expr::Literal(Value::Bit(false)),
+                },
+                Function {
+                    bindings: vec![],
+                    body: Expr::Capture(pos),
+                },
+            ];
+            let explicit =
+                Program::prepare_module(functions.clone(), &slots, Default::default(), None);
+            let script = Program::prepare_script(functions, Default::default(), None);
+            if pos < len {
+                let expected = explicit.unwrap().link().unwrap();
+                let actual = script.unwrap().link().unwrap();
+                assert_eq!(actual.signature(1), expected.signature(1));
+                assert!(actual.signature(1).is_some());
+            } else {
+                let error = script.err().unwrap();
+                assert_eq!(error.error, Error::Unbound(pos));
+                assert_eq!(Some(error), explicit.err());
+            }
+        }
+    }
+}
