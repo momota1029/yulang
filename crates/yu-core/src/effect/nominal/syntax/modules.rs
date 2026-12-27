@@ -237,28 +237,17 @@ impl Local {
     }
 
     fn new(position: usize, projection: Option<&str>) -> Self {
+        let mut buffer = itoa::Buffer::new();
+        let digits = buffer.format(position);
+        let mut key =
+            String::with_capacity(1 + digits.len() + projection.map_or(0, |s| 1 + s.len()));
+        key.push('@');
+        key.push_str(digits);
         if let Some(name) = projection {
-            let mut slot = Self {
-                position,
-                key: String::new(),
-            };
-            slot.project(position, name);
-            slot
-        } else {
-            Self {
-                position,
-                key: format!("@{position}"),
-            }
+            key.push(':');
+            key.push_str(name);
         }
-    }
-
-    fn project(&mut self, position: usize, name: &str) {
-        use std::fmt::Write;
-        self.position = position;
-        self.key.clear();
-        let digits = position.checked_ilog10().unwrap_or(0) as usize + 1;
-        self.key.reserve(name.len() + 2 + digits);
-        write!(self.key, "@{position}:{name}").unwrap();
+        Self { position, key }
     }
 }
 

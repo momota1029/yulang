@@ -8017,6 +8017,7 @@ dependencies = [
  "hound",
  "http",
  "hypher",
+ "itoa",
  "krilla",
  "libc",
  "mimalloc",

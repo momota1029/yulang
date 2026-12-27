@@ -81,7 +81,13 @@ fn relocate(table: &mut Locals, from: usize, to: usize) {
     for (name, ids) in table {
         for local in ids {
             if local.position >= from {
-                local.project(local.position - from + to, name);
+                // Flat-file keys always have the form @<position>:<name>.
+                // The suffix is unchanged, including for a private shadow.
+                let end = local.key.len() - name.len() - 1;
+                local.position = local.position - from + to;
+                local
+                    .key
+                    .replace_range(1..end, itoa::Buffer::new().format(local.position));
             }
         }
     }
@@ -107,6 +113,37 @@ impl FileNames {
             let rebuilt = (item.kind() == K::BindingStatement)
                 .then(|| item.first_child().unwrap().green().into_owned());
             assert_eq!(*header, rebuilt);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moving_a_flat_key_across_decimal_boundaries_preserves_its_suffix() {
+        let mut table = Locals::new();
+        for name in ["café", "$名", "shadow"] {
+            let ids = [0, 8, 9, 10, 98, 99, 999, 9999].map(|i| Local::new(i, Some(name)));
+            table.insert(name.to_owned(), ids.into());
+        }
+        let saved = table.clone();
+        for (start, len) in [(0, 1), (8, 2), (99, 1), (100, 2)] {
+            relocate(&mut table, start, start + len);
+            for (name, ids) in &table {
+                for (actual, old) in ids.iter().zip(&saved[name]) {
+                    let i = old.position + if old.position >= start { len } else { 0 };
+                    assert_eq!(actual.position, i);
+                    assert_eq!(actual.key, format!("@{i}:{name}"));
+                }
+            }
+            relocate(&mut table, start + len, start);
+            assert_eq!(table, saved);
+        }
+        for i in [0, 9, 10, 1234, usize::MAX] {
+            assert_eq!(Local::new(i, None).key, format!("@{i}"));
+            assert_eq!(Local::new(i, Some("é")).key, format!("@{i}:é"));
         }
     }
 }
