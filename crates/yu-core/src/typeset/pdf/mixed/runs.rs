@@ -86,6 +86,14 @@ pub(super) struct InlineFrame {
     pub down: u64,
 }
 
+pub(super) struct Link {
+    pub glyphs: std::ops::Range<usize>,
+    pub target: super::Hyperlink,
+    // Japanese justification can add inter-script space to the last
+    // glyph's advance. It belongs to neither side of the link.
+    pub trailing: u64,
+}
+
 pub(super) struct Shaped {
     // First left and last right edge, in body ems. A display follows
     // the actual broken line, even for an indented paragraph.
@@ -96,7 +104,7 @@ pub(super) struct Shaped {
     pub grid: Option<super::grid::Grid>,
     pub reserved: Vec<super::Extent>,
     pub owners: Vec<usize>,
-    pub links: Vec<(std::ops::Range<usize>, super::Hyperlink)>,
+    pub links: Vec<Link>,
     pub label: Option<(super::japanese::decoration::Line<String>, u64)>,
     pub colors: Vec<(usize, [u8; 3])>,
     // Byte bounds and measured ascent/depth, including the frame padding.
@@ -522,9 +530,11 @@ pub(super) fn reflow<'a>(
                 byte,
             })
         };
-        shaped
-            .links
-            .push((boundary(range.start)?..boundary(range.end)?, target.clone()));
+        shaped.links.push(Link {
+            glyphs: boundary(range.start)?..boundary(range.end)?,
+            target: target.clone(),
+            trailing: 0,
+        });
     }
     let first = first_room;
     if p.english.is_none()
@@ -558,6 +568,7 @@ pub(super) fn reflow<'a>(
             shapers,
             g,
             &shaped.owners,
+            &mut shaped.links,
             em,
             &pieces,
             first,

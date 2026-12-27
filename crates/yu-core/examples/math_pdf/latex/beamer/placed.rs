@@ -170,12 +170,16 @@ fn length(part: &Span, line: &SlideLine, start: usize) -> Option<usize> {
             Some(end - start)
         }
         "auto-ref" | "ref" | "prefix-ref" | "page" | "citation" => {
+            // \eqref writes both parentheses, even though the clickable
+            // range starts one byte later and excludes the closing one.
+            let parens = usize::from(part.kind == "auto-ref" && part.family == "tex-paren");
+            let first = start.checked_add(parens)?;
             let i = line
                 .references
-                .binary_search_by_key(&start, |r| r.start)
+                .binary_search_by_key(&first, |r| r.start)
                 .ok()?;
             let length = line.references[i].len();
-            (length != 0).then_some(length)
+            (length != 0).then_some(length + 2 * parens)
         }
         _ => None,
     }

@@ -433,16 +433,29 @@ fn with_images(
                 }
             }
             "newline" if open.is_some() => out.push_str("<br>"),
-            "ref" | "named" | "citation" | "prefix-ref" | "auto-ref" if open.is_some() => {
-                let (text, target) = labels.link(op, value)?;
-                boundary.text(&mut out, &text, size);
-                write!(
-                    out,
-                    "<a href='#p{}'{site} style='font-size:{pt}pt'>{}</a>",
-                    target.command,
-                    escape(&text)
-                )
-                .unwrap();
+            "ref" | "named" | "citation" | "prefix-ref" | "auto-ref" | "number-ref"
+            | "paren-ref" | "Cref" | "cref"
+                if open.is_some() =>
+            {
+                for (text, target) in labels.parts(op, value)? {
+                    boundary.text(&mut out, &text, size);
+                    if let Some(target) = target {
+                        write!(
+                            out,
+                            "<a href='#p{}'{site} style='font-size:{pt}pt'>{}</a>",
+                            target.command,
+                            escape(&text)
+                        )
+                        .unwrap();
+                    } else {
+                        write!(
+                            out,
+                            "<span{site} style='font-size:{pt}pt'>{}</span>",
+                            escape(&text)
+                        )
+                        .unwrap();
+                    }
+                }
             }
             "inline" if open.is_some() => {
                 boundary.formula(&mut out);

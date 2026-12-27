@@ -1,6 +1,7 @@
 //! Index the labels of the completed drawing stream, before breaking lines.
 //! Both the counter policy and the exact text belong to the Yulang program.
 use std::collections::BTreeMap;
+pub(crate) mod names;
 
 // Keep link paint independent of the reference text, destination and
 // equation counters. The same checked colours feed both output paths.
@@ -76,6 +77,7 @@ pub(crate) struct Index<'a> {
     works: BTreeMap<&'a str, Label<'a>>,
     pub paragraphs: usize,
     pub colors: Option<LinkColors>,
+    pub names: names::Names,
 }
 
 fn key(pair: &str) -> Result<(&str, &str), String> {
@@ -99,6 +101,7 @@ impl<'a> Index<'a> {
         let mut entries = BTreeMap::new();
         let mut works = BTreeMap::new();
         let mut colors = None;
+        let mut names = names::Names::default();
         let mut lines = commands.lines().enumerate().peekable();
         let mut description = None;
         let mut count = 0usize;
@@ -109,6 +112,10 @@ impl<'a> Index<'a> {
             let next = lines.peek().map_or("", |&(_, l)| l);
             if let Some(spec) = command.strip_prefix("layout link-colors ") {
                 colors = Some(LinkColors::read(spec)?);
+            } else if let Some(spec) = command.strip_prefix("layout ")
+                && (spec.starts_with("ref-name ") || spec.starts_with("ref-style"))
+            {
+                names.read(spec)?;
             } else if command == "slide-start" {
                 frame_number += 1;
                 physical += 1;
@@ -211,6 +218,7 @@ impl<'a> Index<'a> {
             works,
             paragraphs: count,
             colors,
+            names,
         })
     }
 

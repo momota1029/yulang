@@ -31,6 +31,20 @@ write_latex manuscript::get()
 辺の長さが $3$ と $4$ なら、斜辺の長さは $sqrt(3^2+4^2)$ となる。
 ```
 
+## 種類と番号を一緒に参照する
+
+`use std::mark::print::*` を加えると、`\Cref:main;` で参照先の種類に応じた名前と
+番号を出せる。英語で文中に置くときは小文字の `\cref:main;` を使う。
+定理と補題が共通のカウンターを使う場合、名前はそのカウンターに従う。
+例えば `\ref_name("theorem", "定理")` で定理の系列を「定理」と呼べる。
+単数と複数で呼び方が異なる場合は `\ref_name("theorem", "result", plural="results")` とする。
+
+`\Cref("second, first, third")` のように複数のラベルを書ける。
+既定では種類ごとに番号を並べ、連続する 3 件以上を範囲で示す。
+本文の前に `\ref_style(sort=false, compress=false)` を置くと入力順のまま列挙する。
+`linked=true` は最初の番号のリンクに名前も含め、`full=true` は `eq.` などの省略をやめる。
+LaTeX に書き出すと `cleveref` の命令になり、リストの全ラベルが入力順に残る。
+
 ## エンジンと提出前の確認
 
 生成物の先頭に `% !TeX program = pdflatex` または `% !TeX program = xelatex` が入る。

@@ -3129,6 +3129,7 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), bl
         "auto-ref" ->
             my command = if part.target.family == "tex-number": "number-ref "
                 else if part.target.family == "tex-paren": "paren-ref "
+                else if part.target.family == "cref" or part.target.family == "Cref": part.target.family + " "
                 else: "auto-ref "
             print_job::line: command + field part.content
         "prefix-ref" -> print_job::line: "prefix-ref " + page_text part.content + "\t" + key part.target
@@ -3391,7 +3392,7 @@ my run_in(items: list span, start: int) =
         if $finished and not (p.kind == "leave" or p.kind == "enter"):
             if p.kind == "paragraph" and p.target.family == "" and p.content == "":
                 my next = first_item items i
-                if next.kind == any ["text","inline","auto-ref","number-ref","paren-ref","citation","ref","font-size"]: &found = i
+                if next.kind == any ["text","inline","auto-ref","number-ref","paren-ref","cref","Cref","citation","ref","font-size"]: &found = i
             last
         if p.kind == "keep": &finished = true
         if p.kind == "paragraph" or p.kind == "display": last

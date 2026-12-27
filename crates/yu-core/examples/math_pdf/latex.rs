@@ -332,6 +332,8 @@ struct Index {
     class_front: bool,
     labels: BTreeMap<String, (String, String)>,
     source_keys: Arc<labels::Keys>,
+    names: super::scene::references::names::Names,
+    clever: bool,
     references: Vec<(String, String)>,
     books: BTreeMap<String, Tex>,
     work_order: Vec<String>,
@@ -360,6 +362,16 @@ impl Index {
         Ok(self.label_commands(name, family))
     }
     fn reference(&mut self, s: &Span) -> Tex {
+        if s.kind == "auto-ref" && matches!(s.family, "Cref" | "cref") {
+            let mut ids = Vec::new();
+            for name in super::scene::references::names::keys(&s.text) {
+                let name = name?;
+                self.references.push((name.into(), String::new()));
+                ids.push(self.label_key(name));
+            }
+            self.clever = true;
+            return Ok(format!(r"\{}{{{}}}", s.family, ids.join(",")));
+        }
         let (name, family) = if s.kind == "auto-ref" {
             (s.text.as_str(), "")
         } else {
@@ -942,6 +954,10 @@ impl Paper {
             // nonprinting marker. Only after-statement ends a theorem.
             if kind == "statement-end" && part.family == "layout" && part.name != "after-statement"
             {
+                if part.name.starts_with("ref-name ") || part.name.starts_with("ref-style") {
+                    index.names.read(part.name)?;
+                    continue;
+                }
                 if let Some(keys) = part.name.strip_prefix("nocite ") {
                     for name in keys.split(',').map(str::trim) {
                         index.cite(name);
@@ -2062,6 +2078,9 @@ impl Paper {
             && (document.contains(r"\begin{enumerate}[") || document.contains(r"\begin{itemize}["))
         {
             out.push_str("\\usepackage{enumitem}\n");
+        }
+        if self.index.clever {
+            self.structure.cleveref(&mut out, &self.index.names)?;
         }
         self.statements.declare(&mut out, class)?;
         self.structure.declare(&mut out, class)?;

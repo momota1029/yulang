@@ -445,6 +445,7 @@ pub(in super::super) fn layout(
     shapers: &[Shaper<'_, '_>],
     g: &mut Glyphs,
     owners: &[usize],
+    links: &mut [super::super::runs::Link],
     em: impl Fn(usize) -> f64,
     pieces: &[Piece],
     first: u32,
@@ -891,6 +892,7 @@ pub(in super::super) fn layout(
     let mut lines = Vec::new();
     let mut pos = 0.;
     let mut i = 0;
+    let mut ends = links.iter_mut().peekable();
     while i < pieces.len() {
         let Choice {
             next,
@@ -925,7 +927,17 @@ pub(in super::super) fn layout(
             let m = &metrics[k];
             let mut advance = m.after.at(ratio);
             if k + 1 < points[next].visible {
-                advance += metrics[k + 1].before.at(ratio);
+                let gap = metrics[k + 1].before.at(ratio);
+                if gap > 0. && ends.peek().is_some() {
+                    while let Some(link) = ends.next_if(|link| link.glyphs.end <= k + 1) {
+                        if link.glyphs.end == k + 1 {
+                            let edge = (pos + advance.max(0.)).round() as u64;
+                            link.trailing = ((pos + (advance + gap).max(0.)).round() as u64)
+                                .saturating_sub(edge);
+                        }
+                    }
+                }
+                advance += gap;
             } else if k + 1 == points[next].visible {
                 advance -= points[next].trim;
             }

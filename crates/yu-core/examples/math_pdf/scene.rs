@@ -557,7 +557,10 @@ impl Scene {
                     "noindent"
                 };
                 layout.record(index, kind).map_err(fail)?;
-            } else if line.starts_with("layout link-colors ") {
+            } else if line.starts_with("layout link-colors ")
+                || line.starts_with("layout ref-name ")
+                || line.starts_with("layout ref-style")
+            {
                 continue;
             } else if let Some(spec) = line.strip_prefix("layout ") {
                 if spec.starts_with("toc ") {
@@ -1010,33 +1013,47 @@ impl Scene {
             } else if let Some((op, value)) = line.split_once(' ')
                 && matches!(
                     op,
-                    "ref" | "citation" | "prefix-ref" | "auto-ref" | "number-ref" | "paren-ref"
+                    "ref"
+                        | "citation"
+                        | "prefix-ref"
+                        | "auto-ref"
+                        | "number-ref"
+                        | "paren-ref"
+                        | "Cref"
+                        | "cref"
                 )
             {
-                let (mut text, target) = labels.link(op, value).map_err(|e| fail(&e))?;
-                if op == "ref" {
-                    layout.contents_number(paragraphs.len().saturating_sub(1), &mut text);
-                }
+                let paragraph = paragraphs.len().saturating_sub(1);
                 let p = paragraphs
                     .last_mut()
                     .filter(|_| open)
                     .ok_or_else(|| fail("reference outside paragraph"))?;
-                let reference_ink = match links {
-                    Some(style) if op == "citation" || target.family == "tex-bib" => style.cite,
-                    Some(_) if toc => ink,
-                    Some(style) => style.link,
-                    None => layout.link_ink().unwrap_or(ink),
-                };
-                p.set_ink(reference_ink);
-                if let Some(class) = &article {
-                    class.text(p, &text, face, size, Some(target.paragraph));
+                let ref_face = if op == "paren-ref" && layout.sans_label() {
+                    9
                 } else {
-                    let ref_face = if op == "paren-ref" && layout.sans_label() {
-                        9
-                    } else {
-                        face
+                    face
+                };
+                for (mut text, target) in labels.parts(op, value).map_err(|e| fail(&e))? {
+                    if op == "ref" {
+                        layout.contents_number(paragraph, &mut text);
+                    }
+                    let color = match (links, target) {
+                        (_, None) => ink,
+                        (Some(style), Some(to)) if op == "citation" || to.family == "tex-bib" => {
+                            style.cite
+                        }
+                        (Some(_), _) if toc => ink,
+                        (Some(style), _) => style.link,
+                        (None, _) => layout.link_ink().unwrap_or(ink),
                     };
-                    p.reference(&text, ref_face, size, target.paragraph);
+                    p.set_ink(color);
+                    if let Some(class) = &article {
+                        class.text(p, &text, face, size, target.map(|to| to.paragraph));
+                    } else if let Some(to) = target {
+                        p.reference(&text, ref_face, size, to.paragraph);
+                    } else {
+                        p.styled_text(&text, ref_face, size);
+                    }
                 }
             } else if let Some(text) = line
                 .strip_prefix("text ")

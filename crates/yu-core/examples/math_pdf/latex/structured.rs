@@ -293,6 +293,61 @@ impl Structure {
         out
     }
 
+    // Map a source counter onto the declaration that owns it in the
+    // exported document. This can be "theorem" even if Yu calls it "thm".
+    // Neither the key nor a user-supplied option is a TeX control name.
+    pub(super) fn cleveref(
+        &self,
+        out: &mut String,
+        names: &super::super::scene::references::names::Names,
+    ) -> Result<(), String> {
+        use super::super::scene::references::names::{capital, counter};
+        let options: Vec<_> = [
+            (names.linked, "nameinlink"),
+            (names.capitalize, "capitalise"),
+            (names.full, "noabbrev"),
+            (names.unsorted && names.uncompressed, "nosort"),
+            (names.unsorted && !names.uncompressed, "compress"),
+            (!names.unsorted && names.uncompressed, "sort"),
+        ]
+        .into_iter()
+        .filter_map(|(on, key)| on.then_some(key))
+        .collect();
+        out.push_str(r"\usepackage");
+        if !options.is_empty() {
+            write!(out, "[{}]", options.join(",")).unwrap();
+        }
+        out.push_str("{cleveref}\n");
+        let statements = self.ordered();
+        for (key, (one, many)) in &names.entries {
+            let env = match key.as_str() {
+                kind @ ("chapter" | "section" | "subsection" | "subsubsection" | "equation"
+                | "figure" | "table" | "part") => kind,
+                _ => {
+                    let Some(owner) = statements.iter().find(|s| counter(&s.family) == key) else {
+                        continue;
+                    };
+                    &owner.name
+                }
+            };
+            writeln!(
+                out,
+                r"\crefname{{{env}}}{{{}}}{{{}}}",
+                escape(one)?,
+                escape(many)?
+            )
+            .unwrap();
+            writeln!(
+                out,
+                r"\Crefname{{{env}}}{{{}}}{{{}}}",
+                escape(&capital(one))?,
+                escape(&capital(many))?
+            )
+            .unwrap();
+        }
+        Ok(())
+    }
+
     pub(super) fn declare(&self, out: &mut String, class: Class) -> Result<(), String> {
         self.styles.declare(out);
         if let Some((caption, bold)) = &self.proof

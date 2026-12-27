@@ -1604,8 +1604,10 @@ pub fn layout_book_deferred<T: BookTarget>(
                 }
                 let skip = runs
                     .links
-                    .partition_point(|(range, _)| range.end <= row.glyphs.start);
-                for (range, target) in &runs.links[skip..] {
+                    .partition_point(|link| link.glyphs.end <= row.glyphs.start);
+                for link in &runs.links[skip..] {
+                    let range = &link.glyphs;
+                    let target = &link.target;
                     if range.start >= row.glyphs.end {
                         break;
                     }
@@ -1618,6 +1620,12 @@ pub fn layout_book_deferred<T: BookTarget>(
                     }
                     let left = x(range.start.max(row.glyphs.start));
                     let mut right = x(range.end.min(row.glyphs.end));
+                    if range.end <= row.glyphs.end && link.trailing > 0 {
+                        let edge = right - link.trailing as f32 * diagram_scale * geo.scale;
+                        if edge > left {
+                            right = edge;
+                        }
+                    }
                     // Only the reserved page number is shifted. The text
                     // link ends before the dot leaders that fill the gap.
                     if shift > 0. && range.end + 1 == end {

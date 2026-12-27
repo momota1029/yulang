@@ -1200,7 +1200,11 @@ impl Layout {
             if b.hanging {
                 p.block.indent = 0;
             } else if matches!(b.role, Role::Body | Role::SummaryColumn) && p.block.indent > 0 {
+                // An equation ending a theorem belongs to its trivlist.
+                // The next body paragraph starts outside the theorem,
+                // even when the source has no intervening blank line.
                 let flush = !b.new_par
+                    && !b.after_statement
                     && b.after_proof.is_none()
                     && (matches!(last, Some(Role::Display | Role::Entry))
                         || js.xe == 0 && last == Some(Role::Summary))
