@@ -395,6 +395,30 @@ $p";
 }
 
 #[test]
+fn dynamic_any_inferred_cells_use_the_source_type_even_for_homogeneous_values() {
+    let src = r#"my p:list any=[1,2]
+my $q=p
+&q[0]=false
+p
+$q
+our replace(xs:list any)={my $s=xs; &s[0]="ok"; $s}
+replace [..(1..3)]"#;
+    assert_eq!(
+        run(src).0,
+        ["()", "[1, 2]", "[false, 2]", r#"["ok", 2, 3]"#]
+    );
+    let init = "my p:list any=[1,2]\n";
+    for bad in [
+        "my $q=p\n$q[0]+1",
+        "my alias=p\nmy $q=alias\n$q[1]+1",
+        "my $q=p\nmy a:list int=[1]\n&q=a",
+        "my $q:list int=p\n$q",
+    ] {
+        assert!(compile(&format!("{init}{bad}")).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn reference_update_preserves_alias_and_checks_both_index_bounds() {
     assert_eq!(
         search(

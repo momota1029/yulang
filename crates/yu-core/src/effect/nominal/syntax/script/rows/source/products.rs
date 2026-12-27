@@ -866,19 +866,28 @@ impl Source<'_, '_> {
         now: Id,
         slots: &mut HashMap<String, Id>,
     ) {
-        if let Ok([head, ann]) = children(pat, [K::IdentifierPattern, K::PatternTypeAnnotation]) {
-            // A top-level $ binding has a sigil token, not a plain
-            // identifier. Give its initializer the same element demand
-            // as a local reference, without exporting an immutable name.
-            if let Ok(ty) = one(&ann, K::TypeExpression)
-                && tokens(&head)
-                    .next()
-                    .is_some_and(|t| t.kind() == K::SigilIdentifier && t.text().starts_with('$'))
-                && self.d.top_list_annotation(&ty)
-            {
-                self.ascribe(value, &ty);
-                return;
+        // A $ binding has a sigil token and exports no immutable name.
+        // Check an explicit list annotation in both directions. For an
+        // alias or a call, retain its solved center for cell allocation.
+        if let Some(head) = pat.first_child()
+            && head.kind() == K::IdentifierPattern
+            && tokens(&head)
+                .next()
+                .is_some_and(|t| t.kind() == K::SigilIdentifier && t.text().starts_with('$'))
+        {
+            if let Some(ann) = head.next_sibling() {
+                if ann.kind() == K::PatternTypeAnnotation
+                    && let Ok(ty) = one(&ann, K::TypeExpression)
+                    && self.d.is_list_annotation(&ty)
+                {
+                    self.ascribe(value, &ty);
+                }
+            } else {
+                self.g.list_constructions.push((head, value));
             }
+            return;
+        }
+        if let Ok([head, ann]) = children(pat, [K::IdentifierPattern, K::PatternTypeAnnotation]) {
             if let Ok(ty) = one(&ann, K::TypeExpression)
                 && let Ok(name) = identifier(&head)
             {

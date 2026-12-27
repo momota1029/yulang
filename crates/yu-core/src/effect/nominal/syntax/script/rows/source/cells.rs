@@ -114,6 +114,7 @@ impl Source<'_, '_> {
             self.g.flow(value, center);
             // A declared annotation already chooses its own layout.
             self.g.column_cell(head, center, value, env);
+            self.g.list_constructions.push((head.clone(), center));
             center
         };
         members::local(self.d, self.g, head, center);

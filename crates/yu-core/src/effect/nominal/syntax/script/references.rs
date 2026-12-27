@@ -452,11 +452,16 @@ impl Driver<'_> {
         };
         // Allocate the solved row width before the first read, even
         // when no iteration executes. A computed list keeps its slots.
-        let (shape, pending) = self.cell_columns(env, site, value, annotation);
-        let slots = if annotation.is_some_and(|ty| self.top_list_annotation(ty))
+        let top_list = annotation.is_some_and(|ty| self.top_list_annotation(ty))
+            || self.decisions.top_lists.get(site) == Some(&rows::AnyPosition::Item)
             || matches!(value, Data::Segments(_))
-            || matches!(value, Data::List(xs) if xs.top == Some(rows::AnyPosition::Item))
-        {
+            || matches!(value, Data::List(xs) if xs.top == Some(rows::AnyPosition::Item));
+        let (shape, pending) = if top_list {
+            (None, None)
+        } else {
+            self.cell_columns(env, site, value, annotation)
+        };
+        let slots = if top_list {
             self.boxed_list_cell(value, site)?
         } else if let Some(shape) = shape {
             // Preserve nonempty tag and length columns. Only a literal
