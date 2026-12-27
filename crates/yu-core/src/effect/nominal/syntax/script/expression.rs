@@ -142,7 +142,11 @@ impl Driver<'_> {
     }
 
     pub(super) fn expr(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let mut value = self.emit_expression(env, n)?;
+        let value = self.emit_expression(env, n)?;
+        self.finish_expression(env, n, value)
+    }
+
+    fn finish_expression(&mut self, env: &Env, n: &Node, mut value: Data) -> Check<Data> {
         if let Some(to) = self.decisions.construction_casts.get(n).cloned() {
             value = self.construct_element(value, &to, n)?;
         }
@@ -414,25 +418,29 @@ impl Driver<'_> {
                 if let Some(owner) = self.local_constructor(env.position, name, n)? {
                     return self.construct_shape(env, owner.to_owned(), &mut &[][..], n);
                 }
-                if let Some(value) = self.nonlocal_value(env, name, n)? {
-                    return self.force_argument(env, value);
-                }
-                if self.shapes.get(name).is_some_and(|s| s.ordered.is_empty()) {
-                    return self.construct_shape(env, name.to_owned(), &mut &[][..], n);
-                }
-                if self.lib.standard_entry
-                    && let Some(f) = dense::Function::lookup(name)
-                    && self.types_at(n).resolve(n, None)?.is_none()
-                {
-                    return Ok(Data::Numeric(f));
-                }
-                let key = self
-                    .types_at(n)
-                    .resolve(n, None)?
-                    .ok_or_else(|| error(n, Cause::Unknown(name.to_owned())))?;
-                Ok(Data::Symbol(Tag::Enum(key), None))
+                self.emit_nonlocal_name(env, name, n)
             }
         }
+    }
+
+    fn emit_nonlocal_name(&mut self, env: &mut Env, name: &str, n: &Node) -> Check<Data> {
+        if let Some(value) = self.nonlocal_value(env, name, n)? {
+            return self.force_argument(env, value);
+        }
+        if self.shapes.get(name).is_some_and(|s| s.ordered.is_empty()) {
+            return self.construct_shape(env, name.to_owned(), &mut &[][..], n);
+        }
+        if self.lib.standard_entry
+            && let Some(f) = dense::Function::lookup(name)
+            && self.types_at(n).resolve(n, None)?.is_none()
+        {
+            return Ok(Data::Numeric(f));
+        }
+        let key = self
+            .types_at(n)
+            .resolve(n, None)?
+            .ok_or_else(|| error(n, Cause::Unknown(name.to_owned())))?;
+        Ok(Data::Symbol(Tag::Enum(key), None))
     }
 
     // Parsed and cached chains have the same shape. Walk either in place
@@ -1378,6 +1386,14 @@ impl Driver<'_> {
                 && self.lookup_global(env, name, first)?.is_none()
             {
                 self.construct_shape(env, head.into_owned(), &mut rest, site)?
+            } else if matches!(head, std::borrow::Cow::Borrowed(_))
+                && !matches!(name, "true" | "false" | "ok" | "err")
+                && env.marker.as_ref().is_none_or(|(site, _)| site != first)
+            {
+                // The local and constructor lookups above both missed.
+                // Finish the head at its own site, including casts and CPS capture.
+                let value = self.emit_nonlocal_name(env, name, first)?;
+                self.finish_expression(env, first, value)?
             } else {
                 self.expr(env, first)?
             }
