@@ -1694,6 +1694,8 @@ run_cmd do
 -- Overlapping register windows and multiple shots
 #print axioms Yulang.DeferredRegisters.parked_valid
 #print axioms Yulang.DeferredRegisters.replay
+#print axioms Yulang.DeferredRegisters.rewind_valid
+#print axioms Yulang.DeferredRegisters.rewind_replay
 #print axioms Yulang.DeferredRegisters.materialize_exact
 #print axioms Yulang.DeferredRegisters.step_exact
 #print axioms Yulang.DeferredRegisters.transfer_exact

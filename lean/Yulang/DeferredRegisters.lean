@@ -59,6 +59,52 @@ theorem replay {w : Span} {original live : Cells α} {undo : Log α}
     · exact clean i (by assumption) mem
     · rfl
 
+/-- Drop the middle capture of the same span. A key changed on both
+sides of that capture must keep the older first write. -/
+def rewind (older younger : Log α) : Log α :=
+  older ++ younger.filter (fun p => decide (p.1 ∉ older.map Prod.fst))
+
+theorem rewind_valid {w : Span} {original middle live : Cells α} {older younger : Log α}
+    (first : Valid w original ⟨middle, .sparse older⟩)
+    (second : Valid w middle ⟨live, .sparse younger⟩) :
+    Valid w original ⟨live, .sparse (rewind older younger)⟩ := by
+  obtain ⟨unique, values, clean⟩ := first
+  obtain ⟨unique', values', clean'⟩ := second
+  refine ⟨?_, ?_, ?_⟩
+  · rw [rewind, List.map_append, List.nodup_append]
+    refine ⟨unique, unique'.sublist (List.filter_sublist.map _), ?_⟩
+    intro i old j new eq
+    obtain ⟨p, kept, rfl⟩ := List.mem_map.mp new
+    exact (of_decide_eq_true (List.mem_filter.mp kept).2) (eq ▸ old)
+  · intro p mem
+    rcases List.mem_append.mp mem with old | new
+    · exact values p old
+    obtain ⟨hit, miss⟩ := List.mem_filter.mp new
+    obtain ⟨inside, atMiddle⟩ := values' p hit
+    exact ⟨inside, atMiddle.trans (clean _ inside (of_decide_eq_true miss))⟩
+  · intro i inside miss
+    rw [rewind, List.map_append, List.mem_append, not_or] at miss
+    have unchanged : i ∉ younger.map Prod.fst := by
+      intro hit
+      obtain ⟨p, mem, rfl⟩ := List.mem_map.mp hit
+      exact miss.2 (List.mem_map.mpr
+        ⟨p, List.mem_filter.mpr ⟨mem, decide_eq_true miss.1⟩, rfl⟩)
+    exact (clean' i inside unchanged).trans (clean i inside miss.1)
+
+theorem rewind_replay {w : Span} {original middle live : Cells α} {older younger : Log α}
+    (first : Valid w original ⟨middle, .sparse older⟩)
+    (second : Valid w middle ⟨live, .sparse younger⟩) :
+    writes live (rewind older younger) = writes (writes live younger) older := by
+  rw [replay (rewind_valid first second), replay second]
+  have valid : Valid w original ⟨ScriptFair.restore w.owns middle live, .sparse older⟩ := by
+    obtain ⟨unique, values, clean⟩ := first
+    refine ⟨unique, values, ?_⟩
+    intro i inside miss
+    simpa [ScriptFair.restore, inside] using clean i inside miss
+  rw [replay valid]
+  funext i
+  cases h : w.owns i <;> simp [ScriptFair.restore, h]
+
 def materialize (w : Span) (s : State α) : Snapshot α :=
   match s.saved with
   | .dense snap => snap
