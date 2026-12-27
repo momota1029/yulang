@@ -642,6 +642,46 @@ fn repeated_formula_runs_keep_each_site_and_intervening_computation() {
 }
 
 #[test]
+fn short_mixed_paragraphs_keep_independent_sites_across_edits_and_local_styles() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let book = Book::new("inline-siblings");
+            let entry = book.0.join("main.yu");
+            let mut session = ManuscriptSession::new(&entry, "paper", "site");
+            let prefix = "use std::mark::format::*\nuse std::mark::typeset::*\n\
+                use std::mark::article::*\nuse std::mark::print::*\n\
+                my echo s = { say \"side\"; s }\n\
+                write_article manuscript::get()\n\n...\n\n";
+            for (revision, word) in ["word", "長い本文", "word"].into_iter().enumerate() {
+                let mut source = prefix.to_string();
+                for i in 0..12 {
+                    // Each text/math pair shares a dictionary with its
+                    // siblings. The embedded call is always evaluated.
+                    source.push_str(&format!("Row {i} $ {i} $ \\echo(\"item\") {word}.\n\n"));
+                    if i == 6 {
+                        source.push_str("\\strong[bold $a$ and $b$.]\n\n$$a=b$$\n\n");
+                    }
+                }
+                let (script, reused) = session.compile(source.as_str().into(), |_| {}).unwrap();
+                assert_eq!(reused, revision > 0);
+                let cold = Prelude::standard()
+                    .unwrap()
+                    .compile_with_render_sites(source.as_str().into(), &entry, "paper", "site")
+                    .unwrap();
+                let args = &["--html".into()];
+                let actual = output(script, args);
+                assert_eq!(actual, output(&cold, args));
+                assert_eq!(actual.matches("side\n").count(), 12);
+                assert!(script.control_words() < cold.control_words());
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn printing_prose_once_shares_code_and_preserves_fixed_blocks() {
     std::thread::Builder::new()
         .stack_size(32 << 20)

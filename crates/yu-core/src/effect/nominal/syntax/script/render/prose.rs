@@ -39,6 +39,7 @@ impl Driver<'_> {
         })?;
         if !ps.is_empty() {
             let mut runs = document::FormulaRuns::new(self, n, format.owner(), &ps);
+            let mut shared = document::InlineBodies::for_blocks(self, format.owner(), &ps);
             let dispatch = self.steps.len();
             self.steps.push(Step::Jump(usize::MAX));
             let mut targets = Vec::with_capacity(ps.len() + 1);
@@ -50,11 +51,15 @@ impl Driver<'_> {
                     d.write(&Data::Scalar(Base::Int, index.clone()), next, n)
                 };
                 let draw = |d: &mut Self| {
-                    let item = d.draw_run(env, n, &format, Drawing::Full(p.into()))?;
+                    let item =
+                        d.draw_run(env, n, &format, Drawing::Full(p.into()), shared.as_mut())?;
                     d.append_block(n, &format, &blocks, item)
                 };
                 let target = runs.target(self, i, head, advance, draw)?;
                 self.steps.push(Step::Jump(target));
+            }
+            if let Some(bodies) = shared {
+                bodies.finish(self);
             }
             targets.push(self.steps.len());
             self.steps[dispatch] = Step::Switch {

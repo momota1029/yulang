@@ -424,7 +424,7 @@ impl Driver<'_> {
             .as_ref()
             .and_then(|c| c.path(self, &format, n));
         if let Some(path) = path {
-            return self.draw_run(env, n, &format, Drawing::Splice(path));
+            return self.draw_run(env, n, &format, Drawing::Splice(path), None);
         }
         match yumark::plan(n)? {
             yumark::Plan::Scoped(steps) => {
@@ -444,6 +444,7 @@ impl Driver<'_> {
                             n,
                             &format,
                             Drawing::Full(p.into()),
+                            None,
                         )?),
                     }
                 }
@@ -452,7 +453,7 @@ impl Driver<'_> {
                 }
                 self.pack_blocks(env, n, format.value, items)
             }
-            yumark::Plan::Single(plan) => self.draw_run(env, n, &format, Drawing::Full(plan)),
+            yumark::Plan::Single(plan) => self.draw_run(env, n, &format, Drawing::Full(plan), None),
             yumark::Plan::Blocks(ps) => self.draw_blocks(env, n, format, ps),
         }
     }
@@ -468,8 +469,12 @@ impl Driver<'_> {
             return self.draw_segments(env, n, format, ps, &gaps);
         }
         let mut items = Vec::with_capacity(ps.len());
+        let mut shared = document::InlineBodies::for_blocks(self, format.owner(), &ps);
         for p in ps {
-            items.push(self.draw_run(env, n, &format, Drawing::Full(p.into()))?);
+            items.push(self.draw_run(env, n, &format, Drawing::Full(p.into()), shared.as_mut())?);
+        }
+        if let Some(bodies) = shared {
+            bodies.finish(self);
         }
         self.pack_blocks(env, n, format.value, items)
     }
@@ -554,6 +559,7 @@ impl Driver<'_> {
         n: &Node,
         format: &Format,
         drawing: Drawing,
+        shared: Option<&mut document::InlineBodies>,
     ) -> Check<Data> {
         let (method, count, paragraph) = match &drawing {
             Drawing::Splice(p) => (
@@ -585,7 +591,14 @@ impl Driver<'_> {
             }
             c.start(self, format, n, count)
         });
-        let mut bodies = document::InlineBodies::for_run(self, format.owner(), method, count);
+        let mut local = if shared.is_none() {
+            document::InlineBodies::for_run(self, format.owner(), method, count)
+        } else {
+            None
+        };
+        let mut bodies = shared
+            .filter(|_| method == "render_inline")
+            .or(local.as_mut());
         let mut visit = |event: Visit<'_>| {
             let step = match event {
                 Visit::Step(step) => step,
@@ -704,7 +717,7 @@ impl Driver<'_> {
                 yumark::fold_inline(&plan.leaves, |step| visit(Visit::Step(step)))
             }
         };
-        if let Some(bodies) = bodies {
+        if let Some(bodies) = local {
             bodies.finish(self);
         }
         self.render_code = cache;
