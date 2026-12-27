@@ -153,10 +153,7 @@ impl Graph {
             &self.variants,
         );
         if shapes
-            .close_stream(
-                self.pending.iter().copied().filter(|&(_, t)| !joins[t]),
-                &self.spreads,
-            )
+            .probe_joins(&self.pending, &joins, &self.spreads)
             .is_none()
         {
             // Leave genuine incompatible demands to the usual diagnostic.
@@ -270,7 +267,10 @@ impl Graph {
             .enumerate()
             .filter_map(|(i, &mixed)| mixed.then_some(i))
             .collect();
-        if seeds.is_empty() {
+        // Both supplied_tree and relation above are bounded by depth
+        // and the work budget even for cyclic equations. Validate the
+        // skeleton before a proposed split can affect the original graph.
+        if seeds.is_empty() || shapes.acyclic().is_none() {
             return;
         }
         let mut separate = vec![false; self.ports.len()];
@@ -374,6 +374,26 @@ mod tests {
         let a = tuple(g, 1);
         let b = tuple(g, 2);
         (a, b, g.join_branch_values(a, b))
+    }
+
+    #[test]
+    fn a_cycle_disqualifies_an_otherwise_separable_arity_join() {
+        let mut g = Graph::default();
+        let (a, b, out) = joined(&mut g);
+        let mut independent = g.clone();
+        independent.split_fixed_product_joins();
+        assert_eq!(independent.product_bounds[&out], [a, b]);
+
+        // The cut graph has a separate cycle through an arrow input.
+        let input = g.port();
+        let output = g.port();
+        let row = g.row();
+        let arrow = g.arrow(input, output, row);
+        g.flow(arrow, input);
+        let before = g.pending.clone();
+        g.split_fixed_product_joins();
+        assert_eq!(g.pending, before);
+        assert!(g.product_bounds.is_empty());
     }
 
     #[test]

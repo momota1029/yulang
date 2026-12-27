@@ -161,6 +161,10 @@ impl Classes {
         }
     }
 
+    pub(super) fn unstructured(&self, i: Id) -> bool {
+        matches!(self.shape[self.parent[i]], Shape::Unknown)
+    }
+
     pub fn product(&self, i: Id) -> Option<&Product<Id>> {
         match self.shape[self.parent[i]] {
             Shape::Product(slot) => Some(self.fields(slot)),
@@ -229,7 +233,34 @@ impl Classes {
         Some(())
     }
 
+    // A join probe only inspects heads until it has a possible cut.
+    // Keep the same child queue and spread order, but allow the caller
+    // to discard the result before walking every path for cycles.
+    pub(super) fn probe_joins(
+        &mut self,
+        edges: &VecDeque<(Id, Id)>,
+        joins: &[bool],
+        spreads: &BTreeMap<Id, product::Spread<Id>>,
+    ) -> Option<()> {
+        let mut generated = VecDeque::new();
+        for &(s, t) in edges {
+            if !joins[t] {
+                self.merge(s, t, &mut generated)?;
+            }
+        }
+        self.unify(generated, spreads)
+    }
+
     pub fn close(
+        &mut self,
+        work: VecDeque<(Id, Id)>,
+        spreads: &BTreeMap<Id, product::Spread<Id>>,
+    ) -> Option<()> {
+        self.unify(work, spreads)?;
+        self.acyclic()
+    }
+
+    fn unify(
         &mut self,
         mut work: VecDeque<(Id, Id)>,
         spreads: &BTreeMap<Id, product::Spread<Id>>,
@@ -250,7 +281,7 @@ impl Classes {
                 break;
             }
         }
-        self.acyclic()
+        Some(())
     }
 
     fn relay(
@@ -349,7 +380,7 @@ impl Classes {
     // Only a compressed representative on the current path can close a
     // cycle. Skip leaves and completed children before suspending a head.
     // The common case (an arrow between two leaves) needs no iterator.
-    fn acyclic(&self) -> Option<()> {
+    pub(super) fn acyclic(&self) -> Option<()> {
         #[derive(Clone, Copy, PartialEq, Eq)]
         enum Mark {
             New,

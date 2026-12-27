@@ -148,7 +148,7 @@ impl Graph {
         let mut demanded = vec![false; self.ports.len()];
         for (i, p) in self.ports.iter().enumerate() {
             let root = shapes.representative(i);
-            if i == root && !matches!(shapes.head(i), shape::Shape::Unknown) {
+            if i == root && !shapes.unstructured(i) {
                 known[i] = true;
                 demanded[i] = true;
             } else {
@@ -230,20 +230,31 @@ impl Graph {
             &self.lists,
             &self.variants,
         );
-        let rest = self.pending.iter().copied().filter(|(_, t)| !joins[*t]);
-        if shapes.close_stream(rest, &self.spreads).is_none() {
-            // Preserve the original obligations for the diagnostic pass.
+        if shapes
+            .probe_joins(&self.pending, &joins, &self.spreads)
+            .is_none()
+        {
             return;
         }
-        // Every enum seed is itself demanded. A nominal lower bound
-        // can reach an undemanded join only by a first edge out of a
-        // seed class. Check after closure: even an unannotated source
-        // can acquire its head through an arrow's child equations.
-        if !self
-            .pending
-            .iter()
-            .any(|&(s, t)| joins[t] && (shapes.product(s).is_some() || shapes.variant(s).is_some()))
-        {
+        // A cut needs a product or nominal seed. It also needs a path
+        // from a structured class to an undemanded one. The first edge
+        // entering an unknown class witnesses the latter, even if a
+        // common enum head travels on through several aliases. The two
+        // witnesses need not be the same edge.
+        let mut seed = false;
+        let mut open = false;
+        for &(s, t) in &self.pending {
+            if joins[t] && !shapes.unstructured(s) {
+                seed |= shapes.product(s).is_some() || shapes.variant(s).is_some();
+                open |= shapes.unstructured(t);
+                if seed && open {
+                    break;
+                }
+            }
+        }
+        // Check cycles before any recursive field comparison. Leave
+        // conflicts and all original obligations to the diagnostic pass.
+        if !seed || !open || shapes.acyclic().is_none() {
             return;
         }
         let root = |id| shapes.representative(id);
@@ -288,7 +299,7 @@ impl Graph {
         // immediately. Keep it available to companion lookup. A
         // structured parameter can itself be the other alternative
         // (x | just x), so it needs a separate directed projection.
-        let atomic = |v| matches!(shapes.head(v), shape::Shape::Unknown);
+        let atomic = |v| shapes.unstructured(v);
         // Propagate the common head through nested and recursive
         // joins. A back edge by itself supplies no extra alternative.
         // Every alias has the same head. For an unstructured class
@@ -498,4 +509,35 @@ fn an_alias_can_supply_a_lower_or_demand_both_joins() {
     assert_eq!(g.product_bounds[&mid], [a, b]);
     assert_eq!(g.product_bounds[&out], [c]);
     assert_eq!(g.pending, [(mid, alias), (alias, out), (out, consumer)]);
+}
+
+#[test]
+fn a_nominal_cut_cannot_escape_a_cyclic_probe() {
+    let mut g = Graph::default();
+    let item = g.port();
+    let choice = g.variant(
+        Head {
+            owner: Nominal::Enum(0),
+            name: "choice".into(),
+            layout: None,
+        },
+        item,
+        true,
+    );
+    let scalar = g.literal(Bound::scalar(Base::Int));
+    let out = g.port();
+    g.flow(choice, out);
+    g.flow(scalar, out);
+
+    let mut valid = g.clone();
+    valid.split_join_bounds();
+    assert_eq!(valid.product_bounds[&out], [choice]);
+
+    let element = g.port();
+    let list = g.list(element, true);
+    g.flow(list, element);
+    let before = g.pending.clone();
+    g.split_join_bounds();
+    assert_eq!(g.pending, before);
+    assert!(g.product_bounds.is_empty());
 }
