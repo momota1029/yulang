@@ -90,7 +90,7 @@ impl Items {
         };
         let mut result = Self::new(values, owner);
         if self.top == other.top {
-            result.top = self.top;
+            result.top = self.top.clone();
         }
         if owner.is_some() {
             result.entry = self.entry;
@@ -101,7 +101,7 @@ impl Items {
     pub(in super::super) fn rebuild(&self, values: Vec<Data>) -> Self {
         let mut items = Self::new(values, self.owner);
         items.entry = self.entry;
-        items.top = self.top;
+        items.top = self.top.clone();
         items
     }
 }
@@ -229,18 +229,39 @@ impl Driver<'_> {
             index,
             targets: targets.into_boxed_slice(),
         };
-        match items.top {
+        match &items.top {
             None => self.join_produced_closures(producers, site),
             Some(rows::AnyPosition::Item) => self.join_produced_choices(producers, site),
             Some(rows::AnyPosition::ListElement) => {
                 let source = self.join_produced_choices(producers, site)?;
                 self.selected_list(source, site)
             }
-            Some(rows::AnyPosition::ProductField) => {
+            Some(rows::AnyPosition::ProductFields(paths)) => {
                 let Data::Choice(slot) = self.join_produced_choices(producers, site)? else {
                     return Err(mismatch(site));
                 };
-                self.dispatch(slot, site, |_, value| Ok(value))
+                self.dispatch(slot, site, |d, mut value| {
+                    // Packing only these fields prevents a merge of their
+                    // internal columns or record keys. Ordinary siblings
+                    // still share their typed registers.
+                    for path in paths.iter() {
+                        let mut field = &mut value;
+                        for key in path {
+                            field = match (field, key) {
+                                (Data::Tuple(xs), rows::Field::Index(i)) => {
+                                    Rc::make_mut(xs).get_mut(*i)
+                                }
+                                (Data::Record(_, xs), rows::Field::Name(k)) => {
+                                    Rc::make_mut(xs).get_mut(k)
+                                }
+                                _ => None,
+                            }
+                            .ok_or_else(|| mismatch(site))?;
+                        }
+                        *field = d.choice_value(field.clone(), site)?;
+                    }
+                    Ok(value)
+                })
             }
         }
     }

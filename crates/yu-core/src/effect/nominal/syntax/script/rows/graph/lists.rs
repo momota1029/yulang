@@ -133,6 +133,30 @@ impl Graph {
         marked
     }
 
+    // Carry field names and tuple positions, never this graph's ports,
+    // to the reader of a structural list. Bound shared path expansion.
+    fn top_paths(&self, root: Id, products: &PortSet) -> Option<AnyPosition> {
+        let mut remaining = TREE_LIMIT;
+        let mut work = vec![(root, Vec::new())];
+        let mut paths = Vec::new();
+        while let Some((id, path)) = work.pop() {
+            for (key, &child) in &self.products[&id] {
+                if !self.ports[child].top && !products.contains(&child) {
+                    continue;
+                }
+                remaining = remaining.checked_sub(1)?;
+                let mut next = path.clone();
+                next.push(key.clone());
+                if self.ports[child].top {
+                    paths.push(next);
+                } else {
+                    work.push((child, next));
+                }
+            }
+        }
+        Some(AnyPosition::ProductFields(paths.into()))
+    }
+
     // Only a solved invariant center licenses heterogeneous storage.
     // Seeing an unrelated any elsewhere in the file is insufficient.
     pub(in super::super) fn take_top_lists(&mut self) -> Vec<(Node, AnyPosition)> {
@@ -142,14 +166,16 @@ impl Graph {
                 .iter()
                 .filter_map(|(_, id)| self.lists.get(id).copied()),
         );
-        for (node, id) in self.list_constructions.drain(..) {
+        for (node, id) in std::mem::take(&mut self.list_constructions) {
             let Some(&item) = self.lists.get(&id) else {
                 continue;
             };
             if self.ports[item].top {
                 sites.push((node, AnyPosition::Item));
             } else if products.contains(&item) {
-                sites.push((node, AnyPosition::ProductField));
+                if let Some(plan) = self.top_paths(item, &products) {
+                    sites.push((node, plan));
+                }
             } else if self
                 .lists
                 .get(&item)

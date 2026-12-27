@@ -1224,6 +1224,41 @@ get [[1,(5,6)],[false,(7,8)]] 1 1"#;
 }
 
 #[test]
+fn explicit_any_fields_do_not_equate_the_shapes_of_their_producers() {
+    let src = r#"my a:list ((any,int),int)=[(((1,2),3),4),(((5,6,7),8),9)]
+a[0].0.0
+a[1].0.0
+my b:list {v:any,w:int}=[{v:[(1,2)],w:3,},{v:[true],w:7,}]
+b[1].v
+b[0].v
+b[0].w+b[1].w
+my c:list (any,int)=[({y:true,},3),({x:42,},6)]
+c[1].0
+c[0].0"#;
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        [
+            "(1, 2)",
+            "(5, 6, 7)",
+            "[true]",
+            "[(1, 2)]",
+            "10",
+            "{x: 42}",
+            "{y: true}"
+        ]
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my a:list (any,int)=[((1,2),3),((4,5,6),7)]\nmy b:(int,int)=a[0].0",
+        "my a:list (any,int)=[((1,2),3),((4,5,6),false)]",
+        "my a:(any,int)=((1,2),3)\nmy b:((int,int),int)=a",
+        "my a:{x:any}={x:1,}\nmy b:{x:int}=a",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn explicit_any_keeps_the_argument_computation_and_return_row() {
     let src = "our give(x:[_] any)=x
 our ignore(x:[_] any)=4

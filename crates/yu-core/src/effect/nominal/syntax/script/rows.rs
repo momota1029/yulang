@@ -52,10 +52,10 @@ pub(super) use graph::{ColumnPlan, PortableColumns};
 
 // Where the solver found any in an invariant list center. Only Item
 // allows arbitrary layouts for the entire element.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) enum AnyPosition {
     Item,
-    ProductField,
+    ProductFields(Rc<[Vec<Field>]>),
     ListElement,
 }
 

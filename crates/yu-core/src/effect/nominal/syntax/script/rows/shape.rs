@@ -20,6 +20,7 @@ pub(super) enum Shape<P = usize, V = usize> {
 #[derive(Clone)]
 pub(super) struct Classes {
     parent: Vec<Id>,
+    top: Vec<bool>,
     shape: Vec<Shape>,
     products: Vec<product::FieldPorts>,
     variants: Vec<(Head, Id)>,
@@ -79,10 +80,16 @@ impl Classes {
         }
         Self {
             parent: (0..shape.len()).collect(),
+            top: Vec::new(),
             shape,
             products: fields,
             variants: heads,
         }
+    }
+
+    pub fn with_top_fields(mut self, fields: impl Iterator<Item = bool>) -> Self {
+        self.top.extend(fields);
+        self
     }
 
     pub fn len(&self) -> usize {
@@ -295,7 +302,19 @@ impl Classes {
                 } else {
                     for (key, &v) in &right {
                         if let Some(&u) = left.get(key) {
-                            work.push_back((u, v));
+                            // As in Width::align, a fixed any field imposes
+                            // no shared payload shape. Retain that field in
+                            // the class so later producers stay independent.
+                            // Value flow in the other direction still goes
+                            // through the original ports in Width.
+                            if self.top.get(u) == Some(&true) {
+                                continue;
+                            }
+                            if self.top.get(v) == Some(&true) {
+                                left.edit().insert(key.clone(), v);
+                            } else {
+                                work.push_back((u, v));
+                            }
                         } else {
                             left.edit().insert(key.clone(), v);
                         }

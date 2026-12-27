@@ -1144,12 +1144,17 @@ impl Graph {
     }
 
     fn initial_shapes(&self) -> shape::Classes {
-        shape::Classes::new(
+        let shapes = shape::Classes::new(
             self.ports.iter().map(|p| p.arrow),
             &self.products,
             &self.lists,
             &self.variants,
-        )
+        );
+        if self.has_top {
+            shapes.with_top_fields(self.ports.iter().map(|p| p.top))
+        } else {
+            shapes
+        }
     }
 
     // None denotes an unsupported skeleton. A scalar contradiction is
