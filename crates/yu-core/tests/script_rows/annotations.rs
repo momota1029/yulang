@@ -1059,6 +1059,58 @@ $count";
 }
 
 #[test]
+fn explicit_any_chooses_only_the_live_list_and_its_layout() {
+    let src = r#"our pick(b:bool):list any=if b: [{say "left"; (1,2)}] else: [{say "right"; true},false]
+my a=pick true
+my b=pick false
+a
+b
+builtin::length a
+builtin::length b
+a[0]
+b[1]
+a + b
+[..b, ..a]"#;
+    check(src, &[("pick", "bool -> [out] list any")]);
+    let mut out = Vec::new();
+    assert_eq!(
+        compile(src).run(&mut out, 256).unwrap(),
+        [
+            "[(1, 2)]",
+            "[true, false]",
+            "1",
+            "2",
+            "(1, 2)",
+            "false",
+            "[(1, 2), true, false]",
+            "[true, false, (1, 2)]"
+        ]
+    );
+    assert_eq!(out, b"left\nright\n");
+}
+
+#[test]
+fn explicit_any_joins_dynamic_lists_without_narrowing_their_items() {
+    let src = "our make(n:int):list any=if n>1: [..(1..n),(3,4)] elsif n>0: [true] else: [{v:5,}]
+make 2
+make 1
+make 0";
+    check(src, &[("make", "int -> list any")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["[1, 2, (3, 4)]", "[true]", "[{v: 5}]"]
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my xs:list any=if true: [(1,2)] else: [false]\nxs[0].0",
+        "my xs:list any=if false: [(1,2)] else: [false]\nmy x:bool=xs[0]",
+        "my a:list (int,int)=[(1,2)]\nmy b:list bool=[true]\nmy c:list any=if false: a else: b",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn explicit_any_keeps_the_argument_computation_and_return_row() {
     let src = "our give(x:[_] any)=x
 our ignore(x:[_] any)=4

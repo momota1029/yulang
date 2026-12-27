@@ -96,16 +96,7 @@ impl Driver<'_> {
                 Some(self.unless(Data::Scalar(Base::Bool, test), site)?)
             };
             let offset = Expr::Binary(Op::Sub, Box::new(key.clone()), Box::new(base));
-            let value = match &part.source {
-                Data::Sequence(xs) if walk => self.list_step(*xs, offset),
-                Data::Sequence(xs) => self.list_index(*xs, offset),
-                Data::Columns(xs) => {
-                    let local = self.slot(offset);
-                    xs.read(self, local, walk, site)?
-                }
-                Data::List(xs) => self.index_items(xs, offset, site)?,
-                _ => return Err(mismatch(site)),
-            };
+            let value = self.read_run(&part.source, offset, walk, site)?;
             producers.push((Some(self.steps.len()), value));
             self.steps.push(Step::Jump(usize::MAX));
             if let Some(at) = skip {
@@ -114,6 +105,51 @@ impl Driver<'_> {
             base = end;
         }
         self.join_produced_choices(producers, site)
+    }
+
+    fn read_run(&mut self, source: &Data, offset: Expr, walk: bool, site: &Node) -> Check<Data> {
+        match source {
+            Data::Sequence(xs) if walk => Ok(self.list_step(*xs, offset)),
+            Data::Sequence(xs) => Ok(self.list_index(*xs, offset)),
+            Data::Columns(xs) => {
+                let local = self.slot(offset);
+                xs.read(self, local, walk, site)
+            }
+            Data::List(xs) => self.index_items(xs, offset, site),
+            Data::Segments(xs) => self.segment_item(xs, offset, true, site),
+            Data::Choice(slot) => self.dispatch(*slot, site, |d, value| {
+                let item = d.read_run(&value, offset.clone(), walk, site)?;
+                d.choice_value(item, site)
+            }),
+            _ => Err(mismatch(site)),
+        }
+    }
+
+    pub(in super::super) fn select_segments(
+        &mut self,
+        branch: usize,
+        yes: Data,
+        no: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        let source = self.choose_list(branch, yes, no, site)?;
+        let Data::Choice(slot) = source else {
+            return Err(mismatch(site));
+        };
+        let size = self.dispatch(slot, site, |d, value| {
+            let len = match &value {
+                Data::Segments(xs) => length(xs),
+                Data::List(xs) => number(xs.len()),
+                _ => {
+                    let first =
+                        arrays::Uses::sequence_register(&value).ok_or_else(|| mismatch(site))?;
+                    d.list_length(first)
+                }
+            };
+            Ok(Data::Scalar(Base::Int, len))
+        })?;
+        let end = self.slot(size.require(Base::Int, site)?);
+        Ok(Data::Segments(Rc::new([Segment { source, end }])))
     }
 
     pub(in super::super) fn render_segments(

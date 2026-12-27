@@ -226,6 +226,14 @@ impl Driver<'_> {
         {
             return self.join_boxed(branch, yes, no, site);
         }
+        if yes.is_sequence()
+            && no.is_sequence()
+            && self.decisions.top_lists.contains(site)
+            && !matches!((&yes, &no), (Data::Sequence(_), Data::Sequence(_)))
+            && !matches!((&yes, &no), (Data::Columns(a), Data::Columns(b)) if a.shape == b.shape)
+        {
+            return self.select_segments(branch, yes, no, site);
+        }
         if yes.needs_choice(&no) {
             return self.join_choice(branch, yes, no, site);
         }

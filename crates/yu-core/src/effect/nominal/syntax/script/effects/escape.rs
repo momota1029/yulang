@@ -58,6 +58,25 @@ impl Driver<'_> {
         self.join_packed(branch, yes, no, site, &|d, v| d.choice_port(v, site))
     }
 
+    // An invariant list of any need not have a common physical layout.
+    // Freeze only the selected list, retaining its own column registers.
+    pub(in super::super) fn choose_list(
+        &mut self,
+        branch: usize,
+        yes: Data,
+        no: Data,
+        site: &Node,
+    ) -> Check<Data> {
+        self.join_packed(branch, yes, no, site, &|d, mut value| {
+            let layout = Self::layout_at(None, &mut value, site)?;
+            Ok(Port::Choice(d.pack_value(value, layout)))
+        })
+    }
+
+    pub(in super::super) fn choice_value(&mut self, value: Data, site: &Node) -> Check<Data> {
+        Ok(self.choice_port(value, site)?.data(None))
+    }
+
     fn choice_port(&mut self, value: Data, site: &Node) -> Check<Port> {
         if matches!(&value, Data::Tuple(xs) if xs.is_empty()) {
             return Ok(Port::Choice(self.pack_value(value, Vec::new())));
