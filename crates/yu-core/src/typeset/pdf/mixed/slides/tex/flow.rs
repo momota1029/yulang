@@ -838,6 +838,7 @@ impl Cursor {
                 r.baseline.saturating_sub(baseline),
                 next_pitch,
             );
+            self.base += r.extra;
             if let Some(v) = shrink.get_mut(r.paragraph) {
                 *v = self.shrink;
             }

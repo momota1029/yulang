@@ -505,6 +505,9 @@ pub(in super::super::super) fn fit(
                         }
                     }
                     p.composition.quad *= ratio;
+                    for (_, gap) in &mut p.slide_skips {
+                        *gap = (*gap as f32 * ratio).round() as u32;
+                    }
                     if let Some(style) = p.slide_format.as_mut() {
                         style.hang *= ratio;
                         if let Some(side) = p.composition.side.as_mut() {

@@ -412,6 +412,15 @@ fn with_images(
                     Ok(())
                 })?;
             }
+            "glue" if open.is_some() && value.starts_with("after-line ") => {
+                let gap = super::scene::after_line(value).ok_or_else(fail)?;
+                write!(
+                    out,
+                    "<span style='display:inline-block;height:calc(1lh + {:.3}pt);vertical-align:top'></span>",
+                    f64::from(gap) / 1000.
+                )
+                .unwrap();
+            }
             "glue" if open.is_some() && value.starts_with("rule ") => {
                 let rule = super::scene::rule::Rule::read(value).ok_or_else(fail)?;
                 let [r, g, b] = ink;

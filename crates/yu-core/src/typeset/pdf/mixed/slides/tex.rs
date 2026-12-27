@@ -124,6 +124,12 @@ impl Paragraph {
         self.slide_alignment = Some(super::super::SlideAlignment { first, jot });
     }
 
+    /// Extra space in PDF millipoints below the current line, independent
+    /// of the line's own ink and its minimum distance to the next baseline.
+    pub fn slide_after_line(&mut self, gap: u32) {
+        self.slide_skips.push((self.byte_len(), gap));
+    }
+
     pub fn slide_format(
         &mut self,
         spec: &str,

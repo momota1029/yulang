@@ -158,6 +158,9 @@ struct Piece<'a> {
 fn length(part: &Span, line: &SlideLine, start: usize) -> Option<usize> {
     match part.kind {
         "text" if !part.family.starts_with("tex-missing-") => Some(part.text.len()),
+        // The row baselines already include \vadjust, which consumes
+        // neither a glyph nor a placeholder in the measured text.
+        "glue" if super::super::super::scene::after_line(&part.text).is_some() => Some(0),
         "glue" => Some('\u{fffc}'.len_utf8()),
         "inline" => {
             // The line breaker represents one formula with several adjacent

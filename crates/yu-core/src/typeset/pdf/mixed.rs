@@ -254,6 +254,8 @@ pub struct Paragraph {
     pub slide: Option<Box<Slide>>,
     slide_counter: Option<slides::Counter>,
     slide_breaks: Option<Box<slides::Breaks>>,
+    // Additional space after the line containing each UTF-8 boundary.
+    slide_skips: Vec<(usize, u32)>,
     slide_format: Option<slides::Format>,
     // Extra alignment spacing in thousandths of a TeX point.
     slide_alignment: Option<SlideAlignment>,

@@ -682,6 +682,10 @@ fn inline_fragment(
         )?,
         "inline" if index.heading => math::heading(data)?,
         "inline" => format!("$ {} $", math::formula(data)?),
+        "glue" if data.starts_with("after-line ") => {
+            let n = super::scene::after_line(data).ok_or("invalid line skip")?;
+            format!(r"\vadjust{{\vskip {:.3}bp}}", f64::from(n) / 1000.)
+        }
         "glue" if data.starts_with("rule ") => super::scene::rule::Rule::read(data)
             .ok_or("invalid inline rule")?
             .tex(),

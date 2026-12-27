@@ -744,6 +744,15 @@ pub(super) fn reflow<'a>(
     } else {
         super::glue::layout(p, index, g, em, &pieces, available, &slots, planned)?
     };
+    // Reflow associates each edited byte position with its actual line
+    // at the current scale. A skip at a break belongs to the preceding
+    // line. It has no width and must not affect line-breaking choices.
+    let mut skips = p
+        .slide_skips
+        .iter()
+        .filter(|_| p.slide.is_some())
+        .peekable();
+    let mut skipped = 0u64;
     for (line_no, line) in para.lines.iter().enumerate() {
         let room = available(line_no);
         let mut slack = (room - line.columns) as f32;
@@ -810,13 +819,19 @@ pub(super) fn reflow<'a>(
                 flow.put(up, down, line_no == 0, bands.get(line_no).copied(), full)
             })
             .transpose()?;
+        let baseline = band.map_or(0, |b| b.baseline) + skipped;
+        let mut below = 0u64;
+        while let Some(&(_, gap)) = skips.next_if(|&&(at, _)| at <= line.source.end) {
+            below += u64::from(gap);
+        }
+        skipped += below;
         rows.push(Row {
             table: None,
             paragraph: index,
             glyphs: a..b,
             up,
             down,
-            baseline: band.map_or(0, |b| b.baseline),
+            baseline,
             area: band.map(|b| (b.left, b.units)),
             // The first line of a hanging entry follows the preceding
             // entry on the same baseline grid, including a one-line work.
@@ -836,7 +851,13 @@ pub(super) fn reflow<'a>(
             inset,
             right: false,
             locked: line_no > 0 && p.keep_whole,
-            extra: 0,
+            // Only a skip after the last line remains to be added to
+            // the frame cursor. Others are part of the baseline deltas.
+            extra: if line_no + 1 == para.lines.len() {
+                below
+            } else {
+                0
+            },
         });
     }
     let count = u32::try_from(para.lines.len())

@@ -435,6 +435,12 @@ my named_skip(key:str,n:float) =
 pub smallskip() = named_skip "smallskip" 3.0
 pub medskip() = named_skip "medskip" 6.0
 pub bigskip() = named_skip "bigskip" 12.0
+// In horizontal mode TeX appends vertical space to the line containing
+// the command. This is a phrase so editing the paragraph can move it.
+pub after_line(points:float) =
+    if points < 0.001 or points > 64.0: builtin::abort "invalid space after line"
+    my data = "after-line "+mp(points*pt_unit)
+    phrase {items:[span {font:standard,kind:"glue",content:data,target:cite "" ""}],}
 pub new_par() = cue "new-par" ""
 // Keep each cover field as a rich fragment. An additional line of the
 // same field is a TeX line break. Its optional extra gap is in ex.

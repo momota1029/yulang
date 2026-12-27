@@ -157,6 +157,11 @@ pub struct Scene {
     pub columns: Option<Columns>,
 }
 
+pub(super) fn after_line(spec: &str) -> Option<u32> {
+    let n = spec.strip_prefix("after-line ")?.parse().ok()?;
+    (1..=64000).contains(&n).then_some(n)
+}
+
 pub(super) fn glue(spec: &str) -> Option<Glue> {
     let mut words = spec.split_ascii_whitespace();
     let width = words.next()?.parse().ok()?;
@@ -965,6 +970,12 @@ impl Scene {
                 p.set_ink(ink);
                 p.reference(mark, face, Some(pt as f32), labels.paragraphs + notes.len());
                 notes.push(note);
+            } else if let Some(gap) = line.strip_prefix("glue ").and_then(after_line) {
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("line skip outside paragraph"))?;
+                p.slide_after_line(gap);
             } else if let Some(spec) = line
                 .strip_prefix("glue ")
                 .filter(|s| s.starts_with("rule "))
