@@ -3,6 +3,8 @@
 use super::*;
 use crate::method::demand::{Bounds, Demand, Requirements};
 
+mod inputs;
+
 pub(super) enum OperatorShapes {
     Rebuild,
     Closed(shape::Classes),
@@ -244,29 +246,35 @@ impl Graph {
                 edges[out].push(carrier);
             }
         }
-        let scc = partition(&edges, std::iter::empty());
+        let roots = self
+            .operators
+            .iter()
+            .flat_map(|&(a, b, _)| [a, b])
+            .chain(self.comparisons.iter().flat_map(|&(a, b, _)| [a, b]));
+        let scc = inputs::Inputs::collect(&edges, roots);
         for &out in divisions.keys() {
             edges[out].pop();
         }
-        let mut live = vec![false; scc.members.len()];
+        // One extra slot records seeds outside the operator inputs.
+        let mut live = vec![false; scc.members.len() + 1];
         let shared = shared::Ports::new(self)
             .leaves
             .into_iter()
             .collect::<HashSet<_>>();
-        let mut structured = vec![false; scc.members.len()];
+        let mut structured = vec![false; live.len()];
         self.mark_interface(
             self.members.iter().chain(&self.projections).copied(),
             |i, pos| {
                 if !pos && !self.ports[i].annotated && !shared.contains(&i) {
-                    live[scc.index[i]] = true;
+                    live[scc.seed(i)] = true;
                 }
             },
         );
         for &(_, _, item) in &self.elements {
-            live[scc.index[item]] = true;
+            live[scc.seed(item)] = true;
         }
         for &target in self.product_bounds.keys() {
-            structured[scc.index[target]] = true;
+            structured[scc.seed(target)] = true;
         }
         let numeric = Bound::scalar(Base::Float);
         let mut bounds = vec![Bound::default(); scc.members.len()];
