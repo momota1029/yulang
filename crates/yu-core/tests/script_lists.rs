@@ -653,6 +653,46 @@ $v";
 }
 
 #[test]
+fn fresh_product_literals_accept_context_at_each_call() {
+    let src = "my f x = [(x,3)]
+my $a:list (any,int) = f (1,true)
+my b:list ((int,bool),int) = f (7,false)
+&a[0]=(false,4)
+$a
+b[0].0.0+1";
+    assert_eq!(run(src).0, ["()", "[(false, 4)]", "8"]);
+
+    let src = "my f x = [(x,3)]
+my a:list (any,int) = f (1,true)
+case a: [(v,n)] -> (v,n+1), _ -> (0,0)";
+    assert_eq!(run(src).0, ["((1, true), 4)"]);
+    assert!(compile(&src.replace("(v,n+1)", "(v.0,n+1)")).is_err());
+
+    let src = "my f x = [{v:x,n:3,}]
+my ys:list {v:any,n:int} = f (1,true)
+ys";
+    assert_eq!(run(src).0, ["[{n: 3, v: (1, true)}]"]);
+
+    for producer in [
+        "my f ():list ((int,bool),int) = [((1,true),3)]",
+        "my f ():array ((int,bool),int) = [((1,true),3)]",
+        "my xs:list ((int,bool),int)=[((1,true),3)]\nmy f () = xs",
+        "my f () = [((1,true),false)]",
+    ] {
+        let src = format!("{producer}\nmy ys:list (any,int)=f()\nys");
+        assert!(compile(&src).is_err(), "{src}");
+    }
+
+    // Two uses of one call result still share its invariant center.
+    let src = "my f x = [(x,3)]
+my a = f (1,true)
+my b:list ((int,bool),int) = a
+my c:list (any,int) = a
+c";
+    assert!(compile(src).is_err());
+}
+
+#[test]
 fn list_fields_check_fixed_siblings_across_calls() {
     let src = "my $p:{v:list (any,int),n:int}={v:[(7,1)],n:1,}
 my f &r = &r.v=[((1,true),3),(false,4)]

@@ -1260,6 +1260,20 @@ impl Instance<'_> {
                     if let Some(b) = upper {
                         g.require(id, *b);
                     }
+                    // §4b.1, §6.5. A fresh product literal supplies a lower
+                    // bound. Give the caller a chance to demand an any field
+                    // before its producer fixes that field's product shape.
+                    let id = if pos
+                        && *kind == Container::Literal
+                        && upper.is_none()
+                        && matches!(item.as_ref(), Ty::Product(..))
+                    {
+                        let center = g.literal_center();
+                        g.flow(id, center);
+                        center
+                    } else {
+                        id
+                    };
                     self.lists.insert(*i, id);
                     id
                 };
