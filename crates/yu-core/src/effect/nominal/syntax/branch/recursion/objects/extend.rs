@@ -1,7 +1,7 @@
 //! Extend a closed library by one fresh unary binding. No old body can
 //! mention the added name, so only the new vertex can introduce a cycle.
-use super::super::{Library, Prelude, Site, Slot, Symbols, function_scope, methods};
-use super::{Edits, K, Node, Object, Objects, Rc};
+use super::super::{Library, Prelude, Site, function_scope, methods};
+use super::{Edits, K, Node, Object, Objects, Prefix, Rc};
 use crate::effect::nominal::syntax::declarations;
 
 impl Objects {
@@ -20,7 +20,6 @@ impl Objects {
             return None;
         }
         let size = old + 1;
-        let mut symbols = Symbols::with_capacity(size);
         let mut names = Vec::with_capacity(size);
         let mut sites = Vec::with_capacity(size);
         let mut gap = None;
@@ -43,9 +42,6 @@ impl Objects {
             } else {
                 return None;
             };
-            if symbols.insert(name.clone(), i).is_some() {
-                return None;
-            }
             names.push(name);
             sites.push(site);
         }
@@ -53,6 +49,19 @@ impl Objects {
         if names.len() != size {
             return None;
         }
+        // A closed snapshot already checked every old spelling for
+        // uniqueness. Copy the buckets and shift their logical indices
+        // without hashing the whole file. Never mutate the rollback base.
+        let mut symbols = self.symbols.as_deref()?.clone();
+        if at < old {
+            for id in symbols.values_mut() {
+                *id += usize::from(*id >= at);
+            }
+        }
+        if symbols.insert(names[at].clone(), at).is_some() {
+            return None;
+        }
+        let symbols = Rc::new(symbols);
         let methods = methods::Methods::default();
         let mut scope = function_scope(lib, types, &symbols, &methods);
         let code = scope.function(param.name.clone(), &rhs).ok()?;
@@ -61,12 +70,15 @@ impl Objects {
         }
         let mut next = Self {
             names: Rc::new(names),
-            slots: self.slots[..at]
-                .iter()
-                .chain([&None])
-                .chain(&self.slots[at..])
-                .map(|s| s.as_ref().map(|entry| entry.shifted(at)))
-                .collect(),
+            symbols: Some(symbols.clone()),
+            slots: Rc::new(
+                self.slots[..at]
+                    .iter()
+                    .chain([&None])
+                    .chain(&self.slots[at..])
+                    .map(|s| s.as_ref().map(|entry| entry.shifted(at)))
+                    .collect(),
+            ),
             reindexed: old,
             ..Self::default()
         };
@@ -93,15 +105,12 @@ impl Objects {
         }
         next.closed = compiled.clone();
         next.extended = true;
-        let objects = next
-            .slots
-            .iter()
-            .zip(sites)
-            .map(|(slot, site)| slot.clone().map(|f| Slot::new(Object::Shared(f), site)))
-            .collect();
         let library = Library {
             symbols,
-            objects,
+            prefix: Some(Prefix {
+                slots: next.slots.clone(),
+                sites,
+            }),
             compiled,
             addresses: vec![0; size],
             declarations: size,
@@ -144,8 +153,8 @@ mod tests {
         assert_eq!(library.compiled, active, "{text}");
         assert_eq!(library.compiled, full.compiled);
         assert_eq!(library.symbols, full.symbols);
-        for (name, &id) in &full.symbols {
-            let expected = full.objects[id].as_ref().unwrap().site.body();
+        for (name, &id) in full.symbols.iter() {
+            let expected = full.site(id).unwrap().body();
             assert_eq!(library.symbol(name, expected), Some(id));
         }
         library.complete(std::iter::empty()).unwrap();
@@ -208,6 +217,46 @@ mod tests {
             assert_eq!(added.sites, full.sites);
             assert_eq!(added.functions.len(), usize::from(!inferred));
         }
+    }
+
+    #[test]
+    fn a_case_after_shared_declarations_can_call_a_shifted_function() {
+        use crate::recursive::branch::{Expr, Function};
+        let lib = Prelude::standard().unwrap();
+        let old = check(
+            Objects::default(),
+            "our a x = b x\nour b x = x",
+            None,
+            false,
+            &[false; 2],
+        );
+        let root = lib
+            .parse("our a x = b x\nour new_fn x = 1\nour b x = x".into())
+            .unwrap();
+        let (mut library, next) = old.extend(lib, &lib.exports, root.children(), 1).unwrap();
+        assert!(Rc::ptr_eq(
+            &library.prefix.as_ref().unwrap().slots,
+            &next.slots
+        ));
+        assert!(Rc::ptr_eq(&library.symbols, next.symbols.as_ref().unwrap()));
+        assert_eq!(old.symbols.as_ref().unwrap()["b"], 1);
+        assert_eq!(library.symbols["b"], 2);
+        let first = library.next_symbol();
+        assert_eq!(first, 3);
+        let call = |id| Function {
+            bindings: Vec::new(),
+            body: Expr::Call(id, Box::new(Expr::Read(0))),
+        };
+        let site = root.first_child().unwrap();
+        let group = vec![(call(first + 1), site.clone()), (call(0), site.clone())];
+        assert_eq!(library.add_case(group).unwrap(), 1);
+        assert_eq!(library.next_symbol(), 5);
+        assert_eq!(library.activate(2).unwrap(), 4);
+        assert_eq!(library.activate(first).unwrap(), 1);
+        assert_eq!(library.sites[..2], [site.clone(), site]);
+        assert_eq!(library.addresses, [3, 0, 4, 1, 2]);
+        assert_eq!(next.slots[0].as_ref().unwrap().targets.as_slice(), [2]);
+        assert_eq!(old.slots[0].as_ref().unwrap().targets.as_slice(), [1]);
     }
 
     #[test]

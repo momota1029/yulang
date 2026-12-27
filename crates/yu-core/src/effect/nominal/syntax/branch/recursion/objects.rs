@@ -1,7 +1,7 @@
 //! First-order functions still use logical symbols here. A cached
 //! object has no source locations, runtime addresses or lifted arms.
 use super::super::super::{K, children, one, script::same_tree};
-use super::{Function, Node, Parameter, Rc, Union, calls};
+use super::{Function, Node, Parameter, Rc, Site, Symbols, Union, calls};
 use rowan::GreenNode;
 use smallvec::SmallVec;
 mod extend;
@@ -11,14 +11,36 @@ pub(in super::super::super) struct Objects {
     names: Rc<Vec<Rc<str>>>,
     // Present only when every binding was a complete, saved function.
     closed: Vec<bool>,
-    slots: Vec<Option<Saved>>,
+    symbols: Option<Rc<Symbols>>,
+    slots: Rc<Vec<Option<Saved>>>,
     pub generated: usize,
     pub reused: usize,
     pub reindexed: usize,
     pub extended: bool,
 }
 
+// Only the location-free rows survive publication. The sites belong
+// exclusively to the current library, including after address assignment.
+pub(super) struct Prefix {
+    slots: Rc<Vec<Option<Saved>>>,
+    pub(super) sites: Vec<Site>,
+}
+
+impl Prefix {
+    pub(super) fn relocate(
+        &self,
+        id: usize,
+        address: impl FnMut(usize) -> usize,
+    ) -> Option<Function> {
+        self.slots[id].as_ref()?.relocate(address)
+    }
+}
+
 impl Objects {
+    fn writable(&mut self) -> &mut Vec<Option<Saved>> {
+        Rc::get_mut(&mut self.slots).expect("exclusive until library construction finishes")
+    }
+
     pub(in super::super::super) fn acyclic_extension(&self) -> bool {
         self.extended && !self.closed.iter().any(|&compiled| compiled)
     }
@@ -92,7 +114,7 @@ impl<'a> Cache<'a> {
 
     pub(super) fn start(self, candidates: &[(Rc<str>, Parameter, Node)]) -> Edits<'a> {
         let Self { old, next, fresh } = self;
-        next.slots.resize(candidates.len(), None);
+        next.writable().resize(candidates.len(), None);
         let mut gap = None;
         let slots = if old
             .names
@@ -128,12 +150,14 @@ fn insertion(old: &[Rc<str>], new: &[Rc<str>]) -> Option<usize> {
 }
 
 impl Edits<'_> {
-    pub(super) fn remember(&mut self, bindings: usize, compiled: &[bool]) {
+    pub(super) fn remember(&mut self, bindings: usize, compiled: &[bool], symbols: &Rc<Symbols>) {
         if compiled.len() == bindings
+            && symbols.len() == bindings
             && self.next.slots.len() == bindings
             && self.next.slots.iter().all(Option::is_some)
         {
             self.next.closed = compiled.to_vec();
+            self.next.symbols = Some(symbols.clone());
         }
     }
 
@@ -154,7 +178,7 @@ impl Edits<'_> {
             self.next.reused += 1;
             entry.clone()
         };
-        self.next.slots[i] = Some(saved.clone());
+        self.next.writable()[i] = Some(saved.clone());
         Some(Object::Shared(saved))
     }
 
@@ -182,12 +206,22 @@ impl Edits<'_> {
             targets,
         };
         self.next.generated += 1;
-        self.next.slots[i] = Some(entry.clone());
+        self.next.writable()[i] = Some(entry.clone());
         Object::Shared(entry)
     }
 }
 
 impl Saved {
+    fn relocate(&self, mut address: impl FnMut(usize) -> usize) -> Option<Function> {
+        let mut f = self.body.code.clone();
+        let mut targets = self.targets.iter();
+        let linked = calls(&mut f, self.body.param.input, |t| {
+            *t = address(*targets.next().expect("saved call operand"));
+        });
+        debug_assert!(targets.next().is_none());
+        linked.then_some(f)
+    }
+
     // Remap the last successful row, even when its code has
     // already survived several insertions.
     fn shifted(&self, at: usize) -> Self {
@@ -214,16 +248,7 @@ impl Object {
     pub(super) fn relocate(self, mut address: impl FnMut(usize) -> usize) -> Option<Function> {
         match self {
             Self::Owned(mut f, input) => calls(&mut f, input, |t| *t = address(*t)).then_some(f),
-            Self::Shared(e) => {
-                let mut f = e.body.code.clone();
-                let input = e.body.param.input;
-                let mut targets = e.targets.iter();
-                let linked = calls(&mut f, input, |t| {
-                    *t = address(*targets.next().expect("saved call operand"));
-                });
-                debug_assert!(targets.next().is_none());
-                linked.then_some(f)
-            }
+            Self::Shared(e) => e.relocate(address),
         }
     }
 }

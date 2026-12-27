@@ -20,7 +20,10 @@ pub(in super::super) struct Library {
     pub sites: Vec<Node>,
     // Logical symbols are stable while parsing. Physical addresses are
     // assigned only to roots and their closed dependencies.
-    symbols: Symbols,
+    symbols: Rc<Symbols>,
+    // A verified extension shares its entire declaration prefix with
+    // the next snapshot. Later case groups still own their objects.
+    prefix: Option<objects::Prefix>,
     objects: Vec<Option<Slot>>,
     addresses: Vec<usize>,
     // Lifted arms belong to their declaring function. Only source
@@ -46,9 +49,26 @@ impl Slot {
 }
 
 impl Library {
+    // The two regions share one logical numbering. Only an extension
+    // stores its declarations separately from subsequent lifted cases.
+    fn prefix_len(&self) -> usize {
+        self.prefix.as_ref().map_or(0, |p| p.sites.len())
+    }
+
+    fn site(&self, id: usize) -> Option<&Site> {
+        if let Some(prefix) = &self.prefix
+            && let Some(site) = prefix.sites.get(id)
+        {
+            return Some(site);
+        }
+        self.objects[id - self.prefix_len()]
+            .as_ref()
+            .map(|slot| &slot.site)
+    }
+
     pub fn symbol(&self, name: &str, body: &Node) -> Option<usize> {
         let &id = self.symbols.get(name)?;
-        (self.objects[id].as_ref()?.site.body() == body).then_some(id)
+        (self.site(id)?.body() == body).then_some(id)
     }
 
     pub fn compiled_symbol(&self, name: &str, body: &Node) -> Option<usize> {
@@ -60,10 +80,10 @@ impl Library {
     // this exact occurrence, including after its code has been linked.
     pub fn declaration_body(&self, name: &str, item: &Node) -> Option<(Node, Option<usize>)> {
         if let Some(&id) = self.symbols.get(name)
-            && let Some(slot) = &self.objects[id]
-            && slot.site.belongs_to(item)
+            && let Some(site) = self.site(id)
+            && site.belongs_to(item)
         {
-            return Some((slot.site.body().clone(), self.compiled[id].then_some(id)));
+            return Some((site.body().clone(), self.compiled[id].then_some(id)));
         }
         let body = item.last_child()?.first_child()?;
         let entry = self.compiled_symbol(name, &body);
@@ -85,21 +105,15 @@ impl Library {
         &mut self,
         checked: impl Iterator<Item = &'a Node>,
     ) -> Result<(), Diagnostic> {
-        if self.objects.is_empty() {
+        if self.declarations == 0 {
             return Ok(());
         }
         let mut sites = rustc_hash::FxHashSet::default();
         sites.reserve(self.declarations);
         sites.extend(checked);
-        let rest = self
-            .objects
-            .iter()
-            .take(self.declarations)
-            .enumerate()
-            .filter_map(|(i, f)| {
-                let slot = f.as_ref()?;
-                slot.object.as_ref()?;
-                (!sites.contains(slot.site.body())).then_some(i)
+        let rest = (0..self.declarations)
+            .filter(|&i| {
+                self.addresses[i] == 0 && self.site(i).is_some_and(|s| !sites.contains(s.body()))
             })
             .collect::<Vec<_>>();
         self.link(rest)
@@ -114,9 +128,9 @@ impl Library {
         mut checked: impl Iterator<Item = &'a Node>,
     ) -> Result<(), Diagnostic> {
         debug_assert!(symbol < self.declarations);
-        if let Some(slot) = &self.objects[symbol]
-            && slot.object.is_some()
-            && !checked.any(|s| s == slot.site.body())
+        if self.addresses[symbol] == 0
+            && let Some(site) = self.site(symbol)
+            && !checked.any(|s| s == site.body())
         {
             self.link([symbol])?;
         }
@@ -124,17 +138,17 @@ impl Library {
     }
 
     pub fn next_symbol(&self) -> usize {
-        self.objects.len()
+        self.addresses.len()
     }
 
     pub fn add_case(&mut self, group: Vec<(Function, Node)>) -> Result<usize, Diagnostic> {
         let root = self.next_symbol();
+        self.addresses.resize(root + group.len(), 0);
         self.objects.extend(
             group
                 .into_iter()
                 .map(|(f, n)| Some(Slot::new(Object::Owned(f, None), Site::Body(n)))),
         );
-        self.addresses.resize(self.objects.len(), 0);
         self.link([root])?;
         Ok(self.addresses[root])
     }
@@ -143,6 +157,7 @@ impl Library {
     // Each definition is moved and relocated once, even when multiple
     // script expressions import the same helper.
     fn link(&mut self, roots: impl IntoIterator<Item = usize>) -> Result<(), Diagnostic> {
+        let offset = self.prefix_len();
         let mut queue = Vec::new();
         let first = self.functions.len() + 1; // zero is the initializer
         let mut activate = |id: usize, queue: &mut Vec<usize>| {
@@ -157,12 +172,19 @@ impl Library {
         }
         let mut cursor = 0;
         while let Some(&id) = queue.get(cursor) {
-            let slot = self.objects[id].as_mut().expect("closed dependency");
-            let object = slot.object.take().expect("first activation");
-            let site = slot.site.body();
-            let f = object
-                .relocate(|target| activate(target, &mut queue))
-                .ok_or_else(|| unsupported(site))?;
+            let address = |target| activate(target, &mut queue);
+            let (site, code) = if let Some(prefix) = &self.prefix
+                && id < offset
+            {
+                (prefix.sites[id].body(), prefix.relocate(id, address))
+            } else {
+                let slot = self.objects[id - offset]
+                    .as_mut()
+                    .expect("closed dependency");
+                let object = slot.object.take().expect("first activation");
+                (slot.site.body(), object.relocate(address))
+            };
+            let f = code.ok_or_else(|| unsupported(site))?;
             self.functions.push(f);
             self.sites.push(site.clone());
             cursor += 1;
@@ -340,7 +362,7 @@ impl Prelude {
         // Determine the same set of first-order callees, but link a
         // body only on use. Recursion by itself is not a concrete use
         // of the dictionaries in its generalized scheme (§6.3).
-        library.symbols = symbols;
+        library.symbols = Rc::new(symbols);
         library.declarations = base;
         library.compiled = vec![false; edges.len()];
         while let Some(i) = roots.pop() {
@@ -349,7 +371,7 @@ impl Prelude {
             }
         }
         if let Some(edit) = &mut edits {
-            edit.remember(bindings, &library.compiled);
+            edit.remember(bindings, &library.compiled, &library.symbols);
         }
         Ok(library)
     }
