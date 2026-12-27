@@ -117,10 +117,18 @@ my sine(x: float) =
     else:
         my v = x * 0.017453292519943295
         my z = v*v
-        my $factor = 1.0
-        for d in [342,272,210,156,110,72,42,20,6]:
-            &factor = 1 - z * $factor / d
-        v * $factor
+        // Fixed Horner steps from 19*18 down to 3*2. Keep the original
+        // multiply then divide order, including near quarter turns.
+        my p19 = 1.0 - z / 342
+        my p17 = 1.0 - z * p19 / 272
+        my p15 = 1.0 - z * p17 / 210
+        my p13 = 1.0 - z * p15 / 156
+        my p11 = 1.0 - z * p13 / 110
+        my p9 = 1.0 - z * p11 / 72
+        my p7 = 1.0 - z * p9 / 42
+        my p5 = 1.0 - z * p7 / 20
+        my p3 = 1.0 - z * p5 / 6
+        v * p3
 my reduced(angle: float) =
     if not (angle-angle == 0): builtin::abort "non-finite angle"
     turn: if angle < 0: -angle else: angle
@@ -140,10 +148,9 @@ pub polar(radius: float, degrees: float) = pt(radius*cos_deg(degrees), radius*si
 
 // The signed sweep determines the direction. With at most a quarter
 // turn per cubic, no segment needs a tangent at a half turn.
-my arc_segment(p: point, radius, angle, sweep) =
+my arc_segment(p: point, radius, angle, sweep, k) =
     my a = polar radius angle
     my b = polar(radius, angle+sweep)
-    my k = 4 * sin_deg(sweep/4) / (3 * cos_deg(sweep/4))
     my u = offset(p, a.x-k*a.y, a.y+k*a.x)
     my v = offset(p, b.x+k*b.y, b.y-k*b.x)
     curve_to u v: offset p b.x b.y
@@ -155,8 +162,9 @@ pub arc(p: point, radius: float, start: float, sweep: float) =
     my angle = if start < 0: -reduced(start) else: reduced start
     my a = polar radius angle
     my delta = sweep/n
+    my k = 4 * sin_deg(delta/4) / (3 * cos_deg(delta/4))
     my curves = (0..<n).map: \i ->
-        arc_segment(p, radius, angle+i*delta, delta)
+        arc_segment(p, radius, angle+i*delta, delta, k)
     path: [move_to: offset p a.x a.y] + curves
 
 pub ink(red: int, green: int, blue: int) = rgb {red, green, blue}
@@ -191,7 +199,9 @@ my position m p =
     v.x.show + " " + v.y.show
 my command(m: affine, s: step) =
     if s.command == "Z": "Z"
-    else: s.command + " " + s.points.map(position m).join(" ")
+    else: case s.points:
+        [p] -> s.command + " " + position m p
+        _ -> s.command + " " + s.points.map(position m).join(" ")
 my trace(m, style, item: shape) =
     canvas::put: "P " + style + " " + item.steps.map(command m).join(" ")
 pub paint(tool: brush, item: shape) =
