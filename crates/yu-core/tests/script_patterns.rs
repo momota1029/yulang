@@ -1598,3 +1598,53 @@ fn many_annotated_record_fields_share_the_original_input() {
         format!("say: case {{{fields}}}:\n    {{{binders}}} as whole -> (v0,v31,whole.p31)");
     assert_eq!(run(&source).1, "(0.0, 31.0, 31)\n");
 }
+
+#[test]
+fn catch_all_arms_accept_opaque_lists_functions_and_nominal_records() {
+    let src = r#"struct item {a:int}
+our pass(x:any)=case x: value -> value
+our drop(x:any)=case x: _ -> 4
+pass [1,2]
+pass [(1,true)]
+drop []
+drop (\x -> x)
+drop (item {a:3})"#;
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("pass".into(), Some("any -> any".into())),
+            ("drop".into(), Some("any -> int".into())),
+        ]
+    );
+    assert_eq!(
+        code.run(&mut Vec::new(), 100).unwrap(),
+        ["[1, 2]", "[(1, true)]", "4", "4", "4"]
+    );
+    assert_eq!(
+        compile("our bad(x:any)=case x: y -> y[0]")
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn a_whole_subject_binding_preserves_the_value_and_runs_effects_once() {
+    let src = r#"case {say "seen"; [2,3]}: xs -> xs[0]+xs[1]
+case [(1,true)]: xs -> xs[0].1
+case [1,2]: y if false -> 0, xs -> xs[1]
+case (\x -> x+1): f -> f 1"#;
+    let (values, log) = run(src);
+    assert_eq!(values, ["5", "true", "2", "2"]);
+    assert_eq!(log, "seen\n");
+    assert_eq!(
+        compile("case [1,2]: y if false -> 0").err().unwrap().cause,
+        Cause::NonExhaustiveCase
+    );
+    assert!(compile("case [1,2]: y:int -> y").is_err());
+}
