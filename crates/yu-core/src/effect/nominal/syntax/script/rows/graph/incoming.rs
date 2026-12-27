@@ -34,7 +34,7 @@ impl Incoming {
 
     // Most destinations have at most one source. Keep allocation and
     // the secondary membership test out of both alignment loops.
-    #[inline]
+    #[inline(always)]
     pub(super) fn insert(&mut self, s: Id, t: Id) -> bool {
         debug_assert!(s < Self::JOIN);
         if t >= self.slots.len() {
@@ -49,6 +49,7 @@ impl Incoming {
         }
     }
 
+    #[inline(never)]
     fn join(&mut self, s: Id, t: Id) -> bool {
         if self.replayed {
             return self.many.insert((s, t));
