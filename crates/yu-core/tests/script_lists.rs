@@ -832,6 +832,18 @@ fn a_scalar_row_is_not_an_empty_column_in_a_mixed_literal() {
 }
 
 #[test]
+fn a_scalar_or_a_mixed_list_cannot_satisfy_a_scalar_list_annotation() {
+    for value in ["7", "[true,(1,2)]", "[(1,2),true]"] {
+        let src = format!("my make()={value}\nmy xs:list int=make()\nxs");
+        assert_eq!(
+            compile(&src).err().expect(&src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn indexed_writes_check_mixed_literals_after_resolving_the_receiver() {
     let src = "my $p:list (list any)=[[7]]
 &p[0]=[(1,2),true]

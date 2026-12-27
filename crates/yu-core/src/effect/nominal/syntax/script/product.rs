@@ -1403,11 +1403,13 @@ impl Driver<'_> {
             self.scalar_input(arg, site)
         };
         self.arrays.annotation(&arg, ty, site, false);
-        if arg.is_sequence()
-            && self.is_list_annotation(ty)
+        if self.is_list_annotation(ty)
             && let apply = self.annotation_list_argument(ty)?
             && let Ok(item) = one(&apply, K::TypeExpression)
         {
+            if !arg.is_sequence() {
+                return Err(mismatch(site));
+            }
             if let Ok(center) = lists::ungroup_element(item.clone()) {
                 // Invariance is checked by the two center flows. No
                 // scalar conversion represents the element type any.
@@ -1472,6 +1474,13 @@ impl Driver<'_> {
                     && self.annotation_scalar_element(ty).is_err()
             {
                 return self.demand_columns(arg, &item, site, header);
+            }
+            // A heterogeneous literal cannot satisfy a fixed scalar
+            // element type, even when it came from a function.
+            if matches!(arg, Data::List(_) | Data::Segments(_))
+                && self.annotation_scalar_element(ty).is_ok()
+            {
+                return Err(mismatch(site));
             }
         }
         if let Data::Sequence(i) = arg {
