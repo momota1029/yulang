@@ -335,6 +335,9 @@ impl Driver<'_> {
         self.decisions
             .representation_calls
             .extend(g.inner_calls.drain(..));
+        self.decisions
+            .fixed_roles
+            .extend(g.inner_fixed_roles.drain(..));
         self.decisions.lambdas.extend(g.lambda_slots.drain(..));
         #[cfg(test)]
         self.prerequisite_reports

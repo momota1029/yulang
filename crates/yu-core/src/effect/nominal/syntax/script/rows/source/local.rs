@@ -404,6 +404,7 @@ impl Graph {
         source.resolve_column_plans(d);
         self.column_plans.extend(source.column_plans);
         self.inner_calls.extend(source.inner_calls);
+        self.inner_fixed_roles.extend(source.inner_fixed_roles);
         self.lambda_slots.extend(source.lambda_slots);
         self.field_checks.extend(source.field_checks);
         self.reference_checks.extend(source.reference_checks);

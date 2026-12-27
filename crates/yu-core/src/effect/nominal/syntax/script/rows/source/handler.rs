@@ -253,6 +253,11 @@ impl Dot {
             && wrapper.is_none()
             && self.node.kind() == K::FieldTail
         {
+            // A keyed method selects on its argument. Retain the same
+            // occurrence when its demand is reopened by another call.
+            if member.is_none() {
+                member = attached::MemberSite::read(&self.node).map(Arc::new);
+            }
             g.direct_input((self.value, key, item), &self.node);
         }
         g.keyed_sites.push(self.node.clone());

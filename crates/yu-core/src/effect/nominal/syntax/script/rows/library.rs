@@ -153,6 +153,7 @@ impl Driver<'_> {
             + self.decisions.method_plans.len()
             + self.decisions.representations.len()
             + self.decisions.representation_calls.len()
+            + self.decisions.fixed_roles.len()
             + self.decisions.keyed_plans.len()
     }
 }

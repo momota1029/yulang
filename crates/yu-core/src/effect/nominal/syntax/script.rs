@@ -1893,7 +1893,9 @@ impl Driver<'_> {
         if let Some(choices) = self.result_choices(env, site) {
             callee.attach_results(choices);
         }
-        let roles = self.stored.resolve_roles(env, site, key, &mut callee);
+        let roles = self
+            .stored
+            .resolve_roles(self.role_choices(env, site), site, key, &mut callee);
         if let Some((f, _)) = callee.definition() {
             let arithmetic = env
                 .numeric

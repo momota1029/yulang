@@ -210,6 +210,7 @@ impl Driver<'_> {
             && self.decisions.method_plans.is_empty()
             && self.decisions.representations.is_empty()
             && self.decisions.representation_calls.is_empty()
+            && self.decisions.fixed_roles.is_empty()
             && self.decisions.keyed_plans.is_empty()
             && self.methods.values().all(frozen)
             && self.globals.names.values().all(|value| match value {

@@ -263,6 +263,7 @@ pub(super) struct Graph {
     // Direct source calls, keyed by (receiver, scalar input, answer).
     // Forwarded and inherited premises have no occurrence here.
     direct_inputs: HashMap<(Id, Id, Id), Node>,
+    pub(super) inner_fixed_roles: Vec<(Node, Rc<HashMap<usize, Base>>)>,
     pub(super) inner_calls: Vec<(Node, representations::Arguments)>,
     pub(super) lambda_slots: Vec<(Node, Arc<representations::Bindings>)>,
     role_slots: Option<Box<representations::RoleSlots>>,

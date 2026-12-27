@@ -9,7 +9,11 @@ pub(in super::super) struct RoleSlots {
     // Distinct methods can share an associated value port.
     outgoing: HashMap<(Id, usize), (Id, usize)>,
     // A reference can be passed to a combinator before invocation.
-    names: HashMap<Site, Id>,
+    names: HashMap<Node, Id>,
+    // GroundedDispatch.direct and GroupedDispatch.Route.capture_at.
+    // Discharged slots no longer occur in the groups of the caller.
+    // Keep their keys at the opening, in the callee's original numbering.
+    fixed: HashMap<Id, Rc<HashMap<usize, Base>>>,
     // Only allocated when a hidden request witnesses a visible one at
     // another site. These spans affect diagnostics, never slot routing.
     projected: Option<Box<HashMap<Id, Arc<attached::MemberSite>>>>,
@@ -44,7 +48,7 @@ impl Graph {
                     .outgoing
                     .insert((*item, m.range.start), (formal, slot));
                 if let Some(node) = site {
-                    slots.names.insert(Site::new(node, 0), formal);
+                    slots.names.insert(node.clone(), formal);
                 }
             }
         }
@@ -52,6 +56,27 @@ impl Graph {
 }
 
 impl Graph {
+    pub(in super::super) fn retain_role_key(&mut self, item: Id, selector: &Selector, key: Base) {
+        if matches!(key, Base::Int | Base::Str | Base::Bool)
+            && let Some(member) = &selector.member
+            && let Some(roles) = &mut self.role_slots
+            && let Some(&(formal, slot)) = roles.outgoing.get(&(item, member.range.start))
+        {
+            Rc::make_mut(roles.fixed.entry(formal).or_default()).insert(slot, key);
+        }
+    }
+
+    pub(super) fn collect_role_keys(&mut self) {
+        if let Some(roles) = &self.role_slots
+            && !roles.fixed.is_empty()
+        {
+            self.inner_fixed_roles
+                .extend(roles.names.iter().filter_map(|(node, formal)| {
+                    Some((node.clone(), roles.fixed.get(formal)?.clone()))
+                }));
+        }
+    }
+
     // A hidden sibling can be visited first, also in grouping. Keep
     // both immediate and deferred diagnostics at the visible request.
     pub(in super::super) fn visible_member(
@@ -90,7 +115,12 @@ impl Graph {
         slots
             .names
             .iter()
-            .filter_map(|(node, formal)| Some((node.0 as usize, edges.get(formal)?.clone())))
+            .filter_map(|(node, formal)| {
+                Some((
+                    usize::from(node.text_range().start()),
+                    edges.get(formal)?.clone(),
+                ))
+            })
             .collect()
     }
 }
@@ -99,6 +129,7 @@ impl Graph {
 struct Request {
     source: Id,
     field: Option<Site>,
+    keyed: bool,
     call: Option<(Id, usize)>,
 }
 
@@ -135,7 +166,7 @@ pub(super) fn requests(g: &Graph, sites: &[(Id, Node)]) -> Option<Box<Requests>>
             .calls_at
             .iter()
             .map(|(_, input, n)| (Site::new(n, 0), *input))
-            .chain(roles.names.iter().map(|(&site, &port)| (site, port)))
+            .chain(roles.names.iter().map(|(n, &port)| (Site::new(n, 0), port)))
             .collect()
     } else {
         HashMap::new()
@@ -152,9 +183,11 @@ pub(super) fn requests(g: &Graph, sites: &[(Id, Node)]) -> Option<Box<Requests>>
             let call = start
                 .and_then(|pos| g.role_slots.as_ref()?.outgoing.get(&(*item, pos)))
                 .copied();
+            let argument = key.as_ref().filter(|k| k.unary().is_none()).map(|k| k.port);
             Request {
-                source: *id,
+                source: argument.unwrap_or(*id),
                 field,
+                keyed: argument.is_some(),
                 call,
             }
         })
@@ -165,6 +198,7 @@ pub(super) fn requests(g: &Graph, sites: &[(Id, Node)]) -> Option<Box<Requests>>
 #[derive(Debug, Default)]
 struct Routes {
     fields: HashMap<Site, usize>,
+    arguments: HashMap<Site, usize>,
     calls: HashMap<Id, Vec<(usize, usize)>>,
 }
 
@@ -184,7 +218,11 @@ pub(super) fn bind(requests: Option<&Requests>, groups: &[Vec<usize>]) -> Option
     for (slot, group) in groups.iter().enumerate() {
         for &i in group {
             if let Some(site) = requests[i].field {
-                routes.fields.insert(site, slot);
+                if requests[i].keyed {
+                    routes.arguments.insert(site, slot);
+                } else {
+                    routes.fields.insert(site, slot);
+                }
             }
             if let Some((formal, target)) = requests[i].call {
                 routes.calls.entry(formal).or_default().push((target, slot));
@@ -206,6 +244,10 @@ pub(super) struct Choices {
 impl Choices {
     pub(super) fn get(&self, site: &Site) -> Option<Option<Base>> {
         Some(self.keys[*self.routes.fields.get(site)?])
+    }
+
+    pub(super) fn argument(&self, site: &Site) -> Option<Base> {
+        self.keys[*self.routes.arguments.get(site)?]
     }
 
     pub(super) fn for_call(&self, formal: Id) -> Option<Rc<HashMap<usize, Base>>> {

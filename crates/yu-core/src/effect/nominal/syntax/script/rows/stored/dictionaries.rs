@@ -204,12 +204,11 @@ impl Store {
 
     pub(in super::super::super) fn resolve_roles(
         &self,
-        env: &Env,
+        selected: Option<Rc<HashMap<usize, Base>>>,
         site: &Node,
         key: Option<&str>,
         v: &mut Data,
     ) -> Option<Rc<HashMap<usize, Base>>> {
-        let selected = env.representations.as_ref().and_then(|p| p.for_call(site));
         let mark = self
             .slots
             .as_ref()

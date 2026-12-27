@@ -245,3 +245,83 @@ last({n}, 2, 0.5)"
         );
     }
 }
+
+const INPUT: &str = "role Input 'a:
+    our a.src: int
+impl Input str:
+    our a.src = 7";
+
+#[test]
+fn a_reopened_role_uses_the_solved_list_element_type() {
+    let src = format!("{INPUT}\nmy names = [\"keys\",\"tines\"]\nmy f x = x.src\nsay: f names[0]");
+    let mut out = Vec::new();
+    compile(&src).run(&mut out, 64).unwrap();
+    assert_eq!(out, b"7\n");
+}
+
+#[test]
+fn each_use_of_a_generic_method_keeps_its_own_receiver_key() {
+    let src = format!(
+        "{INPUT}
+impl Input int {{our x.src=8}}
+impl Input bool {{our x.src=9}}
+my nums=[1,2]
+my flags=[true,false]
+my names:list str=[\"keys\",\"tines\"]
+our f x=x.src
+my forward x=f x
+my call fn x=fn x
+my alias=f
+(f names[0], f nums[0], f flags[1], forward names[1], call f flags[0], alias nums[0])"
+    );
+    check(&src, &[("f", "'a -> int where 'a: Input")]);
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["(7, 8, 9, 7, 9, 8)"]
+    );
+}
+
+#[test]
+fn a_reopened_keyed_method_selects_on_its_argument() {
+    let src = "role Pick 'a 'k:
+    type v
+    our a.pick: 'k -> v
+struct c {n:int} with:
+    impl Pick int:
+        type v=int
+        our p.pick x=x+p.n
+    impl Pick str:
+        type v=int
+        our p.pick _=9
+my xs=[\"a\",\"b\"]
+my nums=[1,2]
+my obj=c {n:3}
+our f o x=o.pick x
+my g x=obj.pick x
+(f obj xs[0], f obj nums[1], g xs[1], g nums[0])";
+    check(src, &[("f", "'a -> 'b -> 'c where 'a: Pick('b, v = 'c)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["(9, 5, 9, 4)"]
+    );
+}
+
+#[test]
+fn fixed_and_forwarded_slots_share_the_original_numbering() {
+    let src = format!(
+        "{INPUT}
+impl Input int {{our x.src=8}}
+impl Input bool {{our x.src=9}}
+my duo x y=(x.src,y.src)
+my with_name y=duo [\"keys\"][0] y
+(with_name [1][0],with_name [true][0])"
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["((7, 8), (7, 9))"]
+    );
+    let bad = format!("{INPUT}\nmy f x=x.src\n(f [\"keys\"][0],f [1.0][0])");
+    assert!(
+        matches!(Prelude::standard().unwrap().compile_script(bad.into()).err().unwrap().cause, Cause::MissingImpl { method, receiver } if method == "src" && receiver == "float")
+    );
+}

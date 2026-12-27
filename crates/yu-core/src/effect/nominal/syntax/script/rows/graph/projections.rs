@@ -391,6 +391,7 @@ impl Graph {
                     Ok((value, rows)) => {
                         if let Some(b) = exact {
                             self.retain_input((source, selector.port, item), b);
+                            self.retain_role_key(item, selector, b);
                         }
                         for &(slot, row) in &selector.rows {
                             self.offer(row, &rows[slot]);

@@ -278,6 +278,7 @@ impl Graph {
 
     pub(in super::super) fn take_representations(&mut self) -> Vec<(Node, Base)> {
         self.prepare_dispatch(false);
+        self.collect_role_keys();
         std::mem::take(&mut self.inner_representations)
     }
 }
@@ -436,6 +437,23 @@ impl Instance {
         self.shared.as_ref()?.for_call(*formal)
     }
 
+    // At a binary method the field tail also has a receiver site.
+    // Its dictionary key belongs to the argument at application time.
+    pub(in super::super::super) fn method_argument(&self, node: &Node, value: Data) -> Data {
+        let Some(key) = self
+            .shared
+            .as_ref()
+            .and_then(|g| g.argument(&Site::new(node, self.delta)))
+        else {
+            return value;
+        };
+        let tag = value.scalar_tag();
+        match value {
+            Data::Scalar(_, e) | Data::Inferred(e, _) => tag.recover(Some(key)).data(e),
+            other => other,
+        }
+    }
+
     fn lookup(&self, node: &Node) -> Option<Option<Base>> {
         let site = Site::new(node, self.delta);
         if let Some(key) = self.shared.as_ref().and_then(|g| g.get(&site)) {
@@ -447,6 +465,24 @@ impl Instance {
 }
 
 impl Driver<'_> {
+    // A partially solved call can have both locally discharged slots
+    // and slots forwarded by the caller's own specialization.
+    pub(in super::super::super) fn role_choices(
+        &self,
+        env: &Env,
+        site: &Node,
+    ) -> Option<Rc<HashMap<usize, Base>>> {
+        let forwarded = env.representations.as_ref().and_then(|p| p.for_call(site));
+        let Some(fixed) = self.decisions.fixed_roles.get(site) else {
+            return forwarded;
+        };
+        let Some(mut keys) = forwarded else {
+            return Some(fixed.clone());
+        };
+        Rc::make_mut(&mut keys).extend(fixed.iter());
+        Some(keys)
+    }
+
     // A tag is an upper bound. Conversion stays lazy (Data::represented)
     // so a display of the unconverted payload keeps the original value.
     pub(in super::super::super) fn at_representation(

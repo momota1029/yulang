@@ -630,13 +630,10 @@ impl Driver<'_> {
         }
         // GroupedDispatch.Route.capture_at. A higher-order argument can
         // already carry the choice made at its original lookup site.
-        if part.next == 0
-            && part.local.role_slots.is_none()
-            && let Some(caller) = &env.representations
-        {
+        if part.next == 0 && part.local.role_slots.is_none() {
             // This call chooses dictionaries independently of the payload
             // held in the argument. Retain the choice across partial calls.
-            part.local.role_slots = caller.for_call(site);
+            part.local.role_slots = self.role_choices(env, site);
         }
         let f = &part.def;
         if let Some(entry) = f.entry
@@ -1002,11 +999,7 @@ impl Env {
         if let Some(choices) = d.result_choices(self, site) {
             value.attach_results(choices);
         }
-        if let Some(roles) = self
-            .representations
-            .as_ref()
-            .and_then(|caller| caller.for_call(site))
-        {
+        if let Some(roles) = d.role_choices(self, site) {
             value.attach_selection(None, None, Some(roles));
         }
         Some(value)

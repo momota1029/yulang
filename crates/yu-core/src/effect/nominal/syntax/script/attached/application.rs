@@ -63,6 +63,9 @@ impl Driver<'_> {
         {
             return self.draw_manuscript(env, value, position, site);
         }
+        if let Some(instance) = &env.representations {
+            key = instance.method_argument(site, key);
+        }
         key = self.fixed_input(site, key);
         let mut current = value;
         let mut delegate: Option<Rc<Delegate>> = None;

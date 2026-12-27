@@ -67,6 +67,7 @@ pub(super) struct Decisions {
     pub(super) buffered_plans: rustc_hash::FxHashMap<Node, bool>,
     pub(super) method_plans: rustc_hash::FxHashMap<Node, usize>,
     pub(super) representations: rustc_hash::FxHashMap<Node, Base>,
+    pub(super) fixed_roles: rustc_hash::FxHashMap<Node, Rc<HashMap<usize, Base>>>,
     pub(super) representation_calls: rustc_hash::FxHashMap<Node, Received>,
     pub(super) display_plans: rustc_hash::FxHashSet<Node>,
     pub(super) keyed_plans: rustc_hash::FxHashSet<Node>,
