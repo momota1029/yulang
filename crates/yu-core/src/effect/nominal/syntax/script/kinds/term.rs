@@ -215,6 +215,17 @@ impl Term {
         }
     }
 
+    // Transparent aliases may expand to either ordinary value types
+    // or applications whose constructor must be matched across uses.
+    pub(in super::super) fn higher_order(&self, d: &Driver<'_>) -> bool {
+        let higher = match self.head {
+            Head::Param(_) => !self.args.is_empty(),
+            Head::Known(c) => d.attached.kinds.higher.contains_key(&c),
+            Head::Hole => false,
+        };
+        higher || self.args.iter().any(|t| t.higher_order(d))
+    }
+
     pub(in super::super) fn concrete(&self) -> bool {
         matches!(self.head, Head::Known(_)) && self.args.iter().all(Self::concrete)
     }

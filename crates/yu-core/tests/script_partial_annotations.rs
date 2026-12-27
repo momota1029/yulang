@@ -336,3 +336,55 @@ opaque [(false,1)]"#,
         &["true", r#"(true, "a")"#, "(1, 2)", "false"],
     );
 }
+
+#[test]
+fn callback_endpoints_share_the_binders_of_a_collection_result() {
+    let src = r#"our lift(f:'a -> 'b, x:opt 'a):opt 'b=case x: just a -> just (f a), nil -> nil
+our single(f:'a -> 'b, x:'a):list 'b=[f x]
+lift (\x -> x+1) (just 2)
+lift (\x -> true) nil
+single (\x -> (x,true)) 2
+single (\x -> "s") true"#;
+    let types = [
+        ("lift", "('a -> ['e] 'b) -> opt 'a -> ['e] opt 'b"),
+        ("single", "('a -> ['e] 'b) -> 'a -> ['e] list 'b"),
+    ];
+    let roots = ["opt::just 3", "opt::nil", "[(2, true)]", r#"["s"]"#];
+    check(src, &types, &roots);
+    let alias = format!(
+        "type items 'x=list 'x\n{}",
+        src.replace(":list 'b", ":items 'b")
+    );
+    check(&alias, &types, &roots);
+}
+
+#[test]
+fn unused_callback_results_cannot_be_forged_at_a_different_type() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "our wrong(f:'a -> 'b, x:'a):opt 'b=just x",
+        "our wrong(f:'a -> 'b, x:'a):list 'b=[f 1]",
+        "type items 'x=list 'x\nour wrong(f:'a -> 'b, x:'a):items 'b=[1]",
+        "type items 'x=list 'x\nour wrong(f:'a -> 'b, x:'a):items 'b=[x]",
+    ] {
+        let err = lib.compile_script(src.into()).err().expect(src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn projected_fixed_alias_components_do_not_gain_a_free_variable() {
+    check(
+        r#"type pair 'a=(any,'a)
+type items 'a=list 'a
+our second(x:pair int)=x.1
+our first(x:items int)=x[0]
+second (true,3)
+first [2]"#,
+        &[
+            ("second", "(any, int) -> int"),
+            ("first", "list int -> int"),
+        ],
+        &["3", "2"],
+    );
+}

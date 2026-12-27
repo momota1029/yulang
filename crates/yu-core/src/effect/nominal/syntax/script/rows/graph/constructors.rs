@@ -29,15 +29,36 @@ impl Header {
         }
         // Direct list/option annotations quantify the leaf exactly as an
         // alias expanding to that collection does (§4.7).
-        let mut selected = f.result.as_ref().is_some_and(|ty| {
+        let collection = f.result.as_ref().is_some_and(|ty| {
             !ty.children()
                 .any(|x| matches!(x.kind(), K::TypeArrowTail | K::BracketRow))
                 && d.open_collection(ty)
                     .is_some_and(|(_, name)| name.is_some())
         });
-        if !d.attached.kinds.active && !selected {
+        if !d.attached.kinds.active && !collection {
             return None;
         }
+        // A term has no arrow or effect row. Reading a callback as a
+        // constructor would keep only its input and discard the result.
+        // Let the ordinary signature path share its endpoint binders.
+        let mut selected = collection;
+        let mut has_arrow_or_row = false;
+        let mut higher = false;
+        let mut value = |ty: &Node| {
+            if ty
+                .descendants()
+                .any(|n| matches!(n.kind(), K::TypeArrowTail | K::BracketRow))
+            {
+                has_arrow_or_row = true;
+                return None;
+            }
+            let term = Term::read(d, ty).ok()?;
+            if d.attached.kinds.annotation(d, ty) {
+                selected = true;
+                higher |= term.higher_order(d);
+            }
+            Some(term)
+        };
         let mut args = Vec::new();
         for param in &f.params {
             args.push(match param {
@@ -46,18 +67,12 @@ impl Header {
                     node, effective, ..
                 } => {
                     let bindings::BindingShape { annotation, .. } = effective.open(node)?;
-                    annotation.and_then(|ty| {
-                        selected |= d.attached.kinds.annotation(d, &ty);
-                        Term::read(d, &ty).ok()
-                    })
+                    annotation.as_ref().and_then(&mut value)
                 }
             });
         }
-        let result = f.result.as_ref().and_then(|ty| {
-            selected |= d.attached.kinds.annotation(d, ty);
-            Term::read(d, ty).ok()
-        });
-        if !selected {
+        let result = f.result.as_ref().and_then(value);
+        if !selected || (has_arrow_or_row && !higher) {
             return None;
         }
         let show = args
@@ -389,11 +404,19 @@ impl Graph {
     }
 
     pub(super) fn annotated_term(&mut self, d: &Driver<'_>, term: &Term) -> Option<Id> {
-        // The annotation owns all the slots of this closed term. Like a
-        // direct scalar annotation, each leaf both supplies and demands its
-        // written type. A one-sided demand would leave it open to inference.
+        self.annotated_component(d, term, &mut HashMap::new())
+    }
+
+    pub(in super::super) fn annotated_component(
+        &mut self,
+        d: &Driver<'_>,
+        term: &Term,
+        vars: &mut HashMap<String, Id>,
+    ) -> Option<Id> {
+        // Like a direct scalar annotation, each fixed leaf both supplies
+        // and demands its written type. Existing binders retain their ports.
         let start = self.ports.len();
-        let target = self.term_port(d, term, &mut HashMap::new(), false, None)?;
+        let target = self.term_port(d, term, vars, false, None)?;
         for slot in start..self.ports.len() {
             if let Some(bound) = self.ports[slot].upper {
                 self.annotate(slot, bound);

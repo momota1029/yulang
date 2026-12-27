@@ -1082,8 +1082,34 @@ fn annotate_scoped(
     }
     if d.attached.kinds.annotation(d, ty) && !kinds::applied(ty) {
         let written = kinds::Term::read(d, ty).ok()?;
-        let mut vars = HashMap::new();
-        let target = g.term_port(d, &written, &mut vars, false, None)?;
+        // A first-order alias in an ordinary signature shares the same
+        // binders as the callback's endpoints, including rigid results.
+        let mut local = HashMap::new();
+        let vars = if site.header() { variables } else { &mut local };
+        // Bind the declared shape here just like a literal list or tuple
+        // annotation. Separate incoming and outgoing shapes would leave
+        // the projection with a fresh variable even for a fixed leaf.
+        if !written.higher_order(d) {
+            use kinds::{Constructor as C, Head as H};
+            match (&written.head, written.args.as_slice()) {
+                (H::Known(C::List), [item]) => {
+                    let center = g.annotated_component(d, item, vars)?;
+                    g.bind_list(id, center, input);
+                    g.set_container(id, ty);
+                    return Some(());
+                }
+                (H::Known(C::Tuple(n)), items) if *n == items.len() => {
+                    let mut fields = Product::new();
+                    for (i, item) in items.iter().enumerate() {
+                        fields.insert(Field::Index(i), g.annotated_component(d, item, vars)?);
+                    }
+                    g.product(id, fields, false);
+                    return Some(());
+                }
+                _ => {}
+            }
+        }
+        let target = g.term_port(d, &written, vars, false, None)?;
         g.flow(id, target);
         // The explicitly annotated nominal parameters are also the
         // view exported for alternatives without a payload witness.
@@ -1091,7 +1117,7 @@ fn annotate_scoped(
             || matches!(written.head, kinds::Head::Known(kinds::Constructor::Enum(i))
             if d.attached.kinds.enum_fields.contains_key(&i))
         {
-            let supplied = g.term_port(d, &written, &mut vars, true, None)?;
+            let supplied = g.term_port(d, &written, vars, true, None)?;
             g.flow(supplied, id);
         }
         return Some(());
