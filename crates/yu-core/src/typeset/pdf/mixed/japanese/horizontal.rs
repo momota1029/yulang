@@ -293,6 +293,7 @@ struct Choice {
     columns: u32,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn choose(
     points: &[Boundary],
     pieces: &[Piece],
@@ -301,6 +302,8 @@ fn choose(
     width: u32,
     correction: f64,
     p: &Paragraph,
+    tolerance: f64,
+    checks: &mut usize,
 ) -> Option<Vec<Choice>> {
     let justify = p.block.align == Alignment::Justify;
     // Paragraph columns with explicit left, right or center alignment
@@ -318,8 +321,6 @@ fn choose(
         n + 1
     ];
     choices[n].cost = 0.;
-    // Bound work even for very wide pages and zero-width material.
-    let mut checks = 2_000_000usize;
     // For ragged text a single suffix cost per breakpoint is enough.
     // Justification needs the prefix cost of each feasible line fitness.
     let mut paths = justify.then(|| optimum::Paths::new(n + 1));
@@ -335,7 +336,7 @@ fn choose(
         let left = metrics.get(a)?;
         let start = left.sum - left.after;
         for j in i + 1..=n {
-            checks = checks.checked_sub(1)?;
+            *checks = checks.checked_sub(1)?;
             let b = points[j].visible;
             if a >= b {
                 continue;
@@ -373,6 +374,12 @@ fn choose(
             } else {
                 optimum::badness(ratio)
             };
+            if badness > tolerance {
+                if hard {
+                    break;
+                }
+                continue;
+            }
             // A line short of a long object must not turn into a stack of
             // separate glyphs merely because single-glyph lines have no glue.
             let ratio = ratio.min(2.5);
@@ -853,7 +860,29 @@ pub(in super::super) fn layout(
     // Both margins and the sheet's outer width were rounded down for
     // the integral placement grid. Use the original measure for breaks.
     let correction = p.slide_width_correction(width, scale);
-    let choices = choose(&points, pieces, &metrics, first, width, correction, p)?;
+    // LaTeX first tries a paragraph at pretolerance, then at tolerance.
+    // Paying a relation penalty can be necessary to stay in the first
+    // pass. A loose line from a later pass must not beat that solution.
+    // Keep a shared budget for very wide pages and zero-width material.
+    let mut checks = 2_000_000usize;
+    let passes: &[f64] = if article && p.block.align == Alignment::Justify {
+        &[100., 200., f64::INFINITY]
+    } else {
+        &[f64::INFINITY]
+    };
+    let choices = passes.iter().find_map(|&tolerance| {
+        choose(
+            &points,
+            pieces,
+            &metrics,
+            first,
+            width,
+            correction,
+            p,
+            tolerance,
+            &mut checks,
+        )
+    })?;
     let mut lines = Vec::new();
     let mut pos = 0.;
     let mut i = 0;

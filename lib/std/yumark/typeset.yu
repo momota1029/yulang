@@ -289,7 +289,10 @@ my newtx_slot(f: metrics, level: int, base: int) =
         first + (if pt < 6300: 2 else if pt < 8600: 1 else: 0)
 my token(f: metrics, level, tag: str, s: str) =
     my size = em_at f level
-    my text = if tag == "mi" and s.len == 1:
+    // MathML treats ∂ as an operator. TeX uses the same OML font as
+    // the variables, including its italic correction before subscripts.
+    my text = if f.tex and tag == "mo" and s == "∂": "𝜕"
+    else if tag == "mi" and s.len == 1:
         if f.tex: tex_italic s else: math_italic s
     else: s
     my $out = empty
@@ -353,6 +356,15 @@ my decorate(f: metrics, size, a: box, mark) = {
         box {id:id,width:a.width,up:up,down:down,slot:(-1)}
     else:
         my i = case mark:
+            "check" -> (-9)
+            "acute" -> (-8)
+            "grave" -> (-7)
+            "dot" -> (-6)
+            "ddot" -> (-5)
+            "dddot" -> (-4)
+            "ddddot" -> (-3)
+            "breve" -> (-2)
+            "ring" -> (-1)
             "widehat" -> 7
             "widetilde" -> 8
             "̂" -> 7
@@ -415,10 +427,9 @@ my kern(f: metrics, base: edge, script: edge, upper) = {
 
 // Simultaneous scripts share a nucleus. Resolve both baselines before
 // sampling the four corners. Only the superscript gets italic correction.
-my scripts(f: metrics, size, small, display, tight, italic, a: box, sub: box, sup: box) = {
+my scripts(f: metrics, size, small, display, tight, italic, tall, a: box, sub: box, sup: box) = {
     my both = sub.id > (-1) and sup.id > (-1)
     my shift = metric f size: if tight: 25 else: 8
-    my tall = a.slot == (-1) or a.up + a.down > scaled size 1100
     // TeX's make_scripts uses the symbol font's sup1, sup2, sup3,
     // sub1 and sub2. A single character has no nucleus box to drop.
     my rise = if f.tex:
@@ -821,8 +832,12 @@ my attach(f: metrics, p: frame, sub: box, sup: box) = {
     my italic = if slot < 0: maximum 0 ((-2)-slot)
         else if f.tex and integral_count p.mark > 0: scaled size (if p.level == 0: 444 else: 194)
         else: signed size data[f.offset+glyph_index(f,slot)+3]
+    // TeX drops a script relative to a box or a large operator. The
+    // height of an ordinary closing glyph excludes the preceding group.
+    my op = p.atom == "op" or p.atom == "limits" or integral_count p.mark > 0
+    my tall = slot == (-1) or (op and p.a.up + p.a.down > scaled size 1100)
     if p.level == 0 and p.atom == "limits": limits f size italic p.a sub sup
-    else: scripts(f, size, em_at f next_level(p), p.level == 0, p.tight, italic, p.a, sub, sup)
+    else: scripts(f, size, em_at f next_level(p), p.level == 0, p.tight, italic, tall, p.a, sub, sup)
 }
 
 my matches(l: str, r: str) = case l:
@@ -891,7 +906,7 @@ my enclose(f: metrics, size, l, a: box, r, binomial, level, plain) =
     my group = beside(beside left 0 a, 0, right)
     // Scripts after an ordinary right parenthesis belong to that
     // character. A tall or extensible delimiter is a box nucleus.
-    if f.tex and not binomial and (r == ")" or r == "]") and not (need > size):
+    if f.tex and not binomial and (plain or r == ")" or r == "]") and not (need > size):
         box {id:group.id,width:group.width,up:group.up,down:group.down,slot:right.slot}
     else: group
 
@@ -1175,7 +1190,9 @@ my finish_atom(f: metrics, p: frame, size, a: box, b: box) = {
         my script = p.tag == "msup" or p.tag == "msub" or p.tag == "msubsup"
         if not script:
             builtin::abort: "extra child in " + p.tag
-        my lower = if p.tag == "msup": empty else: b
+        // A single subscripted nucleus supplied by a math value can
+        // already have a lower script when its superscript is attached.
+        my lower = if p.tag == "msup": p.c else: b
         my upper = if p.tag == "msup": b else: p.c
         attach f p lower upper
 }
@@ -1322,7 +1339,22 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
         else if f.tex and (kind == "bin" or integral_count p.mark > 0) and parent.a.id < 0 and (parent.tag == "msub" or parent.tag == "msup" or parent.tag == "msubsup"):
             frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:kind,mark:p.mark,cols:0,rows:0}
         else: push f parent child kind
-my add_child(f: metrics, parent: frame, p: frame) =
+// Standard TeX classes keep ordinary brackets at the text size around
+// scripts and accents. Track structural height through nested groups, as
+// in the LaTeX writer. An inner fraction must enlarge both pairs, but a
+// preceding fraction outside the pair must not affect it.
+struct surrounding {outer:frame,tall:bool}
+my tall_atom(p: frame) = case p.tag:
+    "mo" -> p.mark == "fixed" or p.atom == "limits" or integral_count p.mark > 0
+    "mover" -> has_note p or p.mark == "⏞"
+    "munder" -> true
+    "mfrac" -> true
+    "mroot" -> true
+    "msqrt" -> true
+    "mtable" -> true
+    "menclose" -> true
+    _ -> false
+my add_child(f: metrics, parent: frame, p: frame, tall) =
     my fence = parent.tag == "mrow" and p.tag == "mo" and not (p.mark == "fixed")
     my opening = p.atom == "open" or (p.atom == "plain-fence" and atom_class(p.mark) == "open") or p.mark == "|" or p.mark == "‖"
     if fence and parent.a.id < 0 and parent.mark == "" and opening:
@@ -1335,13 +1367,13 @@ my add_child(f: metrics, parent: frame, p: frame) =
     else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")")):
         my binomial = parent.mark == "binom"
         my left = if binomial: "(" else: parent.mark
-        my body = enclose(f, em_at f parent.level, left, parent.a, p.mark, binomial, parent.level, p.atom == "plain-fence")
+        my body = enclose(f, em_at f parent.level, left, parent.a, p.mark, binomial, parent.level, p.atom == "plain-fence" or (f.tex and not tall and not binomial))
         my kind = if binomial: "ord"
             else if f.tex and atom_class(left) == "open": "paired"
             else: "close"
         push(f, start parent.tag parent.level parent.tight, body, kind)
     else: add_script_or_atom f parent p
-my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int) = {
+my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
     if parent.mark == "note" and parent.a.id < 0 and parent.tag == "mover" and p.tag == "mo" and p.a.id < 0:
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:empty,b:empty,c:empty,atom:"rel",mark:p.mark,cols:0,rows:0}
     else if parent.tag == "munder" and parent.mark == "note" and parent.a.id < 0 and is_arrow p:
@@ -1349,7 +1381,7 @@ my reduce_frame(f: metrics, parent: frame, p: frame, cells: list int) = {
     else if (parent.tag == "mover" or parent.tag == "munder") and not (has_note parent) and parent.a.id > (-1):
         if not (p.tag == "mo") or p.a.id > (-1): builtin::abort "expected math accent"
         frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:parent.a,b:empty,c:empty,atom:parent.atom,mark:p.mark,cols:0,rows:0}
-    else: reduce_cell f parent p cells
+    else: reduce_cell f parent p cells tall
 }
 my cell_columns(p: frame) =
     if p.mark == "": 1
@@ -1359,7 +1391,7 @@ my cell_columns(p: frame) =
                 if n < 2 or n > 64: builtin::abort "invalid column span"
                 n
             _ -> builtin::abort "invalid column span"
-my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int) = {
+my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
     if p.tag == "mtd" and parent.tag == "mtr":
         tally(parent, parent.cols + cell_columns p, 0)
     else if p.tag == "mtr" and parent.tag == "mtable":
@@ -1375,12 +1407,12 @@ my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int) = {
         else if (p.mark == "aligned" or p.mark == "cases") and parent.tag == "mrow" and parent.a.id < 0 and parent.mark == "":
             push f parent body "table"
         else: push f parent body "ord"
-    else: add_child f parent p
+    else: add_child f parent p tall
 }
 my closes(tag: str, word: str) =
     my limits = (word == "/munder>" and tag == "msub") or (word == "/mover>" and tag == "msup") or (word == "/munderover>" and tag == "msubsup")
     word == "/" + tag + ">" or limits
-my pop_frame(parents: list frame) = case parents:
+my pop_frame(parents: list surrounding) = case parents:
     [ancestor,..rest] -> (ancestor,rest)
     _ -> builtin::abort "unmatched MathML close"
 my closes_next(tag: str, words: list str, i, count) = i+1 < count and closes tag words[i+1]
@@ -1567,6 +1599,15 @@ my open_child(f: metrics, p: frame, word: str, heavy) =
             "mo stretchy='true'>‾" -> "‾"
             "mo class='wide' stretchy='true'>̂" -> "widehat"
             "mo class='wide' stretchy='true'>̃" -> "widetilde"
+            "mo stretchy='false'>̌" -> "check"
+            "mo stretchy='false'>́" -> "acute"
+            "mo stretchy='false'>̀" -> "grave"
+            "mo stretchy='false'>̇" -> "dot"
+            "mo stretchy='false'>̈" -> "ddot"
+            "mo stretchy='false'>⃛" -> "dddot"
+            "mo stretchy='false'>⃜" -> "ddddot"
+            "mo stretchy='false'>̆" -> "breve"
+            "mo stretchy='false'>̊" -> "ring"
             "mo stretchy='false'>̄" -> "̄"
             "mo stretchy='false'>̂" -> "̂"
             "mo stretchy='false'>̃" -> "̃"
@@ -1582,12 +1623,12 @@ my cell(p: frame) = {
     p.a
 }
 my dimensions(b: box) = at b.id b.width b.up + " " + b.down.show
-my blank_case(p: frame, row: frame, ancestors: list frame) =
-    my kind = ancestors[0].mark
+my blank_case(p: frame, row: frame, ancestors: list surrounding) =
+    my kind = ancestors[0].outer.mark
     p.a.id < 0 and ((row.cols == 1 and kind == "cases") or (row.cols == 0 and kind == "aligned") or array_table kind)
-my can_break(parent: frame, wrap, ancestors: list frame, implicit) =
+my can_break(parent: frame, wrap, ancestors: list surrounding, implicit) =
     wrap and builtin::length ancestors == (if implicit: 0 else: 1) and parent.tag == "mrow" and parent.a.id > (-1) and parent.mark == "" and not (parent.atom == "")
-my break_kind(parent: frame, p: frame, wrap, ancestors: list frame, implicit) =
+my break_kind(parent: frame, p: frame, wrap, ancestors: list surrounding, implicit) =
     if not can_break(parent, wrap, ancestors, implicit): "" else if is_arrow p: "rel" else if p.tag == "mo": normalize_atom parent.atom p.atom else: ""
 my resume_row(level, prev: frame) =
     // Keep the left context for binary/unary classification.
@@ -1628,7 +1669,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $space = 0
     my $heavy = 0
     my $top = start "mrow" level false
-    my $parents: list frame = []
+    my $parents: list surrounding = []
+    my $tall = false
     my $cells = []
     my words = m.mathml.split "<"
     my count = builtin::length words
@@ -1676,7 +1718,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 [_,_,_,_,_,_,_,"1"] -> &heavy = if closing: $heavy-1 else: $heavy+1
                 _ -> ()
         if not closing and not closes_next(p.tag, words, i, count):
-            &parents = [parent] + $parents
+            &parents = [surrounding {outer:parent,tall:$tall}] + $parents
+            &tall = false
             &top = p
             next
         my prev = if closing and $implicit and builtin::length $parents == 0:
@@ -1685,10 +1728,24 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         else if closing:
             my (ancestor,rest) = pop_frame $parents
             &parents = rest
-            ancestor
+            &tall = $tall or ancestor.tall
+            ancestor.outer
         else:
             &skip = true
             parent
+        // A quoted atom such as partial_b is wrapped in its own mrow.
+        // Join complementary scripts only for a single child in an
+        // unstyled row. Parentheses and multi-atom bases stay grouped.
+        if f.tex and closing and (word == "/msub>" or word == "/msup>") and p.b.id > (-1) and p.c.id < 0 and prev.tag == "mrow" and prev.a.id < 0 and prev.mark == "" and i+1 < count and words[i+1] == "/mrow>" and builtin::length $parents > 0:
+            my outer_script = $parents[0].outer
+            my opposite = (outer_script.tag == "msup" and p.tag == "msub") or (outer_script.tag == "msub" and p.tag == "msup")
+            if opposite and outer_script.a.id < 0 and outer_script.level == prev.level and outer_script.tight == prev.tight:
+                my (script,rest) = pop_frame $parents
+                &tall = $tall or script.tall
+                &parents = rest
+                &skip = true
+                &top = frame {tag:outer_script.tag,level:outer_script.level,tight:outer_script.tight,a:p.a,b:empty,c:p.b,atom:p.atom,mark:p.mark,cols:0,rows:0}
+                next
         // TeX inserts relpenalty/binoppenalty after the atom in
         // inline math. The next atom's glue is discarded at a cut.
         my inline = f.tex and level == 1
@@ -1710,13 +1767,14 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             &parts = $parts + part
             resume_row level prev
         else: prev
-        my reduced = reduce_frame f pending p $cells
+        if f.tex and not $tall and tall_atom p: &tall = true
+        my reduced = reduce_frame f pending p $cells $tall
         if p.tag == "mtd":
             my blank = blank_case p prev $parents
             my b = if blank: empty else: cell p
             &cells = $cells + [b.id,b.width,b.up,b.down]
             if not (p.mark == ""):
-                if blank or not (array_table $parents[0].mark): builtin::abort "unexpected spanning cell"
+                if blank or not (array_table $parents[0].outer.mark): builtin::abort "unexpected spanning cell"
                 for j in 1..<(cell_columns p):
                     &cells = $cells + [(-2),j,0,0]
         if p.tag == "mtable":

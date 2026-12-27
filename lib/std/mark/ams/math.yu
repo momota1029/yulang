@@ -11,6 +11,20 @@ pub overset(note: math, base: math) =
 pub underset(note: math, base: math) =
     math {mathml:"<munder accentunder='false'><mrow>" + base.mathml + "</mrow><mrow>" + note.mathml + "</mrow></munder>",}
 
+// An accent attaches to the nucleus. An overset would reserve a
+// separate script line and turn a caron into a large logical or.
+my accent(mark, base: math) =
+    math {mathml:"<mover accent='true'><mrow>" + base.mathml + "</mrow><mo stretchy='false'>" + mark + "</mo></mover>",}
+pub check a = accent "̌" a
+pub acute a = accent "́" a
+pub grave a = accent "̀" a
+pub dot a = accent "̇" a
+pub ddot a = accent "̈" a
+pub dddot a = accent "⃛" a
+pub ddddot a = accent "⃜" a
+pub breve a = accent "̆" a
+pub ring a = accent "̊" a
+
 // A forced style resets the script depth. Plain binom inherits it.
 my fraction(style: str, fences: str, a: math, b: math) =
     my rule = if not (fences == ""): " linethickness='0'" else: ""

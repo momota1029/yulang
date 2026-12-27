@@ -1584,6 +1584,91 @@ $\left\{x\in\A\mid \inf_{i\in I} a_i<x\right\}$.",
 }
 
 #[test]
+fn native_accents_survive_ams_import_without_overset_rows() {
+    let d = draft(
+        r"\section{Test}
+$\check V_i+\acute x+\grave y+\breve z+\mathring{B}$
+$\dot p+\ddot x+\dddot y+\ddddot z+a\cdot (x+y)$",
+    );
+    let yu = d["source"].as_str().unwrap();
+    for value in [
+        "check(V)_i",
+        "acute(x)",
+        "grave(y)",
+        "breve(z)",
+        "ring(B)",
+        "dot(p)",
+        "ddot(x)",
+        "dddot(y)",
+        "ddddot(z)",
+    ] {
+        assert!(yu.contains(value), "{value}: {yu}");
+    }
+    let tex = render_latex(yu);
+    for cmd in [
+        r"\check{V}",
+        r"\acute{x}",
+        r"\grave{y}",
+        r"\breve{z}",
+        r"\mathring{B}",
+        r"\dot{p}",
+        r"\ddot{x}",
+        r"\dddot{y}",
+        r"\ddddot{z}",
+        r"\cdot",
+    ] {
+        assert!(tex.contains(cmd), "{cmd}: {tex}");
+    }
+    assert!(!tex.contains(r"\overset{"));
+}
+
+#[test]
+fn quoted_single_script_macros_share_a_nucleus_and_explicit_groups_do_not() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+my pb = '$partial_b$
+my up = '$x^j$
+my sum_pair = '$x+y_b$
+
+jsarticle(manuscript::get())
+...
+
+$ \pb;^j + \up;_b + \sum_pair;^j + (x_b)^j + \pb;_i $
+"#,
+    );
+    for part in [
+        r"\partial_{b}^{j}",
+        r"x_{b}^{j}",
+        r"{x + y_{b}}^{j}",
+        r"(x_{b})^{j}",
+        r"{\partial_{b}}_{i}",
+    ] {
+        assert!(tex.contains(part), "{part}: {tex}");
+    }
+}
+
+#[test]
+fn tall_accents_do_not_resize_plain_tex_norms_and_parentheses() {
+    let d = draft(
+        r"\section{Test}
+$\lVert(z-\widehat R_n)^{-1}\rVert$ and $\left\lVert\widetilde R\right\rVert$.",
+    );
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains("lr(|| (z-widehat(R)_n)^(-1) ||)"), "{yu}");
+    assert!(yu.contains("lr(|| widetilde(R) ||)"), "{yu}");
+    let tex = render_latex(yu);
+    assert!(
+        tex.contains(r"\lVert(z - {\widehat{R}}_{n})^{- 1}\rVert"),
+        "{tex}"
+    );
+}
+
+#[test]
 fn ordinary_fence_size_and_scripts_survive_article_export() {
     let tex = render_latex(
         r#"use std::mark::format::*

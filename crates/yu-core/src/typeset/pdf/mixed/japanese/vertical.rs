@@ -817,7 +817,10 @@ impl PageStyle {
                         r.locked = true;
                         self.leading
                     } else if t.long {
-                        1.2 * em
+                        // longtable uses a separate \vskip\LTpre. It
+                        // follows the section's after-skip, even when
+                        // there is no intervening paragraph.
+                        self.long_table_pre(before, v - parskip)
                     } else if matches!(before, Section | Subsection | SmallSection) {
                         v + ps[prev.paragraph].composition.parskip + PT
                     } else {
@@ -829,7 +832,13 @@ impl PageStyle {
                         // The alignment ends the vertical box. The next
                         // paragraph gets a full baseline skip after LTpost.
                         step = prev.down + pitch.max(r.up);
-                        v = 1.2 * em + parskip;
+                        // jsclasses inserts a null box before the next
+                        // heading. Its before-skip survives \LTpost.
+                        if self.xe == 0 && matches!(role, Section | Subsection | SmallSection) {
+                            v += 1.2 * em;
+                        } else {
+                            v = 1.2 * em + parskip;
+                        }
                     } else if self.xe > 0 && p.composition.runin {
                         step = extent + mp(PT);
                         v = parskip + 3.25 * 0.431 * em;
@@ -838,7 +847,7 @@ impl PageStyle {
                     }
                 } else if first && role == LongCaption {
                     step = extent;
-                    v = 1.2 * em;
+                    v = self.long_table_pre(before, v - parskip);
                 }
                 if role == Body {
                     v += self.runin_parskip(p);
@@ -878,6 +887,14 @@ impl PageStyle {
             r.baseline = prev.baseline.checked_add(step).ok_or(Error::Overflow)?;
         }
         Ok(breaks)
+    }
+
+    fn long_table_pre(&self, before: Role, gap: f32) -> f32 {
+        if self.xe == 0 && matches!(before, Section | Subsection | SmallSection) {
+            1.2 * self.em + gap
+        } else {
+            1.2 * self.em
+        }
     }
 
     pub(in super::super) fn paginate(

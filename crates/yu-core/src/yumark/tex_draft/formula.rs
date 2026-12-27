@@ -566,6 +566,14 @@ impl<'s> Formula<'s, '_> {
             self.out.ams.insert(import);
             return self.call(import, 2, depth, command);
         }
+        const ACCENTS: [&str; 9] = [
+            "check", "acute", "grave", "dot", "ddot", "dddot", "ddddot", "breve", "mathring",
+        ];
+        if let Some(&accent) = ACCENTS.iter().find(|&&f| f == name) {
+            let import = if accent == "mathring" { "ring" } else { accent };
+            self.out.ams.insert(import);
+            return self.call(import, 1, depth, command);
+        }
         match name {
             "substack" => {
                 self.space();

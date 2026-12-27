@@ -17,6 +17,15 @@ pub(super) fn typeset(node: Element<'_>, parts: &[Element<'_>]) -> Tex {
             (false, "\u{302}") if note.attribute("stretchy") == Some("true") => "widehat",
             (false, "\u{303}") if note.attribute("stretchy") == Some("true") => "widetilde",
             (false, "\u{304}") => "bar",
+            (false, "\u{30c}") => "check",
+            (false, "\u{301}") => "acute",
+            (false, "\u{300}") => "grave",
+            (false, "\u{307}") => "dot",
+            (false, "\u{308}") => "ddot",
+            (false, "\u{20db}") => "dddot",
+            (false, "\u{20dc}") => "ddddot",
+            (false, "\u{306}") => "breve",
+            (false, "\u{30a}") => "mathring",
             (false, "\u{302}" | "^") => "hat",
             (false, "\u{303}" | "~") => "tilde",
             (false, "\u{20d7}") => "vec",
@@ -54,6 +63,25 @@ pub(super) fn typeset(node: Element<'_>, parts: &[Element<'_>]) -> Tex {
             render(note)?,
             render(base)?
         ));
+    }
+    // A quoted math value contributes its own row. If that row contains
+    // just one scripted nucleus the other script shares its base, as in
+    // \newcommand{\pb}{\partial_b} followed by \pb^j. Keep an explicit
+    // fence, a forced style, a sum or a repeated script grouped.
+    if matches!(tag, "msub" | "msup")
+        && base.has_tag_name("mrow")
+        && base.attributes().len() == 0
+        && let Some(inside) = base.first_element_child()
+        && inside.next_sibling_element().is_none()
+    {
+        if tag == "msup" && inside.has_tag_name("msub") {
+            let lower = children(inside);
+            return scripts(lower[0], Some(lower[1]), Some(note));
+        }
+        if tag == "msub" && inside.has_tag_name("msup") {
+            let upper = children(inside);
+            return scripts(upper[0], Some(note), Some(upper[1]));
+        }
     }
     // The front end nests upper-first scripts to preserve the lexical
     // evaluation order of holes. Rejoin the two scripts for TeX spacing.
