@@ -631,6 +631,7 @@ pub(super) struct Bound {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Payload {
+    Top,
     Scalar(Bound),
     List(Bound),
     Packet(usize),

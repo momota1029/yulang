@@ -1095,6 +1095,7 @@ impl Callback {
 // for an operation's single-field reply wrapper would lose its owner.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Endpoint {
+    Top,
     Port(Ty),
     Structure(usize),
     Enum(usize),
@@ -1479,7 +1480,10 @@ impl Driver<'_> {
             let name = identifier(node).ok()?;
             // Other well-formed annotation categories retain their own
             // checking paths. An absent simple name is a real error.
-            if matches!(name.as_str(), "_" | "any" | "never") {
+            if self.types_at(node).top_endpoint(node) {
+                return Some(Ok(Endpoint::Top));
+            }
+            if matches!(name.as_str(), "_" | "never") {
                 return None;
             }
             let scope = self.types_at(node);
@@ -1694,6 +1698,7 @@ impl Driver<'_> {
 
     fn endpoint_payload(v: Option<Endpoint>, ty: &Node) -> Check<Option<rows::Payload>> {
         v.map(|t| match t {
+            Endpoint::Top => Ok(rows::Payload::Top),
             Endpoint::Port(t) => t.payload().ok_or_else(|| unsupported(ty)),
             Endpoint::Structure(id) => Ok(rows::Payload::Record(id)),
             Endpoint::Enum(owner) => Ok(rows::Payload::Enum(owner)),
@@ -1748,6 +1753,9 @@ impl Driver<'_> {
             let name = identifier(ty)?;
             if name == "_" {
                 return Ok(None);
+            }
+            if self.types_at(ty).top_endpoint(ty) {
+                return Ok(Some(Endpoint::Top));
             }
             if let Some(declared) = self.types_at(ty).aliases.declared_at(ty) {
                 let arg = after_path(&declared).next();
@@ -1917,6 +1925,7 @@ impl Driver<'_> {
             value
         };
         match ty {
+            Endpoint::Top => Ok(value),
             Endpoint::Port(port) => Ok(self.typed_port(value, port, site)?.data(Some(port))),
             Endpoint::Enum(owner) => {
                 if matches!(value, Data::Never(_))

@@ -368,12 +368,15 @@ impl Scope {
     // Type names and junction values live in separate namespaces. A
     // local nominal type or scalar alias still takes precedence (§4.1).
     pub(super) fn top_annotation(&self, ty: &Node) -> bool {
-        if !super::spellings(&ty.green()).eq([(K::Identifier, "any")])
-            || ty.children().any(|part| part.kind() != K::BracketRow)
-        {
-            return false;
-        }
-        !self.declared_type("any") && !self.aliases.contains_at(ty, "any")
+        ty.children().all(|part| part.kind() == K::BracketRow) && self.top_endpoint(ty)
+    }
+
+    // The input of an arrow shares a node with its tail. The endpoint
+    // reader has already checked that the head is a single atom.
+    pub(super) fn top_endpoint(&self, ty: &Node) -> bool {
+        super::spellings(&ty.green()).eq([(K::Identifier, "any")])
+            && !self.declared_type("any")
+            && !self.aliases.contains_at(ty, "any")
     }
 
     pub(super) fn declared_type(&self, name: &str) -> bool {

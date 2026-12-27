@@ -912,3 +912,71 @@ my obj=c {n:1}";
         );
     }
 }
+
+#[test]
+fn explicit_any_at_callback_boundaries_preserves_the_promised_arrow() {
+    let src = r#"our run(f:any -> int)=f (true,2)
+our mask(f:int -> any)=f 3
+our apply(f:any -> any,x:any)=f x
+run (\_ -> 4)
+mask (\x -> x)
+apply (\x -> x) "text""#;
+    check(
+        src,
+        &[
+            ("run", "(any -> ['e] int) -> ['e] int"),
+            ("mask", "(int -> ['e] any) -> ['e] any"),
+            ("apply", "(any -> ['e] any) -> any -> ['e] any"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["4", "3", r#""text""#]
+    );
+}
+
+#[test]
+fn explicit_any_checks_both_directions_of_callback_subtyping() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "our bad(f:int -> any):int=f 1",
+        "our bad(f:int -> any)=(f 1).0",
+        "our bad(f:int -> any)=(f 1)+2",
+        "our mask(f:int -> any)=f 3\nour bad():int=mask (\\x -> x)",
+        "my inc(n:int)=n+1\nour run(f:any -> int)=f 3\nrun inc",
+        "my inc(n:int)=n+1\nour unused(f:any -> int)=1\nunused inc",
+        "my id x=x\nmy f:int -> any=id\nmy bad:int=f 3",
+        "my inc(n:int)=n+1\nmy bad:any -> int=inc",
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn explicit_any_on_a_stored_arrow_accepts_a_wider_result() {
+    let src = r#"my drop(x:any)=3
+my id x=x
+my call:any -> int=drop
+my mask:int -> any=id
+call true
+mask 4"#;
+    assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["3", "4"]);
+}
+
+#[test]
+fn explicit_any_keeps_callback_effects_and_payloads() {
+    let src = r#"our call(f:int -> [_] any)=f 2
+call (\x -> {say x; (x,true)})"#;
+    check(src, &[("call", "(int -> ['e[_]] any) -> ['e] any")]);
+    let mut out = Vec::new();
+    assert_eq!(compile(src).run(&mut out, 64).unwrap(), ["(2, true)"]);
+    assert_eq!(out, b"2\n");
+    check(
+        "type any=int\nour apply(g:any -> int)=g 1\napply (\\n -> n+1)",
+        &[("apply", "(int -> ['e] int) -> ['e] int")],
+    );
+}

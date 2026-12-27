@@ -218,6 +218,7 @@ enum Mode {
 
 pub(super) fn annotate_leaf(g: &mut Graph, id: Id, ty: Payload, provided: bool) -> Option<()> {
     match ty {
+        Payload::Top => g.annotate_top(id),
         Payload::Scalar(b) => g.annotate(id, b),
         Payload::List(item) => g.pin_list(id, item, provided),
         Payload::Packet(_)
@@ -238,6 +239,11 @@ pub(super) fn annotate_leaf(g: &mut Graph, id: Id, ty: Payload, provided: bool) 
 
 pub(super) fn leaf(g: &mut Graph, ty: Payload, provided: bool) -> Option<Id> {
     match ty {
+        Payload::Top => {
+            let id = g.port();
+            g.annotate_top(id);
+            Some(id)
+        }
         Payload::Scalar(b) if provided => Some(g.literal(b)),
         Payload::Scalar(b) => {
             let id = g.port();

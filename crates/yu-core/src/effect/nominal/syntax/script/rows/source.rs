@@ -1325,17 +1325,21 @@ fn annotate_scoped(
 // A stored arrow has the same value checks inside a structural tag and
 // on an ordinary binding. Its latent row is not emitted by storage.
 fn stored_arrow_port(d: &Driver<'_>, g: &mut Graph, ty: &Node, cb: Callback) -> Option<Id> {
-    let (Some(Payload::Scalar(input)), Some(Payload::Scalar(output))) = (cb.input, cb.output)
-    else {
-        return None;
-    };
-    let arg = g.port();
-    let result = g.port();
-    g.annotate(arg, input);
-    g.annotate(result, output);
     let (input_site, output_site, result_site) = d.stored_arrow_sites(ty)?;
-    g.demand_site(d, arg, input, &input_site, OriginKind::TypeAnnotation);
-    g.demand_site(d, result, output, &output_site, OriginKind::TypeAnnotation);
+    let mut endpoint = |ty, site: &Node| {
+        let id = g.port();
+        match ty {
+            Payload::Top => g.annotate_top(id),
+            Payload::Scalar(bound) => {
+                g.annotate(id, bound);
+                g.demand_site(d, id, bound, site, OriginKind::TypeAnnotation);
+            }
+            _ => return None,
+        }
+        Some(id)
+    };
+    let arg = endpoint(cb.input?, &input_site)?;
+    let result = endpoint(cb.output?, &output_site)?;
     let row = g.row();
     let declared = g.arrow(arg, result, row);
     g.callable(declared);
