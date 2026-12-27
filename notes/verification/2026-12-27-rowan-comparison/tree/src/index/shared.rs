@@ -42,28 +42,29 @@ impl<L: Language> SyntaxNode<L> {
         (slot.element.as_node().unwrap(), slot.at)
     }
 
-    pub(super) fn data(&self) -> &GreenNodeData {
+    // A node and its byte position come from the same row. Keep the two
+    // offsets separate until a caller actually needs the absolute position.
+    #[inline]
+    fn parts(&self) -> (&GreenNodeData, TextSize, TextSize) {
         if self.top == ROOT {
-            return &self.root;
-        }
-        let (owner, _) = self.fragment();
-        if self.local == 0 {
-            owner
-        } else {
-            &owner.row(self.local).green
-        }
-    }
-
-    pub(super) fn start(&self) -> TextSize {
-        if self.top == ROOT {
-            return 0.into();
+            return (&self.root, 0.into(), 0.into());
         }
         let (owner, base) = self.fragment();
         if self.local == 0 {
-            base
+            (owner, base, 0.into())
         } else {
-            base + owner.row(self.local).start
+            let row = owner.row(self.local);
+            (&row.green, base, row.start)
         }
+    }
+
+    pub(super) fn data(&self) -> &GreenNodeData {
+        self.parts().0
+    }
+
+    pub(super) fn located(&self) -> (&GreenNodeData, TextSize) {
+        let (node, base, relative) = self.parts();
+        (node, base + relative)
     }
 
     pub fn index(&self) -> usize {
@@ -151,11 +152,16 @@ fn next_fragment(root: &GreenNodeData, from: usize) -> Option<(u32, &GreenNodeDa
 }
 
 impl GreenNodeData {
+    #[inline]
     fn row(&self, id: u32) -> &Occurrence {
-        let rows = self
-            .descendants
-            .get_or_init(|| Box::new(index_fragment(self)));
+        let rows = self.descendants.get().unwrap_or_else(|| self.populate());
         &rows[id as usize - 1]
+    }
+
+    #[cold]
+    fn populate(&self) -> &Vec<Occurrence> {
+        self.descendants
+            .get_or_init(|| Box::new(index_fragment(self)))
     }
 }
 

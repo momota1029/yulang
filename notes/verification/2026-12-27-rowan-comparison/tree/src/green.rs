@@ -138,6 +138,7 @@ impl GreenNodeData {
     pub(crate) fn nodes(&self) -> u32 {
         self.body.nodes
     }
+    #[inline]
     pub(crate) fn slots(&self) -> &[Slot] {
         &self.body.slots
     }

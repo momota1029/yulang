@@ -66,8 +66,9 @@ impl<L: Language> SyntaxNode<L> {
     pub(super) fn data(&self) -> &GreenNodeData {
         &self.row().green
     }
-    pub(super) fn start(&self) -> TextSize {
-        self.row().start
+    pub(super) fn located(&self) -> (&GreenNodeData, TextSize) {
+        let row = self.row();
+        (&row.green, row.start)
     }
     pub(super) fn child_at(&self, _index: usize, slot: &Slot) -> Self {
         self.at(self.id + slot.before)

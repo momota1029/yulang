@@ -39,7 +39,8 @@ impl<L: Language> SyntaxNode<L> {
         Cow::Borrowed(self.data())
     }
     pub fn text_range(&self) -> TextRange {
-        TextRange::at(self.start(), self.data().text_len())
+        let (node, start) = self.located();
+        TextRange::at(start, node.text_len())
     }
     pub fn ancestors(&self) -> impl Iterator<Item = Self> + use<L> {
         std::iter::successors(Some(self.clone()), Self::parent)
@@ -90,8 +91,8 @@ impl<L: Language> SyntaxNode<L> {
         })
     }
     pub fn child_or_token_at_range(&self, range: TextRange) -> Option<SyntaxElement<L>> {
-        let start = self.start();
-        let slots = self.data().slots();
+        let (node, start) = self.located();
+        let slots = node.slots();
         let range_of = |slot: &Slot| TextRange::at(start + slot.at, slot.element.text_len());
         let i = match slots.binary_search_by(|slot| TextRange::ordering(range_of(slot), range)) {
             Ok(i) => i,
@@ -169,11 +170,14 @@ impl<L: Language> SyntaxToken<L> {
     pub fn text(&self) -> &str {
         self.green().text()
     }
+    fn located(&self) -> (&GreenTokenData, TextSize) {
+        let (parent, start) = self.parent.located();
+        let slot = &parent.slots()[self.index()];
+        (slot.element.as_token().unwrap(), start + slot.at)
+    }
     pub fn text_range(&self) -> TextRange {
-        TextRange::at(
-            self.parent.start() + self.slot().at,
-            self.green().text_len(),
-        )
+        let (token, start) = self.located();
+        TextRange::at(start, token.text_len())
     }
     pub fn next_token(&self) -> Option<Self> {
         let right = self.next_sibling_or_token().or_else(|| {
@@ -276,10 +280,11 @@ impl<L: Language> DoubleEndedIterator for SyntaxNodeChildren<L> {
 // Compiler maps key a shared fragment by its address and byte position.
 // Keep that equality even when two handles were opened on separate roots.
 macro_rules! identity {
-    ($handle:ident, $data:ident, $fragment:expr) => {
+    ($handle:ident, $data:ident) => {
         impl<L: Language> $handle<L> {
             fn key(&self) -> (*const $data, TextSize) {
-                ($fragment(self), self.text_range().start())
+                let (fragment, start) = self.located();
+                (fragment, start)
             }
         }
         impl<L: Language> PartialEq for $handle<L> {
@@ -295,9 +300,8 @@ macro_rules! identity {
         }
     };
 }
-identity!(SyntaxNode, GreenNodeData, |n: &Self| n.data() as *const _);
-identity!(SyntaxToken, GreenTokenData, |t: &Self| t.green()
-    as *const _);
+identity!(SyntaxNode, GreenNodeData);
+identity!(SyntaxToken, GreenTokenData);
 impl<L: Language> fmt::Display for SyntaxToken<L> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.text())
