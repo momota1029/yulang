@@ -604,6 +604,7 @@ fn measured_table_preserves_rows_spans_and_a_following_paragraph() {
         after: Rule::Middle,
         grid_strokes: 1,
         gap: 0.,
+        space_after: 1.5,
     };
     let stack = SlideCell {
         column: 1,
@@ -696,6 +697,7 @@ fn measured_table_preserves_rows_spans_and_a_following_paragraph() {
         r"\toprule",
         r"\textbf{A\&B} & \shortstack[r]{one \\ two} \\",
         r"\midrule",
+        r"\addlinespace[1.5000bp]",
         r"\multicolumn{2}{@{}l@{}}{all} \\[2.0000bp]",
         r"\bottomrule",
         r"\end{tabularx}",

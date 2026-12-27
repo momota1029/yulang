@@ -498,6 +498,21 @@ fn text_rule(name: &str) -> Option<&'static str> {
 
 fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
     if s.kind == "inline-rule" {
+        if let Some((name @ ("fill" | "fill-strut"), value)) = s.name.split_once(' ') {
+            let mut parts = value.split_ascii_whitespace();
+            let mut channel = || {
+                parts
+                    .next()
+                    .and_then(|c| c.parse::<u8>().ok())
+                    .ok_or("invalid box color")
+            };
+            let (r, g, b) = (channel()?, channel()?, channel()?);
+            if parts.next().is_some() {
+                return Err("invalid box color".into());
+            }
+            let strut = if name == "fill-strut" { r"\strut " } else { "" };
+            return Ok(Some(format!(r"\colorbox[RGB]{{{r},{g},{b}}}{{{strut}")));
+        }
         if let Some(tag) = s.name.strip_prefix("box ") {
             use yu_core::typeset::pdf::mixed::text_box::{Side, Spec, Unit};
             let spec = Spec::parse(tag)?;

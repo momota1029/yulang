@@ -52,7 +52,10 @@ fn paragraph(
         return Ok(format!(r"$\displaystyle {formula}$"));
     }
     let mut text = String::new();
-    for part in parts {
+    // Keep a run of ordinary text and inline math in one font group.
+    // Repeating \selectfont between them can swallow a leading space.
+    let mut parts = parts.iter().peekable();
+    while let Some(part) = parts.next() {
         if part.kind == "inline-rule" {
             text.push_str(&inline(part, &mut paper.index)?.ok_or("missing table style")?);
             continue;
@@ -62,6 +65,16 @@ fn paragraph(
             let key = super::super::super::key(part.name);
             tex = format!(r"\hyperref[{key}]{{\pageref*{{{key}}}}}");
         }
+        if matches!(part.kind, "text" | "inline") {
+            while let Some(next) = parts.next_if(|p| {
+                matches!(p.kind, "text" | "inline")
+                    && ink(p) == ink(part)
+                    && style.text_size(p) == style.text_size(part)
+            }) {
+                let value = inline_body(next, &mut paper.index)?.ok_or("missing table text")?;
+                tex.push_str(value.trim_matches(['\n', '\r']));
+            }
+        }
         let t = tex.trim_matches(['\n', '\r']);
         if part.kind == "glue"
             || (style.face == base.font.face
@@ -70,11 +83,16 @@ fn paragraph(
         {
             let [r, g, b] = ink(part);
             if [r, g, b] != base.color && !t.trim().is_empty() {
-                write!(text, r"{{\color[RGB]{{{r},{g},{b}}}{t}}}").unwrap();
+                write!(text, r"\textcolor[RGB]{{{r},{g},{b}}}{{{t}}}").unwrap();
             } else {
                 text.push_str(t);
             }
         } else {
+            // A color special in vertical mode creates a separate first
+            // line in a p or X column, lowering the next row by a strut.
+            if text.is_empty() {
+                text.push_str(r"\leavevmode");
+            }
             styled(&mut text, style, part, t);
         }
     }
@@ -166,6 +184,9 @@ fn render(table: &SlideTable, base: &TableStyle, text: &[String]) -> Result<Stri
         let after = rule(start.after);
         if !after.is_empty() {
             writeln!(out, "{after}").unwrap();
+        }
+        if start.space_after != 0. {
+            writeln!(out, r"\addlinespace[{:.4}bp]", start.space_after).unwrap();
         }
     }
     writeln!(out, "\\end{{{env}}}\n\\end{{textblock*}}").unwrap();

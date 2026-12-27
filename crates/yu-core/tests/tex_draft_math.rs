@@ -25,6 +25,57 @@ fn part<'a>(source: &'a str, v: &Value, prefix: &str) -> &'a str {
 }
 
 #[test]
+fn nested_aligned_continuations_retain_their_tabs() {
+    let d = draft(
+        r"\section{Test}
+\[g=\begin{aligned}x&=f(1.25,y)\\ &\leq z\\&=w\end{aligned}\]",
+    );
+    let source = d["source"].as_str().unwrap();
+    let formula = &d["map"]["math"]["formulas"][0];
+    assert!(!formula["reason"].is_string(), "{d}");
+    let yu = part(source, formula, "yu_");
+    assert!(
+        yu.contains("aligned(") && yu.matches('&').count() == 3,
+        "{yu}"
+    );
+    let tex = render_latex(source);
+    assert!(
+        tex.contains("x & = f(1.25, y)") && tex.contains(r"& \leq z") && tex.contains("& = w"),
+        "{tex}"
+    );
+}
+
+#[test]
+fn colored_table_cells_use_editable_labels_and_distinct_interrow_space() {
+    let tex = render_latex(
+        r#"use std::mark::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::format::*
+use std::mark::print::*
+use std::mark::tabular::{*, table, row}
+my warm_fill = (244, 231, 204)
+amsart(manuscript::get())
+...
+
+\table[l,c]:
+    \row(gap=1.0, space_after=2.0)[\colorbox(strut=true, warm_fill)[Peak] & $ x $]
+
+    \row[Second & $ y $]
+"#,
+    );
+    for expected in [
+        r"\usepackage{xcolor}",
+        r"\usepackage{booktabs}",
+        r"\colorbox[RGB]{244,231,204}{\strut Peak}",
+        r"\addlinespace[5.66929bp]",
+        r"\\[2.83465bp]",
+    ] {
+        assert!(tex.contains(expected), "missing {expected} in {tex}");
+    }
+}
+
+#[test]
 fn unlabelled_equations_advance_the_live_counter_without_a_synthetic_key() {
     let tex = r"\begin{document}
 \section{Test}
@@ -1061,13 +1112,15 @@ $$ rcases(x & <= a,; y & = b) quad => z $$
 $$ rcases(p; q) $$
 
 $$ f = aligned(a & = x; b & = y) $$
+
+$$ g = aligned(x & = f(1.25, y); & <= z; & = w) $$
 "#,
     );
     assert!(tex.contains(r"\newtagform{lecture}"), "{tex}");
     assert!(
         tex.contains(
             r"\left.\begin{aligned}
-    x & \leq a , \\
+    x & \leq a, \\
     y & = b
   \end{aligned}\right\} \quad \Rightarrow z"
         ),
@@ -1087,6 +1140,16 @@ $$ f = aligned(a & = x; b & = y) $$
             r"f = \begin{aligned}
     a & = x \\
     b & = y
+  \end{aligned}"
+        ),
+        "{tex}"
+    );
+    assert!(
+        tex.contains(
+            r"g = \begin{aligned}
+    x & = f(1.25, y) \\
+    & \leq z \\
+    & = w
   \end{aligned}"
         ),
         "{tex}"

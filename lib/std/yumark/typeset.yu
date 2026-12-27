@@ -1026,7 +1026,13 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
             my prior = $line
             my spare = widths[j]-cells[k+1]
             my x = if aligned and j == 0: $x+spare else if flush_left or aligned: $x else: $x + half spare
-            my id = if j == 0: drawing::store: "shift " + at cells[k] x 0 else if cells[k] < 0: prior.id else: pair prior.id 0 0 cells[k] x 0
+            // An aligned continuation can have a vacant left cell.
+            // Keep its column width and place the first visible box
+            // at that offset, without drawing the sentinel index.
+            my id =
+                if cells[k] < 0: prior.id
+                else if prior.id < 0: drawing::store: "shift " + at cells[k] x 0
+                else: pair prior.id 0 0 cells[k] x 0
             my w = $x + widths[j]
             my up = maximum prior.up cells[k+2]
             my down = maximum prior.down cells[k+3]
@@ -1577,7 +1583,8 @@ my cell(p: frame) = {
 }
 my dimensions(b: box) = at b.id b.width b.up + " " + b.down.show
 my blank_case(p: frame, row: frame, ancestors: list frame) =
-    p.a.id < 0 and ((row.cols == 1 and ancestors[0].mark == "cases") or array_table ancestors[0].mark)
+    my kind = ancestors[0].mark
+    p.a.id < 0 and ((row.cols == 1 and kind == "cases") or (row.cols == 0 and kind == "aligned") or array_table kind)
 my can_break(parent: frame, wrap, ancestors: list frame, implicit) =
     wrap and builtin::length ancestors == (if implicit: 0 else: 1) and parent.tag == "mrow" and parent.a.id > (-1) and parent.mark == "" and not (parent.atom == "")
 my break_kind(parent: frame, p: frame, wrap, ancestors: list frame, implicit) =

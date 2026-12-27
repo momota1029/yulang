@@ -5,6 +5,7 @@ mod frames;
 enum MathFace {
     Sans,
     Serif,
+    Professional,
     NewTx,
 }
 
@@ -119,6 +120,7 @@ impl Layout {
         // The stock slide compositor uses Computer Modern for variables.
         // A mixed document may explicitly request a sans-serif math face.
         let mut choice = None;
+        let mut fallback = None;
         for span in spans.iter().filter(|s| s.family == "layout") {
             let face = if span.name.starts_with("beamer-v1 ") {
                 MathFace::Serif
@@ -135,6 +137,15 @@ impl Layout {
                     // The stock theme uses the flowing compositor for
                     // tables. Its text is sans, its formulae are still CM.
                     _ if matches!(name, "sans" | "sans-bold" | "ja" | "ja-bold") => MathFace::Serif,
+                    // Native IPA/Latin slides without a math override
+                    // use the math font's own letters. Beamer otherwise
+                    // replaces them by sans letters from the text face.
+                    _ if matches!(name, "ipa" | "ja-latin" | "ja-latin-bold") => {
+                        // Headers and footers can omit the suffix even
+                        // when the body chose an explicit math family.
+                        fallback = Some(MathFace::Professional);
+                        continue;
+                    }
                     _ => continue,
                 }
             } else {
@@ -145,12 +156,13 @@ impl Layout {
             }
             choice = Some(face);
         }
-        self.math = choice;
+        self.math = choice.or(fallback);
     }
 
     pub(super) fn math_setup(self, xelatex: bool) -> &'static str {
         match self.math {
             Some(MathFace::Serif) => r"\usefonttheme[onlymath]{serif}",
+            Some(MathFace::Professional) => r"\usefonttheme{professionalfonts}",
             Some(MathFace::NewTx) => {
                 r"\IfFileExists{newtxmath.sty}{\usefonttheme{professionalfonts}\usepackage{newtxmath}}{}"
             }

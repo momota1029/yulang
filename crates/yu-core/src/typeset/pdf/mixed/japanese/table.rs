@@ -25,8 +25,7 @@ impl Rule {
             _ => return Err("unknown table rule"),
         })
     }
-    /// Parse a bottom rule and optional extra row depth (mm). The
-    /// compositor and both TeX exporters use the same unit conversion.
+    /// Parse a bottom rule and optional extra row depth (mm).
     pub fn after(value: &str) -> Result<(Self, f32), &'static str> {
         let (rule, extra) = value.split_once(':').unwrap_or((value, "0"));
         let gap = extra
@@ -35,6 +34,21 @@ impl Rule {
             .filter(|v| v.abs() <= 51.)
             .ok_or("invalid table row gap")?;
         Ok((Self::read(rule)?, (gap * 72. / 25.4) as f32))
+    }
+    /// A booktabs skip starts below the deepest cell, independently
+    /// of the extra strut depth used by a LaTeX row terminator.
+    pub fn spacing(value: &str) -> Result<(Self, f32, f32), &'static str> {
+        let Some((spec, space)) = value.rsplit_once(':').filter(|(s, _)| s.contains(':')) else {
+            let (rule, gap) = Self::after(value)?;
+            return Ok((rule, gap, 0.));
+        };
+        let (rule, gap) = Self::after(spec)?;
+        let space = space
+            .parse::<f64>()
+            .ok()
+            .filter(|v| (0. ..=51.).contains(v))
+            .ok_or("invalid space after row")?;
+        Ok((rule, gap, (space * 72. / 25.4) as f32))
     }
     fn dimensions(self, em: f32, line: f32) -> (f32, f32, f32) {
         self.with_ex(em, em * 0.43055, line)
@@ -88,6 +102,7 @@ pub(super) struct Cell {
     before: Rule,
     after: Rule,
     extra: f32,
+    space_after: f32,
 }
 
 struct RowSpec {
@@ -95,6 +110,7 @@ struct RowSpec {
     before: Rule,
     after: Rule,
     extra: f32,
+    space_after: f32,
     cells: Vec<(usize, Option<Alignment>)>,
 }
 
@@ -386,12 +402,13 @@ impl Builder {
     }
     pub fn row(&mut self, index: usize, text: &str) -> Result<(), &'static str> {
         let (before, after) = text.split_once(' ').ok_or("invalid row")?;
-        let (after, extra) = Rule::after(after)?;
+        let (after, extra, space_after) = Rule::spacing(after)?;
         self.rows.push(RowSpec {
             start: index,
             before: Rule::read(before)?,
             after,
             extra: extra * self.spec.scale,
+            space_after: space_after * self.spec.scale,
             cells: vec![],
         });
         Ok(())
@@ -450,6 +467,7 @@ impl Builder {
                 before,
                 after,
                 extra,
+                space_after,
                 cells,
                 ..
             },
@@ -469,6 +487,7 @@ impl Builder {
                         before,
                         after,
                         extra,
+                        space_after,
                     });
                 }
             }
@@ -570,6 +589,7 @@ fn resize(p: &mut Paragraph, factor: f32) {
     c.spec.gap *= factor;
     c.spec.stroke *= factor;
     c.extra *= factor;
+    c.space_after *= factor;
     if let Some(w) = &mut c.col.width {
         *w *= factor;
     }
@@ -911,7 +931,8 @@ pub(in super::super) fn prepare(
                 });
             }
             let rise = up + mp(a1 + h1 + b1);
-            let depth = (down + mp(a2 + h2 + b2)).saturating_sub(mp(-first.extra));
+            let depth =
+                (down + mp(a2 + h2 + b2)).saturating_sub(mp(-first.extra)) + mp(first.space_after);
             for r in &mut rows[first_line..stop] {
                 r.up = rise;
                 r.down = depth;

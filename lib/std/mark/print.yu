@@ -200,17 +200,18 @@ pub citation(key: str) = brackets(bibref key)
 pub citations(d: _ -> [typography] phrase) = brackets(in_text d)
 
 // Text decorations preserve the original runs and wrap with the line.
-my decorated(name:str,d: _ -> [typography] phrase) =
+my decoration(name:str,padding:int,d: _ -> [typography] phrase) =
     my body = in_text d
     my mark mode =
         if editor_latex: latex_boundary mode
         else: span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("line "+mode)}
     my pad =
-        if name == "frame" and not editor_latex:
-            [span {font:standard,kind:"glue",content:"340 0 0 1 0 0 1 keep",target:cite "" ""}]
+        if padding > 0 and not editor_latex:
+            [span {font:standard,kind:"glue",content:padding.show+" 0 0 1 0 0 1 keep",target:cite "" ""}]
         else: []
     phrase {items:[mark name]+pad+body.items+pad+[mark "end"],}
-pub framed = decorated "frame"
+my decorated(name:str) = decoration name 0
+pub framed = decoration "frame" 340
 
 // A titled block keeps its original paragraphs. Both the title (which
 // may be empty) and the content can contain math, links and styled text.
@@ -218,6 +219,11 @@ my box_cue name = span {font:standard,kind:"statement-end",content:"",target:cit
 my box_ink(c:(int,int,int)) =
     my (r,g,b) = c
     r.show+" "+g.show+" "+b.show
+// A color box holds an editable inline phrase. The optional strut
+// reserves the normal line height, including for letters without descenders.
+pub colorbox({strut=false},fill:(int,int,int),d: _ -> [typography] phrase) =
+    my tag = if strut: "fill-strut " else: "fill "
+    decoration (tag+box_ink(fill)) 300 d
 // A short label stays on the text baseline. Reserve space on each
 // side, so the circle follows the label even when a paragraph wraps.
 pub badge({fill=(55,90,144),ink=(255,255,255),outline=false},text:str) =

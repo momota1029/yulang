@@ -78,6 +78,14 @@ impl Paragraph {
     }
 }
 
+pub(super) struct InlineFrame {
+    pub bytes: std::ops::Range<usize>,
+    /// A filled box carries the optional LaTeX strut flag.
+    pub fill: Option<bool>,
+    pub up: u64,
+    pub down: u64,
+}
+
 pub(super) struct Shaped {
     // First left and last right edge, in body ems. A display follows
     // the actual broken line, even for an indented paragraph.
@@ -92,7 +100,7 @@ pub(super) struct Shaped {
     pub label: Option<(super::japanese::decoration::Line<String>, u64)>,
     pub colors: Vec<(usize, [u8; 3])>,
     // Byte bounds and measured ascent/depth, including the frame padding.
-    pub frames: Vec<(usize, usize, u64, u64)>,
+    pub frames: Vec<InlineFrame>,
 }
 
 impl Shaped {
@@ -196,8 +204,20 @@ pub(super) fn reflow<'a>(
     let initial = reserved.is_empty();
     reserved.resize(p.slots.len(), super::Extent::default());
     let mut dims = Vec::with_capacity(p.runs.len());
+    let frames: Vec<_> = p.composition.frames().collect();
     for run in &p.runs {
-        let size = run.size.unwrap_or(geo.settings.size);
+        // The two 0.3em glue nodes of a color box are 3 TeX points
+        // even inside a caption, a large title or a nested font change.
+        let size = if matches!(run.content, Content::Glue(_))
+            && frames.iter().any(|f| {
+                f.fill.is_some()
+                    && (f.bytes.start == run.start
+                        || f.bytes.end == run.start + '\u{fffc}'.len_utf8())
+            }) {
+            10. * 72. / 72.27
+        } else {
+            run.size.unwrap_or(geo.settings.size)
+        };
         let em = base * f64::from(size) / f64::from(geo.settings.size);
         if !em.is_finite() || em <= 0. || em > u32::MAX as f64 {
             return Err(Error::Geometry);
@@ -272,7 +292,7 @@ pub(super) fn reflow<'a>(
         ));
     }
     let mut shaped = Shaped {
-        frames: p.composition.frames().map(|(l, r)| (l, r, 0, 0)).collect(),
+        frames,
         edges: [0.; 2],
         hyphens: vec![],
         wrapped: None,
@@ -475,7 +495,10 @@ pub(super) fn reflow<'a>(
     // glue before an inline operator is elastic but never a legal cut.
     if !shaped.frames.is_empty() || p.inline_cuts.iter().any(|s| s.joined) {
         super::glue::join(&mut pieces, |end| {
-            shaped.frames.iter().any(|&(a, b, _, _)| a < end && end < b)
+            shaped
+                .frames
+                .iter()
+                .any(|f| f.bytes.start < end && end < f.bytes.end)
                 || p.inline_cuts
                     .binary_search_by_key(&end, |s| s.byte)
                     .is_ok_and(|i| p.inline_cuts[i].joined)
@@ -621,12 +644,18 @@ pub(super) fn reflow<'a>(
                 fall = fall.max(d);
             }
             // Inner boxes close first. Enclosing boxes include their rules.
-            for (l, r, top, bottom) in &mut shaped.frames {
-                if (*l..*r).contains(&glyph.text_range.start) {
-                    rise += pad;
-                    fall += pad;
-                    *top = (*top).max(rise);
-                    *bottom = (*bottom).max(fall);
+            for frame in &mut shaped.frames {
+                if frame.bytes.contains(&glyph.text_range.start) {
+                    if frame.fill == Some(true) && !matches!(run.content, Content::Glue(_)) {
+                        let size = run.size.unwrap_or(geo.settings.size);
+                        rise = rise.max((840. * size).round() as u64);
+                        fall = fall.max((360. * size).round() as u64);
+                    }
+                    let padding = if frame.fill.is_some() { 2989 } else { pad };
+                    rise += padding;
+                    fall += padding;
+                    frame.up = frame.up.max(rise);
+                    frame.down = frame.down.max(fall);
                 }
             }
             up = up.max(rise);

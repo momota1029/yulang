@@ -82,8 +82,20 @@ pub(super) fn sequence(items: &[Element<'_>]) -> Tex {
     let mut out = String::new();
     for (i, &item) in items.iter().enumerate() {
         let value = render(item)?;
-        let argument = i > 0 && items[i - 1].has_tag_name("mi") && item.has_tag_name("mrow");
-        if !out.is_empty() && !(argument && value.starts_with('(')) {
+        let argument = i > 0
+            && item.has_tag_name("mrow")
+            && matches!(
+                items[i - 1].tag_name().name(),
+                "mi" | "msub" | "msup" | "msubsup"
+            );
+        // Punctuation already terminates a TeX control word. Preserve
+        // its atom class, but write f(x, y) and 1.25 as ordinary source.
+        let punctuation = item.has_tag_name("mo") && matches!(value.as_str(), "," | ";" | ".");
+        let digits = i > 0
+            && item.has_tag_name("mn")
+            && (items[i - 1].has_tag_name("mn")
+                || i >= 2 && fence(items[i - 1]) == "." && items[i - 2].has_tag_name("mn"));
+        if !out.is_empty() && !punctuation && !digits && !(argument && value.starts_with('(')) {
             out.push(' ');
         }
         // A \left ... \right pair is Inner. At a function call this
@@ -335,7 +347,7 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
                 sequence(&content)?
             };
             if n.attribute("columnalign") == Some("right left") {
-                if text.is_empty() || cell.has_attribute("columnspan") {
+                if (text.is_empty() && columns != 0) || cell.has_attribute("columnspan") {
                     return Err("invalid aligned cell".into());
                 }
                 // The relation in the right cell needs to retain its class.
@@ -360,7 +372,11 @@ pub(super) fn matrix(n: Element<'_>, env: &str, fences: Option<(&str, &str)>) ->
         if columns == 0 || *width.get_or_insert(columns) != columns {
             return Err("empty or unequal matrix row lengths".into());
         }
-        rows.push(values.join(" & "));
+        rows.push(if values[0].is_empty() && values.len() == 2 {
+            format!("& {}", values[1])
+        } else {
+            values.join(" & ")
+        });
     }
     let width = width.ok_or("empty MathML matrix")?;
     if let Some(spec) = n.attribute("data-array") {

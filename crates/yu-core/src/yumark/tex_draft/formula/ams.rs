@@ -192,12 +192,19 @@ impl Formula<'_, '_> {
         loop {
             let mut columns = 1;
             loop {
-                self.row(if aligned { End::ArrayCell } else { End::Cell }, depth + 1)?;
+                self.space();
+                let continuation =
+                    target == "aligned" && columns == 1 && self.rest().starts_with('&');
+                if !continuation {
+                    self.row(if aligned { End::ArrayCell } else { End::Cell }, depth + 1)?;
+                }
                 if !self.consume("&") {
                     break;
                 }
                 columns += 1;
-                self.emit(if env == "cases" || aligned {
+                self.emit(if continuation {
+                    "& "
+                } else if env == "cases" || aligned {
                     " & "
                 } else {
                     ","

@@ -71,6 +71,7 @@ pub struct SlideCell {
     /// grid, following any outer callout borders.
     pub grid_strokes: usize,
     pub gap: f32,
+    pub space_after: f32,
 }
 
 /// The complete table at its final origin, in physical PDF points. This

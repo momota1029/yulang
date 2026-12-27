@@ -415,7 +415,7 @@ pub(super) fn render(
                 write!(out, "{{{}}}", lines.join(r"\par ")).unwrap();
             }
         }
-        let (after, gap) = Rule::after(after)?;
+        let (after, gap, space_after) = Rule::spacing(after)?;
         out.push_str(r" \\");
         if gap != 0. {
             write!(out, "[{:.5}bp]", gap * spec.scale / mag).unwrap();
@@ -423,6 +423,14 @@ pub(super) fn render(
         out.push('\n');
         if after != Rule::None {
             writeln!(out, "{}", rule(after)).unwrap();
+        }
+        if space_after != 0. {
+            writeln!(
+                out,
+                r"\addlinespace[{:.5}bp]",
+                space_after * spec.scale / mag
+            )
+            .unwrap();
         }
         rows += 1;
         if rows == spec.head {

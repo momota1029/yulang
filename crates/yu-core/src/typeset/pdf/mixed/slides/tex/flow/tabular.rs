@@ -27,6 +27,7 @@ impl Cursor {
             let head = ps[start].slide_cell.as_ref().unwrap();
             let spec = head.spec;
             let extra = head.gap;
+            let space_after = head.space_after;
             let number = head.row;
             let (a, above, b) = head.before.with_ex(quad, ex, spec.stroke);
             let (c, below, d) = head.after.with_ex(quad, ex, spec.stroke);
@@ -132,7 +133,8 @@ impl Cursor {
                     }
                 }
             }
-            height += down.saturating_add_signed(extra.min(0)) + em(c + below + d);
+            height +=
+                down.saturating_add_signed(extra.min(0)) + em(c + below + d) + em(space_after);
             i = pos;
         }
         super::super::table::record(

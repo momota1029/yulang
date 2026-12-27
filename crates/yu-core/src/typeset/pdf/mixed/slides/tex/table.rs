@@ -16,6 +16,7 @@ pub(in super::super::super) struct Cell {
     pub(super) before: Rule,
     pub(super) after: Rule,
     pub(super) gap: i64,
+    pub(super) space_after: f32,
     pub(super) spec: Spec,
     columns: Vec<Col>,
     span: usize,
@@ -65,7 +66,7 @@ impl Cell {
         };
         let before = Rule::read(parts.next().ok_or("missing row style")?)?;
         let after = parts.next().ok_or("missing row style")?;
-        let (after, gap) = Rule::after(after)?;
+        let (after, gap, space_after) = Rule::spacing(after)?;
         let gap = (gap * 1000.).round() as i64;
         let measure = measure as f32 / 1000.;
         let (spec, cols) = table::slide(measure, parts.next().ok_or("missing columns")?)?;
@@ -82,6 +83,7 @@ impl Cell {
             before,
             after,
             gap,
+            space_after,
             spec,
             columns: cols,
             span,
@@ -125,6 +127,7 @@ pub(super) fn record(ps: &mut [Paragraph], em: f32, leading: f32) {
                 after: c.after,
                 grid_strokes: c.rules.len(),
                 gap: c.gap as f32 * 0.001,
+                space_after: c.space_after,
             }
         })
         .collect();
@@ -261,6 +264,19 @@ fn layout(
         edges[i] = x;
         x += sizes[i] + spec.gap;
     }
+    // A shortstack first aligns its own lines to the widest one. The
+    // column then aligns the complete box, with no negative inset if
+    // that unbreakable box is wider than a paragraph column.
+    let mut stacks = std::collections::BTreeMap::<_, f32>::new();
+    if let Some(w) = widths {
+        for (p, &span) in ps.iter().zip(w) {
+            let c = p.slide_cell.as_ref().unwrap();
+            if c.stack {
+                let width = stacks.entry((c.row, c.index)).or_default();
+                *width = width.max(span);
+            }
+        }
+    }
     let mut previous = None;
     for (i, p) in ps.iter_mut().enumerate() {
         let c = p.slide_cell.as_mut().unwrap();
@@ -298,10 +314,17 @@ fn layout(
         } else {
             available
         };
-        let shift = match c.side.unwrap_or(c.columns[c.index].align) {
-            Alignment::Center => (available - exact) * 0.5,
-            Alignment::Right => available - exact,
+        let align = |side, free| match side {
+            Alignment::Center => free * 0.5,
+            Alignment::Right => free,
             _ => 0.,
+        };
+        let column = c.columns[c.index].align;
+        let shift = if let Some(&stack) = stacks.get(&(c.row, c.index)) {
+            align(column, (available - stack).max(0.))
+                + align(c.side.unwrap_or(Alignment::Center), stack - exact)
+        } else {
+            align(c.side.unwrap_or(column), available - exact)
         };
         if limit == 0 || !exact.is_finite() || exact < 1. {
             return Ok(false);

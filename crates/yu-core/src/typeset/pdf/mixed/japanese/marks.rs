@@ -1,6 +1,9 @@
 //! Inline rules stay attached to the paragraph and break at the same
 //! shaped clusters as its text. Formulae count as individual objects.
-use super::super::{DiagramPath, Page, runs::Shaped};
+use super::super::{
+    DiagramPath, Page,
+    runs::{InlineFrame, Shaped},
+};
 use super::{BlockStyle, Error, Layout, Row};
 use krilla::geom::Point;
 
@@ -11,24 +14,25 @@ pub(super) enum Line {
     Wave,
     Strike,
     Frame,
+    Fill([u8; 3], bool),
     Badge([u8; 3], bool),
     Qed(u16),
 }
 
-fn badge(value: &str) -> Result<[u8; 3], &'static str> {
+fn color(value: &str) -> Result<[u8; 3], &'static str> {
     let mut fields = value.split_ascii_whitespace();
     let mut rgb = [0; 3];
     for channel in &mut rgb {
         *channel = fields
             .next()
             .and_then(|n| n.parse().ok())
-            .ok_or("invalid badge color")?;
+            .ok_or("invalid inline color")?;
     }
     fields
         .next()
         .is_none()
         .then_some(rgb)
-        .ok_or("invalid badge color")
+        .ok_or("invalid inline color")
 }
 pub(super) fn weight(tag: &str) -> Result<u16, &'static str> {
     tag.parse()
@@ -88,8 +92,10 @@ impl Layout {
             "wave" => Line::Wave,
             "strike" => Line::Strike,
             "frame" => Line::Frame,
+            _ if tag.starts_with("fill ") => Line::Fill(color(&tag[5..])?, false),
+            _ if tag.starts_with("fill-strut ") => Line::Fill(color(&tag[11..])?, true),
             _ if tag.starts_with("disc ") || tag.starts_with("ring ") => {
-                Line::Badge(badge(&tag[5..])?, tag.starts_with("disc "))
+                Line::Badge(color(&tag[5..])?, tag.starts_with("disc "))
             }
             _ if tag.starts_with("qed ") => Line::Qed(weight(&tag[4..])?),
             _ => return Err("invalid inline rule"),
@@ -102,10 +108,20 @@ impl Layout {
     }
 }
 impl BlockStyle {
-    pub(in super::super) fn frames(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
-        self.lines
-            .iter()
-            .filter_map(|&(a, b, line)| (line == Line::Frame).then_some((a, b)))
+    pub(in super::super) fn frames(&self) -> impl Iterator<Item = InlineFrame> + '_ {
+        self.lines.iter().filter_map(|&(a, b, line)| {
+            let fill = match line {
+                Line::Frame => None,
+                Line::Fill(_, strut) => Some(strut),
+                _ => return None,
+            };
+            Some(InlineFrame {
+                bytes: a..b,
+                fill,
+                up: 0,
+                down: 0,
+            })
+        })
     }
 
     pub(in super::super) fn frame_unit(&self, size: f32) -> f32 {
@@ -137,7 +153,16 @@ impl BlockStyle {
         }
         let items = &runs.glyphs.items[row.glyphs.clone()];
         let first = row.glyphs.start;
-        for &(a, b, style) in &self.lines {
+        // Spans close from the inside out. Paint enclosing backgrounds
+        // first so that they do not cover a nested highlight or underline.
+        let background = |line: &&(usize, usize, Line)| matches!(line.2, Line::Fill(..));
+        for &(a, b, style) in self
+            .lines
+            .iter()
+            .rev()
+            .filter(background)
+            .chain(self.lines.iter().filter(|line| !background(line)))
+        {
             let i = first + items.partition_point(|g| g.text_range.end <= a);
             let j = first + items.partition_point(|g| g.text_range.start < b);
             if i >= j {
@@ -174,15 +199,17 @@ impl BlockStyle {
                 )?;
                 continue;
             }
-            if style == Line::Frame {
-                let Some(&(_, _, up, down)) =
-                    runs.frames.iter().find(|&&(l, r, _, _)| l == a && r == b)
-                else {
+            if matches!(style, Line::Frame | Line::Fill(..)) {
+                let Some(frame) = runs.frames.iter().find(|f| f.bytes == (a..b)) else {
                     continue;
                 };
                 let thick = (self.frame_unit(em) * 0.04).min(w / 2.);
-                let top = y - up as f32 / 1000.;
-                let bottom = y + down as f32 / 1000.;
+                let top = y - frame.up as f32 / 1000.;
+                let bottom = y + frame.down as f32 / 1000.;
+                if let Line::Fill(rgb, _) = style {
+                    canvas.rule(x(i), top, w, bottom - top, rgb)?;
+                    continue;
+                }
                 for v in [top, bottom - thick] {
                     canvas.rule(x(i), v, w, thick, ink)?;
                 }

@@ -877,7 +877,18 @@ impl Layout {
         let Some(mut js) = self.style.take() else {
             for (at, mut style) in self.blocks {
                 if let Some(p) = paragraphs.get_mut(at) {
-                    if style.qed.is_some() {
+                    // Slide shaping already selected a local em, font
+                    // metrics and list inset. A later inline decoration
+                    // must not reset them to the article defaults.
+                    if p.slide_format.is_some() {
+                        style.enabled = p.composition.enabled;
+                        style.ink_metrics = p.composition.ink_metrics;
+                        style.xe = p.composition.xe;
+                        style.quad = p.composition.quad;
+                        style.side = style.side.or(p.composition.side);
+                        style.left_only |= p.composition.left_only;
+                    }
+                    if style.qed.is_some() && style.quad == 0. {
                         style.quad = book.as_ref().map_or(10., |b| b.settings.size);
                     }
                     if style.role == Role::Center {
@@ -1568,9 +1579,10 @@ impl PageStyle {
                     face,
                     size: Some(
                         if matches!(r.content, Content::Glue(_))
-                            && p.composition
-                                .frames()
-                                .any(|(a, b)| a == r.start || b == r.start + '\u{fffc}'.len_utf8())
+                            && p.composition.frames().any(|f| {
+                                f.bytes.start == r.start
+                                    || f.bytes.end == r.start + '\u{fffc}'.len_utf8()
+                            })
                         {
                             p.composition.quad
                         } else if matches!(r.content, Content::Glue(_)) {

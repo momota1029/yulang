@@ -99,7 +99,13 @@ impl Ams {
             ("tikz", &[r"\begin{tikzpicture}", r"\tikz"][..]),
             (
                 "booktabs",
-                &[r"\toprule", r"\midrule", r"\bottomrule", r"\cmidrule"][..],
+                &[
+                    r"\toprule",
+                    r"\midrule",
+                    r"\bottomrule",
+                    r"\cmidrule",
+                    r"\addlinespace",
+                ][..],
             ),
             ("xcolor", &[r"\textcolor", r"\color"][..]),
         ] {

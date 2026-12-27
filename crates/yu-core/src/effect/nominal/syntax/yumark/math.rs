@@ -372,7 +372,9 @@ impl Output {
             let mut cells = line.split(|x| symbol(x) == "&");
             let value = cells.next().unwrap();
             let test = cells.next();
-            if value.is_empty()
+            // A continuation in an AMS aligned block may start at
+            // the alignment tab. Its right-hand cell is still required.
+            if (value.is_empty() && op != "aligned")
                 || test.is_some_and(<[_]>::is_empty)
                 || paired && two && test.is_none()
                 || cells.next().is_some()
@@ -380,7 +382,9 @@ impl Output {
                 return Err(error(n, Cause::Arity));
             }
             self.push("<mtr><mtd>");
-            self.row(n, value)?;
+            if !value.is_empty() {
+                self.row(n, value)?;
+            }
             if two {
                 self.push("</mtd><mtd>");
                 if let Some(test) = test {

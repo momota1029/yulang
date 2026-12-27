@@ -159,7 +159,7 @@ fn half_open_intervals_keep_both_fences() {
     for (left, right) in [("[", ")"), ("(", "]")] {
         let row =
             format!("<mrow><mo>{left}</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>{right}</mo></mrow>");
-        assert_eq!(formula(&row).unwrap(), format!(r"{left}0 , 1{right}"));
+        assert_eq!(formula(&row).unwrap(), format!(r"{left}0, 1{right}"));
     }
 }
 
