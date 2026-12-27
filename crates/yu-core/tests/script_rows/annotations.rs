@@ -1259,6 +1259,33 @@ c[0].0"#;
 }
 
 #[test]
+fn explicit_any_and_fixed_fields_project_the_written_record_columns() {
+    let src = r#"our get(xs:list {v:any})=xs[0].v
+get [{other:true,v:(3,4),}]
+my a:list {v:any}=[{other:{a:(1,2),},v:[(5,6)],}]
+a[0].v
+my b:list {x:int,z:str}=[{a:{say "once"; false},x:2,b:(3,4),z:"hi",zz:9,}]
+b[0].x
+b[0].z"#;
+    let mut out = Vec::new();
+    assert_eq!(
+        compile(src).run(&mut out, 256).unwrap(),
+        ["(3, 4)", "[(5, 6)]", "2", "\"hi\""]
+    );
+    assert_eq!(out, b"once\n");
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my a:list {v:int}=[{a:1,z:2,}]",
+        "my a:list {v:int}=[{v:true,other:false,}]",
+        "my a:list {v:any}=[{v:1,other:false,}]\na[0].other",
+        "my a:list {v:int,other:bool}=[{v:1,other:false,}]\nmy b:list {v:int}=a",
+        "our get(xs:list {v:any})=xs[0].v\nmy a:list {v:any,other:bool}=[{v:1,other:false,}]\nget a",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn explicit_any_keeps_the_argument_computation_and_return_row() {
     let src = "our give(x:[_] any)=x
 our ignore(x:[_] any)=4

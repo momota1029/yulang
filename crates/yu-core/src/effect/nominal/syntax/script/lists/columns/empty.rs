@@ -78,6 +78,27 @@ fn expand(
                 expand(d, mode, x, y, slots, out)?;
             }
         }
+        // §4.3. A written anonymous record can hide fields of the
+        // supplied value. The source solver checks invariant centers;
+        // neither joining literals nor nominal layout uses this view.
+        (Record(None, xs), Record(None, ys))
+            if matches!(mode, Completion::Annotated) && xs.len() > ys.len() =>
+        {
+            let mut target = ys.iter().peekable();
+            for (key, x) in xs.iter() {
+                if let Some((name, y)) = target.peek()
+                    && key == name
+                {
+                    expand(d, mode, x, y, slots, out)?;
+                    target.next();
+                } else {
+                    for _ in 0..x.width() {
+                        slots.next()?;
+                    }
+                }
+            }
+            target.next().is_none().then_some(())?;
+        }
         (Record(a, xs), Record(b, ys)) if a == b && xs.len() == ys.len() => {
             for ((k, x), (l, y)) in xs.iter().zip(ys.iter()) {
                 (k == l).then_some(())?;

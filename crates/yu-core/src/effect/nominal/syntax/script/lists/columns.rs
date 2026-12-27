@@ -739,7 +739,18 @@ fn anonymous_shape(
         .map(|(i, (key, ty))| {
             let actual = match given {
                 Some(RowShape::Record(None, items)) => {
-                    items.get(i).filter(|(k, _)| k == &key).map(|(_, v)| v)
+                    // Hidden fields can precede a requested one. Match
+                    // by name so an any payload keeps its own shape.
+                    items
+                        .get(i)
+                        .filter(|(k, _)| k == &key)
+                        .or_else(|| {
+                            items
+                                .binary_search_by(|(k, _)| k.cmp(&key))
+                                .ok()
+                                .map(|j| &items[j])
+                        })
+                        .map(|(_, v)| v)
                 }
                 _ => None,
             };
