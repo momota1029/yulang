@@ -509,10 +509,46 @@ fn a_rule_is_not_selected_between_mixed_scalars() {
 }
 
 #[test]
+fn a_mixed_literal_keeps_its_union_in_either_order_until_constrained() {
+    let setup = format!("{RULES}\nmy u = user_id {{raw:7}}\n{MIXED}");
+    for (items, values, ints, users) in [
+        (
+            "[u,1]",
+            "[user_id { raw: 7 }, 1]",
+            "[7, 1]",
+            "[user_id { raw: 7 }, user_id { raw: 1 }]",
+        ),
+        (
+            "[1,u]",
+            "[1, user_id { raw: 7 }]",
+            "[1, 7]",
+            "[user_id { raw: 1 }, user_id { raw: 7 }]",
+        ),
+    ] {
+        // §6.5. With no target, keep the union. A later invariant
+        // demand still casts each element at its construction site.
+        check(
+            &format!("{setup}our get()={items}\nget()\n{items}"),
+            &[("get", "() -> array (int | user_id)")],
+            &[values, values],
+        );
+        check(
+            &format!("{setup}my xs={items}\nmy ys:list int=xs\nys\nmy zs:list user_id={items}\nzs"),
+            &[],
+            &[ints, users],
+        );
+        let lib = Prelude::standard().unwrap();
+        for use_site in ["xs[0].raw", "xs[0]+1"] {
+            let src = format!("{setup}my xs={items}\n{use_site}");
+            assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+        }
+    }
+}
+
+#[test]
 fn a_mixed_value_is_refused_where_its_member_is_unknown() {
     let lib = Prelude::standard().unwrap();
     for body in [
-        "[u,1]",
         "f true == f false",
         "f true + 1",
         "(f true) 1",
