@@ -249,11 +249,12 @@ impl Definition {
     }
 
     // Shared code forgets quantified values. A body which sends one with an
-    // operation or receives one from it needs the ordinary instances (§4.7).
+    // operation, receives one from it or chooses between multiple
+    // arguments of the result type needs the ordinary instances (§4.7).
     pub(super) fn erased(&self) -> Option<&Rc<poly::Scheme>> {
-        self.scheme
-            .as_ref()
-            .filter(|_| !self.inferred.get().is_some_and(|s| s.live_variables))
+        self.scheme.as_ref().filter(|s| {
+            !s.result_needs_value && !self.inferred.get().is_some_and(|s| s.live_variables)
+        })
     }
 
     pub(super) fn scalar_duplicate(&self) -> Option<Diagnostic> {

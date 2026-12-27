@@ -11,6 +11,7 @@ pub(super) struct Scheme {
     pub entry: std::cell::OnceCell<usize>,
     pub args: Vec<Input>,
     pub result: Slot,
+    pub result_needs_value: bool,
 }
 
 pub(super) struct Input {
@@ -82,7 +83,7 @@ impl Scheme {
             return Ok(None);
         }
         let variable = acts::variable(result).ok();
-        let mut projection = None;
+        let mut result_needs_value = false;
         let mut variables = HashMap::new();
         let mut seen = std::collections::HashSet::new();
         let mut args = Vec::with_capacity(params.len());
@@ -109,15 +110,12 @@ impl Scheme {
                 return Err(error(&id, Cause::Duplicate(name)));
             }
             let slot = if let Ok(key) = acts::variable(&ty) {
-                // Only the erased, strict calling convention requires
-                // exactly one origin to restore a direct abstract result.
-                if Some(&key) == variable.as_ref()
-                    && projection.replace(index).is_some()
-                    && !actions
-                {
-                    return Err(unsupported(result));
-                }
-                Slot::Variable(*variables.entry(key).or_insert(index))
+                let is_result = Some(&key) == variable.as_ref();
+                let first = *variables.entry(key).or_insert(index);
+                // The type has one binder, but the returned value can come
+                // from either occurrence. Only a unique origin can be erased.
+                result_needs_value |= first != index && is_result;
+                Slot::Variable(first)
             } else if let Ok(key) = identifier(&ty)
                 && let Some(b) = types.aliases.primitive_at(&ty, &key)
             {
@@ -130,8 +128,8 @@ impl Scheme {
         if variables.is_empty() {
             return Ok(None);
         }
-        let result = if variable.is_some() {
-            Slot::Variable(projection.ok_or_else(|| mismatch(result))?)
+        let result = if let Some(key) = variable {
+            Slot::Variable(*variables.get(&key).ok_or_else(|| mismatch(result))?)
         } else if let Ok(name) = identifier(result)
             && let Some(b) = types.aliases.primitive_at(result, &name)
         {
@@ -142,6 +140,7 @@ impl Scheme {
         Ok(Some(Self {
             args,
             result,
+            result_needs_value,
             entry: Default::default(),
         }))
     }
