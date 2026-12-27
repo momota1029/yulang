@@ -3648,6 +3648,8 @@ run_cmd do
 #print axioms Yulang.ClosedInitializers.import_upper
 #print axioms Yulang.ClosedInitializers.private_reader
 #print axioms Yulang.ClosedInitializers.transfer_reader
+#print axioms Yulang.ClosedInitializers.heads_cover
+#print axioms Yulang.ClosedInitializers.flat_join
 #print axioms Yulang.ClosedInitializers.masks
 #print axioms Yulang.ClosedInitializers.replace
 #print axioms Yulang.ShapeQueue.equivalent
