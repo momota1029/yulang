@@ -4,10 +4,15 @@ use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 
+// solve_body can probe a graph whose defaults need a second, overlapping
+// snapshot. Keep the two largest released allocations, in decreasing order.
+// Deeper nesting still works and never grows the number of idle buffers.
+type Spares<T> = Rc<Cell<[Vec<T>; 2]>>;
+
 #[derive(Default)]
 pub(super) struct Ports<T> {
     values: Vec<T>,
-    spare: Option<Rc<Cell<Vec<T>>>>,
+    spare: Option<Spares<T>>,
 }
 
 impl<T> Ports<T> {
@@ -16,8 +21,13 @@ impl<T> Ports<T> {
     }
 
     pub(super) fn empty_buffer(&self) -> Self {
+        let values = self.spare.as_ref().map_or_else(Vec::new, |slot| {
+            let [first, second] = slot.take();
+            slot.set([second, Vec::new()]);
+            first
+        });
         Self {
-            values: self.spare.as_deref().map(Cell::take).unwrap_or_default(),
+            values,
             spare: self.spare.clone(),
         }
     }
@@ -34,12 +44,13 @@ impl<T: Clone> Clone for Ports<T> {
 impl<T> Drop for Ports<T> {
     fn drop(&mut self) {
         let Some(slot) = &self.spare else { return };
-        // Nested probes can finish in either order. Keep only the larger
-        // buffer, never its bounds, predecessors or spilled edge lists.
+        // Never retain bounds, predecessors or spilled edge lists.
+        self.values.clear();
         let mut spare = slot.take();
-        if spare.capacity() < self.values.capacity() {
-            self.values.clear();
-            std::mem::swap(&mut spare, &mut self.values);
+        for saved in &mut spare {
+            if self.values.capacity() > saved.capacity() {
+                std::mem::swap(saved, &mut self.values);
+            }
         }
         slot.set(spare);
     }
@@ -73,7 +84,7 @@ mod tests {
     #[test]
     fn overlapping_snapshots_reuse_only_released_storage() {
         let mut buffers = Buffers::default();
-        let (ports, rows) = buffers.use_for(Graph::default(), |g| {
+        let (outer_storage, inner_storage) = buffers.use_for(Graph::default(), |g| {
             let x = g.port();
             let y = g.port();
             let a = g.row();
@@ -92,10 +103,10 @@ mod tests {
             assert_ne!(outer.ports.as_ptr(), inner.ports.as_ptr());
             assert_eq!(outer.ports[x].upper, None);
             assert_eq!(outer.rows[b].as_slice(), [a]);
-            let pointers = (inner.ports.as_ptr(), inner.rows.as_ptr());
+            let inner_storage = (inner.ports.as_ptr(), inner.rows.as_ptr());
             drop(inner);
             let next = g.probe();
-            assert_eq!((next.ports.as_ptr(), next.rows.as_ptr()), pointers);
+            assert_eq!((next.ports.as_ptr(), next.rows.as_ptr()), inner_storage);
             assert_eq!(next.ports.len(), 2);
             assert_eq!(next.ports[x].lower, Bound::NEVER);
             assert_eq!(next.ports[x].upper, None);
@@ -104,18 +115,19 @@ mod tests {
             outer.ports.reserve(next.ports.capacity() + 1);
             outer.rows.reserve(next.rows.capacity() + 1);
             drop(next);
-            let pointers = (outer.ports.as_ptr(), outer.rows.as_ptr());
+            let outer_storage = (outer.ports.as_ptr(), outer.rows.as_ptr());
             drop(outer);
-            pointers
+            (outer_storage, inner_storage)
         });
         // A new component starts at zero, even if an earlier probe
         // materialized many ports and rows before it was discarded.
         buffers.use_for(Graph::default(), |g| {
             assert_eq!(g.port(), 0);
             assert_eq!(g.row(), 0);
-            let probe = g.probe();
-            assert_eq!(probe.ports.as_ptr(), ports);
-            assert_eq!(probe.rows.as_ptr(), rows);
+            let mut probe = g.probe();
+            assert_eq!((probe.ports.as_ptr(), probe.rows.as_ptr()), outer_storage);
+            let nested = probe.snapshot();
+            assert_eq!((nested.ports.as_ptr(), nested.rows.as_ptr()), inner_storage);
             assert_eq!(probe.ports[0].lower, Bound::NEVER);
             assert!(probe.rows[0].is_empty());
         });
