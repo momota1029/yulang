@@ -40,40 +40,96 @@ type ProductLinks = smallvec::SmallVec<[Id; 2]>;
 type Predecessors = smallvec::SmallVec<[Id; 2]>;
 type Successors = smallvec::SmallVec<[Id; 2]>;
 
-// Deduplicate incoming value edges in first-occurrence order. Keep the
-// first source in a dense slot even for ports created by shape expansion.
+// Each slot holds a source or the index of a binary join. A port
+// and an extra edge both occupy at least one word, so no index into
+// either vector can reach the high bit, including on wasm32.
 struct Incoming {
-    first: Vec<Id>,
-    extra: rustc_hash::FxHashSet<(Id, Id)>,
+    slots: Vec<Id>,
+    extra: Vec<Extra>,
+    replayed: bool,
+    many: rustc_hash::FxHashSet<(Id, Id)>,
+}
+
+struct Extra {
+    first: Id,
+    source: Id,
+    target: Id,
 }
 
 impl Incoming {
+    const JOIN: Id = 1 << (Id::BITS - 1);
+    const EMPTY: Id = Id::MAX;
+
     fn new(ports: usize) -> Self {
         Self {
-            first: vec![Id::MAX; ports],
-            extra: Default::default(),
+            slots: vec![Self::EMPTY; ports],
+            extra: Vec::new(),
+            replayed: false,
+            many: Default::default(),
         }
     }
 
     fn insert(&mut self, s: Id, t: Id) -> bool {
-        if t >= self.first.len() {
-            self.first.resize(t + 1, Id::MAX);
+        debug_assert!(s < Self::JOIN);
+        if t >= self.slots.len() {
+            self.slots.resize(t + 1, Self::EMPTY);
         }
-        let first = &mut self.first[t];
-        if *first == Id::MAX {
-            *first = s;
-            true
+        let slot = &mut self.slots[t];
+        if *slot == Self::EMPTY {
+            *slot = s;
+            return true;
+        }
+        if *slot == s {
+            return false;
+        }
+        if self.replayed {
+            return self.many.insert((s, t));
+        }
+        let first = if *slot < Self::JOIN {
+            let first = *slot;
+            *slot = Self::JOIN | self.extra.len();
+            first
         } else {
-            *first != s && self.extra.insert((s, t))
-        }
+            let pair = &self.extra[*slot - Self::JOIN];
+            if s == pair.first {
+                return false;
+            }
+            if s == pair.source || !self.many.insert((s, t)) {
+                self.replay();
+                return self.many.insert((s, t));
+            }
+            pair.first
+        };
+        self.extra.push(Extra {
+            first,
+            source: s,
+            target: t,
+        });
+        true
     }
 
-    fn edges(self) -> impl Iterator<Item = (Id, Id)> {
-        self.first
+    // A duplicate insertion can grow a full table and change diagnostic
+    // order. On the first repeated secondary edge, replay all earlier
+    // insertions and continue with the original set. The log is therefore
+    // bounded by the number of distinct edges even for repeated inputs.
+    fn replay(&mut self) {
+        self.many = Default::default();
+        for edge in std::mem::take(&mut self.extra) {
+            self.slots[edge.target] = edge.first;
+            self.many.insert((edge.source, edge.target));
+        }
+        self.replayed = true;
+    }
+
+    fn edges(mut self) -> impl Iterator<Item = (Id, Id)> {
+        if !self.replayed {
+            self.replay();
+        }
+        self.slots
             .into_iter()
             .enumerate()
-            .filter_map(|(t, s)| (s != Id::MAX).then_some((s, t)))
-            .chain(self.extra)
+            .filter_map(|(t, s)| (s != Self::EMPTY).then_some((s, t)))
+            .chain(self.many)
     }
 }
 
@@ -2191,6 +2247,95 @@ mod alignment_tests {
         assert!(!g.only_scalar_edges());
         assert_eq!(g.prepare_shapes(None), Some(false));
         assert!(matches!(g.product_error, Some(ProductError::Shape(..))));
+    }
+
+    #[test]
+    fn materialized_fields_follow_the_skeleton_but_have_independent_ports() {
+        // Insert in reverse order. The wide case has internal B-tree
+        // nodes and multiple fields share the same child in the skeleton.
+        for n in [0, 1, 2, 11, 12, 73] {
+            let mut g = Graph::default();
+            let a = g.port();
+            let b = g.port();
+            let source = g.port();
+            let target = g.port();
+            let mut shape = Product::new();
+            for i in (0..n).rev() {
+                shape.insert(Field::Name(format!("f{i}")), if i % 2 == 0 { a } else { b });
+            }
+            let original = shape.clone();
+            let mut expanded = ExpandedPorts::new();
+            let offset = g.ports.len();
+            let mut width = width::Width::new(&mut g);
+            width
+                .align(&mut g, source, target, &shape, &mut expanded)
+                .unwrap();
+            assert_eq!(shape, original);
+            assert!(
+                expanded
+                    .iter()
+                    .eq(original.values().chain(original.values()))
+            );
+            assert_eq!(g.ports.len(), offset + 2 * n);
+            assert_eq!(g.pending.len(), n);
+            for (i, key) in original.keys().enumerate() {
+                let x = g.products[&source][key];
+                let y = g.products[&target][key];
+                assert_eq!((x, y), (offset + i, offset + n + i));
+                assert_eq!(g.pending[i], (x, y));
+            }
+        }
+    }
+
+    #[test]
+    fn wide_joins_keep_secondary_sources_until_a_repeat() {
+        let mut incoming = Incoming::new(0);
+        for target in [3, 65, 4, 201] {
+            for source in 0..80 {
+                assert!(incoming.insert(source, target));
+                assert!(!incoming.insert(0, target));
+            }
+        }
+        assert!(!incoming.insert(37, 65));
+        for target in [3, 65, 4, 201] {
+            for source in 0..80 {
+                assert!(!incoming.insert(source, target));
+            }
+            assert!(incoming.insert(80, target));
+        }
+        assert_eq!(incoming.edges().count(), 4 * 81);
+    }
+
+    #[test]
+    fn binary_and_wide_joins_keep_first_occurrences_and_diagnostic_order() {
+        // Replay the original single-slot table on every prefix, including
+        // duplicates of a second source at a hash table growth boundary.
+        let edges: Vec<_> = (0..128)
+            .flat_map(|i| {
+                let target = (i * 7) % 19;
+                [(i, target), (i, 30), (i, target), (i, 30), (target, 30)]
+            })
+            .collect();
+        for end in 0..=edges.len() {
+            let mut seen = Incoming::new(3);
+            let mut first = [Id::MAX; 31];
+            let mut extra = rustc_hash::FxHashSet::default();
+            for &(s, t) in &edges[..end] {
+                let fresh = if first[t] == Id::MAX {
+                    first[t] = s;
+                    true
+                } else {
+                    first[t] != s && extra.insert((s, t))
+                };
+                assert_eq!(seen.insert(s, t), fresh);
+            }
+            let expected = first
+                .into_iter()
+                .enumerate()
+                .filter_map(|(t, s)| (s != Id::MAX).then_some((s, t)))
+                .chain(extra);
+            assert!(seen.edges().eq(expected), "prefix {end}");
+        }
     }
 
     #[test]

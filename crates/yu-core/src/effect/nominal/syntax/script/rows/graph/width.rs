@@ -44,13 +44,14 @@ impl Width {
             if shape.len() > TREE_LIMIT.saturating_sub(expanded.len()) {
                 return None;
             }
-            let items = shape
-                .iter()
-                .map(|(key, &child)| {
-                    expanded.push(child);
-                    (key.clone(), g.port())
-                })
-                .collect();
+            // The skeleton is already ordered. Preserve its tree and
+            // remap only the children, in the same order as expanded.
+            // Each endpoint still owns independent directional ports.
+            let mut items = shape.clone();
+            for child in items.values_mut() {
+                expanded.push(*child);
+                *child = g.port();
+            }
             g.product(id, items, false);
         }
         self.before.entry(to).or_default().push(from);
