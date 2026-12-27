@@ -22,6 +22,7 @@ pub(super) struct Lifetime {
 fn list(array: usize, end: usize) -> Data {
     Data::Segments(Rc::new([Segment {
         source: Run::Items(array),
+        top: rows::AnyPosition::Item,
         start: None,
         end,
     }]))
@@ -31,6 +32,7 @@ fn location(parts: &[Segment], site: &Node) -> Check<(usize, usize)> {
     let [
         Segment {
             source: Run::Items(array),
+            top: rows::AnyPosition::Item,
             start: None,
             end,
         },

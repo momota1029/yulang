@@ -1,4 +1,4 @@
-//! §4b.1. Lists whose invariant element is any can have disjoint
+//! §4b.1. Lists with any in their element type can have disjoint
 //! physical layouts. Keep each run and its exclusive end in logical
 //! element coordinates. No element is read while building the list.
 use super::*;
@@ -6,6 +6,8 @@ use super::*;
 #[derive(Clone)]
 pub(in super::super) struct Segment {
     pub source: Run,
+    // Every run of one list has the same solved element projection.
+    pub top: rows::AnyPosition,
     // The first retained item in this source. None denotes zero.
     pub start: Option<usize>,
     pub end: usize,
@@ -29,7 +31,13 @@ pub(in super::super) fn length(parts: &[Segment]) -> Expr {
 }
 
 impl Driver<'_> {
-    pub(super) fn append_segments(&mut self, a: &Data, b: &Data, site: &Node) -> Check<Data> {
+    pub(super) fn append_segments(
+        &mut self,
+        a: &Data,
+        b: &Data,
+        top: rows::AnyPosition,
+        site: &Node,
+    ) -> Check<Data> {
         let mut parts = Vec::new();
         for value in [a, b] {
             let base = length(&parts);
@@ -39,7 +47,12 @@ impl Driver<'_> {
                     Box::new(base.clone()),
                     Box::new(size),
                 ));
-                parts.push(Segment { source, start, end });
+                parts.push(Segment {
+                    source,
+                    top: top.clone(),
+                    start,
+                    end,
+                });
             };
             match value {
                 Data::Segments(xs) => {
@@ -52,6 +65,7 @@ impl Driver<'_> {
                         );
                     }
                 }
+                Data::Sequence(i) if self.known_empty(*i) => {}
                 Data::List(xs) if xs.owner().is_none() => {
                     if !xs.is_empty() {
                         add(self, Run::List(value.clone()), None, number(xs.len()));
@@ -112,6 +126,7 @@ impl Driver<'_> {
             });
             window.push(Segment {
                 source: part.source.clone(),
+                top: part.top.clone(),
                 start: Some(start),
                 end,
             });
@@ -176,7 +191,9 @@ impl Driver<'_> {
             }
             base = end;
         }
-        self.join_produced_choices(producers, site)
+        let value = self.join_produced_choices(producers, site)?;
+        let top = &parts.first().ok_or_else(|| mismatch(site))?.top;
+        self.project_item(value, top, site)
     }
 
     fn read_run(&mut self, source: &Data, offset: Expr, walk: bool, site: &Node) -> Check<Data> {
@@ -190,6 +207,11 @@ impl Driver<'_> {
             Data::List(xs) => self.index_items(xs, offset, site),
             Data::Segments(xs) => self.segment_item(xs, offset, true, site),
             Data::Choice(slot) => self.dispatch(*slot, site, |d, value| {
+                // Length and offset checks already exclude this arm. It
+                // contributes no element layout to the producer join.
+                if matches!(&value, Data::List(xs) if xs.is_empty()) {
+                    return Ok(Data::Never(None));
+                }
                 let item = d.read_run(&value, offset.clone(), walk, site)?;
                 d.choice_value(item, site)
             }),
@@ -204,11 +226,36 @@ impl Driver<'_> {
         no: Data,
         site: &Node,
     ) -> Check<Data> {
-        let source = self.choose_list(branch, yes, no, site)?;
-        self.selected_list(source, site)
+        let top = self
+            .decisions
+            .top_lists
+            .get(site)
+            .cloned()
+            .or_else(|| {
+                [&yes, &no].into_iter().find_map(|v| match v {
+                    Data::Segments(parts) => parts.first().map(|part| part.top.clone()),
+                    _ => None,
+                })
+            })
+            .ok_or_else(|| mismatch(site))?;
+        // Opening a captured list gives it a new register, losing its
+        // writer. Preserve a known zero length before that relocation.
+        let freeze = |v| match v {
+            Data::Sequence(i) if self.known_empty(i) => {
+                Data::List(Items::literal(Vec::new(), Some(top.clone())))
+            }
+            v => v,
+        };
+        let source = self.choose_list(branch, freeze(yes), freeze(no), site)?;
+        self.selected_list(source, top, site)
     }
 
-    pub(super) fn selected_list(&mut self, source: Data, site: &Node) -> Check<Data> {
+    pub(super) fn selected_list(
+        &mut self,
+        source: Data,
+        top: rows::AnyPosition,
+        site: &Node,
+    ) -> Check<Data> {
         let Data::Choice(slot) = source else {
             return Err(mismatch(site));
         };
@@ -227,9 +274,34 @@ impl Driver<'_> {
         let end = self.slot(size.require(Base::Int, site)?);
         Ok(Data::Segments(Rc::new([Segment {
             source: Run::List(source),
+            top,
             start: None,
             end,
         }])))
+    }
+
+    // A selected list is packed as a whole. Check its actual rows and
+    // keep conversions local to the selected arm, preserving slice bounds.
+    pub(in super::super) fn expect_segments(
+        &mut self,
+        mut parts: Rc<[Segment]>,
+        ty: &Node,
+        site: &Node,
+        header: bool,
+    ) -> Check<Data> {
+        for part in Rc::make_mut(&mut parts) {
+            let Run::List(value) = &mut part.source else {
+                return Err(mismatch(site));
+            };
+            *value = match value {
+                Data::Choice(slot) => self.dispatch(*slot, site, |d, v| {
+                    let checked = d.expect_in(v, ty, site, header)?;
+                    d.choice_value(checked, site)
+                })?,
+                _ => self.expect_in(value.clone(), ty, site, header)?,
+            };
+        }
+        Ok(Data::Segments(parts))
     }
 
     pub(in super::super) fn render_segments(

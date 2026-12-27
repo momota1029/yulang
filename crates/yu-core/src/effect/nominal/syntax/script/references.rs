@@ -454,7 +454,7 @@ impl Driver<'_> {
         // when no iteration executes. A computed list keeps its slots.
         let top_list = annotation.is_some_and(|ty| self.top_list_annotation(ty))
             || self.decisions.top_lists.get(site) == Some(&rows::AnyPosition::Item)
-            || matches!(value, Data::Segments(_))
+            || matches!(value, Data::Segments(xs) if xs.first().is_some_and(|part| part.top == rows::AnyPosition::Item))
             || matches!(value, Data::List(xs) if xs.top == Some(rows::AnyPosition::Item));
         let (shape, pending) = if top_list {
             (None, None)

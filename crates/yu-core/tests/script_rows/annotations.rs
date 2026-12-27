@@ -1338,6 +1338,91 @@ q[0].w+q[1].w"#;
 }
 
 #[test]
+fn inferred_any_in_selected_lists_preserves_each_product_field() {
+    let src = "our pick(b:bool,xs:list any)=if b: [(xs[0],1),((1,true),2)] else: [(3,4)]
+my a=pick true [7]
+my b=pick false []
+a[0].1+a[1].1
+case a: [_,..ys] -> ys[0].1+1, [] -> 0
+case a: [x,..ys] -> (x.1,ys), [] -> (0,[])
+my c = a+b
+c[2].1+1
+my d=[..b,..a]
+d[2].0
+d[1].1+1";
+    check(src, &[("pick", "bool -> list any -> array (any, int)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["3", "3", "(1, [((1, true), 2)])", "5", "(1, true)", "2"]
+    );
+
+    let src =
+        "our pick(b:bool,xs:list any)=if b: [{v:xs[0],w:1,},{w:2,v:(1,true),}] else: [{w:4,v:3,}]
+my a=pick true [7]
+my b=pick false [7]
+a[0].w+b[0].w
+a[1].v
+case a: [x,..t] -> x.w+t[0].w, [] -> 0";
+    check(
+        src,
+        &[("pick", "bool -> list any -> array {v: any, w: int}")],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["5", "(1, true)", "3"]
+    );
+    let lib = Prelude::standard().unwrap();
+    let prefix = "our pick(b:bool,xs:list any)=if b: [(xs[0],1),((1,true),2)] else: [(3,4)]
+my a=pick false []";
+    for body in [
+        "a[0].0+1",
+        "my bad:list (int,int)=a",
+        "my bad:list (any,str)=a",
+    ] {
+        let src = format!("{prefix}\n{body}");
+        assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn explicit_any_checks_selected_lists_at_annotated_boundaries() {
+    let src = "our pick(b:bool,xs:list any):list (any,int)=if b: [(xs[0],1),((1,true),2)] else: []
+our next(xs:list (any,int),i:int)=xs[i].1+1
+my a=pick true [7]
+my b=pick false []
+next a 1
+case b: [x,..ys] -> x.1, [] -> 0
+b
+my c:list (any,int)=b+a
+c[0].0";
+    check(
+        src,
+        &[
+            ("pick", "bool -> list any -> list (any, int)"),
+            ("next", "list (any, int) -> int -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["3", "0", "[]", "7"]
+    );
+
+    let src =
+        "our pick(b:bool,xs:list any):list (list any)=if b: [[xs[0],(1,true)],[2]] else: [[3,4]]
+my a=pick true [7]
+my b=pick false [7]
+a[0][1]
+b[0][1]
+builtin::length a[1]
+case a: [x,..t] -> x[0], [] -> 0";
+    check(src, &[("pick", "bool -> list any -> list (list any)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["(1, true)", "4", "1", "7"]
+    );
+}
+
+#[test]
 fn explicit_any_in_nested_lists_keeps_the_selected_inner_length() {
     let src = r#"our get(xs:list (list any),i:int,j:int)=xs[i][j]
 my p:list (list any)=[[true],[(1,2),(3,4)]]

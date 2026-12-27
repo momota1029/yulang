@@ -235,10 +235,11 @@ impl Driver<'_> {
         }
         if yes.is_sequence()
             && no.is_sequence()
-            // A segmented source already carries the solved list-any
-            // invariant, including inside a tuple returned by a case arm.
+            // The solved any may be an entire item, a field of it,
+            // or the element of a nested list. Keep that projection
+            // when selection has to preserve different list layouts.
             && (matches!((&yes, &no), (Data::Segments(_), _) | (_, Data::Segments(_)))
-                || self.decisions.top_lists.get(site) == Some(&rows::AnyPosition::Item))
+                || self.decisions.top_lists.contains_key(site))
             && !matches!((&yes, &no), (Data::Sequence(_), Data::Sequence(_)))
             && !matches!((&yes, &no), (Data::Columns(a), Data::Columns(b)) if a.shape == b.shape)
         {

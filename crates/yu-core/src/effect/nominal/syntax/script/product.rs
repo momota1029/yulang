@@ -1442,6 +1442,13 @@ impl Driver<'_> {
                     .collect::<Check<_>>()?;
                 return Ok(Data::List(xs.rebuild(values)));
             }
+            if let Data::Segments(parts) = &arg
+                && parts
+                    .first()
+                    .is_some_and(|p| p.top != rows::AnyPosition::Item)
+            {
+                return self.expect_segments(parts.clone(), ty, site, header);
+            }
             // A literal [] has no element to supply its product layout.
             // Consult the annotation even for a bare name such as `point`
             // in `list point`. Scalar annotations still use one register.

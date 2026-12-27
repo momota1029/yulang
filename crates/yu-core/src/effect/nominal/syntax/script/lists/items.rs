@@ -165,15 +165,15 @@ impl Driver<'_> {
         b: &Data,
         site: &Node,
     ) -> Check<Data> {
-        if self.decisions.top_lists.get(site) != Some(&rows::AnyPosition::Item) {
+        let Some(top) = self.decisions.top_lists.get(site).cloned() else {
             return Err(mismatch(site));
-        }
+        };
         let (Some(left), Some(right)) = (self.item_count(a), self.item_count(b)) else {
-            return self.append_segments(a, b, site);
+            return self.append_segments(a, b, top, site);
         };
         // A chain of self-appends can double the expanded tree at each step.
         if left.saturating_add(right) > rows::TREE_LIMIT {
-            return self.append_segments(a, b, site);
+            return self.append_segments(a, b, top, site);
         }
         let mut values = Vec::with_capacity(left + right);
         for (value, len) in [(a, left), (b, right)] {
@@ -193,10 +193,7 @@ impl Driver<'_> {
                 });
             }
         }
-        Ok(Data::List(Items::literal(
-            values,
-            Some(rows::AnyPosition::Item),
-        )))
+        Ok(Data::List(Items::literal(values, Some(top))))
     }
 
     // §2.1. An indexed function is a value. Reuse the protected
@@ -229,15 +226,26 @@ impl Driver<'_> {
             index,
             targets: targets.into_boxed_slice(),
         };
-        match &items.top {
-            None => self.join_produced_closures(producers, site),
-            Some(rows::AnyPosition::Item) => self.join_produced_choices(producers, site),
-            Some(rows::AnyPosition::ListElement) => {
-                let source = self.join_produced_choices(producers, site)?;
-                self.selected_list(source, site)
+        let Some(top) = &items.top else {
+            return self.join_produced_closures(producers, site);
+        };
+        let value = self.join_produced_choices(producers, site)?;
+        self.project_item(value, top, site)
+    }
+
+    pub(super) fn project_item(
+        &mut self,
+        value: Data,
+        top: &rows::AnyPosition,
+        site: &Node,
+    ) -> Check<Data> {
+        match top {
+            rows::AnyPosition::Item => Ok(value),
+            rows::AnyPosition::ListElement => {
+                self.selected_list(value, rows::AnyPosition::Item, site)
             }
-            Some(rows::AnyPosition::ProductFields(paths)) => {
-                let Data::Choice(slot) = self.join_produced_choices(producers, site)? else {
+            rows::AnyPosition::ProductFields(paths) => {
+                let Data::Choice(slot) = value else {
                     return Err(mismatch(site));
                 };
                 self.dispatch(slot, site, |d, mut value| {
