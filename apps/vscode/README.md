@@ -7,9 +7,9 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
-## Work with LaTeX in 0.3.20
+## Work with LaTeX in 0.3.21
 
-[Get the VSIX for your extension host](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.19).
+[Get the VSIX for your extension host](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.20).
 For TeX input, install [Fuzukue 3 preview.14 or later](https://github.com/momota1029/fuzukue/releases/tag/v3.0.0-preview.14)
 on that host as well. The extension finds its bundled `fuzukue-v3-server`
 in the default installation directory. Set `yumark.sync.serverPath` to the
@@ -51,6 +51,13 @@ Replaced originals are kept under `Fuzukue-backups/`.
   save of an existing pair. It never creates a new pair on save.
 - Sync operates on local files. You decide which changes to commit or share.
   [Workflow and limits](https://github.com/momota1029/fuzukue/blob/main/docs/tex-sync.md)
+
+## New in 0.3.21
+
+The bundled renderer understands inset frame titles, rules and rounded panels
+from Fuzukue v3 preview.24. In Beamer documents, a vertical space before
+a group of columns moves the whole group. Space inside a column stays local.
+The exported TeX keeps a single editable title for single-line frame headings.
 
 ## New in 0.3.20
 
