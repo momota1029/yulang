@@ -103,21 +103,17 @@ impl Prelude {
         collect: bool,
     ) -> Result<(surface::Surface, Option<surface::lexical::Index>), Diagnostic> {
         validate(&parsed)?;
-        let mut index = None;
-        let surface = if collect
+        let (surface, index) = if collect
             && parsed.header().operators().is_empty()
             && !infixes.active()
             && !infixes.has_imports()
         {
-            index = Some(surface::lexical::Index::default());
-            let mut result = surface::project_indexed(parsed.green(), parsed.source(), &mut index)?;
+            let (mut result, index) = surface::project_indexed(&parsed)?;
             result.sites.infixes = infixes;
-            if index.is_some() && !surface::lexical::eligible(&result) {
-                index = None;
-            }
-            result
+            let index = index.filter(|_| surface::lexical::eligible(&result));
+            (result, index)
         } else {
-            project(&parsed, infixes)?
+            (project(&parsed, infixes)?, None)
         };
         super::super::binders::exports(&surface.root)?;
         Ok((surface, index))

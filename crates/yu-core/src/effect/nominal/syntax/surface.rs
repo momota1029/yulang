@@ -87,14 +87,21 @@ pub(super) fn project(file: &yu_syntax::ParsedFile) -> Result<Surface, Diagnosti
 }
 
 pub(super) fn project_root(root: &GreenNodeData, source: &str) -> Result<Surface, Diagnostic> {
-    project_indexed(root, source, &mut None)
+    project_tree::<false>(root, source).map(|(surface, _)| surface)
 }
 
 pub(super) fn project_indexed(
+    file: &yu_syntax::ParsedFile,
+) -> Result<(Surface, Option<lexical::Index>), Diagnostic> {
+    project_tree::<true>(file.green(), file.source())
+}
+
+// Keep the per-child index check out of ordinary batch compilation.
+fn project_tree<const COLLECT: bool>(
     root: &GreenNodeData,
     source: &str,
-    index: &mut Option<lexical::Index>,
-) -> Result<Surface, Diagnostic> {
+) -> Result<(Surface, Option<lexical::Index>), Diagnostic> {
+    let mut index = COLLECT.then(lexical::Index::default);
     // Expression-only files can have many lines but very few spellings.
     let hint = root.children().len().div_ceil(2).min(128);
     let mut sites = Sites::default();
@@ -118,7 +125,8 @@ pub(super) fn project_indexed(
         let frame = stack.last_mut().unwrap();
         let mut part = frame.rest.next();
         let mut kind = frame.node.kind();
-        if let Some(words) = index
+        if COLLECT
+            && let Some(words) = &mut index
             && let Some(child) = part
         {
             match lexical::classify(root, frame, child) {
@@ -134,7 +142,7 @@ pub(super) fn project_indexed(
                     continue;
                 }
                 lexical::Part::Branch => {}
-                lexical::Part::Other => *index = None,
+                lexical::Part::Other => index = None,
             }
         }
         match part {
@@ -439,7 +447,7 @@ pub(super) fn project_indexed(
             }
         }
     }
-    Ok(Surface {
+    let surface = Surface {
         root,
         sites,
         handlers,
@@ -455,7 +463,8 @@ pub(super) fn project_indexed(
         testing,
         math,
         math_type,
-    })
+    };
+    Ok((surface, index))
 }
 
 // §4.5. Each written type has its own namespace. Inferred joins of
