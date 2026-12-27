@@ -182,6 +182,22 @@ impl Source<'_, '_> {
             let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
             return Some(reference);
         }
+        // A separate scalar capture (for example, a string splice) must
+        // not prevent solving the rest of a later root. Preserve a written
+        // type such as any instead of exposing the initializer's tag.
+        if self.g.linked_cells.is_none()
+            && let Data::Scalar(base, _) = slots
+        {
+            let center = if let Some(ty) = ty {
+                let center = self.g.port();
+                annotate_value(self.d, self.g, center, ty, false)?;
+                center
+            } else {
+                self.g.literal(Bound::scalar(*base))
+            };
+            let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
+            return Some(reference);
+        }
         let cells = self.g.linked_cells.as_ref()?;
         if let Some(&reference) = cells.get(&id) {
             return Some(reference);

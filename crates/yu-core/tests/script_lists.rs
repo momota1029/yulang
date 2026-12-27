@@ -801,6 +801,56 @@ $q[0][0][0].v";
 }
 
 #[test]
+fn a_captured_scalar_does_not_reveal_the_initializer_of_an_any_binding() {
+    let src = "my $x:any=7\nmy $p:list any=[false]\n&p[0] = $x\n$p[0]";
+    assert_eq!(run(src).0, ["()", "7"]);
+    assert_eq!(
+        compile("my $x:any=7\n$x+1").err().unwrap().cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn indexed_writes_check_mixed_literals_after_resolving_the_receiver() {
+    let src = "my $p:list (list any)=[[7]]
+&p[0]=[(1,2),true]
+$p[0][0]";
+    assert_eq!(run(src).0, ["()", "(1, 2)"]);
+
+    // Solving the literal in isolation used to lose the sibling check
+    // when the initial scalar was followed by a product.
+    for items in ["[true,(1,2)]", "[(1,2),true]"] {
+        let src = format!(
+            "my $p:list (list any,int)=[([7],1)]
+&p[0]=({items},2)
+$p[0].1+1"
+        );
+        assert_eq!(run(&src).0, ["()", "3"]);
+        let bad = src.replace("],2)", "],true)");
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::InconsistentTypes,
+            "{bad}"
+        );
+    }
+
+    // Resolving a string splice in the same body must not change
+    // either the admissible list elements or their typed siblings.
+    let src = r#"my $p:list (list any,int)=[([7],1)]
+my $s = "abc"
+for i in 0..0: {&s[0..<1] = "x"; &p[0]=([(1,2),true],1)}
+$s
+$p"#;
+    assert_eq!(run(src).0, ["()", "\"xbc\"", "[([(1, 2), true], 1)]"]);
+    let bad = src.replace("[(1,2),true],1", "[true,(1,2)],true");
+    assert_eq!(
+        compile(&bad).err().expect(&bad).cause,
+        Cause::InconsistentTypes,
+        "{bad}"
+    );
+}
+
+#[test]
 fn dynamic_any_list_fields_retain_their_own_lengths_and_element_constraints() {
     let src = "my $p:list (list any,int)=[([7,(1,true)],1),([2],2)]
 case $p: [(a,n),..t] -> (builtin::length a)+n+t[0].1, [] -> 0

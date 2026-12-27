@@ -1141,7 +1141,21 @@ impl Graph {
     fn resolve_writes(&mut self) -> Option<bool> {
         let mut writes = std::mem::take(&mut self.indexed_writes);
         let mut evidence = self.probe();
-        if !evidence.prepare_shapes(None)? {
+        let mut prepared = evidence.prepare_shapes(None);
+        let deferred = prepared.is_none() && self.has_top;
+        if deferred {
+            // A replacement literal may need the destination's any before
+            // its elements can share a shape. Discover the receivers without
+            // those inputs. The real graph still checks every edge.
+            let centers = self.literal_centers();
+            if centers.is_empty() {
+                return None;
+            }
+            evidence = self.probe();
+            evidence.pending.retain(|(_, to)| !centers.contains(to));
+            prepared = evidence.prepare_shapes(None);
+        }
+        if !prepared? {
             self.product_error = evidence.product_error;
             return Some(false);
         }
@@ -1177,6 +1191,15 @@ impl Graph {
             if writes.is_empty() || writes.len() == before {
                 break;
             }
+        }
+        // After removing forced text writes, a reduced probe must
+        // establish each remaining receiver independently of the RHS.
+        if deferred
+            && writes
+                .iter()
+                .any(|(id, ..)| !evidence.lists.contains_key(id))
+        {
+            return None;
         }
         if !writes.is_empty() && evidence.has_top && !evidence.propagate_top() {
             return Some(false);
