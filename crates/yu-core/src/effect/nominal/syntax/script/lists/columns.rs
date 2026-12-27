@@ -621,6 +621,9 @@ fn annotation(
     if let Ok(record) = one(ty, K::NamedRecordType) {
         return anonymous_shape(d, &record, fields, seen, given);
     }
+    if let Some(list) = d.declared_list(ty) {
+        return annotation(d, &list, fields, seen, given);
+    }
     if let Some(record) = scope.aliases.record(ty, false) {
         // Paths of two modules can start with the same name.
         let name = super::super::super::aliases::ungroup_source(ty.clone()).to_string();

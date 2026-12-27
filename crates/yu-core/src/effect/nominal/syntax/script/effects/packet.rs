@@ -60,6 +60,12 @@ impl Column {
             .then(|| product::transparent_type_group(&node, false))
             .flatten();
         let shape = inner.as_ref().unwrap_or(&node);
+        if let Some(d) = context.driver()
+            && let Some(list) = d.declared_list(shape)
+        {
+            let scope = d.types_at(&list);
+            return Self::read(list, optional, scope, context);
+        }
         let ty = if context.driver().is_some_and(|d| d.denotes_top(shape)) {
             ColumnType::Top
         } else if let Some(d) = context.driver()

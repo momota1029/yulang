@@ -875,6 +875,30 @@ fn an_any_leaf_in_an_applied_alias_checks_only_the_other_fields_storage() {
 }
 
 #[test]
+fn record_fields_expand_aliases_of_whole_lists_and_arrays() {
+    for kind in ["list", "array"] {
+        let src = format!(
+            "type values={kind} any
+type row={{v:values,n:int}}
+my $p:list row=[{{v:[7,true],n:1,}}]
+&p[0]={{v:[(1,2),true],n:2,}}
+$p[0].v[0]
+$p[0].n+1"
+        );
+        assert_eq!(run(&src), ["()", "(1, 2)", "3"]);
+        assert!(compile(&format!("{src}\n$p[0].v[1]+1")).is_err());
+
+        let src = format!(
+            "type values={kind} int
+our first(obj:{{v:values,n:int}})=obj.v[0]+obj.n
+first {{v:[7,8],n:1,}}"
+        );
+        assert_eq!(run(&src), ["8"]);
+        assert!(compile(&src.replace("[7,8]", "[true]")).is_err());
+    }
+}
+
+#[test]
 fn any_list_fields_resolve_in_the_record_declaration_scope() {
     let src = "type row={v:list any,n:int}
 my p:list row=[{v:[7,(2,true)],n:1,},{n:2,v:[false],}]

@@ -232,6 +232,17 @@ impl Driver<'_> {
         list_argument(self.lib, self.link, ty, true).ok_or_else(|| unsupported(ty))
     }
 
+    // Resolve a whole, parameterless list or array alias before reading
+    // the column. Keep the original scope for its element annotation.
+    pub(super) fn declared_list(&self, ty: &Node) -> Option<Node> {
+        if !super::super::aliases::atomic(ty) {
+            return None;
+        }
+        let declared = self.types_at(ty).aliases.declared_at(ty)?;
+        list_argument(self.lib, self.link, &declared, false)?;
+        Some(declared)
+    }
+
     pub(super) fn top_list_annotation(&self, ty: &Node) -> bool {
         self.is_list_annotation(ty)
             && self
