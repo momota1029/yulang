@@ -187,7 +187,7 @@ impl<'a> Index<'a> {
                 text.strip_prefix('(')
                     .and_then(|s| s.strip_suffix(')'))
                     .unwrap_or(text)
-            } else if matches!(target.family, "section" | "chapter")
+            } else if matches!(target.family, "section" | "chapter" | "part")
                 && let Some((number, _)) = text.split_once(". ")
                 && number
                     .bytes()

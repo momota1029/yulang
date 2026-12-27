@@ -31,7 +31,10 @@ impl Marks {
             if let Some(text) = &b.mark {
                 self.mark.clone_from(text);
             }
-            if b.role == Role::Chapter {
+            if b.role == Role::Part {
+                self.chapter = None;
+                self.section = None;
+            } else if b.role == Role::Chapter {
                 self.chapter = Some(row.paragraph);
                 self.section = None;
             } else if b.role == Role::Section {
@@ -216,7 +219,15 @@ impl PageStyle {
         Line::compose(s, f, shapers, f.em * self.zw / self.em, gap, false)
     }
 
-    fn chapter_title(&self, number: &str) -> String {
+    pub(super) fn part_title(&self, number: &str) -> String {
+        if self.english {
+            format!("Part {number}")
+        } else {
+            format!("第{number}部")
+        }
+    }
+
+    pub(super) fn chapter_title(&self, number: &str) -> String {
         let appendix = number
             .as_bytes()
             .first()
@@ -543,6 +554,37 @@ impl PageStyle {
                 let last = &rows[i];
                 let end = self.top + (last.baseline + last.down) as f32 / 1000.;
                 canvas.rule(origin, y, width, end - y, self.mint)?;
+            } else if block.role == Role::Part
+                && first.glyphs.start == 0
+                && !block.number.is_empty()
+            {
+                let text = self.part_title(&block.number);
+                let label = self.label(
+                    &text,
+                    Face {
+                        em: self.em * if self.part_page { 2.074 } else { 1.44 },
+                        latin: if !self.extra {
+                            2
+                        } else if self.part_page {
+                            11
+                        } else {
+                            8
+                        },
+                        japanese: 1,
+                        color: [0; 3],
+                    },
+                    shapers,
+                )?;
+                let x = if self.part_page {
+                    (self.width - label.width) / 2.
+                } else {
+                    0.
+                };
+                label.draw(
+                    canvas,
+                    origin + x,
+                    self.top + first.baseline as f32 / 1000. - self.part_number_gap(),
+                );
             } else if block.role == Role::Chapter
                 && first.glyphs.start == 0
                 && !block.number.is_empty()

@@ -518,7 +518,13 @@ pub(in super::super) fn layout(
                 {
                     // \numberline is a fixed box, not a space after
                     // the digits. The title starts at the same tab stop.
-                    after.width = (f64::from(line.width / scale) - sum.width).max(0.);
+                    after.width = if line.part {
+                        // A part entry has a literal \hspace{1zw} after
+                        // its label, not a fixed-width \numberline.
+                        f64::from(line.width / scale)
+                    } else {
+                        (f64::from(line.width / scale) - sum.width).max(0.)
+                    };
                     any = true;
                 }
                 // A single endline immediately following a display may

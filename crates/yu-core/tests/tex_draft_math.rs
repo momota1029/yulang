@@ -1347,6 +1347,70 @@ fn an_explicit_contents_entry_does_not_number_the_heading() {
 }
 
 #[test]
+fn book_keeps_numbered_parts_before_chapters_and_dates_out_of_authors() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsbook(manuscript::get())
+...
+
+\frontmatter()
+
+\title: 幾何学
+
+\subtitle: 空間と距離
+
+\date: 研究集会
+
+\date: 四月
+
+\contents(depth=1)()
+
+\mainmatter()
+
+\part_title(numbered=true, ref="first")[準備]
+
+\chapter_title(numbered=true)[定義]
+
+\part_title(numbered=true)[応用]
+
+第\number_ref:first;部。
+"#;
+    let tex = render_latex(yu);
+    let mut rest = tex.as_str();
+    for fragment in [
+        r"\frontmatter",
+        r"\title{幾何学\\\large 空間と距離}",
+        r"\author{}",
+        r"\date{研究集会\\四月}",
+        r"\maketitle",
+        r"\tableofcontents",
+        r"\mainmatter",
+        r"\part{準備}\label{first}",
+        r"\chapter{定義}",
+        r"\part{応用}",
+        r"\ref{first}",
+    ] {
+        rest = rest
+            .split_once(fragment)
+            .unwrap_or_else(|| panic!("{fragment}\n{tex}"))
+            .1;
+    }
+    assert!(!tex.contains("@contents/"));
+    let grouped = render_latex(&yu.replace(
+        r"\subtitle: 空間と距離",
+        "\\subtitle(grouped=true):\n    空間と距離",
+    ));
+    assert!(
+        grouped.contains(r"\title{幾何学\\{\large 空間と距離}}"),
+        "{grouped}"
+    );
+}
+
+#[test]
 fn contents_titles_can_differ_from_the_printed_part_and_section() {
     let yu = r#"use std::mark::format::*
 use std::mark::typeset::*

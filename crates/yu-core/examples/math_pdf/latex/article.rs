@@ -733,6 +733,38 @@ mod tests {
     }
 
     #[test]
+    fn parts_and_initial_frontmatter_do_not_become_sections_or_authors() {
+        let body = concat!(
+            "statement-end 1 layout\nfrontmatter\n|\n",
+            "paragraph 1 layout\ntitle\n|front\ntext 1 \n\n|基礎\n",
+            "paragraph 1 layout\ndate\n|front\ntext 1 \n\n|研究会\n",
+            "statement-end 1 layout\ngap 2000\n|\n",
+            "paragraph 1 layout\ndate\n|front\ntext 1 \n\n|三月\n",
+            "statement-end 1 layout\nmainmatter\n|\n",
+            "paragraph 1 layout\npart\n|\ndivision 1 part\nseries\n|準備\n",
+            "paragraph 1 layout\nchapter\n|\ndivision 1 chapter\nc\n|記法\n",
+            "paragraph 1 layout\npart-star\n|\nsection 1 part\n\n|補足\n",
+        );
+        let tex = export(&format!("{BOOK}{body}")).unwrap();
+        let mut rest = tex.as_str();
+        for item in [
+            r"\frontmatter",
+            r"\author{}",
+            r"\date{研究会\\[2.0000bp]三月}",
+            r"\maketitle",
+            r"\mainmatter",
+            r"\part{準備}\label{series}",
+            r"\chapter{記法}\label{c}",
+            r"\part*{補足}",
+        ] {
+            rest = rest
+                .split_once(item)
+                .unwrap_or_else(|| panic!("{item}: {tex}"))
+                .1;
+        }
+    }
+
+    #[test]
     fn chapters_preserve_title_date_and_distinct_kinds_of_breaks() {
         let body = concat!(
             "paragraph 1 layout\ntitle\n|front\narticle-size 0 \n\n|19\ntext 1 \n\n|幾何学\n",
@@ -748,6 +780,12 @@ mod tests {
             "statement-end 1 layout\nbackmatter\n|\n",
         );
         let tex = export(&format!("{BOOK}{body}")).unwrap();
+        assert!(
+            tex.split_once(r"\maketitle")
+                .unwrap()
+                .1
+                .contains(r"\frontmatter")
+        );
         for item in [
             r"\documentclass[a4paper,10pt,twoside,openright]{book}",
             r"\numberwithin{equation}{section}",

@@ -41,6 +41,7 @@ pub struct PageStyle {
     pub(super) cover: bool,
     pub(super) custom: bool,
     pub(super) book: bool,
+    pub(super) part_page: bool,
     pub(super) open: u8,
     pub(super) headsep: f32,
     pub(super) head_rule: f32,
@@ -180,6 +181,7 @@ impl PageStyle {
             cover: flag("cover")?,
             custom: flag("custom")?,
             book: values.get("class") == Some(&"book"),
+            part_page: matches!(values.get("class"), Some(&"book" | &"report")),
             open: values
                 .get("open")
                 .and_then(|v| v.parse::<u8>().ok())

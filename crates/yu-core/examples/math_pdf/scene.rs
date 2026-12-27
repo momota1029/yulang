@@ -979,9 +979,9 @@ impl Scene {
                     "ref" | "citation" | "prefix-ref" | "auto-ref" | "number-ref" | "paren-ref"
                 )
             {
-                let (text, target) = labels.link(op, value).map_err(|e| fail(&e))?;
+                let (mut text, target) = labels.link(op, value).map_err(|e| fail(&e))?;
                 if op == "ref" {
-                    layout.contents_number(paragraphs.len().saturating_sub(1), &text);
+                    layout.contents_number(paragraphs.len().saturating_sub(1), &mut text);
                 }
                 let p = paragraphs
                     .last_mut()

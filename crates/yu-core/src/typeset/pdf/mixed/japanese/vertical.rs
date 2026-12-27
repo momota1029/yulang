@@ -36,7 +36,17 @@ impl PageStyle {
         }
         self.open != 0
             && index % 2 + 1 != self.open as usize
-            && (b.role == Chapter || b.matter.is_some())
+            && (b.role == Chapter || self.part_page && b.role == Part || b.matter.is_some())
+    }
+
+    pub(super) fn part_number_gap(&self) -> f32 {
+        // jsbook places a 20 pt skip between \huge and \Huge. In
+        // jsarticle the title immediately follows a \Large number.
+        if self.part_page {
+            2. * self.em + self.cv * 33. / 16.
+        } else {
+            self.cv * 28. / 16.
+        }
     }
 
     // jsclasses always builds the [t] author tabular, even for an empty
@@ -149,6 +159,21 @@ impl PageStyle {
                     title + (end.baseline - r.baseline) as f32 / 1000. + 1.5 * self.cv + tail;
                 title + (self.height - occupied).max(0.) / 3.0001
             }
+            Part if self.part_page => {
+                // \null\vfil ... \vfil\newpage. The newpage contributes
+                // the third share of fil glue. A starred part has no
+                // number line and no intermediate vertical skip.
+                let first = self.top_skip
+                    + if p.composition.number.is_empty() {
+                        self.cv * 33. / 16.
+                    } else {
+                        self.cv * 28. / 16. + self.part_number_gap()
+                    };
+                let extra = end.baseline.saturating_sub(r.baseline) as f32 / 1000.;
+                let occupied = first + extra + end.down as f32 / 1000.;
+                first + (self.height - occupied).max(0.) / 3.0001
+            }
+            Part if !p.composition.number.is_empty() => self.top_skip + self.part_number_gap(),
             Section if self.columns => self.top_skip + 0.6 * self.cv,
             Subsection | SmallSection if self.columns => self.top_skip,
             Section | Subsection | SmallSection
@@ -293,7 +318,14 @@ impl PageStyle {
                 && (role == Rule
                     || matches!(
                         before,
-                        Unit | Rule | Chapter | Section | Subsection | Sub | Claim | SmallSection
+                        Unit | Rule
+                            | Part
+                            | Chapter
+                            | Section
+                            | Subsection
+                            | Sub
+                            | Claim
+                            | SmallSection
                     ))
             {
                 r.locked =
@@ -451,14 +483,20 @@ impl PageStyle {
                 if matches!(before, Sub | Claim) {
                     v += self.sub_after * scale;
                 }
-                if p.composition.contents.is_some_and(|line| line.primary) {
-                    v += em;
+                if role == Part && !self.part_page {
+                    v += 4. * 0.430556 * em;
+                    if !p.composition.number.is_empty() {
+                        step = mp(self.cv * 21. / 16. + self.part_number_gap());
+                    }
+                }
+                if before == Part && !self.part_page {
+                    v += 3. * 0.430556 * em;
                 }
                 if role == Box || before == Box {
                     v += 0.3 * em;
                 }
                 if matches!(role, Section | Subsection | SmallSection) {
-                    if !matches!(before, Section | Subsection | SmallSection) {
+                    if !matches!(before, Part | Section | Subsection | SmallSection) {
                         v += if !self.columns {
                             self.cv
                         } else if role == Section {
@@ -515,6 +553,14 @@ impl PageStyle {
                 }
                 if before == Chapter {
                     v = 3. * self.cv;
+                }
+                if let Some(entry) = p.composition.contents.filter(|line| line.primary)
+                    && (before != Chapter || self.book)
+                {
+                    // jsbook inserts a running mark after the contents
+                    // title. Without that mark (jsreport), \addvspace
+                    // coalesces with the chapter's larger 3 Cvs skip.
+                    v += if entry.part { 2.25 * em } else { em };
                 }
                 if role == Subtitle {
                     v = 0.;
@@ -905,7 +951,7 @@ impl PageStyle {
                                 });
                             }
                         } else if self.custom
-                            && !matches!(a, Rule | Unit | Headline | Chapter)
+                            && !matches!(a, Rule | Unit | Headline | Part | Chapter)
                             && b != Rule
                             && b != Unit
                         {

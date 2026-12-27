@@ -1882,6 +1882,18 @@ my letter_of(letters: str, i: int): str = {
 my ordinal(n: int, alpha: bool) =
     if alpha and n > 0: letter_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ",n-1)
     else: n.show
+// jsclasses numbers parts in Roman numerals. The next chapter and all
+// subordinate counters survive a part boundary.
+my part_number(n: int) = {
+    my $left = n
+    my $result = ""
+    for (value,letters) in [(1000,"M"),(900,"CM"),(500,"D"),(400,"CD"),(100,"C"),(90,"XC"),(50,"L"),(40,"XL"),(10,"X"),(9,"IX"),(5,"V"),(4,"IV"),(1,"I")]:
+        my count = std::int::div $left value
+        if count > 0:
+            &result = $result + (letters.repeat count)
+            &left = $left - count*value
+    $result
+}
 my appendix_section appendix =
     appendix == "appendix-section" or appendix == "appendix-ja" or appendix == "appendix-ja-short"
 my section_number ch sec appendix book series =
@@ -1932,13 +1944,13 @@ my tex_statement_count(kind: str, ch, sec, th, names: list str, nums: list int, 
         (prefix + ordinal $number (scope == "texalpha"), th, $keys + [key], $next + [$number])
     else: (hierarchy ch sec appendix book series + th.show, th+1, names, nums)
 }
-my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, names: list str, nums: list int, appendix: str, book: str, series: str, continuous: bool) = catch a:
+my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, names: list str, nums: list int, appendix: str, book: str, series: str, continuous: bool, parts: int) = catch a:
     numbering::book scope, k ->
-        with_counters k() ch sec eq th fig tab path names nums appendix scope series continuous
+        with_counters k() ch sec eq th fig tab path names nums appendix scope series continuous parts
     numbering::interlude label, k ->
         // Unnumbered interludes have a local section series. Keep the
         // containing chapter so the next numbered chapter still advances.
-        with_counters k() ch 0 1 1 1 1 [] names nums appendix book label continuous
+        with_counters k() ch 0 1 1 1 1 [] names nums appendix book label continuous parts
     numbering::step family, k ->
         // jsbook and jsreport have section 0.1 before chapter one.
         // Equations normally restart with the chapter, not each section.
@@ -1952,6 +1964,7 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
             "appendix-ja-short" -> ("",0,0,if continuous: eq else: 1,1,1,1)
             "appendix-section" -> ("",0,0,if continuous: eq else: 1,1,1,1)
             "appendix-chapter" -> ("",0,0,1,1,1,1)
+            "part" -> (part_number (parts+1),ch,sec,eq,th,fig,tab)
             "chapter" -> (ordinal (ch+1) (appendix == "appendix-chapter"),ch+1,0,1,1,1,1)
             "section" -> (section_number ch (sec+1) appendix book series,ch,sec+1,if continuous or book == "chapter": eq else: 1,1,1,1)
             "equation" -> ((if continuous: "" else: p) + eq.show,ch,sec,eq+1,th,fig,tab)
@@ -1962,13 +1975,14 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
         my prefix = if reset: family else: appendix
         my next = if reset or family == "section" or family == "chapter": [] else: path
         my local = if reset or family == "chapter": "" else: series
-        with_counters k(label) c s e t f b next names nums prefix book local continuous
+        my count = if family == "part": parts+1 else: parts
+        with_counters k(label) c s e t f b next names nums prefix book local continuous count
     numbering::nested level, k ->
         my (label, next) = nested_number ch sec path level appendix book series
-        with_counters k(label) ch sec eq th fig tab next names nums appendix book series continuous
+        with_counters k(label) ch sec eq th fig tab next names nums appendix book series continuous parts
     numbering::statement family, k ->
         my (label,t,keys,next) = tex_statement_count family ch sec th names nums appendix book series
-        with_counters k(label) ch sec eq t fig tab path keys next appendix book series continuous
+        with_counters k(label) ch sec eq t fig tab path keys next appendix book series continuous parts
     v -> v
 
 my field(s: str) = {
@@ -3022,10 +3036,11 @@ my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part:
         "division" ->
             my n = if part.target.level > 1: numbering::nested part.target.level
                 else: numbering::step part.target.family
-            print_command: "running " + part.target.family + " " + field part.content
-            my unit = if part.target.family == "chapter": "章" else: "節"
+            my major = part.target.family == "part"
+            if not major: print_command: "running " + part.target.family + " " + field part.content
+            my unit = if major: "部" else if part.target.family == "chapter": "章" else: "節"
             if not (part.target.name == ""):
-                my reference = if english: "Section " + n else: "第" + n + unit
+                my reference = if english: (if major: "Part " else: "Section ") + n else: "第" + n + unit
                 print_job::line: "ref-text " + reference
                 print_job::line: "anchor " + key part.target
             my separator = if english: ". " else: "　"
@@ -3642,7 +3657,7 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
             print_job::line "english-article"
             if left: print_job::line "article-part left-tags"
         if english: print_job::line "language-start en"
-        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous) else: sheet doc), 0)
+        draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc), 0)
         if english: print_job::line "language-end" else: ()
 our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str) =
     grid_output kind path manuscript base format_block defaults leading continuous left ams "" 0.0

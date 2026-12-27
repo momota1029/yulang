@@ -429,7 +429,8 @@ impl Index {
                     ("equation", true) => "式",
                     ("section", false) => "Section",
                     ("chapter", false) => "Chapter",
-                    ("section" | "chapter", true) => "第",
+                    ("part", false) => "Part",
+                    ("section" | "chapter" | "part", true) => "第",
                     ("figure", false) => "Figure",
                     ("figure", true) => "図",
                     ("table", false) => "Table",
@@ -439,6 +440,7 @@ impl Index {
                 let suffix = match (family.as_str(), ja) {
                     ("section", true) => "節",
                     ("chapter", true) => "章",
+                    ("part", true) => "部",
                     _ => "",
                 };
                 let cmd = if family == "equation" { "eqref" } else { "ref" };
@@ -814,6 +816,7 @@ struct Paper {
     title: String,
     date: String,
     authors: Vec<String>,
+    before_title: String,
     front: String,
     body: String,
     statements: article::Statements,
@@ -849,6 +852,7 @@ impl Paper {
             title,
             date,
             authors,
+            before_title,
             front,
             body,
             statements,
@@ -921,7 +925,11 @@ impl Paper {
                     let skip = article::gap(part.name)?;
                     let skip = page.as_ref().map_or(skip, |p| p.unscaled(skip));
                     if spans.first().is_some_and(|p| {
-                        p.kind == "paragraph" && p.text == "front" && p.name.starts_with("subtitle")
+                        p.kind == "paragraph"
+                            && p.text == "front"
+                            && (p.name.starts_with("subtitle")
+                                || !date.is_empty()
+                                    && p.name.split_ascii_whitespace().next() == Some("date"))
                     }) {
                         front_skip = Some(skip);
                     } else {
@@ -940,7 +948,21 @@ impl Paper {
                 } else if part.name.starts_with("after-proof ") {
                     in_proof = false;
                 }
-                if article::layout_marker(part.name, page.as_ref(), body, &mut noindent)? {
+                // In jsbook, \frontmatter before the title starts Roman
+                // numbering on the title leaf. Moving it after \maketitle
+                // may insert a blank leaf and reset the first contents page.
+                let destination = if part.name == "frontmatter"
+                    && body.trim().is_empty()
+                    && front.is_empty()
+                    && title.is_empty()
+                    && date.is_empty()
+                    && authors.is_empty()
+                {
+                    &mut *before_title
+                } else {
+                    &mut *body
+                };
+                if article::layout_marker(part.name, page.as_ref(), destination, &mut noindent)? {
                     continue;
                 }
                 if let Some(mode) = part.name.strip_prefix("group ") {
@@ -1251,8 +1273,12 @@ impl Paper {
                 "paragraph" if data == "front" => {
                     // Let jsclasses set the standard title, date and author
                     // sizes. Preserve explicit point sizes and custom roles.
-                    index.class_front = page.as_ref().is_some_and(ArticlePage::is_native)
-                        && matches!(part.name, "title" | "author" | "date" | "affiliation");
+                    let native = page.as_ref().is_some_and(ArticlePage::is_native);
+                    let subtitle =
+                        native && matches!(part.name, "subtitle 12 12" | "subtitle 12 17");
+                    index.class_front = subtitle
+                        || native
+                            && matches!(part.name, "title" | "author" | "date" | "affiliation");
                     let text = structured::front_text(&mut spans, index)?;
                     index.class_front = false;
                     if let Some(ams) = &mut structure.ams
@@ -1272,10 +1298,25 @@ impl Paper {
                             if let Some(gap) = front_skip.take() {
                                 write!(title, "[{gap:.4}bp]").unwrap();
                             }
-                            write!(title, "{{{text}}}").unwrap();
+                            if subtitle && part.name == "subtitle 12 12" {
+                                write!(title, r"\large {text}").unwrap();
+                            } else if subtitle {
+                                write!(title, r"{{\large {text}}}").unwrap();
+                            } else {
+                                write!(title, "{{{text}}}").unwrap();
+                            }
                         }
                         "author" => authors.push(text),
-                        "date" | "affiliation" if page.is_some() && date.is_empty() => *date = text,
+                        "date" if page.is_some() => {
+                            if !date.is_empty() {
+                                date.push_str(r"\\");
+                                if let Some(gap) = front_skip.take() {
+                                    write!(date, "[{gap:.4}bp]").unwrap();
+                                }
+                            }
+                            date.push_str(&text);
+                        }
+                        "affiliation" if page.is_some() && date.is_empty() => *date = text,
                         "affiliation" => {
                             writeln!(front, "\\begin{{center}}{text}\\end{{center}}").unwrap()
                         }
@@ -1720,7 +1761,7 @@ impl Paper {
         let body = self
             .body
             .replace(r"\YumarkBibliography{}", &self.index.bibliography()?);
-        let mut document = String::new();
+        let mut document = self.before_title;
         if let Some(ams) = &self.structure.ams {
             ams.front(&self.front, &mut document);
         } else if !self.title.is_empty() || !self.authors.is_empty() || !self.date.is_empty() {

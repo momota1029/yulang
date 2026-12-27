@@ -35,7 +35,11 @@ pub title(d: _ -> [typography] _) = center "title" d 19 0
 pub use author
 pub use affiliation
 pub use keywords
-pub date = affiliation
+// The physical face is shared with affiliations, but separate date
+// lines belong to one \date field in the article and book classes.
+pub date(d: _ -> [typography] _) =
+    if editor_latex: center "date" d 9 2
+    else: affiliation d
 pub institute = affiliation
 
 // Horizontal Japanese articles and books. Public lengths use millimetres
@@ -310,8 +314,7 @@ pub section_title = rich_heading "section" 1
 pub subsection_title = rich_heading "subsection" 2
 pub subsubsection_title = rich_heading "subsubsection" 3
 pub chapter_title = rich_heading "chapter" 1
-pub part_title {ref = "", page = false, toc = false, toc_title = ""} (d: _ -> [typography] phrase) =
-    rich_heading "part" 1 {ref,page,toc,toc_title} d
+pub part_title = rich_heading "part" 1
 
 // Structured paragraphs. The renderer consumes the style separately from
 // the text and keeps counters, links and source ranges on the original spans.
@@ -376,7 +379,7 @@ pub claim(n: int, d: _ -> [typography] rows) =
 my section_span tag star (h:span) =
     my kind = if star: "section" else: h.kind
     my target = if star: h.target
-        else if tag == "chapter": cite "chapter" h.target.name
+        else if tag == "chapter" or tag == "part": cite tag h.target.name
         else if tag == "section": cite "section" h.target.name
         else if tag == "subsection": cite_at "section" h.target.name 2
         else if tag == "subsubsection": cite_at "section" h.target.name 3
@@ -384,7 +387,7 @@ my section_span tag star (h:span) =
     span {font:h.font,kind:kind,content:h.content,target:target}
 pub division(tag: str, d: _ -> [typography] rows) =
     my body = fragment d
-    my star = tag == "chapter-star" or tag == "section-star" or tag == "subsection-star" or tag == "subsubsection-star" or tag == "sub-star"
+    my star = tag == "part-star" or tag == "chapter-star" or tag == "section-star" or tag == "subsection-star" or tag == "subsubsection-star" or tag == "sub-star"
     my parts = body.items.map: \h ->
         if not (h.kind == "division"): h
         else: section_span tag star h
@@ -430,7 +433,18 @@ pub authors(d: _ -> [typography] rows) =
                 else: &parts = $parts + [p]
             styled_block "author 12 12 and" (rows {items:$parts,})
         _ -> body
-pub subtitle(d: _ -> [typography] rows) = styled_block "subtitle": fragment d
+// A grouped \large inside \title restores the title's baseline skip
+// before the paragraph ends. An ungrouped declaration keeps the new one.
+pub subtitle({grouped = false}, d: _ -> [typography] rows) =
+    my body = fragment d
+    case body.items:
+        [p,..rest] ->
+            // Older manuscripts used an author block to center this line.
+            if p.content == "front": styled_block "subtitle" body
+            else:
+                my tag = if grouped: "subtitle 12 17" else: "subtitle 12 12"
+                styled_block tag (center "subtitle" (\_ -> body) 12 0)
+        _ -> body
 pub with_title(d: _ -> [typography] rows) =
     my body = fragment d
     case body.items:

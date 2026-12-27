@@ -119,6 +119,7 @@ enum Role {
     SummaryTitle,
     Summary,
     SummaryColumn,
+    Part,
     Chapter,
     Section,
     Subsection,
@@ -139,6 +140,8 @@ struct ContentsLine {
     inset: f32,
     width: f32,
     primary: bool,
+    part: bool,
+    chapter: bool,
 }
 
 impl ContentsLine {
@@ -163,6 +166,8 @@ impl ContentsLine {
             inset,
             width,
             primary,
+            part: spec.ends_with(" part"),
+            chapter: spec == "book chapter",
         })
     }
 }
@@ -612,7 +617,11 @@ impl Layout {
             _ => {}
         }
         let b = self.blocks.entry(index).or_default();
-        if matches!(name, "title" | "subtitle" | "author" | "affiliation") && !text.is_empty() {
+        if matches!(
+            name,
+            "title" | "subtitle" | "author" | "affiliation" | "date"
+        ) && !text.is_empty()
+        {
             let mut fields = text.split_ascii_whitespace();
             let mut n = || {
                 fields
@@ -797,16 +806,13 @@ impl Layout {
             "title" => Role::Title,
             "subtitle" => Role::Subtitle,
             "author" => Role::Author,
-            "affiliation" => Role::Date,
+            "affiliation" | "date" => Role::Date,
             "keywords" | "abstract" => Role::Abstract,
             "summary-title" => Role::SummaryTitle,
             "summary" => Role::Summary,
             "summary-column" => Role::SummaryColumn,
             "chapter" => Role::Chapter,
-            "part" => {
-                b.front = Some((20, 28));
-                Role::Section
-            }
+            "part" => Role::Part,
             "section" => Role::Section,
             "subsection" => Role::Subsection,
             "subsubsection" => Role::SmallSection,
@@ -828,13 +834,13 @@ impl Layout {
                 .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase() || c == b'.')
         {
             b.number = number.into();
-            if b.role == Role::Chapter {
+            if matches!(b.role, Role::Chapter | Role::Part) {
                 return title;
             }
         }
         text
     }
-    pub fn contents_number(&mut self, index: usize, text: &str) {
+    pub fn contents_number(&mut self, index: usize, text: &mut String) {
         if let Some(b) = self.blocks.get_mut(&index)
             && b.contents.is_some()
             && b.number.is_empty()
@@ -842,7 +848,16 @@ impl Layout {
             && !number.is_empty()
             && number.len() <= 32
         {
-            b.number = number.into();
+            b.number = match (&self.style, b.contents) {
+                (Some(style), Some(line)) if line.part => style.part_title(number),
+                (Some(style), Some(line)) if line.chapter && !style.english => {
+                    style.chapter_title(number)
+                }
+                _ => number.into(),
+            };
+            if number != b.number {
+                text.replace_range(..number.len(), &b.number);
+            }
         }
     }
     pub fn picture(&mut self, index: usize) {
@@ -1042,6 +1057,14 @@ impl Layout {
                 b.new_page = i > 0;
                 b.clear_page = true;
             }
+            if js.part_page && (b.role == Role::Part || last == Some(Role::Part)) {
+                b.new_page = i > 0;
+                b.clear_page = true;
+            }
+            if js.part_page && b.role == Role::Part {
+                b.page_style = Some(LocalStyle::Empty);
+                p.full_width = js.columns;
+            }
             if js.columns
                 && matches!(
                     b.role,
@@ -1210,7 +1233,14 @@ impl Layout {
             if let Some(entry) = &mut b.contents {
                 let unit = if js.xe > 0 { js.em } else { js.zw };
                 b.indent = Some(entry.inset * unit);
-                entry.width *= unit;
+                if entry.part && js.xe == 0 {
+                    // \large ends before the paragraph break in \l@part.
+                    b.size = 12;
+                    b.end_size = Some(current_size);
+                    entry.width = 1.2 * unit;
+                } else {
+                    entry.width *= unit;
+                }
                 p.block.align = Alignment::Left;
             }
             if b.role == Role::Box {
@@ -1223,6 +1253,7 @@ impl Layout {
                     | Role::Subtitle
                     | Role::Author
                     | Role::Date
+                    | Role::Part
                     | Role::Chapter
                     | Role::Section
                     | Role::Subsection
@@ -1234,7 +1265,12 @@ impl Layout {
             ) {
                 p.keep_whole = true;
                 p.block.indent = 0;
-                if !matches!(
+                if b.role == Role::Part && js.part_page {
+                    p.block.align = Alignment::Center;
+                    p.english = None;
+                } else if b.role == Role::Subtitle {
+                    p.block.align = Alignment::Center;
+                } else if !matches!(
                     b.role,
                     Role::Title | Role::Subtitle | Role::Author | Role::Date | Role::Headline
                 ) {
@@ -1411,6 +1447,8 @@ impl PageStyle {
                 Title | Subtitle => 1.728,
                 Author | Date | Subsection => 1.2,
                 Section => 1.44,
+                Part if self.part_page => 2.488,
+                Part => 2.074,
                 Chapter => 2.488,
                 Unit => self.title / self.zw,
                 Headline => 1.728,
@@ -1457,6 +1495,8 @@ impl PageStyle {
                 Subsection => self.leading * 17. / 16.,
                 Author | Date if self.columns => self.cv,
                 Author | Date => self.cv * 17. / 16.,
+                Part if self.part_page => self.cv * 33. / 16.,
+                Part => self.cv * 28. / 16.,
                 Chapter => self.cv * 36. / 16.,
                 _ => body_pitch,
             }
@@ -1560,7 +1600,13 @@ impl PageStyle {
                 };
                 let face = if roman && matches!(r.content, Content::Page(_)) {
                     if self.extra && p.composition.contents.is_some_and(|line| line.primary) {
-                        if self.xe > 0 { 3 } else { 10 }
+                        if self.xe > 0 {
+                            3
+                        } else if p.composition.contents.is_some_and(|line| line.part) {
+                            8
+                        } else {
+                            10
+                        }
                     } else if self.extra && role == Index {
                         if ratio == 0.9 { 9 } else { 10 }
                     } else if self.extra && matches!(role, Claim | Sub) {
@@ -1640,6 +1686,7 @@ impl PageStyle {
                         | Subsection
                         | SmallSection
                         | SummaryTitle
+                        | Part
                         | Chapter
                         | Sub
                         | Claim
@@ -1653,7 +1700,13 @@ impl PageStyle {
                     if self.extra {
                         match role {
                             _ if p.composition.contents.is_some_and(|line| line.primary) => {
-                                if self.xe > 0 { 3 } else { 10 }
+                                if self.xe > 0 {
+                                    3
+                                } else if p.composition.contents.is_some_and(|line| line.part) {
+                                    8
+                                } else {
+                                    10
+                                }
                             }
                             Index if ratio == 0.9 => 9,
                             Index => 10,
@@ -1757,7 +1810,7 @@ impl PageStyle {
         }
         if matches!(
             role,
-            Section | Subsection | SmallSection | Chapter | Title | Subtitle | Author | Date
+            Section | Subsection | SmallSection | Part | Chapter | Title | Subtitle | Author | Date
         ) {
             p.colors.clear();
         }
