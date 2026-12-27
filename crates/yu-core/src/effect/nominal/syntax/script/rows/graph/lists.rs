@@ -172,11 +172,17 @@ impl Graph {
     pub(super) fn resolve_scalar_elements(&mut self) -> Option<bool> {
         // A later instantiation cannot replace an Index dictionary with
         // an unrelated structural field of the same name (§6.4).
-        if self.elements.iter().any(|(source, key, _)| {
-            key.is_some()
-                && (self.products.contains_key(source) || self.ports[*source].arrow.is_some())
-        }) {
-            return Some(false);
+        for (source, key, _) in &mut self.elements {
+            let Some(selector) = key else { continue };
+            if self.products.contains_key(source) || self.ports[*source].arrow.is_some() {
+                return Some(false);
+            }
+            // A nominal argument carries its layout. Once its shape is
+            // known, a binary method needs no scalar dispatch site in
+            // the stored interface. Unary sites also own diagnostics.
+            if selector.unary().is_none() && self.variants.contains_key(&selector.port) {
+                selector.member = None;
+            }
         }
         if self.elements.is_empty() || !self.ports.iter().any(|p| p.lower != Bound::NEVER) {
             return Some(true);
