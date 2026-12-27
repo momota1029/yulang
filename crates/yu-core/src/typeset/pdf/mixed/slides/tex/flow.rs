@@ -5,8 +5,8 @@ mod pagination;
 mod tabular;
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Setting {
-    top: u32,
-    bottom: u32,
+    pub(super) top: u32,
+    pub(super) bottom: u32,
     measure: Option<u32>,
     fill: u16,
     total: u16,

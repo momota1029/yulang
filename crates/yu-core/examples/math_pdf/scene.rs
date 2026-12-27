@@ -6,6 +6,7 @@ pub(super) mod language;
 pub(super) mod list;
 mod paper;
 pub(super) mod references;
+pub(super) mod rule;
 pub(super) mod slides;
 pub(super) mod viewport;
 use super::{
@@ -129,6 +130,11 @@ enum Item {
         parts: Box<[Part<PlacedLabel>]>,
     },
     Leaf(Mark<'static>),
+    Rule {
+        width: i32,
+        height: i32,
+        lift: i32,
+    },
     Paint(usize, [u8; 3]),
     Shift(Placement),
     Pair(Placement, Placement),
@@ -959,6 +965,17 @@ impl Scene {
                 p.set_ink(ink);
                 p.reference(mark, face, Some(pt as f32), labels.paragraphs + notes.len());
                 notes.push(note);
+            } else if let Some(spec) = line
+                .strip_prefix("glue ")
+                .filter(|s| s.starts_with("rule "))
+            {
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("rule outside a paragraph"))?;
+                let rule = rule::Rule::read(spec).ok_or_else(|| fail("invalid inline rule"))?;
+                p.set_ink(ink);
+                rule.append(&mut scene, p, limit).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("glue box ") {
                 let p = paragraphs
                     .last_mut()
@@ -1589,6 +1606,16 @@ impl Scene {
                 Item::Blank => {}
                 Item::Paint(child, color) => stack.push((child, x, y, Some(color))),
                 Item::Leaf(mark) => draw(x as f64, y as f64, mark, ink),
+                Item::Rule {
+                    width,
+                    height,
+                    lift,
+                } => draw(
+                    x as f64,
+                    y as f64 - f64::from(lift) - f64::from(height) / 2.,
+                    Mark::Stroke(width, 0, height),
+                    ink,
+                ),
                 Item::Image(ref image) => {
                     let up = if image.panel.is_none() {
                         image.height * 1000

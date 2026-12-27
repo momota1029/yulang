@@ -3168,7 +3168,11 @@ my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part:
             if not (site == ""): print_job::line: "enter " + field site
             write_text part.content
             if not (site == ""): print_job::line "leave" else: ()
-        "glue" -> print_job::line: "glue " + field part.content
+        "glue" ->
+            // A visible rule owns one drawing node, unlike ordinary
+            // spaces. Advance the shared cursor before later equations.
+            if part.target.family == "rule": write_panel "glue" part.content
+            else: print_job::line: "glue " + field part.content
         "paper" -> print_command: "paper " + field part.content
         "columns" -> print_command: "columns " + field part.content
         "wide-start" -> print_command "wide-start"
@@ -3742,7 +3746,8 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float) =
                 print_job::line "slide-size 0 "
                 print_job::line ""
                 print_job::line: "|" + part.font.size.show
-            if not(metadata == "") and slide_ink part.kind:
+            my painted = slide_ink part.kind or (part.kind == "glue" and part.target.family == "rule")
+            if not(metadata == "") and painted:
                 my c = part.font.ink
                 print_job::line: "slide-style " + part.font.size.show + " "
                 print_job::line ""

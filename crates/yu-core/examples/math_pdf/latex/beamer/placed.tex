@@ -20,3 +20,11 @@
 \newCJKfontfamily\yuStockJP[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiGothic-Medium.otf}
 \newcommand{\yuStock}{\sffamily\yuStockJP}
 \newcommand{\yuLatinFull}{\yuSans\yuStockJP}
+\IfFontExistsTF{texgyreheros-regular.otf}
+  {\newfontfamily\yuHerosFace[BoldFont=texgyreheros-bold.otf,
+    ItalicFont=texgyreheros-italic.otf,BoldItalicFont=texgyreheros-bolditalic.otf]{texgyreheros-regular.otf}}
+  {\let\yuHerosFace\sffamily}
+\IfFontExistsTF{HaranoAjiGothic-Bold.otf}
+  {\newCJKfontfamily\yuHerosJP[BoldFont=HaranoAjiGothic-Bold.otf]{HaranoAjiGothic-Medium.otf}}
+  {\let\yuHerosJP\yuStockJP}
+\newcommand{\yuHeros}{\yuHerosFace\yuHerosJP}

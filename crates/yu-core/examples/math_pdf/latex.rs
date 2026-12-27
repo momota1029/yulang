@@ -682,6 +682,9 @@ fn inline_fragment(
         )?,
         "inline" if index.heading => math::heading(data)?,
         "inline" => format!("$ {} $", math::formula(data)?),
+        "glue" if data.starts_with("rule ") => super::scene::rule::Rule::read(data)
+            .ok_or("invalid inline rule")?
+            .tex(),
         "glue" if data.ends_with(" keep dots") => r"\dotfill{}".into(),
         "glue" if data.ends_with(" keep rule") => r"\hrulefill{}".into(),
         "glue" if data == "0 0 0 1 0 0 1" => r"\allowbreak{}".into(),

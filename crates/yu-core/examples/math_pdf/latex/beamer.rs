@@ -721,7 +721,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else if ja {
         include_str!("beamer/placed.tex")
     } else {
-        r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily\let\yuMincho\sffamily\let\yuLatinMincho\sffamily\let\yuLatinFull\sffamily"
+        r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily\let\yuMincho\sffamily\let\yuLatinMincho\sffamily\let\yuLatinFull\sffamily\let\yuHeros\sffamily"
     };
     let mut setup = layout.setup();
     let mut macros = include_str!("beamer/layout.tex").to_owned();

@@ -63,17 +63,20 @@ pub slide_font({family = "ja",japanese = "",math = "",text=ink(0,0,0),background
 struct heading_rule {width:float,weight:float,before:float,color:rgb}
 pub title_rule({width=0.0,weight=pt_unit,before=0.0,color=ink(22,54,82)}) =
     heading_rule {width:width,weight:weight,before:before,color:color}
-struct headings {size:float,lead:float,above:float,below:float,color:rgb,centered:bool,section:float,gap:float,muted:rgb,boxed:bool,subtitle:float,subtitle_gap:float,subtitle_lead:float,subtitle_ink:rgb,inset:float,underline:heading_rule,bold:bool,continuation:str}
-pub title_style({size=14.4,lead=18.0,above=0.0,below=0.0,color=ink(22,54,82),centered=false,section=0.0,gap=0.0,muted=ink(89,100,130),boxed=false,subtitle=0.0,subtitle_gap=0.0,subtitle_lead=12.0,subtitle_ink=ink(0,0,0),inset=0.0,underline=title_rule(weight=0.0),bold=false,continuation = "roman"}) =
-    headings {size:size,lead:lead,above:above,below:below,color:color,centered:centered,section:section,gap:gap,muted:muted,boxed:boxed,subtitle:subtitle,subtitle_gap:subtitle_gap,subtitle_lead:subtitle_lead,subtitle_ink:subtitle_ink,inset:inset,underline:underline,bold:bold,continuation:continuation}
+struct headings {size:float,lead:float,above:float,below:float,color:rgb,centered:bool,section:float,section_bold:bool,section_link:bool,gap:float,muted:rgb,boxed:bool,subtitle:float,subtitle_gap:float,subtitle_lead:float,subtitle_ink:rgb,inset:float,underline:heading_rule,bold:bool,continuation:str}
+pub title_style({size=14.4,lead=18.0,above=0.0,below=0.0,color=ink(22,54,82),centered=false,section=0.0,section_bold=false,section_link=false,gap=0.0,muted=ink(89,100,130),boxed=false,subtitle=0.0,subtitle_gap=0.0,subtitle_lead=12.0,subtitle_ink=ink(0,0,0),inset=0.0,underline=title_rule(weight=0.0),bold=false,continuation = "roman"}) =
+    headings {size:size,lead:lead,above:above,below:below,color:color,centered:centered,section:section,section_bold:section_bold,section_link:section_link,gap:gap,muted:muted,boxed:boxed,subtitle:subtitle,subtitle_gap:subtitle_gap,subtitle_lead:subtitle_lead,subtitle_ink:subtitle_ink,inset:inset,underline:underline,bold:bold,continuation:continuation}
 
 pub struct frame_state {n:int,total:int,main:int,section:str,tag:str,parts:list str,phase:int,portion:float,appendix:bool,plain:bool,align:str,running:list span}
-struct running_head {space:float,margin:float,width:float,baseline:float,active:rgb,muted:rgb,progress:float,track:rgb,rule:float,stroke:rgb}
-pub navigation({space=0.0,margin=0.0,width=0.0,baseline=0.0,active=ink(0,97,90),muted=ink(130,146,162),progress=0.0,track=ink(221,221,221),rule=0.0,stroke=ink(0,0,0)}) =
-    running_head {space:space,margin:margin,width:width,baseline:baseline,active:active,muted:muted,progress:progress,track:track,rule:rule,stroke:stroke}
-struct running_foot {mode:str,text:str,bottom:float,right:float,color:rgb,accent:rgb}
-pub footline({mode = "none",bottom=0.0,right=0.0,color=ink(82,101,116),accent=ink(0,97,90)},text:str) =
-    running_foot {mode:mode,text:text,bottom:bottom,right:right,color:color,accent:accent}
+struct running_head {space:float,margin:float,width:float,baseline:float,active:rgb,muted:rgb,progress:float,track:rgb,rule:float,stroke:rgb,stripe:float}
+pub navigation({space=0.0,margin=0.0,width=0.0,baseline=0.0,active=ink(0,97,90),muted=ink(130,146,162),progress=0.0,track=ink(221,221,221),rule=0.0,stroke=ink(0,0,0),stripe=0.0}) =
+    running_head {space:space,margin:margin,width:width,baseline:baseline,active:active,muted:muted,progress:progress,track:track,rule:rule,stroke:stroke,stripe:stripe}
+struct footer_divider {weight:float,width:float,gap:float,color:rgb}
+pub foot_rule({weight=pt_unit,width=0.0,gap=0.0,color=ink(0,0,0)}) =
+    footer_divider {weight:weight,width:width,gap:gap,color:color}
+struct running_foot {mode:str,text:str,bottom:float,right:float,color:rgb,accent:rgb,height:float,divider:footer_divider}
+pub footline({mode = "none",bottom=0.0,right=0.0,color=ink(82,101,116),accent=ink(0,97,90),height=0.0,divider=foot_rule(weight=0.0)},text:str) =
+    running_foot {mode:mode,text:text,bottom:bottom,right:right,color:color,accent:accent,height:height,divider:divider}
 pub frame_numbers({restart=false}) = footline(mode=if restart: "appendix" else: "frame",color=ink(0,0,0),"")
 // A pair of section labels, with the current portion measured inside
 // its own section. A pause never moves the progress indicator.
@@ -88,7 +91,7 @@ my classic_color(t:design) =
     else: ink(51,51,179)
 my face(style:design,bold:bool) =
     my f = style.fonts.family
-    my latin = if bold and not (f == "ipa"): f+"-bold" else: f
+    my latin = if bold and f == "heros": "bold" else if bold and not (f == "ipa"): f+"-bold" else: f
     my j = style.fonts.japanese
     if j == "mincho" or j == "medium" or j == "full" or j == "ptex": j+"-"+latin else: latin
 our on_slide(content:rows) =
@@ -152,15 +155,20 @@ my phase_height(p:phase_style) = p.stripe+p.above+p.size*0.962216*pt_unit+p.belo
 my header_height(t:design,s:frame_state) =
     if phase_visible t s: phase_height t.steps
     else if with_phases t: t.steps.stripe
+    else if t.head.stripe > 0.0 and not s.plain: t.head.stripe+t.head.space
     else if s.appendix: 0.0
     else if builtin::length s.running > 0 and not s.plain: t.head.space+6.5
     else: t.head.space
+// In an unscaled XeTeX colour box the section's ascent and the
+// title's depth depend on the letters. The line shaper adds both.
+my measure_title(t:design) =
+    t.fonts.japanese == "full" and t.heading.boxed and t.heading.section > 0.0 and t.heading.subtitle > 0.0 and t.head.rule == 0.0
 my title_lines(t:design,s:frame_state) =
     my opt = t.heading
     my y = header_height t s + opt.above
     my present = not (s.section == "")
     if opt.section > 0.0 and opt.subtitle > 0.0:
-        my section_y = y+pt_unit+(if present: opt.section*0.962216*0.88*pt_unit else: 0.0)
+        my section_y = y+pt_unit+(if present and not (measure_title t): opt.section*0.962216*0.88*pt_unit else: 0.0)
         (section_y+opt.gap, if present: section_y else: 0.0)
     else if opt.section > 0.0 and present:
         my section_y = y+(if opt.boxed: opt.section*0.962216*pt_unit else: opt.lead*pt_unit)
@@ -178,6 +186,7 @@ my body_top(t:design,s:frame_state,titled:bool,sub:bool) =
     if not titled: if s.plain: 0.0 else: header_height t s
     else if t.heading.underline.weight > 0.0: underline_y(t,y)+t.heading.below+0.25*em*pt_unit
     else if t.head.rule > 0.0: start+(13.6+0.25*em)*pt_unit
+    else if measure_title t: start+(0.25*em+(if sub: 18.0 else: 0.0))*pt_unit
     else if sub: start+(18.0+0.25*em+0.12*0.962216*t.heading.subtitle)*pt_unit
     else: start+(0.25*em+0.12*0.962216*t.heading.size)*pt_unit
 my body_bottom(t:design,s:frame_state) =
@@ -188,6 +197,7 @@ my body_bottom(t:design,s:frame_state) =
         height-(if t.page.size < 11: 11.4 else: 12.4)*pt_unit
     else if t.head.rule > 0.0: height-(4.0+4.6*6.0*0.5283)*pt_unit
     else if t.steps.depth > 0.0: height-4.0*pt_unit-t.steps.depth
+    else if t.foot.height > 0.0: height-4.0*pt_unit-t.foot.height
     else if t.foot.mode == "end": height-t.foot.bottom-(4.0+0.88*0.962216*tiny)*pt_unit
     else: height-4.0*pt_unit
 my line_spec(t:design,size:float,lead:float,x:float,y:float,bold:bool) =
@@ -209,13 +219,23 @@ my heading_line_as(t:design,size:float,lead:float,y:float,bold:bool,c:rgb,title:
     placed_line (info+align+role) pos width 110: phrase {items:parts,}
 my heading_line(t:design,size:float,lead:float,y:float,bold:bool,c:rgb,title:phrase) =
     heading_line_as t size lead y bold c title ""
+my section_key(n:int) = "yu-frame-section-"+n.show
 my section_line(t:design,s:frame_state,at:float) =
     if at == 0.0: []
     else:
         my pos = integer_part t.page.left
         my em = t.heading.section
-        my info = line_spec t em (em*1.25) t.page.left at false
-        placed_line info pos (t.page.w-pos) 110: in_color t.heading.muted s.section
+        my mode = if measure_title t: " left boxed-section" else: ""
+        my info = line_spec t em (em*1.25) t.page.left at t.heading.section_bold + mode
+        my linked = t.heading.section_link and s.phase > 0
+        my title = in_color t.heading.muted (if linked: s.tag else: s.section)
+        my text = if linked:
+            my label = cite "text-link" (section_key s.phase)
+            my items = title.items.map: \p ->
+                span {font:p.font,kind:p.kind,content:p.content,target:label}
+            phrase {items:items,}
+        else: title
+        placed_line info pos (t.page.w-pos) 110 text
 my phase_line(t:design,s:frame_state) = {
     my steps = t.steps
     my $out:list span = []
@@ -234,7 +254,8 @@ my title_block(t:design,s:frame_state,title:phrase) =
     my (at,section_at) = title_lines t s
     my label = section_line t s section_at
     // Mark the title independently of a preceding running or section label.
-    my line = (heading_line t t.heading.size t.heading.lead at true t.heading.color title).map: \p ->
+    my mode = if measure_title t: " boxed-title" else: ""
+    my line = (heading_line_as t t.heading.size t.heading.lead at true t.heading.color title mode).map: \p ->
         if p.kind == "place-start":
             span {font:p.font,kind:p.kind,content:p.content,target:cite "frame-title" ""}
         else: p
@@ -700,7 +721,8 @@ my subtitle_line(t:design,s:frame_state,parts:list span) =
     my (y,_) = title_lines t s
     my at = y + (18.0*pt_unit) + t.heading.subtitle_gap
     my label = phrase {items:parts,}
-    heading_line t t.heading.subtitle t.heading.subtitle_lead at false t.heading.subtitle_ink label
+    my mode = if measure_title t: " boxed-subtitle" else: ""
+    heading_line_as t t.heading.subtitle t.heading.subtitle_lead at false t.heading.subtitle_ink label mode
 my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
     my $out:list span = []
     my $stretch = 0
@@ -865,6 +887,7 @@ my foot_strip(t:design,s:frame_state) =
 my progress(t:design,s:frame_state) =
     if s.plain: ""
     else if t.steps.stripe > 0.0: " top "+mp(t.steps.stripe)+" "+color_values(t.steps.active)
+    else if t.head.stripe > 0.0: " top "+mp(t.head.stripe)+" "+color_values t.head.stroke
     else if s.appendix or t.head.progress == 0.0: ""
     else:
         my track = " top "+mp(t.head.progress)+" "+color_values t.head.track
@@ -900,6 +923,14 @@ my wall(t:design,s:frame_state,titled:bool) =
             my fy = near(100.0*(bottom-steps.foot))
             my fx = near(100.0*(page.left+page.width-steps.indent))
             fill(steps.track,rect(pt(rx*1.0,fy*1.0),pt(fx*1.0,1.0*near(100.0*bottom))))
+        if t.foot.divider.weight > 0.0 and not s.plain:
+            my line = t.foot.divider
+            my lead = if page.size == 11: 7.0 else: 6.0
+            my base = page.height-t.foot.bottom-lead*pt_unit-line.gap
+            my edge = page.left+(if line.width > 0.0: line.width else: page.measure)
+            my left = pt(rx*1.0,1.0*near(100.0*(base-line.weight)))
+            my right = pt(1.0*near(100.0*edge),1.0*near(100.0*base))
+            fill(line.color,rect(left,right))
         if titled and band > 0:
             fill(head.stroke,rect(pt(rx*1.0,(ry-band)*1.0),pt(rx2*1.0,ry*1.0)))
         if titled and t.heading.underline.weight > 0.0:
@@ -1143,7 +1174,7 @@ my default_frame(t:design,s:frame_state,title:phrase,body:rows) =
     else if $flow: stock_grid t s title body
     else: classic_frame t s title body
 
-our compose_frames(default_align:str,make,doc:rows) = {
+my compose_sections(default_align:str,make,doc:rows,linked:bool) = {
     // An overlay may add PDF pages, but never changes the frame count.
     my $count = 0
     my $main = 0
@@ -1204,7 +1235,13 @@ our compose_frames(default_align:str,make,doc:rows) = {
             my title = phrase {items:$title,}
             my auto = not ($flow == "")
             my marker = span {font:standard,kind:"slide-flow",content:$flow,target:cite $align (if $plain: "plain" else: "")}
-            my body = rows {items:if auto: [marker]+$content else: $content,}
+            // Keep the section destination on its first frame, even if the
+            // frame is plain or a preceding overlay adds physical pages.
+            my start_label = if linked and current_phase > 0 and start == $n:
+                (slide_label (section_key current_phase)).items
+            else: []
+            my parts = start_label+$content
+            my body = rows {items:if auto: [marker]+parts else: parts,}
             // Beamer itself can split a normal frame. Keep the original
             // title and body instead of exporting each line as a panel.
             my part = if auto and editor_latex: slide_rows (paper_style.render_block title) body else: make state title body
@@ -1225,6 +1262,8 @@ our compose_frames(default_align:str,make,doc:rows) = {
         else: &out = $out+[p]
     rows {items:$out,}
 }
+our compose_frames(default_align:str,make,doc:rows) =
+    compose_sections default_align make doc false
 // Delay counters until reflow. A pause and a frame break have different
 // numbering semantics, even if both produce two physical pages.
 my frame_settings(t:design,classic:bool,pages:rows) =
@@ -1267,7 +1306,7 @@ pub beamer({classic=false,basic=false,theme = "",colors = "",bullets = "",jot=3.
         my regular = if basic: 1 else: 0
         my source = author_year: color(with_family(f.render manuscript,faces(heavy=1,regular)),font.text)
         my frame_fn = if stock_theme: default_frame style else: build_frame style
-        frame_settings style stock_theme (compose_frames page.align frame_fn source)
+        frame_settings style stock_theme (compose_sections page.align frame_fn source title.section_link)
     write_screen page.width page.height page.w page.h page.size (integer_part page.left) (integer_part page.right) page.foot document
 
 

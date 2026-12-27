@@ -367,7 +367,10 @@ pub(in super::super::super) fn fit(
         p.slide_format
             .is_some_and(|s| s.zone != Fixed || s.flow.is_some())
     };
-    if !paragraphs.iter().any(dynamic) {
+    if !paragraphs
+        .iter()
+        .any(|p| dynamic(p) || p.slide_format.is_some_and(|s| s.box_line.is_some()))
+    {
         return Ok(None);
     }
     if data.is_empty() {
@@ -393,6 +396,43 @@ pub(in super::super::super) fn fit(
         }
         let anchors: Vec<_> = (index..end).filter(|&i| dynamic(&paragraphs[i])).collect();
         let sheet_paragraphs = &paragraphs[index..end];
+        // XeTeX sets an unscaled CJK box to the ink of the particular
+        // heading. Add the section's ascent to each baseline and the
+        // depth of the last line to the text area's top. Reuse the
+        // measured values for every fit attempt on this frame.
+        let mut ascent = 0u32;
+        let mut depth = 0u32;
+        for p in &mut prepared[index..end] {
+            let Some(kind) = p.slide_format.and_then(|s| s.box_line) else {
+                continue;
+            };
+            let mut title = p.clone();
+            let slide = title.slide.as_mut().ok_or(Error::Geometry)?;
+            slide.page = 0;
+            slide.step = 0;
+            let lines = measure(
+                std::slice::from_mut(&mut title),
+                data,
+                book,
+                gap,
+                &mut budget,
+                None,
+            )?;
+            if let (Some(first), Some(last)) = (lines.first(), lines.last()) {
+                if kind == super::BoxLine::Section {
+                    ascent = u32::try_from(first.up).map_err(|_| Error::Geometry)?;
+                }
+                let line = p.slide_format.as_mut().ok_or(Error::Geometry)?;
+                line.baseline = line.baseline.checked_add(ascent).ok_or(Error::Geometry)?;
+                ascent = ascent
+                    .checked_add(
+                        u32::try_from(last.baseline.saturating_sub(first.baseline))
+                            .map_err(|_| Error::Geometry)?,
+                    )
+                    .ok_or(Error::Geometry)?;
+                depth = u32::try_from(last.down).map_err(|_| Error::Geometry)?;
+            }
+        }
         index = end;
         if anchors.is_empty() {
             continue;
@@ -440,6 +480,16 @@ pub(in super::super::super) fn fit(
             let mut blocks = Vec::with_capacity(anchors.len());
             for &i in &anchors {
                 let mut p = paragraphs[i].clone();
+                if (ascent > 0 || depth > 0)
+                    && let Some(f) = p.slide_format.as_mut().and_then(|s| s.flow.as_mut())
+                {
+                    f.top = f
+                        .top
+                        .checked_add(ascent)
+                        .and_then(|y| y.checked_add(depth))
+                        .filter(|&top| top < f.bottom)
+                        .ok_or(Error::Geometry)?;
+                }
                 let slide = p.slide.as_mut().ok_or(Error::Geometry)?;
                 slide.page = 0;
                 slide.step = 0;

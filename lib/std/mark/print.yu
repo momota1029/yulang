@@ -157,6 +157,11 @@ pub thickspace() = glue(278)
 pub enspace() = glue(500)
 pub quad() = glue(1000)
 pub qquad() = glue(2000)
+// Inline rules use millimetres, like vspace. A negative raise extends
+// the rule below the baseline of the surrounding phrase.
+pub rule({raise=0.0},width:float,height:float) =
+    my data = "rule "+width.show+" "+height.show+" "+raise.show
+    phrase {items:[span {font:current(),kind:"glue",content:data,target:cite "rule" ""}],}
 pub center(d: _ -> [typography] rows) =
     my body = paragraph(fragment d,para {align:"center",indent:0,before:6})
     my parts = body.items.map: \p ->

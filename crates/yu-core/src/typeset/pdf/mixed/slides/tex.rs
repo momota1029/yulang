@@ -34,9 +34,19 @@ pub(super) enum Heading {
     Roman(usize),
 }
 
+// A template may typeset the title in a real TeX vertical box. Its
+// first ascent and final depth follow the edited glyphs on this page.
+#[derive(Clone, Copy, PartialEq)]
+enum BoxLine {
+    Section,
+    Title,
+    Subtitle,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(in super::super) struct Format {
     pub(super) heading: Option<Heading>,
+    box_line: Option<BoxLine>,
     pub(in super::super) symbol: bool,
     // A running header or footer belongs to every overlay of the
     // frame, even when the source places it after the final pause.
@@ -148,6 +158,7 @@ impl Paragraph {
             // The prose and punctuation still use the same Japanese faces.
             "ipa-sansmath" | "ipa-serifmath" | "ipa-newtx" => "ipa",
             "ja-latin-sansmath" | "ja-latin-serifmath" | "ja-latin-newtx" => "ja-latin",
+            "heros-sansmath" | "heros-serifmath" | "heros-newtx" => "heros",
             "ja-newtx" => "ja",
             other => other,
         };
@@ -163,6 +174,12 @@ impl Paragraph {
         let baseline = number()?;
         let align = fields.next().unwrap_or("left");
         let name = fields.next().unwrap_or("");
+        let box_line = match name {
+            "boxed-section" => Some(BoxLine::Section),
+            "boxed-title" => Some(BoxLine::Title),
+            "boxed-subtitle" => Some(BoxLine::Subtitle),
+            _ => None,
+        };
         let heading = match name {
             "first-title" => Some(Heading::First),
             "next-title" => Some(Heading::Next),
@@ -204,7 +221,7 @@ impl Paragraph {
                 .filter(|n| n.unsigned_abs() <= 1000)
                 .ok_or("invalid slide measure")?;
             (Zone::Fixed, None)
-        } else if heading.is_some() {
+        } else if heading.is_some() || box_line.is_some() {
             (Zone::Fixed, None)
         } else {
             (Zone::read(name)?, None)
@@ -274,6 +291,7 @@ impl Paragraph {
         let dx = flow.map_or(dx, |v| v.place(self, dx, sheet));
         let style = Format {
             heading,
+            box_line,
             running: name == "strip",
             dx,
             baseline: baseline as u32,

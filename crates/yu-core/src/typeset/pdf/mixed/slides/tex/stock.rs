@@ -153,6 +153,7 @@ impl Paragraph {
             };
             let style = Format {
                 heading: None,
+                box_line: None,
                 running: false,
                 dx: 0,
                 baseline: 0,

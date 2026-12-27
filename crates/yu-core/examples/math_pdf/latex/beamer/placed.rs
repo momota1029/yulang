@@ -69,6 +69,7 @@ impl Style {
             "ja-latin" | "ja-latin-bold" if mincho => r"\yuLatinMincho",
             "ja" | "ja-bold" if full => r"\yuStock",
             "ja-latin" | "ja-latin-bold" if full => r"\yuLatinFull",
+            "heros" | "bold" if full => r"\yuHeros",
             "ipa" => r"\yuIpa",
             "ja" | "ja-bold" | "heros" | "bold" => r"\yuGothic",
             "ja-latin" | "ja-latin-bold" => r"\yuLatin",
@@ -141,7 +142,10 @@ fn styled(out: &mut String, style: &Style, part: &Span, text: &str) {
     let size = style.text_size(part);
     let [r, g, b] = part.slide_style.map_or([0; 3], |v| v.1);
     let weight = if style.bold { r"\bfseries" } else { "" };
-    write!(out,r"{{{}\fontsize{{{size:.3}pt}}{{{size:.3}pt}}\selectfont{weight}\color[RGB]{{{r},{g},{b}}}{text}}}",style.face).unwrap();
+    // \color ends with \ignorespaces. Keep the space that the layout
+    // attributed to the Latin run of a mixed-script heading.
+    let start = if text.starts_with(' ') { "{}" } else { "" };
+    write!(out,r"{{{}\fontsize{{{size:.3}pt}}{{{size:.3}pt}}\selectfont{weight}\color[RGB]{{{r},{g},{b}}}{start}{text}}}",style.face).unwrap();
 }
 
 struct Piece<'a> {
@@ -707,6 +711,17 @@ pub(super) fn write(
             let expr = math::formula(&head.text)?;
             styled(&mut body, &style, head, &format!(r"$\displaystyle {expr}$"));
         }
+        // A section link can have separate boxes for Latin and Japanese
+        // text on the same line. Link the assembled line once so that the
+        // inter-script spaces are clickable as well.
+        let linked_row = row.first().map(|p| p.part.name).filter(|name| {
+            row.len() > 1
+                && row.iter().all(|p| {
+                    p.part.family == "text-link"
+                        && p.part.name == *name
+                        && matches!(p.part.kind, "text" | "inline")
+                })
+        });
         let (mut from, mut offset) = (0, 0.);
         for (
             i,
@@ -730,6 +745,17 @@ pub(super) fn write(
                 from = body.len();
                 offset = left;
             }
+            let unlinked;
+            let part = if linked_row.is_some() {
+                unlinked = super::super::Span {
+                    family: "",
+                    name: "",
+                    ..part.clone()
+                };
+                &unlinked
+            } else {
+                part
+            };
             let Some(mut tex) = inline_fragment(part, &mut paper.index, *split_address)? else {
                 return Err("missing slide inline".into());
             };
@@ -754,7 +780,7 @@ pub(super) fn write(
             if !rules.is_empty() && !tex.is_empty() {
                 tex = format!("{}{}{}", rules.concat(), tex, "}".repeat(rules.len()));
             }
-            if part.kind == "glue" {
+            if part.kind == "glue" && !part.text.starts_with("rule ") {
                 body.push_str(&tex);
             } else if part.kind == "text" && part.text.trim() == "•" && i == 0 {
                 styled(&mut body, &style, part, r"$\bullet$");
@@ -779,6 +805,9 @@ pub(super) fn write(
             }
         }
         if !body.is_empty() {
+            if let Some(key) = linked_row {
+                body = format!(r"\hyperref[{}]{{{body}}}", paper.index.label_key(key));
+            }
             let w = line.width.max(0.01);
             let n = style.text_size(head);
             writeln!(

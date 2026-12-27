@@ -412,6 +412,11 @@ fn with_images(
                     Ok(())
                 })?;
             }
+            "glue" if open.is_some() && value.starts_with("rule ") => {
+                let rule = super::scene::rule::Rule::read(value).ok_or_else(fail)?;
+                let [r, g, b] = ink;
+                write!(out,"<span style='display:inline-block;width:{}mm;height:{}mm;vertical-align:{}mm;background:rgb({r} {g} {b})'></span>",rule.width,rule.height,rule.raise).unwrap();
+            }
             "glue" if open.is_some() => {
                 // The browser owns line wrapping. Preserve natural widths
                 // and float a trailing group when explicitly asked to fill.
