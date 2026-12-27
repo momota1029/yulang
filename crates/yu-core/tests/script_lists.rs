@@ -811,6 +811,27 @@ fn a_captured_scalar_does_not_reveal_the_initializer_of_an_any_binding() {
 }
 
 #[test]
+fn a_scalar_row_is_not_an_empty_column_in_a_mixed_literal() {
+    for (items, expected) in [
+        ("[(2,3),true]", "[(2, 3), true]"),
+        ("[true,(2,3)]", "[true, (2, 3)]"),
+        ("[{x:3,},true]", "[{x: 3}, true]"),
+        ("[[2,3],true]", "[[2, 3], true]"),
+    ] {
+        let src = format!("my make()={items}\nmy xs:list any=make()\nxs");
+        assert_eq!(run(&src).0, [expected]);
+        let src = format!("my $p:list any=[7]\nmy put &r = &r={items}\nput &p\n$p");
+        assert_eq!(run(&src).0, ["()", expected]);
+        let bad = src.replace("list any", "list int");
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::InconsistentTypes,
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn indexed_writes_check_mixed_literals_after_resolving_the_receiver() {
     let src = "my $p:list (list any)=[[7]]
 &p[0]=[(1,2),true]

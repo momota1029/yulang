@@ -155,6 +155,14 @@ impl Columns {
 
 fn complete_row(d: &mut Driver<'_>, tree: &RowShape, value: &mut Data) -> Option<()> {
     match (tree, &mut *value) {
+        // combine treats a leaf as a candidate empty column. A scalar
+        // value cannot acquire a structural layout. Leave these rows
+        // in item storage. Nominal layouts still require their own
+        // checked conversions unless a solved any accepted the literal.
+        (
+            RowShape::Tuple(_) | RowShape::Record(None, _) | RowShape::List(_) | RowShape::Unit,
+            Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Never(_),
+        ) => return None,
         (RowShape::List(child), Data::Sequence(i)) if **child != RowShape::Leaf => {
             d.general_empty(*i).then_some(())?;
             *value = d.empty_columns((**child).clone());
