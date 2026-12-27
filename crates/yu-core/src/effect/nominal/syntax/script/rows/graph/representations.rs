@@ -305,8 +305,8 @@ pub(in super::super) struct Cache {
     base: Table,
     has_wide: bool,
     requests: Option<Box<groups::Requests>>,
-    sites: HashMap<Site, Id>,
-    calls: HashMap<Site, Links>,
+    sites: rustc_hash::FxHashMap<Site, Id>,
+    calls: rustc_hash::FxHashMap<Site, Links>,
 }
 
 #[derive(Debug, Clone)]

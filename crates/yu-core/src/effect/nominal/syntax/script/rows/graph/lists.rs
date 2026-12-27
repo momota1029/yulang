@@ -257,7 +257,7 @@ impl Graph {
 
 #[derive(Default)]
 pub(super) struct Centers {
-    parent: HashMap<Id, Id>,
+    parent: PortMap<Id>,
 }
 
 impl Centers {

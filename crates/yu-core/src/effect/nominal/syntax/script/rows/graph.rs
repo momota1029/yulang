@@ -389,7 +389,7 @@ pub(super) struct Graph {
     pub(super) repeated: HashSet<Id>,
     // Inputs of a choice row are mutually exclusive. Tests, guards,
     // and all following expressions use separate, additive edges.
-    choices: HashSet<Id>,
+    choices: PortSet,
     conditions: Option<Box<replay::Conditions>>,
     shots: Option<Box<shots::Shots>>,
     pub(super) last: HashMap<Id, Last>,
@@ -432,7 +432,7 @@ pub(super) struct Graph {
     pub initializer: Option<Id>,
     pub boundaries: Vec<Id>,
     parameters: sites::SiteTable<Vec<routes::Parameter>>,
-    exits: HashMap<Id, routes::Exit>,
+    exits: PortMap<routes::Exit>,
     #[cfg(test)]
     replay: Option<Box<routes::observations::Replay>>,
     // Reverse routing is commonly a single path. Branching rows spill

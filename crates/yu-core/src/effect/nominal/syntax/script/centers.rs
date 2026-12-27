@@ -14,7 +14,7 @@ enum Head {
 
 enum Heads {
     Dense(Vec<Head>),
-    Sparse(HashMap<usize, Head>),
+    Sparse(rustc_hash::FxHashMap<usize, Head>),
 }
 
 impl Heads {
@@ -28,7 +28,7 @@ impl Heads {
         let mut heads = if registers <= transfers.saturating_mul(4) {
             Self::Dense(vec![Head::Open(0); registers])
         } else {
-            Self::Sparse(HashMap::new())
+            Self::Sparse(Default::default())
         };
         let mut links = Vec::with_capacity(2 * transfers);
         // Prepend in reverse to preserve the order of both direct and

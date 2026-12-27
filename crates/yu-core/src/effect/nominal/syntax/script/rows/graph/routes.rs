@@ -109,7 +109,9 @@ impl Graph {
     }
 
     pub(super) fn route_successors(&self) -> Vec<smallvec::SmallVec<[Id; 1]>> {
-        let mut edges = vec![smallvec::SmallVec::new(); self.rows.len()];
+        // SmallVec::clone copies through an iterator even for an empty row.
+        let mut edges = Vec::with_capacity(self.rows.len());
+        edges.resize_with(self.rows.len(), smallvec::SmallVec::new);
         for (to, inputs) in self.rows.iter().enumerate() {
             for &from in inputs {
                 edges[from].push(to);
@@ -164,7 +166,9 @@ impl Graph {
             vec![Vec::new(); self.rows.len()]
         };
         let mut work = Vec::new();
-        let mut seen = HashSet::new();
+        // Only membership matters. The seed sequence and the traversal
+        // stack, never this set, determine the first label at each row.
+        let mut seen = rustc_hash::FxHashSet::default();
         #[cfg(test)]
         let mut order = Vec::new();
         let mut seeds = self.operations.iter().map(|(i, op)| (i, op));
@@ -464,7 +468,7 @@ impl Graph {
 
     fn reaches(&self, from: Id, to: Id, key: Key, mut observe: impl FnMut(Id)) -> bool {
         // The key is constant for a subtraction probe (no conversion).
-        let mut seen = HashSet::new();
+        let mut seen = PortSet::default();
         self.traverse(
             key,
             &mut vec![from],
