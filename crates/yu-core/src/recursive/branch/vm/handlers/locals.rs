@@ -2,7 +2,8 @@
 //! loan. An enclosing capture may park one inner loan until their first
 //! conflicting write. The parked range is unchanged throughout that time.
 use super::*;
-use std::{cell::OnceCell, collections::HashMap, rc::Weak};
+use rustc_hash::FxHashMap;
+use std::{cell::OnceCell, rc::Weak};
 
 pub(super) enum Locals {
     Frozen(Body),
@@ -22,7 +23,7 @@ impl Locals {
         choices.watch = Watch {
             span,
             saved: Rc::downgrade(&saved),
-            undo: HashMap::new(),
+            undo: FxHashMap::default(),
             parked,
         };
         Some(Self::Live(saved))
@@ -64,7 +65,9 @@ impl Locals {
 pub(in super::super) struct Watch {
     span: Range<usize>,
     saved: Weak<OnceCell<Snapshot>>,
-    undo: HashMap<usize, Slot>,
+    // Keys are VM register indices. DeferredRegisters.replay admits any
+    // enumeration of these distinct first writes.
+    undo: FxHashMap<usize, Slot>,
     parked: Option<Box<Watch>>,
 }
 
