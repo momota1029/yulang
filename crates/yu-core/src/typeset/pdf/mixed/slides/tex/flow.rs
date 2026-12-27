@@ -450,6 +450,24 @@ fn display_gap(class: u32, lead: u64, short: bool) -> (u64, u64) {
     if short { below_short } else { normal }
 }
 
+fn alignment_advance(occupied: u64, lead: u64, quad: f32) -> u64 {
+    // The alignment strut is rounded to .001 em, then height and
+    // depth are rounded independently to .001 bp. Do not let those
+    // roundings turn an exact baseline skip into an extra lineskip.
+    let rounding = (0.5 * quad).ceil() as u64 + 1;
+    if occupied > lead + rounding {
+        occupied + 996
+    } else {
+        lead
+    }
+}
+
+#[test]
+fn rounded_strut_keeps_the_baseline_but_a_tall_formula_gets_lineskip() {
+    assert_eq!(alignment_advance(8369 + 3587, 11955, 9.963), 11955);
+    assert_eq!(alignment_advance(14944 + 3587, 11955, 9.963), 19527);
+}
+
 #[test]
 fn display_skips_track_the_class_even_when_the_baseline_is_the_same() {
     assert_eq!(display_gap(11000, 10959, false), (7970, 3985));
@@ -537,6 +555,15 @@ impl Cursor {
         if !first {
             self.base += continuation;
             self.depth = depth;
+            return;
+        }
+        if let Some(row) = p.slide_alignment.filter(|row| !row.first) {
+            // amsmath uses \openup\jot: normal lines get one jot on
+            // their baseline skip, tall rows get it on their lineskip.
+            let advance = alignment_advance(self.depth + up, lead, p.composition.quad);
+            self.base += advance + (f64::from(row.jot) * PT).round() as u64;
+            self.depth = depth;
+            p.slide_format.as_mut().unwrap().baseline = self.base.min(u32::MAX as u64) as u32;
             return;
         }
         // Beamer's \bibitem puts a raised hyperlink target on the
@@ -686,7 +713,8 @@ impl Cursor {
                 };
                 self.depth = 0;
             }
-            let short = starts_paragraph || preceding.is_some() || flow.short_display;
+            let short = p.slide_alignment.is_none()
+                && (starts_paragraph || preceding.is_some() || flow.short_display);
             // A raw \fontsize command sets the baseline without running
             // the class's \small or \footnotesize display-skip reset.
             let skip_lead = if p.explicit_pitch().is_some() {

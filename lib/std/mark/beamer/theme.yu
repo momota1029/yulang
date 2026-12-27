@@ -799,7 +799,10 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
             my position = tag+" "+($stretch).show+" "+($total).show+" "+($gap).show+" "+$side
             my cell = if p.target.family == "table": " cell "+p.target.name else: ""
             my info = position+$spacing+" "+p.font.size.show+$paragraph+$label+$column+cell
-            &out = $out + [span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" info}]
+            // The first line is the slide style. Keep each alignment
+            // row's source range for the editor, even without numbers.
+            my data = if p.target.family == "tex-align": info+"\n"+p.target.name else: info
+            &out = $out + [span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" data}]
             &gap = 0
             &paragraph = ""
             &label = ""

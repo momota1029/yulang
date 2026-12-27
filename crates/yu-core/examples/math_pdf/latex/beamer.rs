@@ -249,20 +249,29 @@ fn render_frame(
         let stage = &spans[start..end];
         let mut text = String::new();
         let mut objects = String::new();
+        let mut overlay = Overlay {
+            step: i,
+            displays: Vec::new(),
+        };
         render_step(
             paper,
             stage,
             &mut positions,
             &mut text,
             &mut objects,
+            &mut overlay,
             (i > 0).then_some(&mut running),
             layout,
         )?;
         if text.is_empty() && objects.is_empty() && stage.len() != spans.len() {
             return Err("pause requires content between slide steps".into());
         }
-        append_step(&mut flow, i, &text);
-        append_step(&mut layers, i, &objects);
+        if i > 0 && !text.is_empty() && stage.iter().any(|s| s.kind == "display") {
+            writeln!(flow, "\\uncover<{}->{{%\n{text}}}%", i + 1).unwrap();
+        } else {
+            append_step(&mut flow, i, &text);
+        }
+        overlay.append_layers(&mut layers, &objects);
         if end == spans.len() {
             break;
         }
@@ -316,6 +325,26 @@ fn render_frame(
     Ok(())
 }
 
+// A display contributes to equation counters and .aux labels even
+// before it is shown. textpos builds an independent box, so put
+// \uncover inside that box. Keep \only for the other measured layers.
+#[derive(Default)]
+struct Overlay {
+    step: usize,
+    displays: Vec<std::ops::Range<usize>>,
+}
+impl Overlay {
+    fn append_layers(&self, out: &mut String, part: &str) {
+        let mut start = 0;
+        for display in &self.displays {
+            append_step(out, self.step, &part[start..display.start]);
+            out.push_str(&part[display.clone()]);
+            start = display.end;
+        }
+        append_step(out, self.step, &part[start..]);
+    }
+}
+
 fn append_step(out: &mut String, step: usize, part: &str) {
     if step == 0 {
         out.push_str(part);
@@ -330,6 +359,7 @@ fn render_step(
     positions: &mut Vec<Rect>,
     flow: &mut String,
     layers: &mut String,
+    overlay: &mut Overlay,
     mut running: Option<&mut String>,
     layout: Layout,
 ) -> Result<(), String> {
@@ -359,7 +389,7 @@ fn render_step(
                 continue;
             }
             if framed {
-                if !placed::framed(paper, body, layers)? {
+                if !placed::framed(paper, body, layers, overlay)? {
                     paragraphs(paper, body, flow)?;
                 }
                 break;
@@ -373,7 +403,9 @@ fn render_step(
                 .skip(1)
                 .position(|s| matches!(s.kind, "paragraph" | "display" | "drawing" | "graphic"))
                 .map_or(body.len(), |k| k + 1);
-            if first.slide_tag().is_some() && placed::write(paper, &body[..n], None, layers)? {
+            if first.slide_tag().is_some()
+                && placed::write(paper, &body[..n], None, layers, overlay)?
+            {
                 body = &body[n..];
             } else {
                 let next = body[1..]
@@ -451,7 +483,9 @@ fn render_step(
                 continue;
             }
         }
-        if placed::panel(paper, content, rect, out)? {
+        let mut always = Overlay::default();
+        let reveal = if strip { &mut always } else { &mut *overlay };
+        if placed::panel(paper, content, rect, out, reveal)? {
             positions.push(rect);
             spans = rest;
             continue;
@@ -642,7 +676,14 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else {
         String::new()
     };
-    let fonts = if ja {
+    // luaotfload gives sans math letters their italic corrections. XeTeX
+    // uses just the advances, moving entire alignment columns. Use the
+    // original font stack for LuaTeX-ja slides with that face throughout.
+    let lua = ja && positioned && !labels && !layout.frames.flowing && layout.lua_sans();
+    let engine = if lua { "lualatex" } else { engine };
+    let fonts = if lua {
+        include_str!("beamer/placed_lua.tex")
+    } else if ja {
         r"\usepackage{lmodern}
 \usepackage{xeCJK}
 \setCJKmainfont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiMincho-Regular.otf}
@@ -675,7 +716,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else {
         ""
     };
-    let placed = if !positioned {
+    let placed = if !positioned || lua {
         ""
     } else if ja {
         include_str!("beamer/placed.tex")
@@ -711,7 +752,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
         "% !TeX program = {engine}\n{}\n{fonts}\n{clip}\n{tables}{}\n{placed}\n{helpers}\n{}\n",
         setup,
         macros,
-        layout.math_setup(ja)
+        layout.math_setup(ja && !lua)
     )
 }
 

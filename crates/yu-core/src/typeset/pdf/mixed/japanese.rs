@@ -202,7 +202,7 @@ pub struct BlockStyle {
     // kanjiskip still uses the class size after an inline font change.
     lua_skip: Option<f32>,
     pub(super) tag: Option<(usize, f32, [u8; 3])>,
-    tag_zw: f32,
+    pub(super) tag_zw: f32,
     front: Option<(u8, u8)>,
     author_columns: bool,
     float_start: bool,

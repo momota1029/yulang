@@ -54,6 +54,22 @@ pub(in super::super) struct Format {
     flow: Option<flow::Setting>,
 }
 
+fn sans_design(pt: f32) -> usize {
+    if pt < 8.5 {
+        0
+    } else if pt < 9.5 {
+        1
+    } else if pt < 11.5 {
+        2
+    } else if pt <= 15. {
+        3
+    } else {
+        4
+    }
+}
+
+const SANS: [usize; 5] = [14, 9, 10, 8, 11];
+
 impl Format {
     pub(in super::super) fn roman(&self) -> bool {
         matches!(self.heading, Some(Heading::Roman(_)))
@@ -85,6 +101,12 @@ impl Paragraph {
             0.
         }
     }
+    /// Keep a whole align or gather in the same display, including rows
+    /// without their own tag. A row after intertext starts a new sequence.
+    pub fn slide_alignment(&mut self, first: bool, jot: u32) {
+        self.slide_alignment = Some(super::super::SlideAlignment { first, jot });
+    }
+
     pub fn slide_format(
         &mut self,
         spec: &str,
@@ -404,6 +426,45 @@ impl Paragraph {
         } else {
             1.
         };
+        // Tags and references share the slide's Latin text family.
+        // The tags use its upright face, even with serif math.
+        let latin = |pt: f32, face: usize, bold: bool| {
+            if let Some(slot) = fonts.liberation.filter(|_| style.liberation) {
+                slot + usize::from(bold) + if face == 2 { 2 } else { 0 }
+            } else if let Some(slot) = heros.filter(|_| matches!(font, "heros" | "bold")) {
+                slot + if face == 2 {
+                    3
+                } else if bold {
+                    2
+                } else {
+                    1
+                }
+            } else if extra {
+                if font == "roman" {
+                    if bold { 3 } else { 2 }
+                } else if bold {
+                    7
+                } else {
+                    let design = sans_design(pt);
+                    if let Some(slot) = fonts.sans_oblique.filter(|_| face == 2) {
+                        slot + design
+                    } else {
+                        SANS[design]
+                    }
+                }
+            } else {
+                1
+            }
+        };
+        if self.display_math && self.end_label.is_some() {
+            let color = self
+                .colors
+                .first()
+                .filter(|c| c.0 == 0)
+                .map_or([0; 3], |c| c.1);
+            self.composition.tag = Some((latin(pt, 0, false), pt, color));
+            self.composition.tag_zw = ja_scale;
+        }
         let old = std::mem::take(&mut self.runs);
         let mut index = Vec::with_capacity(old.len());
         for (i, r) in old.iter().enumerate() {
@@ -416,6 +477,8 @@ impl Paragraph {
             );
             let ja = pt * ja_scale;
             let mono = fonts.mono.and_then(|m| m.resize(r.face, pt / PT));
+            let bold =
+                matches!(font, "bold" | "sans-bold" | "ja-bold" | "ja-latin-bold") || r.face == 1;
             if !matches!(r.content, Content::Text) {
                 let size = if item && r.start == marker_len && matches!(r.content, Content::Glue(_))
                 {
@@ -430,8 +493,6 @@ impl Paragraph {
                 continue;
             }
             let end = old.get(i + 1).map_or(self.text.len(), |r| r.start);
-            let bold =
-                matches!(font, "bold" | "sans-bold" | "ja-bold" | "ja-latin-bold") || r.face == 1;
             let mut last = None;
             for (offset, c) in self.text[r.start..end].char_indices() {
                 let western = c.is_ascii_graphic()
@@ -444,42 +505,7 @@ impl Paragraph {
                 } else if let Some(id) = mono.filter(|_| western) {
                     id
                 } else if western {
-                    if let Some(slot) = fonts.liberation.filter(|_| style.liberation) {
-                        slot + usize::from(bold) + if r.face == 2 { 2 } else { 0 }
-                    } else if let Some(slot) = heros.filter(|_| matches!(font, "heros" | "bold")) {
-                        slot + if r.face == 2 {
-                            3
-                        } else if bold {
-                            2
-                        } else {
-                            1
-                        }
-                    } else if extra {
-                        if font == "roman" {
-                            if bold { 3 } else { 2 }
-                        } else if bold {
-                            7
-                        } else {
-                            let design = if pt < 8.5 {
-                                0
-                            } else if pt < 9.5 {
-                                1
-                            } else if pt < 11.5 {
-                                2
-                            } else if pt <= 15. {
-                                3
-                            } else {
-                                4
-                            };
-                            if let Some(slot) = fonts.sans_oblique.filter(|_| r.face == 2) {
-                                slot + design
-                            } else {
-                                [14, 9, 10, 8, 11][design]
-                            }
-                        }
-                    } else {
-                        1
-                    }
+                    latin(pt, r.face, bold)
                 } else if japanese == "mincho" || (japanese == "ptex" && !bold) {
                     0
                 } else if japanese == "medium" || japanese == "ptex" {

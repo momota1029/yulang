@@ -194,10 +194,15 @@ impl<'a> Index<'a> {
                 };
                 let label = Label {
                     description: description.take().unwrap_or(text),
-                    slide_page: None,
+                    // Beamer writes the frame's first page to the aux file
+                    // even for equations hidden until a later overlay.
+                    // Links to such a label also open the first overlay.
+                    slide_page: slide.map(|(_, first)| first),
                     family,
                     text,
-                    paragraph,
+                    paragraph: slide
+                        .filter(|&(_, first)| first != physical)
+                        .map_or(paragraph, |(start, _)| start),
                     command: i + 1,
                 };
                 if let Some(old) = entries.insert(name, label) {
@@ -325,7 +330,7 @@ impl<'a> Index<'a> {
 impl yu_core::typeset::pdf::mixed::Labels for Index<'_> {
     fn visit_labels(&self, visit: &mut dyn FnMut(&str, &str, usize)) {
         for (&name, label) in &self.entries {
-            if label.slide_page.is_none() {
+            if label.family != "slide" {
                 visit(name, label.text, label.paragraph);
             }
         }
@@ -364,6 +369,18 @@ fn english_sections_offer_short_and_descriptive_links() {
     assert_eq!(labels.link("number-ref", "here").unwrap().0, "A.3");
     assert_eq!(labels.link("paren-ref", "here").unwrap().0, "(A.3)");
     assert_eq!(labels.link("auto-ref", "here").unwrap().0, "Section A.3");
+}
+
+#[test]
+fn equation_page_matches_beamer_even_after_a_pause() {
+    let commands = "slide-start\nslide-anchor 1 a\nparagraph\nslide-pause\nanchor equation b\ntag 1\ndisplay x\nslide-end";
+    let index = Index::read(commands).unwrap();
+    assert_eq!(index.named("a").unwrap().slide_page, Some(1));
+    let equation = index.named("b").unwrap();
+    assert_eq!(
+        (equation.paragraph, equation.text, equation.slide_page),
+        (0, "1", Some(1))
+    );
 }
 
 #[test]

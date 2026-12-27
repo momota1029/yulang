@@ -1674,6 +1674,13 @@ my punctuation_steps(s: str, slash: bool) =
         else: 0
 my pair_kern(f: metrics, p: frame, words: list str, i) =
     if not f.tex or not (i+2 < builtin::length words): p
+    // In one text-font family TeX treats consecutive ordinary letters
+    // as a word. Keep the italic correction on the last variable only.
+    // In particular x y has no extra italic kern between x and y.
+    else if f.alphabet == "ja-latin-sansmath" and p.tag == "mi" and p.a.slot < (-2) and words[i+2].starts_with "mi>" and words[i+2].len == 4:
+        my a = p.a
+        my k = box {id:a.id,width:maximum(0,a.width+2+a.slot),up:a.up,down:a.down,slot:(-2)}
+        frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
     else:
         my next = words[i+2]
         my steps = if p.tag == "mi" and (next == "mo>," or next == "mo>."):
@@ -2670,7 +2677,7 @@ my row_number(r: equation_row, parent, i) = {
 my write_para(p: para) = print_job::line: "block " + p.align + " " + xy p.indent p.before
 // Only the standard article classes supply a leading. Box dimensions
 // are in thousandths of the formula em, block spacing is in PDF points.
-struct math_spacing {height:int,gap:int,between:int,align:str,ams:bool,left:bool,point:int,lead:int,jot:int}
+struct math_spacing {height:int,gap:int,between:int,align:str,ams:bool,left:bool,point:int,lead:int,jot:int,slide_jot:int}
 // Beamer inherits the article size files. The ordinary baseline and
 // \jot are independent of the formula's tallest glyphs. Lengths are
 // in thousandths of a TeX point until converted to the current math em.
@@ -2703,7 +2710,7 @@ my display_spacing(english: bool, left: bool, leading: int, font: style, base:in
     my minimum = if english: 1 else: 2
     my between = maximum(0, scaled(size, gap) - minimum)
     my lead = if jot < 0: 0 else: units(slide_leading base size)
-    math_spacing {height:height,gap:gap,between:between,align:font.paragraph.align,ams:ams,left:left,point:units 1000,lead:lead,jot:units(maximum 0 jot)}
+    math_spacing {height:height,gap:gap,between:between,align:font.paragraph.align,ams:ams,left:left,point:units 1000,lead:lead,jot:units(maximum 0 jot),slide_jot:jot}
 // amsmath's alignment strut removes 1pt from the normal strut and
 // shifts it down by .5pt. A printed equation tag can be taller.
 my ams_strut(spacing: math_spacing, raw: box, tagged: bool) =
@@ -2862,6 +2869,8 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
         &measured = $measured + [item]
     my items = $measured
     my (columns,width) = equation_columns items
+    if flow and not grouped and spacing.lead > 0:
+        print_job::line: "slide-align " + spacing.slide_jot.show
     my between_rows = para {align:spacing.align,indent:0,before:spacing.between}
     my row_gap = if f.tex and not spacing.ams: 100 + physical f 3000 else: spacing.gap
     my $stack = empty
@@ -2875,7 +2884,7 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
             // one-point negative kern, shifted down half a point. The
             // parentheses of an equation tag can exceed its ascent.
             my ascent = if tagged: 750 else: 690
-            my line = if grouped and spacing.lead > 0: strut spacing.lead raw
+            my line = if spacing.lead > 0: strut spacing.lead raw
             else if spacing.ams: ams_strut(spacing, raw, tagged and not grouped)
             else if f.tex:
                 box {id:raw.id,width:raw.width,up:maximum raw.up ascent,down:maximum raw.down 410,slot:(-1)}
@@ -3138,6 +3147,15 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), bl
         _ -> block font slot size
     if linked: print_job::line "end-link" else: ()
 
+// A slide alignment needs one style and one editing site per row.
+// Only the first line belongs in the layout or LaTeX command.
+my display_fields(part: span) =
+    my t = part.target
+    if part.kind == "display" and t.family == "layout":
+        my (rows,style,sites) = builtin::str_partition t.name "\n"
+        if rows: (style, sites.split "\n") else: (t.name, [])
+    else if part.kind == "display" and t.family == "tex-align": ("",t.name.split "\n")
+    else: (t.name,[])
 my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part: span, scales: (int,int,str), font: style, slot: int, size: int) =
     my (scale,optical,alphabet) = scales
     case part.kind:
@@ -3209,7 +3227,7 @@ my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part:
         "step-heading" -> write_heading part
         "heading" -> write_heading part
         "display" ->
-            my sites = if part.target.family == "tex-align": part.target.name.split "\n" else: []
+            my (_,sites) = display_fields part
             my pt = if scale > 0: formula_points size scale alphabet else: size
             my design = formula_points size optical alphabet
             write_display(font.formula, slot, font.fonts.regular, pt, part.content, display_spacing english left leading font base jot, design, sites, alphabet)
@@ -3556,8 +3574,9 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         // Optional non-printing layout metadata on structural spans. Links
         // and equation labels keep their own namespace and cannot emit it.
         if (block or item or kind == "paper" or kind == "statement-end") and part.target.family == "layout":
-            print_command: "layout " + field part.target.name
-            if kind == "paper" or beamer: &tex_metrics = design_scale part.target.name
+            my (style,_) = display_fields part
+            print_command: "layout " + field style
+            if kind == "paper" or beamer: &tex_metrics = design_scale style
             if kind == "statement-end" and not web:
                 case part.target.name.split " ":
                     ["body", pt, _] -> &body_design = number pt
@@ -3770,7 +3789,7 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float) =
             print_job::line: field part.kind + " " + level + " " + field family
             // A migrated alignment stores one source site per row.
             // Its equation labels are carried by the display MathML.
-            my name = if part.kind == "display" and t.family == "tex-align": "" else: t.name
+            my (name,_) = if part.kind == "display": display_fields part else: (t.name,[])
             print_job::line: field name
             my text = if skip: t.level.show else: (part.content.split "\r\n").join "\n"
             print_job::line: "|" + (text.split "\n").join "\n|"

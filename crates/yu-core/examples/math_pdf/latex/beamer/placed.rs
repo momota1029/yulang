@@ -3,7 +3,7 @@
 //! A font-free export can still use explicit panel baselines from slide-v1.
 mod table;
 use super::super::{SlideLine, inline_body, math};
-use super::{Paper, Rect, Span};
+use super::{Overlay, Paper, Rect, Span};
 use std::fmt::Write;
 pub(super) use table::write_table;
 
@@ -350,7 +350,12 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
 // rendered rows and their citations only if the entire panel was accepted.
 // A column layout must be emitted as a unit. When the physical origins
 // are unavailable, leave all the markers intact for the tcolorbox writer.
-pub(super) fn framed(paper: &mut Paper, spans: &[Span], out: &mut String) -> Result<bool, String> {
+pub(super) fn framed(
+    paper: &mut Paper,
+    spans: &[Span],
+    out: &mut String,
+    overlay: &mut Overlay,
+) -> Result<bool, String> {
     let mut depth = 0usize;
     let mut boxed_line = false;
     let mut parts = Vec::with_capacity(spans.len());
@@ -381,14 +386,7 @@ pub(super) fn framed(paper: &mut Paper, spans: &[Span], out: &mut String) -> Res
     if depth != 0 || !boxed_line {
         return Ok(false);
     }
-    let saved = paper.index.clone();
-    let start = out.len();
-    if !write_blocks(paper, &parts[..], None, out)? {
-        out.truncate(start);
-        paper.index = saved;
-        return Ok(false);
-    }
-    Ok(true)
+    write_blocks(paper, &parts, None, out, overlay)
 }
 
 pub(super) fn panel(
@@ -396,22 +394,16 @@ pub(super) fn panel(
     spans: &[Span],
     rect: Rect,
     out: &mut String,
+    overlay: &mut Overlay,
 ) -> Result<bool, String> {
     let blocks = || spans.chunk_by(|_, next| next.slide_tag().is_none());
     if blocks().nth(1).is_none() {
-        return write(paper, spans, Some(rect), out);
+        return write(paper, spans, Some(rect), out, overlay);
     }
     if blocks().any(|block| block[0].lines.is_empty()) {
         return Ok(false);
     }
-    let saved = paper.index.clone();
-    let checkpoint = out.len();
-    if !write_blocks(paper, spans, Some(rect), out)? {
-        out.truncate(checkpoint);
-        paper.index = saved;
-        return Ok(false);
-    }
-    Ok(true)
+    write_blocks(paper, spans, Some(rect), out, overlay)
 }
 
 fn write_blocks(
@@ -419,7 +411,11 @@ fn write_blocks(
     mut spans: &[Span],
     panel: Option<Rect>,
     out: &mut String,
+    overlay: &mut Overlay,
 ) -> Result<bool, String> {
+    let saved = paper.index.clone();
+    let checkpoint = out.len();
+    let count = overlay.displays.len();
     while !spans.is_empty() {
         if let Some(n) = write_table(paper, spans, out)? {
             spans = &spans[n..];
@@ -428,7 +424,10 @@ fn write_blocks(
                 .iter()
                 .position(|s| s.slide_tag().is_some())
                 .map_or(spans.len(), |i| i + 1);
-            if !write(paper, &spans[..n], panel, out)? {
+            if !write(paper, &spans[..n], panel, out, overlay)? {
+                out.truncate(checkpoint);
+                overlay.displays.truncate(count);
+                paper.index = saved;
                 return Ok(false);
             }
             spans = &spans[n..];
@@ -488,6 +487,7 @@ pub(super) fn write(
     spans: &[Span],
     panel: Option<Rect>,
     out: &mut String,
+    overlay: &mut Overlay,
 ) -> Result<bool, String> {
     let Some((head, parts)) = spans.split_first() else {
         return Ok(false);
@@ -652,23 +652,39 @@ pub(super) fn write(
         }
         if group && let Some([left, top, width]) = line.display {
             let tex = super::super::display::render(&head.text, &mut paper.index)?;
+            let start = out.len();
+            let tex = if overlay.step != 0 {
+                format!("\\uncover<{}->{{%\n{tex}}}%", overlay.step + 1)
+            } else {
+                tex
+            };
             let [r, g, b] = head.slide_style.map_or([0; 3], |v| v.1);
             let size = style.text_size(head);
+            let face = style.face;
             let lead = 1.2 * size;
-            // AMS display environments begin with a full line of leading
-            // even when the native expression is only a few points tall.
-            let top = top.min(line.baseline - lead * (72. / 72.27));
+            // After the empty first line TeX uses either baselineskip
+            // or a 1pt lineskip above a tall first row. amsmath cancels
+            // the initial jot, leaving the remaining rows untouched.
+            let first = line.baseline - lead * (72. / 72.27);
+            let top = if top < first - 0.01 {
+                top - 72. / 72.27
+            } else {
+                first
+            };
             writeln!(
                 out,
                 r"\begin{{textblock*}}{{{width:.3}bp}}({left:.3}bp,{top:.3}bp)
 \linewidth=\hsize\columnwidth=\hsize
-\fontsize{{{size:.3}pt}}{{{lead:.3}pt}}\selectfont\color[RGB]{{{r},{g},{b}}}
+{face}\fontsize{{{size:.3}pt}}{{{lead:.3}pt}}\selectfont\color[RGB]{{{r},{g},{b}}}
 \abovedisplayskip=0pt\abovedisplayshortskip=0pt
 \belowdisplayskip=0pt\belowdisplayshortskip=0pt
 {tex}
 \end{{textblock*}}"
             )
             .unwrap();
+            if overlay.step != 0 {
+                overlay.displays.push(start..out.len());
+            }
             continue;
         }
         let mut body = String::new();
@@ -694,12 +710,7 @@ pub(super) fn write(
             {
                 let text = body.split_off(from);
                 let width = left - offset;
-                let side = if row[i - 1].part.kind == "page" {
-                    "r"
-                } else {
-                    "l"
-                };
-                write!(body, r"\makebox[{width:.3}bp][{side}]{{{text}}}").unwrap();
+                write!(body, r"\makebox[{width:.3}bp][l]{{{text}}}").unwrap();
                 from = body.len();
                 offset = left;
             }

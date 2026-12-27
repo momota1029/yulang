@@ -183,6 +183,12 @@ pub enum ArticleSkip {
     AlignmentRow,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SlideAlignment {
+    first: bool,
+    jot: u32,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct OutlineLinks {
     title: bool,
@@ -249,6 +255,8 @@ pub struct Paragraph {
     slide_counter: Option<slides::Counter>,
     slide_breaks: Option<Box<slides::Breaks>>,
     slide_format: Option<slides::Format>,
+    // Extra alignment spacing in thousandths of a TeX point.
+    slide_alignment: Option<SlideAlignment>,
     slide_cell: Option<Box<slides::Cell>>,
     /// A full-bleed colour layer, including the fractional paper edges.
     pub slide_fill: Option<[u8; 3]>,
@@ -1341,6 +1349,14 @@ pub fn layout_book_deferred<T: BookTarget>(
                     .composition
                     .pane_width()
                     .map_or(row_width, |width| (width / geo.scale).round() as u32);
+                // A slide panel stores its outer bounds on an integer
+                // grid. Use the same fractional measure as the formula
+                // when placing its tag and exporting the AMS environment.
+                let display_width = if p.display_math && p.slide_format.is_some() {
+                    row_width as f32 + p.slide_width_correction(row_width, geo.scale) as f32
+                } else {
+                    row_width as f32
+                };
                 let origin = left(index, row);
                 let start = g.position(row.glyphs.start);
                 let inset = row.inset;
@@ -1438,7 +1454,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                             display: p.display_math.then_some([
                                 origin,
                                 y - row.up as f32 * 0.001,
-                                row_width as f32 * geo.scale,
+                                display_width * geo.scale,
                             ]),
                             anchors,
                             references: if first {
@@ -1489,7 +1505,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                     if p.left_label {
                         origin
                     } else {
-                        origin + (row_width as u64 - width) as f32 * geo.scale
+                        origin + (display_width - width as f32).max(0.) * geo.scale
                     }
                 };
                 let derivation = || {

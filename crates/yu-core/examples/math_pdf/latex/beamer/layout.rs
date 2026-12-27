@@ -4,6 +4,7 @@ mod frames;
 #[derive(Clone, Copy, PartialEq)]
 enum MathFace {
     Sans,
+    LuaSans,
     Serif,
     Professional,
     NewTx,
@@ -131,6 +132,9 @@ impl Layout {
             {
                 let name = name.strip_prefix("ptex-").unwrap_or(name);
                 match name.rsplit_once('-') {
+                    Some(("medium-ja-latin" | "medium-ja-latin-bold", "sansmath")) => {
+                        MathFace::LuaSans
+                    }
                     Some((_, "sansmath")) => MathFace::Sans,
                     Some((_, "serifmath")) => MathFace::Serif,
                     Some((_, "newtx")) => MathFace::NewTx,
@@ -159,6 +163,10 @@ impl Layout {
         self.math = choice.or(fallback);
     }
 
+    pub(super) fn lua_sans(self) -> bool {
+        self.math == Some(MathFace::LuaSans)
+    }
+
     pub(super) fn math_setup(self, xelatex: bool) -> &'static str {
         match self.math {
             Some(MathFace::Serif) => r"\usefonttheme[onlymath]{serif}",
@@ -168,7 +176,7 @@ impl Layout {
             }
             // Match the native sans-serif variables while preserving the
             // math font for operators, accents, delimiters and scripts.
-            Some(MathFace::Sans) if xelatex => {
+            Some(MathFace::Sans | MathFace::LuaSans) if xelatex => {
                 r"\IfFileExists{unicode-math.sty}{%
   \usefonttheme{professionalfonts}
   \usepackage{unicode-math}

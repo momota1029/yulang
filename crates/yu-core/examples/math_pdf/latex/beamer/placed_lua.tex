@@ -1,0 +1,17 @@
+\usepackage{luatexja-fontspec}
+\IfFontExistsTF{Liberation Sans}{\setsansfont{Liberation Sans}}{}
+\setmainjfont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiGothic-Medium.otf}
+\setsansjfont[BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiGothic-Medium.otf}
+\renewcommand{\figurename}{図}
+\renewcommand{\tablename}{表}
+\newcommand{\yuLatin}{\sffamily\gtfamily}
+\let\yuGothic\yuLatin
+\newjfontfamily\yuMinchoJP[BoldFont=HaranoAjiMincho-Regular.otf]{HaranoAjiMincho-Regular.otf}
+\newcommand{\yuLatinMincho}{\sffamily\yuMinchoJP}
+\let\yuMincho\yuLatinMincho
+\newjfontfamily\yuStockJP[Scale=1,BoldFont=HaranoAjiGothic-Medium.otf]{HaranoAjiGothic-Medium.otf}
+\newcommand{\yuLatinFull}{\sffamily\yuStockJP}
+\let\yuStock\yuLatinFull
+\IfFontExistsTF{ipaexg.ttf}
+  {\newjfontfamily\yuIpa[Scale=1,BoldFont=ipaexg.ttf]{ipaexg.ttf}}
+  {\let\yuIpa\yuLatin}

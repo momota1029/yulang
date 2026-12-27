@@ -310,6 +310,7 @@ impl Scene {
         let mut size = None;
         let mut point_fonts = FontSizes::default();
         let mut display_group = None;
+        let mut slide_jot = None;
         for (i, line) in commands.lines().enumerate() {
             let fail = |msg: &str| format!("flow command {}: {msg}", i + 1);
             if pending_item.is_some() && line != "paragraph" {
@@ -351,10 +352,42 @@ impl Scene {
                 }
                 display_group = Some((paragraphs.len(), data));
                 continue;
+            } else if let Some(raw) = line.strip_prefix("slide-align ") {
+                if !beamer || slide_jot.is_some() || display_group.is_none() {
+                    return Err(fail("expected slide alignment"));
+                }
+                slide_jot = Some(
+                    raw.parse::<u32>()
+                        .ok()
+                        .filter(|&v| v <= 72000)
+                        .ok_or_else(|| fail("invalid slide alignment spacing"))?,
+                );
+                continue;
             } else if line == "display-end" {
                 let (start, data) = display_group
                     .take()
                     .ok_or_else(|| fail("missing display source"))?;
+                if let Some(jot) = slide_jot.take() {
+                    // One authored display produces one formatted paragraph
+                    // per row. Only the group has its own slide-format tag.
+                    let style = slide_formats
+                        .last()
+                        .copied()
+                        .filter(|(i, _, _)| *i == start);
+                    let mut first = true;
+                    for (i, p) in paragraphs[start..].iter_mut().enumerate() {
+                        if i != 0
+                            && let Some((_, spec, _)) = style
+                        {
+                            slide_formats.push((start + i, spec, false));
+                        }
+                        if p.display_math {
+                            p.slide_alignment(first, jot);
+                            p.block.align = Alignment::Center;
+                        }
+                        first = !p.display_math;
+                    }
+                }
                 // align/gather/multline use normal display skips even
                 // with just one row. An aligned box is a single equation.
                 if article.is_some() && !data.starts_with("<mtable data-split=") {
@@ -516,7 +549,7 @@ impl Scene {
                 if !beamer {
                     return Err(fail("expected Beamer sheet"));
                 }
-                slide_formats.push((paragraphs.len(), spec));
+                slide_formats.push((paragraphs.len(), spec, true));
             } else if let Some(tag) = line.strip_prefix("layout line ") {
                 // Markers can precede the first painted item in a paragraph.
                 let (index, byte) = if let Some(p) = paragraphs.last().filter(|_| open) {
@@ -740,7 +773,7 @@ impl Scene {
                 // and typography are not known until the layout pass below.
                 if slide_formats
                     .last()
-                    .is_some_and(|(i, _)| *i == paragraphs.len())
+                    .is_some_and(|(i, _, _)| *i == paragraphs.len())
                 {
                     slide_graphics.insert(paragraphs.len(), graphic);
                 }
@@ -1154,7 +1187,7 @@ impl Scene {
                 if line.starts_with("inline ") {
                     let slide_run = slide_formats
                         .last()
-                        .is_some_and(|(i, _)| *i + 1 == paragraphs.len())
+                        .is_some_and(|(i, _, _)| *i + 1 == paragraphs.len())
                         || slides.current().is_some_and(|n| stock.contains_key(&n));
                     let p = paragraphs
                         .last_mut()
@@ -1335,7 +1368,7 @@ impl Scene {
                 start += frame.len();
             }
         }
-        for (index, spec) in slide_formats {
+        for (index, spec, authored) in slide_formats {
             let previous = index
                 .checked_sub(1)
                 .and_then(|i| paragraphs[i].slide.as_ref()?.panel);
@@ -1354,7 +1387,7 @@ impl Scene {
                 // Flowing frames are exported directly as Beamer source.
                 // Their proof positions must not invalidate the next
                 // ordinary frame's layout tags.
-                if !slides.flowing(index, p) {
+                if !slides.flowing(index, p) && authored {
                     scene.slide_tags.push((index, spec.into()));
                 }
             }
