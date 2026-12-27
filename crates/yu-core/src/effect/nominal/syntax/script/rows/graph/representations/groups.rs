@@ -141,7 +141,7 @@ pub(super) struct Requests {
 
 // Preserve source ports before SCC compression. calls_at names the
 // invocation's first formal, even for a delayed C-style application.
-pub(super) fn requests(g: &Graph, sites: &[(Id, Node)]) -> Option<Box<Requests>> {
+pub(super) fn requests(g: &Graph, sites: &[(Occurrence, Node)]) -> Option<Box<Requests>> {
     if !g
         .elements
         .iter()
@@ -154,7 +154,7 @@ pub(super) fn requests(g: &Graph, sites: &[(Id, Node)]) -> Option<Box<Requests>>
         .filter(|(_, n)| n.kind() == K::FieldTail)
         .filter_map(|(i, n)| {
             Some((
-                (*i, attached::MemberSite::read(n)?.range.start),
+                (i.port(), attached::MemberSite::read(n)?.range.start),
                 Site::new(n, 0),
             ))
         })

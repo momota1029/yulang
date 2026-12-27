@@ -18,8 +18,36 @@ pub(in super::super) use transport::Links;
 // write, without copying every source node on each read-only solve.
 #[derive(Clone, Default)]
 pub(super) struct Sites {
-    occurrences: Vec<(Id, Node)>,
+    occurrences: Vec<(Occurrence, Node)>,
     links: Vec<(Node, Links)>,
+}
+
+// Every expression already has a dispatch site. Remember its eligibility
+// as a diagnostic witness at collection time, before lower bounds change.
+// A port index fits in half the usize range because ports live in a Vec.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Occurrence(usize);
+
+impl Occurrence {
+    fn new(port: Id, producer: bool) -> Self {
+        const { assert!(size_of::<Port>() >= 2) }
+        Self(port * 2 + usize::from(producer))
+    }
+
+    fn port(self) -> Id {
+        self.0 / 2
+    }
+}
+
+impl Sites {
+    // Only the first conflict needs a witness. Look up the first eligible
+    // occurrence before a successful solve consumes the dispatch sites.
+    pub(super) fn producer(&self, id: Id) -> Option<&Node> {
+        let key = Occurrence::new(id, true);
+        self.occurrences
+            .iter()
+            .find_map(|(k, n)| (*k == key).then_some(n))
+    }
 }
 
 // DispatchRepresentation.get_iff and InstantiatedDispatch.read_iff.
@@ -117,7 +145,19 @@ impl Graph {
     }
 
     pub(in super::super) fn representation_site(&mut self, i: Id, n: &Node) {
-        self.dispatch.edit().occurrences.push((i, n.clone()));
+        self.dispatch
+            .edit()
+            .occurrences
+            .push((Occurrence::new(i, false), n.clone()));
+    }
+
+    pub(in super::super) fn expression_site(&mut self, id: Id, node: &Node) {
+        let producer = self.ports[id].lower != Bound::NEVER || node.kind() == K::OperatorChain;
+        self.empty_site(id, node);
+        self.dispatch
+            .edit()
+            .occurrences
+            .push((Occurrence::new(id, producer), node.clone()));
     }
 
     pub(in super::super) fn prepare_dispatch(&mut self, open: bool) -> Option<Arc<Cache>> {
@@ -171,7 +211,7 @@ impl Graph {
             self.inner_representations.extend(
                 sites
                     .iter()
-                    .filter_map(|(i, n)| Some((n.clone(), base.get(*i)?))),
+                    .filter_map(|(i, n)| Some((n.clone(), base.get(i.port())?))),
             );
         }
         if active && !links.is_empty() {
@@ -203,7 +243,7 @@ impl Graph {
                 requests: groups::requests(self, &sites),
                 sites: sites
                     .into_iter()
-                    .map(|(i, n)| (Site::new(&n, 0), i))
+                    .map(|(i, n)| (Site::new(&n, 0), i.port()))
                     .collect(),
             })
         })
@@ -533,20 +573,53 @@ fn a_probe_can_add_and_consume_sites_without_changing_the_source_graph() {
     let mut g = Graph::default();
     let a = g.literal(Bound::scalar(Base::Int));
     let b = g.literal(Bound::scalar(Base::Float));
-    g.producer_site(a, &node);
-    g.representation_site(a, &node);
+    g.expression_site(a, &node);
 
     let mut probe = g.probe();
     assert!(std::ptr::eq(&*g.origins, &*probe.origins));
     assert!(std::ptr::eq(&*g.dispatch, &*probe.dispatch));
-    probe.producer_site(b, &node);
-    probe.representation_site(b, &node);
-    assert!(probe.origins.expressions.contains_key(&b));
-    assert!(!g.origins.expressions.contains_key(&b));
+    probe.expression_site(b, &node);
+    assert_eq!(probe.dispatch.producer(b), Some(&node));
+    assert_eq!(g.dispatch.producer(b), None);
     assert_eq!(probe.dispatch.occurrences.len(), 2);
     probe.prepare_dispatch(false);
     assert!(probe.dispatch.occurrences.is_empty());
-    assert_eq!(g.dispatch.occurrences, [(a, node)]);
+    assert_eq!(g.dispatch.occurrences.len(), 1);
+    assert_eq!(g.dispatch.producer(a), Some(&node));
+}
+
+#[cfg(test)]
+#[test]
+fn diagnostic_sites_retain_the_first_eligible_expression_at_collection_time() {
+    let text: Arc<str> = "1".into();
+    let header = Arc::new(yu_syntax::scan_header(text.clone()));
+    let parsed = yu_syntax::parse_file(text, header, Arc::default());
+    let root = Node::new_root(parsed.green().clone());
+    let chain = root
+        .descendants()
+        .find(|n| n.kind() == K::OperatorChain)
+        .unwrap();
+    let literal = chain.first_child().unwrap();
+    let mut g = Graph::default();
+    let a = g.port();
+    let b = g.port();
+    g.expression_site(a, &literal);
+    g.expression_site(b, &chain);
+    g.ports[a].lower = Bound::scalar(Base::Int);
+    g.representation_site(a, &root);
+    assert_eq!(g.dispatch.producer(a), None);
+    g.expression_site(a, &literal);
+    g.expression_site(a, &chain);
+    assert_eq!(g.dispatch.producer(a), Some(&literal));
+    assert_eq!(g.dispatch.producer(b), Some(&chain));
+    assert_eq!(
+        g.dispatch
+            .occurrences
+            .iter()
+            .map(|(i, _)| i.port())
+            .collect::<Vec<_>>(),
+        [a, b, a, a, a]
+    );
 }
 
 #[cfg(test)]

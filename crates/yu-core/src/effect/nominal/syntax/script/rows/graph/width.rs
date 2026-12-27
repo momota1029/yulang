@@ -929,9 +929,8 @@ impl Graph {
                 conflict = Some(match (conflict, detail) {
                     (None, Some(pair)) => {
                         let witness = if p.needs_arrow && origin == i {
-                            self.origins
-                                .expressions
-                                .get(&origin)
+                            self.dispatch
+                                .producer(origin)
                                 .cloned()
                                 .map(ShapeWitness::Callee)
                         } else if actual == Shape::Enum(Nominal::Symbols) {

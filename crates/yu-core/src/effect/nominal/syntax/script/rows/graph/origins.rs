@@ -6,7 +6,6 @@ use super::*;
 pub(super) struct Sites {
     pub(super) direct_demands: Vec<(Id, DemandSite)>,
     pub(super) calls_at: Vec<(Id, Id, Node)>,
-    pub(super) expressions: PortMap<Node>,
 }
 
 #[derive(Debug, Clone)]
@@ -74,16 +73,6 @@ impl Graph {
         }
     }
 
-    pub fn producer_site(&mut self, id: Id, node: &Node) {
-        if self.ports[id].lower != Bound::NEVER || node.kind() == K::OperatorChain {
-            self.origins
-                .edit()
-                .expressions
-                .entry(id)
-                .or_insert_with(|| node.clone());
-        }
-    }
-
     // A mismatch on a direct value-to-parameter edge has a unique
     // argument span. Do not guess across wrappers, joins or more than
     // one call sharing those ports.
@@ -145,7 +134,7 @@ impl Graph {
 
     pub(super) fn bound_failure(&self, id: Id) -> Option<Box<BoundFailure>> {
         let lower = self.ports[id].lower;
-        let expression = self.origins.expressions.get(&id)?.clone();
+        let expression = self.dispatch.producer(id)?.clone();
         // The meet can be stricter than any one source. Starting only
         // at demands which reject this lower bound, follow the very same
         // edges as propagation, stopping when we reach the failed port.
