@@ -76,7 +76,8 @@ impl<'a> Group<'a> {
         if spacing >= 0. {
             opts.push(format!("itemsep={spacing}em"));
         }
-        write!(out, "\n\\begin{{{env}}}").unwrap();
+        super::super::start_line(out);
+        write!(out, "\\begin{{{env}}}").unwrap();
         if !opts.is_empty() {
             write!(out, "[{}]", opts.join(",")).unwrap();
         }
@@ -107,6 +108,7 @@ impl<'a> Group<'a> {
         if self.count == 0 {
             return Err("empty list".into());
         }
+        super::super::start_line(out);
         writeln!(out, "\\end{{{}}}", self.env).unwrap();
         Ok(())
     }

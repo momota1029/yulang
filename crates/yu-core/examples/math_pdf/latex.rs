@@ -840,8 +840,17 @@ fn heading_text(spans: &mut &[Span], index: &mut Index) -> Tex {
     title
 }
 
+// A blank line is a paragraph break in TeX. A display after an item or
+// theorem needs a line of its own, without adding an empty paragraph.
+fn start_line(body: &mut String) {
+    if !body.is_empty() && !body.ends_with('\n') {
+        body.push('\n');
+    }
+}
+
 fn close_lists(lists: &mut Vec<&str>, depth: usize, body: &mut String) {
     while lists.len() > depth {
+        start_line(body);
         writeln!(body, "\\end{{{}}}", lists.pop().unwrap()).unwrap()
     }
 }
@@ -861,6 +870,7 @@ struct Paper {
     body: String,
     statements: article::Statements,
     catalogue: bool,
+    outline: bool,
 }
 impl Paper {
     fn assemble(&mut self, mut spans: &[Span]) -> Result<(), String> {
@@ -897,6 +907,7 @@ impl Paper {
             body,
             statements,
             catalogue,
+            outline,
             media: _,
             grid: _,
         } = self;
@@ -1094,6 +1105,7 @@ impl Paper {
                         .ok_or("item outside a list")?
                         .item(part)?;
                     let text = take_text(&mut spans, index)?;
+                    start_line(body);
                     let guard = if text.trim_start().starts_with('[') {
                         "{}"
                     } else {
@@ -1533,6 +1545,7 @@ impl Paper {
                         }
                         writeln!(body, "\n\\setcounter{{tocdepth}}{{{}}}", part.level).unwrap();
                     }
+                    *outline = true;
                     body.push_str("\n\\tableofcontents\n");
                 }
                 "list-start" | "list-item" => {
@@ -1559,7 +1572,8 @@ impl Paper {
                     };
                     if new_group || lists.get(depth) != Some(&env) {
                         close_lists(&mut lists, depth, body);
-                        write!(body, "\n\\begin{{{env}}}").unwrap();
+                        start_line(body);
+                        write!(body, "\\begin{{{env}}}").unwrap();
                         if let Some(opts) = &options {
                             write!(body, "[{opts}]").unwrap();
                         }
@@ -1585,6 +1599,7 @@ impl Paper {
                     let text = take_text(&mut spans, index)?;
                     // A citation or literal bracket at the start of the text must
                     // not be consumed as \item's optional label.
+                    start_line(body);
                     let guard = if text.trim_start().starts_with('[') {
                         "{}"
                     } else {
@@ -1663,16 +1678,17 @@ impl Paper {
                 }
                 "display" => {
                     let tex = display::render(data, index)?;
+                    start_line(body);
                     // Scope a display's font around the complete AMS
                     // environment, never inside a formula or its label.
                     let size = part.article_size;
                     if let Some(n) = size {
                         if let Some(command) = article::size_command(n) {
-                            writeln!(body, "\n\\begingroup\\{command}").unwrap();
+                            writeln!(body, "\\begingroup\\{command}").unwrap();
                         } else {
                             writeln!(
                                 body,
-                                "\n\\begingroup\\fontsize{{{n}bp}}{{\\baselineskip}}\\selectfont"
+                                "\\begingroup\\fontsize{{{n}bp}}{{\\baselineskip}}\\selectfont"
                             )
                             .unwrap();
                         }
@@ -1690,22 +1706,14 @@ impl Paper {
                     {
                         let (start, finish) = tex.split_at(pos);
                         if in_proof && !environments.is_empty() {
-                            writeln!(body, "\n{start}\\qedhere{finish}").unwrap();
+                            writeln!(body, "{start}\\qedhere{finish}").unwrap();
                         } else {
-                            writeln!(body, "\n\\pushQED{{\\qed}}{start}\\qedhere{finish}\\popQED")
+                            writeln!(body, "\\pushQED{{\\qed}}{start}\\qedhere{finish}\\popQED")
                                 .unwrap();
                         }
                         spans = rest;
-                    } else if continued
-                        && body.ends_with('\n')
-                        && (structure.ams.is_some()
-                            || page.as_ref().is_some_and(ArticlePage::is_native))
-                    {
-                        // A blank line between two display environments
-                        // starts a paragraph and inserts an empty text row.
-                        writeln!(body, "{tex}").unwrap();
                     } else {
-                        writeln!(body, "\n{tex}").unwrap();
+                        writeln!(body, "{tex}").unwrap();
                     }
                     if size.is_some() {
                         body.push_str("\\endgroup\n");
@@ -2070,6 +2078,10 @@ impl Paper {
         if !self.index.listings.is_empty() {
             out.push_str(listing::PREAMBLE);
         }
+        if self.outline && slides.is_none() {
+            // Native outlines link the title and the printed page number.
+            out.push_str("\\hypersetup{linktoc=all}\n");
+        }
         self.index.alias_preamble(&mut out);
         self.index.external_labels(&mut out);
         if slides.is_some() && !self.front.is_empty() {
@@ -2145,6 +2157,35 @@ mod tests {
         assert!(export("text 1 tex-missing-input\nname\n|??\n").is_err());
         let encoded = export("text 1 tex-missing-ref\nx}\\input{a\n|??\n").unwrap();
         assert!(!encoded.contains(r"\input{"));
+    }
+
+    #[test]
+    fn displays_in_items_keep_structure_without_empty_paragraphs() {
+        let tex = export(concat!(
+            "amsart 0 \n\n|11 letter 0 document left\n",
+            "statement-end 1 list\ndecimal 4 0 -1 false\n|\n",
+            "list-start 1 sequence\ndecimal\n|0 4\ntext 1 \n\n|For\n",
+            "display 1 \n\n|<mi>x</mi>\nparagraph 1 \n\n|\ntext 1 \n\n|then.\n",
+            "list-item 1 sequence\ndecimal\n|0 5\ntext 1 \n\n|For\n",
+            "display 1 \n\n|<mi>y</mi>\nparagraph 1 \n\n|\ntext 1 \n\n|also.\n",
+            "statement-end 1 list\nend\n|\n",
+        ))
+        .unwrap();
+        assert_eq!(
+            tex.matches("  \\item For\n  \\begin{equation*}").count(),
+            2,
+            "{tex}"
+        );
+        assert!(tex.contains("  then.\n  \\item For"), "{tex}");
+        assert!(tex.contains("  also.\n\\end{enumerate}"), "{tex}");
+    }
+
+    #[test]
+    fn outline_links_text_and_page_numbers() {
+        let out = export("outline 1 \n\n|\n").unwrap();
+        assert!(out.contains("\\hypersetup{linktoc=all}\n"));
+        assert!(out.contains("\\tableofcontents\n"));
+        assert!(!export("text 1 \n\n|plain\n").unwrap().contains("linktoc="));
     }
 
     #[test]
