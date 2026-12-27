@@ -2,12 +2,13 @@
 
 import hashlib
 import math
+import subprocess
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import cairocffi as cairo
 from motion import Motion
-from render import FPS, encode
+from render import FPS, Performer, _encoder, encode
 
 
 class RenderTests(unittest.TestCase):
@@ -43,6 +44,68 @@ class RenderTests(unittest.TestCase):
                 "test.mp4", self.page, effects, cue, Mock(), [0] * 4, motion, opaque=opaque
             )
         return frames, copied.call_count
+
+    def test_pipe_size_is_optional_for_streaming(self):
+        command = ["ffmpeg"]
+        normal = call(command, stdin=subprocess.PIPE)
+        large = call(command, stdin=subprocess.PIPE, pipesize=1 << 20)
+        for platform, frames, calls in [
+            ("linux", 4, [large, normal]),
+            ("linux", 1, [normal]),
+            ("darwin", 4, [normal]),
+        ]:
+            with (
+                self.subTest(platform=platform, frames=frames),
+                patch("render.sys.platform", platform),
+                patch("render.subprocess.Popen") as popen,
+            ):
+                pipe = Mock()
+                popen.side_effect = [PermissionError(), pipe] if len(calls) > 1 else [pipe]
+                self.assertIs(_encoder(command, frames), pipe)
+                self.assertEqual(popen.call_args_list, calls)
+
+    def test_only_still_opaque_cues_repeat_the_converted_frame(self):
+        point = [5000, 7000]
+        trace = ["trace", [255, 0, 0], 2, 0, 1, [point, [6000, 7000]]]
+        for effects, opaque, hosts, caption, count, still in [
+            ([], True, False, "", 12, True),
+            ([["cover"]], True, False, " ", 2, True),
+            ([["cover"]], True, False, "", 1, False),
+            ([], False, False, "", 3, False),
+            ([], True, True, "", 3, False),
+            ([], True, False, "caption", 3, False),
+            ([["fade", 1]], True, False, "", 3, False),
+            ([["spot", [255, 0, 0], 2, 0, point]], True, False, "", 3, False),
+            ([["cover"], trace], True, False, "", 3, False),
+        ]:
+            with (
+                self.subTest(effects=effects, hosts=hosts, caption=caption, count=count),
+                patch("render.subprocess.Popen") as popen,
+            ):
+                actor = Performer(None, hosts, False, {}, None, hashlib.sha256())
+                mask = cairo.ImageSurface(cairo.FORMAT_A8, 8, 8)
+                with patch("performer._caption", return_value=mask):
+                    actor.prepare(caption, 0)
+                pipe = popen.return_value.__enter__.return_value
+                pipe.wait.return_value = 0
+                encode(
+                    "test.mp4",
+                    self.page,
+                    effects,
+                    {"beats": 1, "offsets": [0, count]},
+                    actor,
+                    [0] * count,
+                    Motion(None, effects, [], FPS),
+                    opaque=opaque,
+                )
+                cmd = popen.call_args.args[0]
+                filters = cmd[cmd.index("-vf") + 1]
+                self.assertEqual(pipe.stdin.write.call_count, 1 if still else count)
+                if still:
+                    repeat = f",tpad=stop_mode=clone:stop={count - 1}"
+                    self.assertTrue(filters.endswith(repeat))
+                else:
+                    self.assertNotIn("tpad", filters)
 
     def test_cover_keeps_trace_coordinates_and_discards_previous_overlays(self):
         points = [[5000, 5000], [54000, 28000], [54000, 5000]]

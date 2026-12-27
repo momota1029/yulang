@@ -194,8 +194,34 @@ def chapter_metadata(movie):
     return "\n".join(lines) + "\n"
 
 
+def _encoder(command, frames):
+    # A single BGRA frame is 3.5 MiB. Reduce writer/reader handoffs on
+    # Linux without requiring permission to raise the system pipe limit.
+    if frames > 1 and sys.platform.startswith("linux"):
+        try:
+            return subprocess.Popen(command, stdin=subprocess.PIPE, pipesize=1 << 20)
+        except PermissionError:
+            pass
+    return subprocess.Popen(command, stdin=subprocess.PIPE)
+
+
 def encode(path, background, effects, cue, actor, mouth, motion, *, opaque=False):
     beats, offsets = cue["beats"], cue["offsets"]
+    # With an opaque page and no animated layers, every input frame is
+    # identical. Duplicate the converted frame inside FFmpeg so that the
+    # encoder still sees each tick at the original frame rate.
+    still = (
+        opaque
+        and len(mouth) > 1
+        and type(motion) is Motion  # A custom camera can move even without effects.
+        and type(actor) is Performer
+        and not actor.hosts
+        and actor.mask is None
+        and all(op[0] == "cover" for op in effects)
+    )
+    filters = "scale=out_color_matrix=bt709,format=yuv420p"
+    if still:
+        filters += f",tpad=stop_mode=clone:stop={len(mouth) - 1}"
     command = [
         *FF,
         "-f",
@@ -210,7 +236,7 @@ def encode(path, background, effects, cue, actor, mouth, motion, *, opaque=False
         "pipe:0",
         "-an",
         "-vf",
-        "scale=out_color_matrix=bt709,format=yuv420p",
+        filters,
         "-c:v",
         "libx264",
         "-threads",
@@ -237,7 +263,8 @@ def encode(path, background, effects, cue, actor, mouth, motion, *, opaque=False
     ]
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1280, 720)
     fixed_cover = (
-        opaque
+        not still
+        and opaque
         and len(mouth) > 1
         and any(op[0] == "cover" for op in effects)
         and not any(
@@ -245,7 +272,7 @@ def encode(path, background, effects, cue, actor, mouth, motion, *, opaque=False
         )
     )
     covered = None
-    with subprocess.Popen(command, stdin=subprocess.PIPE) as ff:
+    with _encoder(command, 1 if still else len(mouth)) as ff:
         for j, opening in enumerate(mouth):
             progress = j / max(1, len(mouth) - 1)
             motion.seek(j)
@@ -303,6 +330,8 @@ def encode(path, background, effects, cue, actor, mouth, motion, *, opaque=False
             actor.paint(c, j / FPS, beat, opening, progress)
             surface.flush()
             ff.stdin.write(surface.get_data())
+            if still:
+                break
         ff.stdin.close()
         if ff.wait():
             raise RuntimeError("FFmpeg could not encode the video cue")
