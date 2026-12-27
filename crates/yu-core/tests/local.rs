@@ -212,6 +212,15 @@ fn explicit_handler_and_binding_sugar_emit_the_same_entry() {
 }
 
 #[test]
+fn explicit_handler_label_does_not_bind_a_second_reference() {
+    let p = compile(r"&outer::run 7 (\&r -> { &r = 42; $r })").unwrap();
+    let short = compile("my $r = 7; &r = 42; $r").unwrap();
+    assert_eq!(p.image, short.image);
+    assert_eq!(p.initial, short.initial);
+    assert!(compile(r"&outer::run 7 (\&r -> $outer)").is_err());
+}
+
+#[test]
 fn reference_wrappers_recognize_equivalent_single_argument_calls() {
     for body in [
         "set (f (get()))",

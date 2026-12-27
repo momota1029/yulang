@@ -21,7 +21,7 @@ impl Scope<'_> {
                 K::MlArgument,
             ],
         )?;
-        let name = sigil(&receiver, '&')?;
+        sigil(&receiver, '&')?;
         let label = identifier(&method)?;
         if label != self.handler_name {
             return Err(error(&method, Cause::Unknown(label)));
@@ -31,9 +31,9 @@ impl Scope<'_> {
             return Err(unsupported(&fun));
         }
         let [param, body] = children(&fun, [K::Pattern, K::OperatorChain])?;
-        if sigil(&one(&param, K::IdentifierPattern)?, '&')? != name {
-            return Err(unsupported(&param));
-        }
+        // The receiver labels the handler. Only the lambda parameter
+        // binds the new reference in the body (§3c.6).
+        let name = sigil(&one(&param, K::IdentifierPattern)?, '&')?;
         Ok((name, argument(&start)?, body))
     }
 
