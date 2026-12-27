@@ -1,0 +1,6 @@
+{"profile": "graphics-after.cg", "insert": 564, "search_tree": 766, "grow": 648, "copies_all_edits": 141, "lookups": 766}
+{"profile": "graphics-before.cg", "grow": 2314, "insert": 1244, "search_tree": 11266, "copies_all_edits": 221, "lookups": 11266}
+{"profile": "graphics-first.cg", "copies_all_edits": 141, "grow": 648, "insert": 564, "search_tree": 686, "get_mut": 80, "lookups": 766}
+{"profile": "paths-after.cg", "insert": 627, "search_tree": 844, "grow": 706, "copies_all_edits": 156, "lookups": 844}
+{"profile": "paths-before.cg", "grow": 2397, "insert": 1307, "search_tree": 11577, "copies_all_edits": 236, "lookups": 11577}
+{"profile": "paths-first.cg", "grow": 706, "insert": 627, "search_tree": 764, "get_mut": 80, "copies_all_edits": 156, "lookups": 844}
