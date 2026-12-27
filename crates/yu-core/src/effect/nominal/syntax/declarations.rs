@@ -1,4 +1,7 @@
-use super::{Cause, Diagnostic, K, Node, children, error, identifier, one, tokens, unsupported};
+use super::{
+    Cause, Diagnostic, K, Node, children, error, identifier, identifier_text, one, tokens,
+    unsupported,
+};
 use super::{acts::Act, fields::Structure};
 use crate::effect::nominal::{Decl, Key};
 use std::{
@@ -461,27 +464,27 @@ impl Scope {
         base: &Node,
         tail: Option<&Node>,
     ) -> Result<Option<Key>, Diagnostic> {
-        let name = identifier(base)?;
+        let name = identifier_text(base)?;
         let Some(tail) = tail else {
             let found = self
                 .open
-                .get(&name)
-                .or_else(|| self.parent.as_ref()?.open.get(&name));
+                .get(name.as_ref())
+                .or_else(|| self.parent.as_ref()?.open.get(name.as_ref()));
             return match found {
                 None => Ok(None),
                 Some(Some(key)) => Ok(Some(*key)),
-                Some(None) => Err(error(base, Cause::Ambiguous(name))),
+                Some(None) => Err(error(base, Cause::Ambiguous(name.into_owned()))),
             };
         };
         let owner = self
             .owner(&name)
-            .ok_or_else(|| error(base, Cause::Unknown(name)))?;
-        let variant = identifier(tail)?;
+            .ok_or_else(|| error(base, Cause::Unknown(name.into_owned())))?;
+        let variant = identifier_text(tail)?;
         let tag = *self
             .def(owner)
             .tags
-            .get(&variant)
-            .ok_or_else(|| error(tail, Cause::Unknown(variant)))?;
+            .get(variant.as_ref())
+            .ok_or_else(|| error(tail, Cause::Unknown(variant.into_owned())))?;
         Ok(Some(Key { owner, tag }))
     }
 

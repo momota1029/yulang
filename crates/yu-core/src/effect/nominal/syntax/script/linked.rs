@@ -93,11 +93,12 @@ impl<'link> Driver<'link> {
     // The enum that the head of a written type names, and the number of
     // nodes that its path takes.
     pub(super) fn annotated_enum(&self, ty: &Node) -> Option<(usize, usize)> {
-        let mut name = identifier(ty).ok()?;
+        let mut name = identifier_text(ty).ok()?;
         let mut length = 0;
         for tail in ty.children().filter(|n| n.kind() == K::TypePathTail) {
-            name.push_str("::");
-            name.push_str(&identifier(&tail).ok()?);
+            let path = name.to_mut();
+            path.push_str("::");
+            path.push_str(&identifier_text(&tail).ok()?);
             length += 1;
         }
         Some((self.types_at(ty).owner(&name)?, length))
@@ -401,7 +402,7 @@ impl<'link> Driver<'link> {
 
     /// The structure that a type without arguments names.
     pub(super) fn declared_structure(&self, ty: &Node) -> Option<String> {
-        let name = identifier(ty).ok()?;
+        let name = identifier_text(ty).ok()?;
         let owner = self.annotated_layout(ty, &name);
         self.attached
             .layouts

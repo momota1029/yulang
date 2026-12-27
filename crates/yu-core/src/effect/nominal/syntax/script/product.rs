@@ -202,7 +202,7 @@ impl Driver<'_> {
                 }
                 self.types_at(&component)
                     .aliases
-                    .primitive_at(&component, &identifier(&component).ok()?)
+                    .primitive_at(&component, &identifier_text(&component).ok()?)
             })
             .collect::<Option<Vec<_>>>()?;
         Some(Some((value, bases.into())))
@@ -221,7 +221,7 @@ impl Driver<'_> {
         let center = self
             .types_at(&value)
             .aliases
-            .primitive_at(&value, &identifier(&value).ok()?)?;
+            .primitive_at(&value, &identifier_text(&value).ok()?)?;
         Some((key, center))
     }
 
@@ -244,7 +244,7 @@ impl Driver<'_> {
         {
             return None;
         }
-        let name = identifier(ty).ok()?;
+        let name = identifier_text(ty).ok()?;
         let mut parts = ty.children().peekable();
         if after_result_row {
             if !has_tokens(ty, [K::Identifier]) {
@@ -255,10 +255,12 @@ impl Driver<'_> {
         let imported = self.link.is_some_and(|link| link.reference_annotation(ty));
         if let Some(first) = parts.next_if(|part| part.kind() == K::TypePathTail) {
             let tails = std::iter::from_fn(|| parts.next_if(|part| part.kind() == K::TypePathTail));
-            let (module, last) = linked::member(name, first, tails).ok()?;
+            let (module, last) = linked::member(name.into_owned(), first, tails).ok()?;
             if !imported
                 && (self.link.is_some_and(|link| link.shadows_standard_type(ty))
-                    || !self.lib.reference_export(&module, &identifier(&last).ok()?))
+                    || !self
+                        .lib
+                        .reference_export(&module, &identifier_text(&last).ok()?))
             {
                 return None;
             }
@@ -1542,7 +1544,7 @@ impl Driver<'_> {
         header: bool,
     ) -> Check<Data> {
         if matches!(arg, Data::Never(_))
-            || identifier(ty).as_deref() == Ok("_")
+            || identifier_text(ty).as_deref() == Ok("_")
             || self.types_at(ty).top_annotation(ty)
         {
             return Ok(arg);

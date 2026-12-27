@@ -522,7 +522,7 @@ impl Driver<'_> {
             let target = self
                 .types
                 .aliases
-                .primitive_at(&ty, &identifier(&ty)?)
+                .primitive_at(&ty, &identifier_text(&ty)?)
                 .ok_or_else(|| unsupported(&ty))?;
             result.push(self.pin_list(i, target, site)?);
         }
@@ -558,7 +558,7 @@ fn annotation(
 ) -> Check<RowShape> {
     // A hole fixes neither the type nor the physical width of its
     // component. Retain any actual product, including all nested columns.
-    if ty.first_child().is_none() && identifier(ty).as_deref() == Ok("_") {
+    if ty.first_child().is_none() && identifier_text(ty).as_deref() == Ok("_") {
         let shape = given.cloned().unwrap_or(RowShape::Leaf);
         for _ in 0..shape.width() {
             fields.push(None);
@@ -611,7 +611,7 @@ fn annotation(
         seen.pop();
         return result;
     }
-    let label = identifier(ty)?;
+    let label = identifier_text(ty)?;
     if ty.first_child().is_some()
         && let Some(arg) = d.option_column_argument(ty)
     {
@@ -652,8 +652,8 @@ fn annotation(
     let name = if let Some(owner) = linked {
         owner.to_owned()
     } else if let Some(path) = parts.next() {
-        let (module, leaf) = linked::member(label, path, parts)?;
-        format!("{module}::{}", identifier(&leaf)?)
+        let (module, leaf) = linked::member(label.into_owned(), path, parts)?;
+        format!("{module}::{}", identifier_text(&leaf)?)
     } else {
         d.annotated_layout(ty, &label).to_owned()
     };

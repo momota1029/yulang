@@ -589,6 +589,13 @@ fn plain_identifier(node: &Node) -> Option<&str> {
 }
 
 fn identifier(node: &Node) -> Result<String, Diagnostic> {
+    identifier_text(node).map(std::borrow::Cow::into_owned)
+}
+
+// Lookups can borrow even a name surrounded by punctuation. Mutable
+// trees and names taken from a temporary parent need an owned spelling.
+fn identifier_text(node: &Node) -> Result<std::borrow::Cow<'_, str>, Diagnostic> {
+    use std::borrow::Cow;
     let green = node.green();
     if node.kind() == K::PathTail
         && green.text_len() == 0.into()
@@ -610,13 +617,35 @@ fn identifier(node: &Node) -> Result<String, Diagnostic> {
             Some(K::YmStrongMarker) => return Ok("strong".into()),
             Some(K::YmInlineLink) => return Ok("inline_link".into()),
             Some(K::YmFenceMarker) => return Ok("code_block".into()),
-            Some(K::Colon) => return identifier(&node.parent().ok_or_else(|| unsupported(node))?),
+            Some(K::Colon) => {
+                return identifier(&node.parent().ok_or_else(|| unsupported(node))?)
+                    .map(Cow::Owned);
+            }
             _ => {}
         }
     }
-    identifier_token(&green, node.kind())
-        .map(str::to_owned)
-        .ok_or_else(|| unsupported(node))
+    match green {
+        Cow::Borrowed(green) => identifier_token(green, node.kind()).map(Cow::Borrowed),
+        Cow::Owned(green) => {
+            identifier_token(&green, node.kind()).map(|s| Cow::Owned(s.to_owned()))
+        }
+    }
+    .ok_or_else(|| unsupported(node))
+}
+
+#[test]
+fn identifier_readers_preserve_names_across_cursor_kinds() {
+    use std::borrow::Cow;
+    let mut builder = rowan::GreenNodeBuilder::new();
+    builder.start_node(K::IdentifierExpression.into());
+    builder.token(K::Identifier.into(), "名前");
+    builder.finish_node();
+    let node = Node::new_root(builder.finish());
+    assert!(matches!(identifier_text(&node), Ok(Cow::Borrowed("名前"))));
+    let editable = node.clone_for_update();
+    let name = identifier_text(&editable).unwrap();
+    assert!(matches!(name, Cow::Owned(_)));
+    assert_eq!(name, identifier(&node).unwrap());
 }
 
 // Unlike plain_identifier, punctuation may surround the single name.
