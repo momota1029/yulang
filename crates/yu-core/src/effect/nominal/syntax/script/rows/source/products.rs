@@ -440,7 +440,11 @@ fn columns(
         if col.optional {
             g.optional.entry(id).or_default().insert(key.clone());
         }
-        let item = if let Some((key, path)) = col.open() {
+        let item = if col.top() {
+            let port = g.port();
+            g.annotate_top(port);
+            port
+        } else if let Some((key, path)) = col.open() {
             let input = provided || matches!(mode, Mode::Annotation { input: true });
             let leaf = g.header_variable(&mut callbacks.values, key.map(str::to_owned), input)?;
             if path.is_empty() {

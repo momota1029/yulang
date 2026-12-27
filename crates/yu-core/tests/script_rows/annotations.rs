@@ -754,3 +754,133 @@ act query:
         assert!(lib.compile_script(source.into()).is_err(), "{source}");
     }
 }
+
+#[test]
+fn explicit_any_accepts_every_shape_and_hides_its_source() {
+    let src = r#"our pass(x:any) = x
+our ignore(x:any) = 3
+our hide():any = (1,true)
+our use_it() = pass "hello"
+pass true
+pass (1,2)
+ignore {x:3,}
+ignore (\x -> x)
+hide()
+use_it()"#;
+    check(
+        src,
+        &[
+            ("pass", "any -> any"),
+            ("ignore", "any -> int"),
+            ("hide", "() -> any"),
+            ("use_it", "() -> any"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["true", "(1, 2)", "3", "3", "(1, true)", r#""hello""#]
+    );
+}
+
+#[test]
+fn explicit_any_cannot_be_narrowed_in_unused_bodies_or_after_reopening() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "our wrong(x:any):int=x",
+        "our wrong(x:any)=if x: 1 else: 0",
+        "our wrong(x:any)=x 1",
+        "our wrong(x:any)=x.foo",
+        "our wrong(x:any)=x.0",
+        "our wrong(x:any)=x[0]",
+        "our wrong(x:any)=x+x",
+        "our wrong(x:any)=x==x",
+        "our wrong(x:any)=x<x",
+        "our wrong(x:any)=say x",
+        "our wrong(x:{v:any}):bool=x.v",
+        "our wrong(x:[_] any):int=x",
+        "our hidden():any=1\nour wrong()=hidden() 3",
+        "our wrap(x:any)=[x]\nmy bad:list int=wrap 1",
+        "our wrap(x:list any)=x\nmy xs:list int=[1]\nwrap xs",
+        "our wrong():int=1 as any",
+        "our pass(x:any)=x\nour wrong():int=pass 1",
+        "our hide():any=true\nmy n:bool=hide()",
+        "my n:any=3\nmy m:int=n",
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn explicit_any_survives_joins_fields_and_list_reads() {
+    let src = r#"our branch(b:bool,x:any)=if b: x else: (1,true)
+our read(r:{v:any})=r.v
+our head(xs:list any)=xs[0]
+our opaque()=1 as any
+branch false 3
+read {v:"text",}
+head [1,2]
+opaque()"#;
+    check(
+        src,
+        &[
+            ("branch", "bool -> any -> any"),
+            ("read", "{v: any} -> any"),
+            ("head", "list any -> any"),
+            ("opaque", "() -> any"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(1, true)", r#""text""#, "1", "1"]
+    );
+}
+
+#[test]
+fn explicit_any_keeps_the_argument_computation_and_return_row() {
+    let src = "our give(x:[_] any)=x
+our ignore(x:[_] any)=4
+our wrap(v:any):[] any=v
+give {say 1; 3}
+ignore {say 2; 5}
+wrap false";
+    check(
+        src,
+        &[
+            ("give", "any ['r[_]] -> ['r] any"),
+            ("ignore", "any ['r[_]] -> int"),
+            ("wrap", "any -> any"),
+        ],
+    );
+    let mut out = Vec::new();
+    assert_eq!(
+        compile(src).run(&mut out, 128).unwrap(),
+        ["3", "4", "false"]
+    );
+    assert_eq!(out, b"1\n");
+}
+
+#[test]
+fn explicit_any_respects_shadowing_and_junction_values() {
+    check(
+        "type any = int\nour f(x:any)=x\nf 2",
+        &[("f", "int -> int")],
+    );
+    for src in [
+        "type any = int\nour f(x:any)=x\nf true",
+        "enum any = hi\nour f(x:any)=x\nf 1",
+    ] {
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(src.into())
+                .is_err(),
+            "{src}"
+        );
+    }
+    let src = "our pick(x:any)=if any [true,false]: x else: 1\npick 3";
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["3"]);
+}

@@ -362,6 +362,17 @@ impl Scope {
         }
     }
 
+    // Type names and junction values live in separate namespaces. A
+    // local nominal type or scalar alias still takes precedence (§4.1).
+    pub(super) fn top_annotation(&self, ty: &Node) -> bool {
+        if !super::spellings(&ty.green()).eq([(K::Identifier, "any")])
+            || ty.children().any(|part| part.kind() != K::BracketRow)
+        {
+            return false;
+        }
+        !self.declared_type("any") && !self.aliases.contains_at(ty, "any")
+    }
+
     pub(super) fn declared_type(&self, name: &str) -> bool {
         self.owners.contains_key(name)
             || self.structures.contains_key(name)

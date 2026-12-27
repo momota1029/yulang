@@ -1221,6 +1221,7 @@ impl Driver<'_> {
         let green = ty.green();
         let bare = green.children().all(|c| c.into_node().is_none());
         if matches!(arg, Data::Never(_))
+            || (bare && self.types_at(ty).top_annotation(ty))
             || (header && bare && parameter_variable(ty).is_some())
             || (bare
                 && spellings(&green)
@@ -1395,6 +1396,11 @@ impl Driver<'_> {
             && let Ok(item) = one(&apply, K::TypeExpression)
         {
             if let Ok(center) = lists::ungroup_element(item.clone()) {
+                // Invariance is checked by the two center flows. No
+                // scalar conversion represents the element type any.
+                if self.types_at(&center).top_annotation(&center) {
+                    return Ok(arg);
+                }
                 if let Some(tags) = symbols::annotation(&center) {
                     return self.demand_symbol_list(arg, &tags, site, None);
                 }
@@ -1535,7 +1541,10 @@ impl Driver<'_> {
         site: &Node,
         header: bool,
     ) -> Check<Data> {
-        if matches!(arg, Data::Never(_)) || identifier(ty).as_deref() == Ok("_") {
+        if matches!(arg, Data::Never(_))
+            || identifier(ty).as_deref() == Ok("_")
+            || self.types_at(ty).top_annotation(ty)
+        {
             return Ok(arg);
         }
         if let Data::Choice(i) = arg {

@@ -97,7 +97,7 @@ impl Uses {
                 self.position(&[*center]);
                 self.visit(item);
             }
-            Ty::Packed(_) => (),
+            Ty::Top | Ty::Packed(_) => (),
             Ty::Enum(_, item) => self.visit(item),
             Ty::Union(parts) => {
                 for part in parts {

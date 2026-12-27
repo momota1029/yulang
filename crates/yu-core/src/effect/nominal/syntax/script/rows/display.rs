@@ -433,6 +433,7 @@ impl Names {
     fn observe(&mut self, t: &Ty) {
         match t {
             Ty::Arrow(..) => self.observe_arrows(t),
+            Ty::Top => (),
             Ty::Output(ids, _) => self.live.extend(ids),
             Ty::Packed(_) => (),
             Ty::Enum(head, item) => {
@@ -933,6 +934,7 @@ impl Names {
                     format!("{{{text}}}")
                 }
             }
+            Ty::Top => "any".into(),
             Ty::Input(i, upper) => match (self.live.contains(i), upper) {
                 (true, None) => self.value(*i),
                 (true, Some(b)) => format!("({} & {})", self.value(*i), b),

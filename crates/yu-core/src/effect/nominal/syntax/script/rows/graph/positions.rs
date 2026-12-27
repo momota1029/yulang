@@ -66,9 +66,7 @@ impl Graph {
     }
 
     pub(in super::super) fn unknown_tuple(&self, input: Id) -> bool {
-        self.free_leaf(input)
-            && !self.ports[input].annotated
-            && self.receiver_bound(input) == Bound::NEVER
+        self.unconstrained(input) && !self.ports[input].annotated
     }
 
     fn supplied_tuple_width(&self, input: Id, budget: &mut usize) -> Option<usize> {

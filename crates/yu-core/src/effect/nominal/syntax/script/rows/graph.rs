@@ -91,6 +91,9 @@ struct Port {
     // An arrow of the same shape alone is insufficient evidence.
     block_document: bool,
     annotated: bool,
+    // §4.1. A top lower bound includes functions and products. It
+    // cannot be represented by a union of all scalar atoms.
+    top: bool,
     // This is the written, resolved result cap, not an inferred demand.
     written_scalar_result: Option<Bound>,
     // A Div output is a producer even before its dictionary is known.
@@ -251,6 +254,7 @@ pub(super) struct Graph {
     #[cfg(test)]
     upper_uses: upper_probe::Inputs,
     ports: ports::Ports<Port>,
+    has_top: bool,
     // A speculative solve normally only reads the source witnesses.
     // Keep the propagated demands and all mutable constraints per graph.
     origins: sites::SiteTable<origins::Sites>,
@@ -625,6 +629,10 @@ impl Graph {
     pub fn join_values(&mut self, left: Id, right: Id) -> Id {
         let out = self.port();
         self.branches(out, [left, right]);
+        if self.ports[left].top || self.ports[right].top {
+            self.annotate_top(out);
+            return out;
+        }
         if self.is_block_document(left) && self.is_block_document(right) {
             self.mark_block_document(out);
         }
@@ -684,7 +692,8 @@ impl Graph {
             return Some(!product::tuple(fields));
         }
         let p = &self.ports[id];
-        if p.arrow.is_some()
+        if p.top
+            || p.arrow.is_some()
             || p.upper.is_some()
             || p.lower != Bound::default()
             || self.lists.contains_key(&id)
@@ -709,7 +718,7 @@ impl Graph {
     }
 
     pub fn unconstrained(&self, id: Id) -> bool {
-        self.leaf(id) && self.ports[id].upper.is_none() && self.receiver_bound(id) == Bound::NEVER
+        !self.ports[id].top && self.free_leaf(id) && self.receiver_bound(id) == Bound::NEVER
     }
 
     pub fn require(&mut self, i: Id, b: Bound) {
@@ -925,6 +934,12 @@ impl Graph {
         cap
     }
 
+    pub(super) fn annotate_top(&mut self, id: Id) {
+        self.has_top = true;
+        self.ports[id].top = true;
+        self.ports[id].annotated = true;
+    }
+
     pub fn callable(&mut self, i: Id) -> Arrow {
         self.ports[i].needs_arrow = true;
         self.materialize(i)
@@ -958,7 +973,9 @@ impl Graph {
     }
 
     pub fn flow(&mut self, from: Id, to: Id) {
-        if from != to {
+        // T ≤ any needs no shape equation. Evaluation and latent rows
+        // still belong to the expression supplying the value.
+        if from != to && !self.ports[to].top {
             self.pending.push_back((from, to));
         }
     }
@@ -1273,6 +1290,9 @@ impl Graph {
         {
             self.projections.push(root);
         }
+        if self.has_top && !self.propagate_top() {
+            return Some(false);
+        }
         if !self.resolve_operators()? {
             return Some(false);
         }
@@ -1562,6 +1582,35 @@ impl Graph {
         self.annotate_variant(id, head, item);
     }
 
+    // A positive top absorbs every other branch of a join. Propagate it
+    // through solved value edges before selecting dictionaries. A closed
+    // top cannot acquire an indexed view or an inferred role parameter.
+    fn propagate_top(&mut self) -> bool {
+        let next = representations::transpose(self);
+        let mut work: Vec<_> = self
+            .ports
+            .iter()
+            .enumerate()
+            .filter_map(|(id, p)| p.top.then_some(id))
+            .collect();
+        while let Some(id) = work.pop() {
+            if !self.free_leaf(id) {
+                return false;
+            }
+            for &to in &next[id] {
+                if !self.ports[to].top {
+                    self.ports[to].top = true;
+                    work.push(to);
+                }
+            }
+        }
+        let top = |id: Id| self.ports[id].top;
+        !self.operators.iter().any(|&(id, ..)| top(id))
+            && !self.comparisons.iter().any(|&(a, b, _)| top(a) || top(b))
+            && !self.displays.iter().any(|&(id, _)| top(id))
+            && !self.elements.iter().any(|&(id, ..)| top(id))
+    }
+
     fn solve_bounds(&mut self) -> Option<bool> {
         self.propagate_upper_bounds();
         if self.families.is_none() {
@@ -1633,7 +1682,7 @@ impl Graph {
             return Some(false);
         }
         for (id, p) in self.ports.iter().enumerate() {
-            if !p.accepts_lower() {
+            if (p.top && p.upper.is_some()) || !p.accepts_lower() {
                 self.failed_bound = self.bound_failure(id);
                 if p.list_pin {
                     self.product_error = Some(ProductError::Type);

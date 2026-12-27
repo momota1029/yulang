@@ -363,6 +363,9 @@ impl Requirement {
 
 #[derive(Debug)]
 enum Ty {
+    // A positive top is a producer. In negative position an unrestricted
+    // input remains Input(_, None), with no dependency in the result.
+    Top,
     Input(Id, Option<Bound>),
     Output(Vec<Id>, Bound),
     Union(Vec<Ty>),
@@ -1325,6 +1328,11 @@ impl Instance<'_> {
                         });
                 }
                 actual
+            }
+            Ty::Top => {
+                let id = g.port();
+                g.annotate_top(id);
+                id
             }
             Ty::Input(i, upper) => {
                 let id = self.value(g, *i);

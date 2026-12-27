@@ -58,6 +58,12 @@ impl Driver<'_> {
     fn argument_contract(&self, ann: &Node) -> Check<(Permission, Argument)> {
         let ty = one(ann, K::TypeExpression)?;
         if let Some(row) = rows::annotation(&ty)
+            && self.types_at(&ty).top_annotation(&ty)
+        {
+            // The body sees top, but forcing still checks the written row.
+            return Ok((self.effects.catalog.permission(&row)?, Argument::Port(None)));
+        }
+        if let Some(row) = rows::annotation(&ty)
             && let Some(group) = row.next_sibling()
             && group.kind() == K::ParenthesizedTypeGroup
             && group.first_child().is_some()

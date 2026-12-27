@@ -25,6 +25,7 @@ enum ProductContext<'a, 'd> {
 }
 
 enum ColumnType {
+    Top,
     Open(Option<String>, Box<[product::Collection]>),
     Headers,
     Range,
@@ -49,7 +50,9 @@ impl Column {
             .then(|| product::transparent_type_group(&node, false))
             .flatten();
         let shape = inner.as_ref().unwrap_or(&node);
-        let ty = if matches!(context, ProductContext::Value | ProductContext::Header(_))
+        let ty = if ordinary && types.top_annotation(shape) {
+            ColumnType::Top
+        } else if matches!(context, ProductContext::Value | ProductContext::Header(_))
             && let Some(name) = product::open_argument(shape)
             && (name.is_none() || matches!(context, ProductContext::Header(_)))
         {
@@ -90,6 +93,10 @@ impl Column {
             }
         };
         Ok(Self { node, ty, optional })
+    }
+
+    pub(in super::super) fn top(&self) -> bool {
+        matches!(self.ty, ColumnType::Top)
     }
 
     pub(in super::super) fn open(&self) -> Option<(Option<&str>, &[product::Collection])> {
@@ -140,6 +147,7 @@ impl Column {
         caller: Option<&Env>,
     ) -> Check<Data> {
         match &self.ty {
+            ColumnType::Top => Ok(value),
             ColumnType::Open(_, path) if path.is_empty() => Ok(value),
             ColumnType::Open(_, path) => d.checked_collection(value, path, site),
             ColumnType::Tags(tags) => d.symbol_argument(value, tags, site, caller),
@@ -175,7 +183,7 @@ impl Column {
     // tag sets have no canonical padding value.
     fn lacks_padding(&self) -> bool {
         match &self.ty {
-            ColumnType::Tags(_) | ColumnType::Open(..) => true,
+            ColumnType::Top | ColumnType::Tags(_) | ColumnType::Open(..) => true,
             ColumnType::Nested(p) => match p.as_ref() {
                 Payload::Tuple(fields) => fields.iter().any(Column::lacks_padding),
                 Payload::Record(fields) => fields.iter().any(|(_, t)| t.lacks_padding()),

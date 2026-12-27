@@ -355,6 +355,7 @@ impl Ty {
         let mut bound = Bound::NEVER;
         for part in parts {
             match part {
+                Ty::Top => return Ty::Top,
                 Ty::Output(ids, b) => {
                     vars.extend(ids);
                     bound = bound.join(b);

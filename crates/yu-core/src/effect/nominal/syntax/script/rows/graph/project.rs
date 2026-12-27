@@ -16,7 +16,7 @@ impl Graph {
         let mut values: Vec<_> = self
             .ports
             .iter()
-            .map(|p| p.lower != Bound::default())
+            .map(|p| p.top || p.lower != Bound::default())
             .collect();
         let mut tails = vec![false; self.rows.len()];
         self.family_roots(|i| values[i] = true);
@@ -470,7 +470,7 @@ impl Boundary {
     fn displays(&mut self, g: &Graph, left: &mut usize) -> Option<Vec<FormatRequirement>> {
         fn open(t: &Ty) -> bool {
             match t {
-                Ty::Packed(_) => false,
+                Ty::Top | Ty::Packed(_) => false,
                 Ty::Output(ids, _) => !ids.is_empty(),
                 Ty::List(_, item, _, _) | Ty::Enum(_, item) => open(item),
                 Ty::Union(parts) => parts.iter().any(open),
@@ -1141,7 +1141,9 @@ impl Boundary {
 
     fn read_open(&self, g: &Graph, i: Id, pos: bool) -> Ty {
         let p = &g.ports[i];
-        let ty = if let Some(a) = p.arrow {
+        let ty = if pos && p.top {
+            Ty::Top
+        } else if let Some(a) = p.arrow {
             let mut arguments = Box::default();
             let result = if pos {
                 if let Some(&action) = g.computations.get(&a.input) {

@@ -1299,6 +1299,8 @@ fn annotate_scoped(
         // Nested and recursive fields do not fit the scalar-only closed_structure
         // path. Their storage constrains the caller even without casts.
         g.annotate_structure(d, id, &term)?;
+    } else if d.types_at(ty).top_annotation(ty) {
+        g.annotate_top(id);
     } else if matches!(site, ValueSite::Result) && explicit_bottom_result(d, ty) {
         // §4.1. Only after ordinary alias and nominal resolution, put
         // the written bottom cap on the final result. The absence of
