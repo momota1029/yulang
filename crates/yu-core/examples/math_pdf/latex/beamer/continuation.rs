@@ -283,6 +283,15 @@ pub(super) fn write(
                 side = "l";
                 state.active = true;
                 writeln!(paper.body, "\\begin{{column}}{{{}}}", column_width(p)?).unwrap();
+                // A column starts in horizontal mode (\leavevmode). Its
+                // first paragraph marker opens the text, an empty line
+                // here would insert an extra row above a top-aligned item.
+                if let [first, rest @ ..] = tail
+                    && first.kind == "paragraph"
+                {
+                    body = rest;
+                    continue;
+                }
             }
             "columns-end" => {
                 let state = columns
@@ -469,6 +478,14 @@ pub(super) fn write(
                     paper.body.push('\n');
                 }
                 after_display = false;
+            }
+            "drawing" | "sketch" => {
+                // The slide font is in TeX points. Use the same physical
+                // unit as the PDF painter, without the list glue introduced
+                // by a center environment in a top-aligned column.
+                let unit = f64::from(current) * 72. / 72.27;
+                let picture = super::panels::render_article(p.kind, &p.text, unit)?;
+                writeln!(paper.body, "{picture}").unwrap();
             }
             "display" => {
                 let text = super::super::display::render_as(&p.text, &mut paper.index, true)?;

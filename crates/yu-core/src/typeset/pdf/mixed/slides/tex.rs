@@ -70,6 +70,13 @@ fn sans_design(pt: f32) -> usize {
 
 const SANS: [usize; 5] = [14, 9, 10, 8, 11];
 
+impl SlideFonts {
+    /// Use the same optical design as upright Beamer body text.
+    pub fn sans(self, points: f32) -> Option<usize> {
+        self.extra.then(|| SANS[sans_design(points)])
+    }
+}
+
 impl Format {
     pub(in super::super) fn roman(&self) -> bool {
         matches!(self.heading, Some(Heading::Roman(_)))

@@ -844,8 +844,28 @@ impl Scene {
                     Paragraph::grid(super::panels::grid(spec).map_err(fail)?, face, size)
                 } else {
                     let (w, up, down, leaves, item) = if kind == "drawing" {
+                        let stock_sans = slide_formats.last().is_some_and(|(index, spec, _)| {
+                            *index == paragraphs.len()
+                                && matches!(
+                                    spec.split_whitespace().next(),
+                                    Some("ja" | "ptex-ja" | "medium-ja" | "mincho-ja")
+                                )
+                        });
                         let drawing = Drawing::read(spec, limit - scene.leaves, |label, bounds| {
                             scene.has_drawing_text = true;
+                            // A diagram may be the only text in a column.
+                            // Use the slide's Latin face when its ink fits
+                            // the panel. An explicit face still takes priority.
+                            if stock_sans
+                                && face == 0
+                                && label.text.is_ascii()
+                                && let Some(slot) =
+                                    fonts.sans(label.size as f32 * size.unwrap_or(10.) / 1000.)
+                                && let Ok(shaped) =
+                                    label.shape(bounds, slot, bodies, &mut label_shapers)
+                            {
+                                return Ok(shaped);
+                            }
                             // A theme can select a Japanese face even on a
                             // drawing-only frame. Keep Latin-only labels and
                             // explicit faces. If a fallback symbol is missing

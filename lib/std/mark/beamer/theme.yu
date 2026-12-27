@@ -1124,7 +1124,10 @@ my default_frame(t:design,s:frame_state,title:phrase,body:rows) =
         if p.kind == "statement-end" and p.target.family == "layout":
             my (marker,prefix,_) = builtin::str_partition p.target.name "cell "
             if marker and prefix == "" and not (p.target.level == 1 and (p.target.name == "cell auto" or p.target.name == "cell auto:stack" or p.target.name == "cell left:stack" or p.target.name == "cell right:stack" or p.target.name == "cell center:stack")): &structured = false
-        if p.kind == "column" or p.kind == "slide-flow" or p.kind == "slide-pause" or p.kind == "slide-image" or p.kind == "place-start" or p.kind == "label-start" or p.kind == "drawing" or p.kind == "graphic" or p.kind == "rounded" or p.kind == "font-size": &structured = false
+        if p.kind == "column" or p.kind == "slide-flow" or p.kind == "slide-pause" or p.kind == "slide-image" or p.kind == "place-start" or p.kind == "label-start" or p.kind == "rounded" or p.kind == "font-size": &structured = false
+        // Stock Boadilla uses actual Beamer columns for pictures too.
+        // Flattening one picture would discard its siblings' widths.
+        if not t.theme.boadilla and (p.kind == "drawing" or p.kind == "graphic"): &structured = false
         if p.kind == "list-label" and p.target.family == "explicit": &flow = true
         if p.kind == "drawing" or p.kind == "graphic" or p.kind == "slide-flow": &flow = true
         if p.kind == "stretch" or p.kind == "skip" or p.kind == "font-size" or p.kind == "subtitle-start" or p.kind == "display": &flow = true
