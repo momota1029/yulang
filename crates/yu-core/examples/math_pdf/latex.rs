@@ -44,7 +44,7 @@ pub(super) fn with_media(
     media: Dimensions,
     displays: &[(&str, Option<f32>)],
 ) -> Tex {
-    with_labels(input, slides, media, displays, &[])
+    with_labels(input, slides, media, displays, &[], &[])
 }
 
 pub(super) fn with_labels(
@@ -53,6 +53,7 @@ pub(super) fn with_labels(
     media: Dimensions,
     displays: &[(&str, Option<f32>)],
     labels: &[(String, String)],
+    aliases: &[(String, String)],
 ) -> Tex {
     let mut spans = parse(input)?;
     listing::prepare(&mut spans);
@@ -92,7 +93,7 @@ pub(super) fn with_labels(
         media,
         ..Default::default()
     };
-    paper.index.source_keys = labels::keys(labels);
+    paper.index.source_keys = labels::keys(labels, aliases);
     let mut layout = assemble_output(&mut paper, &mut spans, displays)?;
     // The author may have added labels since migration. Only the actual
     // document branch knows all destinations, including individual math
@@ -328,7 +329,7 @@ struct Index {
     listings: Vec<String>,
     class_front: bool,
     labels: BTreeMap<String, (String, String)>,
-    source_keys: labels::Keys,
+    source_keys: Arc<labels::Keys>,
     references: Vec<(String, String)>,
     books: BTreeMap<String, Tex>,
     work_order: Vec<String>,
@@ -354,7 +355,7 @@ impl Index {
         {
             return Err(format!("duplicate label {name:?}"));
         }
-        Ok(format!(r"\label{{{}}}", self.label_key(name)))
+        Ok(self.label_commands(name, family))
     }
     fn reference(&mut self, s: &Span) -> Tex {
         let (name, family) = if s.kind == "auto-ref" {
@@ -2069,6 +2070,7 @@ impl Paper {
         if !self.index.listings.is_empty() {
             out.push_str(listing::PREAMBLE);
         }
+        self.index.alias_preamble(&mut out);
         self.index.external_labels(&mut out);
         if slides.is_some() && !self.front.is_empty() {
             out.push_str(&self.index.resolve(&self.front, ja)?);

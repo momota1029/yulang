@@ -30,7 +30,7 @@ pub(crate) fn latex(entry: &Path, files: &HashMap<PathBuf, Arc<str>>) -> Result<
             }
         })?;
 
-    print(script, entry, files, &[], &[], &[])
+    print(script, entry, files, &[], &[], &[], &[])
 }
 
 pub(super) fn print(
@@ -40,6 +40,7 @@ pub(super) fn print(
     slides: &[latex::Placed<'_>],
     displays: &[(&str, Option<f32>)],
     labels: &[(String, String)],
+    aliases: &[(String, String)],
 ) -> Result<String, Problem> {
     // Keep say output separate. The suggested name is visible to the writer,
     // but a returned path never authorizes a file write here.
@@ -88,7 +89,7 @@ pub(super) fn print(
         .map(|data| super::scene::graphic::dimensions(data))
         .unwrap_or_default();
     if !labels.is_empty() {
-        latex::with_labels(source, slides, media, displays, labels)
+        latex::with_labels(source, slides, media, displays, labels, aliases)
     } else if !displays.is_empty() || !media.is_empty() {
         latex::with_media(source, slides, media, displays)
     } else if slides.is_empty() {

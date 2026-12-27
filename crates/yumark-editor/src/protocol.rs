@@ -98,6 +98,10 @@ pub enum Request {
         /// Optional (Yumark target, original TeX key) pairs from the source map.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         labels: Vec<(String, String)>,
+        /// Extra (alias, primary key) pairs. A source can have several
+        /// names for the same numbered object.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        label_aliases: Vec<(String, String)>,
     },
     Pdf {
         revision: u64,

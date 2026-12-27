@@ -3,26 +3,35 @@
 use super::{Index, text::label_key};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fmt::Write,
     sync::Arc,
 };
 
-pub(super) type Keys = Arc<BTreeMap<String, String>>;
+#[derive(Clone)]
+pub(super) struct Destination {
+    original: String,
+    aliases: BTreeSet<String>,
+}
+pub(super) type Keys = BTreeMap<String, Destination>;
 
-pub(super) fn keys(pairs: &[(String, String)]) -> Keys {
+fn safe(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 200 && s != "-" && label_key(s) == s
+}
+
+// Discard both sides of an ambiguous choice. An identical pair can
+// occur twice when a group and its final row share a label.
+pub(super) fn keys(pairs: &[(String, String)], aliases: &[(String, String)]) -> Arc<Keys> {
     let mut originals = BTreeMap::new();
     let mut targets = BTreeMap::new();
     let mut ambiguous = BTreeSet::new();
     for (target, original) in pairs {
-        if target.is_empty()
-            || target.len() > 96
-            || !target
+        let handle = !target.is_empty()
+            && target.len() <= 96
+            && target
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            || original.is_empty()
-            || original.len() > 128
-            || original == "-"
-            || label_key(original) != *original
-        {
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        let point = target.strip_prefix("point-") == Some(original);
+        if !(handle || point) || !safe(original) {
             continue;
         }
         if targets
@@ -37,26 +46,87 @@ pub(super) fn keys(pairs: &[(String, String)]) -> Keys {
             ambiguous.extend([other, target]);
         }
     }
-    Arc::new(
-        targets
-            .into_iter()
-            .filter(|(target, original)| target != original && !ambiguous.contains(target))
-            .map(|(target, original)| (target.clone(), original.clone()))
-            .collect(),
-    )
+    let mut keys: Keys = targets
+        .into_iter()
+        .filter(|(target, _)| !ambiguous.contains(target))
+        .map(|(target, original)| {
+            (
+                target.clone(),
+                Destination {
+                    original: original.clone(),
+                    aliases: BTreeSet::new(),
+                },
+            )
+        })
+        .collect();
+    let mut unique = BTreeMap::new();
+    for (alias, primary) in aliases {
+        if safe(alias) && !originals.contains_key(alias) {
+            unique
+                .entry(alias)
+                .and_modify(|seen| {
+                    if *seen != Some(primary) {
+                        *seen = None;
+                    }
+                })
+                .or_insert(Some(primary));
+        }
+    }
+    for (alias, primary) in unique {
+        if let Some(key) = primary.and_then(|p| originals.get(p))
+            && let Some(dest) = keys.get_mut(*key)
+        {
+            dest.aliases.insert(alias.clone());
+        }
+    }
+    Arc::new(keys)
 }
 
 impl Index {
     pub(super) fn source_name<'a>(&'a self, name: &'a str) -> &'a str {
-        self.source_keys.get(name).map_or(name, String::as_str)
+        self.source_keys.get(name).map_or(name, |d| &d.original)
     }
     pub(super) fn label_key(&self, name: &str) -> String {
         label_key(self.source_name(name))
     }
 
+    pub(super) fn label_commands(&self, name: &str, family: &str) -> String {
+        let mut result = format!(r"\label{{{}}}", self.label_key(name));
+        let cmd = if family == "equation" {
+            "alsoLabel"
+        } else {
+            "label"
+        };
+        if let Some(dest) = self.source_keys.get(name) {
+            for alias in &dest.aliases {
+                write!(result, r"\{cmd}{{{alias}}}").unwrap();
+            }
+        }
+        result
+    }
+
+    // amsmath measures an alignment before it steps its counters. Its
+    // public \label is deferred, and writing a second one would replace
+    // the first. Attach each extra key to the actual label write instead.
+    pub(super) fn alias_preamble(&self, out: &mut String) {
+        if self.source_keys.iter().any(|(name, dest)| {
+            !dest.aliases.is_empty() && self.labels.get(name).is_some_and(|(f, _)| f == "equation")
+        }) {
+            out.push_str(
+                r"\makeatletter
+\newcommand*{\alsoLabel}[1]{%
+  \ifmeasuring@\else
+    \AddToHookNext{label}{\ltx@label{#1}}%
+  \fi}
+\makeatother
+",
+            );
+        }
+    }
+
     // Keep external references and unresolved names distinct from local
     // labels, also when one of them happens to be a proposed spelling.
-    pub(super) fn without_conflicts(&self) -> Option<Keys> {
+    pub(super) fn without_conflicts(&self) -> Option<Arc<Keys>> {
         if self.source_keys.is_empty() {
             return None;
         }
@@ -66,19 +136,30 @@ impl Index {
             .filter(|(_, want)| want.starts_with("tex-missing-"))
             .map(|(name, _)| name)
             .collect();
-        let valid = |name: &String, original: &String| {
-            self.labels
-                .get(name)
-                .is_some_and(|(family, _)| family != "tex-bib")
-                && !self.labels.contains_key(original)
-                && !self.external.contains_key(original)
-                && !pending.contains(original)
+        let free = |key: &String| {
+            !self.labels.contains_key(key)
+                && !self.external.contains_key(key)
+                && !pending.contains(key)
         };
-        if self.source_keys.iter().all(|(n, o)| valid(n, o)) {
+        let valid = |name: &String, dest: &Destination| {
+            self.labels.get(name).is_some_and(|(family, _)| {
+                family != "tex-bib"
+                    && (!name.starts_with("point-")
+                        || matches!(family.as_str(), "texpoint" | "algorithm"))
+            }) && (&dest.original == name || free(&dest.original))
+        };
+        if self
+            .source_keys
+            .iter()
+            .all(|(n, d)| valid(n, d) && d.aliases.iter().all(free))
+        {
             return None;
         }
         let mut kept = self.source_keys.as_ref().clone();
-        kept.retain(|n, o| valid(n, o));
+        kept.retain(|name, dest| {
+            dest.aliases.retain(free);
+            valid(name, dest)
+        });
         Some(Arc::new(kept))
     }
 }
@@ -92,7 +173,7 @@ mod tests {
             .iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect::<Vec<_>>();
-        with_labels(input, &[], Default::default(), &[], &pairs).unwrap()
+        with_labels(input, &[], Default::default(), &[], &pairs, &[]).unwrap()
     }
 
     #[test]
@@ -157,6 +238,44 @@ mod tests {
         assert!(tex.contains(r"\label{sec_last}"));
         assert!(tex.contains(r"\ref{sec:missing}"));
         assert!(tex.contains(r"\label{ch:03}"));
+    }
+
+    #[test]
+    fn aliases_follow_live_counters_and_avoid_aliasing_other_objects() {
+        let input = concat!(
+            "text 1 text-link\npoint-note:p\n|jump\n",
+            "division 1 section\nstart\n|First\n",
+            "display 1 \n\n|<mrow><mi>x</mi><label>eq_a</label></mrow>\n",
+            "caption 1 texpoint\npoint-note:p\n|\n",
+            "division 1 section\nother\n|New\n",
+        );
+        let pairs = [
+            ("start", "ch:a"),
+            ("eq_a", "eq:a"),
+            ("point-note:p", "note:p"),
+        ]
+        .map(|(a, b)| (a.to_owned(), b.to_owned()));
+        let aliases = [
+            ("ch:other", "ch:a"),
+            ("eq:b", "eq:a"),
+            ("eq:c", "eq:a"),
+            ("old", "note:p"),
+            ("ambiguous", "eq:a"),
+            ("ambiguous", "ch:a"),
+            ("other", "ch:a"),
+            ("ch:a", "eq:a"),
+            (r"x}\input{a", "eq:a"),
+        ]
+        .map(|(a, b)| (a.to_owned(), b.to_owned()));
+        let tex = with_labels(input, &[], Default::default(), &[], &pairs, &aliases).unwrap();
+        assert!(tex.contains(r"\label{ch:a}\label{ch:other}"));
+        assert!(tex.contains(r"\label{eq:a}\alsoLabel{eq:b}\alsoLabel{eq:c}"));
+        assert!(tex.contains(r"\hyperref[note:p]{jump}"));
+        assert!(tex.contains(r"\label{note:p}\label{old}"));
+        assert!(!tex.contains("ambiguous") && !tex.contains(r"\input{"));
+        assert_eq!(tex.matches(r"\label{other}").count(), 1);
+        assert_eq!(tex.matches(r"\newcommand*{\alsoLabel}").count(), 1);
+        assert!(!export(input).unwrap().contains("alsoLabel"));
     }
 
     #[test]

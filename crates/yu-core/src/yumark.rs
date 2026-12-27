@@ -250,12 +250,22 @@ impl Session {
         revision: u64,
         labels: &[(String, String)],
     ) -> Result<String, Problem> {
+        self.latex_with_aliases(revision, labels, &[])
+    }
+
+    /// Preserve secondary TeX keys for the same live destinations.
+    pub fn latex_with_aliases(
+        &self,
+        revision: u64,
+        labels: &[(String, String)],
+        aliases: &[(String, String)],
+    ) -> Result<String, Problem> {
         let r = self.exportable(revision)?;
         let proof = r.original.as_ref().unwrap_or(&r.display);
         // Only a successful build of the latest inputs may use this image.
         // Reveal and placement trials do not compile in the canonical preview.
         self.preview
-            .checked_latex(&self.entry, &self.files, proof, labels)
+            .checked_latex(&self.entry, &self.files, proof, labels, aliases)
     }
 
     /// Reflow the raw spelling of the open command in the entry buffer.
