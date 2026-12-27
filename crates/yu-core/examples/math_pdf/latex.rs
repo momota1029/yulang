@@ -603,6 +603,14 @@ fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
 }
 
 fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
+    inline_fragment(s, index, false)
+}
+
+fn inline_fragment(
+    s: &Span,
+    index: &mut Index,
+    split_address: bool,
+) -> Result<Option<String>, String> {
     let data = &s.text;
     let body = match s.kind {
         "text" if s.family == "beamer-title" => r"\insertframetitle".into(),
@@ -648,6 +656,9 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
         // \nolinkurl builds a math list. In a heading that changes
         // the depth before the next paragraph or longtable. Keep
         // explicitly sized identifiers in their own typewriter font too.
+        // A URL split at a measured line boundary still points to the
+        // complete address. Only the label is a typewriter fragment.
+        "text" if split_address => text::typewriter(data)?,
         "text" if s.family == "literal" && (index.heading || s.article_size.is_some()) => {
             text::typewriter(data)?
         }

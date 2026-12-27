@@ -2,7 +2,7 @@
 //! final row origins of the accepted revision, including its column layout.
 //! A font-free export can still use explicit panel baselines from slide-v1.
 mod table;
-use super::super::{SlideLine, inline_body, math};
+use super::super::{SlideLine, inline_body, inline_fragment, math};
 use super::{Overlay, Paper, Rect, Span};
 use std::fmt::Write;
 pub(super) use table::write_table;
@@ -146,6 +146,7 @@ fn styled(out: &mut String, style: &Style, part: &Span, text: &str) {
 
 struct Piece<'a> {
     part: Span<'a>,
+    split_address: bool,
     origin: Option<f32>,
     rules: Vec<&'static str>,
 }
@@ -283,10 +284,20 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
             continue;
         }
         let end = cursor.checked_add(length(part, &lines[0], cursor)?)?;
-        // A filename or source excerpt can wrap just like prose. Split
-        // the original UTF-8, then escape each piece in its own typewriter
-        // group. Links and references still move as complete commands.
-        let plain = part.kind == "text" && matches!(part.family, "" | "literal");
+        // A line of a linked caption is still an ordinary text slice.
+        // Keep the complete destination on every slice. Counters, tags and
+        // other generated captions are atomic and cannot be cut this way.
+        let plain = part.kind == "text"
+            && matches!(
+                part.family,
+                "" | "literal"
+                    | "web-url"
+                    | "text-link"
+                    | "tex-italic"
+                    | "tex-emph"
+                    | "tex-strong"
+                    | "tex-sans"
+            );
         let mut at = cursor;
         while at < end {
             if i < lines.len() && lines[i].end <= at {
@@ -331,6 +342,9 @@ fn wrapped<'a>(parts: &[Span<'a>], lines: &[SlideLine]) -> Option<Vec<Vec<Piece<
                 return None;
             };
             rows[i].push(Piece {
+                split_address: part.family == "web-url"
+                    && part.text == part.name
+                    && part.text != section.text,
                 part: section,
                 origin: anchor(line, at),
                 rules: rules.clone(),
@@ -618,6 +632,7 @@ pub(super) fn write(
                 .iter()
                 .map(|part| Piece {
                     part: part.clone(),
+                    split_address: false,
                     origin: None,
                     rules: Vec::new(),
                 })
@@ -697,6 +712,7 @@ pub(super) fn write(
             i,
             Piece {
                 part,
+                split_address,
                 origin,
                 rules,
             },
@@ -714,7 +730,7 @@ pub(super) fn write(
                 from = body.len();
                 offset = left;
             }
-            let Some(mut tex) = inline_body(part, &mut paper.index)? else {
+            let Some(mut tex) = inline_fragment(part, &mut paper.index, *split_address)? else {
                 return Err("missing slide inline".into());
             };
             if part.kind == "page" {
