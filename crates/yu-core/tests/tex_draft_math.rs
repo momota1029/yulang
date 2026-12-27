@@ -1782,9 +1782,25 @@ jsarticle(size=11, magnify=false, fixed=true, margin=20, display_spacing=(7, 2, 
         r"\yuDisplayPitch",
         r"\CJKecglue",
         r"\usepackage{xeCJK}",
+        r"\emergencystretch",
     ] {
         assert!(!tex.contains(part), "unexpected {part} in {tex}");
     }
+    let custom = render_latex(&yu.replace("size=11", "size=11, emergency_stretch=1.5"));
+    assert!(
+        custom.contains(r"\setlength{\emergencystretch}{1.5em}"),
+        "{custom}"
+    );
+    let lua = yu.replace(
+        "jsarticle(size=11, magnify=false, fixed=true",
+        "ltjsarticle(size=11",
+    );
+    assert!(render_latex(&lua).contains(r"\emergencystretch=3em"));
+    let zero = render_latex(&lua.replace("size=11", "size=11, emergency_stretch=0"));
+    assert!(
+        zero.contains(r"\setlength{\emergencystretch}{0em}"),
+        "{zero}"
+    );
 }
 
 #[test]
@@ -1886,6 +1902,7 @@ jsbook(size=11, opening=2, manuscript::get())
         r"\@makechapterhead",
         r"\renewcommand{\chapter",
         r"\yuChapterNumber",
+        r"\emergencystretch",
     ] {
         assert!(!tex.contains(part), "{tex}");
     }

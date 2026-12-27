@@ -112,7 +112,7 @@ my japanese family engine {
     size = 10, stock = if engine == "xe": "letter" else: "a4", landscape = false, columns = 1,
     margin = -1.0, horizontal = margin, vertical = margin,
     left = horizontal, right = horizontal, top = vertical, bottom = vertical,
-    parskip = 0.0, parindent = -1.0, stretch = 1.0,
+    parskip = 0.0, parindent = -1.0, stretch = 1.0, emergency_stretch = -1.0,
     left_head = "", right_head = "", left_foot = "", foot_links = "", head_rule = 0.0,
     running = if right_head == "": left_head else if left_head == "": "" else: left_head+"　　　"+right_head,
     folio = "center",
@@ -213,7 +213,10 @@ my japanese family engine {
         my geometry = " geometry="+layout.show+" twoside="+twoside.show+" numbering="+folio
         my overrides = " setfooter="+(not (footskip < 0.0)).show+" setheader="+(not (headsep < 0.0)).show
         my height_override = if headheight < 0.0: "" else: " headheight="+head_box.show
-        " engine="+engine+" size="+size.show+" mag="+mode+stock_info+geometry+overrides+height_override
+        // Preserve an author's TeX line-breaking allowance in em. It
+        // affects the last line-breaking pass, not the line height.
+        my emergency = if emergency_stretch < 0.0: "" else: " emergency="+emergency_stretch.show
+        " engine="+engine+" size="+size.show+" mag="+mode+stock_info+geometry+overrides+height_override+emergency
     else: ""
     my style = sheet+area+heads+math+font_info+cols+head_l+head_r+foot_l+links+colors+options+native
     my head = if running == "": "none" else: fixed_head running

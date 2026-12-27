@@ -294,15 +294,21 @@ impl Native {
         if up {
             preamble.push_str("\\usepackage{pxjahyper}\n");
         }
-        // Allow a further line-breaking pass with the normal character
-        // sizes when long inline math leaves no suitable break.
-        preamble.push_str(if up {
-            "\\emergencystretch=2em\n"
-        } else {
+        // A forced extra pass can make upLaTeX choose an overlong line
+        // next to inline math. Keep jsclasses' normal setting unless the
+        // author opted into an allowance.
+        if let Some(em) = length("emergency") {
+            writeln!(
+                preamble,
+                r"\setlength{{\emergencystretch}}{{{}em}}",
+                decimal(em)
+            )
+            .unwrap();
+        } else if !up {
             // LuaTeX-ja can have very little stretchable space around
             // inline code in an otherwise Japanese paragraph.
-            "\\emergencystretch=3em\n"
-        });
+            preamble.push_str("\\emergencystretch=3em\n");
+        }
         if class == Class::Article && value("equations") != Some("document")
             || value("equations") == Some("section")
         {
