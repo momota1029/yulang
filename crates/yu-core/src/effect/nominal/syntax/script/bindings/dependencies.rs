@@ -78,7 +78,11 @@ impl Driver<'_> {
     // §§2.1, 3b.7, 4.2. Resolve written local value and callable signature type names
     // even when the enclosing ordinary function has no demanded specialization.
     // This is name resolution, not a replacement for graph typing.
-    pub(in super::super) fn check_local_written_type_names(&self, item: &Node) -> Check<()> {
+    pub(in super::super) fn check_local_written_type_names(
+        &self,
+        item: &Node,
+        mut starts: Option<&[rowan::TextSize]>,
+    ) -> Check<()> {
         if item.kind() != K::BindingStatement {
             return Ok(());
         }
@@ -146,7 +150,7 @@ impl Driver<'_> {
         }
         let green = start.green();
         let mut walk = walk::Walk::new(&start, &green);
-        while let Some(kind) = walk.next() {
+        while let Some(kind) = walk.next_annotated(&mut starts) {
             match kind {
                 k if excluded(k) => walk.skip_subtree(),
                 // Bare names cannot contribute written types. Keep the
@@ -227,10 +231,14 @@ impl Driver<'_> {
     // Some unsupported source graphs can be left without a scheme. An
     // ordinary written value arrow must nevertheless have a checked
     // annotation, including when its enclosing declaration is unused.
-    pub(in super::super) fn require_binding_arrows(&self, item: &Node) -> Check<()> {
+    pub(in super::super) fn require_binding_arrows(
+        &self,
+        item: &Node,
+        mut starts: Option<&[rowan::TextSize]>,
+    ) -> Check<()> {
         let green = item.green();
         let mut walk = walk::Walk::new(item, &green);
-        while let Some(kind) = walk.next() {
+        while let Some(kind) = walk.next_annotated(&mut starts) {
             match kind {
                 K::InlineDocumentExpression
                 | K::BlockDocumentExpression

@@ -250,10 +250,22 @@ impl Surface {
             element = n.green().replace_child(index, element).into();
             index = n.index();
         }
-        let surface = Self {
+        let mut surface = Self {
             root: Node::new_root(element.into_node()?),
             ..self.clone()
         };
+        // The token keeps its kind. A longer or shorter spelling moves
+        // all later annotations, but cannot create a new one.
+        if before.len() != text.len()
+            && let Some(starts) = &mut surface.sites.pattern_type_starts
+        {
+            let first = starts.partition_point(|&at| at < token.text_range().end());
+            if first < starts.len() {
+                for at in &mut std::sync::Arc::make_mut(starts)[first..] {
+                    *at = *at - token.text_range().len() + TextSize::of(text);
+                }
+            }
+        }
         let change = match token.kind() {
             K::Identifier => {
                 let at = TextRange::at(token.text_range().start(), 1.into());

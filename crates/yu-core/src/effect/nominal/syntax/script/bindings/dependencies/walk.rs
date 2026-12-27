@@ -44,6 +44,25 @@ impl<'a> Walk<'a> {
         Some(YulangLanguage::kind_from_raw(self.green().kind()))
     }
 
+    // A preorder visit never moves back across a source byte. Keep the
+    // first possible annotation at the front, even after skip_subtree.
+    pub(super) fn next_annotated(&mut self, starts: &mut Option<&[TextSize]>) -> Option<K> {
+        let Some(rest) = starts else {
+            return self.next();
+        };
+        loop {
+            let kind = self.next()?;
+            let current = self.path.last()?;
+            while *rest.first()? < current.start {
+                *rest = &rest[1..];
+            }
+            if rest[0] < current.start + current.green.text_len() {
+                return Some(kind);
+            }
+            self.skip_subtree();
+        }
+    }
+
     pub(super) fn skip_subtree(&mut self) {
         self.path.pop();
     }
@@ -191,6 +210,56 @@ mod tests {
             }
         }
         assert_eq!(actual.next(), None);
+    }
+
+    #[test]
+    fn annotated_walk_tracks_shifted_headers_and_skipped_siblings() {
+        let lib = Prelude::standard().unwrap();
+        let src = "my f(x:int) = {my plain = 42; my g(y:int) = y; my z:int = x; z}\nf 1";
+        let surface = lib.surface(src.into()).unwrap();
+        let longer = src.replace("42", "123456");
+        let edited = surface.edit(src, &longer).unwrap();
+        let shorter = longer.replace("123456", "0");
+        let last = edited.edit(&longer, &shorter).unwrap();
+        for (tree, text) in [(&surface, src), (&edited, &longer), (&last, &shorter)] {
+            let fresh = lib.surface(text.into()).unwrap();
+            let expected: Vec<_> = fresh
+                .root
+                .descendants()
+                .filter(|n| n.kind() == K::PatternTypeAnnotation)
+                .map(|n| n.text_range().start())
+                .collect();
+            assert_eq!(expected.len(), 3);
+            let starts = tree.sites.pattern_type_starts.as_deref().unwrap();
+            assert_eq!(starts, expected);
+            for root in tree
+                .root
+                .descendants()
+                .filter(|n| matches!(n.kind(), K::BindingBody | K::BindingStatement))
+            {
+                let green = root.green();
+                for mut index in [Some(starts), None] {
+                    let mut walk = Walk::new(&root, &green);
+                    let mut reference = root.preorder();
+                    let indexed = index.is_some();
+                    while let Some(event) = reference.next() {
+                        let WalkEvent::Enter(node) = event else {
+                            continue;
+                        };
+                        if indexed && !expected.iter().any(|&at| node.text_range().contains(at)) {
+                            continue;
+                        }
+                        assert_eq!(walk.next_annotated(&mut index), Some(node.kind()));
+                        assert_eq!(walk.node(), &node);
+                        if node.kind() == K::BindingHeader {
+                            walk.skip_subtree();
+                            reference.skip_subtree();
+                        }
+                    }
+                    assert_eq!(walk.next_annotated(&mut index), None);
+                }
+            }
+        }
     }
 
     #[test]

@@ -112,6 +112,7 @@ impl Loader<'_> {
         let sites = Sites {
             control_names: program.control_names,
             needs_pattern_checks: program.needs_pattern_checks,
+            pattern_type_starts: program.pattern_type_starts.clone(),
             parser_actions: program.parser_actions,
             ..Default::default()
         };

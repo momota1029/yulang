@@ -40,6 +40,8 @@ pub(super) struct Sites {
     pub control_names: bool,
     pub local_libraries: Vec<&'static str>,
     pub needs_pattern_checks: bool,
+    // Sorted starts in the projected file. None requests a full walk.
+    pub pattern_type_starts: Option<std::sync::Arc<[rowan::TextSize]>>,
     pub case_blocks: bool,
     pub parser_actions: bool,
 }
@@ -105,6 +107,7 @@ fn project_tree<const COLLECT: bool>(
     // Expression-only files can have many lines but very few spellings.
     let hint = root.children().len().div_ceil(2).min(128);
     let mut sites = Sites::default();
+    let mut annotations = Vec::new();
     let mut qualified = Vec::new();
     let mut handlers = false;
     let mut flow = false;
@@ -179,6 +182,9 @@ fn project_tree<const COLLECT: bool>(
                 }
                 if node.kind() == K::PolymorphicVariantType.into() {
                     check_tag_names(node, offset)?;
+                }
+                if node.kind() == K::PatternTypeAnnotation.into() {
+                    annotations.push(rowan::TextSize::from(offset as u32));
                 }
                 if !sites.needs_pattern_checks
                     && node.kind() == K::PatternTypeAnnotation.into()
@@ -447,6 +453,7 @@ fn project_tree<const COLLECT: bool>(
             }
         }
     }
+    sites.pattern_type_starts = Some(annotations.into());
     let surface = Surface {
         root,
         sites,

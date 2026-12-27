@@ -1322,9 +1322,26 @@ impl Prelude {
                 d.check_binding_patterns(item)?;
             }
         }
+        // Both checks below only consume PatternTypeAnnotation sites.
+        // Keep their separate diagnostic phases and declaration order.
+        let annotations = |item: &Node| {
+            let file = item.ancestors().last()?;
+            let starts = if file == root {
+                sites.pattern_type_starts.as_deref()?
+            } else {
+                scope.pattern_type_starts(&file)?
+            };
+            let range = item.text_range();
+            let i = starts.partition_point(|&at| at < range.start());
+            let rest = &starts[i..];
+            Some(&rest[..rest.partition_point(|&at| at < range.end())])
+        };
         if !plain {
             for item in scope.headers.iter().chain(statements.all()) {
-                d.check_local_written_type_names(item)?;
+                let starts = annotations(item);
+                if !matches!(starts, Some([])) {
+                    d.check_local_written_type_names(item, starts)?;
+                }
             }
         }
         let mut group = Vec::new();
@@ -1503,7 +1520,10 @@ impl Prelude {
         let prerequisites = d.prerequisite_table(&report_bodies);
         if !plain {
             for item in statements.all() {
-                d.require_binding_arrows(item)?;
+                let starts = annotations(item);
+                if !matches!(starts, Some([])) {
+                    d.require_binding_arrows(item, starts)?;
+                }
             }
         }
         if let Some((site, diagnostic)) = d.effects.unhandled() {

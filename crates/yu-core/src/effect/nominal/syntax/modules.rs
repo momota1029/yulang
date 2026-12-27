@@ -81,6 +81,7 @@ pub(super) struct Link {
     module_bodies: HashMap<Node, usize>,
     pub control_names: bool,
     pub needs_pattern_checks: bool,
+    pattern_type_starts: rustc_hash::FxHashMap<Node, std::sync::Arc<[rowan::TextSize]>>,
     pub parser_actions: bool,
     pub args: bool,
     pub float_rows: bool,
@@ -323,6 +324,10 @@ pub(super) struct FileNames {
 }
 
 impl Link {
+    pub fn pattern_type_starts(&self, root: &Node) -> Option<&[rowan::TextSize]> {
+        self.pattern_type_starts.get(root).map(AsRef::as_ref)
+    }
+
     pub fn infix(&self, site: &Node, symbol: &str) -> Option<&yu_syntax::HeaderOperator> {
         if self.infixes.is_empty() {
             return None;
@@ -1627,6 +1632,11 @@ impl Loader<'_> {
         // Inline modules are covered by their enclosing file's projection.
         self.link.control_names |= sites.control_names;
         self.link.needs_pattern_checks |= sites.needs_pattern_checks;
+        if let Some(starts) = &sites.pattern_type_starts {
+            self.link
+                .pattern_type_starts
+                .insert(root.clone(), starts.clone());
+        }
         self.link.parser_actions |= sites.parser_actions;
         self.collect_chapters(id, root, folder, &sites.embeds)?;
         for n in root.children() {

@@ -57,6 +57,25 @@ fn unused_ordinary_signatures_reject_undeclared_type_names() {
 }
 
 #[test]
+fn unused_local_signatures_in_a_linked_file_keep_the_first_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let main = dir.path().join("main.yu");
+    let child = dir.path().join("child.yu");
+    let source = "mod child;\nsay 1";
+    let body = "our p()={my plain=42; my g(x:missing_type)=1; my y:later=2; plain}";
+    fs::write(&main, source).unwrap();
+    fs::write(&child, body).unwrap();
+    let issue = Prelude::standard()
+        .unwrap()
+        .compile_at(source.into(), Some(&main), false)
+        .err()
+        .unwrap();
+    assert_eq!(issue.cause, Cause::Unknown("missing_type".into()));
+    assert_eq!(issue.source.as_deref(), Some(child.as_path()));
+    assert_eq!(&body[issue.range], "missing_type");
+}
+
+#[test]
 fn closed_structure_field_names_keep_the_declaring_file_and_scope() {
     let root = tempfile::tempdir().unwrap();
     let main = root.path().join("main.yu");
