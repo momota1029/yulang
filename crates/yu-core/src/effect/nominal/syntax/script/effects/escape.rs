@@ -202,7 +202,9 @@ impl Driver<'_> {
             *to = slot;
             self.patch(skip);
         }
-        Ok(out.data(None))
+        // Restore a selected product before projecting its fields. Each
+        // field then uses the same join as the corresponding branch arms.
+        self.open_result(out, None, site)
     }
 
     pub(super) fn opaque(&mut self, kind: Kind) -> usize {

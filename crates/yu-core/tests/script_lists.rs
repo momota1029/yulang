@@ -961,6 +961,71 @@ fn a_scalar_row_is_not_an_empty_column_in_a_mixed_literal() {
 }
 
 #[test]
+fn open_elements_do_not_hide_other_literal_alternatives() {
+    let lib = Prelude::standard().unwrap();
+    for items in [
+        "[(x,4),(true,5),((2,3),6)]",
+        "[(true,5),(x,4),((2,3),6)]",
+        "[((2,3),6),(true,5),(x,4)]",
+    ] {
+        let source = format!("our f x = {items}\nf 1");
+        let (_, types) = lib.inspect_script(source.into()).unwrap();
+        assert_eq!(
+            types,
+            [(
+                "f".into(),
+                Some("'a -> array ((('a | bool) | (int, int)), int)".into())
+            )]
+        );
+    }
+}
+
+#[test]
+fn mixed_product_literals_preserve_common_fields_when_indexed() {
+    for (rows, expected) in [
+        ("[((1,true),3),(false,4)]", ["4", "5", "(1, true)", "false"]),
+        ("[(false,4),((1,true),3)]", ["5", "4", "false", "(1, true)"]),
+    ] {
+        let src = format!(
+            "our make () = {rows}
+my xs = make()
+my next i = xs[i].1+1
+next 0
+next 1
+xs[0].0
+xs[1].0"
+        );
+        let (script, types) = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.into())
+            .unwrap();
+        assert_eq!(
+            types,
+            [(
+                "make".into(),
+                Some("() -> array ((bool | (int, bool)), int)".into())
+            )]
+        );
+        assert_eq!(script.run(&mut vec![], 200).unwrap(), expected);
+
+        for body in [
+            "xs[0].0.0",
+            "xs[1].0.0",
+            "xs[0].1+false",
+            "my ys:list ((int,bool),int) = xs",
+        ] {
+            let src = format!("my xs = {rows}\n{body}");
+            assert!(compile(&src).is_err(), "{src}");
+        }
+    }
+
+    let src = "my xs = [{v:(1,true),n:3,},{n:4,v:false,}]
+xs[1].n+1
+case xs[0]: {v,n} -> (v,n+1)";
+    assert_eq!(run(src).0, ["5", "((1, true), 4)"]);
+}
+
+#[test]
 fn a_scalar_or_a_mixed_list_cannot_satisfy_a_scalar_list_annotation() {
     for value in ["7", "[true,(1,2)]", "[(1,2),true]"] {
         let src = format!("my make()={value}\nmy xs:list int=make()\nxs");

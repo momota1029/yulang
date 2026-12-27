@@ -251,6 +251,7 @@ impl Graph {
         if !self.positions.is_empty() {
             return None;
         }
+        self.literal_alternatives();
         let mut pending = std::mem::take(&mut self.pending_calls);
         if self.products.is_empty() && self.automatic.is_empty() {
             for call in pending {

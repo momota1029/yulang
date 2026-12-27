@@ -134,6 +134,85 @@ impl std::ops::Index<Id> for JoinGraph {
 }
 
 impl Graph {
+    // §6.5. A literal contributes lower bounds to a fresh center. Keep
+    // incompatible products separate until the consumer's demands are
+    // known. Do not cut the invariant links of an existing list.
+    pub(in super::super) fn literal_alternatives(&mut self) {
+        if self.products.is_empty() || self.lists.is_empty() || self.pending.len() < 2 {
+            return;
+        }
+        let mut inputs = PortMap::<ProductLinks>::default();
+        for &(from, to) in &self.pending {
+            if self.ports[to].literal_center {
+                inputs.entry(to).or_default().push(from);
+            }
+        }
+        let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        inputs.retain(|_, sources| self.mixed_fields(sources, FIELD_DEPTH, &mut budget));
+        if inputs.is_empty() {
+            return;
+        }
+
+        // The ordinary alternative check restores the flow if the
+        // consumer has a fixed shape, including a later tuple read.
+        let mut alternatives = Vec::new();
+        self.pending.retain(|&(from, to)| {
+            if inputs.contains_key(&to) && self.products.contains_key(&from) {
+                alternatives.push((from, to));
+                false
+            } else {
+                true
+            }
+        });
+        for (from, to) in alternatives {
+            self.alternative(from, to);
+        }
+    }
+
+    // Compare all supplied heads at each field. An unknown first element
+    // cannot hide a scalar and a tuple supplied by later elements.
+    fn mixed_fields(&self, sources: &[Id], depth: usize, budget: &mut usize) -> bool {
+        if sources.len() < 2 || depth == 0 || *budget < sources.len() {
+            return false;
+        }
+        *budget -= sources.len();
+        let products = sources
+            .iter()
+            .filter_map(|&i| self.products.get(&i).filter(|_| self.closed_product(i)))
+            .collect::<smallvec::SmallVec<[_; 2]>>();
+        let Some((&first, others)) = products.split_first() else {
+            return false;
+        };
+        if sources.iter().any(|&i| self.ports[i].lower != Bound::NEVER) {
+            return true;
+        }
+        let tuple = product::tuple(first);
+        let mut same_keys = true;
+        for &fields in others {
+            if tuple != product::tuple(fields) || tuple && fields.len() != first.len() {
+                return true;
+            }
+            same_keys &= fields.keys().eq(first.keys());
+        }
+        // Record width is handled by the ordinary width solver.
+        if !same_keys || others.is_empty() {
+            return false;
+        }
+        for key in first.keys() {
+            if *budget < sources.len() {
+                break;
+            }
+            let children = products
+                .iter()
+                .map(|row| row[key])
+                .collect::<ProductLinks>();
+            if self.mixed_fields(&children, depth - 1, budget) {
+                return true;
+            }
+        }
+        false
+    }
+
     pub(super) fn has_nominal_heads(&self) -> bool {
         self.variants
             .values()
