@@ -65,8 +65,17 @@ impl Width {
         // Products.linked. Do not send effects from a sibling or from
         // a field hidden by a wider record to this requirement.
         let supplied = &g.products[&from];
+        // Materialized children usually have the same ordered layout.
+        // Consume matching positions without a tree search. A width
+        // difference still requires matching by key, not by position.
+        let mut positions = supplied.iter();
         for (key, &b) in target {
-            if let Some(&a) = supplied.get(key) {
+            let source = positions
+                .next()
+                .filter(|(name, _)| *name == key)
+                .map(|(_, port)| port)
+                .or_else(|| supplied.get(key));
+            if let Some(&a) = source {
                 if a != b {
                     // Like Graph::flow, T ≤ any needs no shape equation.
                     if !g.ports[b].top {
@@ -995,5 +1004,64 @@ impl Graph {
 
     pub(super) fn exposes(&self, id: Id, key: &Field) -> bool {
         self.requires(id, key) || self.is_optional(id, key)
+    }
+}
+
+#[test]
+fn field_alignment_matches_lookup_across_widths_and_writes() {
+    // All pairs of subsets, including equal lengths with different keys.
+    // Gaps can shift a field in either direction and later cancel out.
+    for supplied in 0..64 {
+        for demanded in 0..64 {
+            let mut g = Graph::default();
+            let from = g.port();
+            let to = g.port();
+            let mut left = Product::new();
+            let mut right = Product::new();
+            for (i, name) in ["a", "ab", "b", "c", "d", "幅"].iter().enumerate() {
+                let key = Field::Name((*name).into());
+                if supplied & (1 << i) != 0 {
+                    let id = g.port();
+                    if i == 1 {
+                        g.annotate_top(id);
+                    }
+                    left.insert(key.clone(), id);
+                }
+                if demanded & (1 << i) != 0 {
+                    let id = g.port();
+                    if i == 3 {
+                        g.annotate_top(id);
+                    }
+                    if i % 2 == 1 {
+                        g.field_writes.insert(id);
+                    }
+                    right.insert(key, id);
+                }
+            }
+            let mut expected = VecDeque::new();
+            let mut absent = Vec::new();
+            for (key, &b) in &right {
+                if let Some(&a) = left.get(key) {
+                    if !g.ports[b].top {
+                        expected.push_back((a, b));
+                    }
+                    if g.field_writes.contains(&b) && !g.ports[a].top {
+                        expected.push_back((b, a));
+                    }
+                } else {
+                    absent.push((to, key.clone()));
+                }
+            }
+            g.product(from, left, true);
+            g.product(to, right, false);
+            let mut width = Width::new(&mut g);
+            let mut expanded = ExpandedPorts::new();
+            width
+                .align(&mut g, from, to, &Product::new(), &mut expanded)
+                .unwrap();
+            assert!(expanded.is_empty());
+            assert_eq!(g.pending, expected);
+            assert_eq!(width.absent, absent);
+        }
     }
 }
