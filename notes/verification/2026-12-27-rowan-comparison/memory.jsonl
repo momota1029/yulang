@@ -1,0 +1,6 @@
+{"task": "graphics", "version": "before", "allocs": 1244210, "reallocs": 53923, "requested_bytes": 247720777, "peak_growth": 51372197, "retained_growth": 29129456, "control_words": 84064, "rss_kib": 83888}
+{"task": "graphics", "version": "after", "allocs": 888130, "reallocs": 53925, "requested_bytes": 234675847, "peak_growth": 51201821, "retained_growth": 31999064, "control_words": 84064, "rss_kib": 91012}
+{"task": "paths", "version": "before", "allocs": 1375052, "reallocs": 58201, "requested_bytes": 295079820, "peak_growth": 64869807, "retained_growth": 38227319, "control_words": 96879, "rss_kib": 110172}
+{"task": "paths", "version": "after", "allocs": 1021622, "reallocs": 58199, "requested_bytes": 281993341, "peak_growth": 64691095, "retained_growth": 41005999, "control_words": 96879, "rss_kib": 117300}
+{"task": "edit", "version": "before", "allocs": 2722, "reallocs": 37, "requested_bytes": 699219, "peak_growth": 379172, "retained_growth": 161607, "control_words": 4, "rss_kib": 35668}
+{"task": "edit", "version": "after", "allocs": 2568, "reallocs": 36, "requested_bytes": 997787, "peak_growth": 779444, "retained_growth": 162631, "control_words": 4, "rss_kib": 37852}
