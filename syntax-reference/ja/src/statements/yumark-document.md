@@ -320,6 +320,9 @@ ltjsarticle(size=11, margin=23, manuscript::get())
 `\graphic(width=80, "chart.png")` は原稿と同じディレクトリの図を段幅の80%以内で配置する。
 ネイティブ版ではPNGとJPEGのほか、1ページのPDFも使える。
 `points` と `height` はPDFポイントで指定する。
+`\graphic(height_percent=84, "chart.pdf")` は図の高さを本文領域の84%以内に収める。
+用紙や余白を変更すると高さの上限も変わる。
+正の `height_percent` は `height` より優先する。HTMLでは表示領域の高さを基準にする。
 図は縦横比を保つ。
 キャプションは `\figcaption(ref="chart"){図の説明}` と書く。
 

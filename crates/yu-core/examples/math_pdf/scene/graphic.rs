@@ -19,11 +19,26 @@ pub(crate) fn dimensions(data: &str) -> Dimensions {
     sizes
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Height {
+    Points(f32),
+    TextPercent(f32),
+}
+
+impl std::fmt::Display for Height {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Points(n) => write!(f, "{n}"),
+            Self::TextPercent(n) => write!(f, "{n}%"),
+        }
+    }
+}
+
 pub(crate) struct Graphic<'a> {
     pub name: &'a str,
     pub percent: f32,
     pub points: f32,
-    pub height: f32,
+    pub height: Height,
     pixels: (u32, u32),
 }
 
@@ -39,7 +54,23 @@ impl<'a> Graphic<'a> {
         };
         let percent = number(0.01, 1000.)?;
         let points = number(0., 10000.)?;
-        let height = number(0., 10000.)?;
+        let raw = parts.next().ok_or("missing graphic height")?;
+        let height = if let Some(percent) = raw.strip_suffix('%') {
+            Height::TextPercent(
+                percent
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|n| (0.01..=100.).contains(n))
+                    .ok_or("invalid relative graphic height")?,
+            )
+        } else {
+            Height::Points(
+                raw.parse::<f32>()
+                    .ok()
+                    .filter(|n| (0.0..=10000.).contains(n))
+                    .ok_or("invalid graphic height")?,
+            )
+        };
         let mut dim = || {
             parts
                 .next()
@@ -73,10 +104,10 @@ impl<'a> Graphic<'a> {
         // Leave space for a caption and the normal vertical skips on a
         // fresh page. Oversize figures shrink proportionally.
         let max_height = page * 0.9;
-        let limit = if self.height > 0. {
-            self.height.min(max_height)
-        } else {
-            max_height
+        let limit = match self.height {
+            Height::Points(0.) => max_height,
+            Height::Points(points) => points.min(max_height),
+            Height::TextPercent(percent) => page * percent / 100.,
         };
         let (w, h) = match self.pixels {
             (0, _) | (_, 0) => (4, 3),
@@ -126,6 +157,23 @@ pub(crate) fn measure(commands: &mut String, mut lookup: impl FnMut(&str) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn relative_height_is_recomputed_after_measuring_an_image_and_resizing_the_page() {
+        let mut lines = String::from("graphic 100 0 84% 0 0 page 3.pdf\n");
+        measure(&mut lines, |_| Some((600, 800)));
+        assert_eq!(lines, "graphic 100 0 84% 600 800 page 3.pdf\n");
+        let g = Graphic::parse(lines.trim().strip_prefix("graphic ").unwrap()).unwrap();
+        let full = g.fit((500., 700.)).unwrap();
+        let small = g.fit((500., 400.)).unwrap();
+        assert_eq!((full.width, full.height), (441, 588));
+        assert_eq!((small.width, small.height), (252, 336));
+        let narrow = g.fit((120., 700.)).unwrap();
+        assert_eq!((narrow.width, narrow.height), (120, 160));
+        for value in ["0%", "-1%", "101%", "NaN%", "20%%", "inf"] {
+            assert!(Graphic::parse(&format!("100 0 {value} 0 0 a.png")).is_err());
+        }
+    }
+
     #[test]
     fn measure_and_move_a_figure_with_its_paragraph() {
         let mut lines = String::from("paragraph\ngraphic 50 0 0 0 0 two words.png\nparagraph\n");

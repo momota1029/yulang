@@ -997,6 +997,9 @@ impl Layout {
                     if style.qed.is_some() && style.quad == 0. {
                         style.quad = book.as_ref().map_or(10., |b| b.settings.size);
                     }
+                    if style.role == Role::Picture && style.noindent {
+                        p.block.align = Alignment::Left;
+                    }
                     if style.role == Role::Center {
                         p.block.align = Alignment::Center;
                         p.block.indent = 0;
@@ -1320,6 +1323,10 @@ impl Layout {
                     b.indent = None;
                 }
                 p.block.indent = 0;
+            }
+            if b.role == Role::Picture && b.noindent {
+                p.block.indent = 0;
+                p.block.align = Alignment::Left;
             }
             if b.centered && b.role == Role::Body {
                 p.block.indent = 0;

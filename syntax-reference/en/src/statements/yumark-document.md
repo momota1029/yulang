@@ -305,6 +305,9 @@ An unclosed second bracketed argument is diagnosed on its line.
 `\graphic(width=80, "chart.png")` places a figure from the manuscript directory
 within 80% of the column width. The native renderer accepts PNG, JPEG and
 single-page PDF files. The `points` and `height` options take PDF points.
+`\graphic(height_percent=84, "chart.pdf")` limits the height to 84% of the text area.
+The limit follows changes to the paper size and margins. A positive
+`height_percent` takes precedence over `height`. HTML uses the viewport height.
 Figures retain their aspect ratio. Use `\figcaption(ref="chart"){Figure description}`
 to add a caption.
 

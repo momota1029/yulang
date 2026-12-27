@@ -272,10 +272,11 @@ fn with_images(
                 } else {
                     format!("{}%", g.percent)
                 };
-                let height = if g.height > 0. {
-                    format!("max-height:{}pt;", g.height)
-                } else {
-                    String::new()
+                use super::scene::graphic::Height;
+                let height = match g.height {
+                    Height::Points(0.) => String::new(),
+                    Height::Points(n) => format!("max-height:{n}pt;"),
+                    Height::TextPercent(n) => format!("max-height:{n}vh;"),
                 };
                 writeln!(out, "<img{site} alt='' src='{}' style='display:block;margin:auto;max-width:100%;width:{width};{height}object-fit:contain'>",escape(g.name)).unwrap();
             }

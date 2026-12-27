@@ -494,7 +494,7 @@ impl PageStyle {
                 } else if matches!(before, Center | Quote | Headline) {
                     v += self.cv * 0.5;
                 }
-                if role == Picture {
+                if role == Picture && !p.composition.noindent {
                     // center is a trivlist. Its vertical glue follows
                     // addvspace, taking the maximum with a preceding display.
                     v = if before == Display {
@@ -502,7 +502,7 @@ impl PageStyle {
                     } else {
                         v + 0.8 * em
                     };
-                } else if before == Picture {
+                } else if before == Picture && !ps[prev.paragraph].composition.noindent {
                     // In jsclasses, the paragraph after the centered
                     // image has its own parskip in addition to topsep.
                     v = 0.8 * em

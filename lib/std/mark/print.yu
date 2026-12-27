@@ -108,8 +108,10 @@ pub link_to(key:str,d: _ -> [typography] phrase) = hyperlink "text-link" key (in
 pub slide_link(key:str,d: _ -> [typography] phrase) = link_to key d
 // A figure in the text follows the current column. The natural aspect
 // ratio comes from the sibling file, including after an image is replaced.
-pub graphic({width=100.0, points=0.0, height=0.0}, name: str) =
-    my spec = width.show+" "+points.show+" "+height.show+" 0 0 "+name
+// Relative height follows the text area when margins or page size change.
+pub graphic({width=100.0, points=0.0, height=0.0, height_percent=0.0}, name: str) =
+    my bound = if height_percent == 0.0: height.show else: height_percent.show+"\u{25}"
+    my spec = width.show+" "+points.show+" "+bound+" 0 0 "+name
     rows {items:[span {font:current(),kind:"graphic",content:spec,target:cite "" ""}],}
 // Inline code inherits its surroundings, including class-specific size steps.
 // Fences may still request a smaller size explicitly.

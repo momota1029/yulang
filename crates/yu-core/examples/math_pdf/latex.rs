@@ -1729,17 +1729,22 @@ impl Paper {
                     body.push_str(&rule);
                 }
                 "drawing" | "grid" | "sketch" | "graphic" => {
+                    let flush_left = kind == "graphic" && std::mem::take(&mut noindent);
                     let panel = if kind == "graphic" {
+                        use super::scene::graphic::Height;
                         let g = super::scene::graphic::Graphic::parse(data)?;
                         let width = if g.points > 0. {
                             format!("{}bp", g.points)
+                        } else if g.percent == 100. {
+                            r"\linewidth".to_owned()
                         } else {
                             format!(r"{:.6}\linewidth", g.percent / 100.)
                         };
-                        let height = if g.height > 0. {
-                            format!(",height={}bp", g.height)
-                        } else {
-                            String::new()
+                        let height = match g.height {
+                            Height::Points(0.) => String::new(),
+                            Height::Points(n) => format!(",height={n}bp"),
+                            Height::TextPercent(100.) => r",height=\textheight".into(),
+                            Height::TextPercent(n) => format!(r",height={}\textheight", n / 100.),
                         };
                         format!(
                             r"\includegraphics[width={width}{height},keepaspectratio]{{{}}}",
@@ -1769,6 +1774,11 @@ impl Paper {
                         let text = take_text(&mut spans, index)?;
                         let label = index.label(c.name, env, &c.text)?;
                         writeln!(body,"\n\\begin{{{env}{star}}}[htbp]\n\\centering\n{panel}\n\\caption{{{}}}{label}\n\\end{{{env}{star}}}",text.trim()).unwrap();
+                    } else if flush_left {
+                        // A single newline would put the box after the last
+                        // word, ignoring \noindent in horizontal mode.
+                        start_line(body);
+                        writeln!(body, "\n\\noindent{panel}\n").unwrap()
                     } else if groups::active(&groups).is_some() {
                         writeln!(body, "{panel}").unwrap()
                     } else {
