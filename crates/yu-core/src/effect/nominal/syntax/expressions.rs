@@ -195,12 +195,38 @@ pub(super) fn number(node: &Node) -> Result<BigInt, Diagnostic> {
 }
 
 pub(super) fn integer_digits(digits: &str, node: &Node) -> Result<BigInt, Diagnostic> {
-    let text = digits.as_bytes();
-    let (digits, radix) = match text {
-        [b'0', b'x', tail @ ..] => (tail, 16),
-        [b'0', b'o', tail @ ..] => (tail, 8),
-        [b'0', b'b', tail @ ..] => (tail, 2),
-        _ => (text, 10),
+    let (digits, radix) = match digits.as_bytes() {
+        [b'0', b'x', ..] => (&digits[2..], 16),
+        [b'0', b'o', ..] => (&digits[2..], 8),
+        [b'0', b'b', ..] => (&digits[2..], 2),
+        _ => (digits, 10),
     };
-    BigInt::parse_bytes(digits, radix).ok_or_else(|| error(node, Cause::IntegerRange))
+    // Avoid the temporary digit buffers for plain machine-size literals.
+    // BigInt still handles separators, overflow and invalid spellings.
+    if let Ok(value) = u64::from_str_radix(digits, radix) {
+        return Ok(value.into());
+    }
+    BigInt::parse_bytes(digits.as_bytes(), radix).ok_or_else(|| error(node, Cause::IntegerRange))
+}
+
+#[test]
+fn integer_literals_match_arbitrary_precision_across_the_word_boundary() {
+    let site = Node::new_root(rowan::GreenNode::new(
+        K::IntegerLiteral.into(),
+        std::iter::empty(),
+    ));
+    for (prefix, radix) in [("", 10), ("0x", 16), ("0o", 8), ("0b", 2)] {
+        for n in [0, 1, u64::MAX as u128, 1 << 64, u128::MAX] {
+            let value = BigInt::from(n);
+            let digits = value.to_str_radix(radix);
+            let literal = format!("{prefix}{digits}");
+            assert_eq!(integer_digits(&literal, &site).unwrap(), value);
+        }
+        for digits in ["", "1_0", "1_1_", "g", "1Z", "000", "ff", "FF"] {
+            assert_eq!(
+                integer_digits(&format!("{prefix}{digits}"), &site).ok(),
+                BigInt::parse_bytes(digits.as_bytes(), radix)
+            );
+        }
+    }
 }
