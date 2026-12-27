@@ -732,13 +732,7 @@ impl Driver<'_> {
                 })?;
                 text.require(Base::Str, site)
             }
-            Data::Choice(i) => {
-                let text = self.dispatch(*i, site, |d, v| {
-                    let e = d.render(&v, site, mode)?;
-                    Ok(d.store(Base::Str, e))
-                })?;
-                text.require(Base::Str, site)
-            }
+            Data::Choice(i) => self.render_choice(*i, site, mode),
             Data::Range(r) => self.render(&self.range_value(r, site)?, site, mode),
             Data::Symbol(..) | Data::ListView(_) => {
                 self.show_constructor(value, site, mode, &mut Vec::new())

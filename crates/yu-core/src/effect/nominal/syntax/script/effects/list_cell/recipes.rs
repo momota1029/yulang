@@ -4,7 +4,7 @@
 //! shapes and checks each transfer against its actual source.
 use super::*;
 use lists::RowShape;
-use references::{ItemShape, ItemShapes};
+use references::ItemShape;
 
 pub(super) struct Recipe {
     tag: usize,
@@ -35,9 +35,11 @@ impl Driver<'_> {
             }
         }
         for shape in shapes {
-            if !self.effects.item_cells[&array].recipes.iter().any(
-                |r| matches!((&r.shape, &shape), (ItemShape::Row(x), ItemShape::Row(y)) if x == y),
-            ) {
+            if !self.effects.item_cells[&array]
+                .recipes
+                .iter()
+                .any(|r| r.shape == shape)
+            {
                 cases.push(self.item_recipe(array, shape, site)?);
             }
         }
@@ -54,33 +56,12 @@ impl Driver<'_> {
     ) -> Check<escape::Alternative> {
         let slots = match &shape {
             ItemShape::Row(row) => self.item_slots(row).ok_or_else(|| unsupported(site))?,
-            ItemShape::Items(children) => {
-                // A nested list is stored by value. Its length and its
-                // element table travel together in the outer packet.
+            ItemShape::Items => {
+                // Every descendant is a packet of this cell. Only the
+                // frozen handle and its length need new capture slots.
                 let child = self.opaque(Kind::Closure);
+                self.effects.origins.insert(child, array);
                 let end = self.transfer_cell(Expr::Literal(Value::Num(0.into())));
-                let collecting = self.effects.item_cells[&array].collecting.is_some();
-                self.effects.item_cells.insert(
-                    child,
-                    Lifetime {
-                        first_region: self.labels.len(),
-                        loop_read: None,
-                        read: false,
-                        nested: true,
-                        collecting: collecting.then(|| children.clone()),
-                        recipes: Vec::new(),
-                    },
-                );
-                let mut cases = Vec::new();
-                for shape in children.take() {
-                    cases.push(self.item_recipe(child, shape, site)?);
-                }
-                if !collecting && cases.is_empty() {
-                    // Even a statically empty list has an unreachable
-                    // item projection behind its length guard.
-                    cases.push(self.item_recipe(child, ItemShape::Row(RowShape::Leaf), site)?);
-                }
-                self.effects.closures.insert(child, cases.into());
                 list(child, end)
             }
         };
@@ -88,6 +69,7 @@ impl Driver<'_> {
         let layout = Self::capture_layout(&mut body, site)?;
         let tag = self.steps.len();
         self.emit_control(Control::Closing(Closing::Recipe { layout }));
+        self.effects.item_owners.insert(tag, array);
         self.effects
             .item_cells
             .get_mut(&array)
@@ -134,67 +116,81 @@ impl Driver<'_> {
         })
     }
 
+    fn loop_recipe(&mut self, array: usize, shape: ItemShape, site: &Node) -> Check<(usize, Data)> {
+        let cell = &self.effects.item_cells[&array];
+        if let Some(r) = cell.recipes.iter().find(|r| r.shape == shape) {
+            return Ok((r.tag, r.slots.clone()));
+        }
+        // Only the isolated pass can extend a table. All subsequent
+        // writes of this shape, including nested ones, reuse the tag.
+        let plan = cell.collecting.clone().ok_or_else(|| unsupported(site))?;
+        let alt = self.item_recipe(array, shape.clone(), site)?;
+        plan.borrow_mut().push(shape);
+        let mut cases = self.effects.closures[&array].to_vec();
+        cases.push(alt);
+        self.effects.closures.insert(array, cases.into());
+        let recipe = self.effects.item_cells[&array].recipes.last().unwrap();
+        Ok((recipe.tag, recipe.slots.clone()))
+    }
+
     pub(super) fn make_loop_item(
         &mut self,
         array: usize,
         value: &Data,
         site: &Node,
     ) -> Check<Option<usize>> {
-        let cell = &self.effects.item_cells[&array];
         if !self.frozen_item_table(array) {
             return Ok(None);
         }
-        let row = lists::row_shape(self, value, site);
-        if row.is_none()
-            && !matches!(value, Data::List(xs) if xs.owner().is_none())
+        if let Some(row) = lists::row_shape(self, value, site) {
+            let (tag, slots) = self.loop_recipe(array, ItemShape::Row(row), site)?;
+            self.write_packet(&slots, value.clone(), site)?;
+            let to = self.opaque(Kind::Closure);
+            self.emit_control(Control::Closing(Closing::Make { tag, to }));
+            return Ok(Some(to));
+        }
+        if !matches!(value, Data::List(xs) if xs.owner().is_none())
             && !matches!(value, Data::Segments(_))
         {
             return Ok(None);
         }
-        let mut learned = None;
-        let recipe = if let Some(r) = cell.recipes.iter().find(|r| match (&r.shape, &row) {
-            (ItemShape::Row(x), Some(y)) => x == y,
-            (ItemShape::Items(_), None) => true,
-            _ => false,
-        }) {
-            r
-        } else if let Some(plan) = cell.collecting.clone() {
-            // This pass is never executed. Learn one additional shape
-            // and carry it to later reads in the isolated lowering.
-            let shape = row.map_or_else(|| ItemShape::Items(ItemShapes::default()), ItemShape::Row);
-            let alt = self.item_recipe(array, shape.clone(), site)?;
-            learned = Some((plan, shape, alt));
-            self.effects.item_cells[&array].recipes.last().unwrap()
+        // An entire compatible snapshot already has the right encoding.
+        // Slices and mixtures are rebuilt in a fresh array before Make.
+        let (children, size) = if let Data::Segments(parts) = value
+            && let Ok((from, end)) = location(parts, site)
+            && self.effects.accepts_callback(array, from)
+        {
+            (from, end)
         } else {
-            return Ok(None);
+            self.box_items(value, Some(array), site)?
         };
-        let tag = recipe.tag;
-        let slots = recipe.slots.clone();
-        if let Data::Segments(parts) = slots {
-            // A self-embedding store would need a recursive packet
-            // table. Do not chase the same layout while building it.
-            if let Data::Segments(source) = value
-                && source.iter().any(
-                    |part| matches!(part.source, Run::Items(i) if self.effects.origin(i) == array),
-                )
-            {
-                return Err(unsupported(site));
-            }
-            self.write_boxed_list(&parts, None, value.clone(), site)?;
-        } else {
-            self.write_packet(&slots, value.clone(), site)?;
-        }
-        // A failed or recursive write cannot publish an incomplete
-        // child table to a valid prefix of the program.
-        if let Some((plan, shape, alt)) = learned {
-            plan.borrow_mut().push(shape);
-            let root = self.effects.origin(array);
-            let mut cases = self.effects.closures[&root].to_vec();
-            cases.push(alt);
-            self.effects.closures.insert(root, cases.into());
-        }
         let to = self.opaque(Kind::Closure);
-        self.emit_control(Control::Closing(Closing::Make { tag, to }));
+        self.pack_items(array, children, size, to, site)?;
         Ok(Some(to))
+    }
+
+    pub(super) fn pack_items(
+        &mut self,
+        array: usize,
+        children: usize,
+        size: usize,
+        to: usize,
+        site: &Node,
+    ) -> Check<()> {
+        let (tag, slots) = self.loop_recipe(array, ItemShape::Items, site)?;
+        let Data::Segments(parts) = slots else {
+            return Err(mismatch(site));
+        };
+        let (child, end) = location(&parts, site)?;
+        self.steps.push(Step::Set {
+            to: child,
+            from: children,
+        });
+        self.steps.push(Step::Set {
+            to: end,
+            from: size,
+        });
+        self.emit_control(Control::Closing(Closing::Make { tag, to }));
+        Ok(())
     }
 }

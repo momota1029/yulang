@@ -15,11 +15,12 @@ type Slot = Rc<OnceCell<lists::RowShape>>;
 pub(in super::super) type Layouts = rustc_hash::FxHashMap<Node, VecDeque<Layout>>;
 pub(in super::super) type ItemShapes = Rc<RefCell<Vec<ItemShape>>>;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(in super::super) enum ItemShape {
     Row(lists::RowShape),
-    // A heterogeneous list has its own set of tagged element layouts.
-    Items(ItemShapes),
+    // Children have the same finite set of tags as the enclosing cell.
+    // The value is a frozen array, never a reference to the live cell.
+    Items,
 }
 
 pub(in super::super) enum Layout {

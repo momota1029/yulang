@@ -8,6 +8,7 @@ use lists::{Run, Segment};
 use references::ItemShapes;
 
 mod recipes;
+mod walk;
 use recipes::Recipe;
 
 pub(super) struct Lifetime {
@@ -16,7 +17,6 @@ pub(super) struct Lifetime {
     read: bool,
     recipes: Vec<Recipe>,
     collecting: Option<ItemShapes>,
-    nested: bool,
 }
 
 fn list(array: usize, end: usize) -> Data {
@@ -52,7 +52,6 @@ impl Driver<'_> {
                 read: false,
                 recipes: Vec::new(),
                 collecting: None,
-                nested: false,
             },
         );
         Ok(list(array, end))
@@ -198,13 +197,8 @@ impl Driver<'_> {
         // A slice selected by a case can combine an existing packet
         // with a fresh alternative. Re-encode only the selected item.
         if self.frozen_item_table(target) {
-            self.dispatch(from, site, |d, item| {
-                let slot = d
-                    .make_loop_item(target, &item, site)?
-                    .ok_or_else(|| unsupported(site))?;
-                store(d, slot);
-                Ok(Data::unit())
-            })?;
+            let slot = self.repack_item(target, from, site)?;
+            store(self, slot);
         } else {
             let Port::Choice(table) =
                 self.join_closures(&[Port::Choice(target), Port::Choice(from)], site)?
@@ -219,8 +213,7 @@ impl Driver<'_> {
 
     fn frozen_item_table(&self, array: usize) -> bool {
         let lifetime = &self.effects.item_cells[&array];
-        lifetime.nested
-            || lifetime.loop_read.is_some_and(|id| !self.labels[id].closed)
+        lifetime.loop_read.is_some_and(|id| !self.labels[id].closed)
             || (lifetime.read
                 && (!self.effects.tails.is_empty() || !self.effects.active.is_empty()))
     }

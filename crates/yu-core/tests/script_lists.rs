@@ -501,7 +501,7 @@ fn dynamic_any_loop_keeps_errors_on_the_invalid_use_after_the_loop() {
 }
 
 #[test]
-fn dynamic_any_loop_keeps_a_table_for_each_nested_heterogeneous_list() {
+fn dynamic_any_loop_preserves_each_nested_heterogeneous_list() {
     let src = "my $p:list any=[0,1]
 for i in 0..1: {
     my old = $p
@@ -535,6 +535,47 @@ $q";
             "[1, 2, 3, (4, 5)]"
         ]
     );
+}
+
+#[test]
+fn dynamic_any_loop_embeds_the_snapshot_before_the_write() {
+    let src = r#"my $p:list any=["a",2]
+for i in 0..2: {my old = $p; &p[0] = $p; say: old}
+$p"#;
+    let (roots, out) = run(src);
+    assert_eq!(out, "[a, 2]\n[[a, 2], 2]\n[[[a, 2], 2], 2]\n");
+    assert_eq!(roots, ["()", r#"[[[["a", 2], 2], 2], 2]"#]);
+
+    let src = "my $p:list any=[1,2]\nfor i in 0..2: &p[0]=[$p[1]]\n$p";
+    assert_eq!(run(src).0, ["()", "[[2], 2]"]);
+}
+
+#[test]
+fn dynamic_any_loop_does_not_unroll_nested_pattern_results() {
+    let src = "my $p:list any=[1,2]
+for i in 0..1023: &p=[case $p: [x,..xs] -> [x], [] -> []]
+$p";
+    let expected = format!("{}1{}", "[".repeat(1025), "]".repeat(1025));
+    assert_eq!(run(src).0, ["()", &expected]);
+    for expr in ["$p[0][0]", "$p[0]+1", "$p[0].0"] {
+        let bad = format!("{src}\n{expr}");
+        let err = compile(&bad).err().expect("a nested packet is still any");
+        assert_eq!(err.cause, Cause::InconsistentTypes);
+        assert_eq!(&bad[err.range], expr);
+    }
+}
+
+#[test]
+fn dynamic_any_loop_copies_nested_items_to_an_independent_cell() {
+    let src = "my $p:list any=[1,2]
+my $q:list any=[false,3]
+for i in 0..2: {say: $q; &p[0]=[$p[0],i]; &q[0]=$p[0]}
+&p[0] = true
+$p
+$q";
+    let (roots, out) = run(src);
+    assert_eq!(out, "[false, 3]\n[[1, 0], 3]\n[[[1, 0], 1], 3]\n");
+    assert_eq!(roots, ["()", "()", "[true, 2]", "[[[[1, 0], 1], 2], 3]"]);
 }
 
 #[test]
