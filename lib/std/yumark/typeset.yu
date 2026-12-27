@@ -1694,6 +1694,41 @@ my pair_kern(f: metrics, p: frame, words: list str, i) =
             my a = p.a
             my k = box {id:a.id,width:maximum(0,a.width-n),up:a.up,down:a.down,slot:a.slot}
             frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
+// Ordinary parentheses leave their contents on TeX's math list, so
+// (0 <= j <= J) contributes four flexible spaces to an inline line.
+// Look only through simple atoms and scripts. Stop at the first nested
+// row, size-dependent delimiter, fraction, accent or table, leaving the
+// ordinary reduction and its automatic fence sizing intact. The scans
+// are disjoint because a new row always stops this scan.
+my flexible_pair(words: list str, i: int, count: int, inline: bool) =
+    if not (i+8 < count) or not (words[i+2] == "/mo>" and words[i+3] == "mrow>"): 0
+    else:
+        my close = case words[i+1]:
+            "mo>(" -> "mo>)"
+            "mo>[" -> "mo>]"
+            _ -> ""
+        my $right = 0
+        my $elastic = false
+        if not (close == ""):
+            for j in (i+4)..<count:
+                my w = words[j]
+                if w == "/mrow>":
+                    if $elastic and j+3 < count and words[j+1] == close and words[j+2] == "/mo>" and words[j+3] == "/mrow>": &right = j+1
+                    last
+                if w.starts_with "mi>" or w.starts_with "mn>" or w == "/mi>" or w == "/mn>" or w == "/mo>": next
+                if w == "msup>" or w == "msub>" or w == "msubsup>" or w == "/msup>" or w == "/msub>" or w == "/msubsup>": next
+                if not (w.starts_with "mo>"): last
+                my atom = case w.split ">":
+                    [_,text] -> tex_atom: operator_glyph text
+                    _ -> ""
+                if atom == "bin" or (inline and atom == "rel"): &elastic = true
+                else if not (atom == "ord" or atom == "punct" or atom == "rel"): last
+        $right
+my row_delimiter(f: metrics, level, word: str) =
+    my text = if word == "mo>(": "(" else if word == "mo>)": ")" else if word == "mo>[": "[" else: "]"
+    my size = em_at f level
+    my b = fence_box f size text 0 (metric f size 0) false
+    frame {tag:"mo",level:level,tight:false,a:b,b:empty,c:empty,atom:atom_class text,mark:"fixed",cols:0,rows:0}
 my math_parts(f: metrics, level, m: math, wrap, height) =
     my $parts = ""
     my $whole = empty
@@ -1703,6 +1738,9 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $parents: list surrounding = []
     my $tall = false
     my $cells = []
+    my adjust = wrap and f.tex and (f.alphabet == "" or f.alphabet == "ams")
+    my $left = 0
+    my $right = 0
     my words = m.mathml.split "<"
     my count = builtin::length words
     // An initial <mrow> has the same level and style as the empty
@@ -1718,6 +1756,13 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         &skip = false
         if skip or word.len == 0: next
         my parent = $top
+        if $right > 0 and (i == $left+2 or i+1 == $right or i == $right+2): next
+        if adjust and word == "mrow>" and parent.tag == "mrow" and parent.mark == "" and builtin::length $parents == (if $implicit: 0 else: 1):
+            my end = flexible_pair words i count (level == 1)
+            if end > 0:
+                &left = i+1
+                &right = end
+                next
         my units = case word:
             "mspace width='0.166667em'/>" -> 3
             "mspace width='0.222222em'/>" -> 4
@@ -1742,7 +1787,9 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             else: &top = add_space f parent units
             next
         my closing = closes parent.tag word
-        my p = if closing: parent else: pair_kern(f, open_child(f, parent, word, $heavy > 0), words, i)
+        my p = if closing: parent
+            else if $right > 0 and (i == $left or i == $right): row_delimiter f level word
+            else: pair_kern(f, open_child(f, parent, word, $heavy > 0), words, i)
         if p.tag == "mpadded":
             // Only the mark survives reducing the child into its frame.
             case p.mark.split " ":
@@ -1780,20 +1827,25 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         // TeX inserts relpenalty/binoppenalty after the atom in
         // inline math. The next atom's glue is discarded at a cut.
         my inline = f.tex and level == 1
-        my kind = if inline:
+        my candidate = if inline:
             if can_break(prev,wrap,$parents,$implicit): prev.atom else: ""
         else: break_kind prev p wrap $parents $implicit
+        my inner = level == 0 and i > $left and i < $right
+        my kind = if inner and candidate == "rel": "" else: candidate
         // Both sides of a relation or binary operator contain elastic
         // math glue. Expose the incoming gap without permitting a cut.
         my after = kind == "rel" or kind == "bin"
         my before = if inline and not after: break_kind prev p wrap $parents $implicit else: ""
         my joined = (before == "rel" or before == "bin") and not (prev.atom == "open")
-        my pending = if after or joined:
-            my following = if joined: before else if inline and p.tag == "mrow": "ord" else if inline: normalize_atom prev.atom p.atom else: kind
+        // TeX displays can use both medium spaces to fit the line.
+        // The outgoing space stays attached to its operator on wrapping.
+        my trailing = prev.atom == "bin" and level == 0 and adjust and not after and can_break(prev,wrap,$parents,$implicit)
+        my pending = if after or joined or trailing:
+            my following = if joined: before else if (inline or trailing) and p.tag == "mrow": "ord" else if inline or trailing: normalize_atom prev.atom p.atom else: kind
             my gap = math_gap f level prev.atom following
             &whole = prefix_box $whole $space prev
             &space = gap
-            my edge = if joined: "pre-" + before else: kind
+            my edge = if trailing or (inner and kind == "bin"): "join-bin" else if joined: "pre-" + before else: kind
             my part = break_info height prev edge gap
             &parts = $parts + part
             resume_row level prev

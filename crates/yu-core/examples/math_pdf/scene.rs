@@ -1114,6 +1114,10 @@ impl Scene {
                             joined.push(rest.len());
                             &kind[4..]
                         }
+                        "join-bin" if line.starts_with("display ") => {
+                            joined.push(rest.len());
+                            "bin"
+                        }
                         _ => kind,
                     };
                     let cut = match kind {
@@ -1148,8 +1152,9 @@ impl Scene {
                         p.spaced_inline(whole, first, rest, size, &joined);
                     }
                 } else {
-                    let mut p = Paragraph::breakable_display(whole, first, rest, gap, math_size)
-                        .map_err(|_| fail("invalid breakable display"))?;
+                    let mut p =
+                        Paragraph::spaced_display(whole, first, rest, gap, math_size, &joined)
+                            .map_err(|_| fail("invalid breakable display"))?;
                     p.block = block;
                     if auto {
                         p.block.align = Alignment::Center;
