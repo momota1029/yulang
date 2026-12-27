@@ -2,6 +2,7 @@
 //! Their scalar bounds and effect variables remain directional.
 use super::graph::{Arrow, Id, PortMap};
 use super::{Head, Product, TREE_LIMIT, product};
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 // Every port has at most one structural head. Store its tag at the
@@ -18,15 +19,19 @@ pub(super) enum Shape<P = usize, V = usize> {
 }
 
 #[derive(Clone)]
-pub(super) struct Classes {
+pub(super) struct Classes<V = (Head, Id)> {
     parent: Vec<Id>,
     top: Vec<bool>,
     // Product(None) is an empty record, distinct from an unknown
     // head. Only a product with children needs a side-table slot.
     shape: Vec<Shape<Option<usize>>>,
     products: Vec<product::FieldPorts>,
-    variants: Vec<(Head, Id)>,
+    variants: Vec<V>,
 }
+
+// Join probes finish before any variant is materialized. Their heads
+// can point into the graph, even while its pending edges are filtered.
+pub(super) type JoinProbe<'a> = Classes<&'a (Head, Id)>;
 
 // State after the common initial equations, before the first child
 // equation. Even a new default edge precedes every generated child.
@@ -58,6 +63,52 @@ impl Classes {
         lists: &PortMap<Id>,
         variants: &PortMap<(Head, Id)>,
     ) -> Self {
+        Self::build(shapes, products, lists, variants, Clone::clone)
+    }
+
+    pub fn prefix(mut self, edges: &VecDeque<(Id, Id)>) -> Option<Prefix> {
+        let mut children = VecDeque::new();
+        self.extend_stream(edges.iter().copied(), &mut children)?;
+        Some(Prefix {
+            classes: self,
+            consumed: edges.len(),
+            children,
+        })
+    }
+}
+
+impl<'a> JoinProbe<'a> {
+    // Preserve the child queue and spread order. The caller must check
+    // acyclicity before committing any change to the original equations.
+    pub(super) fn for_joins(
+        shapes: impl Iterator<Item = Option<Arrow>>,
+        products: &PortMap<product::FieldPorts>,
+        lists: &PortMap<Id>,
+        variants: &'a PortMap<(Head, Id)>,
+        edges: &VecDeque<(Id, Id)>,
+        joins: &[bool],
+        spreads: &BTreeMap<Id, product::Spread<Id>>,
+    ) -> Option<Self> {
+        let mut probe = Self::build(shapes, products, lists, variants, |v| v);
+        let mut generated = VecDeque::new();
+        for &(s, t) in edges {
+            if !joins[t] {
+                probe.merge(s, t, &mut generated)?;
+            }
+        }
+        probe.unify(generated, spreads)?;
+        Some(probe)
+    }
+}
+
+impl<V: Borrow<(Head, Id)>> Classes<V> {
+    fn build<'a>(
+        shapes: impl Iterator<Item = Option<Arrow>>,
+        products: &PortMap<product::FieldPorts>,
+        lists: &PortMap<Id>,
+        variants: &'a PortMap<(Head, Id)>,
+        store: impl Fn(&'a (Head, Id)) -> V,
+    ) -> Self {
         let mut shape: Vec<_> = shapes
             .map(|a| a.map_or(Shape::Unknown, |a| Shape::Arrow(a.input, a.output)))
             .collect();
@@ -82,7 +133,7 @@ impl Classes {
         let mut heads = Vec::with_capacity(variants.len());
         for (&i, v) in variants {
             install(i, Shape::Variant(heads.len()));
-            heads.push(v.clone());
+            heads.push(store(v));
         }
         Self {
             parent: (0..shape.len()).collect(),
@@ -149,7 +200,7 @@ impl Classes {
             Shape::Arrow(a, b) => Shape::Arrow(a, b),
             Shape::List(k) => Shape::List(k),
             Shape::Product(slot) => Shape::Product(self.fields(slot)),
-            Shape::Variant(slot) => Shape::Variant(&self.variants[slot]),
+            Shape::Variant(slot) => Shape::Variant(self.variants[slot].borrow()),
         }
     }
 
@@ -193,7 +244,7 @@ impl Classes {
 
     pub fn variant(&self, i: Id) -> Option<&(Head, Id)> {
         match self.shape[self.parent[i]] {
-            Shape::Variant(slot) => Some(&self.variants[slot]),
+            Shape::Variant(slot) => Some(self.variants[slot].borrow()),
             _ => None,
         }
     }
@@ -212,16 +263,6 @@ impl Classes {
         self.close(generated, spreads)
     }
 
-    pub fn prefix(mut self, edges: &VecDeque<(Id, Id)>) -> Option<Prefix> {
-        let mut children = VecDeque::new();
-        self.extend_stream(edges.iter().copied(), &mut children)?;
-        Some(Prefix {
-            classes: self,
-            consumed: edges.len(),
-            children,
-        })
-    }
-
     fn extend_stream(
         &mut self,
         initial: impl Iterator<Item = (Id, Id)>,
@@ -231,24 +272,6 @@ impl Classes {
             self.merge(x, y, generated)?;
         }
         Some(())
-    }
-
-    // A join probe only inspects heads until it has a possible cut.
-    // Keep the same child queue and spread order, but allow the caller
-    // to discard the result before walking every path for cycles.
-    pub(super) fn probe_joins(
-        &mut self,
-        edges: &VecDeque<(Id, Id)>,
-        joins: &[bool],
-        spreads: &BTreeMap<Id, product::Spread<Id>>,
-    ) -> Option<()> {
-        let mut generated = VecDeque::new();
-        for &(s, t) in edges {
-            if !joins[t] {
-                self.merge(s, t, &mut generated)?;
-            }
-        }
-        self.unify(generated, spreads)
     }
 
     pub fn close(
@@ -348,8 +371,8 @@ impl Classes {
             }
             (Shape::List(a), Shape::List(b)) => work.push_back((a, b)),
             (Shape::Variant(a), Shape::Variant(b)) => {
-                let (other, left) = &self.variants[a];
-                let (head, right) = &self.variants[b];
+                let (other, left) = self.variants[a].borrow();
+                let (head, right) = self.variants[b].borrow();
                 if head.owner != other.owner {
                     self.shape[x] = Shape::Conflict;
                     return None;
@@ -427,7 +450,7 @@ impl Classes {
                     }
                     (_, Shape::List(b)) => pending(b).map(|j| (j, Resume::Finish)),
                     (_, Shape::Variant(slot)) => {
-                        pending(self.variants[slot].1).map(|j| (j, Resume::Finish))
+                        pending(self.variants[slot].borrow().1).map(|j| (j, Resume::Finish))
                     }
                     (_, Shape::Product(Some(slot))) => {
                         let mut children = if resume == Resume::Fields {

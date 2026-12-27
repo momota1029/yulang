@@ -21,7 +21,7 @@ enum Relation {
 type Relations = rustc_hash::FxHashMap<(Id, Id, usize), Relation>;
 
 fn relation(
-    shapes: &shape::Classes,
+    shapes: &shape::JoinProbe<'_>,
     x: Id,
     y: Id,
     depth: usize,
@@ -68,7 +68,7 @@ fn relation(
 // supplied fixed-product witness. In particular, do not turn an open
 // record's required fields into a closed result type.
 fn supplied_tree(
-    shapes: &shape::Classes,
+    shapes: &shape::JoinProbe<'_>,
     i: Id,
     depth: usize,
     supplied: &[bool],
@@ -125,40 +125,24 @@ impl Graph {
         if self.pending.len() < 2 || !self.has_fixed_product_join_heads() {
             return;
         }
-        let mut first = vec![Id::MAX; self.ports.len()];
-        let mut joins = vec![false; self.ports.len()];
-        let mut any = false;
-        for &(s, t) in &self.pending {
-            if !self.covariant_joins.contains(&t) || !self.free_leaf(t) {
-                continue;
-            }
-            if first[t] == Id::MAX {
-                first[t] = s;
-            } else if first[t] != s {
-                joins[t] = true;
-                any = true;
-            }
-        }
-        if !any {
+        let Some((first, joins)) = self.join_targets(|t| self.covariant_joins.contains(&t)) else {
             return;
-        }
+        };
 
         // Determine the independent shapes after cutting only actual
         // covariant branch result joins. A collection center or a
         // pattern alternative binder is not such a join.
-        let mut shapes = shape::Classes::new(
+        let Some(shapes) = shape::JoinProbe::for_joins(
             self.ports.iter().map(|p| p.arrow),
             &self.products,
             &self.lists,
             &self.variants,
-        );
-        if shapes
-            .probe_joins(&self.pending, &joins, &self.spreads)
-            .is_none()
-        {
-            // Leave genuine incompatible demands to the usual diagnostic.
+            &self.pending,
+            &joins,
+            &self.spreads,
+        ) else {
             return;
-        }
+        };
         let root = |i| shapes.representative(i);
         let cuts = self
             .pending

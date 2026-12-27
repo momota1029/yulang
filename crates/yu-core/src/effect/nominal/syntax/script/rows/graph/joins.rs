@@ -39,7 +39,7 @@ fn is_enum(head: &Head) -> bool {
     matches!(head.owner, Nominal::Enum(_) | Nominal::MultiEnum(_))
 }
 
-fn disagree(shapes: &shape::Classes, known: &[bool], x: Id, y: Id, depth: usize) -> bool {
+fn disagree(shapes: &shape::JoinProbe<'_>, known: &[bool], x: Id, y: Id, depth: usize) -> bool {
     let Some(depth) = depth.checked_sub(1) else {
         return false;
     };
@@ -143,7 +143,7 @@ impl Graph {
     // After successful closure a class has a structural head exactly
     // when one of its original ports did. Scalar lower and upper bounds
     // can come from different aliases, so collect both independently.
-    fn join_evidence(&self, shapes: &shape::Classes) -> (Vec<bool>, Vec<bool>) {
+    fn join_evidence(&self, shapes: &shape::JoinProbe<'_>) -> (Vec<bool>, Vec<bool>) {
         let mut known = vec![false; self.ports.len()];
         let mut demanded = vec![false; self.ports.len()];
         for (i, p) in self.ports.iter().enumerate() {
@@ -162,7 +162,11 @@ impl Graph {
     // Sources of one shape are decomposed together, which equates their
     // fields. That is wrong once a structure meets anything else, at the
     // join or inside a common tuple or structure. Return those sources.
-    fn disagreeing(shapes: &shape::Classes, edges: &mut JoinGraph, known: &[bool]) -> Vec<Id> {
+    fn disagreeing(
+        shapes: &shape::JoinProbe<'_>,
+        edges: &mut JoinGraph,
+        known: &[bool],
+    ) -> Vec<Id> {
         let same_kind = |a, b| match (shapes.product(a), shapes.product(b)) {
             (Some(a), Some(b)) => a.keys().eq(b.keys()),
             (a, b) => a.is_none() && b.is_none(),
@@ -202,40 +206,44 @@ impl Graph {
         above
     }
 
-    pub(super) fn split_join_bounds(&mut self) {
-        if self.pending.len() < 2 || !self.has_nominal_heads() {
-            return;
-        }
-        // Edges and their representatives use the original dense port
-        // numbers throughout this pass. No new ports are materialized.
+    // Ignore repeated edges from one source. Only a second distinct
+    // source warrants looking up the destination's shape and polarity.
+    // The first-source buffer becomes the cut graph's dense slot table.
+    fn join_targets(&self, eligible: impl Fn(Id) -> bool) -> Option<(Vec<Id>, Vec<bool>)> {
         let mut first = vec![Id::MAX; self.ports.len()];
         let mut joins = vec![false; self.ports.len()];
         let mut any = false;
         for &(s, t) in &self.pending {
             if first[t] == Id::MAX {
                 first[t] = s;
-            } else if first[t] != s && !joins[t] && self.free_leaf(t) {
+            } else if first[t] != s && !joins[t] && eligible(t) && self.free_leaf(t) {
                 joins[t] = true;
                 any = true;
             }
         }
-        if !any {
+        any.then_some((first, joins))
+    }
+
+    pub(super) fn split_join_bounds(&mut self) {
+        if self.pending.len() < 2 || !self.has_nominal_heads() {
             return;
         }
+        let Some((first, joins)) = self.join_targets(|_| true) else {
+            return;
+        };
         // Determine the shapes that hold independently of the join.
         // This includes connections through formal and actual arrows.
-        let mut shapes = shape::Classes::new(
+        let Some(shapes) = shape::JoinProbe::for_joins(
             self.ports.iter().map(|p| p.arrow),
             &self.products,
             &self.lists,
             &self.variants,
-        );
-        if shapes
-            .probe_joins(&self.pending, &joins, &self.spreads)
-            .is_none()
-        {
+            &self.pending,
+            &joins,
+            &self.spreads,
+        ) else {
             return;
-        }
+        };
         // A cut needs a product or nominal seed. It also needs a path
         // from a structured class to an undemanded one. The first edge
         // entering an unknown class witnesses the latter, even if a
@@ -540,4 +548,64 @@ fn a_nominal_cut_cannot_escape_a_cyclic_probe() {
     g.split_join_bounds();
     assert_eq!(g.pending, before);
     assert!(g.product_bounds.is_empty());
+}
+
+#[test]
+fn borrowed_join_heads_match_owned_closure_on_aliases_and_cycles() {
+    let mut g = Graph::default();
+    g.port();
+    g.port();
+    for (item, name) in ["first", "second"].into_iter().enumerate() {
+        g.variant(
+            Head {
+                owner: Nominal::Enum(0),
+                name: name.into(),
+                layout: None,
+            },
+            item,
+            true,
+        );
+    }
+    let edges: Vec<_> = (0..4)
+        .flat_map(|s| (0..4).filter(move |&t| t != s).map(move |t| (s, t)))
+        .collect();
+    for mask in 0..1 << edges.len() {
+        g.pending.clear();
+        for (i, &(s, t)) in edges.iter().enumerate() {
+            if mask & (1 << i) != 0 {
+                g.flow(s, t);
+            }
+        }
+        let joins = g
+            .join_targets(|_| true)
+            .map_or_else(|| vec![false; 4], |(_, targets)| targets);
+        for (i, &join) in joins.iter().enumerate() {
+            let count = g.pending.iter().filter(|&&(_, t)| t == i).count();
+            assert_eq!(join, i < 2 && count > 1);
+        }
+        let mut owned = g.initial_shapes();
+        let expected = owned.close_stream(
+            g.pending.iter().copied().filter(|&(_, t)| !joins[t]),
+            &g.spreads,
+        );
+        let probe = shape::JoinProbe::for_joins(
+            g.ports.iter().map(|p| p.arrow),
+            &g.products,
+            &g.lists,
+            &g.variants,
+            &g.pending,
+            &joins,
+            &g.spreads,
+        )
+        .unwrap();
+        assert_eq!(probe.acyclic(), expected, "mask {mask}");
+        for i in 0..4 {
+            assert_eq!(owned.representative(i), probe.representative(i));
+            let identify = |(head, child): &(Head, Id)| (head.name.clone(), *child);
+            assert_eq!(
+                owned.variant(i).map(identify),
+                probe.variant(i).map(identify)
+            );
+        }
+    }
 }
