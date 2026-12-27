@@ -12,11 +12,21 @@ use super::{
 // Private initializers keep their inferred representation before any
 // executable entries or specialized call tables are allocated.
 pub(crate) struct Solved {
-    code: Vec<(Vec<I>, usize)>,
-    rows: Vec<infer::Function>,
+    bodies: Bodies,
     signatures: Vec<infer::Profile>,
-    layouts: super::image::Layouts,
     public: usize,
+}
+
+enum Bodies {
+    Functions {
+        code: Vec<(Vec<I>, usize)>,
+        rows: Vec<infer::Function>,
+        layouts: super::image::Layouts,
+    },
+    Scalars {
+        code: Vec<Vec<I>>,
+        stops: Vec<usize>,
+    },
 }
 
 impl Solved {
@@ -25,13 +35,21 @@ impl Solved {
         cache: Option<(&specialize::Cache, &mut specialize::Cache)>,
     ) -> Result<Program, Diagnostic> {
         let Self {
-            code,
-            rows,
+            bodies,
             mut signatures,
-            layouts,
             public,
         } = self;
-        let executable = specialize::link(code, rows, &signatures, layouts, public, cache)?;
+        let executable = match bodies {
+            Bodies::Functions {
+                code,
+                rows,
+                layouts,
+            } => specialize::link(code, rows, &signatures, layouts, public, cache)?,
+            Bodies::Scalars { code, stops } => {
+                debug_assert!(cache.is_none() && public == 1);
+                specialize::scalars(code, &signatures, stops)?
+            }
+        };
         signatures.truncate(public);
         // A script may have one public entry and thousands of private
         // initializers. Release their storage with the other linking tables.
@@ -54,16 +72,16 @@ impl Solved {
     // A failure here must still try ordinary specialization: a stop
     // could prune the offending edge.
     pub(super) fn ordered(&self) -> bool {
-        super::image::check_order(self.code.len(), self.initializers(), |i, ready, todo| {
-            let (code, invocations) = &self.code[i];
+        let Bodies::Functions { code, rows, .. } = &self.bodies else {
+            // independent checked every read against its own prefix.
+            return true;
+        };
+        super::image::check_order(code.len(), self.initializers(), |i, ready, todo| {
+            let (code, invocations) = &code[i];
             if i >= self.public && self.signatures[i].apply(Union::atom(Base::Bool)).is_none() {
                 return false;
             }
-            todo.extend(
-                self.rows[i].calls[..*invocations]
-                    .iter()
-                    .map(|call| call.target),
-            );
+            todo.extend(rows[i].calls[..*invocations].iter().map(|call| call.target));
             super::image::available(code, ready)
         })
         .is_ok()
@@ -142,6 +160,18 @@ pub(super) fn solve(
     mode: Mode,
 ) -> Result<Solved, Diagnostic> {
     let public = functions.len();
+    let private = public == 1 && module.is_some() && mode != Mode::Incremental && roles.is_none();
+    if private
+        && mode == Mode::Script
+        && matches!(functions[0].body, Expr::Literal(_))
+        && functions[0]
+            .bindings
+            .iter()
+            .enumerate()
+            .all(|(i, expr)| independent(expr, i))
+    {
+        return direct::solve(functions.pop().unwrap(), links);
+    }
     let bindings = module.unwrap_or(super::Bindings::Table(&[]));
     let heads = if module.is_none() {
         shape::resolve(&functions)?
@@ -160,14 +190,6 @@ pub(super) fn solve(
         Vec::new()
     };
     let count = public + initializers.len();
-    let private = public == 1 && module.is_some() && mode != Mode::Incremental && roles.is_none();
-    let direct = private
-        && mode == Mode::Script
-        && matches!(functions[0].body, Expr::Literal(_))
-        && initializers
-            .iter()
-            .enumerate()
-            .all(|(i, expr)| independent(expr, i));
     let bodies = functions
         .into_iter()
         .chain(initializers.into_iter().map(|body| Function {
@@ -211,15 +233,12 @@ pub(super) fn solve(
         };
         let arg = graph.len();
         slots.clear();
-        if !direct {
-            slots.push(Place::scalar(graph.fresh(Union::NEVER)));
-        }
+        slots.push(Place::scalar(graph.fresh(Union::NEVER)));
         let mut frame = Frame {
             heads: &heads,
             public,
             shared: &mut shared,
             fixed: &fixed,
-            prior: direct.then_some(&rows),
             bindings,
             module_frame: module.is_some() && (i == 0 || i >= public),
             layouts: &mut layouts,
@@ -238,15 +257,7 @@ pub(super) fn solve(
             frame.connect(src, dest);
             frame.slots.push(dest);
         }
-        let mut result = frame.emit(body).map_err(diagnostic)?;
-        if direct && result.first < arg && fixed.linked(i - public) {
-            // This initializer returns the read itself. An incoming
-            // module link is a second source, so its lower bound must
-            // not propagate through the alias back to the producer.
-            let out = frame.alloc(result.shape);
-            frame.graph.edge(result.first, out.first);
-            result = out;
-        }
+        let result = frame.emit(body).map_err(diagnostic)?;
         if let Some(plan) = &mut roles {
             plan.record(i, &mut frame.slots);
         }
@@ -281,19 +292,17 @@ pub(super) fn solve(
         *first += public;
         *other += public;
     }
-    let mut signatures = if direct {
-        graph.solve_module(&rows, &pending, &mut code, &links)?
-    } else {
-        graph.solve(&rows, roles, &pending, &mut code, &links)?
-    };
+    let mut signatures = graph.solve(&rows, roles, &pending, &mut code, &links)?;
     // Span summaries have no runtime bodies or public signatures.
     signatures.truncate(code.len());
     rows.truncate(code.len());
     Ok(Solved {
-        code,
-        rows,
+        bodies: Bodies::Functions {
+            code,
+            rows,
+            layouts,
+        },
         signatures,
-        layouts,
         public,
     })
 }
@@ -324,7 +333,6 @@ struct Frame<'a> {
     heads: &'a [Shape],
     shared: &'a mut capture::Spans,
     fixed: &'a fixed::Fixed,
-    prior: Option<&'a [infer::Function]>,
     public: usize,
     bindings: super::Bindings<'a>,
     module_frame: bool,
@@ -575,5 +583,6 @@ impl Frame<'_> {
 }
 
 mod capture;
+mod direct;
 mod dispatch;
 mod fixed;

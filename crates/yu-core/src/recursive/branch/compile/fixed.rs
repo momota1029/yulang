@@ -24,10 +24,6 @@ impl Fixed {
         Self(slots)
     }
 
-    pub fn linked(&self, slot: usize) -> bool {
-        matches!(self.0[slot], Slot::Linked)
-    }
-
     pub fn get(&self, slot: usize) -> Option<Union> {
         match self.0.get(slot)? {
             Slot::Fixed(ty) => Some(*ty),

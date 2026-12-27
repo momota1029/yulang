@@ -2,7 +2,7 @@
 //! and external schemes instantiated. Precision is a separate dataflow:
 //! adding a float to an int produces a float without making the result
 //! cell forward the int tag to its own callers.
-use super::super::{Arithmetic, Instruction, Op};
+use super::super::{Arithmetic, Op};
 use super::{Base, System, Union};
 
 pub(in super::super) struct Precision {
@@ -52,20 +52,14 @@ impl Rank {
 }
 
 impl System {
-    pub(super) fn resolve_precision(
+    pub(super) fn resolve_precision<'a>(
         &mut self,
         cells: impl Iterator<Item = usize>,
-        members: impl Iterator<Item = usize> + Clone,
-        pending: &[Vec<Precision>],
-        code: &mut [(Vec<Instruction>, usize)],
+        sites: impl Iterator<Item = (usize, &'a Precision)> + Clone,
+        mut patch: impl FnMut(usize, usize, Op),
         ranks: &mut Vec<Rank>,
         work: &mut Vec<usize>,
     ) {
-        let sites = || {
-            members
-                .clone()
-                .flat_map(|i| pending.get(i).into_iter().flatten().map(move |s| (i, s)))
-        };
         ranks.resize(self.len(), Rank::Int);
         for i in cells {
             let ty = self.rows[i].lower;
@@ -79,7 +73,7 @@ impl System {
         }
         // Only the forward sweep uses these temporary edges. Equality
         // consumes widened arguments but returns a Boolean.
-        for (_, s) in sites() {
+        for (_, s) in sites.clone() {
             if s.op.types().1 != Base::Bool {
                 self.rows[s.left].successors.push(&mut self.lists, s.result);
                 self.rows[s.right]
@@ -101,7 +95,7 @@ impl System {
             |(_, ranks), i| &mut ranks[i],
             Rank::max,
         );
-        for (i, s) in sites() {
+        for (i, s) in sites {
             if s.op.types().1 != Base::Bool {
                 self.rows[s.left].successors.pop(&mut self.lists);
                 self.rows[s.right].successors.pop(&mut self.lists);
@@ -116,7 +110,7 @@ impl System {
             self.require(s.left, Union::atom(input).downward());
             self.require(s.right, Union::atom(input).downward());
             self.seed(s.result, Union::atom(output));
-            code[i].0[s.pc] = Instruction::Op(op);
+            patch(i, s.pc, op);
         }
     }
 }

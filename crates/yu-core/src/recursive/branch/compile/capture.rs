@@ -70,17 +70,6 @@ impl Frame<'_> {
         let shape = *self.heads[self.public..]
             .get(slot)
             .ok_or(Error::Unbound(slot))?;
-        if let Some(prior) = self.prior {
-            // A private operand only transfers its producer's lower
-            // bound and checks upper demands. See transfer_reader.
-            // The caller isolates linked results before publication.
-            let src = &prior[self.public + slot];
-            debug_assert!(src.fixed.is_none());
-            return Ok(Place {
-                first: src.result.first,
-                shape,
-            });
-        }
         Ok(self.import(self.public + slot, shape))
     }
 

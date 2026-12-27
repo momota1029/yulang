@@ -205,8 +205,13 @@ impl System {
     }
 
     pub fn edge(&mut self, from: usize, to: usize) {
-        self.rows[from].successors.push(&mut self.lists, to);
+        self.transfer(from, to);
         self.rows[to].predecessors.push(&mut self.lists, from);
+    }
+
+    // No public input bound to infer for independent initializers.
+    pub fn transfer(&mut self, from: usize, to: usize) {
+        self.rows[from].successors.push(&mut self.lists, to);
     }
 
     pub fn seed(&mut self, i: usize, lower: Union) {
@@ -256,54 +261,36 @@ impl System {
         );
     }
 
-    // ClosedInitializers.compose_least. No parameter enters an equation.
-    // Only erased captures cross initializers, and capture() already
-    // connected these directly. Module links are the remaining edges.
+    // ClosedInitializers.compose_least and import_upper. All dependencies
+    // are transfers, including module links. A final check of each lower
+    // bound against its local demands suffices without reverse edges.
     pub(super) fn solve_module(
-        mut self,
-        functions: &[Function],
-        pending: &[Vec<Precision>],
-        code: &mut [(Vec<super::Instruction>, usize)],
-        links: &super::Links,
-    ) -> Result<Vec<Profile>, Diagnostic> {
-        self.connect_links(functions, links, |_, _| {})?;
+        &mut self,
+        pending: &[(usize, Precision)],
+        code: &mut [Vec<super::Instruction>],
+    ) -> Result<(), Diagnostic> {
         let mut work = Vec::new();
         if !pending.is_empty() {
             self.resolve_precision(
                 0..self.len(),
-                0..functions.len(),
-                pending,
-                code,
+                pending.iter().map(|(i, op)| (*i, op)),
+                |i, pc, op| code[i][pc] = super::Instruction::Op(op),
                 &mut Vec::new(),
                 &mut work,
             );
         }
         self.propagate_lower(0..self.len(), &mut work);
-        // import_upper. Every incoming mask is included in the target's
-        // final lower bound. There is no input upper bound to publish.
         if self.rows.iter().any(|r| !r.lower.subset(r.upper)) {
             return Err(Diagnostic {
                 function: 0,
                 error: Error::Inconsistent,
             });
         }
-        Ok(functions
-            .iter()
-            .map(|f| {
-                debug_assert!(f.calls.is_empty());
-                let lower = f.fixed.unwrap_or_else(|| self.rows[f.result.first].lower);
-                let sig = Signature {
-                    upper: Union::ALL,
-                    lower,
-                    forwards: false,
-                };
-                match f.result.shape {
-                    Shape::Scalar => Profile::Scalar(sig),
-                    Shape::Bottom => Profile::Bottom(sig),
-                    Shape::Named { .. } => unreachable!("private scalar initializer"),
-                }
-            })
-            .collect())
+        Ok(())
+    }
+
+    pub(super) fn lower(&self, i: usize) -> Union {
+        self.rows[i].lower
     }
 
     pub(super) fn solve(
@@ -381,9 +368,10 @@ impl System {
             {
                 self.resolve_precision(
                     cells(),
-                    members.iter().copied(),
-                    pending,
-                    code,
+                    members
+                        .iter()
+                        .flat_map(|&i| pending.get(i).into_iter().flatten().map(move |s| (i, s))),
+                    |i, pc, op| code[i].0[pc] = super::Instruction::Op(op),
                     &mut ranks,
                     &mut work,
                 );

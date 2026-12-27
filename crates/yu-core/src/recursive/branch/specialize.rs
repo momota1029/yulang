@@ -102,6 +102,45 @@ pub(super) fn link(
         layouts,
         initializers: signatures.len() - public,
     };
+    publish(image)
+}
+
+// Independent initializers have no call operands to specialize. The
+// inferred raw masks already give the complete Boolean entries. Retain
+// the usual stop pruning and publication checks on the final image.
+pub(super) fn scalars(
+    code: Vec<Vec<I>>,
+    signatures: &[Profile],
+    stops: Vec<usize>,
+) -> Result<Executable, super::Diagnostic> {
+    let mut cuts = super::compact::Cuts::default();
+    let mut stops = stops.into_iter().peekable();
+    let bodies = code
+        .into_iter()
+        .enumerate()
+        .map(|(i, code)| {
+            let lower = signatures[i].scalar().unwrap().lower;
+            let entry = || Some(Mask::Scalar(lower).entry(Vec::new()));
+            let entries = if i == 0 {
+                KINDS.map(|_| entry()).into()
+            } else {
+                Entries::Boolean(entry())
+            };
+            let mut body = Body { code, entries };
+            if stops.next_if_eq(&i).is_some() {
+                cuts.prune(&mut body);
+            }
+            std::sync::Arc::new(body)
+        })
+        .collect();
+    publish(Image {
+        bodies,
+        layouts: Layouts::new(),
+        initializers: signatures.len() - 1,
+    })
+}
+
+fn publish(image: Image) -> Result<Executable, super::Diagnostic> {
     image.ordered().map_err(|e| super::Diagnostic {
         function: e.function,
         error: super::Error::Inconsistent,
