@@ -534,10 +534,14 @@ impl Graph {
     // Keep the legacy discovery order for clients which retain a sequence.
     // Use mark_interface for sets of positions (Sparse.Report.unchanged).
     fn interface(&self, roots: impl IntoIterator<Item = Id>, mut each: impl FnMut(Id, bool)) {
-        let mut work: Vec<_> = roots.into_iter().map(|i| (i, true)).collect();
-        let mut seen = HashSet::new();
+        let mut work: smallvec::SmallVec<[(Id, bool); 4]> =
+            roots.into_iter().map(|i| (i, true)).collect();
+        // Each port has two independent visits. As in mark_interface,
+        // the storage for the ports bounds the encoded index.
+        const { assert!(size_of::<Port>() >= 2) }
+        let mut seen = VisitMarks::default();
         while let Some((i, pos)) = work.pop() {
-            if !seen.insert((i, pos)) {
+            if !seen.insert(2 * i + usize::from(pos)) {
                 continue;
             }
             each(i, pos);
@@ -1756,27 +1760,35 @@ use upper_probe::weak as weak_probe;
 mod weak_displays;
 mod width;
 
+// SccProjection.Sweep.Bitset.mark_insert. Keep membership independent
+// of traversal order. High indices stay sparse in a module-wide graph.
+#[derive(Default)]
+struct VisitMarks {
+    low: u64,
+    high: PortSet,
+}
+
+impl VisitMarks {
+    fn insert(&mut self, i: Id) -> bool {
+        if i < u64::BITS as usize {
+            let prior = self.low;
+            self.low |= 1_u64 << i;
+            self.low != prior
+        } else {
+            self.high.insert(i)
+        }
+    }
+}
+
 fn visit<'a>(start: Id, before: impl Fn(Id) -> &'a [Id], mut add: impl FnMut(Id)) {
     if before(start).is_empty() {
         add(start);
         return;
     }
-    // SccProjection.Sweep.Bitset.mark_insert. Dense low port numbers
-    // fit a word. Keep higher numbers sparse, even for a tiny walk in
-    // a module-wide graph. The LIFO order is unchanged after a spill.
-    let mut low = 0_u64;
-    let mut high = PortSet::default();
-    let mut todo = smallvec::SmallVec::<[Id; 4]>::new();
-    todo.push(start);
+    let mut seen = VisitMarks::default();
+    let mut todo: ExpandedPorts = smallvec::smallvec![start];
     while let Some(i) = todo.pop() {
-        let fresh = if i < u64::BITS as usize {
-            let prior = low;
-            low |= 1_u64 << i;
-            low != prior
-        } else {
-            high.insert(i)
-        };
-        if fresh {
+        if seen.insert(i) {
             add(i);
             todo.extend_from_slice(before(i));
         }
@@ -1810,6 +1822,26 @@ mod alignment_tests {
             let mut actual = Vec::new();
             visit(start, |i| &edges[i], |i| actual.push(i));
             assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn shared_arrows_keep_both_polarities_in_discovery_order() {
+        for padding in [0, 30, 31, 64] {
+            let mut g = Graph::default();
+            for _ in 0..padding {
+                g.port();
+            }
+            let x = g.port();
+            let row = g.row();
+            let f = g.arrow(x, x, row);
+            let root = g.arrow(f, f, row);
+            let mut visits = Vec::new();
+            g.interface([f, root, f, root, root], |i, pos| visits.push((i, pos)));
+            assert_eq!(
+                visits,
+                [(root, true), (f, true), (x, true), (x, false), (f, false)]
+            );
         }
     }
 

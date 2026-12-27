@@ -266,8 +266,8 @@ impl Graph {
     fn scan_arrows(&self, root: Id, follow_return: bool, mut emit: impl FnMut(Arrow)) {
         #[cfg(test)]
         let (mut visited, mut actual) = (Vec::new(), Vec::new());
-        let mut work = vec![root];
-        let mut seen = HashSet::new();
+        let mut work: ExpandedPorts = smallvec::smallvec![root];
+        let mut seen = VisitMarks::default();
         while let Some(i) = work.pop() {
             if !seen.insert(i) {
                 continue;

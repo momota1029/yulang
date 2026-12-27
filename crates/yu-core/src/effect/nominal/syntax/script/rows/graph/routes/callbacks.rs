@@ -117,8 +117,8 @@ impl Graph {
     fn called_before_return(&self, start: Id, results: &HashSet<Id>) -> bool {
         #[cfg(test)]
         let mut order = Vec::new();
-        let mut work = vec![start];
-        let mut seen = HashSet::new();
+        let mut work: ExpandedPorts = smallvec::smallvec![start];
+        let mut seen = VisitMarks::default();
         while let Some(i) = work.pop() {
             if results.contains(&i) || !seen.insert(i) {
                 continue;
