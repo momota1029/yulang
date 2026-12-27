@@ -165,3 +165,45 @@ fn fresh_insertions_keep_private_shadows_and_undo_failed_moves() {
     );
     check(&s, 4);
 }
+
+#[test]
+fn an_older_image_can_open_its_ordered_schemes_after_later_edits() {
+    let mut s = Incremental::default();
+    let base = "our café x = x\nmy hidden x = x\nour naïve y = café y\nsay (naïve 7)";
+    let at = base.find("our naïve").unwrap();
+    let add = "our été z = false\n";
+    let mut expected = base.to_owned();
+    expected.insert_str(at, add);
+    let lib = Prelude::standard().unwrap();
+    let (ordinary, report) = lib.inspect_script(expected.into()).unwrap();
+    s.inspect_script(base.into()).unwrap();
+    let (script, mut types) = s.inspect_edit(at..at, add).unwrap();
+    assert_eq!(types, report);
+    assert_eq!(s.stats().shared_declarations, 3);
+    assert!(!script.schemes.ready());
+    types.clear();
+    assert!(s.inspect_edit(0..0, "our bad x = missing x\n").is_err());
+    s.inspect_edit(0..0, "our before x = 3\n").unwrap();
+    drop(s);
+    assert_eq!(script.external_value_schemes().count(), 0);
+    assert!(!script.schemes.ready());
+    let names = |image: &Script| {
+        image
+            .schemes()
+            .iter()
+            .map(|(name, scheme)| (name.clone(), scheme.to_string()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&script), names(&ordinary));
+    assert_eq!(
+        script
+            .schemes()
+            .iter()
+            .map(|p| p.0.as_str())
+            .collect::<Vec<_>>(),
+        ["café", "été", "naïve"]
+    );
+    assert!(script.schemes.ready());
+    assert!(std::ptr::eq(script.schemes(), script.schemes()));
+    assert_eq!(assert_output(&script, &ordinary), "7\n");
+}

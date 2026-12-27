@@ -119,7 +119,7 @@ pub struct Script {
     recursive_report: Option<Box<str>>,
     #[cfg(test)]
     method_reports: Vec<Box<str>>,
-    schemes: Vec<(String, Arc<Scheme>)>,
+    schemes: exports::Signatures,
     external_values: std::collections::HashSet<String>,
     warnings: Vec<Warning>,
     code: Program,
@@ -185,7 +185,7 @@ impl Script {
             memo: None,
             #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
             frozen_revision: Default::default(),
-            schemes: Vec::new(),
+            schemes: Default::default(),
             external_values: Default::default(),
             warnings: Vec::new(),
             host_sites: HashMap::new(),
@@ -210,13 +210,18 @@ impl Script {
 
     /// Public declaration types in declaration order, including shared weak bindings.
     pub fn schemes(&self) -> &[(String, Arc<Scheme>)] {
-        &self.schemes
+        self.schemes.entries()
     }
 
     /// Value bindings and reexports visible from outside this band.
     /// Companion methods have their own receiver-based visibility.
     pub fn external_value_schemes(&self) -> impl Iterator<Item = &(String, Arc<Scheme>)> {
-        self.schemes
+        let schemes = if self.external_values.is_empty() {
+            &[][..]
+        } else {
+            self.schemes()
+        };
+        schemes
             .iter()
             .filter(|(name, _)| self.external_values.contains(name))
     }
@@ -1369,8 +1374,10 @@ impl Prelude {
                 {
                     group.push(f.clone());
                 }
+                // A checked flat script admits my/our but neither pub
+                // nor any reexport that could widen a binding.
                 for (label, key) in labels {
-                    if scope.external_value(i, &key) {
+                    if !plain && scope.external_value(i, &key) {
                         external.insert(label.clone());
                     }
                     let export = if value.is_none() {
@@ -1424,7 +1431,7 @@ impl Prelude {
                 for (name, value) in bindings {
                     let key = at.binding_key(&name);
                     if let Some(label) = exports::public_name(item, name, at) {
-                        if scope.external_value(i, &key) {
+                        if !plain && scope.external_value(i, &key) {
                             external.insert(label.clone());
                         }
                         public.push((label, exports::Export::Global(key.clone().into())));
@@ -1614,7 +1621,7 @@ impl Prelude {
             plan.finish(link, entry);
         }
         let mut script = Script::new(code, d.steps, d.publish);
-        script.schemes = exports::finish(public, &d.stored, report);
+        script.schemes = exports::finish(public, &d.stored, report, d.deferred.is_some());
         script.external_values = external;
         script.host_sites = d.effects.host_sites;
         #[cfg(all(feature = "pdf", not(target_arch = "wasm32")))]
