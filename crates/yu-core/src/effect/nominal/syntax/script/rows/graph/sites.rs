@@ -12,6 +12,8 @@ pub(in super::super) enum SiteTable<T> {
 
 impl Graph {
     pub(in super::super) fn snapshot(&mut self) -> Self {
+        self.ports.enable_reuse();
+        self.rows.enable_reuse();
         self.origins.share();
         self.dispatch.share();
         if !self.operator_sites.is_empty() {

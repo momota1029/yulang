@@ -39,7 +39,7 @@ impl Graph {
             }
         }
         if !hidden.is_empty() {
-            for p in &self.ports {
+            for p in self.ports.iter() {
                 for from in &p.before {
                     hidden.remove(from);
                 }

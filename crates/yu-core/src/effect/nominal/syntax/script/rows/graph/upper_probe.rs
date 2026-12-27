@@ -78,7 +78,7 @@ pub(super) fn begin(g: &Graph) -> Option<Sample> {
 
 impl Sample {
     pub(super) fn finish(mut self, g: &mut Graph) {
-        for p in &g.ports {
+        for p in g.ports.iter() {
             self.after.push(p.upper);
             self.comparisons.push(p.accepts_lower());
         }

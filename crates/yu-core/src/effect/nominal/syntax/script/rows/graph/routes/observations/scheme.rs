@@ -6,7 +6,7 @@ use super::*;
 /// to be saved: forwarding never runs on the condensed row identifiers.
 pub(in super::super::super) fn snapshot(g: &mut Graph) {
     if REPORT.with_borrow(Option::is_some) {
-        g.replay.get_or_insert_default().original = Some(g.rows.clone().into());
+        g.replay.get_or_insert_default().original = Some(g.rows.as_slice().into());
     }
 }
 

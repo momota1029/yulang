@@ -12,6 +12,7 @@ mod default_members;
 mod default_probe;
 mod default_reads;
 mod origins;
+mod ports;
 mod positions;
 mod sites;
 mod weak_keys;
@@ -191,8 +192,8 @@ pub(super) struct InfixCall {
 // before the next one, and snapshots and nested solves keep their own data.
 #[derive(Default)]
 pub(super) struct Buffers {
-    ports: Vec<Port>,
-    rows: Vec<Predecessors>,
+    ports: ports::Ports<Port>,
+    rows: ports::Ports<Predecessors>,
     pending: VecDeque<(Id, Id)>,
 }
 
@@ -249,7 +250,7 @@ pub(super) struct Graph {
     reads: Vec<(Id, Id, Id)>,
     #[cfg(test)]
     upper_uses: upper_probe::Inputs,
-    ports: Vec<Port>,
+    ports: ports::Ports<Port>,
     // A speculative solve normally only reads the source witnesses.
     // Keep the propagated demands and all mutable constraints per graph.
     origins: sites::SiteTable<origins::Sites>,
@@ -385,7 +386,7 @@ pub(super) struct Graph {
     required: PortMap<width::Required>,
     value_roots: Vec<Id>,
     row_roots: Vec<Id>,
-    rows: Vec<Predecessors>,
+    rows: ports::Ports<Predecessors>,
     pub(super) repeated: HashSet<Id>,
     // Inputs of a choice row are mutually exclusive. Tests, guards,
     // and all following expressions use separate, additive edges.
@@ -1641,7 +1642,7 @@ impl Graph {
             }
         }
         self.trace_demands();
-        for p in &mut self.ports {
+        for p in self.ports.iter_mut() {
             if p.annotated {
                 // Annotations.models. All producers already received
                 // the cap. Project the converted value, keeping the
