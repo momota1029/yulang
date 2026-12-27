@@ -835,9 +835,9 @@ impl PageStyle {
                         // jsclasses inserts a null box before the next
                         // heading. Its before-skip survives \LTpost.
                         if self.xe == 0 && matches!(role, Section | Subsection | SmallSection) {
-                            v += 1.2 * em;
+                            v += self.table_skip;
                         } else {
-                            v = 1.2 * em + parskip;
+                            v = self.table_skip + parskip;
                         }
                     } else if self.xe > 0 && p.composition.runin {
                         step = extent + mp(PT);
@@ -891,9 +891,9 @@ impl PageStyle {
 
     fn long_table_pre(&self, before: Role, gap: f32) -> f32 {
         if self.xe == 0 && matches!(before, Section | Subsection | SmallSection) {
-            1.2 * self.em + gap
+            self.table_skip + gap
         } else {
-            1.2 * self.em
+            self.table_skip
         }
     }
 
@@ -918,15 +918,18 @@ impl PageStyle {
             while start < stop {
                 let a = &rows[start];
                 let first = self.top_line(a, ps, &rows[stop - 1]);
+                let pending_depth = |r: &Row| {
+                    r.table
+                        .as_deref()
+                        .filter(|t| t.long)
+                        .map_or(r.down, |t| t.trailing_depth)
+                        .min(mp(self.top_skip) / 2)
+                };
                 let used = |end: usize| {
                     let r = &rows[end - 1];
                     first
                         + (r.baseline - a.baseline)
-                        + if r.table.as_ref().is_some_and(|t| t.long) {
-                            r.down
-                        } else {
-                            r.down.saturating_sub((mp(self.top_skip)) / 2)
-                        }
+                        + (r.down - pending_depth(r))
                         + (r.extra - super::super::cuts::prefix(rows, start))
                 };
                 // Prefer the author's explicit break. When it misses by a
@@ -936,6 +939,7 @@ impl PageStyle {
                 let mut elastic = 0;
                 let mut stretch = 0;
                 let mut best = i32::MAX;
+                let mut break_depth = 0;
                 let mut spare = Vec::new();
                 for end in start + 1..=stop {
                     let at = end - 1;
@@ -1034,18 +1038,66 @@ impl PageStyle {
                             } else {
                                 (0., 0.)
                             };
-                            stretch += mp(plus);
-                            skip = space.min(mp(minus));
+                            // \LTpre and \LTpost are each 12pt plus 4pt
+                            // minus 4pt. Count the boundary only once,
+                            // regardless of the number of cells in a row.
+                            let table = if r.table.as_ref().is_some_and(|t| t.continuation) {
+                                0.
+                            } else if a == LongCaption
+                                || b != LongCaption
+                                    && r.table.as_ref().is_some_and(|t| t.long && t.first)
+                                || prev.table.as_ref().is_some_and(|t| t.long && t.last)
+                            {
+                                self.table_skip / 3.
+                            } else {
+                                0.
+                            };
+                            stretch += mp(plus + table);
+                            skip = space.min(mp(minus + table));
                         }
                     }
                     spare.push(skip);
                     elastic += skip;
-                    if used(end) > capacity + elastic {
+                    // \LT@start checks that the head and at least one
+                    // whole row fit, even if the preceding heading would
+                    // normally keep the next line. It then clears
+                    // \pageshrink while unboxing rows. \LT@output returns
+                    // the final material to the page builder with its
+                    // shrink intact for the paragraph or heading after it.
+                    let in_table = rows[at].table.as_ref().is_some_and(|t| t.long);
+                    if used(end) > capacity + if in_table { 0 } else { elastic } {
                         break;
                     }
                     if end == stop {
                         last = end;
+                        break_depth = 0;
                         break;
+                    }
+                    if self.xe == 0
+                        && !self.custom
+                        && let Some(t) = rows[end].table.as_ref().filter(|t| t.opening_height > 0)
+                        && ps[rows[at].paragraph].composition.role != LongCaption
+                    {
+                        let top = (first
+                            + (rows[end].baseline - a.baseline)
+                            + (rows[end].extra - super::super::cuts::prefix(rows, start)))
+                        .saturating_sub(rows[end].up);
+                        if top + t.opening_height > capacity {
+                            if top < capacity {
+                                last = end;
+                                break_depth = 0;
+                            } else {
+                                // A zero penalty before \LTpre is another
+                                // candidate, after the heading's afterskip.
+                                let total = top.saturating_sub(mp(self.table_skip));
+                                let cost = page_cost(total, capacity, stretch, elastic, 0);
+                                if last == start || cost <= best {
+                                    last = end;
+                                    break_depth = total.saturating_sub(used(end)).min(elastic);
+                                }
+                            }
+                            break;
+                        }
                     }
                     if rows[end].locked {
                         // A full-page tabular may fit only without the
@@ -1100,6 +1152,22 @@ impl PageStyle {
                         0
                     };
                     let mut cost = page_cost(used(end), capacity, stretch, elastic, penalty);
+                    let mut depth = 0;
+                    if penalty == -300 && rows[at].table.as_ref().is_some_and(|t| t.long && t.last)
+                    {
+                        // The zero penalty at the end of the table
+                        // precedes LTpost. At the following heading's
+                        // penalty the glue is cancelled, but the depth
+                        // of the last alignment row is in the total.
+                        let row = page_cost(used(end), capacity, stretch, elastic, 0);
+                        let extra = pending_depth(&rows[at]);
+                        cost = page_cost(used(end) + extra, capacity, stretch, elastic, penalty);
+                        if row < cost {
+                            cost = row;
+                        } else {
+                            depth = extra;
+                        }
+                    }
                     if self.xe == 0
                         && next.labelled_statement
                         && rows[end].paragraph != rows[at].paragraph
@@ -1120,12 +1188,13 @@ impl PageStyle {
                     if cost <= best {
                         last = end;
                         best = cost;
+                        break_depth = depth;
                     }
                 }
                 if last == start {
                     return Err(typeset::Error::NoPagination.into());
                 }
-                let need = used(last).saturating_sub(capacity);
+                let need = (used(last) + break_depth).saturating_sub(capacity);
                 let mut first_fill = 0;
                 let fills = (start..last)
                     .filter(|&i| {

@@ -241,6 +241,14 @@ impl List {
                     escape(&widest.text)?
                 )
                 .unwrap();
+                if part.family == "bibliography" {
+                    out.push_str(match part.name {
+                        "left" => "\\raggedright\n",
+                        "right" => "\\raggedleft\n",
+                        "center" => "\\centering\n",
+                        _ => return Err("invalid bibliography alignment".into()),
+                    });
+                }
                 return Ok(true);
             }
             "references-end" => {
@@ -322,6 +330,25 @@ mod tests {
         assert!(out.contains(r"\begin{thebibliography}{A\&B}"));
         assert!(out.contains(r"\bibitem{other}"));
         assert!(out.contains(r"\bibitem[A\&B]{first}"));
+        for (align, command) in [
+            ("left", r"\raggedright"),
+            ("right", r"\raggedleft"),
+            ("center", r"\centering"),
+        ] {
+            let aligned = input.replacen(
+                "references-start 1 \n\n|",
+                &format!("references-start 1 bibliography\n{align}\n|"),
+                1,
+            );
+            let out = export(&aligned).unwrap();
+            assert!(
+                out.contains(&format!(
+                    "\\begin{{thebibliography}}{{A\\&B}}\n  {command}\n"
+                )),
+                "{out}"
+            );
+            assert!(export(&aligned.replace(&format!("\n{align}\n"), "\nother\n")).is_err());
+        }
         let listed = export(&input.replacen(
             "references-start 1 ",
             "list-start 1 \n\n|0 -\ntext 1 \n\n|Example\nreferences-start 1 ",

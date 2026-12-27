@@ -195,7 +195,7 @@ pub struct BlockStyle {
     pub(super) enabled: bool,
     pub(super) ink_metrics: bool,
     pub(super) italic: Option<usize>,
-    mono: Option<super::Typewriter>,
+    pub(super) mono: Option<super::Typewriter>,
     pub(super) italic_ends: Vec<usize>,
     pub(super) xe: bool,
     // LuaTeX-ja's JFM allows the space after 。 to contract. Its
@@ -595,7 +595,12 @@ impl Layout {
                 return Ok(());
             }
             "table" => {
-                self.table = Some(table::Builder::read(index, text)?);
+                let class_pt = self
+                    .style
+                    .as_ref()
+                    .filter(|s| s.xe == 0 && !s.english && !s.custom)
+                    .map(|s| s.em / 10.);
+                self.table = Some(table::Builder::read(index, text, class_pt)?);
                 return Ok(());
             }
             "row" => {
@@ -782,6 +787,22 @@ impl Layout {
             "list-group" => {
                 b.list_group = true;
                 return Ok(());
+            }
+            "bib-entry" => {
+                let js = self.style.as_ref().ok_or("bibliography without a class")?;
+                let digits = |s: &str| s.parse::<u8>().ok().filter(|v| (1..=8).contains(v));
+                let (widest, label) = text
+                    .split_once(' ')
+                    .and_then(|(a, b)| Some((digits(a)?, digits(b)?)))
+                    .filter(|(a, b)| a >= b)
+                    .ok_or("invalid bibliography number width")?;
+                // \settowidth\labelwidth{[99]} plus jsclasses' 0.5zw
+                // separation. A single digit shifts by one digit width.
+                b.side = Some((5. / 9. + 0.5 * f32::from(widest)) * js.em + 0.5 * js.zw);
+                b.left_only = true;
+                b.hanging = true;
+                b.indent = Some(0.5 * f32::from(widest - label) * js.em);
+                Role::Body
             }
             "list-next" => {
                 b.item = Some(items::Item::read(b.list_group, text)?);
@@ -1105,7 +1126,9 @@ impl Layout {
                 b.clear_page = true;
                 cover = false;
             }
-            if matches!(b.role, Role::Body | Role::SummaryColumn) && p.block.indent > 0 {
+            if b.hanging {
+                p.block.indent = 0;
+            } else if matches!(b.role, Role::Body | Role::SummaryColumn) && p.block.indent > 0 {
                 let flush = !b.new_par
                     && b.after_proof.is_none()
                     && (matches!(last, Some(Role::Display | Role::Entry))

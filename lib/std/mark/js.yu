@@ -91,7 +91,7 @@ my front_matter(line:float, pt:float, thm_gap:int, proof_gap:int, italic_em:floa
         span {font:p.font,kind:p.kind,content:data,target:cite "layout" "hrule"}
     else if p.kind == "paragraph" and p.content == "front" and not (p.target.family == "layout"): structural p.target.family p
     else if p.kind == "statement-gap":
-        my gap = if p.content == "proof": proof_gap
+        my gap = if p.content == "proof" or p.content == "bib": proof_gap
             else if p.content == "italic": nearest(p.target.level*italic_em)
             else if p.content == "upright": p.target.level
             else: thm_gap
@@ -252,7 +252,12 @@ my japanese family engine {
         my thm_gap = nearest((1000.0 * nearest(5000.0*pt))/one)
         my proof_gap = if engine == "xe": thm_gap else: nearest((1000.0 * nearest(500.0*zw))/one)
         my content = body.items.map: \p ->
-            if p.kind == "runin-mark":
+            if p.target.family == "layout" and p.target.name == "reference-heading":
+                structural (if family == "article": "section-star" else: "chapter-star") p
+            else if p.kind == "reference-title":
+                my kind = if family == "article": "section" else: "listed-section"
+                span {font:p.font,kind:kind,content:"",target:cite_at "chapter" "" 1}
+            else if p.kind == "runin-mark":
                 if engine == "xe": span {font:p.font,kind:"statement-end",content:"",target:cite "plain" ""}
                 else: span {font:p.font,kind:"text",content:"■",target:cite "" ""}
             else if p.kind == "runin-gap":
@@ -408,13 +413,56 @@ pub division(tag: str, d: _ -> [typography] rows) =
         if not (h.kind == "division"): h
         else: section_span tag star h
     styled_block tag (rows {items:parts,})
-pub reference_section({compact=false}, title: str, d: _ -> [typography] rows) =
+// A manual bibliography retains the original caption spans, so links,
+// selection and source offsets still refer to the editable labels.
+// Use the widest decimal label in this list. A named label stays literal.
+my numeric_label(p: span) =
+    if not (p.kind == "caption" and p.target.family == "tex-bib") or p.content.len > 8: 0
+    else:
+        case builtin::str_decimals [p.content]:
+            [_] -> p.content.len
+            _ -> 0
+my bibliography_rows(body: rows) =
+    my xs = body.items
+    my $width = 0
+    for p in xs:
+        my n = numeric_label p
+        if n > $width: &width = n
+    my $out: list span = []
+    my $paragraph = 0-1
+    my $close = 0-1
+    for i in 0..<(builtin::length xs):
+        my p = xs[i]
+        if p.kind == "paragraph": &paragraph = builtin::length $out
+        my n = numeric_label p
+        if n > 0 and $paragraph > (-1) and i > 0 and i+1 < builtin::length xs and xs[i-1].content == "[" and xs[i+1].content == "] ":
+            my at = $paragraph
+            my start = $out[at]
+            &out[at] = structural ("bib-entry "+$width.show+" "+n.show) start
+            &paragraph = 0-1
+            &close = i+1
+        if $close == i:
+            my bracket = span {font:p.font,kind:"text",content:"]",target:p.target}
+            my gap = span {font:p.font,kind:"statement-gap",content:"bib",target:cite "" ""}
+            &out = $out + [bracket,gap]
+        else: &out = $out + [p]
+    rows {items:$out,}
+pub reference_section({compact=false, align = "auto"}, title: str, d: _ -> [typography] rows) =
     my tag = if compact: "sub-star" else: "section-star"
     my head = heading 1 "" title
     my parts = head.items.map: \h ->
         if h.kind == "division": section_span tag true h
         else: h
-    reference_rows title (styled_block tag (rows {items:parts,})) (fragment d)
+    my list = fragment d
+    if print_flow and not compact:
+        case head.items:
+            [p,h,w,k] ->
+                my anchor = span {font:h.font,kind:"reference-title",content:"",target:h.target}
+                my text = span {font:h.font,kind:"text",content:title,target:cite "" ""}
+                my intro = rows {items:[structural "reference-heading" p,anchor,text,w,k],}
+                reference_rows align title intro (bibliography_rows list)
+            _ -> reference_rows align title head list
+    else: reference_rows align title (styled_block tag (rows {items:parts,})) list
 pub unlisted(name: str, d: _ -> [typography] rows) =
     my body = fragment d
     my parts = body.items.map: \h ->

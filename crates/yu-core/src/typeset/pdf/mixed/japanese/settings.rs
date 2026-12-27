@@ -9,6 +9,7 @@ pub struct PageStyle {
     pub(super) sans_label: bool,
     pub(super) modern: bool,
     pub(super) fixed_design: bool,
+    pub(super) table_skip: f32,
     pub(super) english: bool,
     pub(super) columns: bool,
     pub(super) gutter: f32,
@@ -144,6 +145,13 @@ impl PageStyle {
             modern: values.get("modern") == Some(&"true"),
             fixed_design: values.get("optical") == Some(&"1000")
                 || values.get("design_scale") == Some(&"1000"),
+            // \bigskipamount is 12pt in the input coordinates even
+            // under nomag*, where a body em grows with the font size.
+            table_skip: if !values.contains_key("xe") && values.contains_key("design_scale") {
+                1200. * dim("em", 3., 96.)? / dim("design_scale", 100., 12000.)?
+            } else {
+                1.2 * dim("em", 3., 96.)?
+            },
             sans_label: values.get("tag") == Some(&"sans"),
             unit: if values.contains_key("unit") {
                 dim("unit", 3., 96.)?

@@ -309,7 +309,9 @@ fn choose(
     // Paragraph columns with explicit left, right or center alignment
     // use infinite margin stretch too. A short line costs less than
     // splitting an inline formula at a relation to fill that margin.
-    let ragged = (p.slide_format.is_some() || p.composition.cell.is_some()) && !justify;
+    let ragged =
+        (p.slide_format.is_some() || p.composition.cell.is_some() || p.composition.hanging)
+            && !justify;
     let n = points.len() - 1;
     let mut choices = vec![
         Choice {
@@ -486,7 +488,10 @@ pub(in super::super) fn layout(
     let mut metrics = Vec::with_capacity(g.items.len());
     let mut prev = Other;
     let mut sum = SpaceBox::default();
-    let mut any = false;
+    // A Latin-only bibliography item still has a hanging label. In a
+    // ragged list, a full word can move to the next line without paying
+    // justification or discretionary hyphenation costs.
+    let mut any = p.composition.hanging && p.block.align != Alignment::Justify;
     let mut fills = vec![];
     let item_start = p
         .slide_format

@@ -99,7 +99,7 @@ pub(super) fn code(text: &str) -> Tex {
     typewriter(text)
 }
 
-fn typewriter(text: &str) -> Tex {
+pub(super) fn typewriter(text: &str) -> Tex {
     let mut out = String::from(r"\texttt{");
     for word in text.split_inclusive(char::is_whitespace) {
         let long = word.len() >= 32 && word.is_ascii();

@@ -122,7 +122,7 @@ pub(super) struct Builder {
 
 /// Widths, gaps and strokes are in PDF points after table scaling.
 pub fn table(settings: &str) -> Result<(Spec, Vec<Col>), &'static str> {
-    let b = Builder::read(0, settings)?;
+    let b = Builder::read(0, settings, None)?;
     Ok((b.spec, b.cols))
 }
 
@@ -159,12 +159,12 @@ pub(super) fn ams_dimensions(base: u8, size: u8) -> (f32, f32) {
 /// column with no fixed width is measured after the natural columns.
 pub(in super::super) fn slide(line: f32, settings: &str) -> Result<(Spec, Vec<Col>), &'static str> {
     let text = format!("{line} {PT} {settings}");
-    let b = Builder::measured(0, &text, true)?;
+    let b = Builder::measured(0, &text, true, None)?;
     Ok((b.spec, b.cols))
 }
 
 impl Builder {
-    pub fn read(start: usize, src: &str) -> Result<Self, &'static str> {
+    pub fn read(start: usize, src: &str, class_pt: Option<f32>) -> Result<Self, &'static str> {
         let (src, long, head) = match src.trim_end().rsplit_once(" long-") {
             Some((s, option)) => {
                 let (pos, head) = match option.split_once(':') {
@@ -191,7 +191,7 @@ impl Builder {
         // its line width and point scale at layout time, so a 30% column
         // follows changes to the paper or margins.
         if let Some(text) = src.strip_prefix("measured ") {
-            let mut table = Self::measured(start, text, false)?;
+            let mut table = Self::measured(start, text, false, class_pt)?;
             if long.is_some() && table.spec.width != 0 {
                 return Err("a longtable cannot be resized as a single box");
             }
@@ -291,7 +291,12 @@ impl Builder {
         })
     }
 
-    fn measured(start: usize, text: &str, slide: bool) -> Result<Self, &'static str> {
+    fn measured(
+        start: usize,
+        text: &str,
+        slide: bool,
+        class_pt: Option<f32>,
+    ) -> Result<Self, &'static str> {
         let mut fields = text.split_ascii_whitespace();
         let mut length = |low, high| {
             fields
@@ -378,6 +383,11 @@ impl Builder {
                 .ok_or("invalid table width")?,
             Some(_) => return Err("unexpected table option"),
         };
+        // jsclasses defines the default tabcolsep and arrayrulewidth
+        // in jsc@mpt. In nomag mode an explicit column length such as
+        // p{64pt} still uses the unscaled TeX point.
+        let defaults = class_pt.map_or(pt, f64::from);
+        let pad = |n| bp(n * if n == 6. { defaults } else { pt });
         let spec = Spec {
             start,
             size,
@@ -387,10 +397,10 @@ impl Builder {
             head: 0,
             bars,
             advance,
-            left: bp(left * pt),
-            gap: 2. * bp(padding * pt),
-            right: bp(right * pt),
-            stroke: bp(stroke * pt),
+            left: pad(left),
+            gap: 2. * pad(padding),
+            right: pad(right),
+            stroke: bp(stroke * if stroke == 0.4 { defaults } else { pt }),
             scale: scale as f32,
             stretch: stretch as f32,
         };
@@ -518,6 +528,8 @@ impl Cell {
 pub(in super::super) struct Placement {
     pub parallel: Option<super::parallel::Position>,
     pub long: bool,
+    pub(super) trailing_depth: u64,
+    pub(super) opening_height: u64,
     pub repeat: Option<Header>,
     pub continuation: bool,
     pub first: bool,
@@ -936,8 +948,20 @@ pub(in super::super) fn prepare(
             for r in &mut rows[first_line..stop] {
                 r.up = rise;
                 r.down = depth;
+                if spec.long.is_some()
+                    && !split_line
+                    && first.after == Rule::None
+                    && first.space_after == 0.
+                {
+                    // At a row break TeX holds the last depth separately.
+                    // A rule or a following vertical skip already consumed it.
+                    r.table.as_mut().unwrap().trailing_depth = depth;
+                }
             }
             height += rise + depth;
+            if spec.long.is_some() && first.row == spec.head {
+                rows[a].table.as_mut().unwrap().opening_height = height;
+            }
             first_line = stop;
         }
         // A normal tabular is indivisible. Allow a long one to continue

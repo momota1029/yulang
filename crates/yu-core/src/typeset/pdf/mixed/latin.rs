@@ -6,7 +6,18 @@ use super::{Error, Glyphs, Paragraph};
 mod widths;
 const EM: f64 = 1_048_576.;
 
-fn code(text: &str) -> Option<u8> {
+const MONO: usize = 22;
+
+fn code(face: usize, text: &str) -> Option<u8> {
+    // OT1 typewriter deliberately has literal punctuation in place of
+    // the roman ligatures and accents. Preserve a whole shaped cluster.
+    if face >= MONO {
+        return match text.as_bytes() {
+            [n @ 32..=126] => Some(*n),
+            [0xc2, 0xa0] => Some(b' '),
+            _ => None,
+        };
+    }
     match text.as_bytes() {
         // A nonbreaking word space has the same natural width as an
         // ordinary space. Its UTF-8 range and line-break class stay intact.
@@ -37,6 +48,11 @@ fn metric(face: usize, n: u8) -> Option<[i32; 3]> {
 // Optional font families may be omitted independently. Translate only known
 // slots so IPA, Beamer and symbol fonts never pick up a cmti metric.
 fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {
+    if let Some(family) = p.composition.mono
+        && let Some(index @ 0..4) = slot.checked_sub(family.0)
+    {
+        return Some(MONO + index);
+    }
     let last = if p.article_ink { 6 } else { 16 };
     if (2..=last).contains(&slot) || matches!(slot, 10 | 12 | 13 | 15) {
         return Some(slot);
@@ -78,7 +94,14 @@ pub(super) fn space(p: &Paragraph, slot: usize, before: &str) -> Option<[f64; 3]
     }
     let face = metric_face(p, slot)?;
     let [stretch, shrink, extra] = widths::SPACE[face - 2].map(|n| f64::from(n) / EM);
-    let factor = space_factor(before);
+    // thebibliography resets the period's sfcode to 1000. Author
+    // initials and the title do not acquire sentence-ending space.
+    let factor =
+        if p.composition.hanging && before.trim_end_matches([')', ']', '\'']).ends_with('.') {
+            1.
+        } else {
+            space_factor(before)
+        };
     Some([
         stretch * factor,
         shrink / factor,
@@ -88,7 +111,7 @@ pub(super) fn space(p: &Paragraph, slot: usize, before: &str) -> Option<[f64; 3]
 
 pub(super) fn dimensions(p: &Paragraph, slot: usize, size: f32, text: &str) -> Option<(u64, u64)> {
     let face = metric_face(p, slot)?;
-    let [_, up, down] = metric(face, code(text)?)?;
+    let [_, up, down] = metric(face, code(face, text)?)?;
     let scale = |n: i32| (f64::from(n) * f64::from(size) * 1000. / EM).round() as u64;
     Some((scale(up), scale(down)))
 }
@@ -128,17 +151,17 @@ pub(super) fn advances(
             advance = 7. / 9.;
         } else if !adjacent
             && let Some(face) = face
-            && let Some(c) = code(text)
+            && let Some(c) = code(face, text)
             && let Some([width, ..]) = metric(face, c)
         {
             let kern = g
                 .items
                 .get(i + 1)
-                .and_then(|next| code(&p.text[next.text_range.clone()]))
+                .and_then(|next| code(face, &p.text[next.text_range.clone()]))
                 .map_or(0, |right| widths::kern(face, c, right));
             // LaTeX inserts \/ at the end of an italic span unless
             // immediately followed by a period or a comma.
-            let italic = if face >= 17
+            let italic = if (17..MONO).contains(&face)
                 && p.composition.italic_ends.binary_search(&range.end).is_ok()
                 && !p.text[range.end..].starts_with(['.', ','])
             {
@@ -163,4 +186,29 @@ pub(super) fn advances(
             .ok_or(Error::Overflow)?;
     }
     Ok(())
+}
+
+#[test]
+fn optional_typewriter_faces_use_their_own_punctuation_and_depths() {
+    let mut p = Paragraph::default();
+    assert_eq!(dimensions(&p, 35, 12., "p"), None);
+    p.composition.mono = Some(super::Typewriter(32));
+    // cmtt12 has 2/9 em of depth on a descender, 1/12 em on a slash.
+    assert_eq!(dimensions(&p, 35, 12., "p").unwrap().1, 2667);
+    assert_eq!(dimensions(&p, 35, 12., "/").unwrap().1, 1000);
+    assert!(dimensions(&p, 32, 8., "_").is_some());
+    assert!(dimensions(&p, 32, 8., "ff").is_none());
+    assert!(dimensions(&p, 36, 8., "p").is_none());
+    assert!(dimensions(&p, 2, 10., "ff").is_some());
+}
+
+#[test]
+fn bibliography_periods_keep_a_normal_word_space() {
+    let mut p = Paragraph::default();
+    let normal = space(&p, 2, "the").unwrap();
+    assert!(space(&p, 2, "ed.").unwrap()[2] > 0.);
+    p.composition.hanging = true;
+    assert_eq!(space(&p, 2, "ed.").unwrap(), normal);
+    assert_eq!(space(&p, 2, "(ed.)").unwrap(), normal);
+    assert!(space(&p, 2, "why?").unwrap()[2] > 0.);
 }

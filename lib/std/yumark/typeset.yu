@@ -3178,7 +3178,10 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int, e
         // without compiling the general math and drawing handlers for each.
         outline_style item.font
         if not listed: print_job::line: "ref " + key h.target
-        else if not (h.content == ""): write_text h.content
+        else if not (h.content == ""):
+            if js: print_job::line: "text-link " + field h.target.name
+            write_text h.content
+            if js: print_job::line "end-link"
         // A composed heading puts the title after the numbered anchor.
         // Replay it at body size without stepping any counters a second time.
         if (depth > 0 or listed) and h.content == "":
@@ -3186,7 +3189,13 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int, e
                 my t = sections[j]
                 if t.kind == "enter" or t.kind == "leave": next
                 if not (t.kind == any ["text","inline","ref","auto-ref","prefix-ref","citation"]): last
-                my part = span {font:item.font,kind:t.kind,content:t.content,target:t.target}
+                // An unnumbered chapter has no number reference at the
+                // start of this line. Link its literal title as well as
+                // the page number, without nesting author-supplied links.
+                my target = if js and listed and t.target.family == "" and not (t.content == "") and (t.kind == "text" or t.kind == "inline"):
+                    cite "text-link" h.target.name
+                else: t.target
+                my part = span {font:item.font,kind:t.kind,content:t.content,target:target}
                 write_part english item.font.size part scales: \_ _ _ -> builtin::abort "unknown span"
         if not web:
             if not (ams or js):

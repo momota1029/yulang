@@ -631,6 +631,12 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
                 r"\tikz[baseline=(mark.base)]\node[circle,inner sep=1pt,minimum size=8.2bp,{cmd}={{rgb,255:red,{r};green,{g};blue,{b}}},font=\fontsize{{6}}{{6}}\selectfont\bfseries](mark){{{label}}};"
             )
         }
+        // \nolinkurl builds a math list. In a heading that changes
+        // the depth before the next paragraph or longtable. Keep
+        // explicitly sized identifiers in their own typewriter font too.
+        "text" if s.family == "literal" && (index.heading || s.article_size.is_some()) => {
+            text::typewriter(data)?
+        }
         "text" if s.family == "literal" => text::code(data)?,
         "text" => language::encode(
             data,

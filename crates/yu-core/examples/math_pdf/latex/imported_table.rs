@@ -280,14 +280,16 @@ pub(super) fn render(
         .unwrap();
     }
     if let Some(align) = spec.long {
-        // jsclasses scales the 12pt bigskip with the body font. The
-        // generated class uses the corresponding physical BP values.
-        let skip = 1.2 * em;
-        writeln!(
-            out,
-            r"\setlength{{\LTpre}}{{{skip:.5}bp}}\setlength{{\LTpost}}{{\LTpre}}"
-        )
-        .unwrap();
+        // A native Japanese class already supplies the correct
+        // \bigskipamount, including its stretch and shrink components.
+        if index.metrics.is_none_or(|m| m.native_mag.is_none()) {
+            let skip = 1.2 * em;
+            writeln!(
+                out,
+                r"\setlength{{\LTpre}}{{{skip:.5}bp}}\setlength{{\LTpost}}{{\LTpre}}"
+            )
+            .unwrap();
+        }
         if let Placement::LongCaption(name, _, _) = placement {
             writeln!(out, r"\renewcommand{{\tablename}}{{{name}}}").unwrap();
             if name.ends_with(super::japanese_letter)
