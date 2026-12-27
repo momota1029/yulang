@@ -3655,6 +3655,8 @@ run_cmd do
 #print axioms Yulang.ClosedInitializers.replace
 #print axioms Yulang.ShapeQueue.equivalent
 #print axioms Yulang.ShapeQueue.oneDefault
+#print axioms Yulang.ExpressionSites.dispatch
+#print axioms Yulang.ExpressionSites.first
 #print axioms Yulang.ShapeProducts.disjoint
 #print axioms Yulang.ShapeProducts.covered
 #print axioms Yulang.FieldStack.equivalent
