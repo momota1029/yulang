@@ -252,6 +252,24 @@ impl Driver<'_> {
                 .is_ok_and(|item| self.denotes_top(&item))
     }
 
+    pub(super) fn structural_list_annotation(&self, ty: &Node) -> bool {
+        let Some(arg) = list_argument(self.lib, self.link, ty, false) else {
+            return false;
+        };
+        let Ok(item) = one(&arg, K::TypeExpression).and_then(ungroup_element) else {
+            return false;
+        };
+        let aliases = &self.types_at(&item).aliases;
+        self.denotes_top(&item)
+            || aliases.record(&item, false).is_some()
+            || aliases
+                .plain_at(&item)
+                .as_ref()
+                .unwrap_or(&item)
+                .children()
+                .any(|n| matches!(n.kind(), K::NamedRecordType | K::ParenthesizedTypeGroup))
+    }
+
     pub(super) fn annotation_scalar_element(&self, ty: &Node) -> Check<Base> {
         let arg = self.annotation_list_argument(ty)?;
         let item = ungroup_element(one(&arg, K::TypeExpression)?)?;

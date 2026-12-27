@@ -1444,19 +1444,20 @@ impl Driver<'_> {
             // An any field can occupy a different number of registers
             // in each element. Check the other fields on each stored row.
             if let Data::List(xs) = &arg
-                && matches!(
-                    xs.top,
-                    Some(
-                        rows::AnyPosition::ProductFields { .. }
-                            | rows::AnyPosition::ListElement { .. }
-                    )
-                )
+                && xs.owner().is_none()
+                && let Some(top) = xs
+                    .top
+                    .clone()
+                    .or_else(|| self.annotated_item_position(&item))
+                && top != rows::AnyPosition::Item
             {
                 let values = xs
                     .iter()
                     .map(|v| self.expect_in(v.clone(), &item, site, header))
                     .collect::<Check<_>>()?;
-                return Ok(Data::List(xs.rebuild(values)));
+                let mut checked = xs.rebuild(values);
+                checked.top = Some(top);
+                return Ok(Data::List(checked));
             }
             if let Data::Segments(parts) = &arg
                 && parts

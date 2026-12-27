@@ -35,7 +35,7 @@ impl<'a, 'd> ProductContext<'a, 'd> {
 
 enum ColumnType {
     Top,
-    TopList(Node),
+    StructuralList(Node),
     Open(Option<String>, Box<[product::Collection]>),
     Headers,
     Range,
@@ -69,11 +69,11 @@ impl Column {
         let ty = if context.driver().is_some_and(|d| d.denotes_top(shape)) {
             ColumnType::Top
         } else if let Some(d) = context.driver()
-            && d.top_list_annotation(shape)
+            && d.structural_list_annotation(shape)
         {
-            // Ordinary record fields follow the same list annotation
-            // rule as tuple components. Packet layouts stay closed.
-            ColumnType::TopList(shape.clone())
+            // Keep the element annotation for ordinary products. A scalar
+            // tag cannot describe a tuple, record or any. Packets stay closed.
+            ColumnType::StructuralList(shape.clone())
         } else if matches!(
             context,
             ProductContext::Value(_) | ProductContext::Header(_)
@@ -121,9 +121,9 @@ impl Column {
         matches!(self.ty, ColumnType::Top)
     }
 
-    pub(in super::super) fn top_list(&self) -> Option<&Node> {
+    pub(in super::super) fn structural_list(&self) -> Option<&Node> {
         match &self.ty {
-            ColumnType::TopList(ty) => Some(ty),
+            ColumnType::StructuralList(ty) => Some(ty),
             _ => None,
         }
     }
@@ -177,7 +177,7 @@ impl Column {
     ) -> Check<Data> {
         match &self.ty {
             ColumnType::Top => Ok(value),
-            ColumnType::TopList(ty) => d.expect(value, ty, site),
+            ColumnType::StructuralList(ty) => d.expect(value, ty, site),
             ColumnType::Open(_, path) if path.is_empty() => Ok(value),
             ColumnType::Open(_, path) => d.checked_collection(value, path, site),
             ColumnType::Tags(tags) => d.symbol_argument(value, tags, site, caller),
@@ -228,7 +228,7 @@ impl Column {
             ColumnType::Headers => Ok(d.empty_columns(Driver::header_shape())),
             ColumnType::Range => Ok(d.range_template()),
             ColumnType::Nested(p) => p.filler(d, absent_arm, &self.node),
-            ColumnType::Array(_) | ColumnType::TopList(_) => {
+            ColumnType::Array(_) | ColumnType::StructuralList(_) => {
                 // The missing field has an inert, correctly typed payload.
                 let empty = Data::Sequence(d.pack(Vec::new(), &self.node)?);
                 d.expect(empty, &self.node, &self.node)

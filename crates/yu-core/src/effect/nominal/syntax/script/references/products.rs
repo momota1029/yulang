@@ -53,19 +53,40 @@ impl Driver<'_> {
                         .map(Data::Choice)
                 }
             },
-            ItemCenter::List(_, item) if **item == ItemCenter::Any => match mode {
-                CopyCell::Allocate => self.boxed_list_cell(value, AnyPosition::Item, site),
-                CopyCell::Read => {
-                    let Data::Segments(parts) = value else {
-                        return Err(mismatch(site));
-                    };
-                    self.snapshot_boxed_list(parts, site)
-                }
-            },
+            ItemCenter::List(_, item) if **item == ItemCenter::Any => {
+                self.copy_list_field(value, AnyPosition::Item, mode, site)
+            }
+            ItemCenter::ProductList(_, row, paths) => self.copy_list_field(
+                value,
+                AnyPosition::ProductFields {
+                    paths: paths.clone(),
+                    center: Some(row.clone()),
+                },
+                mode,
+                site,
+            ),
             ItemCenter::Fixed(_) | ItemCenter::List(..) => match mode {
                 CopyCell::Allocate => self.snapshot_for_update(value, site),
                 CopyCell::Read => self.cell_snapshot(value, site),
             },
+        }
+    }
+
+    fn copy_list_field(
+        &mut self,
+        value: &Data,
+        top: AnyPosition,
+        mode: CopyCell,
+        site: &Node,
+    ) -> Check<Data> {
+        match mode {
+            CopyCell::Allocate => self.boxed_list_cell(value, top, site),
+            CopyCell::Read => {
+                let Data::Segments(parts) = value else {
+                    return Err(mismatch(site));
+                };
+                self.snapshot_boxed_list(parts, site)
+            }
         }
     }
 }

@@ -248,8 +248,11 @@ impl Registry {
     /// Whether the components of a product share no variables, so each
     /// component can check its own annotation.
     fn plain_group(&self, d: &Driver<'_>, ty: &Node) -> bool {
-        tokens(ty).next().is_none()
+        // A list of plain products also needs the component checker:
+        // it supplies the column layout even for an empty literal.
+        (tokens(ty).next().is_none()
             && (one(ty, K::ParenthesizedTypeGroup).is_ok() || one(ty, K::NamedRecordType).is_ok())
+            || d.structural_list_annotation(ty))
             && ty.descendants().all(|part| {
                 part.kind() != K::TypeExpression
                     || !tokens(&part).any(|t| t.kind() == K::SigilIdentifier)

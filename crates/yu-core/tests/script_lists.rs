@@ -615,6 +615,95 @@ $q";
 }
 
 #[test]
+fn list_fields_of_mutable_products_preserve_their_projected_rows() {
+    let src = "my $p:{v:list (any,int),n:int}={v:[(7,1)],n:1,}
+my saved = $p
+my &alias = &p
+for i in 0..2: &alias.v=[(($p.v[0].0,i),$p.v[0].1+1)]
+saved
+case $p: {v,n} -> (v[0],n+1)";
+    assert_eq!(
+        run(src).0,
+        ["()", "{n: 1, v: [(7, 1)]}", "(((((7, 0), 1), 2), 4), 2)"]
+    );
+
+    let src = "my $p:{v:list (any,int),n:int}={v:[(7,1)],n:1,}
+my $v = $p.v
+&v[0]=((true,3),4)
+$p
+$v";
+    assert_eq!(
+        run(src).0,
+        ["()", "{n: 1, v: [(7, 1)]}", "[((true, 3), 4)]"]
+    );
+
+    let prefix = "my $p:{v:list (any,int),n:int}={v:[(7,1)],n:1,}";
+    for body in [
+        "$p.v[0].0+1",
+        "case $p: {v,n} -> v[0].0+1",
+        "case $p.v: [(x,n),..] -> x+1, _ -> 0",
+        "&p.v=[((1,true),false)]",
+        "my xs:list (int,int)=[(1,2)]\n&p.v=xs",
+        "my xs:list (int,int) = $p.v",
+        "my xs:array (any,int) = $p.v",
+    ] {
+        let src = format!("{prefix}\n{body}");
+        assert!(compile(&src).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn list_fields_check_fixed_siblings_across_calls() {
+    let src = "my $p:{v:list (any,int),n:int}={v:[(7,1)],n:1,}
+my f &r = &r.v=[((1,true),3),(false,4)]
+f &p
+$p";
+    assert_eq!(
+        run(src).0,
+        ["()", "{n: 1, v: [((1, true), 3), (false, 4)]}"]
+    );
+    let bad = src.replace("(false,4)", "(false,true)");
+    assert!(compile(&bad).is_err(), "{bad}");
+
+    let read = "our read(p:{v:list (any,int),n:int})=p.v[0].1+p.n
+read {v:[(7,1)],n:1,}";
+    assert_eq!(run(read).0, ["2"]);
+    assert!(compile(&read.replace(".1+p.n", ".0+p.n")).is_err());
+}
+
+#[test]
+fn empty_list_fields_get_the_layout_of_their_declared_row_alias() {
+    let src = "type row=(any,int)
+type table={v:list row,n:int}
+my $p:table={v:[],n:1,}
+&p.v=[((1,true),2),(false,3)]
+my $q = $p
+&p.v=[]
+$q
+$p";
+    assert_eq!(
+        run(src).0,
+        [
+            "()",
+            "()",
+            "{n: 1, v: [((1, true), 2), (false, 3)]}",
+            "{n: 1, v: []}"
+        ]
+    );
+
+    let src = "type row={x:any,k:int}
+my $p:{v:list row,n:int}={v:[],n:1,}
+&p.v=[{x:(1,true),k:2,},{x:false,k:3,}]
+case $p.v: [a,b] -> (a.x,b.k+1), _ -> (0,0)";
+    assert_eq!(run(src).0, ["()", "((1, true), 4)"]);
+
+    let src = "my $p:{v:list (int,int),n:int}={v:[],n:1,}
+&p.v=[(2,3)]
+$p.v[0].0+1";
+    assert_eq!(run(src).0, ["()", "3"]);
+}
+
+#[test]
 fn dynamic_any_product_cell_keeps_its_inferred_sibling_across_roots() {
     let src = "our pick(b:bool,xs:list any)=if b: [(xs[0],1),((1,true),2)] else: [(3,4)]
 my $q=pick true [7]

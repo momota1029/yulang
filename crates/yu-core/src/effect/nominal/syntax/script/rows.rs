@@ -88,7 +88,8 @@ impl AnyPosition {
 pub(super) enum ItemCenter {
     Any,
     Fixed(Bound),
-    List(Container, Box<Self>),
+    List(Container, Rc<Self>),
+    ProductList(Container, Rc<Self>, Rc<[AnyPath]>),
     Product(Product<Self>),
 }
 

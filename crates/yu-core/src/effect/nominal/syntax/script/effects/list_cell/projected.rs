@@ -81,7 +81,7 @@ impl Driver<'_> {
                 let end = self.transfer_cell(Expr::Literal(Value::Num(0.into())));
                 list(child, end, AnyPosition::Item)
             }
-            ItemCenter::Fixed(_) | ItemCenter::List(..) => center
+            ItemCenter::Fixed(_) | ItemCenter::List(..) | ItemCenter::ProductList(..) => center
                 .column_shape()
                 .and_then(|shape| self.item_slots(&shape))
                 .ok_or_else(|| unsupported(site))?,

@@ -450,7 +450,7 @@ fn columns(
             let port = g.port();
             g.annotate_top(port);
             port
-        } else if let Some(ty) = col.top_list() {
+        } else if let Some(ty) = col.structural_list() {
             let port = g.port();
             annotate_value(d, g, port, ty, provided)?;
             port

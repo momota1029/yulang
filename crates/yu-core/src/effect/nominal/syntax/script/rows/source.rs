@@ -39,6 +39,16 @@ pub(super) use handler::Reentry;
 pub(in super::super) use handler::{Arm, Clause, Handler, Queue};
 
 impl Driver<'_> {
+    // An open function may build heterogeneous rows before a caller
+    // supplies the closed list annotation. Recover only the declared
+    // layout here. The application still checks every value and field.
+    pub(in super::super) fn annotated_item_position(&self, ty: &Node) -> Option<AnyPosition> {
+        let mut g = Graph::with_outputs(&self.attached, &self.effects.catalog);
+        let id = g.port();
+        annotate_value(self, &mut g, id, ty, false)?;
+        g.solve_product_position(id)
+    }
+
     // Check the declared arrow without evaluating its body. The field
     // keeps the function and its latent row, so loading the record does
     // not move the operation outside the eventual caller's delimiter.
