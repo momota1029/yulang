@@ -17,9 +17,9 @@ pub(in super::super) enum Slot {
 #[derive(Debug, Default)]
 pub(in super::super) struct Names {
     // Keyed by spelling first, as most names belong to no module.
-    slots: HashMap<String, HashMap<Node, Slot>>,
+    slots: HashMap<String, rustc_hash::FxHashMap<Node, Slot>>,
     // The module around each file. Their syntax trees are separate.
-    outer: HashMap<Node, Node>,
+    outer: rustc_hash::FxHashMap<Node, Node>,
 }
 
 impl Names {

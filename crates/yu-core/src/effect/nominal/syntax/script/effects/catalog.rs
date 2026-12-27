@@ -18,7 +18,7 @@ pub(in super::super) struct Catalog {
     pub(super) errors: errors::Errors,
     names: HashMap<String, (u64, usize)>,
     // Keyed by spelling first so global lookups need no ancestor walk.
-    scoped: HashMap<String, HashMap<Node, (u64, usize)>>,
+    scoped: HashMap<String, rustc_hash::FxHashMap<Node, (u64, usize)>>,
     // A manuscript anchor also declares a file-local operation family.
     references: std::collections::HashSet<u64>,
     // Declarations of a program of several modules, by the module that
