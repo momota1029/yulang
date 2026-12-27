@@ -201,11 +201,10 @@ impl Graph {
         }
         // Collect lower evidence once per component. Never add the
         // precision floor of division as evidence for its own receiver.
-        let mut edges = self
-            .ports
-            .iter_mut()
-            .map(|p| std::mem::take(&mut p.before))
-            .collect::<Vec<_>>();
+        // Row snapshots and this temporary table both store predecessor
+        // lists. Borrow only an empty allocation, never a live row.
+        let mut edges = self.rows.empty_buffer();
+        edges.extend(self.ports.iter_mut().map(|p| std::mem::take(&mut p.before)));
         let mut divisions = HashMap::new();
         for &(carrier, out, op) in &self.operators {
             if op == Arithmetic::Div {
@@ -272,9 +271,10 @@ impl Graph {
             }
             bounds[i] = lower;
         }
-        for (port, before) in self.ports.iter_mut().zip(edges) {
+        for (port, before) in self.ports.iter_mut().zip(edges.drain(..)) {
             port.before = before;
         }
+        drop(edges);
         for (a, b, order_site) in std::mem::take(&mut self.comparisons) {
             if !self.leaf(a) || !self.leaf(b) {
                 return None;
@@ -422,4 +422,30 @@ impl Graph {
             }
         }
     }
+}
+
+#[test]
+fn operator_edges_can_use_and_release_a_discarded_row_buffer() {
+    let mut g = Graph::default();
+    let a = g.row();
+    let b = g.row();
+    g.include(a, b);
+    let carrier = g.literal(Bound::scalar(Base::Int));
+    let out = g.port();
+    g.request(carrier, out, Arithmetic::Div);
+    let mut snapshot = g.snapshot();
+    snapshot.rows.reserve(8);
+    let storage = snapshot.rows.as_ptr();
+    drop(snapshot);
+    assert_eq!(g.resolve_operators(), Some(true));
+    // Only the permanent numeric edge remains. The temporary edge was
+    // removed, and neither edge was written to a live effect row.
+    assert_eq!(g.ports[out].before.as_slice(), [carrier]);
+    assert!(g.rows[a].is_empty());
+    assert_eq!(g.rows[b].as_slice(), [a]);
+    let next = g.snapshot();
+    assert_eq!(next.rows.as_ptr(), storage);
+    assert_eq!(next.rows.len(), 2);
+    assert!(next.rows[a].is_empty());
+    assert_eq!(next.rows[b].as_slice(), [a]);
 }

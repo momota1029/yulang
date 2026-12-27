@@ -14,16 +14,20 @@ impl<T> Ports<T> {
     pub(super) fn enable_reuse(&mut self) {
         self.spare.get_or_insert_with(Default::default);
     }
+
+    pub(super) fn empty_buffer(&self) -> Self {
+        Self {
+            values: self.spare.as_deref().map(Cell::take).unwrap_or_default(),
+            spare: self.spare.clone(),
+        }
+    }
 }
 
 impl<T: Clone> Clone for Ports<T> {
     fn clone(&self) -> Self {
-        let mut values = self.spare.as_deref().map(Cell::take).unwrap_or_default();
-        values.extend_from_slice(&self.values);
-        Self {
-            values,
-            spare: self.spare.clone(),
-        }
+        let mut copy = self.empty_buffer();
+        copy.values.extend_from_slice(&self.values);
+        copy
     }
 }
 
