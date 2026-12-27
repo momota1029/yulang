@@ -78,27 +78,37 @@ impl Modules {
         });
     }
 
+    fn console_source(&self, root: &Node) -> bool {
+        self.console
+            .as_ref()
+            .is_some_and(|c| c.sources.contains(root))
+    }
+
     pub(super) fn in_console(&self, site: &Node) -> bool {
-        self.console.as_ref().is_some_and(|c| {
-            site.ancestors()
+        self.console.is_some()
+            && site
+                .ancestors()
                 .last()
-                .is_some_and(|root| c.sources.contains(&root))
-        })
+                .is_some_and(|root| self.console_source(&root))
     }
 
     pub(super) fn console_value(&self, name: &str, site: &Node) -> Option<&Data> {
-        let value = self.qualified(CONSOLE, name)?;
-        self.in_console(site).then_some(value)
+        if !self.in_console(site) {
+            return None;
+        }
+        self.qualified(CONSOLE, name)
     }
 
     pub(super) fn local(&self, name: &str, site: &Node) -> Option<&Data> {
-        if let Some(value) = self.console_value(name, site) {
-            return Some(value);
-        }
-        if self.loaded.is_empty() {
+        if self.console.is_none() && self.loaded.is_empty() {
             return None;
         }
         let root = site.ancestors().last()?;
+        if self.console_source(&root)
+            && let Some(value) = self.qualified(CONSOLE, name)
+        {
+            return Some(value);
+        }
         let (&path, _) = self.loaded.iter().find(|(_, node)| **node == root)?;
         self.member(path, name)
     }

@@ -1072,7 +1072,8 @@ fn annotate_scoped(
         let leaf = g.header_variable(variables, key, input)?;
         return data_fields::bind_collection(d, g, id, &path, leaf, input);
     }
-    if let Some(declared) = d.types_at(ty).aliases.plain_at(ty) {
+    let scope = d.types_at(ty);
+    if let Some(declared) = scope.aliases.plain_at(ty) {
         return annotate_scoped(d, g, id, &declared, site, variables);
     }
     if let Some(tags) = super::super::symbols::annotation(ty) {
@@ -1151,8 +1152,7 @@ fn annotate_scoped(
             });
             g.product(id, items, false);
         }
-    } else if let Some(bound) = d
-        .types_at(ty)
+    } else if let Some(bound) = scope
         .aliases
         .ordinary_scalar_annotation_at(ty)
         .and_then(scalar_alias_bound)
@@ -1167,8 +1167,7 @@ fn annotate_scoped(
         g.demand_site(d, id, bound, ty, OriginKind::TypeAnnotation);
     } else if let Some((_, base)) = d.reference_annotation(ty) {
         annotate_reference_value(g, id, ty, Some(base));
-    } else if let Some(group) = d
-        .types_at(ty)
+    } else if let Some(group) = scope
         .aliases
         .record(ty, false)
         .or_else(|| one(ty, K::NamedRecordType).ok())
@@ -1177,7 +1176,7 @@ fn annotate_scoped(
     } else if ty.first_child().is_none()
         && type_name == Some("range")
         && d.lib.standard_entry
-        && d.types_at(ty).owner("range") == d.lib.exports.owner("range")
+        && scope.owner("range") == d.lib.exports.owner("range")
     {
         g.annotate(id, Bound::RANGE);
     } else if let Some((head, arg)) = enums::unary_annotation(d, ty) {
@@ -1196,7 +1195,7 @@ fn annotate_scoped(
             }
             owner
         } else {
-            d.types_at(ty).owner(name)
+            scope.owner(name)
         }
         && d.types.layout(owner).0 == parts.clone().count()
         && parts.clone().all(|p| p.kind() == K::TypeApplyArgument)
@@ -1327,7 +1326,7 @@ fn annotate_scoped(
         // Nested and recursive fields do not fit the scalar-only closed_structure
         // path. Their storage constrains the caller even without casts.
         g.annotate_structure(d, id, &term)?;
-    } else if d.types_at(ty).top_annotation(ty) {
+    } else if scope.top_annotation(ty) {
         g.annotate_top(id);
     } else if matches!(site, ValueSite::Result) && explicit_bottom_result(d, ty) {
         // §4.1. Only after ordinary alias and nominal resolution, put
@@ -1495,12 +1494,11 @@ fn result_bound(d: &Driver<'_>, ty: &Node) -> Option<Option<Bound>> {
     if name == "_" {
         return Some(None);
     }
-    if d.types_at(ty).aliases.canonical_at(ty, &name) == "unit" {
+    let scope = d.types_at(ty);
+    if scope.aliases.canonical_at(ty, &name) == "unit" {
         return Some(Some(Bound::UNIT));
     }
-    Some(Some(Bound::scalar(
-        d.types_at(ty).aliases.primitive_at(ty, &name)?,
-    )))
+    Some(Some(Bound::scalar(scope.aliases.primitive_at(ty, &name)?)))
 }
 
 fn list_item(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
@@ -1532,22 +1530,19 @@ fn primitive(d: &Driver<'_>, ty: &Node) -> Option<Bound> {
     {
         return Some(Bound::scalar(Base::Str));
     }
-    if d.types_at(ty).aliases.unit(ty) {
+    let scope = d.types_at(ty);
+    if scope.aliases.unit(ty) {
         return Some(Bound::UNIT);
     }
     if ty.first_child().is_some() || spellings(&ty.green()).count() != 1 {
         return None;
     }
     let name = identifier(ty).ok()?;
-    if name == "range"
-        && d.lib.standard_entry
-        && d.types_at(ty).owner(&name) == d.lib.exports.owner("range")
+    if name == "range" && d.lib.standard_entry && scope.owner(&name) == d.lib.exports.owner("range")
     {
         return Some(Bound::RANGE);
     }
-    Some(Bound::scalar(
-        d.types_at(ty).aliases.primitive_at(ty, &name)?,
-    ))
+    Some(Bound::scalar(scope.aliases.primitive_at(ty, &name)?))
 }
 
 enum Reference<'a> {

@@ -1219,10 +1219,13 @@ impl Driver<'_> {
         header: bool,
     ) -> Check<Data> {
         // §4.2. A hole can also be one component of a tuple annotation.
+        if matches!(arg, Data::Never(_)) {
+            return Ok(arg);
+        }
         let green = ty.green();
         let bare = green.children().all(|c| c.into_node().is_none());
-        if matches!(arg, Data::Never(_))
-            || (bare && self.types_at(ty).top_annotation(ty))
+        let scope = self.types_at(ty);
+        if (bare && scope.top_annotation(ty))
             || (header && bare && parameter_variable(ty).is_some())
             || (bare
                 && spellings(&green)
@@ -1263,7 +1266,7 @@ impl Driver<'_> {
         if header && let Some((path, _)) = self.open_collection(ty) {
             return self.checked_collection(arg, &path, site);
         }
-        if let Some(declared) = self.types_at(ty).aliases.plain_at(ty) {
+        if let Some(declared) = scope.aliases.plain_at(ty) {
             // The position of the alias decides how a conversion is
             // recorded. Its declaration only gives the name.
             if atomic(&declared)
@@ -1281,7 +1284,7 @@ impl Driver<'_> {
             self.check_application(&arg, ty, site, &mut HashMap::new())?;
             return Ok(arg);
         }
-        if self.types_at(ty).aliases.linked_scalar_at(ty).is_some() {
+        if scope.aliases.linked_scalar_at(ty).is_some() {
             let arg = self.scalar_input(arg, site);
             return self.expect_named(arg, NameSource::Named(ty), site);
         }

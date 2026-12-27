@@ -574,10 +574,11 @@ fn annotation(
     // Binders have been checked in the declaration. Their actual width,
     // like that of a hole or an opaque value, belongs to this invocation.
     let header = seen.is_empty() && matches!(fields, Leaves::Typed { header: true, .. });
+    let scope = d.types_at(ty);
     if ty.first_child().is_none()
         && (identifier_text(ty).as_deref() == Ok("_")
             || header && product::parameter_variable(ty).is_some()
-            || d.types_at(ty).top_annotation(ty))
+            || scope.top_annotation(ty))
     {
         let shape = given.cloned().unwrap_or(RowShape::Leaf);
         for _ in 0..shape.width() {
@@ -620,7 +621,7 @@ fn annotation(
     if let Ok(record) = one(ty, K::NamedRecordType) {
         return anonymous_shape(d, &record, fields, seen, given);
     }
-    if let Some(record) = d.types_at(ty).aliases.record(ty, false) {
+    if let Some(record) = scope.aliases.record(ty, false) {
         // Paths of two modules can start with the same name.
         let name = super::super::super::aliases::ungroup_source(ty.clone()).to_string();
         if seen.contains(&name) {
@@ -663,7 +664,7 @@ fn annotation(
         )?;
         return Ok(RowShape::List(Rc::new(child)));
     }
-    if d.types_at(ty).aliases.linked_scalar_at(ty).is_some() {
+    if scope.aliases.linked_scalar_at(ty).is_some() {
         fields.push(Some(ty));
         return Ok(RowShape::Leaf);
     }
