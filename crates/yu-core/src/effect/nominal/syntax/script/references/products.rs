@@ -1,0 +1,71 @@
+//! §3c.6. Each dynamic field owns a separate table of alternatives.
+//! Allocate or snapshot the fields in the same order on every pass.
+use super::*;
+use rows::{AnyPosition, Field, ItemCenter};
+
+#[derive(Clone, Copy)]
+pub(super) enum CopyCell {
+    Allocate,
+    Read,
+}
+
+impl Driver<'_> {
+    pub(super) fn copy_cell_value(
+        &mut self,
+        value: &Data,
+        center: &ItemCenter,
+        mode: CopyCell,
+        site: &Node,
+    ) -> Check<Data> {
+        match center {
+            ItemCenter::Product(fields) => match value {
+                Data::Tuple(xs) if xs.len() == fields.len() => {
+                    let mut out = Vec::with_capacity(fields.len());
+                    for (key, ty) in fields {
+                        let Field::Index(i) = key else {
+                            return Err(mismatch(site));
+                        };
+                        let input = xs.get(*i).ok_or_else(|| mismatch(site))?;
+                        out.push(self.copy_cell_value(input, ty, mode, site)?);
+                    }
+                    Ok(Data::Tuple(out.into()))
+                }
+                Data::Record(None, xs) => {
+                    let mut out = Fields::with_capacity(fields.len());
+                    for (key, ty) in fields {
+                        let Field::Name(k) = key else {
+                            return Err(mismatch(site));
+                        };
+                        let input = xs.get(k).ok_or_else(|| mismatch(site))?;
+                        out.insert(k.clone(), self.copy_cell_value(input, ty, mode, site)?);
+                    }
+                    Ok(Data::Record(None, Rc::new(out)))
+                }
+                _ => Err(mismatch(site)),
+            },
+            ItemCenter::Any => match mode {
+                CopyCell::Allocate => self.any_cell(value.clone(), site),
+                CopyCell::Read => {
+                    let Data::Choice(slot) = value else {
+                        return Err(mismatch(site));
+                    };
+                    self.snapshot_item_slot(*slot, &AnyPosition::Item, site)
+                        .map(Data::Choice)
+                }
+            },
+            ItemCenter::List(_, item) if **item == ItemCenter::Any => match mode {
+                CopyCell::Allocate => self.boxed_list_cell(value, AnyPosition::Item, site),
+                CopyCell::Read => {
+                    let Data::Segments(parts) = value else {
+                        return Err(mismatch(site));
+                    };
+                    self.snapshot_boxed_list(parts, site)
+                }
+            },
+            ItemCenter::Fixed(_) | ItemCenter::List(..) => match mode {
+                CopyCell::Allocate => self.snapshot_for_update(value, site),
+                CopyCell::Read => self.cell_snapshot(value, site),
+            },
+        }
+    }
+}

@@ -58,6 +58,129 @@ $x";
 }
 
 #[test]
+fn mutable_products_preserve_dynamic_fields_through_copies_and_patterns() {
+    let lib = Prelude::standard().unwrap();
+    let run = |src: &str| {
+        lib.compile_script(src.into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+            .run(&mut Vec::new(), 256)
+            .unwrap()
+    };
+
+    let src = "my $p:(any,int)=(7,1)
+my (old,n) = $p
+my $q = $p
+my &alias = &p
+&alias=((1,true),2)
+&q=([7,8],3)
+old
+n+1
+$p
+$q
+case $p: (x,k) -> (x,k+1)";
+    assert_eq!(
+        run(src),
+        [
+            "()",
+            "()",
+            "7",
+            "2",
+            "((1, true), 2)",
+            "([7, 8], 3)",
+            "((1, true), 3)"
+        ]
+    );
+
+    let src = "type row={v:any,n:int}
+my $p:row={v:7,n:1,}
+my saved = $p
+for i in 0..2: {
+    &p.v = ($p.v,i)
+    &p.n += 1
+}
+saved
+$p
+case $p: {v,n} -> (v,n+1)";
+    assert_eq!(
+        run(src),
+        [
+            "()",
+            "{n: 1, v: 7}",
+            "{n: 4, v: (((7, 0), 1), 2)}",
+            "((((7, 0), 1), 2), 5)"
+        ]
+    );
+
+    let src = "our mk(x:any)=(x,1)
+my $p=mk 7
+for i in 0..1: &p=(($p.0,i),$p.1+1)
+$p";
+    assert_eq!(run(src), ["()", "(((7, 0), 1), 3)"]);
+
+    let src = "my $p:((any,int),bool)=((7,1),true)
+for i in 0..1: &p=((($p.0.0,i),$p.0.1+1),false)
+$p";
+    assert_eq!(run(src), ["()", "((((7, 0), 1), 3), false)"]);
+}
+
+#[test]
+fn writes_use_the_declared_type_of_each_mutable_field() {
+    let lib = Prelude::standard().unwrap();
+    let run = |src: &str| {
+        lib.compile_script(src.into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+            .run(&mut Vec::new(), 256)
+            .unwrap()
+    };
+
+    let src = "my $p:{v:list any,n:int}={v:[7],n:1,}
+my saved = $p
+&p.v = [(1,true),false]
+$p.v[0]
+$p.n+1
+saved.v[0]";
+    assert_eq!(run(src), ["()", "(1, true)", "2", "7"]);
+
+    let src = "my $p:{v:any,n:list int}={v:7,n:[1],}
+&p.v = (1,true)
+&p.n = [4,5]
+$p
+$p.n[1]+1";
+    assert_eq!(run(src), ["()", "()", "{n: [4, 5], v: (1, true)}", "6"]);
+
+    let src = "my $p:{v:any,n:float}={v:7,n:1,}
+&p={v:true,n:2,}
+$p";
+    assert_eq!(run(src), ["()", "{n: 2.0, v: true}"]);
+}
+
+#[test]
+fn mutable_products_keep_any_opaque_and_sibling_fields_constrained() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my $p:(any,int)=(7,1)\n$p.0+1",
+        "my $p:(any,int)=(7,1)\nmy (x,n) = $p\nx+1",
+        "my $p:(any,int)=(7,1)\ncase $p: (x,n) -> x+1",
+        "my $p:(any,int)=(7,1)\n&p=(true,false)\n$p",
+        "my $p:{v:any,n:int}={v:7,n:1,}\ncase $p: {v:x,n} -> x+1",
+        "my $p:{v:any,n:int}={v:7,n:1,}\nmy pass x=x\n(pass $p).v+1",
+        "my $p:{v:any,n:int} = {v:7,n:1,}\n&p.n = true\n$p",
+        "my $p:{v:any,n:int} = {v:7,n:1,}\n&p.v += 1\n$p",
+        "my $p:{v:any,n:list int}={v:7,n:[1],}\n&p.n = 2\n$p",
+        "my $p:{v:any,n:list int}={v:7,n:[1],}\n&p = {v:true,n:2,}\n$p",
+        "my $p:{v:list any,n:int}={v:[7],n:1,}\nmy a:list int=[2,3]\n&p.v=a",
+        "my $p:{v:list any,n:int}={v:[7],n:1,}\n&p.v=[(2,3),true]\ncase $p: {v,n} -> v[0]+1",
+        "my $p:(list any,int)=([7],1)\nmy a:list int=[2,3]\n&p=(a,2)",
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn custom_reference_annotations_constrain_all_callback_arguments() {
     let lib = Prelude::standard().unwrap();
     for source in [

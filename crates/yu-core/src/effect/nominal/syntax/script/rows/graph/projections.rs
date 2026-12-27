@@ -87,6 +87,14 @@ impl Graph {
             .is_some_and(|(head, _)| head.owner == Nominal::Reference)
     }
 
+    pub(in super::super) fn reference_center(&self, id: Id) -> Option<Id> {
+        let (head, argument) = self.variants.get(&id)?;
+        if head.owner != Nominal::Reference {
+            return None;
+        }
+        self.arrow_input(*argument)
+    }
+
     pub(in super::super) fn error_owner(&self, source: Id) -> Option<&str> {
         let (head, _) = self.variants.get(&source)?;
         matches!(head.owner, Nominal::Error { unary: false, .. }).then_some(&head.name)

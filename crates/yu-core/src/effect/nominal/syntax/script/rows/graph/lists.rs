@@ -58,7 +58,7 @@ impl ItemCenter {
         })
     }
 
-    fn bind(&self, g: &mut Graph) -> Id {
+    pub(in super::super) fn bind(&self, g: &mut Graph) -> Id {
         let id = g.port();
         match self {
             Self::Any => g.annotate_top(id),
@@ -343,14 +343,16 @@ impl Graph {
                 }
             }
         }
-        let center = self
-            .selection_types(&[root])
-            .and_then(|types| ItemCenter::read(types.first()?, false))
-            .map(Rc::new);
+        let center = self.item_center(root);
         Some(AnyPosition::ProductFields {
             paths: paths.into(),
             center,
         })
+    }
+
+    fn item_center(&self, root: Id) -> Option<Rc<ItemCenter>> {
+        let types = self.selection_types(&[root])?;
+        ItemCenter::read(types.first()?, false).map(Rc::new)
     }
 
     // Only a solved invariant center licenses heterogeneous storage.
@@ -364,13 +366,20 @@ impl Graph {
         // A list of lists must re-open the inner list with its own
         // projection. Stop at the first non-list or opaque item. Use
         // the column projection depth bound for cyclic or deep graphs.
+        let mut cells = Vec::new();
         let mut chains = Vec::new();
         for (node, id) in std::mem::take(&mut self.list_constructions) {
             // A binding can inherit any from another location. Only the
             // solved type warrants an opaque cell, never a runtime tag.
-            if self.ports[id].top && node.kind() == K::IdentifierPattern {
-                self.top_cells.push(node);
-                continue;
+            if node.kind() == K::IdentifierPattern {
+                if self.ports[id].top {
+                    self.top_cells.push((node, Rc::new(ItemCenter::Any)));
+                    continue;
+                }
+                if self.products.contains_key(&id) {
+                    cells.push((node, id));
+                    continue;
+                }
             }
             let Some(mut item) = self.lists.get(&id).copied() else {
                 continue;
@@ -389,9 +398,21 @@ impl Graph {
             }
             chains.push((node, item, kinds));
         }
-        let products = self.top_products(chains.iter().map(|(_, item, _)| *item), |id| {
-            self.ports[id].top || self.list_of_top(id)
-        });
+        let roots = chains
+            .iter()
+            .map(|(_, item, _)| *item)
+            .chain(cells.iter().map(|(_, id)| *id));
+        let products = self.top_products(roots, |id| self.ports[id].top || self.list_of_top(id));
+        // A whole product location and an element of a structural
+        // list need the same projection. Only a closed center can be
+        // carried into another declaration's graph.
+        for (node, id) in cells {
+            if products.contains(&id)
+                && let Some(fields) = self.item_center(id)
+            {
+                self.top_cells.push((node, fields));
+            }
+        }
         for (node, item, kinds) in chains {
             let mut top = if self.ports[item].top {
                 AnyPosition::Item

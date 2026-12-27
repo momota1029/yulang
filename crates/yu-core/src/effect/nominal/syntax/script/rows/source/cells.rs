@@ -164,13 +164,34 @@ impl Source<'_, '_> {
     // port. Never open a custom or selected run.
     pub(super) fn captured_cell(&mut self, value: &Data, key: &str, site: &Node) -> Option<Id> {
         let Data::Cell(cell) = value else { return None };
-        let (id, origin, slots, ty) = cell.single_storage(site)?;
+        let references::Storage {
+            id,
+            origin,
+            slots,
+            ty,
+            projection,
+        } = cell.single_storage(site)?;
         // A later root gets a fresh graph. Restore the whole invariant
         // center, including the fixed siblings of any fields.
-        if let Data::Choice(_) = slots {
-            let center = self.g.port();
-            self.g.annotate_top(center);
+        if let Some(top) = projection {
+            let center = top.bind(self.g);
             let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
+            return Some(reference);
+        }
+        // A record or tuple can also distinguish an array from a list
+        // with identical runtime slots. Carry its written type into the
+        // call graph even when none of its fields need dynamic storage.
+        if matches!(slots, Data::Record(None, _) | Data::Tuple(_))
+            && let Some(ty) = ty
+        {
+            let center = self.g.port();
+            annotate_value(self.d, self.g, center, ty, false)?;
+            let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
+            if let Some(record) = self.g.closed_record_annotations.get(&center) {
+                self.g
+                    .closed_record_references
+                    .insert(reference, record.clone());
+            }
             return Some(reference);
         }
         if let Data::Segments(xs) = slots {
@@ -302,9 +323,20 @@ impl Source<'_, '_> {
         if !indices.is_empty() && indices.iter().all(|t| t.kind() == K::FieldTail) {
             let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
             let mut current = self.g.access(reference, now);
+            let mut known = self.g.reference_center(reference);
             for field in indices {
-                let key = Field::Name(identifier(field).ok()?);
-                current = self.project(field, key, now, current, now);
+                let name = identifier(field).ok()?;
+                let key = Field::Name(name.clone());
+                known = known.and_then(|id| self.g.products.get(&id)?.get(&key).copied());
+                // A known structural field can supply its element type before
+                // probing the replacement. Nominal fields still need lookup.
+                current = if known.is_some() {
+                    let result = self.g.port();
+                    self.g.require_field(current, name, result);
+                    result
+                } else {
+                    self.project(field, key, now, current, now)
+                };
                 self.g.field_writes.insert(current);
             }
             let rhs = if let Some((op, site)) = op {
@@ -332,6 +364,11 @@ impl Source<'_, '_> {
                     // field, not an implicit user-defined cast boundary.
                     rhs
                 } else {
+                    // As for a whole-cell write, resolve the field against
+                    // its location before imposing the replacement shape.
+                    if op.is_none() {
+                        self.g.note_branch_join(current);
+                    }
                     self.g.expected(rhs, current)
                 };
             self.g.flow(checked, current);

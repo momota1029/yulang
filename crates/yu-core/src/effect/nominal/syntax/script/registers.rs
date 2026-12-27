@@ -17,6 +17,7 @@ pub(super) enum ScalarTag {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Write {
     Assign,
+    ProjectedCell,
     Join,
     Packet,
 }
@@ -470,6 +471,17 @@ impl Driver<'_> {
         self.write_value(target, value, site, Write::Assign)
     }
 
+    // The target is the storage of a solved product or any location.
+    // Only its dynamic fields accept a new representation on each write.
+    pub(super) fn write_projected_cell(
+        &mut self,
+        target: &Data,
+        value: Data,
+        site: &Node,
+    ) -> Check<()> {
+        self.write_value(target, value, site, Write::ProjectedCell)
+    }
+
     // Back edges and constructor captures constrain the same scalar
     // center on every path, including inside a tuple or record.
     pub(super) fn write_joined(&mut self, target: &Data, value: Data, site: &Node) -> Check<()> {
@@ -487,13 +499,19 @@ impl Driver<'_> {
             (
                 Data::Inferred(Expr::Read(i), _),
                 v @ (Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_)),
-            ) if mode != Write::Assign => {
+            ) if matches!(mode, Write::Join | Write::Packet) => {
                 // A polymorphic reply can still be awaiting its layout.
                 // Include it in the back edge before checking Step::Set.
                 let (_, e) = self.scalar_input(v, site).scalar(site)?;
                 let from = self.slot(e);
                 self.exit_flow(from, i - 1);
                 self.steps.push(Step::Set { to: i - 1, from });
+            }
+            (Data::Choice(to), v) if mode == Write::ProjectedCell => {
+                self.write_any_cell(*to, v, site)?
+            }
+            (Data::Segments(parts), v) if mode == Write::ProjectedCell => {
+                self.write_boxed_list(parts, None, v, site)?
             }
             (Data::Variant(to, _), v) => self.assign_choice(*to, v, site)?,
             (Data::Packed(xs), v) => self.write_window(xs, &v, site)?,

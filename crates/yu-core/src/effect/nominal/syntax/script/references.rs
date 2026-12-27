@@ -4,7 +4,9 @@
 use super::*;
 use std::{collections::BTreeMap, rc::Weak};
 mod columns;
+mod products;
 pub(super) use columns::{ChildLayout, ItemShape, ItemShapes, Layouts, Planning};
+use products::CopyCell;
 
 /// Runtime representation promised at a checked reference boundary.
 #[derive(Clone, PartialEq, Eq)]
@@ -99,21 +101,27 @@ pub(super) struct Reference {
     targets: BTreeMap<usize, Rc<Location>>,
 }
 
+pub(super) struct Storage<'a> {
+    pub id: usize,
+    pub origin: &'a Node,
+    pub slots: &'a Data,
+    pub ty: Option<&'a Node>,
+    pub projection: Option<&'a rows::ItemCenter>,
+}
+
 impl Reference {
-    pub(super) fn single_storage(
-        &self,
-        site: &Node,
-    ) -> Option<(usize, &Node, &Data, Option<&Node>)> {
+    pub(super) fn single_storage(&self, site: &Node) -> Option<Storage<'_>> {
         if self.targets.len() != 1 {
             return None;
         }
         let (&id, loc) = self.targets.first_key_value()?;
-        Some((
+        Some(Storage {
             id,
-            &loc.initializer,
-            loc.get(site).ok()?,
-            loc.annotation.as_ref(),
-        ))
+            origin: &loc.initializer,
+            slots: loc.get(site).ok()?,
+            ty: loc.annotation.as_ref(),
+            projection: loc.projection.as_deref(),
+        })
     }
 }
 
@@ -123,6 +131,7 @@ struct Location {
     pending: Option<Box<columns::Pending>>,
     initializer: Node,
     annotation: Option<Node>,
+    projection: Option<Rc<rows::ItemCenter>>,
     // A written numeric center is a representation promise, unlike the
     // tag of the first value in an unannotated location.
     numeric_center: Option<Base>,
@@ -476,20 +485,19 @@ impl Driver<'_> {
         // An open sibling has no portable type for the next root.
         // Keep its existing column or per-position storage in that case.
         let top_list = top_list.filter(rows::AnyPosition::closed);
-        let top = match annotation {
-            Some(ty) => {
-                let grouped = product::transparent_type_group(ty, false);
-                self.denotes_top(grouped.as_ref().unwrap_or(ty))
-            }
-            None => self.decisions.top_cells.contains(site),
-        };
-        let (shape, pending) = if top || top_list.is_some() {
+        let projection = self.decisions.top_cells.get(site).cloned().or_else(|| {
+            let ty = annotation?;
+            let grouped = product::transparent_type_group(ty, false);
+            self.denotes_top(grouped.as_ref().unwrap_or(ty))
+                .then(|| Rc::new(rows::ItemCenter::Any))
+        });
+        let (shape, pending) = if projection.is_some() || top_list.is_some() {
             (None, None)
         } else {
             self.cell_columns(env, site, value, annotation)
         };
-        let slots = if top {
-            self.any_cell(value.clone(), site)?
+        let slots = if let Some(center) = &projection {
+            self.copy_cell_value(value, center, CopyCell::Allocate, site)?
         } else if let Some(top) = top_list {
             self.boxed_list_cell(value, top, site)?
         } else if let Some(shape) = shape {
@@ -535,6 +543,7 @@ impl Driver<'_> {
                     pending,
                     slots,
                     numeric_center,
+                    projection,
                     initializer: initializer.clone(),
                     annotation: annotation.cloned(),
                 }),
@@ -610,9 +619,31 @@ impl Driver<'_> {
         &mut self,
         dst: &Data,
         mut rhs: Data,
-        numeric_center: Option<Base>,
+        whole: Option<&Location>,
         site: &Node,
     ) -> Check<()> {
+        // A patch supplies a whole new product. Check the written view
+        // at the storage boundary, including list versus array fields
+        // and numeric widths, even for an inlined updater.
+        if let Some(ty) = whole.and_then(|loc| loc.annotation.as_ref())
+            && matches!(dst, Data::Tuple(_) | Data::Record(None, _))
+        {
+            rhs = self.expect(rhs, ty, site)?;
+        }
+        if whole.is_some_and(|loc| loc.projection.is_some()) {
+            return self.write_projected_cell(dst, rhs, site);
+        }
+        let numeric_center = whole.and_then(|loc| {
+            loc.numeric_center.or_else(|| match (dst, &rhs) {
+                // Keep the existing scalar register when widening a write.
+                (Data::Scalar(base @ (Base::Rat | Base::Float), _), Data::Scalar(from, _))
+                    if from != base && from.below(*base) =>
+                {
+                    Some(*base)
+                }
+                _ => None,
+            })
+        });
         if let Some(base) = numeric_center
             && match &rhs {
                 Data::Scalar(from, _) => *from != base && from.below(base),
@@ -626,7 +657,6 @@ impl Driver<'_> {
         }
         match dst {
             Data::Closure(to) if rhs.callable() => self.write_function(*to, rhs, site),
-            Data::Choice(to) => self.write_any_cell(*to, rhs, site),
             _ => self.write(dst, rhs, site),
         }
     }
@@ -643,6 +673,9 @@ impl Driver<'_> {
                 self.first_write(loc, &rhs, index.is_none(), site)?;
             }
             let mut dst = loc.get(site)?;
+            if index.is_some() && loc.projection.is_some() {
+                return Err(mismatch(site));
+            }
             if let Data::Segments(parts) = dst {
                 let gate = (place.targets.len() > 1)
                     .then(|| self.selected(place, key, site))
@@ -681,26 +714,12 @@ impl Driver<'_> {
                 let i = usize::try_from(pos).map_err(|_| unsupported(site))?;
                 dst = items.get(i).ok_or_else(|| unsupported(site))?;
             }
-            let center = if index.is_none() {
-                loc.numeric_center.or_else(|| match (dst, &rhs) {
-                    // This location already has a concrete scalar register.
-                    // Use the ordinary widening crossing on a narrower
-                    // scalar write, without changing the cell or its reads.
-                    (Data::Scalar(base @ (Base::Rat | Base::Float), _), Data::Scalar(from, _))
-                        if from != base && from.below(*base) =>
-                    {
-                        Some(*base)
-                    }
-                    _ => None,
-                })
-            } else {
-                None
-            };
+            let whole = index.is_none().then_some(loc.as_ref());
             if place.targets.len() == 1 {
-                return self.write_cell(dst, rhs, center, site);
+                return self.write_cell(dst, rhs, whole, site);
             }
             let branch = self.selected(place, key, site)?;
-            self.write_cell(dst, rhs.clone(), center, site)?;
+            self.write_cell(dst, rhs.clone(), whole, site)?;
             self.patch(branch);
         }
         Ok(())

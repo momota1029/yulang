@@ -871,8 +871,8 @@ impl Source<'_, '_> {
         slots: &mut HashMap<String, Id>,
     ) {
         // A $ binding has a sigil token and exports no immutable name.
-        // Check an explicit list annotation in both directions. For an
-        // alias or a call, retain its solved center for cell allocation.
+        // Solve the written type of a mutable product or list just as
+        // for a local binding. Its initializer alone can be narrower.
         if let Some(head) = pat.first_child()
             && head.kind() == K::IdentifierPattern
             && tokens(&head)
@@ -882,7 +882,12 @@ impl Source<'_, '_> {
             if let Some(ann) = head.next_sibling() {
                 if ann.kind() == K::PatternTypeAnnotation
                     && let Ok(ty) = one(&ann, K::TypeExpression)
-                    && self.d.is_list_annotation(&ty)
+                    && (self.d.is_list_annotation(&ty)
+                        || ty.children().any(|n| {
+                            matches!(n.kind(), K::NamedRecordType | K::ParenthesizedTypeGroup)
+                        })
+                        || self.d.types_at(&ty).aliases.record(&ty, false).is_some()
+                        || self.d.types_at(&ty).aliases.plain_at(&ty).is_some())
                     && let Some(center) = self.ascribe(value, &ty)
                 {
                     self.g.list_constructions.push((head, center));
