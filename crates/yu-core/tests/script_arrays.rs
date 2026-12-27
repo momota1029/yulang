@@ -44,6 +44,43 @@ fn types(source: &str, want: &[(&str, &str)]) {
 }
 
 #[test]
+fn writing_an_array_does_not_require_an_array_from_the_caller() {
+    for item in ["any", "int"] {
+        for kind in ["list", "array"] {
+            let setup = format!("my $p:{{v:{kind} {item},n:int}}={{v:[7],n:1,}}");
+            for body in [
+                "&r.v=[]".to_string(),
+                format!("{{my a:array {item}=[]; &r.v=a}}"),
+            ] {
+                let src = format!("{setup}\nmy clear &r = {body}\nclear &p\n$p");
+                assert_eq!(roots(&src), ["()", "{n: 1, v: []}"]);
+            }
+        }
+        let src = format!(
+            "my $p:{{v:list {item},n:int}}={{v:[7],n:1,}}
+my f &r = {{my a:array {item} = $r.v; &r.v=[]}}
+f &p"
+        );
+        rejects(&[&src]);
+    }
+}
+
+#[test]
+fn an_updater_cannot_store_a_list_view_in_an_array_field() {
+    for item in ["int", "any"] {
+        for items in ["[]", "[1]"] {
+            let src = format!(
+                "my $p:{{v:array {item},n:int}}={{v:[7],n:1,}}
+my f &r = {{my a:list {item}={items}; &r.v=a}}
+f &p
+$p"
+            );
+            rejects(&[&src]);
+        }
+    }
+}
+
+#[test]
 fn two_open_positions_and_a_generalized_empty_element() {
     types(
         "our xs=[1,2,3]\nour empty=[]",

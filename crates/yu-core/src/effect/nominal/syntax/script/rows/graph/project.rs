@@ -1263,7 +1263,15 @@ impl Boundary {
                     vars.push(center);
                 }
             }
-            Ty::List(center, Box::new(item), upper, g.family(i))
+            // An array producer (including []) may reach a parameter
+            // through a write. Only a downstream array demand can require
+            // that head from the caller. Preserve the lower bound when
+            // reopening an otherwise unconstrained input (§4b.1).
+            let kind = match g.family(i) {
+                Container::Array if !pos && !g.ports[i].array_required => Container::Literal,
+                kind => kind,
+            };
+            Ty::List(center, Box::new(item), upper, kind)
         } else if let Some(fields) = g.products.get(&i) {
             let retain_field_view = pos
                 && g.declared_record_presence.contains_key(&i)
