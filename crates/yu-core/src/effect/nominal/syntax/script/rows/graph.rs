@@ -333,6 +333,8 @@ pub(super) struct Graph {
     // The element's invariant arguments were checked on the list edge.
     // Preserve the declaration, including for an empty list.
     pub enum_lists: Vec<(Node, usize)>,
+    pub list_constructions: Vec<(Node, Id)>,
+    pub top_lists: Vec<Node>,
     pub binding_arrows: Vec<Node>,
     pub binding_arrow_rows: Vec<(Id, Node, Permission)>,
     pub float_cells: rustc_hash::FxHashMap<Node, bool>,

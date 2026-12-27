@@ -344,6 +344,7 @@ impl Driver<'_> {
             .extend(g.prerequisite_reports.drain(..));
         self.decisions.field_checks.extend(g.field_checks.drain(..));
         self.decisions.enum_lists.extend(g.enum_lists.drain(..));
+        self.decisions.top_lists.extend(g.take_top_lists());
         self.decisions
             .reference_checks
             .extend(g.reference_checks.drain(..));
@@ -1855,6 +1856,9 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     }
                 }
                 let id = self.g.sequence(center, true, Container::Literal);
+                if self.d.may_use_any {
+                    self.g.list_constructions.push((n.clone(), id));
+                }
                 self.note_strict_exit(id, n, exit);
                 Some(id)
             }
@@ -2624,7 +2628,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
                 let origin = right.first_node().clone();
                 let a = self.ordered(now, |s, row| s.comparison_operand(*left, op, row))?;
                 let b = self.ordered(now, |s, row| s.comparison_operand(*right, op, row))?;
-                self.infix_result(op, &origin, site, a, b, now)
+                let out = self.infix_result(op, &origin, site, a, b, now)?;
+                if op == Infix::Add
+                    && self.d.may_use_any
+                    && let Some(node) = origin.ancestors().find(|n| n.kind() == K::OperatorChain)
+                {
+                    self.g.list_constructions.push((node, out));
+                }
+                Some(out)
             }
             _ => None,
         }

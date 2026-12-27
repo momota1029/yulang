@@ -152,6 +152,9 @@ impl Driver<'_> {
         b: &Data,
         site: &Node,
     ) -> Check<Data> {
+        if !self.decisions.top_lists.contains(site) {
+            return Err(mismatch(site));
+        }
         let left = self.item_count(a).ok_or_else(|| mismatch(site))?;
         let right = self.item_count(b).ok_or_else(|| mismatch(site))?;
         // A chain of self-appends can double the expanded tree at each step.

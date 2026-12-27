@@ -982,6 +982,7 @@ both[1]"#;
         "my a:list any=[(1,2),true]\nmy b:list int=[3]\na+b",
         "my a:list any=[1]+[(2,3)]\nmy x:int=a[0]",
         "my a:list any=[(1,2),true]\nmy b:list int=[..a,3]",
+        "my other:list any=[(1,2),true]\n[(1,2)] + [(1,2,3)]",
     ] {
         assert!(lib.compile_script(src.into()).is_err(), "{src}");
     }

@@ -393,6 +393,7 @@ impl Graph {
     pub(super) fn take_plans(&mut self, d: &Driver<'_>, mut source: Self) {
         self.take_uses(&mut source);
         self.take_constructions(&mut source);
+        self.top_lists.extend(source.take_top_lists());
         if source.result_calls.is_some() || source.local_result_plans.is_some() {
             self.local_result_plans
                 .get_or_insert_default()

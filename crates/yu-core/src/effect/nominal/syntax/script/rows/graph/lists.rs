@@ -84,6 +84,20 @@ impl Graph {
             .retain(|&(_, to)| !(centers.contains(&to) && self.ports[to].top));
     }
 
+    // Only a solved invariant center licenses heterogeneous storage.
+    // Seeing an unrelated `any` elsewhere in the file is insufficient.
+    pub(in super::super) fn take_top_lists(&mut self) -> Vec<Node> {
+        let mut sites = std::mem::take(&mut self.top_lists);
+        for (node, id) in self.list_constructions.drain(..) {
+            if let Some(&item) = self.lists.get(&id)
+                && self.ports[item].top
+            {
+                sites.push(node);
+            }
+        }
+        sites
+    }
+
     pub fn empty_site(&mut self, id: Id, node: &Node) {
         if self.ports[id].result == ResultKind::Empty {
             self.column_site(node, id, None, None);

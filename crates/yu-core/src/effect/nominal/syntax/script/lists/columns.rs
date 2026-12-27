@@ -385,6 +385,15 @@ impl Driver<'_> {
         let (tree, columns) = if let Some(cols) = transpose(&tree, values) {
             (tree, cols)
         } else {
+            // A scalar beside a product in a list of any is a real
+            // value, not an empty payload awaiting a column layout.
+            if self.decisions.top_lists.contains(site)
+                && values
+                    .iter()
+                    .any(|value| shape(self, value, site) == Some(RowShape::Leaf))
+            {
+                return Ok(None);
+            }
             let Some(tree) = empty::complete_rows(self, values, tree, site) else {
                 return Ok(None);
             };
