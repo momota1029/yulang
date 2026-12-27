@@ -121,11 +121,21 @@ fn render_panel(kind: &str, data: &str, unit: Option<u16>, font: &str) -> Result
                             Align::Center => "center",
                             Align::End => "east",
                         };
+                        write!(out, "\\node[anchor={anchor},").unwrap();
+                        if label.turn != 0. {
+                            // The inverted y basis affects placement, not
+                            // the direction of positive TikZ rotations.
+                            write!(out, "rotate={},", -label.turn).unwrap();
+                        }
                         writeln!(
                             out,
-                            "\\node[anchor={anchor},inner sep=0pt,outer sep=0pt,scale={},text={}] at {} {{{}}};",
-                            em(label.size), color(label.color), Point(label.at), super::escape(label.text)?
-                        ).unwrap();
+                            "inner sep=0pt,outer sep=0pt,scale={},text={}] at {} {{{}}};",
+                            em(label.size),
+                            color(label.color),
+                            Point(label.at),
+                            super::escape(label.text)?
+                        )
+                        .unwrap();
                     }
                 }
             }
@@ -252,6 +262,16 @@ mod tests {
                 .unwrap()
                 .contains(r"\par\hrule")
         );
+    }
+
+    #[test]
+    fn text_turn_uses_tikz_orientation_and_escapes_the_caption() {
+        let data = "12000 9000\tTt -90 750 4500 950 0 0 0 center X&Y";
+        let tex = super::render_article("drawing", data, 11.).unwrap();
+        assert!(tex.contains(r"\fontsize{11.00000bp}"));
+        assert!(tex.contains(r"\node[anchor=center,rotate=90,"));
+        assert!(tex.contains(r"at (0.75,4.5) {X\&Y}"));
+        assert!(render("drawing", &data.replace("-90", "NaN")).is_err());
     }
 
     #[test]

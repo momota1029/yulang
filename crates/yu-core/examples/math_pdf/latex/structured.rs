@@ -11,6 +11,7 @@ pub(super) struct Structure {
 
 pub(super) struct Ams {
     options: Vec<String>,
+    pub(super) size: u8,
     margin: f64,
     sections: bool,
     maketitle: bool,
@@ -54,6 +55,7 @@ impl Ams {
         };
         Ok(Self {
             options,
+            size,
             margin,
             sections,
             maketitle: false,

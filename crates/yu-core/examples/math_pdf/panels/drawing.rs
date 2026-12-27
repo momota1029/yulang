@@ -31,6 +31,8 @@ pub enum Align {
 
 pub struct Label<'a> {
     pub at: [f64; 2],
+    /// Clockwise degrees about the alignment point in drawing space.
+    pub turn: f64,
     pub size: f64,
     pub color: Ink,
     pub align: Align,
@@ -65,8 +67,13 @@ impl<L> Drawing<L> {
                     Part::Path(qr::read(f, [w, h], padding, &mut remaining)?)
                 }
                 "P" => Part::Path(Path::read(f, [w, h], &mut remaining)?),
-                "T" => {
-                    let label = Label::read(f, [w, h])?;
+                op @ ("T" | "Tt") => {
+                    let turn = if op == "Tt" {
+                        f.number(false)? % 360.
+                    } else {
+                        0.
+                    };
+                    let label = Label::read(f, [w, h], turn)?;
                     if label.text.chars().count() > remaining {
                         return Err("too many visible marks".into());
                     }
@@ -94,7 +101,7 @@ impl<L> Drawing<L> {
 }
 
 impl<'a> Label<'a> {
-    fn read(mut f: Fields<'a>, [w, h]: [f64; 2]) -> Result<Self, &'static str> {
+    fn read(mut f: Fields<'a>, [w, h]: [f64; 2], turn: f64) -> Result<Self, &'static str> {
         let [x, y] = f.point()?;
         if !(0.0..=w).contains(&x) || !(0.0..=h).contains(&y) {
             return Err("label anchor outside drawing");
@@ -113,6 +120,7 @@ impl<'a> Label<'a> {
         }
         Ok(Self {
             at: [x, y],
+            turn,
             size,
             color,
             align,

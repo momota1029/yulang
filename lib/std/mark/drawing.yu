@@ -139,6 +139,10 @@ pub sin_deg(angle: float) =
     my value = if a > 180: -v else: v
     if angle < 0: -value else: value
 pub cos_deg(angle: float) = sin_deg(90 - reduced angle)
+// The angle in a plotted formula often comes directly from the data
+// domain in radians. Keep page rotation and arc angles in degrees.
+pub sin_rad(x: float) = sin_deg(x * 57.29577951308232)
+pub cos_rad(x: float) = cos_deg(x * 57.29577951308232)
 pub rotate angle =
     my c = cos_deg angle
     my s = sin_deg angle
@@ -211,12 +215,13 @@ pub draw item =
     my (m, style) = active()
     trace m style item
 pub fill color item = paint solid(color) item
-pub text_at({size=1000.0, ink=ink(0,0,0), align = "center"}, p: point, text: str) =
+pub text_at({size=1000.0, ink=ink(0,0,0), align = "center", turn=0.0}, p: point, text: str) =
     my (tab,_,_) = builtin::str_partition text "\t"
     if tab: builtin::abort "tab in drawing label"
     if not (align == "start" or align == "center" or align == "end"): builtin::abort "invalid drawing label alignment"
     my (m, _) = active()
-    canvas::put: "T " + position m p + " " + decimal size + " " + channels ink + " " + align + " " + text
+    my op = if turn == 0: "T " else: "Tt " + decimal(turn) + " "
+    canvas::put: op + position m p + " " + decimal size + " " + channels ink + " " + align + " " + text
 
 // A saved picture needs no running handler. Its body font and source site
 // belong to the placement, just like the surrounding manuscript.

@@ -1477,7 +1477,10 @@ impl Paper {
                             g.name
                         )
                     } else if matches!(kind, "drawing" | "sketch")
-                        && let Some(unit) = page.as_ref().and_then(|page| page.drawing_unit())
+                        && let Some(unit) = page
+                            .as_ref()
+                            .and_then(|page| page.drawing_unit())
+                            .or_else(|| structure.ams.as_ref().map(|ams| f64::from(ams.size)))
                     {
                         panels::render_article(kind, data, unit)?
                     } else {
@@ -2125,6 +2128,18 @@ mod tests {
         assert!(visible.contains(r"\bibitem{y} Paper"));
         assert!(!visible.contains("unknown"));
         assert!(export(&format!("citation 1 \n\n|x\n{works}")).is_err());
+    }
+
+    #[test]
+    fn ams_drawing_uses_the_same_physical_em_as_the_article() {
+        let input = concat!(
+            "amsart 0 \n\n|11 letter 0 document left\n",
+            "drawing 1 \n\n|12000 9000\tTt -90 750 4500 950 0 0 0 center Height\n"
+        );
+        let out = export(input).unwrap();
+        assert!(out.contains(r"\documentclass[11pt]{amsart}"));
+        assert!(out.contains(r"\fontsize{11.00000bp}"));
+        assert!(out.contains(r"\node[anchor=center,rotate=90,"));
     }
 
     #[test]

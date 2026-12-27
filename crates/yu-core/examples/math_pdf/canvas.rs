@@ -228,14 +228,23 @@ impl Page for Sheets<'_> {
                         color(path.ink),
                     ))));
                 }
-                Mark::Label(label) => glyphs(
-                    &mut self.items,
-                    Point::from_xy(x, y),
-                    &label.run.glyphs,
-                    label.face,
-                    (label.size * f64::from(s)) as f32,
-                    color(label.color),
-                ),
+                Mark::Label(label) => {
+                    if label.turn != 0. {
+                        self.items
+                            .push(Item::Turn(-5, x, y, label.turn.to_radians() as f32));
+                    }
+                    glyphs(
+                        &mut self.items,
+                        Point::from_xy(x, y),
+                        &label.run.glyphs,
+                        label.face,
+                        (label.size * f64::from(s)) as f32,
+                        color(label.color),
+                    );
+                    if label.turn != 0. {
+                        self.items.push(Item::Turn(-5, 0., 0., 0.));
+                    }
+                }
                 Mark::Text(i, n) => {
                     let (face, _, run) = &self.texts.runs[i];
                     glyphs(

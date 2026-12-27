@@ -137,7 +137,7 @@ impl Page for Slide<'_> {
         if self.error.is_none() {
             self.error = self
                 .shapes
-                .text(at, items, &self.deck.bodies[face], text, size, ink)
+                .text(at, 0., items, &self.deck.bodies[face], text, size, ink)
                 .err();
         }
     }
@@ -187,6 +187,7 @@ impl Page for Slide<'_> {
                 }
                 Mark::Label(label) => object.text(
                     at,
+                    label.turn,
                     &label.run.glyphs,
                     &deck.bodies[label.face],
                     &label.text,
@@ -197,6 +198,7 @@ impl Page for Slide<'_> {
                     let (face, text, run) = &deck.texts.runs[i];
                     object.text(
                         at,
+                        0.,
                         &run.glyphs,
                         &deck.bodies[*face],
                         text,

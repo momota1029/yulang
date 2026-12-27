@@ -70,11 +70,34 @@ pub(super) fn parts(out: &mut String, drawing: Drawing<Label<'_>>) {
                     Align::Center => "middle",
                     Align::End => "end",
                 };
-                write!(out, "<text x='{x}' y='{y}' fill='{}' font-size='{}' text-anchor='{anchor}' dominant-baseline='central' style='white-space:pre'>{}</text>",
+                out.push_str("<text");
+                if label.turn != 0. {
+                    write!(
+                        out,
+                        " transform='rotate({} {x} {y})'",
+                        SvgNumber(label.turn)
+                    )
+                    .unwrap();
+                }
+                write!(out, " x='{x}' y='{y}' fill='{}' font-size='{}' text-anchor='{anchor}' dominant-baseline='central' style='white-space:pre'>{}</text>",
                     ink(label.color), SvgNumber(label.size), super::escape(label.text)).unwrap();
             }
         }
     }
+}
+
+#[test]
+fn clockwise_label_turn_preserves_the_svg_anchor() {
+    let mut out = String::new();
+    write(
+        &mut out,
+        "4000 8000\tTt -90 700 4000 950 0 0 0 center Axis",
+        "",
+        "",
+        "serif",
+    )
+    .unwrap();
+    assert!(out.contains("transform='rotate(-90 700 4000)' x='700' y='4000'"));
 }
 
 #[test]
