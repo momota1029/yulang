@@ -1436,7 +1436,7 @@ impl Driver<'_> {
                 || (empty || item.first_child().is_some())
                     && self.annotation_scalar_element(ty).is_err()
             {
-                return self.demand_columns(arg, &item, site);
+                return self.demand_columns(arg, &item, site, header);
             }
         }
         if let Data::Sequence(i) = arg {

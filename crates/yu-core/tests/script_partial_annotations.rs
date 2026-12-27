@@ -289,3 +289,50 @@ fn a_complete_header_still_checks_the_promised_result_binder() {
         );
     }
 }
+
+#[test]
+fn list_product_components_keep_the_function_binders() {
+    check(
+        r#"our second(xs:list ('a,'b)):'b=xs[0].1
+our pair(x:'a):list ('a,int)=[(x,2)]
+second [(1,true)]
+second [(true,"text")]
+pair true"#,
+        &[
+            // §4.1. The unused first component occurs only negatively.
+            ("second", "list (any, 'a) -> 'a"),
+            ("pair", "'a -> list ('a, int)"),
+        ],
+        &["true", r#""text""#, "[(true, 2)]"],
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "our bad(xs:list ('a,'b)):'a=xs[0].1",
+        "our bad(x:'a):list ('a,int)=[(false,2)]",
+        "our first(xs:list ('a,int))=xs[0].0\nfirst [(1,false)]",
+        "our first(xs:list ('a,int))=xs[0].0\nmy n:int=first [(true,2)]",
+        "my xs:list ('a,int)=[(true,1)]",
+        "our bad(xs:list (any,int)):int=xs[0].0",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn list_product_fields_preserve_the_width_of_open_cells() {
+    check(
+        r#"our read(xs:list {x:'a,y:int})=xs[0].x
+our loose(xs:list {x:_,y:int})=xs[0].x
+our opaque(xs:list (any,int))=xs[0].0
+read [{x:true,y:2}]
+read [{y:2,x:(true,"a")}]
+loose [{x:(1,2),y:2}]
+opaque [(false,1)]"#,
+        &[
+            ("read", "list {x: 'a, y: int} -> 'a"),
+            ("loose", "list {x: 'a, y: int} -> 'a"),
+            ("opaque", "list (any, int) -> any"),
+        ],
+        &["true", r#"(true, "a")"#, "(1, 2)", "false"],
+    );
+}

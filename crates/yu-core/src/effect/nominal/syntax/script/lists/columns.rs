@@ -448,6 +448,7 @@ impl Driver<'_> {
         value: Data,
         item: &Node,
         site: &Node,
+        header: bool,
     ) -> Check<Data> {
         let mut fields = Vec::new();
         let given = match &value {
@@ -457,7 +458,10 @@ impl Driver<'_> {
         let shape = annotation(
             self,
             item,
-            &mut Leaves::Typed(&mut fields),
+            &mut Leaves::Typed {
+                fields: &mut fields,
+                header,
+            },
             &mut Vec::new(),
             given,
         )?;
@@ -487,7 +491,10 @@ impl Driver<'_> {
         let shape = record_shape(
             self,
             site,
-            &mut Leaves::Typed(&mut fields),
+            &mut Leaves::Typed {
+                fields: &mut fields,
+                header: false,
+            },
             &mut Vec::new(),
             name,
         )?;
@@ -537,13 +544,16 @@ impl Driver<'_> {
 // pins the scalar types. Bound inferred expansion before descending
 // into a shared declaration again, including trees with repeated fields.
 enum Leaves<'a> {
-    Typed(&'a mut Vec<Option<Node>>),
+    Typed {
+        fields: &'a mut Vec<Option<Node>>,
+        header: bool,
+    },
     Inferred(&'a mut usize),
 }
 
 impl Leaves<'_> {
     fn push(&mut self, field: Option<&Node>) {
-        if let Self::Typed(fields) = self {
+        if let Self::Typed { fields, .. } = self {
             fields.push(field.cloned());
         }
     }
@@ -556,9 +566,14 @@ fn annotation(
     seen: &mut Vec<String>,
     given: Option<&RowShape>,
 ) -> Check<RowShape> {
-    // A hole fixes neither the type nor the physical width of its
-    // component. Retain any actual product, including all nested columns.
-    if ty.first_child().is_none() && identifier_text(ty).as_deref() == Ok("_") {
+    // Binders have been checked in the declaration. Their actual width,
+    // like that of a hole or an opaque value, belongs to this invocation.
+    let header = seen.is_empty() && matches!(fields, Leaves::Typed { header: true, .. });
+    if ty.first_child().is_none()
+        && (identifier_text(ty).as_deref() == Ok("_")
+            || header && product::parameter_variable(ty).is_some()
+            || d.types_at(ty).top_annotation(ty))
+    {
         let shape = given.cloned().unwrap_or(RowShape::Leaf);
         for _ in 0..shape.width() {
             fields.push(None);
@@ -598,7 +613,7 @@ fn annotation(
         return Ok(RowShape::Tuple(items));
     }
     if let Ok(record) = one(ty, K::NamedRecordType) {
-        return anonymous_shape(d, &record, fields, seen);
+        return anonymous_shape(d, &record, fields, seen, given);
     }
     if let Some(record) = d.types_at(ty).aliases.record(ty, false) {
         // Paths of two modules can start with the same name.
@@ -607,7 +622,7 @@ fn annotation(
             return Err(unsupported(ty));
         }
         seen.push(name);
-        let result = anonymous_shape(d, &record, fields, seen);
+        let result = anonymous_shape(d, &record, fields, seen, given);
         seen.pop();
         return result;
     }
@@ -680,6 +695,7 @@ fn anonymous_shape(
     record: &Node,
     fields: &mut Leaves<'_>,
     seen: &mut Vec<String>,
+    given: Option<&RowShape>,
 ) -> Check<RowShape> {
     let mut by_name = std::collections::BTreeMap::new();
     let mut parts = record.children().collect::<Vec<_>>();
@@ -711,9 +727,19 @@ fn anonymous_shape(
     if by_name.is_empty() {
         return Err(unsupported(record));
     }
+    // Anonymous fields in the layout and annotation are both sorted.
     let items = by_name
         .into_iter()
-        .map(|(key, ty)| Ok((key, annotation(d, &ty, fields, seen, None)?)))
+        .enumerate()
+        .map(|(i, (key, ty))| {
+            let actual = match given {
+                Some(RowShape::Record(None, items)) => {
+                    items.get(i).filter(|(k, _)| k == &key).map(|(_, v)| v)
+                }
+                _ => None,
+            };
+            Ok((key, annotation(d, &ty, fields, seen, actual)?))
+        })
         .collect::<Check<_>>()?;
     Ok(RowShape::Record(None, items))
 }

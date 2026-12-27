@@ -1202,7 +1202,8 @@ fn annotate_scoped(
         g.set_container(id, ty);
     } else if let Ok(arg) = d.annotation_list_argument(ty) {
         let center = g.port();
-        annotate_value(d, g, center, &one(&arg, K::TypeExpression).ok()?, input)?;
+        let item = one(&arg, K::TypeExpression).ok()?;
+        annotate_scoped(d, g, center, &item, site.component(), variables)?;
         if let Some(Nominal::Enum(owner) | Nominal::MultiEnum(owner)) =
             g.declared_head(center).map(|h| &h.owner)
             && d.types.layout(*owner).0 != 0
