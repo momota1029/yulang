@@ -249,3 +249,43 @@ pick {x:true,y:2}"#,
         Cause::Arity
     );
 }
+
+#[test]
+fn result_holes_leave_the_other_parameter_binders_in_scope() {
+    let src = r#"our keep(p:('a,'b)):('a,_)=(p.0,p.1)
+our label(x:'a):{v:'a,n:_}={v:x,n:2}
+keep (1,"a")
+keep (true,2)
+label "b""#;
+    check(
+        src,
+        &[
+            ("keep", "('a, 'b) -> ('a, 'b)"),
+            ("label", "'a -> {n: int, v: 'a}"),
+        ],
+        &[r#"(1, "a")"#, "(true, 2)", r#"{n: 2, v: "b"}"#],
+    );
+}
+
+#[test]
+fn a_complete_header_still_checks_the_promised_result_binder() {
+    check(
+        "our keep(x:'a,y:any):'a=x\nour first(xs:list 'a):'a=xs[0]\nkeep true 1\nfirst [2,3]",
+        &[("keep", "'a -> any -> 'a"), ("first", "list 'a -> 'a")],
+        &["true", "2"],
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "our wrong(x:'a,y:any):'a=1",
+        "our wrong(xs:list 'a):'a=1",
+        "our wrong(x:'a,f:'a -> 'a):'a=1",
+        "struct box 'a {v:'a}\nour wrong(x:box 'a):'a=1",
+        "our keep(x:'a):('a,_)=(x,1)\nour bad():bool=(keep 3).0",
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}

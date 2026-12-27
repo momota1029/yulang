@@ -2,8 +2,8 @@
 //! Its variables are bound outside the whole member (rank 1), so the body
 //! and the public type use the same rigid ports, also inside a row.
 //! Recursive calls open the values anew and share the rows of the stages.
-use super::super::super::product as syntax;
 use super::*;
+use crate::effect::nominal::syntax::acts;
 use poly::Slot;
 
 pub(super) struct Signature {
@@ -21,10 +21,10 @@ impl Graph {
         self.named_values.insert(occurrence, value);
     }
 
-    // A complete product signature uses the ordinary value representation.
-    // Its named leaves still have to pass the same rigid check as a bare
-    // quantified input (§4.7). Allocate binders before building either view.
-    pub(in super::super) fn product_binders(
+    // Complete signatures outside the scalar calling convention still
+    // require rigid checking (§4.7), including a bare variable next to
+    // an any or list parameter. Allocate binders before building either view.
+    pub(in super::super) fn value_binders(
         &mut self,
         d: &Driver<'_>,
         f: &Definition,
@@ -33,7 +33,6 @@ impl Graph {
         if f.receiver.is_some() || !f.clauses.is_empty() {
             return None;
         }
-        let mut product = false;
         let mut names = smallvec::SmallVec::<[String; 2]>::new();
         let mut visit = |ty: &Node| {
             let mut walk = ty.preorder();
@@ -44,23 +43,23 @@ impl Graph {
                 match part.kind() {
                     // Effect rows do not participate in completeness (§4.7).
                     K::BracketRow => walk.skip_subtree(),
-                    K::NamedRecordType => product = true,
-                    K::ParenthesizedTypeGroup if syntax::comma(&part) => product = true,
                     K::TypeExpression => {
                         if let Some(token) = tokens(&part).next() {
                             if token.text() == "_" {
                                 return None;
                             }
                             if token.kind() == K::SigilIdentifier {
-                                names.push(syntax::value_variable(&part)?);
+                                // The head of a callback also binds its input.
+                                // The output has a separate TypeExpression.
+                                names.push(acts::variable(&part).ok()?);
                             }
                         }
                     }
-                    K::TypeArrowTail => return None,
                     K::TypeApplyArgument => {
                         let ty = part.parent()?;
                         if d.annotation_list_argument(&ty).is_err()
                             && d.option_column_argument(&ty).is_none()
+                            && d.open_structure(&ty).is_none()
                         {
                             return None;
                         }
@@ -79,7 +78,7 @@ impl Graph {
             }
         }
         visit(result)?;
-        if !product || names.is_empty() {
+        if names.is_empty() {
             return None;
         }
         let mut binders = HashMap::new();
@@ -89,12 +88,13 @@ impl Graph {
         Some(binders)
     }
 
-    pub(in super::super) fn signed_product(&mut self, root: Id) {
+    pub(in super::super) fn signed_header(&mut self, root: Id) {
         self.signed.insert(root);
     }
 
-    // A hole is private to the component. A result can refer to a
-    // quantified binder, but cannot introduce a fresh parameter.
+    // A hole is private to the component. A result can refer to an
+    // existing binder, rigid in a complete signature or inferred in a
+    // partial header. It cannot introduce a fresh parameter.
     pub(in super::super) fn header_variable(
         &mut self,
         variables: &mut HashMap<String, Id>,
@@ -104,10 +104,7 @@ impl Graph {
         match key {
             None => Some(self.port()),
             Some(name) if input => Some(*variables.entry(name).or_insert_with(|| self.port())),
-            Some(name) => variables
-                .get(&name)
-                .copied()
-                .filter(|id| self.quantified.contains_key(id)),
+            Some(name) => variables.get(&name).copied(),
         }
     }
 

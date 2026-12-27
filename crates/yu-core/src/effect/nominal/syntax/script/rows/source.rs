@@ -513,7 +513,7 @@ fn solve_component(
                 Err(e) => return Some(Err(e)),
             }
         } else {
-            let signature = g.product_binders(d, f);
+            let signature = g.value_binders(d, f);
             let signed = signature.is_some();
             let mut variables = signature.unwrap_or_default();
             let mut args = Vec::new();
@@ -613,7 +613,7 @@ fn solve_component(
                 root = g.arrow(input, root, latent);
             }
             if signed {
-                g.signed_product(root);
+                g.signed_header(root);
             }
             (root, result)
         };
