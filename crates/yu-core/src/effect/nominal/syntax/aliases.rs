@@ -472,7 +472,10 @@ pub(super) fn collect_frames(
             }
             Source::Record { depends_on, .. } => {
                 for (name, _) in depends_on {
-                    add(name, true);
+                    // An alias named any still participates in ordering
+                    // and cycle checks. Without one, the field checker
+                    // resolves the top type in its declaring scope.
+                    add(name, name != "any");
                 }
             }
         }

@@ -1204,6 +1204,17 @@ impl Driver<'_> {
         }
     }
 
+    // A transparent alias keeps the meaning of any in its declaration's
+    // scope, even when the caller has a different binding for that name.
+    pub(super) fn denotes_top(&self, ty: &Node) -> bool {
+        let scope = self.types_at(ty);
+        scope.top_annotation(ty)
+            || scope
+                .aliases
+                .plain_at(ty)
+                .is_some_and(|declared| self.types_at(&declared).top_annotation(&declared))
+    }
+
     pub(super) fn expect(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
         self.expect_in(arg, ty, site, false)
     }
@@ -1400,7 +1411,7 @@ impl Driver<'_> {
             if let Ok(center) = lists::ungroup_element(item.clone()) {
                 // Invariance is checked by the two center flows. No
                 // scalar conversion represents the element type any.
-                if self.types_at(&center).top_annotation(&center) {
+                if self.denotes_top(&center) {
                     return Ok(arg);
                 }
                 if let Some(tags) = symbols::annotation(&center) {

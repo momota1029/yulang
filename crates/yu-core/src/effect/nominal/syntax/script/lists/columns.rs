@@ -578,7 +578,7 @@ fn annotation(
     if ty.first_child().is_none()
         && (identifier_text(ty).as_deref() == Ok("_")
             || header && product::parameter_variable(ty).is_some()
-            || scope.top_annotation(ty))
+            || d.denotes_top(ty))
     {
         let shape = given.cloned().unwrap_or(RowShape::Leaf);
         for _ in 0..shape.width() {

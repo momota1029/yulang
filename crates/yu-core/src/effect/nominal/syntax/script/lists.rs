@@ -238,7 +238,7 @@ impl Driver<'_> {
                 .annotation_list_argument(ty)
                 .and_then(|arg| one(&arg, K::TypeExpression))
                 .and_then(ungroup_element)
-                .is_ok_and(|item| self.types_at(&item).top_annotation(&item))
+                .is_ok_and(|item| self.denotes_top(&item))
     }
 
     pub(super) fn annotation_scalar_element(&self, ty: &Node) -> Check<Base> {

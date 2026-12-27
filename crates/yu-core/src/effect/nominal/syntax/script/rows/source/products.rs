@@ -450,6 +450,10 @@ fn columns(
             let port = g.port();
             g.annotate_top(port);
             port
+        } else if let Some(ty) = col.top_list() {
+            let port = g.port();
+            annotate_value(d, g, port, ty, provided)?;
+            port
         } else if let Some((key, path)) = col.open() {
             let input = provided || matches!(mode, Mode::Annotation { input: true });
             let leaf = g.header_variable(&mut callbacks.values, key.map(str::to_owned), input)?;

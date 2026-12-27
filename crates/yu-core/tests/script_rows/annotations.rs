@@ -1423,6 +1423,54 @@ case a: [x,..t] -> x[0], [] -> 0";
 }
 
 #[test]
+fn any_list_fields_in_records_keep_the_element_type_and_the_sibling_type() {
+    let src = "our get(obj:{v:list any,n:int})=obj.v[0]
+our next(obj:{v:list any,n:int})=obj.n+1
+my obj:{v:list any,n:int}={v:[7,(2,true)],n:1,}
+get obj
+next obj
+obj.v[1]";
+    check(
+        src,
+        &[
+            ("get", "{n: int, v: list any} -> any"),
+            ("next", "{n: int, v: list any} -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["7", "2", "(2, true)"]
+    );
+
+    let src = "my $p:list {v:list any,n:int}=[{v:[7,(1,true)],n:1,},{n:2,v:[2],}]
+for i in 0..1: {say: $p; &p[0]={n:$p[0].n+1,v:[$p[0].v[0],(i,true)],}}
+$p[0].n
+$p[0].v[1]";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["()", "3", "(1, true)"]
+    );
+    let src = "my obj:{v:array any,n:int}={v:[7,(2,true)],n:1,}\nobj.v[1]";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["(2, true)"]
+    );
+
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my obj:{v:list any,n:int}={v:[7],n:1,}\nobj.v[0]+1",
+        "our bad(obj:{v:list any,n:int})=obj.v[0]+1",
+        "our bad(obj:{v:list any}):array any=obj.v",
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn explicit_any_in_nested_lists_keeps_the_selected_inner_length() {
     let src = r#"our get(xs:list (list any),i:int,j:int)=xs[i][j]
 my p:list (list any)=[[true],[(1,2),(3,4)]]

@@ -19,13 +19,23 @@ pub(in super::super) struct Column {
 #[derive(Clone, Copy)]
 enum ProductContext<'a, 'd> {
     Packet,
-    Alias,
-    Value,
+    Alias(&'a Driver<'d>),
+    Value(&'a Driver<'d>),
     Header(&'a Driver<'d>),
+}
+
+impl<'a, 'd> ProductContext<'a, 'd> {
+    fn driver(self) -> Option<&'a Driver<'d>> {
+        match self {
+            Self::Packet => None,
+            Self::Alias(d) | Self::Value(d) | Self::Header(d) => Some(d),
+        }
+    }
 }
 
 enum ColumnType {
     Top,
+    TopList(Node),
     Open(Option<String>, Box<[product::Collection]>),
     Headers,
     Range,
@@ -43,17 +53,25 @@ impl Column {
         types: &declarations::Scope,
         context: ProductContext<'_, '_>,
     ) -> Check<Self> {
-        let ordinary = !matches!(context, ProductContext::Packet);
+        let ordinary = context.driver().is_some();
         // A comma-free group describes the same value shape. Keep the
         // written node for runtime checks; packet signatures remain strict.
         let inner = ordinary
             .then(|| product::transparent_type_group(&node, false))
             .flatten();
         let shape = inner.as_ref().unwrap_or(&node);
-        let ty = if ordinary && types.top_annotation(shape) {
+        let ty = if context.driver().is_some_and(|d| d.denotes_top(shape)) {
             ColumnType::Top
-        } else if matches!(context, ProductContext::Value | ProductContext::Header(_))
-            && let Some(name) = product::open_argument(shape)
+        } else if let Some(d) = context.driver()
+            && d.top_list_annotation(shape)
+        {
+            // Ordinary record fields follow the same list annotation
+            // rule as tuple components. Packet layouts stay closed.
+            ColumnType::TopList(shape.clone())
+        } else if matches!(
+            context,
+            ProductContext::Value(_) | ProductContext::Header(_)
+        ) && let Some(name) = product::open_argument(shape)
             && (name.is_none() || matches!(context, ProductContext::Header(_)))
         {
             ColumnType::Open(name, Box::default())
@@ -72,12 +90,10 @@ impl Column {
             ColumnType::Array(lists::scalar_element(types, &element)?)
         } else if ordinary && let Some(tags) = symbols::annotation(shape) {
             ColumnType::Tags(tags)
-        } else if ordinary && let Some(group) = types.aliases.record(shape, false) {
-            ColumnType::Nested(Rc::new(Payload::product_in(
-                &group,
-                types,
-                ProductContext::Alias,
-            )?))
+        } else if let Some(d) = context.driver()
+            && let Some(group) = types.aliases.record(shape, false)
+        {
+            ColumnType::Nested(Rc::new(Payload::alias_product(&group, d)?))
         } else if tokens(shape).next().is_none()
             && let Ok(group) = single(shape)
             && (group.kind() == K::NamedRecordType
@@ -97,6 +113,13 @@ impl Column {
 
     pub(in super::super) fn top(&self) -> bool {
         matches!(self.ty, ColumnType::Top)
+    }
+
+    pub(in super::super) fn top_list(&self) -> Option<&Node> {
+        match &self.ty {
+            ColumnType::TopList(ty) => Some(ty),
+            _ => None,
+        }
     }
 
     pub(in super::super) fn open(&self) -> Option<(Option<&str>, &[product::Collection])> {
@@ -148,6 +171,7 @@ impl Column {
     ) -> Check<Data> {
         match &self.ty {
             ColumnType::Top => Ok(value),
+            ColumnType::TopList(ty) => d.expect(value, ty, site),
             ColumnType::Open(_, path) if path.is_empty() => Ok(value),
             ColumnType::Open(_, path) => d.checked_collection(value, path, site),
             ColumnType::Tags(tags) => d.symbol_argument(value, tags, site, caller),
@@ -198,7 +222,7 @@ impl Column {
             ColumnType::Headers => Ok(d.empty_columns(Driver::header_shape())),
             ColumnType::Range => Ok(d.range_template()),
             ColumnType::Nested(p) => p.filler(d, absent_arm, &self.node),
-            ColumnType::Array(_) => {
+            ColumnType::Array(_) | ColumnType::TopList(_) => {
                 // The missing field has an inert, correctly typed payload.
                 let empty = Data::Sequence(d.pack(Vec::new(), &self.node)?);
                 d.expect(empty, &self.node, &self.node)
@@ -340,11 +364,8 @@ impl Payload {
         Self::product_in(group, types, ProductContext::Packet)
     }
 
-    pub(in super::super) fn alias_product(
-        group: &Node,
-        types: &declarations::Scope,
-    ) -> Check<Self> {
-        Self::product_in(group, types, ProductContext::Alias)
+    pub(in super::super) fn alias_product(group: &Node, d: &Driver<'_>) -> Check<Self> {
+        Self::product_in(group, d.types_at(group), ProductContext::Alias(d))
     }
 
     pub(in super::super) fn annotated_product(
@@ -355,7 +376,7 @@ impl Payload {
         let context = if header {
             ProductContext::Header(d)
         } else {
-            ProductContext::Value
+            ProductContext::Value(d)
         };
         Self::product_in(group, d.types_at(group), context)
     }

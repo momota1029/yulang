@@ -875,6 +875,50 @@ fn an_any_leaf_in_an_applied_alias_checks_only_the_other_fields_storage() {
 }
 
 #[test]
+fn any_list_fields_resolve_in_the_record_declaration_scope() {
+    let src = "type row={v:list any,n:int}
+my p:list row=[{v:[7,(2,true)],n:1,},{n:2,v:[false],}]
+p[0].v[1]
+p[0].n+p[1].n";
+    assert_eq!(run(src), ["(2, true)", "3"]);
+    assert!(compile(&format!("{src}\np[0].v[0]+1")).is_err());
+
+    let src = "type hidden=any
+type row={v:list hidden,n:int}
+my $o:list row=[{v:[7,true],n:1,}]
+&o[0]={v:[true,1],n:2,}
+$o[0].v[1]";
+    assert_eq!(run(src), ["()", "1"]);
+    assert!(compile(&format!("{src}\n$o[0].v[1]+1")).is_err());
+    assert_eq!(
+        run("type hidden=any\nmy obj:{v:list hidden}={v:[7,true],}\nobj.v[1]"),
+        ["true"]
+    );
+    assert_eq!(
+        run("type hidden=any\nmy obj:{v:hidden}={v:(true,7),}\nobj.v"),
+        ["(true, 7)"]
+    );
+
+    // A forward reference named any still orders declarations and
+    // participates in cycles, just like every other alias.
+    let src = "type row={v:list any,n:int}
+type any=int
+my obj:row={v:[7,2],n:1,}
+obj.v[1]+1";
+    assert_eq!(run(src), ["3"]);
+    assert!(compile(&src.replace("[7,2]", "[7,true]")).is_err());
+    assert!(compile("type row={v:list any,n:int}\ntype any=row").is_err());
+    assert!(compile("type row={v:list missing,n:int}").is_err());
+    assert_eq!(
+        compile("type row={v:list any,n:int}\nmy a:list int=[1,2]\nmy obj:row={v:a,n:1,}")
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
 fn stored_arrow_endpoints_follow_aliases_of_any() {
     let src = r#"type hidden=any
 my drop(x:any)=42

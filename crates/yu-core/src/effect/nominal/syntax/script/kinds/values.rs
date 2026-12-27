@@ -249,7 +249,7 @@ impl Registry {
     /// component can check its own annotation.
     fn plain_group(&self, d: &Driver<'_>, ty: &Node) -> bool {
         tokens(ty).next().is_none()
-            && one(ty, K::ParenthesizedTypeGroup).is_ok()
+            && (one(ty, K::ParenthesizedTypeGroup).is_ok() || one(ty, K::NamedRecordType).is_ok())
             && ty.descendants().all(|part| {
                 part.kind() != K::TypeExpression
                     || !tokens(&part).any(|t| t.kind() == K::SigilIdentifier)
