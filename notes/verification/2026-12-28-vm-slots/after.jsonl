@@ -1,0 +1,58 @@
+{"task": "paths", "mode": "run", "version": "before", "sample": 0, "output": 13778, "ns": 7867286}
+{"task": "paths", "mode": "run", "version": "after", "sample": 0, "output": 13778, "ns": 7887390}
+{"task": "paths", "mode": "run", "version": "after", "sample": 1, "output": 13778, "ns": 5259971}
+{"task": "paths", "mode": "run", "version": "before", "sample": 1, "output": 13778, "ns": 5416659}
+{"task": "paths", "mode": "run", "version": "before", "sample": 2, "output": 13778, "ns": 5389219}
+{"task": "paths", "mode": "run", "version": "after", "sample": 2, "output": 13778, "ns": 5996472}
+{"task": "paths", "mode": "run", "version": "after", "sample": 3, "output": 13778, "ns": 5480438}
+{"task": "paths", "mode": "run", "version": "before", "sample": 3, "output": 13778, "ns": 6033671}
+{"task": "paths", "mode": "count", "version": "before", "sample": 0, "output": 13778, "allocs": 23662, "reallocs": 336, "bytes": 7853851, "peak_growth": 6119576}
+{"task": "paths", "mode": "count", "version": "after", "sample": 0, "output": 13778, "allocs": 23662, "reallocs": 336, "bytes": 7863691, "peak_growth": 6119576}
+{"task": "graphics", "mode": "run", "version": "before", "sample": 0, "output": 61623, "ns": 11764809}
+{"task": "graphics", "mode": "run", "version": "after", "sample": 0, "output": 61623, "ns": 9369942}
+{"task": "graphics", "mode": "run", "version": "after", "sample": 1, "output": 61623, "ns": 9709749}
+{"task": "graphics", "mode": "run", "version": "before", "sample": 1, "output": 61623, "ns": 10926755}
+{"task": "graphics", "mode": "run", "version": "before", "sample": 2, "output": 61623, "ns": 11391980}
+{"task": "graphics", "mode": "run", "version": "after", "sample": 2, "output": 61623, "ns": 9844553}
+{"task": "graphics", "mode": "run", "version": "after", "sample": 3, "output": 61623, "ns": 9249724}
+{"task": "graphics", "mode": "run", "version": "before", "sample": 3, "output": 61623, "ns": 11617811}
+{"task": "graphics", "mode": "count", "version": "before", "sample": 0, "output": 61623, "allocs": 48123, "reallocs": 2135, "bytes": 19968176, "peak_growth": 9325687}
+{"task": "graphics", "mode": "count", "version": "after", "sample": 0, "output": 61623, "allocs": 48164, "reallocs": 2141, "bytes": 13055064, "peak_growth": 5211359}
+{"task": "polyline", "mode": "run", "version": "before", "sample": 0, "output": 183520, "ns": 17811003}
+{"task": "polyline", "mode": "run", "version": "after", "sample": 0, "output": 183520, "ns": 17767109}
+{"task": "polyline", "mode": "run", "version": "after", "sample": 1, "output": 183520, "ns": 17293381}
+{"task": "polyline", "mode": "run", "version": "before", "sample": 1, "output": 183520, "ns": 16599752}
+{"task": "polyline", "mode": "run", "version": "before", "sample": 2, "output": 183520, "ns": 17204987}
+{"task": "polyline", "mode": "run", "version": "after", "sample": 2, "output": 183520, "ns": 17799174}
+{"task": "polyline", "mode": "run", "version": "after", "sample": 3, "output": 183520, "ns": 17282557}
+{"task": "polyline", "mode": "run", "version": "before", "sample": 3, "output": 183520, "ns": 17002785}
+{"task": "polyline", "mode": "count", "version": "before", "sample": 0, "output": 183520, "allocs": 108187, "reallocs": 4297, "bytes": 14677891, "peak_growth": 5089184}
+{"task": "polyline", "mode": "count", "version": "after", "sample": 0, "output": 183520, "allocs": 108187, "reallocs": 4297, "bytes": 14622979, "peak_growth": 5155960}
+{"task": "flow_paths", "mode": "run", "version": "before", "sample": 0, "output": 21247, "ns": 32309721}
+{"task": "flow_paths", "mode": "run", "version": "after", "sample": 0, "output": 21247, "ns": 18415931}
+{"task": "flow_paths", "mode": "run", "version": "after", "sample": 1, "output": 21247, "ns": 18810654}
+{"task": "flow_paths", "mode": "run", "version": "before", "sample": 1, "output": 21247, "ns": 31247417}
+{"task": "flow_paths", "mode": "run", "version": "before", "sample": 2, "output": 21247, "ns": 28934730}
+{"task": "flow_paths", "mode": "run", "version": "after", "sample": 2, "output": 21247, "ns": 18310766}
+{"task": "flow_paths", "mode": "run", "version": "after", "sample": 3, "output": 21247, "ns": 17636937}
+{"task": "flow_paths", "mode": "run", "version": "before", "sample": 3, "output": 21247, "ns": 31115132}
+{"task": "flow_paths", "mode": "count", "version": "before", "sample": 0, "output": 21247, "allocs": 92902, "reallocs": 841, "bytes": 45457630, "peak_growth": 10376384}
+{"task": "flow_paths", "mode": "count", "version": "after", "sample": 0, "output": 21247, "allocs": 93175, "reallocs": 841, "bytes": 17418406, "peak_growth": 9835168}
+{"task": "flow_graphics", "mode": "run", "version": "before", "sample": 0, "output": 62075, "ns": 42895151}
+{"task": "flow_graphics", "mode": "run", "version": "after", "sample": 0, "output": 62075, "ns": 16265950}
+{"task": "flow_graphics", "mode": "run", "version": "after", "sample": 1, "output": 62075, "ns": 11539691}
+{"task": "flow_graphics", "mode": "run", "version": "before", "sample": 1, "output": 62075, "ns": 13920088}
+{"task": "flow_graphics", "mode": "run", "version": "before", "sample": 2, "output": 62075, "ns": 14676676}
+{"task": "flow_graphics", "mode": "run", "version": "after", "sample": 2, "output": 62075, "ns": 11287428}
+{"task": "flow_graphics", "mode": "run", "version": "after", "sample": 3, "output": 62075, "ns": 10868490}
+{"task": "flow_graphics", "mode": "run", "version": "before", "sample": 3, "output": 62075, "ns": 14042129}
+{"task": "flow_graphics", "mode": "count", "version": "before", "sample": 0, "output": 62075, "allocs": 89755, "reallocs": 2134, "bytes": 26317584, "peak_growth": 12967623}
+{"task": "flow_graphics", "mode": "count", "version": "after", "sample": 0, "output": 62075, "allocs": 89796, "reallocs": 2140, "bytes": 19404872, "peak_growth": 8856335}
+{"task": "reverse", "mode": "run", "version": "after", "sample": 0, "output": 183520, "ns": 39567917}
+{"task": "reverse", "mode": "run", "version": "before", "sample": 0, "output": 183520, "ns": 18283888}
+{"task": "reverse", "mode": "run", "version": "before", "sample": 1, "output": 183520, "ns": 16509711}
+{"task": "reverse", "mode": "run", "version": "after", "sample": 1, "output": 183520, "ns": 16627692}
+{"task": "reverse", "mode": "run", "version": "after", "sample": 2, "output": 183520, "ns": 16464984}
+{"task": "reverse", "mode": "run", "version": "before", "sample": 2, "output": 183520, "ns": 16093997}
+{"task": "reverse", "mode": "run", "version": "before", "sample": 3, "output": 183520, "ns": 15709785}
+{"task": "reverse", "mode": "run", "version": "after", "sample": 3, "output": 183520, "ns": 16606009}

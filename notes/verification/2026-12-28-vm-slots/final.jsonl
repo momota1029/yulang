@@ -1,0 +1,90 @@
+{"task": "paths", "mode": "run", "version": "before", "sample": 0, "output": 13778, "ns": 7278988}
+{"task": "paths", "mode": "run", "version": "final", "sample": 0, "output": 13778, "ns": 9485036}
+{"task": "paths", "mode": "run", "version": "final", "sample": 1, "output": 13778, "ns": 8832698}
+{"task": "paths", "mode": "run", "version": "before", "sample": 1, "output": 13778, "ns": 9777091}
+{"task": "paths", "mode": "run", "version": "before", "sample": 2, "output": 13778, "ns": 7839302}
+{"task": "paths", "mode": "run", "version": "final", "sample": 2, "output": 13778, "ns": 6738409}
+{"task": "paths", "mode": "run", "version": "final", "sample": 3, "output": 13778, "ns": 6334254}
+{"task": "paths", "mode": "run", "version": "before", "sample": 3, "output": 13778, "ns": 6796450}
+{"task": "paths", "mode": "count", "version": "before", "sample": 0, "output": 13778, "allocs": 23662, "reallocs": 336, "bytes": 7853851, "peak_growth": 6119576}
+{"task": "paths", "mode": "count", "version": "final", "sample": 0, "output": 13778, "allocs": 23662, "reallocs": 336, "bytes": 7863691, "peak_growth": 6119576}
+{"task": "graphics", "mode": "run", "version": "before", "sample": 0, "output": 61623, "ns": 15758865}
+{"task": "graphics", "mode": "run", "version": "final", "sample": 0, "output": 61623, "ns": 13439787}
+{"task": "graphics", "mode": "run", "version": "final", "sample": 1, "output": 61623, "ns": 12778815}
+{"task": "graphics", "mode": "run", "version": "before", "sample": 1, "output": 61623, "ns": 14051235}
+{"task": "graphics", "mode": "run", "version": "before", "sample": 2, "output": 61623, "ns": 14016478}
+{"task": "graphics", "mode": "run", "version": "final", "sample": 2, "output": 61623, "ns": 10887113}
+{"task": "graphics", "mode": "run", "version": "final", "sample": 3, "output": 61623, "ns": 15977870}
+{"task": "graphics", "mode": "run", "version": "before", "sample": 3, "output": 61623, "ns": 15912160}
+{"task": "graphics", "mode": "count", "version": "before", "sample": 0, "output": 61623, "allocs": 48123, "reallocs": 2135, "bytes": 19968176, "peak_growth": 9325975}
+{"task": "graphics", "mode": "count", "version": "final", "sample": 0, "output": 61623, "allocs": 48164, "reallocs": 2141, "bytes": 13055064, "peak_growth": 5211359}
+{"task": "polyline", "mode": "run", "version": "before", "sample": 0, "output": 183520, "ns": 27449389}
+{"task": "polyline", "mode": "run", "version": "final", "sample": 0, "output": 183520, "ns": 35450993}
+{"task": "polyline", "mode": "run", "version": "final", "sample": 1, "output": 183520, "ns": 21956251}
+{"task": "polyline", "mode": "run", "version": "before", "sample": 1, "output": 183520, "ns": 24460970}
+{"task": "polyline", "mode": "run", "version": "before", "sample": 2, "output": 183520, "ns": 26208882}
+{"task": "polyline", "mode": "run", "version": "final", "sample": 2, "output": 183520, "ns": 19394574}
+{"task": "polyline", "mode": "run", "version": "final", "sample": 3, "output": 183520, "ns": 23866117}
+{"task": "polyline", "mode": "run", "version": "before", "sample": 3, "output": 183520, "ns": 23329959}
+{"task": "polyline", "mode": "count", "version": "before", "sample": 0, "output": 183520, "allocs": 108187, "reallocs": 4297, "bytes": 14677891, "peak_growth": 5089184}
+{"task": "polyline", "mode": "count", "version": "final", "sample": 0, "output": 183520, "allocs": 108187, "reallocs": 4297, "bytes": 14622979, "peak_growth": 5155960}
+{"task": "flow_paths", "mode": "run", "version": "before", "sample": 0, "output": 21247, "ns": 42213509}
+{"task": "flow_paths", "mode": "run", "version": "final", "sample": 0, "output": 21247, "ns": 30327399}
+{"task": "flow_paths", "mode": "run", "version": "final", "sample": 1, "output": 21247, "ns": 22728474}
+{"task": "flow_paths", "mode": "run", "version": "before", "sample": 1, "output": 21247, "ns": 35190556}
+{"task": "flow_paths", "mode": "run", "version": "before", "sample": 2, "output": 21247, "ns": 33071782}
+{"task": "flow_paths", "mode": "run", "version": "final", "sample": 2, "output": 21247, "ns": 25366614}
+{"task": "flow_paths", "mode": "run", "version": "final", "sample": 3, "output": 21247, "ns": 22574727}
+{"task": "flow_paths", "mode": "run", "version": "before", "sample": 3, "output": 21247, "ns": 38249568}
+{"task": "flow_paths", "mode": "count", "version": "before", "sample": 0, "output": 21247, "allocs": 92902, "reallocs": 841, "bytes": 45457630, "peak_growth": 10376384}
+{"task": "flow_paths", "mode": "count", "version": "final", "sample": 0, "output": 21247, "allocs": 93175, "reallocs": 841, "bytes": 17418406, "peak_growth": 9835168}
+{"task": "flow_graphics", "mode": "run", "version": "before", "sample": 0, "output": 62075, "ns": 33301396}
+{"task": "flow_graphics", "mode": "run", "version": "final", "sample": 0, "output": 62075, "ns": 14166229}
+{"task": "flow_graphics", "mode": "run", "version": "final", "sample": 1, "output": 62075, "ns": 12884966}
+{"task": "flow_graphics", "mode": "run", "version": "before", "sample": 1, "output": 62075, "ns": 15331497}
+{"task": "flow_graphics", "mode": "run", "version": "before", "sample": 2, "output": 62075, "ns": 16313770}
+{"task": "flow_graphics", "mode": "run", "version": "final", "sample": 2, "output": 62075, "ns": 17342353}
+{"task": "flow_graphics", "mode": "run", "version": "final", "sample": 3, "output": 62075, "ns": 15022332}
+{"task": "flow_graphics", "mode": "run", "version": "before", "sample": 3, "output": 62075, "ns": 15690826}
+{"task": "flow_graphics", "mode": "count", "version": "before", "sample": 0, "output": 62075, "allocs": 89755, "reallocs": 2134, "bytes": 26317584, "peak_growth": 12967911}
+{"task": "flow_graphics", "mode": "count", "version": "final", "sample": 0, "output": 62075, "allocs": 89796, "reallocs": 2140, "bytes": 19404872, "peak_growth": 8856911}
+{"task": "reverse", "mode": "run", "version": "final", "sample": 0, "output": 183520, "ns": 23101537}
+{"task": "reverse", "mode": "run", "version": "before", "sample": 0, "output": 183520, "ns": 22158321}
+{"task": "reverse", "mode": "run", "version": "before", "sample": 1, "output": 183520, "ns": 20618051}
+{"task": "reverse", "mode": "run", "version": "final", "sample": 1, "output": 183520, "ns": 21742041}
+{"task": "reverse", "mode": "run", "version": "final", "sample": 2, "output": 183520, "ns": 22886637}
+{"task": "reverse", "mode": "run", "version": "before", "sample": 2, "output": 183520, "ns": 26463503}
+{"task": "reverse", "mode": "run", "version": "before", "sample": 3, "output": 183520, "ns": 27345620}
+{"task": "reverse", "mode": "run", "version": "final", "sample": 3, "output": 183520, "ns": 18931248}
+{"task": "repeat_flow_paths", "mode": "run", "version": "final", "sample": 0, "output": 21247, "ns": 23853180}
+{"task": "repeat_flow_paths", "mode": "run", "version": "before", "sample": 0, "output": 21247, "ns": 34335269}
+{"task": "repeat_flow_paths", "mode": "run", "version": "before", "sample": 1, "output": 21247, "ns": 36036199}
+{"task": "repeat_flow_paths", "mode": "run", "version": "final", "sample": 1, "output": 21247, "ns": 25608083}
+{"task": "repeat_flow_paths", "mode": "run", "version": "final", "sample": 2, "output": 21247, "ns": 25892794}
+{"task": "repeat_flow_paths", "mode": "run", "version": "before", "sample": 2, "output": 21247, "ns": 36931300}
+{"task": "repeat_flow_paths", "mode": "run", "version": "before", "sample": 3, "output": 21247, "ns": 34565869}
+{"task": "repeat_flow_paths", "mode": "run", "version": "final", "sample": 3, "output": 21247, "ns": 25929307}
+{"task": "repeat_flow_graphics", "mode": "run", "version": "final", "sample": 0, "output": 62075, "ns": 13851161}
+{"task": "repeat_flow_graphics", "mode": "run", "version": "before", "sample": 0, "output": 62075, "ns": 17809023}
+{"task": "repeat_flow_graphics", "mode": "run", "version": "before", "sample": 1, "output": 62075, "ns": 13157370}
+{"task": "repeat_flow_graphics", "mode": "run", "version": "final", "sample": 1, "output": 62075, "ns": 11020190}
+{"task": "repeat_flow_graphics", "mode": "run", "version": "final", "sample": 2, "output": 62075, "ns": 11470616}
+{"task": "repeat_flow_graphics", "mode": "run", "version": "before", "sample": 2, "output": 62075, "ns": 14960687}
+{"task": "repeat_flow_graphics", "mode": "run", "version": "before", "sample": 3, "output": 62075, "ns": 13802171}
+{"task": "repeat_flow_graphics", "mode": "run", "version": "final", "sample": 3, "output": 62075, "ns": 11846968}
+{"task": "repeat_paths", "mode": "run", "version": "final", "sample": 0, "output": 13778, "ns": 10816361}
+{"task": "repeat_paths", "mode": "run", "version": "before", "sample": 0, "output": 13778, "ns": 8417372}
+{"task": "repeat_paths", "mode": "run", "version": "before", "sample": 1, "output": 13778, "ns": 9865333}
+{"task": "repeat_paths", "mode": "run", "version": "final", "sample": 1, "output": 13778, "ns": 6478858}
+{"task": "repeat_paths", "mode": "run", "version": "final", "sample": 2, "output": 13778, "ns": 6541536}
+{"task": "repeat_paths", "mode": "run", "version": "before", "sample": 2, "output": 13778, "ns": 8460396}
+{"task": "repeat_paths", "mode": "run", "version": "before", "sample": 3, "output": 13778, "ns": 6755572}
+{"task": "repeat_paths", "mode": "run", "version": "final", "sample": 3, "output": 13778, "ns": 10522299}
+{"task": "repeat_graphics", "mode": "run", "version": "final", "sample": 0, "output": 61623, "ns": 10597995}
+{"task": "repeat_graphics", "mode": "run", "version": "before", "sample": 0, "output": 61623, "ns": 17195866}
+{"task": "repeat_graphics", "mode": "run", "version": "before", "sample": 1, "output": 61623, "ns": 12919308}
+{"task": "repeat_graphics", "mode": "run", "version": "final", "sample": 1, "output": 61623, "ns": 11447604}
+{"task": "repeat_graphics", "mode": "run", "version": "final", "sample": 2, "output": 61623, "ns": 11359014}
+{"task": "repeat_graphics", "mode": "run", "version": "before", "sample": 2, "output": 61623, "ns": 12751159}
+{"task": "repeat_graphics", "mode": "run", "version": "before", "sample": 3, "output": 61623, "ns": 12536366}
+{"task": "repeat_graphics", "mode": "run", "version": "final", "sample": 3, "output": 61623, "ns": 10926753}

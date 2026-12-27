@@ -1,0 +1,6 @@
+{"task": "paths", "version": "before", "slot_clones": 1052984, "windows": 52, "window_slots": 502580, "callgrind_clones": 1037289, "rc": 509236, "restore": 502580, "run_ir": 320988260, "handler_ir": 125612180, "total_ir": 1719370192}
+{"task": "paths", "version": "after", "slot_clones": 48136, "windows": 0, "window_slots": 0, "callgrind_clones": 25785, "rc": 0, "restore": 0, "run_ir": 216038436, "handler_ir": 20259547, "total_ir": 1616900198}
+{"task": "paths", "version": "final", "slot_clones": 43302, "windows": 0, "window_slots": 0, "callgrind_clones": 23368, "rc": 0, "restore": 0, "run_ir": 215860864, "handler_ir": 19935109, "total_ir": 1617440299}
+{"task": "graphics", "version": "before", "slot_clones": 210948, "windows": 68, "window_slots": 156612, "callgrind_clones": 203954, "rc": 171648, "restore": 0, "run_ir": 146342744, "handler_ir": 35352376, "total_ir": 1387134080}
+{"task": "graphics", "version": "after", "slot_clones": 65455, "windows": 7, "window_slots": 7203, "callgrind_clones": 38682, "rc": 0, "restore": 0, "run_ir": 133802788, "handler_ir": 20075836, "total_ir": 1376966822}
+{"task": "graphics", "version": "final", "slot_clones": 42616, "windows": 7, "window_slots": 7203, "callgrind_clones": 25838, "rc": 0, "restore": 0, "run_ir": 131610799, "handler_ir": 17792913, "total_ir": 1374734766}
