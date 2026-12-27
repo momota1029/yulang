@@ -1080,6 +1080,74 @@ fn indexed_fields_check_the_key_and_item_even_in_unused_bodies() {
 }
 
 #[test]
+fn indexed_product_writes_keep_dynamic_and_fixed_fields_across_calls() {
+    for (init, target, read) in [
+        ("my $p:list (any,int)=[(7,1)]", "r", "$p"),
+        ("my $p:{v:list (any,int)}={v:[(7,1)],}", "r.v", "$p.v"),
+        (
+            "type row=(any,int)\nmy $p:{v:array row}={v:[(7,1)],}",
+            "r.v",
+            "$p.v",
+        ),
+    ] {
+        let src = format!(
+            "{init}\nmy put &r i = &{target}[i]=((1,true),2)\nmy f &s = put &s 0\nf &p\n{read}"
+        );
+        assert_eq!(run(&src).0, ["()", "[((1, true), 2)]"], "{src}");
+        for bad in ["(false,true)", "((1,true),false)"] {
+            let bad = src.replace("((1,true),2)", bad);
+            assert!(compile(&bad).is_err(), "{bad}");
+        }
+    }
+    let src = "my $p:{v:list (int,int)}={v:[(7,1)],}
+my put &r = &r.v[0]=((1,true),2)
+put &p";
+    assert!(compile(src).is_err());
+}
+
+#[test]
+fn indexed_writes_preserve_sibling_bounds_when_the_function_also_reads() {
+    let init = "my $p:{u:list (int,int),v:list (any,int),n:int}={u:[(1,2)],v:[(7,1)],n:1,}";
+    for (body, expected) in [
+        ("{my t = $r.v[0].1; &r.v[0]=@; t}", "1"),
+        ("{&r.v[0]=@; $r.v[0].1}", "2"),
+        ("{&r.v[0]=@; case $r.v: [(a,b)] -> b, _ -> 0}", "2"),
+        ("{my t = $r.u[0].1; &r.v[0]=@; t}", "2"),
+        ("{my id x = x; &r.v[0]=id @}", "()"),
+        ("&r.v[0]=if $r.n==1: @ else: (false,3)", "()"),
+    ] {
+        let src = format!("{init}\nmy put &r = {body}\nput &p\n$p.v");
+        let good = src.replace('@', "((1,true),2)");
+        assert_eq!(run(&good).0, [expected, "[((1, true), 2)]"], "{good}");
+        for bad in ["(false,true)", "((1,true),false)"] {
+            let bad = src.replace('@', bad);
+            assert!(compile(&bad).is_err(), "{bad}");
+        }
+    }
+
+    // Both arms must be checked even if the key and condition are constant.
+    let src = format!("{init}\n&p.v[0]=if $p.n==0: ((1,true),2) else: (false,3)\n$p.v");
+    assert_eq!(run(&src).0, ["()", "[(false, 3)]"]);
+    assert!(compile(&src.replace("true),2", "true),false")).is_err());
+}
+
+#[test]
+fn boxing_a_saved_branch_checks_the_fixed_slot_at_each_write() {
+    for (first, second) in [("v", "w"), ("w", "v")] {
+        let src = format!(
+            "my $p:{{v:list (any,int),w:list (any,any),n:int}}={{v:[(1,2)],w:[(1,2)],n:0,}}
+my x = if $p.n==1: ((1,true),3) else: (false,2)
+&p.{first}[0]=x
+&p.{second}[0]=x
+$p.v"
+        );
+        assert_eq!(run(&src).0, ["()", "()", "[(false, 2)]"]);
+        let bad = src.replace("true),3", "true),false");
+        assert!(compile(&bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn indexed_writes_check_mixed_literals_after_resolving_the_receiver() {
     let src = "my $p:list (list any)=[[7]]
 &p[0]=[(1,2),true]

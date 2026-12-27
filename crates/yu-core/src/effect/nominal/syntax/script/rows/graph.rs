@@ -1143,6 +1143,19 @@ impl Graph {
         let mut writes = std::mem::take(&mut self.indexed_writes);
         let mut evidence = self.probe();
         let mut prepared = evidence.prepare_shapes(None);
+        if prepared.is_none() && !self.covariant_joins.is_empty() {
+            let joins = writes
+                .iter()
+                .filter_map(|&(_, _, rhs, old, _)| {
+                    (old.is_none() && self.covariant_joins.contains(&rhs) && self.free_leaf(rhs))
+                        .then_some(rhs)
+                })
+                .collect();
+            if self.separate_write_arms(joins) {
+                evidence = self.probe();
+                prepared = evidence.prepare_shapes(None);
+            }
+        }
         let deferred = prepared.is_none() && self.has_top;
         if deferred {
             // A replacement literal may need the destination's any before
@@ -1205,6 +1218,18 @@ impl Graph {
         if !writes.is_empty() && evidence.has_top && !evidence.propagate_top() {
             return Some(false);
         }
+        // A write can supply the first list witness for a separate
+        // indexed read. Discover demands without feeding in the RHS.
+        let tuple_reads = if self.elements.is_empty() {
+            PortSet::default()
+        } else {
+            self.tuple_write_demands(writes.iter().filter_map(|&(center, _, rhs, old, _)| {
+                (old.is_none()
+                    && evidence.free_leaf(center)
+                    && evidence.products.contains_key(&rhs))
+                .then_some(center)
+            }))
+        };
         for (center, index, rhs, old, module) in writes {
             self.require(index, Bound::scalar(Base::Int));
             // The read/write center is invariant. A plain replacement
@@ -1232,8 +1257,46 @@ impl Graph {
             }
             let list = self.list(item, false);
             self.flow(center, list);
+            // A resolved target can check each structural branch now.
+            // Do not let an incompatible arm hide behind the other one.
+            if old.is_none()
+                && !evidence.free_leaf(center)
+                && self.covariant_joins.contains(&rhs)
+                && let Some(arms) = self.product_bounds.get(&rhs).cloned()
+            {
+                for arm in arms {
+                    let checked = self.in_module(module, |g| g.expected(arm, item));
+                    self.flow(checked, item);
+                }
+                continue;
+            }
             let checked = self.in_module(module, |g| g.expected(rhs, item));
-            self.flow(checked, item);
+            // A product written to an open receiver is a lower bound.
+            // Equating its shape with an unknown input would drop its
+            // field types and fix the layout before a caller supplies any.
+            let read_tuple = evidence.lists.get(&center).is_some_and(|id| {
+                evidence.products.get(id).is_some_and(|xs| {
+                    product::tuple(xs)
+                        && xs.values().all(|&v| {
+                            let p = &evidence.ports[v];
+                            !p.annotated && !p.top && p.upper.is_none() && p.lower == Bound::NEVER
+                        })
+                }) && !evidence.provided.contains(id)
+                    && self.products.contains_key(&rhs)
+            });
+            if old.is_none()
+                && evidence.products.contains_key(&rhs)
+                && (evidence.free_leaf(center) || read_tuple)
+            {
+                self.write_product(
+                    &evidence,
+                    item,
+                    checked,
+                    read_tuple || tuple_reads.contains(&center),
+                );
+            } else {
+                self.flow(checked, item);
+            }
         }
         Some(true)
     }
@@ -1762,6 +1825,7 @@ mod equality;
 mod exposure;
 mod families;
 mod folds;
+mod indexed;
 mod joins;
 pub(in super::super) use columns::{ColumnPlan, PortableColumns};
 mod lists;

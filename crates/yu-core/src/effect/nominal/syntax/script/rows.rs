@@ -1207,6 +1207,26 @@ impl Instance<'_> {
         joined
     }
 
+    // A positive record view can reopen just the original parameter.
+    // In a reference argument the negative view then restores the tuple
+    // inputs, but not what the function writes into their list. Reconnect
+    // those lower bounds to the very same center, also under nested fields.
+    fn reference_writes(&mut self, g: &mut Graph, write: &Ty) {
+        let mut work = vec![write];
+        while let Some(ty) = work.pop() {
+            match ty {
+                Ty::Product(fields, _) => work.extend(fields.values()),
+                Ty::List(id, row, ..) if matches!(row.as_ref(), Ty::Product(fields, _) if product::tuple(fields)) => {
+                    if let Some(&to) = self.lists.get(id) {
+                        let src = self.open(g, row, true);
+                        g.flow(src, to);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn open(&mut self, g: &mut Graph, ty: &Ty, pos: bool) -> Id {
         match ty {
             Ty::Packed(t) => t.open(g, pos),
@@ -1220,6 +1240,12 @@ impl Instance<'_> {
                 } else {
                     self.open(g, item, pos)
                 };
+                if !pos
+                    && head.owner == Nominal::Reference
+                    && let Ty::Arrow(write, _, _) = item.as_ref()
+                {
+                    self.reference_writes(g, write);
+                }
                 g.variant(head.clone(), value, pos)
             }
             Ty::List(i, item, upper, kind) => {
@@ -1247,6 +1273,14 @@ impl Instance<'_> {
                             || matches!(&**item, Ty::Enum(h, _) if h.list_input_payload())
                             || matches!(&**item, Ty::Product(fields, _) if product::tuple(fields)));
                     let id = self.open(g, item, !structured_input);
+                    // A product alternative is contributed by the writer.
+                    // Resolve any slots supplied by the list before aligning
+                    // the rest of its fields, as for a direct indexed write.
+                    if matches!(item.as_ref(), Ty::Union(parts)
+                        if parts.iter().any(|part| matches!(part, Ty::Product(..))))
+                    {
+                        g.note_branch_join(id);
+                    }
                     // A projected list can expose its own invariant center
                     // again (e.g. list a -> opt a). Reconnect that variable
                     // in both directions, without reversing lower bounds

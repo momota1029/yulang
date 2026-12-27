@@ -264,9 +264,16 @@ impl Driver<'_> {
         (target, top): (usize, &rows::AnyPosition),
         array: usize,
         index: Option<usize>,
-        value: Data,
+        mut value: Data,
         site: &Node,
     ) -> Check<()> {
+        if let rows::AnyPosition::ProductFields {
+            center: Some(center),
+            ..
+        } = top
+        {
+            center.check_write(&mut value, site)?;
+        }
         let value = match top {
             rows::AnyPosition::ListElement { element, .. } => self.freeze_list(value, element),
             _ => value,

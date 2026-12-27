@@ -4,6 +4,46 @@
 use super::*;
 
 impl ItemCenter {
+    // Lowering can know the destination even when a function is
+    // still waiting for the arity of another projection. Carry fixed
+    // scalar demands through boxing, including a value whose tag is
+    // determined only when the image is checked. Leave any untouched.
+    pub(in super::super::super) fn check_write(&self, value: &mut Data, site: &Node) -> Check<()> {
+        match (self, value) {
+            (Self::Fixed(bound), Data::Scalar(base, _))
+                if bound.join(Bound::scalar(*base)) != *bound =>
+            {
+                return Err(mismatch(site));
+            }
+            (Self::Fixed(bound), Data::Inferred(expr, _)) => {
+                *expr = Expr::Ascribe(bound.scalars, Box::new(expr.clone()));
+            }
+            (Self::Product(fields), Data::Tuple(values)) => {
+                if fields.len() != values.len() {
+                    return Err(mismatch(site));
+                }
+                let values = Rc::make_mut(values);
+                for (key, ty) in fields {
+                    let Field::Index(i) = key else {
+                        return Err(mismatch(site));
+                    };
+                    ty.check_write(values.get_mut(*i).ok_or_else(|| mismatch(site))?, site)?;
+                }
+            }
+            (Self::Product(fields), Data::Record(None, values)) => {
+                let values = Rc::make_mut(values);
+                for (key, ty) in fields {
+                    let Field::Name(name) = key else {
+                        return Err(mismatch(site));
+                    };
+                    ty.check_write(values.get_mut(name).ok_or_else(|| mismatch(site))?, site)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     fn read(ty: &Ty, in_column: bool, cell: Option<(&Graph, &PortSet)>) -> Option<Self> {
         match ty {
             Ty::Top if !in_column => Some(Self::Any),
