@@ -8,18 +8,36 @@ type Vars = HashMap<String, Term>;
 impl Driver<'_> {
     pub(in super::super) fn cast_type(&self, value: &Data, site: &Node) -> Option<Term> {
         let mut left = 4096;
-        self.represented_type(value, site, Budget::new(&mut left))
+        self.represented_type(value, site, Budget::new(&mut left), None)
     }
 
-    fn represented_type(&self, value: &Data, site: &Node, budget: Budget<'_>) -> Option<Term> {
+    fn represented_type(
+        &self,
+        value: &Data,
+        site: &Node,
+        budget: Budget<'_>,
+        expected: Option<&Term>,
+    ) -> Option<Term> {
         use Constructor as C;
+        // An any leaf has no required storage format. Stop before
+        // inspecting its contents, which may have no constructor at all
+        // (for example an anonymous record). Casts have no expected view.
+        if expected.is_some_and(|t| t.head == Head::Known(C::Top)) {
+            return Some(Term::known(C::Top));
+        }
+        let child = |c, i: usize| {
+            expected
+                .filter(|t| t.head == Head::Known(c))
+                .and_then(|t| t.args.get(i))
+        };
         let mut budget = budget;
         let scalar = |b| Term::known(C::Scalar(b));
         Some(match value {
             Data::Variant(..) => {
                 let mut common = Term::hole();
                 for alternative in self.choice_samples(value, site).ok()? {
-                    let t = self.represented_type(&alternative, site, budget.descend()?)?;
+                    let t =
+                        self.represented_type(&alternative, site, budget.descend()?, expected)?;
                     if !common.refine(&t) {
                         return None;
                     }
@@ -30,7 +48,15 @@ impl Driver<'_> {
             Data::Tuple(xs) => Term::of(
                 C::Tuple(xs.len()),
                 xs.iter()
-                    .map(|x| self.represented_type(x, site, budget.descend()?))
+                    .enumerate()
+                    .map(|(i, x)| {
+                        self.represented_type(
+                            x,
+                            site,
+                            budget.descend()?,
+                            child(C::Tuple(xs.len()), i),
+                        )
+                    })
                     .collect::<Option<_>>()?,
             ),
             Data::Record(Some(name), fields) => {
@@ -53,7 +79,8 @@ impl Driver<'_> {
                         let Some(field) = fields.get(label) else {
                             continue;
                         };
-                        let Some(actual) = self.represented_type(field, site, budget.descend()?)
+                        let Some(actual) =
+                            self.represented_type(field, site, budget.descend()?, Some(&pattern))
                         else {
                             continue;
                         };
@@ -72,15 +99,21 @@ impl Driver<'_> {
             Data::Symbol(tag @ (Tag::Ok(_) | Tag::Err), Some(item)) => {
                 let owner = self.lib.exports.owner("result")?;
                 let mut args = vec![Term::hole(); 2];
-                args[usize::from(matches!(tag, Tag::Err))] =
-                    self.represented_type(item, site, budget.descend()?)?;
+                let i = usize::from(matches!(tag, Tag::Err));
+                args[i] =
+                    self.represented_type(item, site, budget.descend()?, child(C::Enum(owner), i))?;
                 Term::of(C::Enum(owner), args)
             }
             Data::Symbol(Tag::Enum(key), payload) => {
                 let (n, slots) = self.types.layout(key.owner);
                 let mut args = vec![Term::hole(); n];
                 if let (Some(p), Some(i)) = (payload, slots[key.tag]) {
-                    args[i] = self.represented_type(p, site, budget.descend()?)?;
+                    args[i] = self.represented_type(
+                        p,
+                        site,
+                        budget.descend()?,
+                        child(C::Enum(key.owner), i),
+                    )?;
                 } else if let Some(p) = payload
                     && self.attached.kinds.enum_fields.contains_key(&key.owner)
                 {
@@ -103,7 +136,8 @@ impl Driver<'_> {
                             p.as_ref()
                         };
                         let pattern = Term::read(self, &shape.types[label]).ok()?;
-                        let value = self.represented_type(field, site, budget.descend()?)?;
+                        let value =
+                            self.represented_type(field, site, budget.descend()?, Some(&pattern))?;
                         if !pattern.constrain(&value, &mut vars) {
                             return None;
                         }
@@ -116,6 +150,11 @@ impl Driver<'_> {
                 }
                 Term::of(C::Enum(key.owner), args)
             }
+            Data::Sequence(_)
+                if child(C::List, 0).is_some_and(|t| t.head == Head::Known(C::Top)) =>
+            {
+                Term::of(C::List, vec![Term::known(C::Top)])
+            }
             Data::Sequence(i) => Term::of(
                 C::List,
                 vec![
@@ -127,7 +166,9 @@ impl Driver<'_> {
             Data::List(xs) => Term::of(
                 C::List,
                 vec![match xs.first() {
-                    Some(x) => self.represented_type(x, site, budget.descend()?)?,
+                    Some(x) => {
+                        self.represented_type(x, site, budget.descend()?, child(C::List, 0))?
+                    }
                     None => Term::hole(),
                 }],
             ),
@@ -180,7 +221,7 @@ impl Driver<'_> {
         let mut left = 4096;
         let mut check = |arm: &Data| {
             let actual = self
-                .represented_type(arm, site, Budget::new(&mut left))
+                .represented_type(arm, site, Budget::new(&mut left), Some(written))
                 .ok_or_else(|| unsupported(ty))?;
             if !written.constrain(&actual, vars) {
                 return Err(mismatch(site));

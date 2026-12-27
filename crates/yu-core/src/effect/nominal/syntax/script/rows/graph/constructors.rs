@@ -145,6 +145,9 @@ impl Graph {
         {
             return None;
         }
+        if self.ports[id].top {
+            return Some(Term::known(C::Top));
+        }
         if let Some(&item) = self.lists.get(&id) {
             return Some(Term::of(
                 C::List,
@@ -441,6 +444,11 @@ impl Graph {
             return None;
         }
         match c {
+            C::Top => {
+                let id = self.port();
+                self.annotate_top(id);
+                Some(id)
+            }
             C::Scalar(_) | C::Unit => {
                 let bound = if let C::Scalar(b) = c {
                     Bound::scalar(b)

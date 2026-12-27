@@ -1480,13 +1480,18 @@ impl Driver<'_> {
             let name = identifier(node).ok()?;
             // Other well-formed annotation categories retain their own
             // checking paths. An absent simple name is a real error.
-            if self.types_at(node).top_endpoint(node) {
+            let scope = self.types_at(node);
+            if scope.top_endpoint(node)
+                || scope
+                    .aliases
+                    .declared_at(node)
+                    .is_some_and(|declared| self.types_at(&declared).top_annotation(&declared))
+            {
                 return Some(Ok(Endpoint::Top));
             }
             if matches!(name.as_str(), "_" | "never") {
                 return None;
             }
-            let scope = self.types_at(node);
             let resolved = match scope.aliases.scalar_endpoint_at(node, &name) {
                 Ok(Some(scalar)) => scalar,
                 Ok(None) => return None,

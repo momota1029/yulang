@@ -813,3 +813,85 @@ fn an_inferred_type_names_the_type_behind_an_alias() {
         assert!(types.contains(&(name.into(), Some(ty.into()))), "{types:?}");
     }
 }
+
+#[test]
+fn transparent_any_keeps_the_value_and_hides_its_type() {
+    let src = r#"type opaque=(any)
+type hidden=opaque
+type values=list hidden
+our pass(x:hidden)=x
+our head(xs:values)=xs[0]
+our mask(x:int):opaque=x
+pass (true,3)
+head [1,2]
+mask 42"#;
+    let (code, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [
+            ("pass".into(), Some("any -> any".into())),
+            ("head".into(), Some("list any -> any".into())),
+            ("mask".into(), Some("int -> any".into())),
+        ]
+    );
+    assert_eq!(
+        code.run(&mut Vec::new(), 100).unwrap(),
+        ["(true, 3)", "1", "42"]
+    );
+
+    for src in [
+        "type hidden=any\nour narrow(x:hidden):int=x",
+        "type hidden=any\nour head(x:list hidden):int=x[0]",
+        "type values=list any\nour keep(xs:values)=xs\nmy xs:list int=[1]\nkeep xs",
+    ] {
+        assert_eq!(
+            compile(src).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn an_any_leaf_in_an_applied_alias_checks_only_the_other_fields_storage() {
+    let decl = "type pair 't=(any,'t)\nour last(x:pair int)=x.1";
+    assert_eq!(
+        run(&format!("{decl}\nlast ({{a:true,}},2)\nlast (false,3)")),
+        ["2", "3"]
+    );
+    for src in [
+        format!("{decl}\nlast (false,true)"),
+        "type pair 't=(any,'t)\nour bad(x:pair int):int=x.0".into(),
+    ] {
+        assert_eq!(
+            compile(&src).err().expect(&src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn stored_arrow_endpoints_follow_aliases_of_any() {
+    let src = r#"type hidden=any
+my drop(x:any)=42
+my call:hidden -> int=drop
+my mask:int -> hidden=\x -> x
+call (true,1)
+mask 4"#;
+    assert_eq!(run(src), ["42", "4"]);
+    assert_eq!(
+        compile(&format!("{src}\nmy x:int=mask 1"))
+            .err()
+            .unwrap()
+            .cause,
+        Cause::InconsistentTypes
+    );
+    assert_eq!(
+        run("type any=int\ntype hidden=any\nour add(x:hidden)=x+1\nadd 2"),
+        ["3"]
+    );
+}

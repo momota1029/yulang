@@ -4,6 +4,7 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) enum Constructor {
+    Top,
     Scalar(Base),
     Unit,
     List,
@@ -15,6 +16,7 @@ pub(in super::super) enum Constructor {
 impl Constructor {
     pub(in super::super) fn name(self, d: &Driver<'_>) -> String {
         match self {
+            Self::Top => "any".into(),
             Self::Unit => "()".into(),
             Self::Scalar(b) => b.name().into(),
             Self::Enum(i) => d.types.enum_name(i).into(),
@@ -26,7 +28,7 @@ impl Constructor {
 
     pub(in super::super) fn arity(self, d: &Driver<'_>) -> usize {
         match self {
-            Self::Unit | Self::Scalar(_) => 0,
+            Self::Top | Self::Unit | Self::Scalar(_) => 0,
             Self::List => 1,
             Self::Tuple(n) => n,
             Self::Enum(i) => d.types.layout(i).0,
@@ -57,6 +59,9 @@ impl Constructor {
         let name = d.annotated_layout(ty, &key);
         if let Some(layout) = d.attached.layouts.get(name) {
             return Some(Self::Structure(layout.id));
+        }
+        if key == "any" && scope.top_endpoint(ty) {
+            return Some(Self::Top);
         }
         scope.owner(name).map(Self::Enum)
     }
