@@ -1379,10 +1379,12 @@ impl Graph {
         if !self.prepare_dense() {
             return Some(false);
         }
-        self.split_operator_bounds()?;
+        let mut operators = self.split_operator_bounds()?;
         let mut fresh;
         let shapes = if let Some(prefix) = prefix {
             prefix.resume(&self.pending, &self.spreads)
+        } else if let operators::OperatorShapes::Closed(shapes) = &mut operators {
+            Some(shapes)
         } else {
             fresh = self.initial_shapes();
             let closed = fresh.close_stream(self.pending.iter().copied(), &self.spreads);
@@ -1973,6 +1975,98 @@ mod alignment_tests {
         g.split_join_bounds();
         assert_eq!(g.product_bounds[&output], [alias]);
         assert_eq!(g.pending, [(scalar, output), (producer, receiver)]);
+    }
+
+    #[test]
+    fn retained_operator_edges_preserve_class_equality_after_field_and_list_equations() {
+        // Two product fields generate a child equation *after* the
+        // initial edges. Compare every directed graph on four leaves,
+        // including aliases of both operator receivers.
+        let mut initial = Graph::default();
+        for _ in 0..5 {
+            initial.port();
+        }
+        let list = initial.list(4, true);
+        let left = initial.port();
+        let right = initial.port();
+        let key = Field::Name("x".into());
+        initial.product(left, [(key.clone(), 0)].into(), true);
+        initial.product(right, [(key, 1)].into(), false);
+        initial.flow(left, right);
+        initial.request(2, 2, Arithmetic::Add);
+        initial.request(3, 3, Arithmetic::Eq);
+        initial.flow(left, 2);
+        let pairs: Vec<_> = (0..4)
+            .flat_map(|s| (0..4).filter(move |&t| t != s).map(move |t| (s, t)))
+            .collect();
+        for mask in 0..1 << pairs.len() {
+            let mut g = initial.clone();
+            for (i, &(s, t)) in pairs.iter().enumerate() {
+                if mask & (1 << i) != 0 {
+                    g.flow(s, t);
+                }
+            }
+            let operators::OperatorShapes::Closed(mut reused) = g.split_operator_bounds().unwrap()
+            else {
+                panic!("expected leaf equations for mask {mask}");
+            };
+            assert_eq!(g.product_bounds[&2], [left]);
+            let mut full = g.initial_shapes();
+            full.close_stream(g.pending.iter().copied(), &g.spreads)
+                .unwrap();
+            let check = |a: &shape::Classes, b: &shape::Classes| {
+                for i in 0..a.len() {
+                    assert_eq!(a.product(i), b.product(i));
+                    assert_eq!(a.list(i), b.list(i));
+                    for j in 0..i {
+                        assert_eq!(
+                            a.representative(i) == a.representative(j),
+                            b.representative(i) == b.representative(j),
+                            "mask {mask}, {i}, {j}"
+                        );
+                    }
+                }
+            };
+            check(&reused, &full);
+            // A later indexing equation can give a former leaf a head.
+            for c in [&mut reused, &mut full] {
+                c.close([(2, list)].into(), &g.spreads).unwrap();
+            }
+            check(&reused, &full);
+        }
+    }
+
+    #[test]
+    fn structured_operands_and_fixed_any_fields_rebuild_operator_shapes() {
+        use operators::OperatorShapes;
+        for op in [Arithmetic::Add, Arithmetic::Eq] {
+            let mut g = Graph::default();
+            let a = g.port();
+            let b = g.port();
+            let receiver = g.port();
+            let xs = g.list(a, true);
+            let record = g.port();
+            g.product(record, [(Field::Name("x".into()), a)].into(), true);
+            g.request(receiver, receiver, op);
+            g.flow(b, receiver);
+            let mut top = g.clone();
+            top.annotate_top(a);
+            assert!(matches!(
+                top.split_operator_bounds(),
+                Some(OperatorShapes::Rebuild)
+            ));
+            // The first operand is still a leaf when we reach the list.
+            // A partial union must never escape the failed attempt.
+            g.flow(xs, receiver);
+            assert!(matches!(
+                g.split_operator_bounds(),
+                Some(OperatorShapes::Rebuild)
+            ));
+            let mut full = g.initial_shapes();
+            full.close_stream(g.pending.iter().copied(), &g.spreads)
+                .unwrap();
+            assert_eq!(full.list(b), Some(a));
+        }
     }
 
     #[test]

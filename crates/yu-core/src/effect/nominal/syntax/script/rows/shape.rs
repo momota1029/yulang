@@ -104,11 +104,28 @@ impl Classes {
         i
     }
 
+    // Additional equations between leaves cannot generate children or
+    // introduce a cycle. The partition is unchanged by delaying these
+    // unions, though a leaf class may get a different private root.
+    // Consume the probe so a later non-leaf discards the entire attempt.
+    pub(super) fn with_leaf_edges(mut self, edges: impl Iterator<Item = (Id, Id)>) -> Option<Self> {
+        for (a, b) in edges {
+            let (a, b) = (self.root(a), self.root(b));
+            if !matches!(self.shape[a], Shape::Unknown) || !matches!(self.shape[b], Shape::Unknown)
+            {
+                return None;
+            }
+            self.parent[b] = a;
+        }
+        self.compress();
+        Some(self)
+    }
+
     // Also used for a diagnostic walk when closure stops at the first
     // head conflict, before the ordinary traversal of child classes.
     pub(super) fn compress(&mut self) {
         for i in 0..self.len() {
-            self.parent[i] = self.root(i);
+            self.parent[i] = self.root(self.parent[i]);
         }
     }
 
@@ -118,6 +135,7 @@ impl Classes {
 
     // Expose the closed head with its borrowed payload, keeping the
     // indices into the side tables private to this representation.
+    #[inline]
     pub fn head(&self, i: Id) -> Shape<&Product<Id>, &(Head, Id)> {
         match self.shape[self.parent[i]] {
             Shape::Unknown => Shape::Unknown,
@@ -270,8 +288,8 @@ impl Classes {
         }
         self.parent[y] = x;
         match (self.shape[x], self.shape[y]) {
+            (_, Shape::Unknown) => return Some(()),
             (Shape::Unknown, head) => self.shape[x] = head,
-            (_, Shape::Unknown) => (),
             (Shape::Arrow(a_in, a_out), Shape::Arrow(b_in, b_out)) => {
                 work.push_back((a_in, b_in));
                 work.push_back((a_out, b_out));
@@ -289,9 +307,8 @@ impl Classes {
             (Shape::Product(a), Shape::Product(b)) => {
                 let right = std::mem::take(&mut self.products[b]);
                 let left = &mut self.products[a];
-                if product::tuple(left) != product::tuple(&right)
-                    || product::tuple(left) && left.len() != right.len()
-                {
+                let tuple = product::tuple(left);
+                if tuple != product::tuple(&right) || tuple && left.len() != right.len() {
                     return None;
                 }
                 // ShapeProducts.disjoint, ShapeProducts.covered. Share an
@@ -330,10 +347,9 @@ impl Classes {
         Some(())
     }
 
-    // Only the compressed representative of each child can be on
-    // the current path. An edge to a finished head is harmless even
-    // when several fields share it. Keep a cursor per ancestor so a
-    // wide record does not put every pending edge on the stack.
+    // Only a compressed representative on the current path can close a
+    // cycle. Skip leaves and completed children before suspending a head.
+    // The common case (an arrow between two leaves) needs no iterator.
     fn acyclic(&self) -> Option<()> {
         #[derive(Clone, Copy, PartialEq, Eq)]
         enum Mark {
@@ -342,72 +358,82 @@ impl Classes {
             Done,
         }
 
+        // Keep only the current path. Only products suspend a field cursor,
+        // so a deep chain of arrows needs two words per suspended head.
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Resume {
+            Start,
+            Finish,
+            Output,
+            Fields,
+        }
         let mut marks = vec![Mark::New; self.len()];
         let mut path = Vec::new();
+        let mut fields = Vec::new();
         for (start, head) in self.shape.iter().enumerate() {
             if matches!(head, Shape::Unknown) || marks[start] == Mark::Done {
                 continue;
             }
             let mut i = start;
-            let mut children = self.children(i)?;
-            marks[i] = Mark::Active;
+            let mut resume = Resume::Start;
             loop {
-                if let Some(child) = children.next() {
+                marks[i] = Mark::Active;
+                let pending = |child: Id| {
                     let j = self.parent[child];
-                    match marks[j] {
-                        Mark::Active => return None,
-                        Mark::Done => continue,
-                        Mark::New if matches!(self.shape[j], Shape::Unknown) => continue,
-                        Mark::New => {
-                            path.push((i, children));
-                            i = j;
-                            children = self.children(j)?;
-                            marks[j] = Mark::Active;
+                    (marks[j] != Mark::Done && !matches!(self.shape[j], Shape::Unknown))
+                        .then_some(j)
+                };
+                let next = match (resume, self.shape[i]) {
+                    (Resume::Finish, _) => None,
+                    (_, Shape::Arrow(a, b)) => {
+                        if resume == Resume::Start
+                            && let Some(j) = pending(a)
+                        {
+                            Some((j, Resume::Output))
+                        } else {
+                            pending(b).map(|j| (j, Resume::Finish))
                         }
                     }
+                    (_, Shape::List(b)) => pending(b).map(|j| (j, Resume::Finish)),
+                    (_, Shape::Variant(slot)) => {
+                        pending(self.variants[slot].1).map(|j| (j, Resume::Finish))
+                    }
+                    (_, Shape::Product(slot)) => {
+                        let mut children = if resume == Resume::Fields {
+                            fields.pop().unwrap()
+                        } else {
+                            self.products[slot].values()
+                        };
+                        children.find_map(|&v| pending(v)).map(|j| {
+                            if children.len() == 0 {
+                                (j, Resume::Finish)
+                            } else {
+                                fields.push(children);
+                                (j, Resume::Fields)
+                            }
+                        })
+                    }
+                    (_, Shape::Conflict) => return None,
+                    (_, Shape::Unknown) => unreachable!(),
+                };
+                if let Some((child, rest)) = next {
+                    if marks[child] == Mark::Active {
+                        return None;
+                    }
+                    path.push((i, rest));
+                    i = child;
+                    resume = Resume::Start;
                 } else {
                     marks[i] = Mark::Done;
-                    let Some(parent) = path.pop() else { break };
-                    (i, children) = parent;
+                    let Some((parent, rest)) = path.pop() else {
+                        break;
+                    };
+                    i = parent;
+                    resume = rest;
                 }
             }
         }
         Some(())
-    }
-
-    fn children(&self, i: Id) -> Option<Children<'_>> {
-        Some(match self.shape[i] {
-            Shape::Arrow(a, b) => Children::Pair(a, b),
-            Shape::List(k) => Children::One(k),
-            Shape::Variant(slot) => Children::One(self.variants[slot].1),
-            Shape::Product(slot) => Children::Fields(self.products[slot].values()),
-            Shape::Conflict => return None,
-            Shape::Unknown => Children::End,
-        })
-    }
-}
-
-enum Children<'a> {
-    Pair(Id, Id),
-    One(Id),
-    Fields(std::collections::btree_map::Values<'a, super::Field, Id>),
-    End,
-}
-
-impl Children<'_> {
-    fn next(&mut self) -> Option<Id> {
-        match *self {
-            Self::Pair(a, b) => {
-                *self = Self::One(b);
-                Some(a)
-            }
-            Self::One(i) => {
-                *self = Self::End;
-                Some(i)
-            }
-            Self::Fields(ref mut fields) => fields.next().copied(),
-            Self::End => None,
-        }
     }
 }
 
@@ -603,6 +629,34 @@ mod tests {
             }
             let cycle = (0..3).any(|i| paths[i] & (1 << i) != 0);
             assert_eq!(graph.acyclic().is_none(), cycle, "edges {mask:09b}");
+        }
+    }
+
+    #[test]
+    fn nested_products_resume_after_the_input_and_output_of_an_arrow() {
+        // Both product cursors are suspended above the arrow. Its input
+        // visits a shared list, then its output or either cursor can
+        // supply the only edge back to the outer product.
+        for (output, inner, outer) in [(3, 3, 3), (0, 3, 3), (3, 0, 3), (3, 3, 0)] {
+            let fields = |a, b| [(Field::Index(0), a), (Field::Index(1), b)].into();
+            let products = [(0, fields(1, outer)), (1, fields(2, inner))]
+                .into_iter()
+                .collect();
+            let arrow = Arrow {
+                input: 3,
+                output,
+                latent: 0,
+            };
+            let graph = Classes::new(
+                [None, None, Some(arrow), None, None].into_iter(),
+                &products,
+                &[(3, 4)].into_iter().collect(),
+                &PortMap::default(),
+            );
+            assert_eq!(
+                graph.acyclic().is_some(),
+                output != 0 && inner != 0 && outer != 0
+            );
         }
     }
 

@@ -3,6 +3,11 @@
 use super::*;
 use crate::method::demand::{Bounds, Demand, Requirements};
 
+pub(super) enum OperatorShapes {
+    Rebuild,
+    Closed(shape::Classes),
+}
+
 // Associated results must be introduced before their uses, including
 // when delayed dot resolution discovered the producer last.
 pub(super) fn ordered(mut roles: Vec<Requirement>) -> Option<Vec<Requirement>> {
@@ -131,14 +136,14 @@ impl Graph {
     // Discover operand shapes without using the dictionary itself.
     // A product lower need not impose its shape on the other operand.
     // List append alone has an independent invariant-center equation.
-    pub(super) fn split_operator_bounds(&mut self) -> Option<()> {
+    pub(super) fn split_operator_bounds(&mut self) -> Option<OperatorShapes> {
         if self.operators.is_empty()
             || (self.products.is_empty() && self.variants.is_empty() && self.lists.is_empty())
         {
-            return Some(());
+            return Some(OperatorShapes::Rebuild);
         }
         // All edges in this pass refer to the existing dense ports.
-        // Derived equality adds premises but no new pending edges.
+        // Eq can later reconnect bounds, without creating new ports.
         let mut carriers = vec![None; self.ports.len()];
         for &(i, _, op) in &self.operators {
             carriers[i] = Some(op);
@@ -157,7 +162,7 @@ impl Graph {
                 && mixed.is_empty()
                 && self.operators.iter().all(|d| d.2 == Arithmetic::Add)
             {
-                return Some(());
+                return Some(OperatorShapes::Rebuild);
             }
         }
         let mut shapes = shape::Classes::new(
@@ -172,10 +177,12 @@ impl Graph {
             .copied()
             .filter(|(_, t)| carriers[*t].is_none());
         shapes.close_stream(edges, &self.spreads)?;
+        let initial = self.pending.len();
         if self.operators.iter().any(|d| d.2 == Arithmetic::Eq) {
             self.equality_bounds(&mut shapes, &carriers)?;
             self.select_equality(&shapes, &mut carriers);
         }
+        let reconnected = self.pending.len() != initial;
         self.pending.retain(|&(s, t)| {
             if let Some(op) = carriers[t]
                 && match shapes.head(s) {
@@ -189,7 +196,32 @@ impl Graph {
             }
             true
         });
-        Some(())
+        // The probe omits fixed any fields. Spreads can relay child
+        // equations, and Eq may reconnect bounds or change the filter.
+        // In those cases close the final stream in its original order.
+        if self.has_top
+            || !self.spreads.is_empty()
+            || reconnected
+            || self
+                .operators
+                .iter()
+                .any(|&(i, _, _)| carriers[i].is_none())
+        {
+            return Some(OperatorShapes::Rebuild);
+        }
+        // The final stream differs only by the retained carrier edges.
+        // Here later consumers observe heads and class equality, never
+        // which leaf happens to represent an equivalence class.
+        let retained = self
+            .pending
+            .iter()
+            .copied()
+            .filter(|&(_, t)| carriers[t].is_some());
+        Some(
+            shapes
+                .with_leaf_edges(retained)
+                .map_or(OperatorShapes::Rebuild, OperatorShapes::Closed),
+        )
     }
 
     pub(super) fn resolve_operators(&mut self) -> Option<bool> {
