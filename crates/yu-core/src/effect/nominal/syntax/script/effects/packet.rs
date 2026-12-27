@@ -17,12 +17,15 @@ pub(in super::super) struct Column {
 }
 
 #[derive(Clone, Copy)]
-enum ProductContext {
+enum ProductContext<'a, 'd> {
     Packet,
-    Annotation,
+    Alias,
+    Value,
+    Header(&'a Driver<'d>),
 }
 
 enum ColumnType {
+    Open(Option<String>, Box<[product::Collection]>),
     Headers,
     Range,
     Tags(Node),
@@ -37,16 +40,25 @@ impl Column {
         node: Node,
         optional: bool,
         types: &declarations::Scope,
-        context: ProductContext,
+        context: ProductContext<'_, '_>,
     ) -> Check<Self> {
-        let ordinary = matches!(context, ProductContext::Annotation);
+        let ordinary = !matches!(context, ProductContext::Packet);
         // A comma-free group describes the same value shape. Keep the
         // written node for runtime checks; packet signatures remain strict.
         let inner = ordinary
             .then(|| product::transparent_type_group(&node, false))
             .flatten();
         let shape = inner.as_ref().unwrap_or(&node);
-        let ty = if shape.first_child().is_none() && identifier(shape).is_ok_and(|s| s == "range") {
+        let ty = if matches!(context, ProductContext::Value | ProductContext::Header(_))
+            && let Some(name) = product::open_argument(shape)
+            && (name.is_none() || matches!(context, ProductContext::Header(_)))
+        {
+            ColumnType::Open(name, Box::default())
+        } else if let ProductContext::Header(d) = context
+            && let Some((path, name)) = d.open_collection(shape)
+        {
+            ColumnType::Open(name, path.into())
+        } else if shape.first_child().is_none() && identifier(shape).is_ok_and(|s| s == "range") {
             ColumnType::Range
         } else if ordinary
             && tokens(shape).map(|t| t.kind()).eq([K::Identifier])
@@ -58,7 +70,11 @@ impl Column {
         } else if ordinary && let Some(tags) = symbols::annotation(shape) {
             ColumnType::Tags(tags)
         } else if ordinary && let Some(group) = types.aliases.record(shape, false) {
-            ColumnType::Nested(Rc::new(Payload::product_in(&group, types, context)?))
+            ColumnType::Nested(Rc::new(Payload::product_in(
+                &group,
+                types,
+                ProductContext::Alias,
+            )?))
         } else if tokens(shape).next().is_none()
             && let Ok(group) = single(shape)
             && (group.kind() == K::NamedRecordType
@@ -74,6 +90,13 @@ impl Column {
             }
         };
         Ok(Self { node, ty, optional })
+    }
+
+    pub(in super::super) fn open(&self) -> Option<(Option<&str>, &[product::Collection])> {
+        match &self.ty {
+            ColumnType::Open(key, path) => Some((key.as_deref(), path)),
+            _ => None,
+        }
     }
 
     pub(in super::super) fn nested(&self) -> Option<&Payload> {
@@ -117,6 +140,8 @@ impl Column {
         caller: Option<&Env>,
     ) -> Check<Data> {
         match &self.ty {
+            ColumnType::Open(_, path) if path.is_empty() => Ok(value),
+            ColumnType::Open(_, path) => d.checked_collection(value, path, site),
             ColumnType::Tags(tags) => d.symbol_argument(value, tags, site, caller),
             ColumnType::Headers => d.http_headers(value, site).map(Data::Columns),
             ColumnType::Range => {
@@ -146,14 +171,14 @@ impl Column {
     }
 
     // An ordinary record can omit a key; the join will add a presence
-    // bit if another producer supplies it. A closed tag set has no
-    // canonical padding value and may be empty.
-    fn contains_tags(&self) -> bool {
+    // bit if another producer supplies it. Open fields and closed
+    // tag sets have no canonical padding value.
+    fn lacks_padding(&self) -> bool {
         match &self.ty {
-            ColumnType::Tags(_) => true,
+            ColumnType::Tags(_) | ColumnType::Open(..) => true,
             ColumnType::Nested(p) => match p.as_ref() {
-                Payload::Tuple(fields) => fields.iter().any(Column::contains_tags),
-                Payload::Record(fields) => fields.iter().any(|(_, t)| t.contains_tags()),
+                Payload::Tuple(fields) => fields.iter().any(Column::lacks_padding),
+                Payload::Record(fields) => fields.iter().any(|(_, t)| t.lacks_padding()),
                 _ => false,
             },
             _ => false,
@@ -307,11 +332,24 @@ impl Payload {
         Self::product_in(group, types, ProductContext::Packet)
     }
 
-    pub(in super::super) fn annotated_product(
+    pub(in super::super) fn alias_product(
         group: &Node,
         types: &declarations::Scope,
     ) -> Check<Self> {
-        Self::product_in(group, types, ProductContext::Annotation)
+        Self::product_in(group, types, ProductContext::Alias)
+    }
+
+    pub(in super::super) fn annotated_product(
+        group: &Node,
+        d: &Driver<'_>,
+        header: bool,
+    ) -> Check<Self> {
+        let context = if header {
+            ProductContext::Header(d)
+        } else {
+            ProductContext::Value
+        };
+        Self::product_in(group, d.types_at(group), context)
     }
 
     // Ordinary structurally typed values can have a zero-field record
@@ -319,7 +357,7 @@ impl Payload {
     fn product_in(
         group: &Node,
         types: &declarations::Scope,
-        context: ProductContext,
+        context: ProductContext<'_, '_>,
     ) -> Check<Self> {
         if group.kind() == K::NamedRecordType {
             let mut fields = group.children().collect::<Vec<_>>();
@@ -335,7 +373,7 @@ impl Payload {
         let fields = group.children().collect::<Vec<_>>();
         // Only an ordinary annotation admits a written singleton tuple.
         // The index-zero field remains a product, not its scalar member.
-        let singleton = matches!(context, ProductContext::Annotation)
+        let singleton = !matches!(context, ProductContext::Packet)
             && group.kind() == K::ParenthesizedTypeGroup
             && fields.len() == 1
             && product::comma(group);
@@ -353,7 +391,7 @@ impl Payload {
     fn tuple_in(
         fields: Vec<Node>,
         types: &declarations::Scope,
-        context: ProductContext,
+        context: ProductContext<'_, '_>,
     ) -> Check<Self> {
         let fields = fields
             .into_iter()
@@ -370,7 +408,7 @@ impl Payload {
         fields: Vec<Node>,
         kind: K,
         types: &declarations::Scope,
-        context: ProductContext,
+        context: ProductContext<'_, '_>,
     ) -> Check<Self> {
         let mut seen = std::collections::HashSet::new();
         let mut parts = Vec::with_capacity(fields.len());
@@ -625,9 +663,9 @@ impl Driver<'_> {
         arg: Data,
         group: &Node,
         site: &Node,
+        header: bool,
     ) -> Check<Data> {
-        let Payload::Record(fields) = Payload::annotated_product(group, self.types_at(group))?
-        else {
+        let Payload::Record(fields) = Payload::annotated_product(group, self, header)? else {
             return Err(unsupported(group));
         };
         self.record_view(arg, &fields, site, None)
@@ -665,7 +703,7 @@ impl Driver<'_> {
                         v
                     }
                 }
-                None if t.optional && t.contains_tags() => continue,
+                None if t.optional && t.lacks_padding() => continue,
                 None if t.optional => {
                     let pad = t.filler(self, false)?;
                     Data::optional(Data::literal(Value::Bit(false)), pad)

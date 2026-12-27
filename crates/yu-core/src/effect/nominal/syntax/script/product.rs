@@ -80,7 +80,7 @@ pub(super) fn value_variable(ty: &Node) -> Option<String> {
     super::super::acts::variable(ty).ok()
 }
 
-fn open_argument(item: &Node) -> Option<Option<String>> {
+pub(super) fn open_argument(item: &Node) -> Option<Option<String>> {
     if let Some(key) = parameter_variable(item) {
         return Some(Some(key));
     }
@@ -1034,11 +1034,8 @@ impl Driver<'_> {
                 // A formal is a demand in the caller's arrow. Bundled
                 // functions need not have a local initializer graph.
                 arg = arg.check_reference(base, site)?;
-            } else if !parameter
-                || first.kind() != K::IdentifierPattern
-                || parameter_variable(&ty).is_none()
-            {
-                arg = self.expect(arg, &ty, site)?;
+            } else {
+                arg = self.expect_in(arg, &ty, site, parameter)?;
             }
         }
         let whole = (!aliases.is_empty()).then(|| arg.clone());
@@ -1207,10 +1204,24 @@ impl Driver<'_> {
     }
 
     pub(super) fn expect(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
+        self.expect_in(arg, ty, site, false)
+    }
+
+    // §4.2. The arrow already binds the named leaves of its signature.
+    // Keep that scope through grouping and products, but never introduce
+    // a binder in a value ascription. Fixed siblings still convert.
+    pub(super) fn expect_in(
+        &mut self,
+        arg: Data,
+        ty: &Node,
+        site: &Node,
+        header: bool,
+    ) -> Check<Data> {
         // §4.2. A hole can also be one component of a tuple annotation.
         let green = ty.green();
         let bare = green.children().all(|c| c.into_node().is_none());
         if matches!(arg, Data::Never(_))
+            || (header && bare && parameter_variable(ty).is_some())
             || (bare
                 && spellings(&green)
                     .next()
@@ -1219,7 +1230,7 @@ impl Driver<'_> {
             return Ok(arg);
         }
         if let Data::Choice(i) = arg {
-            return self.each_member(i, site, |d, v| d.expect(v, ty, site));
+            return self.each_member(i, site, |d, v| d.expect_in(v, ty, site, header));
         }
         if !self.casts.is_empty()
             && self.casts.applied(self.boundary(site))
@@ -1245,7 +1256,10 @@ impl Driver<'_> {
         // A grouping does not change the value category. Unwrap before
         // choosing the list, variant or reference checks; tuples keep commas.
         if !bare && let Some(inner) = transparent_type_group(ty, false) {
-            return self.expect(arg, &inner, site);
+            return self.expect_in(arg, &inner, site, header);
+        }
+        if header && let Some((path, _)) = self.open_collection(ty) {
+            return self.checked_collection(arg, &path, site);
         }
         if let Some(declared) = self.types_at(ty).aliases.plain_at(ty) {
             // The position of the alias decides how a conversion is
@@ -1359,11 +1373,11 @@ impl Driver<'_> {
             .record(ty, false)
             .or_else(|| one(ty, K::NamedRecordType).ok())
         {
-            return self.annotated_record(arg, &group, site);
+            return self.annotated_record(arg, &group, site, header);
         }
         if let Data::Dense(value) = arg {
             if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
-                return self.expect_group(Data::Dense(value), &group, site);
+                return self.expect_group(Data::Dense(value), &group, site, header);
             }
             return self.expect_dense(value, ty, site);
         }
@@ -1421,7 +1435,7 @@ impl Driver<'_> {
             return self.demand_list(i, ty, site);
         }
         if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
-            return self.expect_group(arg, &group, site);
+            return self.expect_group(arg, &group, site, header);
         }
         if ty.children().next().is_some() {
             return Err(unsupported(ty));
@@ -1437,9 +1451,15 @@ impl Driver<'_> {
         arg.check_reference(base, site)
     }
 
-    pub(super) fn expect_group(&mut self, arg: Data, group: &Node, site: &Node) -> Check<Data> {
+    pub(super) fn expect_group(
+        &mut self,
+        arg: Data,
+        group: &Node,
+        site: &Node,
+        header: bool,
+    ) -> Check<Data> {
         if !comma(group) && group.children().count() == 1 {
-            return self.expect(arg, &single(group)?, site);
+            return self.expect_in(arg, &single(group)?, site, header);
         }
         let Data::Tuple(xs) = arg else {
             return Err(mismatch(site));
@@ -1450,7 +1470,7 @@ impl Driver<'_> {
         let xs = xs
             .iter()
             .zip(group.children())
-            .map(|(x, t)| self.expect(x.clone(), &t, site))
+            .map(|(x, t)| self.expect_in(x.clone(), &t, site, header))
             .collect::<Check<Vec<_>>>()?;
         Ok(Data::Tuple(xs.into()))
     }
@@ -1508,15 +1528,21 @@ impl Driver<'_> {
     }
 
     // An open return annotation whose row has already passed T3.
-    pub(super) fn checked_result(&mut self, arg: Data, ty: &Node, site: &Node) -> Check<Data> {
+    pub(super) fn checked_result(
+        &mut self,
+        arg: Data,
+        ty: &Node,
+        site: &Node,
+        header: bool,
+    ) -> Check<Data> {
         if matches!(arg, Data::Never(_)) || identifier(ty).as_deref() == Ok("_") {
             return Ok(arg);
         }
         if let Data::Choice(i) = arg {
-            return self.each_member(i, site, |d, v| d.checked_result(v, ty, site));
+            return self.each_member(i, site, |d, v| d.checked_result(v, ty, site, header));
         }
         if let Some(inner) = transparent_type_group(ty, true) {
-            return self.expect(arg, &inner, site);
+            return self.expect_in(arg, &inner, site, header);
         }
         if self.types_at(ty).aliases.linked_scalar_at(ty).is_some() {
             let arg = self.scalar_input(arg, site);
@@ -1525,7 +1551,7 @@ impl Driver<'_> {
         if let Some(record) =
             named_record_after_row(ty).or_else(|| self.types_at(ty).aliases.record(ty, true))
         {
-            return self.annotated_record(arg, &record, site);
+            return self.annotated_record(arg, &record, site, header);
         }
         if let Some(base) = self.reference_result_annotation(ty) {
             return self.expect_reference(arg, ty, base, site);
@@ -1541,7 +1567,7 @@ impl Driver<'_> {
         }
         if let Some(group) = ty.children().nth(1) {
             if group.kind() == K::ParenthesizedTypeGroup {
-                return self.expect_group(arg, &group, site);
+                return self.expect_group(arg, &group, site, header);
             }
             return if matches!(&arg, Data::Tuple(xs) if xs.is_empty()) {
                 Ok(arg)
@@ -1582,7 +1608,7 @@ impl Driver<'_> {
                 if matches!(source, NameSource::Bare(_))
                     && let Some(group) = aliases.record(ty, false)
                 {
-                    return self.annotated_record(arg, &group, site);
+                    return self.annotated_record(arg, &group, site, false);
                 }
                 let name = if let Some(name) = plain_identifier(ty) {
                     name

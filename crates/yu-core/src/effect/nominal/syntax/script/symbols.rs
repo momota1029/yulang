@@ -76,8 +76,7 @@ impl Driver<'_> {
         match parameter {
             Parameter::Value(tags) => self.symbol_argument(arg, &tags, site, Some(origin)),
             Parameter::Product(group) => {
-                let product =
-                    effects::packet::Payload::annotated_product(&group, self.types_at(&group))?;
+                let product = effects::packet::Payload::annotated_product(&group, self, true)?;
                 product.view(self, arg, site, Some(origin))
             }
             Parameter::List { ty, tags } => {

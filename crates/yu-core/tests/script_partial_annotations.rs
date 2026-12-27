@@ -86,7 +86,13 @@ pass 7"#;
 #[test]
 fn ordinary_ascriptions_do_not_introduce_parameter_binders() {
     let lib = Prelude::standard().unwrap();
-    for src in ["1 as 'a", "my value:'a=1", "our wrong(x:'a):'a=1"] {
+    for src in [
+        "1 as 'a",
+        "my value:'a=1",
+        "our wrong(x:'a):'a=1",
+        "(1,true) as ('a,_)",
+        "my value:{a:'a} = {a:1,}",
+    ] {
         assert!(lib.inspect_script(src.into()).is_err(), "{src}");
     }
 }
@@ -100,5 +106,146 @@ our f () = {my x:'a = give do; my y:'a = flag(do); (x,y)}
 f ()",
         &[("f", "() -> (int, bool)")],
         &["(3, true)"],
+    );
+}
+
+#[test]
+fn tuple_parameters_share_the_header_scope_and_reopen_per_call() {
+    check(
+        r#"our swap(p:('a,'b)) = (p.1,p.0)
+our pair(x:'a,p:('a,int)) = (x,p.0)
+our joined () = pair 1 (true,2)
+swap (1,"ok")
+swap (true,2)
+joined ()"#,
+        &[
+            ("swap", "('a, 'b) -> ('b, 'a)"),
+            ("pair", "'a -> ('a, int) -> ('a, 'a)"),
+            ("joined", "() -> (int | bool, int | bool)"),
+        ],
+        &[r#"("ok", 1)"#, "(2, true)", "(1, true)"],
+    );
+}
+
+#[test]
+fn record_parameters_share_names_but_each_hole_has_its_own_type() {
+    check(
+        r#"our pair(p:{x:'a,y:('a,_)},z:'a) = (p.x,p.y,z)
+our loose(p:{x:_,y:_}) = (p.x,p.y)
+our joined () = pair {x:1,y:(true,"hi")} 2
+joined ()
+loose {x:1,y:false,extra:0}"#,
+        &[
+            ("pair", "{x: 'a, y: ('a, 'b)} -> 'a -> ('a, ('a, 'b), 'a)"),
+            ("loose", "{x: 'a, y: 'b} -> ('a, 'b)"),
+            (
+                "joined",
+                "() -> (int | bool, (int | bool, str), int | bool)",
+            ),
+        ],
+        &[r#"(1, (true, "hi"), 2)"#, "(1, false)"],
+    );
+}
+
+#[test]
+fn collections_in_products_share_the_element_binder() {
+    check(
+        r#"our swap(p:(list 'a,'a)):('a,list 'a)=(p.1,p.0)
+our tagged(p:{xs:list 'a,y:opt 'a})=(p.y,p.xs)
+swap ([1,2],3)
+swap ([true],false)
+tagged {xs:[2],y:just 3}"#,
+        &[
+            ("swap", "(list 'a, 'a) -> ('a, list 'a)"),
+            ("tagged", "{xs: list 'a, y: opt 'a} -> (opt 'a, list 'a)"),
+        ],
+        &["(3, [1, 2])", "(false, [true])", "(opt::just 3, [2])"],
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "our bad(p:(list 'a,int)):'a = p.1",
+        "our bad(p:{xs:list 'a,y:int}):'a = p.y",
+        "our bad(p:(list 'a,'a)) = p\nbad (1,true)",
+        "our bad(p:{xs:list 'a,y:'a}) = p\nbad {xs:true,y:1}",
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn annotated_products_check_the_origins_of_returned_values() {
+    check(
+        r#"our first(p:('a,'b)):'a = p.0
+our pack(x:'a,y:'b):{pair:('b,'a)} = {pair:(y,x),}
+our unpack(p:{x:'a,y:'b}):('b,'a) = (p.y,p.x)
+first (true,1)
+pack 7 false
+unpack {x:"x",y:2}"#,
+        &[
+            ("first", "('a, any) -> 'a"),
+            ("pack", "'a -> 'b -> {pair: ('b, 'a)}"),
+            ("unpack", "{x: 'a, y: 'b} -> ('b, 'a)"),
+        ],
+        &["true", "{pair: (false, 7)}", r#"(2, "x")"#],
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "our wrong(p:('a,'b)):'a = p.1",
+        "our wrong(p:('a,'b)):int = p.0",
+        "our wrong(p:{x:'a,y:'b}):'a = p.y",
+        "our wrong(x:'a,y:'b):('a,'b) = (y,x)",
+        "our wrong(x:'a):{x:'a} = {x:1,}",
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn open_components_preserve_conversion_arity_and_field_requirements() {
+    check(
+        r#"our lift(x:'a):[] ('a,float) = (x,1)
+our force(x:[_] ('a,float),y:'a) = (x,y)
+our pick(p:{x:'a,y?:'a}) = p.x
+lift true
+force (1,2) false
+pick {x:3,}
+pick {x:true,y:2}"#,
+        &[
+            ("lift", "'a -> ('a, float)"),
+            (
+                "force",
+                "('a, float) ['r[_]] -> 'a -> ['r] (('a, float), 'a)",
+            ),
+            ("pick", "{x: 'a, y?: 'a} -> 'a"),
+        ],
+        &["(true, 1.0)", "((1, 2.0), false)", "3", "true"],
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "our same(p:('a,'a)) = p.0 == p.1\nsame (1,true)",
+        "our f(p:{x:'a,y:'a}) = p.x\nmy z:bool = f {x:true,y:1}",
+        "our f(p:('a,int)) = p.0\nf (true,false)",
+        "our f(p:{x:'a,y:int}) = p.x\nf {x:1,y:false}",
+        "our f(p:{x:'a,y:int}) = p.x\nf {x:1,}",
+        "our f(x:'a):[] ('a,float) = {say 3; (x,1)}",
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+    let src = "our f(p:('a,'b)) = p.0\nf (1,)";
+    assert_eq!(
+        lib.compile_script(src.into()).err().unwrap().cause,
+        Cause::Arity
     );
 }

@@ -9,10 +9,11 @@ pub(super) fn annotate(
     g: &mut Graph,
     id: Id,
     group: Node,
-    input: bool,
+    site: ValueSite,
     variables: &mut HashMap<String, Id>,
 ) -> Option<()> {
-    let signature = effects::packet::Payload::annotated_product(&group, d.types_at(&group)).ok()?;
+    let input = site.input();
+    let signature = effects::packet::Payload::annotated_product(&group, d, site.header()).ok()?;
     // Share the enclosing declaration's variables across all tagged
     // fields and both views, even when no field is projected.
     let mut callbacks = Callbacks {
@@ -439,7 +440,17 @@ fn columns(
         if col.optional {
             g.optional.entry(id).or_default().insert(key.clone());
         }
-        let item = if col.headers() {
+        let item = if let Some((key, path)) = col.open() {
+            let input = provided || matches!(mode, Mode::Annotation { input: true });
+            let leaf = g.header_variable(&mut callbacks.values, key.map(str::to_owned), input)?;
+            if path.is_empty() {
+                leaf
+            } else {
+                let port = g.port();
+                data_fields::bind_collection(d, g, port, path, leaf, provided)?;
+                port
+            }
+        } else if col.headers() {
             let name = leaf(
                 g,
                 super::super::Payload::Scalar(Bound::scalar(Base::Str)),

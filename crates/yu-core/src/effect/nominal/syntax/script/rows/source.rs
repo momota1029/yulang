@@ -510,7 +510,9 @@ fn solve_component(
                 Err(e) => return Some(Err(e)),
             }
         } else {
-            let mut variables = HashMap::new();
+            let signature = g.product_binders(d, f);
+            let signed = signature.is_some();
+            let mut variables = signature.unwrap_or_default();
             let mut args = Vec::new();
             if let Some(receiver) = &f.receiver {
                 let id = if receiver.owner == text::STR_REF {
@@ -592,11 +594,11 @@ fn solve_component(
                 if let Some(record) = syntax::named_record_after_row(ty)
                     .or_else(|| d.types_at(ty).aliases.record(ty, true))
                 {
-                    products::annotate(d, g, result, record, false, &mut variables)?;
+                    products::annotate(d, g, result, record, ValueSite::Result, &mut variables)?;
                 } else if let Some(base) = d.reference_result_annotation(ty) {
                     annotate_reference_value(g, result, ty, Some(base));
                 } else {
-                    annotate_value_with_result(d, g, result, ty, false, true, &mut variables)?;
+                    annotate_scoped(d, g, result, ty, ValueSite::Result, &mut variables)?;
                 }
             }
             if f.result.is_none() {
@@ -606,6 +608,9 @@ fn solve_component(
             for (input, stage) in args.into_iter().rev() {
                 let latent = if stage == now { returned } else { stage };
                 root = g.arrow(input, root, latent);
+            }
+            if signed {
+                g.signed_product(root);
             }
             (root, result)
         };
@@ -875,7 +880,7 @@ fn bind_parameter(
                     } else if head.kind() == K::ListPattern && primitive(d, ty).is_some() {
                         return Some(Err(super::super::mismatch(ty)));
                     } else {
-                        annotate_value(d, g, id, ty, true)?;
+                        annotate_scoped(d, g, id, ty, ValueSite::Parameter, variables)?;
                     }
                 }
                 if *optional_record {
@@ -1009,20 +1014,65 @@ fn annotate_reference_value(g: &mut Graph, id: Id, ty: &Node, base: Option<Base>
 }
 
 fn annotate_value(d: &Driver<'_>, g: &mut Graph, id: Id, ty: &Node, input: bool) -> Option<()> {
-    annotate_value_with_result(d, g, id, ty, input, false, &mut HashMap::new())
+    annotate_scoped(
+        d,
+        g,
+        id,
+        ty,
+        ValueSite::Ordinary(input),
+        &mut HashMap::new(),
+    )
 }
 
-fn annotate_value_with_result(
+#[derive(Clone, Copy)]
+enum ValueSite {
+    Ordinary(bool),
+    Parameter,
+    Result,
+    ResultPart,
+}
+
+impl ValueSite {
+    fn input(self) -> bool {
+        matches!(self, Self::Parameter | Self::Ordinary(true))
+    }
+
+    fn header(self) -> bool {
+        !matches!(self, Self::Ordinary(_))
+    }
+
+    fn component(self) -> Self {
+        match self {
+            Self::Result => Self::ResultPart,
+            other => other,
+        }
+    }
+}
+
+fn annotate_scoped(
     d: &Driver<'_>,
     g: &mut Graph,
     id: Id,
     ty: &Node,
-    input: bool,
-    named_result: bool,
+    site: ValueSite,
     variables: &mut HashMap<String, Id>,
 ) -> Option<()> {
+    let input = site.input();
+    if site.header()
+        && let Some(key) = syntax::value_variable(ty)
+    {
+        let value = g.header_variable(variables, Some(key), input)?;
+        g.bind_named_value(id, value);
+        return Some(());
+    }
+    if site.header()
+        && let Some((path, key)) = d.open_collection(ty)
+    {
+        let leaf = g.header_variable(variables, key, input)?;
+        return data_fields::bind_collection(d, g, id, &path, leaf, input);
+    }
     if let Some(declared) = d.types_at(ty).aliases.plain_at(ty) {
-        return annotate_value_with_result(d, g, id, &declared, input, named_result, variables);
+        return annotate_scoped(d, g, id, &declared, site, variables);
     }
     if let Some(tags) = super::super::symbols::annotation(ty) {
         return symbols::annotate(d, g, id, &tags, variables, input);
@@ -1057,20 +1107,12 @@ fn annotate_value_with_result(
         } else if !syntax::comma(&group) && group.children().count() == 1 {
             // A grouping does not introduce a different final-result
             // value. Only tuple components below have their own ports.
-            annotate_value_with_result(
-                d,
-                g,
-                id,
-                &group.first_child()?,
-                input,
-                named_result,
-                variables,
-            )?;
+            annotate_scoped(d, g, id, &group.first_child()?, site, variables)?;
         } else {
             let mut items = Product::new();
             for (index, component) in group.children().enumerate() {
                 let port = g.port();
-                annotate_value_with_result(d, g, port, &component, input, false, variables)?;
+                annotate_scoped(d, g, port, &component, site.component(), variables)?;
                 items.insert(Field::Index(index), port);
             }
             // An annotation demands all indices, including on a parameter
@@ -1104,7 +1146,7 @@ fn annotate_value_with_result(
         .record(ty, false)
         .or_else(|| one(ty, K::NamedRecordType).ok())
     {
-        products::annotate(d, g, id, group, input, variables)?;
+        products::annotate(d, g, id, group, site, variables)?;
     } else if ty.first_child().is_none()
         && type_name == Some("range")
         && d.lib.standard_entry
@@ -1257,7 +1299,7 @@ fn annotate_value_with_result(
         // Nested and recursive fields do not fit the scalar-only closed_structure
         // path. Their storage constrains the caller even without casts.
         g.annotate_structure(d, id, &term)?;
-    } else if named_result && explicit_bottom_result(d, ty) {
+    } else if matches!(site, ValueSite::Result) && explicit_bottom_result(d, ty) {
         // §4.1. Only after ordinary alias and nominal resolution, put
         // the written bottom cap on the final result. The absence of
         // an annotation still has no upper bound; latent rows are unchanged.
@@ -1350,12 +1392,7 @@ fn annotate_parameter(
             Err(e) if matches!(e.cause, Cause::Unsupported(_)) => return None,
             Err(e) => return Some(Err(e)),
         };
-        if let Some(key) = syntax::value_variable(ty) {
-            let shared = *variables.entry(key).or_insert_with(|| g.port());
-            g.bind_named_value(id, shared);
-        } else {
-            annotate_value(d, g, id, ty, true)?;
-        }
+        annotate_scoped(d, g, id, ty, ValueSite::Parameter, variables)?;
         let r = g.row();
         g.computations.insert(id, r);
         g.grants.insert(r, grant);
@@ -1367,12 +1404,6 @@ fn annotate_parameter(
         };
         g.bind_list(id, center, true);
         g.set_container(id, ty);
-    } else if let Some((path, key)) = d.open_collection(ty) {
-        let leaf = match key {
-            Some(name) => *variables.entry(name).or_insert_with(|| g.port()),
-            None => g.port(),
-        };
-        data_fields::bind_collection(d, g, id, &path, leaf, true)?;
     } else if let Some((row, base)) = d.reference_annotation(ty) {
         let (_, latent) = g.annotate_reference(id, Some(base));
         if let Some(row) = row {
@@ -1385,7 +1416,7 @@ fn annotate_parameter(
     } else if let Some(structure) = d.open_structure(ty) {
         annotate_structure(g, id, structure, variables);
     } else {
-        annotate_value_with_result(d, g, id, ty, true, false, variables)?;
+        annotate_scoped(d, g, id, ty, ValueSite::Parameter, variables)?;
     }
     Some(Ok(()))
 }

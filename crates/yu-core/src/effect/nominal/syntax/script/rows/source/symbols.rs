@@ -73,7 +73,7 @@ fn payload_port(
         };
         data_fields::bind_collection(d, g, id, &path, leaf, input)?;
     } else {
-        annotate_value_with_result(d, g, id, ty, input, false, vars)?;
+        annotate_scoped(d, g, id, ty, ValueSite::Ordinary(input), vars)?;
     }
     Some(id)
 }
