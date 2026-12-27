@@ -276,16 +276,15 @@ impl Driver<'_> {
         }
         // §3b.1. A binding or wildcard can be the only pattern, so
         // there need not be a list or record pattern to select this path.
-        // Only scalar and tagged subjects need the special dispatch below.
+        // Require a known representation. A heterogeneous Choice still
+        // needs a use that checks each of its alternatives separately.
         if case.label.is_none()
-            && !matches!(
-                subject,
-                Data::Scalar(..)
-                    | Data::Inferred(..)
-                    | Data::Never(_)
-                    | Data::Variant(..)
-                    | Data::Symbol(..)
-            )
+            && (subject.is_sequence()
+                || subject.callable()
+                || matches!(
+                    subject,
+                    Data::Tuple(_) | Data::Record(..) | Data::Range(_) | Data::ListView(_)
+                ))
         {
             return self.caller_case(env, subject, &case.block, false);
         }
