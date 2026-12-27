@@ -157,29 +157,34 @@ enum Delimiter {
 
 type Frame = (Delimiter, Mask, Arc<[usize]>);
 
-// An ordinary call inherits all installed delimiters. Keep this operation
-// constant time even for a long handler stack. Only a change of the stack
-// or a change of grants needs a private copy.
-#[derive(Default, Clone)]
-struct Frames(Option<Rc<Vec<Frame>>>);
+// A call inherits the installed delimiters and the producer's guards.
+// Share each stack independently until an entry is added or changed.
+#[derive(Clone)]
+struct SharedStack<T>(Option<Rc<Vec<T>>>);
 
-impl Frames {
-    fn edit(&mut self) -> &mut Vec<Frame> {
+impl<T> Default for SharedStack<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T: Clone> SharedStack<T> {
+    fn edit(&mut self) -> &mut Vec<T> {
         Rc::make_mut(self.0.get_or_insert_with(Default::default))
     }
 }
 
-impl std::ops::Deref for Frames {
-    type Target = [Frame];
+impl<T> std::ops::Deref for SharedStack<T> {
+    type Target = [T];
 
-    fn deref(&self) -> &[Frame] {
+    fn deref(&self) -> &[T] {
         self.0.as_deref().map_or(&[], Vec::as_slice)
     }
 }
 
-impl<'a> IntoIterator for &'a Frames {
-    type Item = &'a Frame;
-    type IntoIter = std::slice::Iter<'a, Frame>;
+impl<'a, T> IntoIterator for &'a SharedStack<T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
@@ -190,11 +195,11 @@ impl<'a> IntoIterator for &'a Frames {
 pub(in super::super) struct Visibility {
     // Each delimiter remembers which parameter boundaries surrounded
     // its installation. A closure can re-enter those boundaries later.
-    frames: Frames,
+    frames: SharedStack<Frame>,
     scopes: Arc<[usize]>,
     // Parameters crossed by the producer of a request. These are
     // independent of the scopes surrounding a newly installed handler.
-    guards: Vec<(usize, Mask)>,
+    guards: SharedStack<(usize, Mask)>,
     // A higher-order argument can cross back to the caller while the
     // callback producing it still cannot see the caller's new handlers.
     suspended: Option<Rc<Suspended>>,
@@ -314,7 +319,7 @@ impl Visibility {
                 *mask = meet(mask, grant);
             }
         }
-        self.guards.push((at, grant.clone()));
+        self.guards.edit().push((at, grant.clone()));
     }
 
     pub(super) fn pop(&mut self, owner: usize) {
@@ -352,10 +357,10 @@ impl Visibility {
             .find_map(|(id, parent, op)| (parent == mark.parent && op == mark.op).then_some(id))
     }
 
-    pub(in super::super) fn enter_condition(&mut self, label: usize, parent: u64) {
+    pub(in super::super) fn enter_condition(&mut self, label: usize, parent: u64, glob: &Mask) {
         self.frames.edit().push((
             Delimiter::Condition(label, parent),
-            Rc::new(Permission::Glob),
+            glob.clone(),
             self.scopes.clone(),
         ));
     }
@@ -504,7 +509,7 @@ impl Window {
         let mut result = self.origin.clone();
         result.scopes.clone_from(&caller.scopes);
         if caller.scopes.contains(&self.at) {
-            result.guards.push((self.at, self.grant.clone()));
+            result.guards.edit().push((self.at, self.grant.clone()));
         }
         for (id, mask, installed) in &caller.frames {
             if result.frames.iter().any(|(prior, _, _)| prior == id) {
@@ -2019,6 +2024,21 @@ fn inherited_frames_detach_only_on_change() {
     assert!(caller.admits(3, 0) && !caller.admits(5, 0));
     caller.pop(3);
     assert!(callee.admits(3, 0) && !caller.admits(3, 0));
+}
+
+#[test]
+fn inherited_guards_do_not_follow_a_new_crossing() {
+    let mut caller = Visibility::default();
+    caller.push(3);
+    caller.cross_action(3, 1, &Rc::new(Permission::Only(vec![7])));
+    let mut callee = caller.clone();
+    assert!(std::ptr::eq(&caller.guards[0], &callee.guards[0]));
+    callee.cross_action(3, 2, &Rc::new(Permission::Hidden));
+    assert!(caller.admits(3, 7));
+    assert!(!callee.admits(3, 7));
+    assert!(caller.protection(7).is_empty());
+    assert_eq!(&*callee.protection(7), &[2]);
+    assert_eq!(&*callee.protection(8), &[1, 2]);
 }
 
 #[test]

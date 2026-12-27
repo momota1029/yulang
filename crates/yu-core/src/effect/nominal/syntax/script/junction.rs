@@ -1,11 +1,14 @@
 //! §5.9. Explicit calls use the library handler. Condition boundaries
 //! specialize its ordered resumptions to the VM's choice stack.
 use super::*;
+use crate::effect::call::Permission;
 
 #[derive(Clone)]
 pub(super) struct Family {
     parent: u64,
     handler: Rc<effects::Template>,
+    // The initial permission is the same for every fresh boundary.
+    glob: Rc<Permission>,
     mixed: bool,
     operations: [usize; 3],
     pub keys: [(u64, u64); 3],
@@ -71,6 +74,7 @@ impl Family {
         Ok(Self {
             parent,
             handler,
+            glob: Rc::new(Permission::Glob),
             mixed: false,
             operations: [or, and, ret],
             keys,
@@ -215,7 +219,7 @@ impl Driver<'_> {
         let first = self.cells.len();
         let outer = env.condition.replace(id);
         if let Some(family) = &self.junction {
-            env.visible.enter_condition(id, family.parent);
+            env.visible.enter_condition(id, family.parent, &family.glob);
         }
         self.conditions.push(Boundary {
             id,
