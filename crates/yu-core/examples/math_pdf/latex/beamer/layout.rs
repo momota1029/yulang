@@ -6,6 +6,7 @@ enum MathFace {
     Sans,
     LuaSans,
     Serif,
+    Termes,
     Professional,
     NewTx,
 }
@@ -137,6 +138,7 @@ impl Layout {
                     }
                     Some((_, "sansmath")) => MathFace::Sans,
                     Some((_, "serifmath")) => MathFace::Serif,
+                    Some((_, "termes")) => MathFace::Termes,
                     Some((_, "newtx")) => MathFace::NewTx,
                     // The stock theme uses the flowing compositor for
                     // tables. Its text is sans, its formulae are still CM.
@@ -167,9 +169,19 @@ impl Layout {
         self.math == Some(MathFace::LuaSans)
     }
 
+    pub(super) fn termes(self) -> bool {
+        self.math == Some(MathFace::Termes)
+    }
+
     pub(super) fn math_setup(self, xelatex: bool) -> &'static str {
         match self.math {
-            Some(MathFace::Serif) => r"\usefonttheme[onlymath]{serif}",
+            Some(MathFace::Termes) if xelatex => {
+                r"\IfFontExistsTF{texgyretermes-regular.otf}
+  {\setmainfont[BoldFont=texgyretermes-bold.otf,ItalicFont=texgyretermes-italic.otf,
+    BoldItalicFont=texgyretermes-bolditalic.otf]{texgyretermes-regular.otf}}{}
+\usefonttheme[onlymath]{serif}"
+            }
+            Some(MathFace::Serif | MathFace::Termes) => r"\usefonttheme[onlymath]{serif}",
             Some(MathFace::Professional) => r"\usefonttheme{professionalfonts}",
             Some(MathFace::NewTx) => {
                 r"\IfFileExists{newtxmath.sty}{\usefonttheme{professionalfonts}\usepackage{newtxmath}}{}"

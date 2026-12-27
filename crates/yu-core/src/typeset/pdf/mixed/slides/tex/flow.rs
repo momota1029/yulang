@@ -7,25 +7,31 @@ mod tabular;
 pub(super) struct Setting {
     pub(super) top: u32,
     pub(super) bottom: u32,
+    foot_rule: Option<u32>,
     measure: Option<u32>,
     fill: u16,
     total: u16,
     before: i32,
+    before_shrink: u32,
     align: char,
     pub(super) side: char,
     pub(super) bibliography: Option<u16>,
     class: u32,
     pub(super) cm_sans: bool,
+    pub(super) heros: bool,
     column: Option<Column>,
     new_paragraph: bool,
     cover_box: bool,
     pub(super) explicit_label: bool,
     pub(super) short_display: bool,
     spacing: Spacing,
-    pub(super) rounded: Option<Rounded>,
+    pub(super) color_box: Option<ColorBox>,
+    box_tail: u64,
 }
 #[derive(Clone, Copy, PartialEq)]
-pub(super) struct Rounded {
+pub(super) struct ColorBox {
+    pub(super) square: bool,
+    normal_title: bool,
     pub(super) upper: [u8; 3],
     pub(super) lower: [u8; 3],
     pub(super) unlabelled: bool,
@@ -135,12 +141,17 @@ impl Setting {
         } else {
             None
         };
+        let has_rule = args.peek() == Some(&"rule");
+        if has_rule {
+            args.next();
+        }
         let mut number = || {
             args.next()
                 .and_then(|s| s.parse::<u32>().ok())
                 .filter(|&n| n <= 2_000_000)
                 .ok_or("invalid slide body extent")
         };
+        let foot_rule = has_rule.then(&mut number).transpose()?;
         let top = number()?;
         let bottom = number()?;
         let align = args
@@ -161,14 +172,28 @@ impl Setting {
         let before = args
             .next()
             .and_then(|s| s.parse::<i32>().ok())
-            .filter(|n| n.unsigned_abs() <= 64000)
+            .filter(|&n| (-64000..=em(sheet.1) as i32).contains(&n))
             .ok_or("invalid slide gap")?;
         let side = args
             .next()
             .filter(|k| {
                 matches!(
                     *k,
-                    "l" | "c" | "r" | "m" | "e" | "h" | "p" | "H" | "P" | "w" | "y" | "v" | "d"
+                    "l" | "c"
+                        | "r"
+                        | "m"
+                        | "e"
+                        | "h"
+                        | "p"
+                        | "H"
+                        | "P"
+                        | "T"
+                        | "N"
+                        | "B"
+                        | "w"
+                        | "y"
+                        | "v"
+                        | "d"
                 )
             })
             .and_then(|s| s.chars().next())
@@ -183,11 +208,11 @@ impl Setting {
         } else {
             None
         };
-        let rounded = if side.is_ascii_uppercase() {
+        let color_box = if side.is_ascii_uppercase() {
             let mut color = || {
                 args.next()
                     .and_then(|s| s.parse::<u8>().ok())
-                    .ok_or("invalid rounded block color")
+                    .ok_or("invalid block color")
             };
             let upper = [color()?, color()?, color()?];
             let lower = [color()?, color()?, color()?];
@@ -195,14 +220,16 @@ impl Setting {
                 args.next()
                     .and_then(|s| s.parse::<u32>().ok())
                     .filter(|&n| n <= edge)
-                    .ok_or("invalid rounded block measure")
+                    .ok_or("invalid block measure")
             };
             let left = dim()?;
             let width = dim()?;
             if left + width > edge || width < 10000 {
                 return Err("block outside Beamer sheet".into());
             }
-            Some(Rounded {
+            Some(ColorBox {
+                square: matches!(side, 'T' | 'N' | 'B'),
+                normal_title: side == 'N',
                 upper,
                 lower,
                 unlabelled: false,
@@ -212,7 +239,11 @@ impl Setting {
         } else {
             None
         };
-        let side = side.to_ascii_lowercase();
+        let side = match side {
+            'T' | 'N' => 'h',
+            'B' => 'p',
+            other => other.to_ascii_lowercase(),
+        };
         if !matches!(class, 8000 | 9000 | 10000 | 11000 | 12000) || top + 10000 >= bottom {
             return Err("invalid slide text area".into());
         }
@@ -235,6 +266,17 @@ impl Setting {
         if explicit_label {
             key = args.next();
         }
+        let before_shrink = if key == Some("minus") {
+            let shrink = args
+                .next()
+                .and_then(|s| s.parse::<u32>().ok())
+                .filter(|&n| n <= 64000)
+                .ok_or("invalid slide skip shrink")?;
+            key = args.next();
+            shrink
+        } else {
+            0
+        };
         let column = if let Some(key) = key {
             let (key, before) = if key == "column-skip" {
                 let skip = args
@@ -286,21 +328,25 @@ impl Setting {
         Ok(Self {
             top,
             bottom,
+            foot_rule,
             measure,
             fill,
             total,
             align,
             before,
+            before_shrink,
             side,
             class: class as u32,
             bibliography,
             cm_sans: false,
+            heros: false,
             column,
             new_paragraph,
             cover_box,
             explicit_label,
             short_display: false,
-            rounded,
+            color_box,
+            box_tail: 0,
             spacing,
         })
     }
@@ -334,6 +380,9 @@ impl Setting {
     }
     pub(super) fn sizes(&self, p: &Paragraph) -> (i32, i32) {
         if self.side == 'h' {
+            if self.color_box.is_some_and(|b| b.normal_title) {
+                return self.font(self.class as i32);
+            }
             // \usebeamerfont*{block title} selects \large inside the
             // title box. Its outer paragraph uses the surrounding size.
             let title = match self.class {
@@ -409,7 +458,38 @@ impl Setting {
         2. * f32::from(self.spacing.depth.max(1))
     }
     fn ex_ratio(self) -> f64 {
-        if self.cm_sans { 4. / 9. } else { 0.52832 }
+        if self.heros {
+            0.524
+        } else if self.cm_sans {
+            4. / 9.
+        } else {
+            0.52832
+        }
+    }
+    fn square_inset(self) -> Option<u64> {
+        self.color_box
+            .filter(|b| b.square)
+            .map(|_| (750. * self.ex_ratio() * f64::from(self.quad()) * PT).round() as u64)
+    }
+    // Beamer evaluates colsep* when opening and again when closing
+    // the \vbox. The latter ex is measured in the title's own face.
+    pub(super) fn title_padding(&mut self, p: &Paragraph) {
+        if self.side == 'h'
+            && let Some(top) = self.square_inset()
+        {
+            let bold = p
+                .runs
+                .iter()
+                .find(|r| matches!(r.content, super::Content::Text))
+                .is_some_and(|r| r.face == 1);
+            let ex = match (bold, self.heros, self.cm_sans) {
+                (true, true, _) => 0.540,
+                (true, _, true) => 0.458,
+                _ => self.ex_ratio(),
+            };
+            let bottom = (0.75 * f64::from(self.sizes(p).0) * ex * PT).round() as u64;
+            self.box_tail = bottom.saturating_sub(top);
+        }
     }
     pub(super) fn quad(self) -> f32 {
         if self.class == 11000 {
@@ -476,6 +556,19 @@ fn display_skips_track_the_class_even_when_the_baseline_is_the_same() {
     assert_eq!(display_gap(11000, 11955, true), (5978, 2989));
     assert_eq!(display_gap(11000, 17933, true), (6476, 2989));
     assert_eq!(display_gap(11000, 17933, false), (10959, 5978));
+}
+
+#[test]
+fn text_height_and_foot_rule_limit_stay_separate() {
+    let read =
+        |spec: &str| Setting::read(&mut spec.split_whitespace(), 10000, (453.5433, 255.1181));
+    let flow = read("width 410000 rule 244020 43000 236960 t 0 0 178583 l").unwrap();
+    assert_eq!(flow.before, 178583);
+    assert_eq!(flow.bottom, 236960);
+    assert_eq!(flow.foot_rule, Some(244020));
+    assert!(read("43000 236960 t 0 0 255119 l").is_err());
+    assert!(read("43000 236960 t 0 0 -64001 l").is_err());
+    assert!(read("rule bogus 43000 236960 t 0 0 0 l").is_err());
 }
 
 #[test]
@@ -588,6 +681,7 @@ impl Cursor {
             spacing.depth
         };
         let mut before = 0;
+        self.shrink += u64::from(flow.before_shrink);
         let mut skip = i64::from(flow.before) + std::mem::take(&mut self.initial);
         // The following parent item already carries its own itemsep.
         if self.level > level && !item {
@@ -658,7 +752,10 @@ impl Cursor {
         // parsep instead, already included in the item spacing.
         // A display at frame start opens an empty paragraph. Following
         // text resumes the existing paragraph and does not add parskip.
-        let starts_paragraph = self.side == '\0'
+        let inset = flow.square_inset();
+        let color_body = inset.is_some() && flow.side == 'p' && self.side == 'h';
+        let starts_paragraph = color_body
+            || self.side == '\0'
             || flow.new_paragraph
             || !p.display_math && flow.side != 'd' && self.below_display.is_none();
         if starts_paragraph
@@ -686,10 +783,19 @@ impl Cursor {
             lead = lead.min(normal);
         }
         if flow.side == 'h' {
+            // The default block template inserts \medskipamount
+            // (6pt minus 2pt) above and \smallskipamount below.
             before += 5978;
+            self.shrink += 1993;
         }
         let mut height = up;
-        if flow.side == 'p' && self.side == 'h' {
+        if color_body {
+            // In the default template two adjacent backgrounds overlap
+            // by .5pt. The body's -.75ex and top colsep* cancel, with a
+            // zero-depth vbox starting a new baseline grid.
+            before += (self.depth + inset.unwrap()).saturating_sub(498);
+            self.depth = 0;
+        } else if flow.side == 'p' && self.side == 'h' {
             // Default block body's leading empty box has a -.25ex skip.
             height = (lead as f64 - f64::from(p.composition.quad) * 0.25 * flow.ex_ratio() * 1000.)
                 .round()
@@ -750,9 +856,19 @@ impl Cursor {
                 self.depth.max(normal * 3 / 10)
             };
             reference + normal / 2 + height
-        } else if flow.rounded.is_some() && flow.side == 'h' {
+        } else if let Some(inset) = inset
+            && flow.side == 'h'
+        {
+            self.depth + 996 + inset + up
+        } else if color_body {
+            if self.depth + height > lead {
+                self.depth + height + 996
+            } else {
+                lead
+            }
+        } else if flow.color_box.is_some() && flow.side == 'h' {
             self.depth + 996 + 4000 + up
-        } else if flow.rounded.is_some() && flow.side == 'p' && self.side == 'h' {
+        } else if flow.color_box.is_some() && flow.side == 'p' && self.side == 'h' {
             // A zero-width heading has no 6pt transition or -.5pt
             // adjustment. Its blank 1.5pt top is filled by the body.
             let gap = if self.empty_heading { 996 } else { 6476 };
@@ -769,7 +885,7 @@ impl Cursor {
         self.base = (self.base + advance + before).saturating_add_signed(skip);
         p.slide_format.as_mut().unwrap().baseline = self.base.min(u32::MAX as u64) as u32;
         self.depth = depth;
-        let rounded = flow.rounded.is_some() && flow.side == 'p';
+        let rounded = flow.color_box.is_some_and(|b| !b.square) && flow.side == 'p';
         self.after_shrink = if level > 0 {
             u64::from(spacing.shrink[2])
         } else if center {
@@ -839,6 +955,32 @@ impl Cursor {
                 next_pitch,
             );
             self.base += r.extra;
+            // Close the colour box only after its last wrapped line.
+            // Its trailing display glue and padding belong to its height.
+            let style = setting(&ps[r.paragraph]);
+            if style.side == 'h' && rows.get(idx + 1).is_none_or(|n| n.paragraph != r.paragraph) {
+                self.base += style.box_tail;
+            }
+            if style.side == 'p'
+                && let Some(inset) = style.square_inset()
+                && rows.get(idx + 1).is_none_or(|next| {
+                    let next = setting(&ps[next.paragraph]);
+                    next.side != 'p' || next.color_box != style.color_box
+                })
+            {
+                let below = self.below_display.take().map_or(0, |(n, _)| n);
+                self.base += std::mem::take(&mut self.depth) + below + inset;
+                self.after = 2989;
+                self.after_shrink = 996;
+                ps[r.paragraph]
+                    .slide_format
+                    .as_mut()
+                    .unwrap()
+                    .flow
+                    .as_mut()
+                    .unwrap()
+                    .box_tail = below;
+            }
             if let Some(v) = shrink.get_mut(r.paragraph) {
                 *v = self.shrink;
             }
@@ -946,6 +1088,10 @@ pub(super) fn stack(
     let top = u64::from(first.top);
     let flowing = ps[0].slide_breaks.is_some();
     let bottom = u64::from(first.bottom).min((height * 1000.).round() as u64);
+    // TeX can report an overfull frame even though the last line fits
+    // above the footline. Keep its original type size when the divider
+    // gives us an explicit ink boundary. Stretch still uses the text box.
+    let edge = u64::from(first.foot_rule.unwrap_or(first.bottom)).min(em(height));
     // beamerbaseframe.sty begins the frame with a negative parskip,
     // including when the first box is a set of columns.
     let start = top + if first.align == 't' { 5669 } else { 0 };
@@ -983,7 +1129,7 @@ pub(super) fn stack(
             layout.append(ps, &rows[pos..end], &mut shrink);
             pos = end;
         }
-        if !flowing && layout.base > bottom + layout.shrink {
+        if !flowing && layout.base > edge + layout.shrink {
             return false;
         }
     }
@@ -1002,7 +1148,7 @@ pub(super) fn stack(
     // A trailing list/center skip can run out of the frame without
     // moving any ink. TeX clamps the finite glue ratio to one in this
     // case. Only rescale if the actual last box would cross the boundary.
-    if layout.base + layout.depth > bottom + layout.shrink {
+    if layout.base + layout.depth > edge + layout.shrink {
         return false;
     }
     let excess = used.saturating_sub(bottom).min(capacity);
@@ -1046,7 +1192,7 @@ fn layers(ps: &mut [Paragraph], rows: &[Row], sheet_width: f32) {
         let r = &rows[start];
         let index = r.paragraph;
         let f = setting(&ps[index]);
-        let Some(block) = f.rounded else {
+        let Some(block) = f.color_box else {
             start += 1;
             last = None;
             blank = None;
@@ -1057,7 +1203,7 @@ fn layers(ps: &mut [Paragraph], rows: &[Row], sheet_width: f32) {
         let mut para = start;
         while end < rows.len() {
             let q = setting(&ps[rows[end].paragraph]);
-            if q.rounded != Some(block) || q.side != f.side || q.column != f.column {
+            if q.color_box != Some(block) || q.side != f.side || q.column != f.column {
                 break;
             }
             if rows[end].paragraph != rows[para].paragraph {
@@ -1078,7 +1224,14 @@ fn layers(ps: &mut [Paragraph], rows: &[Row], sheet_width: f32) {
             start = end;
             continue;
         }
-        let top = if header {
+        let inset = f.square_inset();
+        let top = if let Some(pad) = inset {
+            if header {
+                first.saturating_sub(up + pad)
+            } else {
+                last.unwrap_or_else(|| first.saturating_sub(up + pad))
+            }
+        } else if header {
             blank = None;
             first.saturating_sub(up + 3000)
         } else if let Some(top) = blank.take() {
@@ -1087,7 +1240,7 @@ fn layers(ps: &mut [Paragraph], rows: &[Row], sheet_width: f32) {
                 .flow
                 .as_mut()
                 .unwrap()
-                .rounded
+                .color_box
                 .as_mut()
                 .unwrap()
                 .unlabelled = true;
@@ -1095,7 +1248,9 @@ fn layers(ps: &mut [Paragraph], rows: &[Row], sheet_width: f32) {
         } else {
             last.unwrap_or_else(|| first.saturating_sub(up + 1993))
         };
-        let bottom = if header {
+        let bottom = if let Some(pad) = inset {
+            base + down + pad + setting(&ps[row.paragraph]).box_tail
+        } else if header {
             base + down.max(1494) + 1993
         } else {
             base + down + 3498
@@ -1103,8 +1258,9 @@ fn layers(ps: &mut [Paragraph], rows: &[Row], sheet_width: f32) {
         let (left, width) = f
             .column
             .map_or((block.left, block.width), |c| (c.x, c.width));
-        let x = (left as f32 * 0.001 - 4.).max(0.);
-        let width = (width as f32 * 0.001 + 8.).min(sheet_width - x);
+        let pad = inset.unwrap_or(4000) as f32 * 0.001;
+        let x = (left as f32 * 0.001 - pad).max(0.);
+        let width = (width as f32 * 0.001 + 2. * pad).min(sheet_width - x);
         if top < bottom && width > 0. {
             ps[index].slide_format.as_mut().unwrap().layer = Some(super::Layer {
                 x,
@@ -1113,7 +1269,11 @@ fn layers(ps: &mut [Paragraph], rows: &[Row], sheet_width: f32) {
                 height: (bottom - top) as f32 * 0.001,
             });
         }
-        last = header.then_some(bottom + 2491);
+        last = header.then_some(if inset.is_some() {
+            bottom.saturating_sub(498)
+        } else {
+            bottom + 2491
+        });
         start = end;
     }
 }

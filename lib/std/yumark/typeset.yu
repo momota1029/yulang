@@ -1271,7 +1271,7 @@ my slide_token(f: metrics, level, tag: str, text: str) =
         my entry = if not (f.alphabet == "slide" or f.alphabet == "newtx") and tag == "mi" and text.len == 1:
             my pt = tex_points f.design: maximum 0 (level-1)
             my serif = f.alphabet == "ipa-serifmath" or f.alphabet == "ja-latin-serifmath"
-            my design = if serif: optical_design pt else: ""
+            my design = if serif: optical_design pt else if f.alphabet == "termes": "T" else: ""
             locate_text ("mi" + design + ":" + text) 0: builtin::length text_pool
         else: ""
         my lua = f.alphabet == "ja-latin-sansmath" or f.alphabet == "ja-latin-serifmath"
@@ -3088,8 +3088,9 @@ my design_scale(tag: str) =
         ["slide-v1",tagged,.._] ->
             // A Japanese weight override has no effect on the math alphabet.
             my (_,head,tail) = builtin::str_partition tagged "-"
-            my face = if head == "medium" or head == "mincho" or head == "ptex": tail else: tagged
+            my face = if head == "medium" or head == "mincho" or head == "ptex" or head == "full": tail else: tagged
             if face == "ipa-sansmath" or face == "ja-latin-sansmath": face
+            else if face == "heros-termes": "termes"
             else if face == "ipa-serifmath" or face == "ja-latin-serifmath": face
             else if face == "ipa-newtx" or face == "ja-latin-newtx" or face == "ja-newtx": "newtx"
             else: "slide"

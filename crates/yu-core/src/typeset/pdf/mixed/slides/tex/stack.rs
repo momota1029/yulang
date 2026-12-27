@@ -649,11 +649,17 @@ impl Paragraph {
         let [x, y, w, h] = guide.map_or([layer.x, layer.y, layer.width, layer.height], |v| {
             v.map(|n| n as f32 * 0.001)
         });
-        let rounded = f
+        let colors = f
             .flow
-            .and_then(|s| s.rounded.map(|block| (s.side == 'h', block)));
+            .and_then(|s| s.color_box.map(|block| (s.side == 'h', block)));
         let radius = |r: f32| r.min(h * 0.5).min(w * 0.5);
-        let (width, ink, radii, transition) = match rounded {
+        let (width, ink, radii, transition) = match colors {
+            Some((heading, block)) if block.square => (
+                w,
+                if heading { block.upper } else { block.lower },
+                [0.; 2],
+                None,
+            ),
             Some((true, block)) => (w, block.upper, [radius(4.), 0.], Some(block.lower)),
             Some((false, block)) if block.unlabelled => (w, block.lower, [radius(4.); 2], None),
             Some((false, block)) => (w, block.lower, [0., radius(4.)], None),

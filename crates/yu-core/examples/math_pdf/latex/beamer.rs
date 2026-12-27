@@ -739,6 +739,15 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
         macros = macros.replace(r"\setbeamertemplate{frametitle}{}", "");
     }
     setup.push_str(&layout.frame_setup());
+    // lmodern overrides fontspec's assignment of italic math letters.
+    // Keep XeTeX's CM operators and the selected, unscaled Termes variables.
+    let fonts = if ja && !lua && layout.termes() {
+        fonts
+            .strip_prefix("\\usepackage{lmodern}\n")
+            .unwrap_or(fonts)
+    } else {
+        fonts
+    };
     let fonts = if ja && layout.frames.flowing {
         let mut settings = fonts.replace(r"\setCJKsansfont[", r"\setCJKsansfont[Scale=0.962216,");
         if layout.frames.ptex {

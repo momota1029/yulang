@@ -3,6 +3,7 @@ use std::mark::typeset::*
 use std::mark::beamer::{*, write_screen}
 use std::mark::slides::{*, slide_rows, panel_rows}
 use std::mark::drawing::{*, ink}
+use std::mark::print::{strong}
 use std::mark::tabular::{*, table as tabular_grid, row, cells}
 
 pub use row
@@ -492,6 +493,13 @@ pub plain_block(label:rgb,title: _ -> [typography] phrase,d: _ -> [typography] r
     block_parts (color(fragment title,label)) (fragment d) (block_title()) (block_body())
 pub rounded_block(label:rgb,top:rgb,fill:rgb,title: _ -> [typography] phrase,d: _ -> [typography] rows) =
     block_parts (color(fragment title,label)) (fragment d) (rounded_title top fill) (rounded_body top fill)
+// The default Beamer template extends a coloured box beyond the text
+// margin by .75ex. Its heading and body can have separate backgrounds.
+pub color_block({normal=false,bold=false},label:rgb,top:rgb,fill:rgb,title: _ -> [typography] phrase,d: _ -> [typography] rows) =
+    my palette = color_values(top)+" "+color_values(fill)
+    my heading = if normal: "N " else: "T "
+    my text = if bold: color(strong(title),label) else: color(fragment title,label)
+    block_parts text (fragment d) (cue "color-box" (heading+palette)) (cue "color-box" ("B "+palette))
 my named_block(name:str,label:rgb,title: _ -> [typography] phrase,d: _ -> [typography] rows) =
     my signal(key:str) = span {kind:"justification",font:standard,content:key,target:cite "block" name}
     // Evaluate the title under its own typography, before it becomes
@@ -715,6 +723,9 @@ pub overlay({x,y,width,height,wrap=false},d: _ -> [typography] rows) =
     rows {items:[deck_event "float-start" ""]+box.items+[deck_event "float-end" ""],}
 pub framesubtitle(title: _ -> [typography] phrase) =
     rows {items:[deck_event "subtitle-start" ""]+(fragment title).items+[deck_event "subtitle-end" ""],}
+my foot_rule_base(t:design) =
+    my lead = if t.page.size == 11: 7.0 else: 6.0
+    t.page.height-t.foot.bottom-lead*pt_unit-t.foot.divider.gap
 my flow_tag(t:design,s:frame_state,titled:bool,sub:bool,trailing:int) =
     my page = t.page
     my side = if s.align == "top": "t" else if s.align == "bottom": "b" else if s.align == "stretch": "s" else: "c"
@@ -722,7 +733,8 @@ my flow_tag(t:design,s:frame_state,titled:bool,sub:bool,trailing:int) =
     my left = mp(page.left-1.0*integer_part(page.left))
     my family = face(t,false)+(if t.fonts.math == "": "" else: "-"+t.fonts.math)
     my front = family+" "+page.size.show+"000 12000 "+left+" 0 left flow width "
-    front+width+" "+mp(body_top t s titled sub)+" "+(near(1000.0*body_bottom t s)-trailing).show+" "+side
+    my rule = if t.foot.divider.weight > 0.0 and not s.plain: " rule "+mp(foot_rule_base(t)-t.foot.divider.weight) else: ""
+    front+width+rule+" "+mp(body_top t s titled sub)+" "+(near(1000.0*body_bottom t s)-trailing).show+" "+side
 my subtitle_line(t:design,s:frame_state,parts:list span) =
     my (y,_) = title_lines t s
     my at = y + (18.0*pt_unit) + t.heading.subtitle_gap
@@ -740,6 +752,7 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
     my $paragraph = ""
     my $label = ""
     my $gap = 0
+    my $shrink = 0
     my $trailing = 0
     my $side = "l"
     my $outer_side = "l"
@@ -799,6 +812,7 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
             // A minipage discards its trailing glue. Do not carry it
             // into the next column or the paragraph after the set.
             &gap = 0
+            &shrink = 0
             &column = if p.content == "": "" else: $column_skip+p.content
             &side = if $column == "": $outer_side else: "l"
         else if p.kind == "new-par": &paragraph = " new-par"
@@ -818,20 +832,26 @@ my dynamic(t:design,s:frame_state,titled:bool,body:rows) = {
                 default_spacing t.page.size $parskip p.content
             else: p.content
             &spacing = if p.target.family == "itemsep" or p.target.family == "itemsep-mm": gap+" "+p.target.family+" "+p.target.name else: gap
-        else if p.kind == "skip": &gap = $gap + p.target.level
-        else if p.kind == "rounded": &side = p.content+" "+mp(t.page.left)+" "+mp(t.page.measure)
+        else if p.kind == "skip":
+            &gap = $gap + p.target.level
+            if p.target.name == "smallskip": &shrink = $shrink + near(1000.0*pt_unit)
+            else if p.target.name == "medskip": &shrink = $shrink + near(2000.0*pt_unit)
+            else if p.target.name == "bigskip": &shrink = $shrink + near(4000.0*pt_unit)
+        else if p.kind == "rounded" or p.kind == "color-box": &side = p.content+" "+mp(t.page.left)+" "+mp(t.page.measure)
         else if p.kind == "justification": &side = p.content
         else if p.kind == "stretch": &stretch = $stretch + 1
         else if $placed > 0 or not $active: &out = $out+[p]
         else if p.kind == "paragraph" or p.kind == "display" or p.kind == "drawing" or p.kind == "graphic":
             my position = tag+" "+($stretch).show+" "+($total).show+" "+($gap).show+" "+$side
             my cell = if p.target.family == "table": " cell "+p.target.name else: ""
-            my info = position+$spacing+" "+p.font.size.show+$paragraph+$label+$column+cell
+            my minus = if $shrink == 0: "" else: " minus "+($shrink).show
+            my info = position+$spacing+" "+p.font.size.show+$paragraph+$label+minus+$column+cell
             // The first line is the slide style. Keep each alignment
             // row's source range for the editor, even without numbers.
             my data = if p.target.family == "tex-align": info+"\n"+p.target.name else: info
             &out = $out + [span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" data}]
             &gap = 0
+            &shrink = 0
             &paragraph = ""
             &label = ""
         else: &out = $out + [p]
@@ -931,8 +951,7 @@ my wall(t:design,s:frame_state,titled:bool) =
             fill(steps.track,rect(pt(rx*1.0,fy*1.0),pt(fx*1.0,1.0*near(100.0*bottom))))
         if t.foot.divider.weight > 0.0 and not s.plain:
             my line = t.foot.divider
-            my lead = if page.size == 11: 7.0 else: 6.0
-            my base = page.height-t.foot.bottom-lead*pt_unit-line.gap
+            my base = foot_rule_base t
             my edge = page.left+(if line.width > 0.0: line.width else: page.measure)
             my left = pt(rx*1.0,1.0*near(100.0*(base-line.weight)))
             my right = pt(1.0*near(100.0*edge),1.0*near(100.0*base))
@@ -1161,7 +1180,7 @@ my default_frame(t:design,s:frame_state,title:phrase,body:rows) =
         if p.kind == "statement-end" and p.target.family == "layout":
             my (marker,prefix,_) = builtin::str_partition p.target.name "cell "
             if marker and prefix == "" and not (p.target.level == 1 and (p.target.name == "cell auto" or p.target.name == "cell auto:stack" or p.target.name == "cell left:stack" or p.target.name == "cell right:stack" or p.target.name == "cell center:stack")): &structured = false
-        if p.kind == "column" or p.kind == "slide-flow" or p.kind == "slide-pause" or p.kind == "slide-image" or p.kind == "place-start" or p.kind == "label-start" or p.kind == "rounded" or p.kind == "font-size": &structured = false
+        if p.kind == "column" or p.kind == "slide-flow" or p.kind == "slide-pause" or p.kind == "slide-image" or p.kind == "place-start" or p.kind == "label-start" or p.kind == "rounded" or p.kind == "color-box" or p.kind == "font-size": &structured = false
         // Stock Boadilla uses actual Beamer columns for pictures too.
         // Flattening one picture would discard its siblings' widths.
         if not t.theme.boadilla and (p.kind == "drawing" or p.kind == "graphic"): &structured = false
@@ -1169,7 +1188,7 @@ my default_frame(t:design,s:frame_state,title:phrase,body:rows) =
         if p.kind == "drawing" or p.kind == "graphic" or p.kind == "slide-flow": &flow = true
         if p.kind == "stretch" or p.kind == "skip" or p.kind == "font-size" or p.kind == "subtitle-start" or p.kind == "display": &flow = true
         if p.kind == "list-spacing" and (not (p.content == "normal") or p.target.family == "itemsep" or p.target.family == "itemsep-mm"): &flow = true
-        if p.kind == "rounded" or p.kind == "justification": &flow = true
+        if p.kind == "rounded" or p.kind == "color-box" or p.kind == "justification": &flow = true
     if $structured or $front:
         my mode = cite s.align (if s.plain: "plain" else: "")
         my start = span {font:standard,kind:"slide-source",content:"",target:mode}

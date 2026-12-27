@@ -13,7 +13,7 @@ pub struct Texts {
 // only makes the optional measurements available to a slide program.
 pub(super) fn slide_math(source: &str) -> bool {
     (source.contains("slide-v1 ") || source.contains("std::mark::beamer::theme"))
-        && (slide_sans(source) || slide_serif(source))
+        && (slide_sans(source) || slide_serif(source) || slide_termes(source))
 }
 
 fn slide_sans(source: &str) -> bool {
@@ -22,6 +22,10 @@ fn slide_sans(source: &str) -> bool {
 
 fn slide_serif(source: &str) -> bool {
     source.contains("-serifmath ") || source.contains("\"serifmath\"")
+}
+
+fn slide_termes(source: &str) -> bool {
+    source.contains("-termes ") || source.contains("\"termes\"")
 }
 
 // luaotfload adds 20 font units to an italic glyph's right overhang,
@@ -131,6 +135,12 @@ impl Texts {
             for (i, size) in [7, 8, 9, 10, 12].into_iter().enumerate() {
                 slots.push((format!("mi{size}"), start + i));
             }
+        }
+        if slides
+            && slide_termes(source)
+            && let Some(start) = extended.termes
+        {
+            slots.push(("miT".to_owned(), start + 1));
         }
         Self::measure(
             slots
@@ -339,7 +349,11 @@ const SANS_OBLIQUE: [(&str, &str); 5] = [
     ("lmsans12-oblique.otf", "LMSans12-Oblique"),
     ("lmsans17-oblique.otf", "LMSans17-Oblique"),
 ];
-pub(super) const OPTIONAL: [&[(&str, &str)]; 9] = [
+const TERMES: [(&str, &str); 2] = [
+    ("texgyretermes-regular.otf", "TeXGyreTermes-Regular"),
+    ("texgyretermes-italic.otf", "TeXGyreTermes-Italic"),
+];
+pub(super) const OPTIONAL: [&[(&str, &str)]; 10] = [
     &IPA,
     &SLIDES,
     &LIBERATION,
@@ -349,6 +363,7 @@ pub(super) const OPTIONAL: [&[(&str, &str)]; 9] = [
     &MATH_TEXT,
     &MONO,
     &SANS_OBLIQUE,
+    &TERMES,
 ];
 use yu_core::typeset::pdf::mixed::SlideFonts;
 
@@ -367,6 +382,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         _math,
         mono,
         sans_oblique,
+        termes,
     ] = OPTIONAL.map(|family| {
         let fonts = faces.get(index..index + family.len())?;
         if !matches_family(fonts, family) {
@@ -385,6 +401,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         symbols,
         italic,
         sans_oblique,
+        termes,
         mono: mono.map(yu_core::typeset::pdf::mixed::Typewriter),
     })
 }
@@ -467,6 +484,7 @@ mod tests {
         assert!(!super::slide_math("slide-v1 ipa 11000"));
         assert!(!super::slide_math("slide-v1 ja-latin 10000"));
         assert!(super::slide_math("slide-v1 ja-latin-sansmath 10000"));
+        assert!(super::slide_math("slide-v1 full-heros-termes 10000"));
         assert!(super::slide_math(
             "use std::mark::beamer::theme::*\nbeamer(font=slide_font(math=\"sansmath\"), manuscript::get())"
         ));

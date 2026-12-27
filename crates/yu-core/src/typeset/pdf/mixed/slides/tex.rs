@@ -24,6 +24,7 @@ pub struct SlideFonts {
     pub symbols: Option<usize>,
     pub italic: Option<usize>,
     pub sans_oblique: Option<usize>,
+    pub termes: Option<usize>,
     pub mono: Option<super::super::Typewriter>,
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -97,6 +98,9 @@ impl Format {
     pub(in super::super) fn themed(&self) -> bool {
         self.flow.is_some()
     }
+    pub(in super::super) fn heros(&self) -> bool {
+        self.flow.is_some_and(|f| f.heros)
+    }
     pub(in super::super) fn marker_raise(&self) -> f32 {
         self.flow.map_or(1.25, flow::Setting::marker_raise)
     }
@@ -164,7 +168,7 @@ impl Paragraph {
             // The prose and punctuation still use the same Japanese faces.
             "ipa-sansmath" | "ipa-serifmath" | "ipa-newtx" => "ipa",
             "ja-latin-sansmath" | "ja-latin-serifmath" | "ja-latin-newtx" => "ja-latin",
-            "heros-sansmath" | "heros-serifmath" | "heros-newtx" => "heros",
+            "heros-sansmath" | "heros-serifmath" | "heros-newtx" | "heros-termes" => "heros",
             "ja-newtx" => "ja",
             other => other,
         };
@@ -208,6 +212,8 @@ impl Paragraph {
         let (zone, flow) = if name == "flow" {
             let mut settings = flow::Setting::read(&mut fields, em, sheet)?;
             settings.cm_sans = matches!(font, "ja" | "ja-bold");
+            settings.heros = matches!(font, "heros" | "bold") && fonts.heros.is_some();
+            settings.title_padding(self);
             (Zone::Fixed, Some(settings))
         } else if name == "label" {
             let w = fields

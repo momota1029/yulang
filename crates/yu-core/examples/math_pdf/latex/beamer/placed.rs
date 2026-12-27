@@ -60,7 +60,7 @@ impl Style {
             .or_else(|| raw.strip_prefix("mincho-"))
             .or_else(|| raw.strip_prefix("full-"))
             .unwrap_or(raw);
-        let name = ["-sansmath", "-serifmath", "-newtx"]
+        let name = ["-sansmath", "-serifmath", "-newtx", "-termes"]
             .iter()
             .find_map(|end| raw.strip_suffix(end))
             .unwrap_or(raw);
@@ -96,11 +96,14 @@ impl Style {
             _ => return None,
         };
         let flow = f.next() == Some("flow");
-        let heading = flow && matches!(f.clone().nth(8), Some("h" | "H"));
+        let side = f.clone().nth(8);
+        let heading = flow && matches!(side, Some("h" | "H" | "T" | "N"));
         Some(Self {
             face,
             bold: name.ends_with("bold"),
-            em: if heading {
+            em: if heading && side == Some("N") {
+                size(em as usize / 1000)
+            } else if heading {
                 match em {
                     8000 | 9000 => 10.,
                     12000 => 14.4,

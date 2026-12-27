@@ -16,14 +16,17 @@ fn together(a: &Row, b: &Row, ps: &[Paragraph]) -> bool {
         return true;
     }
     if a.paragraph == b.paragraph {
-        return p.display_math || p.keep_whole || !p.callouts.is_empty() || left.rounded.is_some();
+        return p.display_math
+            || p.keep_whole
+            || !p.callouts.is_empty()
+            || left.color_box.is_some();
     }
     p.keep_next
         || left.side == 'h' && right.side == 'p'
         || left.side == 'p'
             && right.side == 'p'
-            && left.rounded.is_some()
-            && left.rounded == right.rounded
+            && left.color_box.is_some()
+            && left.color_box == right.color_box
         || p.callouts.iter().any(|c| c.balanced() && !c.balanced_end)
 }
 

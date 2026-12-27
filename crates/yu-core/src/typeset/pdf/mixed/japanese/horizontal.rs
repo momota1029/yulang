@@ -689,6 +689,8 @@ pub(in super::super) fn layout(
             let w = unit
                 * if p.slide_format.is_some_and(|s| s.liberation) {
                     569. / 2048.
+                } else if p.slide_format.is_some_and(|s| s.heros()) {
+                    0.278
                 } else if unit * f64::from(scale) >= 11.5 {
                     0.326
                 } else {
