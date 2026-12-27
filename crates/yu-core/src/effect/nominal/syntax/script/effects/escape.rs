@@ -729,17 +729,21 @@ fn relocate_product(
             }
         }
         Data::Range(r) => relocate_range(Rc::make_mut(r), site, map)?,
-        Data::Splice(pair) => {
-            let (r, insert) = Rc::make_mut(pair);
-            relocate_range(r, site, map)?;
-            relocate_expr(insert, site, map)?;
-        }
-        Data::Patch(pair) => relocate(&mut Rc::make_mut(pair).1, site, map)?,
+        Data::Patch(pair) => match &mut Rc::make_mut(pair).1 {
+            references::Change::Replace(value) => relocate(value, site, map)?,
+            references::Change::Item(key, value) => {
+                relocate_expr(key, site, map)?;
+                relocate(value, site, map)?;
+            }
+            references::Change::Splice(range, insert) => {
+                relocate_range(range, site, map)?;
+                relocate_expr(insert, site, map)?;
+            }
+        },
         Data::CheckedUpdate(_, value)
         | Data::CheckedRun(_, value)
         | Data::ReferenceGet(value)
-        | Data::ReferenceRun(value)
-        | Data::Replace(value) => relocate(Rc::make_mut(value), site, map)?,
+        | Data::ReferenceRun(value) => relocate(Rc::make_mut(value), site, map)?,
         Data::SelectedRun(choice) => relocate(&mut Rc::make_mut(choice).callee, site, map)?,
         Data::ReadFirst(_) => (),
         Data::Cell(cell) => relocate_expr(&mut Rc::make_mut(cell).selected, site, map)?,

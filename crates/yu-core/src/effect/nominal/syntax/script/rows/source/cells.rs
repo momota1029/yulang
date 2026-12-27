@@ -320,11 +320,18 @@ impl Source<'_, '_> {
         let key = references::key(head)?;
         let reference = self.reference_binding_at(&key, head)?;
         let op = control::compound(tail);
-        if !indices.is_empty() && indices.iter().all(|t| t.kind() == K::FieldTail) {
-            let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
-            let mut current = self.g.access(reference, now);
+        let (fields, index) = control::assignment_path(indices)?;
+        let index = if let Some(index) = index {
+            let item = single(&one(index, K::IndexItem).ok()?).ok()?;
+            Some(self.ordered(now, |s, r| s.expr(&item, r))?)
+        } else {
+            None
+        };
+        let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
+        let mut current = self.g.access(reference, now);
+        if !fields.is_empty() {
             let mut known = self.g.reference_center(reference);
-            for field in indices {
+            for field in fields {
                 let name = identifier(field).ok()?;
                 let key = Field::Name(name.clone());
                 known = known.and_then(|id| self.g.products.get(&id)?.get(&key).copied());
@@ -339,15 +346,20 @@ impl Source<'_, '_> {
                 };
                 self.g.field_writes.insert(current);
             }
-            let rhs = if let Some((op, site)) = op {
-                self.infix_result(op, tail, site, current, rhs, now)?
-            } else {
-                rhs
-            };
+        }
+        let item = (index.is_some() && op.is_some()).then(|| self.g.port());
+        let rhs = if let Some((op, site)) = op {
+            self.infix_result(op, tail, site, item.unwrap_or(current), rhs, now)?
+        } else {
+            rhs
+        };
+        if let Some(index) = index {
+            self.g.write_element(current, index, rhs, item);
+        } else if !fields.is_empty() {
             // Keep the declaration of this local storage, not the tag of
             // its old value or a new bound inferred from this same write.
             let checked =
-                if let Some((annotation, base)) = self.declared_write_scalar(reference, indices) {
+                if let Some((annotation, base)) = self.declared_write_scalar(reference, fields) {
                     let bound = Bound::scalar(base);
                     self.g.annotate(current, bound);
                     self.g.demand_site(
@@ -372,34 +384,14 @@ impl Source<'_, '_> {
                     self.g.expected(rhs, current)
                 };
             self.g.flow(checked, current);
-            return Some(self.g.literal(Bound::UNIT));
-        }
-        let index = match indices {
-            [] => None,
-            [index] if index.kind() == K::IndexTail => {
-                let item = single(&one(index, K::IndexItem).ok()?).ok()?;
-                Some(self.ordered(now, |s, r| s.expr(&item, r))?)
-            }
-            _ => return None,
-        };
-        let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
-        let center = self.g.access(reference, now);
-        let item = (index.is_some() && op.is_some()).then(|| self.g.port());
-        let rhs = if let Some((op, site)) = op {
-            self.infix_result(op, tail, site, item.unwrap_or(center), rhs, now)?
-        } else {
-            rhs
-        };
-        if let Some(i) = index {
-            self.g.write_element(center, i, rhs, item);
         } else {
             // A replacement contributes a lower bound. Let the reference
             // expose a declared any before fixing the shape of the value.
             if op.is_none() {
-                self.g.note_branch_join(center);
+                self.g.note_branch_join(current);
             }
-            let checked = self.g.expected(rhs, center);
-            self.g.flow(checked, center);
+            let checked = self.g.expected(rhs, current);
+            self.g.flow(checked, current);
         }
         Some(self.g.literal(Bound::UNIT))
     }

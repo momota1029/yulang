@@ -458,48 +458,9 @@ impl Driver<'_> {
                 }
                 self.leave(Some(id), arg, site)
             }
-            Data::Replace(value) => Ok(Rc::unwrap_or_clone(value)),
             Data::Patch(pair) => {
-                // Rebuild the current value at each invocation of run.
-                // A missing field cannot turn into an insertion.
-                let (path, value) = Rc::unwrap_or_clone(pair);
-                let mut record = arg;
-                let mut at = &mut record;
-                let mut value = value;
-                let mut path = path.into_iter().peekable();
-                while let Some(key) = path.next() {
-                    let Data::Record(owner, fields) = at else {
-                        return Err(mismatch(site));
-                    };
-                    if let Some(owner) = owner {
-                        let shape = self
-                            .shapes
-                            .get(owner)
-                            .filter(|s| !s.positional && self.bundled.visible(owner, site))
-                            .ok_or_else(|| mismatch(site))?
-                            .clone();
-                        if path.peek().is_none() {
-                            let (_, ty) = shape
-                                .ordered
-                                .iter()
-                                .find(|(label, _)| label == &key)
-                                .ok_or_else(|| mismatch(site))?;
-                            value = self.checked_field(value, ty.as_ref(), site, &shape)?;
-                        }
-                    }
-                    at = Rc::make_mut(fields)
-                        .get_mut(&key)
-                        .ok_or_else(|| mismatch(site))?;
-                    if matches!(at, Data::Optional(_)) {
-                        return Err(mismatch(site));
-                    }
-                }
-                *at = value;
-                Ok(record)
-            }
-            Data::Splice(pair) => {
-                let (range, insert) = Rc::unwrap_or_clone(pair);
-                self.splice_string(arg, range, insert, site)
+                let (path, change) = Rc::unwrap_or_clone(pair);
+                self.apply_patch(arg, &path, change, site)
             }
             Data::Operation(id, ..) => self.perform(env, id, arg, site),
             Data::Resume(k) => self.resume(env, &k, arg, None, site),

@@ -371,6 +371,68 @@ say $q"##,
 }
 
 #[test]
+fn indexed_field_compounds_read_once_and_patch_the_live_record() {
+    check(
+        r#"my $p = {a:{v:[3,4],},n:1,}
+my old = $p
+my &r = &p
+&r.a.v[{say "index"; 0}] += {say "rhs"; &p.n=7; &p.a.v=[8,9]; 2}
+say old.a.v
+say $p.a.v
+say $p.n"#,
+        "index\nrhs\n[3, 4]\n[5, 9]\n7\n",
+    );
+    check(
+        r#"my $p={v:[3,4],n:1,}
+my $q={v:[5,6],n:7,}
+my &r=if $p.n==1: &q else: &p
+&r.v[1]+=10
+say $p.v
+say $q.v"#,
+        "[3, 4]\n[5, 16]\n",
+    );
+    check(
+        r#"my $p = {s:"abcde",n:1,}
+&p.s[1..<3]+={&p.n=7; "xy"}
+say $p.s
+say $p.n"#,
+        "abcxyde\n7\n",
+    );
+}
+
+#[test]
+fn indexed_fields_preserve_dynamic_rows_and_declared_owners() {
+    check(
+        r#"my $p:{v:list (any,int),n:int}={v:[(7,1)],n:1,}
+my save = $p
+my &alias = &p
+for i in 0..<3: &alias.v[0]=(($p.v[0].0,i),$p.v[0].1+1)
+say save.v
+say $p.v
+case $p.v: [(a,b)] -> say: b+1, _ -> say 0"#,
+        "[(7, 1)]\n[((((7, 0), 1), 2), 4)]\n5\n",
+    );
+    check(
+        r#"struct bag {v:list int,n:int}
+my $p=bag {v:[1,2],n:1}
+&p.v[0] += 4
+say $p.v"#,
+        "[5, 2]\n",
+    );
+}
+
+#[test]
+fn indexed_field_callbacks_capture_the_key_and_rhs_once() {
+    check(
+        r#"my $p:{v:list int,n:int}={v:[3,4],n:1,}
+my &r=ref {run: \f -> {&p=f $p; &p=f $p}}
+&r.v[{say "key"; 1}]={say "rhs"; 9}
+say $p.v"#,
+        "key\nrhs\n[3, 9]\n",
+    );
+}
+
+#[test]
 fn field_writes_keep_the_other_updates_made_by_the_rhs() {
     check(
         r##"type reading = {x:float,y:int}

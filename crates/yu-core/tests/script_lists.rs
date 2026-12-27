@@ -1056,6 +1056,30 @@ fn a_scalar_or_a_mixed_list_cannot_satisfy_a_scalar_list_annotation() {
 }
 
 #[test]
+fn indexed_fields_check_the_key_and_item_even_in_unused_bodies() {
+    let init = "my $p:{v:list (any,int),n:int}={v:[(7,1)],n:1,}";
+    for write in [
+        "&p.v[0]=((1,true),false)",
+        "&p.v[0]=true",
+        "&p.v[\"str\"]=(7,1)",
+        "&p.w[0]=(7,1)",
+        "&p.n[0]=1",
+    ] {
+        let src = format!("our bad () = {{{init}; {write}}}");
+        assert!(compile(&src).is_err(), "{src}");
+    }
+    for write in ["&p.v[0]=false", "&p.v[0]+=true"] {
+        let src = format!("our bad () = {{my $p:{{v:list int}}={{v:[3],}}; {write}}}");
+        assert!(compile(&src).is_err(), "{src}");
+    }
+    let src = "my $p:{v:list int}={v:[1],}\n&p.v[1]=4";
+    let err = compile(src).unwrap().run(&mut Vec::new(), 32).unwrap_err();
+    assert!(
+        matches!(err, RunError::Abort(msg) if msg.contains("index 1 out of bounds for length 1"))
+    );
+}
+
+#[test]
 fn indexed_writes_check_mixed_literals_after_resolving_the_receiver() {
     let src = "my $p:list (list any)=[[7]]
 &p[0]=[(1,2),true]

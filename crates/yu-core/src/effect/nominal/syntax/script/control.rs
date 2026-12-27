@@ -15,6 +15,19 @@ pub(super) fn compound(tail: &Node) -> Option<(Infix, u32)> {
     Some((op, tail.text_range().start().into()))
 }
 
+// §3c.6. Both constraint generation and execution traverse required
+// fields before the optional final index. Keep the index site intact.
+pub(super) fn assignment_path(tails: &[Node]) -> Option<(&[Node], Option<&Node>)> {
+    let (fields, index) = match tails.split_last() {
+        Some((index, fields)) if index.kind() == K::IndexTail => (fields, Some(index)),
+        _ => (tails, None),
+    };
+    fields
+        .iter()
+        .all(|t| t.kind() == K::FieldTail)
+        .then_some((fields, index))
+}
+
 // Keep the first arm inline. Only an elsif chain needs a buffer.
 type Arms<T> = std::iter::Chain<std::iter::Once<T>, std::vec::IntoIter<T>>;
 
@@ -549,24 +562,19 @@ impl Driver<'_> {
         {
             c.custom_write(tail);
         }
-        let path = between
-            .iter()
-            .filter(|t| t.kind() == K::FieldTail)
-            .map(identifier)
-            .collect::<Check<Vec<_>>>()?;
+        let (fields, index_site) = assignment_path(between).ok_or_else(|| unsupported(site))?;
+        let path = fields.iter().map(identifier).collect::<Check<Vec<_>>>()?;
         let op = compound(tail);
-        let index = match between {
-            [i] if i.kind() == K::IndexTail => {
-                let key = single(&one(i, K::IndexItem)?)?;
-                let value = self.expr(env, &key)?;
-                Some(if op.is_some() && !matches!(value, Data::Range(_)) {
-                    self.snapshot(&value, i)?
-                } else {
-                    value
-                })
-            }
-            _ if between.len() == path.len() => None,
-            _ => return Err(unsupported(site)),
+        let index = if let Some(i) = index_site {
+            let key = single(&one(i, K::IndexItem)?)?;
+            let value = self.expr(env, &key)?;
+            Some(if op.is_some() && !matches!(value, Data::Range(_)) {
+                self.snapshot(&value, i)?
+            } else {
+                value
+            })
+        } else {
+            None
         };
         // Resolve the location once. The write below still sees the live
         // reference, including changes the RHS made to sibling locations.
@@ -581,11 +589,11 @@ impl Driver<'_> {
                 };
                 old = fields.get(key).cloned().ok_or_else(|| mismatch(site))?;
             }
-            if let Some(key) = &index {
+            if let (Some(key), Some(i)) = (&index, index_site) {
                 old = if let Data::Range(range) = key {
                     self.slice_string(old, (**range).clone(), site)?
                 } else {
-                    self.index_value(env, old, key.clone(), &between[0], &between[0])?
+                    self.index_value(env, old, key.clone(), i, i)?
                 };
             }
             Some((op, old))
@@ -606,28 +614,8 @@ impl Driver<'_> {
         if matches!(new, Data::Never(_)) {
             return Ok(new);
         }
-        if !path.is_empty() {
-            let value = new;
-            // Use the solved site first, then a previously declared cell.
-            // Patch still reads the current value after this RHS evaluation.
-            let base = self
-                .decisions
-                .representations
-                .get(tail)
-                .copied()
-                .or_else(|| self.written_field_center(&target, between));
-            if let Some(capture) = &mut self.cps {
-                capture.assignment(tail, base);
-            }
-            let value = if let Some(base @ (Base::Rat | Base::Float)) = base {
-                self.reference_value(value, base, site)?
-            } else {
-                value
-            };
-            let patch = Data::Patch(Rc::new((path, value)));
-            return self.supply(env, Data::ReferenceRun(Rc::new(target)), patch, site);
-        }
-        if let Some(Data::Range(range)) = index {
+        use references::Change;
+        let change = if let Some(Data::Range(range)) = index {
             let mut range = Rc::unwrap_or_clone(range);
             // Capture the arguments once. Each invocation of run supplies
             // its own current string, including for user-defined references.
@@ -636,23 +624,41 @@ impl Driver<'_> {
             // relocatable registers if the callback crosses a resumption.
             range.start = Expr::Read(self.slot(range.start) + 1);
             range.end = range.end.map(|e| Expr::Read(self.slot(e) + 1));
-            let rewrite = Data::Splice(Rc::new((range, insert)));
-            return self.supply(env, Data::ReferenceRun(Rc::new(target)), rewrite, site);
-        }
-        if let Data::Cell(slot) = target {
-            let index = index
-                .map(|i| self.scalar_input(i, site).int(site))
-                .transpose()?;
-            self.update(&slot, index, new, site)?;
-        } else {
-            if index.is_some() {
-                return Err(unsupported(site));
+            Change::Splice(range, insert)
+        } else if let Some(key) = index {
+            let key = self.scalar_input(key, site).int(site)?;
+            if let Data::Cell(slot) = target {
+                self.update(&slot, Some((&path, key)), new, site)?;
+                return Ok(Data::unit());
             }
-            let run = target.reference_run().ok_or_else(|| mismatch(id))?;
-            let result = self.supply(env, run, Data::Replace(Rc::new(new)), site)?;
-            return references::unit(result, site);
-        }
-        Ok(Data::unit())
+            Change::Item(key, new)
+        } else if !path.is_empty() {
+            let value = new;
+            // Use the solved site first, then a previously declared cell.
+            // Patch still reads the current value after this RHS evaluation.
+            let base = self
+                .decisions
+                .representations
+                .get(tail)
+                .copied()
+                .or_else(|| self.written_field_center(&target, fields));
+            if let Some(capture) = &mut self.cps {
+                capture.assignment(tail, base);
+            }
+            let value = if let Some(base @ (Base::Rat | Base::Float)) = base {
+                self.reference_value(value, base, site)?
+            } else {
+                value
+            };
+            Change::Replace(value)
+        } else if let Data::Cell(slot) = target {
+            self.update(&slot, None, new, site)?;
+            return Ok(Data::unit());
+        } else {
+            Change::Replace(new)
+        };
+        let patch = Data::Patch(Rc::new((path, change)));
+        self.supply(env, Data::ReferenceRun(Rc::new(target)), patch, site)
     }
 }
 

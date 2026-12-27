@@ -27,6 +27,22 @@ theorem read_before_rhs (locate : StateM (Store ι α) ι) (op : α → β → �
   rw [hi]
   simp [hv]
 
+-- §3c.6. A resolved field path and index identify one location.
+-- Fix the index before reading the old element. Even a sibling in
+-- the same field keeps its value from the store after the RHS.
+theorem indexed_field_before_rhs {κ : Type} [DecidableEq κ] (field : ι)
+    (index : StateM (Store (ι × κ) α) κ) (op : α → β → α)
+    (rhs : StateM (Store (ι × κ) α) β) (s t u : Store (ι × κ) α) (i : κ) (v : β)
+    (hi : index.run s = (i, t)) (hv : rhs.run t = (v, u)) (path : ι) (j : κ) :
+    ((compound (do let k ← index; pure (field, k)) op rhs).run s).2 (path, j) =
+      if path = field ∧ j = i then op (t (field, i)) v else u (path, j) := by
+  have locate : (show StateM (Store (ι × κ) α) (ι × κ) from
+      do let k ← index; pure (field, k)).run s = ((field, i), t) := by
+    simp [hi]
+    rfl
+  rw [read_before_rhs _ op rhs s t u (field, i) v locate hv]
+  simp
+
 -- The trace is in the instance's order and may contain duplicates.
 theorem map_trace {m : Type → Type} [Monad m] [LawfulMonad m] (f : α → m β)
     (xs : List α) (init : List β) :

@@ -3,8 +3,10 @@
 //! The selected identity is a scalar VM value, fixed before any update.
 use super::*;
 use std::{collections::BTreeMap, rc::Weak};
+mod assignment;
 mod columns;
 mod products;
+pub(super) use assignment::Change;
 pub(super) use columns::{ChildLayout, ItemShape, ItemShapes, Layouts, Planning};
 use products::CopyCell;
 
@@ -664,7 +666,7 @@ impl Driver<'_> {
     pub(super) fn update(
         &mut self,
         place: &Reference,
-        index: Option<Expr>,
+        index: Option<(&[String], Expr)>,
         rhs: Data,
         site: &Node,
     ) -> Check<()> {
@@ -672,55 +674,26 @@ impl Driver<'_> {
             if loc.pending.is_some() {
                 self.first_write(loc, &rhs, index.is_none(), site)?;
             }
-            let mut dst = loc.get(site)?;
-            if index.is_some() && loc.projection.is_some() {
-                return Err(mismatch(site));
-            }
-            if let Data::Segments(parts) = dst {
-                let gate = (place.targets.len() > 1)
-                    .then(|| self.selected(place, key, site))
-                    .transpose()?;
-                self.write_boxed_list(parts, index.clone(), rhs.clone(), site)?;
-                if let Some(gate) = gate {
-                    self.patch(gate);
-                }
-                continue;
-            }
-            if let Some(i) = &index {
-                if let seq @ (Data::Sequence(_) | Data::Columns(_)) = self.list_input(dst.clone()) {
-                    let branch = if place.targets.len() > 1 {
-                        Some(self.selected(place, key, site)?)
-                    } else {
-                        None
-                    };
-                    match (seq, &rhs) {
-                        (Data::Sequence(xs), v) => {
-                            self.list_update(xs, i.clone(), v.clone(), site)?
-                        }
-                        (Data::Columns(cols), v) => cols.update(self, i.clone(), v, site)?,
-                        _ => return Err(mismatch(site)),
-                    }
-                    if let Some(id) = branch {
-                        self.patch(id);
-                    }
-                    continue;
-                }
-                let Data::List(items) = dst else {
+            let dst = loc.get(site)?;
+            let gate = (place.targets.len() > 1)
+                .then(|| self.selected(place, key, site))
+                .transpose()?;
+            if let Some((path, i)) = &index {
+                if path.is_empty() && loc.projection.is_some() {
                     return Err(mismatch(site));
-                };
-                let Expr::Literal(Value::Num(pos)) = i else {
-                    return Err(unsupported(site));
-                };
-                let i = usize::try_from(pos).map_err(|_| unsupported(site))?;
-                dst = items.get(i).ok_or_else(|| unsupported(site))?;
+                }
+                let field = self.writable_field(dst, path, site)?;
+                self.write_item(field, i.clone(), rhs.clone(), site)?;
+            } else if let Data::Segments(parts) = dst {
+                self.write_boxed_list(parts, None, rhs.clone(), site)?;
+            } else if gate.is_none() {
+                return self.write_cell(dst, rhs, Some(loc), site);
+            } else {
+                self.write_cell(dst, rhs.clone(), Some(loc), site)?;
             }
-            let whole = index.is_none().then_some(loc.as_ref());
-            if place.targets.len() == 1 {
-                return self.write_cell(dst, rhs, whole, site);
+            if let Some(gate) = gate {
+                self.patch(gate);
             }
-            let branch = self.selected(place, key, site)?;
-            self.write_cell(dst, rhs.clone(), whole, site)?;
-            self.patch(branch);
         }
         Ok(())
     }
