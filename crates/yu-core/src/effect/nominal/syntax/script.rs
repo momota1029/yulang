@@ -1818,7 +1818,8 @@ struct Driver<'a> {
     writer: Option<casts::Module>,
     uses: Vec<ambiguity::Uses>,
     depth: usize,
-    region: Rc<()>,
+    // Reference liveness needs an identity only for cells and deferred reentry.
+    region: Option<Rc<()>>,
     next_cell: usize,
     cell_planning: Option<references::Planning<'a>>,
     weak: weak::Groups,

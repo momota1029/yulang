@@ -439,7 +439,7 @@ impl Driver<'_> {
         initializer: &Node,
         annotation: Option<&Node>,
     ) -> Check<Data> {
-        let owner = Rc::downgrade(&self.region);
+        let owner = Rc::downgrade(self.region.get_or_insert_default());
         let planned = annotation.is_none()
             && self.decisions.float_cells.get(site) == Some(&true)
             && matches!(value, Data::Scalar(from, _) if from.below(Base::Float));

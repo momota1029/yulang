@@ -1331,7 +1331,7 @@ impl Driver<'_> {
     // A continuation stores the cursor just before the suffix. All
     // invocations share the syntax, and each gets its own lexical frame.
     pub(super) fn statements(&mut self, local: Env, next: Option<Node>) -> Check<Data> {
-        let outer = std::mem::replace(&mut self.region, Rc::new(()));
+        let outer = std::mem::take(&mut self.region);
         let result = self.sequence(local, next);
         self.region = outer;
         result

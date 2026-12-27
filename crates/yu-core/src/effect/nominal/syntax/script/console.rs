@@ -45,7 +45,7 @@ impl Prelude {
             writer: None,
             uses: Vec::new(),
             depth: 0,
-            region: Rc::new(()),
+            region: None,
             next_cell: 0,
             cell_planning: None,
             weak: Default::default(),

@@ -188,7 +188,8 @@ impl Driver<'_> {
             callee: callee.clone(),
             env: env.clone(),
             site: site.clone(),
-            region: self.region.clone(),
+            // Capture the identity even if the first cell will be created later.
+            region: self.region.get_or_insert_default().clone(),
             depth: self.depth,
             delimiter: self.effects.active.last().copied(),
             conditions: self
@@ -285,7 +286,7 @@ impl Driver<'_> {
             from: c.from,
         });
         let depth = std::mem::replace(&mut self.depth, c.depth);
-        let region = std::mem::replace(&mut self.region, c.region);
+        let region = self.region.replace(c.region);
         // Preserve condition lookup. A new request to a condition that
         // has already closed must not fall through to an outer test.
         let active = self.conditions.len();
