@@ -81,13 +81,9 @@ impl Driver<'_> {
         if matches!(&value, Data::Tuple(xs) if xs.is_empty()) {
             return Ok(Port::Choice(self.pack_value(value, Vec::new())));
         }
-        // A structural list of functions is not a sequence of scalar
-        // slots. Freeze the whole list under the selected branch tag,
-        // including the captured environments, without calling its items.
-        if matches!(&value, Data::List(xs) if !xs.is_empty() && xs.iter().all(|item| matches!(
-            item,
-            Data::Function(_) | Data::Partial(_) | Data::Lambda(..) | Data::Closure(_)
-        ))) {
+        // Keep a structural list together with all its registers and
+        // captured environments, without calling any of its items.
+        if matches!(value, Data::List(_) | Data::Segments(_)) {
             let Port::Closure(i) = self.close_value(value, site)? else {
                 return Err(mismatch(site));
             };

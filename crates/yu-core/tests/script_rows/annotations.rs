@@ -1111,6 +1111,36 @@ make 0";
 }
 
 #[test]
+fn explicit_any_keeps_the_whole_item_when_only_inner_shapes_differ() {
+    let src = r#"our get(xs:list any,i:int)=xs[i]
+my a:list any=[(1,(2,3)),(4,true)]
+my b:list any=[{v:false,},{v:(5,6),}]
+my c:list any=[[(7,8)],[true]]
+get a 0
+get a 1
+get b 0
+get b 1
+get c 0
+get c 1"#;
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        [
+            "(1, (2, 3))",
+            "(4, true)",
+            "{v: false}",
+            "{v: (5, 6)}",
+            "[(7, 8)]",
+            "[true]"
+        ]
+    );
+    let lib = Prelude::standard().unwrap();
+    assert!(
+        lib.compile_script("my a:list any=[(1,(2,3)),(4,true)]\na[0].0".into())
+            .is_err()
+    );
+}
+
+#[test]
 fn explicit_any_keeps_the_argument_computation_and_return_row() {
     let src = "our give(x:[_] any)=x
 our ignore(x:[_] any)=4

@@ -33,6 +33,7 @@ pub(in super::super) struct Items {
     storage: Rc<[Data]>,
     range: std::ops::Range<usize>,
     owner: Option<TreeFamily>,
+    top: bool,
     pub(in super::super) entry: Option<Entry>,
 }
 
@@ -51,6 +52,14 @@ impl Items {
             storage: values.into(),
             owner,
             entry: None,
+            top: false,
+        }
+    }
+
+    pub(super) fn literal(values: Vec<Data>, top: bool) -> Self {
+        Self {
+            top,
+            ..Self::new(values, None)
         }
     }
 
@@ -80,6 +89,7 @@ impl Items {
             _ => None,
         };
         let mut result = Self::new(values, owner);
+        result.top = self.top && other.top;
         if owner.is_some() {
             result.entry = self.entry;
         }
@@ -89,6 +99,7 @@ impl Items {
     pub(in super::super) fn rebuild(&self, values: Vec<Data>) -> Self {
         let mut items = Self::new(values, self.owner);
         items.entry = self.entry;
+        items.top = self.top;
         items
     }
 }
@@ -180,7 +191,7 @@ impl Driver<'_> {
                 });
             }
         }
-        Ok(Data::List(Items::new(values, None)))
+        Ok(Data::List(Items::literal(values, true)))
     }
 
     // §2.1. An indexed function is a value. Reuse the protected
@@ -213,7 +224,11 @@ impl Driver<'_> {
             index,
             targets: targets.into_boxed_slice(),
         };
-        self.join_produced_closures(producers, site)
+        if items.top {
+            self.join_produced_choices(producers, site)
+        } else {
+            self.join_produced_closures(producers, site)
+        }
     }
 
     // Structural tags are stored as the selected value, without the

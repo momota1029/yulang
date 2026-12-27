@@ -402,7 +402,10 @@ impl Driver<'_> {
                 Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Never(_)
             )
         }) {
-            return Ok(Data::List(Items::new(pending, None)));
+            return Ok(Data::List(Items::literal(
+                pending,
+                self.decisions.top_lists.contains(site),
+            )));
         }
         self.pack(pending, site).map(Data::Sequence)
     }
