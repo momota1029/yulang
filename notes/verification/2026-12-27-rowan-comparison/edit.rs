@@ -56,18 +56,30 @@ fn main() {
     let output = std::env::args_os().nth(1).unwrap();
     for line in io::stdin().lock().lines() {
         let id = line.unwrap();
+        #[cfg(setup_count)]
+        let base = heap::start();
         let init = Instant::now();
         let mut session = Incremental::default();
+        #[cfg(setup_count)]
+        {
+            let words = session
+                .inspect_script(source.clone())
+                .unwrap()
+                .0
+                .control_words();
+            heap::finish(base, words);
+        }
+        #[cfg(not(setup_count))]
         session.inspect_script(source.clone()).unwrap();
         let setup = init.elapsed().as_nanos();
-        #[cfg(count)]
+        #[cfg(all(count, not(setup_count)))]
         let base = heap::start();
         let before = usage();
         let start = Instant::now();
         let (script, types) = session.inspect_edit(at..at, insert).unwrap();
         let wall = start.elapsed().as_nanos();
         let after = usage();
-        #[cfg(count)]
+        #[cfg(all(count, not(setup_count)))]
         heap::finish(base, script.control_words());
         let stats = session.stats();
         assert!(session.matches_source(&text) && stats.reused_syntax);

@@ -1,0 +1,15 @@
+{"task": "graphics", "version": "before", "allocs": 1244302, "reallocs": 53926, "requested_bytes": 247722307, "peak_growth": 51372199, "retained_growth": 29129456, "control_words": 84064, "rss_kib": 101868}
+{"task": "graphics", "version": "flat", "allocs": 887928, "reallocs": 53925, "requested_bytes": 234673059, "peak_growth": 51201823, "retained_growth": 31999064, "control_words": 84064, "rss_kib": 124904}
+{"task": "graphics", "version": "after", "allocs": 889600, "reallocs": 53923, "requested_bytes": 233107019, "peak_growth": 51503311, "retained_growth": 34101760, "control_words": 84064, "rss_kib": 110800}
+{"task": "paths", "version": "before", "allocs": 1375023, "reallocs": 58201, "requested_bytes": 295076486, "peak_growth": 64869811, "retained_growth": 38227319, "control_words": 96879, "rss_kib": 128640}
+{"task": "paths", "version": "flat", "allocs": 1021425, "reallocs": 58199, "requested_bytes": 281991451, "peak_growth": 64691099, "retained_growth": 41005999, "control_words": 96879, "rss_kib": 124928}
+{"task": "paths", "version": "after", "allocs": 1022840, "reallocs": 58199, "requested_bytes": 280495791, "peak_growth": 64982923, "retained_growth": 43030071, "control_words": 96879, "rss_kib": 131348}
+{"task": "edit", "version": "before", "allocs": 2722, "reallocs": 37, "requested_bytes": 699219, "peak_growth": 379172, "retained_growth": 161607, "control_words": 4, "rss_kib": 35708}
+{"task": "edit", "version": "flat", "allocs": 2568, "reallocs": 36, "requested_bytes": 997787, "peak_growth": 779444, "retained_growth": 162631, "control_words": 4, "rss_kib": 38196}
+{"task": "edit", "version": "after", "allocs": 2570, "reallocs": 36, "requested_bytes": 677459, "peak_growth": 459836, "retained_growth": 162711, "control_words": 4, "rss_kib": 37844}
+{"task": "setup", "version": "before", "allocs": 190710, "reallocs": 4552, "requested_bytes": 14459766, "peak_growth": 4247969, "retained_growth": 2048967, "control_words": 4}
+{"task": "open", "version": "before", "nodes": 13330, "calls": 1, "requested_bytes": 64, "largest": 64, "edit_largest": 65568}
+{"task": "setup", "version": "flat", "allocs": 130517, "reallocs": 4552, "requested_bytes": 12248238, "peak_growth": 5007905, "retained_growth": 3560447, "control_words": 4}
+{"task": "open", "version": "flat", "nodes": 13330, "calls": 2, "requested_bytes": 319960, "largest": 319920, "edit_largest": 319920}
+{"task": "setup", "version": "after", "allocs": 132728, "reallocs": 4552, "requested_bytes": 12359246, "peak_growth": 5130225, "retained_growth": 3682767, "control_words": 4}
+{"task": "open", "version": "after", "nodes": 13330, "calls": 1, "requested_bytes": 24, "largest": 24, "edit_largest": 98304}

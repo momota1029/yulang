@@ -25,12 +25,13 @@ compile() {
     rustc --edition 2024 -C opt-level=3 "$file" "${dep[@]}" "$@" -o "$w/$name-$version"
 }
 tree=rowan
-if [[ $version == after ]]; then tree=yu_index_tree; fi
+if [[ $version == after || $version == flat || $version == tuned ]]; then tree=yu_index_tree; fi
 file=$(find "$dir" -name "lib$tree-*.rlib" -print -quit)
 compile "$n/positions.rs" positions --test --extern "tree=$file"
 compile "$n/cst.rs" cst
 compile "$n/edit.rs" edit
 compile "$n/edit.rs" edit-count --cfg count
+compile "$n/edit.rs" setup-count --cfg count --cfg setup_count
 compile "$v/compile.rs" compile --cfg cpu
 compile "$r/count.rs" count
 compile "$notes/2026-12-27-align-products/inspect.rs" inspect
