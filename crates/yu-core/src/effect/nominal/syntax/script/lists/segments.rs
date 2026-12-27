@@ -133,6 +133,10 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let source = self.choose_list(branch, yes, no, site)?;
+        self.selected_list(source, site)
+    }
+
+    pub(super) fn selected_list(&mut self, source: Data, site: &Node) -> Check<Data> {
         let Data::Choice(slot) = source else {
             return Err(mismatch(site));
         };

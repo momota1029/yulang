@@ -1431,6 +1431,20 @@ impl Driver<'_> {
             {
                 return self.demand_family_list(arg, TreeFamily::Struct(layout.id), site);
             }
+            // An any field can occupy a different number of registers
+            // in each element. Check the other fields on each stored row.
+            if let Data::List(xs) = &arg
+                && matches!(
+                    xs.top,
+                    Some(rows::AnyPosition::ProductField | rows::AnyPosition::ListElement)
+                )
+            {
+                let values = xs
+                    .iter()
+                    .map(|v| self.expect_in(v.clone(), &item, site, header))
+                    .collect::<Check<_>>()?;
+                return Ok(Data::List(xs.rebuild(values)));
+            }
             // A literal [] has no element to supply its product layout.
             // Consult the annotation even for a bare name such as `point`
             // in `list point`. Scalar annotations still use one register.

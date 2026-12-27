@@ -387,7 +387,7 @@ impl Driver<'_> {
         } else {
             // A mismatch anywhere in an any item (including inside a
             // product) can be a real value, not a missing payload.
-            if self.decisions.top_lists.contains(site) {
+            if self.decisions.top_lists.contains_key(site) {
                 return Ok(None);
             }
             let Some(tree) = empty::complete_rows(self, values, tree, site) else {

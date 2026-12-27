@@ -1239,6 +1239,21 @@ impl Boundary {
             // An inner list still has the polarity of the outer reader.
             let nested_input = !pos && g.lists.contains_key(&center);
             let mut item = self.read(g, center, !(input_variant || input_tuple || nested_input));
+            // A negative tuple normally exposes unrestricted inputs.
+            // An invariant list also *supplies* each of these fields,
+            // so preserve its fixed top slots when reopening the scheme.
+            if input_tuple && g.has_top {
+                let mut work = vec![(center, &mut item)];
+                while let Some((port, ty)) = work.pop() {
+                    if g.ports[port].top {
+                        *ty = Ty::Top;
+                    } else if let Ty::Product(fields, _) = ty {
+                        for (key, field) in fields {
+                            work.push((g.products[&port][key], field));
+                        }
+                    }
+                }
+            }
             if let Ty::Output(vars, lower) = &mut item {
                 if upper == Some(*lower) {
                     vars.clear();

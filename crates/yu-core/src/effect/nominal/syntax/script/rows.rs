@@ -50,6 +50,15 @@ pub(super) use stored::Store;
 
 pub(super) use graph::{ColumnPlan, PortableColumns};
 
+// Where the solver found any in an invariant list center. Only Item
+// allows arbitrary layouts for the entire element.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AnyPosition {
+    Item,
+    ProductField,
+    ListElement,
+}
+
 // Site decisions of the source solver. They belong to this image's
 // declaration roots and to the corresponding immutable schemes.
 #[derive(Clone, Default)]
@@ -61,7 +70,7 @@ pub(super) struct Decisions {
     pub(super) field_checks: rustc_hash::FxHashSet<Node>,
     pub(super) reference_checks: rustc_hash::FxHashSet<Node>,
     pub(super) enum_lists: rustc_hash::FxHashMap<Node, usize>,
-    pub(super) top_lists: rustc_hash::FxHashSet<Node>,
+    pub(super) top_lists: rustc_hash::FxHashMap<Node, AnyPosition>,
     pub(super) binding_arrows: rustc_hash::FxHashSet<Node>,
     pub(super) float_cells: rustc_hash::FxHashMap<Node, bool>,
     pub(super) column_plans: rustc_hash::FxHashMap<Node, ColumnPlan>,

@@ -59,47 +59,17 @@ impl Graph {
     }
 
     pub(super) fn apply_literal_tops(&mut self, centers: &PortSet, probe: &Self) {
-        // Find paths from a fresh center to a demanded top field. Limit
-        // this walk to products: it cannot cross a function input or an
-        // invariant container. Shared subgraphs need only one visit.
-        let mut parents = PortMap::<ProductLinks>::default();
-        let mut visit = Vec::new();
+        let marked = probe.top_products(centers.iter().copied());
         for &id in centers {
             if probe.ports[id].top {
                 self.annotate_top(id);
-            } else if probe.products.contains_key(&id) {
-                parents.entry(id).or_default();
-                visit.push(id);
             }
         }
-        let mut tops = Vec::new();
-        while let Some(id) = visit.pop() {
-            for &child in probe.products[&id].values() {
-                if probe.ports[child].top {
-                    tops.push(id);
-                } else if probe.products.contains_key(&child) {
-                    parents
-                        .entry(child)
-                        .or_insert_with(|| {
-                            visit.push(child);
-                            ProductLinks::new()
-                        })
-                        .push(id);
-                }
-            }
-        }
-        let mut marked = PortSet::default();
-        while let Some(id) = tops.pop() {
-            if marked.insert(id) {
-                tops.extend_from_slice(&parents[&id]);
-            }
-        }
-
         // Port numbers allocated by the probe are private to it. Copy
         // only the needed product skeleton and leave sibling slots free
         // for the real solver to check in both directions.
         let mut slots: PortMap<_> = centers.intersection(&marked).map(|&id| (id, id)).collect();
-        visit.extend(slots.keys().copied());
+        let mut visit: Vec<_> = slots.keys().copied().collect();
         while let Some(id) = visit.pop() {
             let fields = probe.products[&id]
                 .iter()
@@ -125,15 +95,67 @@ impl Graph {
             .retain(|&(_, to)| !(centers.contains(&to) && self.ports[to].top));
     }
 
+    fn top_products(&self, roots: impl Iterator<Item = Id>) -> PortSet {
+        // Find paths from a fresh center to a demanded top field. Limit
+        // this walk to products: it cannot cross a function input or an
+        // invariant container. Shared subgraphs need only one visit.
+        let mut parents = PortMap::<ProductLinks>::default();
+        let mut visit = Vec::new();
+        for id in roots {
+            if self.products.contains_key(&id) {
+                parents.entry(id).or_default();
+                visit.push(id);
+            }
+        }
+        let mut tops = Vec::new();
+        while let Some(id) = visit.pop() {
+            for &child in self.products[&id].values() {
+                if self.ports[child].top {
+                    tops.push(id);
+                } else if self.products.contains_key(&child) {
+                    parents
+                        .entry(child)
+                        .or_insert_with(|| {
+                            visit.push(child);
+                            ProductLinks::new()
+                        })
+                        .push(id);
+                }
+            }
+        }
+        let mut marked = PortSet::default();
+        while let Some(id) = tops.pop() {
+            if marked.insert(id) {
+                tops.extend_from_slice(&parents[&id]);
+            }
+        }
+
+        marked
+    }
+
     // Only a solved invariant center licenses heterogeneous storage.
-    // Seeing an unrelated `any` elsewhere in the file is insufficient.
-    pub(in super::super) fn take_top_lists(&mut self) -> Vec<Node> {
+    // Seeing an unrelated any elsewhere in the file is insufficient.
+    pub(in super::super) fn take_top_lists(&mut self) -> Vec<(Node, AnyPosition)> {
         let mut sites = std::mem::take(&mut self.top_lists);
+        let products = self.top_products(
+            self.list_constructions
+                .iter()
+                .filter_map(|(_, id)| self.lists.get(id).copied()),
+        );
         for (node, id) in self.list_constructions.drain(..) {
-            if let Some(&item) = self.lists.get(&id)
-                && self.ports[item].top
+            let Some(&item) = self.lists.get(&id) else {
+                continue;
+            };
+            if self.ports[item].top {
+                sites.push((node, AnyPosition::Item));
+            } else if products.contains(&item) {
+                sites.push((node, AnyPosition::ProductField));
+            } else if self
+                .lists
+                .get(&item)
+                .is_some_and(|&inner| self.ports[inner].top)
             {
-                sites.push(node);
+                sites.push((node, AnyPosition::ListElement));
             }
         }
         sites

@@ -1170,6 +1170,60 @@ a[0].1.1"#;
 }
 
 #[test]
+fn explicit_any_in_a_product_list_keeps_its_position_across_calls() {
+    let src = r#"our get(xs:list (any,int),i:int)=xs[i].0
+our next(xs:list (any,int),i:int)=xs[i].1+1
+get [((1,2),3),(true,4)] 0
+next [((1,2),3),(true,4)] 1
+my p=[(false,5),((6,7),8)]
+get p 0
+get p 1
+my q:list {v:any,w:int}=[{v:(1,2),w:35,},{v:true,w:7,}]
+q[0].v
+q[1].v
+q[0].w+q[1].w"#;
+    check(
+        src,
+        &[
+            ("get", "list (any, int) -> int -> any"),
+            ("next", "list (any, int) -> int -> int"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["(1, 2)", "5", "false", "(6, 7)", "(1, 2)", "true", "42"]
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my p:list (any,int)=[((1,2),3),(true,4)]\np[0].0.1",
+        "our get(xs:list (any,int))=xs[0].1\nget [((1,2),3),(true,false)]",
+        "our get(xs:list (any,int))=xs[0].1\nmy p:list ((int,int),int)=[((1,2),3)]\nget p",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn explicit_any_in_nested_lists_keeps_the_selected_inner_length() {
+    let src = r#"our get(xs:list (list any),i:int,j:int)=xs[i][j]
+my p:list (list any)=[[true],[(1,2),(3,4)]]
+builtin::length p[0]
+builtin::length p[1]
+get p 0 0
+get p 1 1
+get [[1,(5,6)],[false,(7,8)]] 1 1"#;
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 256).unwrap(),
+        ["1", "2", "true", "(3, 4)", "(7, 8)"]
+    );
+    let lib = Prelude::standard().unwrap();
+    assert!(
+        lib.compile_script("my p:list (list any)=[[true],[(1,2)]]\nmy q:list int=p[1]".into())
+            .is_err()
+    );
+}
+
+#[test]
 fn explicit_any_keeps_the_argument_computation_and_return_row() {
     let src = "our give(x:[_] any)=x
 our ignore(x:[_] any)=4

@@ -33,7 +33,7 @@ pub(in super::super) struct Items {
     storage: Rc<[Data]>,
     range: std::ops::Range<usize>,
     owner: Option<TreeFamily>,
-    top: bool,
+    pub(in super::super) top: Option<rows::AnyPosition>,
     pub(in super::super) entry: Option<Entry>,
 }
 
@@ -52,11 +52,11 @@ impl Items {
             storage: values.into(),
             owner,
             entry: None,
-            top: false,
+            top: None,
         }
     }
 
-    pub(super) fn literal(values: Vec<Data>, top: bool) -> Self {
+    pub(super) fn literal(values: Vec<Data>, top: Option<rows::AnyPosition>) -> Self {
         Self {
             top,
             ..Self::new(values, None)
@@ -89,7 +89,9 @@ impl Items {
             _ => None,
         };
         let mut result = Self::new(values, owner);
-        result.top = self.top && other.top;
+        if self.top == other.top {
+            result.top = self.top;
+        }
         if owner.is_some() {
             result.entry = self.entry;
         }
@@ -163,7 +165,7 @@ impl Driver<'_> {
         b: &Data,
         site: &Node,
     ) -> Check<Data> {
-        if !self.decisions.top_lists.contains(site) {
+        if self.decisions.top_lists.get(site) != Some(&rows::AnyPosition::Item) {
             return Err(mismatch(site));
         }
         let (Some(left), Some(right)) = (self.item_count(a), self.item_count(b)) else {
@@ -191,7 +193,10 @@ impl Driver<'_> {
                 });
             }
         }
-        Ok(Data::List(Items::literal(values, true)))
+        Ok(Data::List(Items::literal(
+            values,
+            Some(rows::AnyPosition::Item),
+        )))
     }
 
     // §2.1. An indexed function is a value. Reuse the protected
@@ -224,10 +229,19 @@ impl Driver<'_> {
             index,
             targets: targets.into_boxed_slice(),
         };
-        if items.top {
-            self.join_produced_choices(producers, site)
-        } else {
-            self.join_produced_closures(producers, site)
+        match items.top {
+            None => self.join_produced_closures(producers, site),
+            Some(rows::AnyPosition::Item) => self.join_produced_choices(producers, site),
+            Some(rows::AnyPosition::ListElement) => {
+                let source = self.join_produced_choices(producers, site)?;
+                self.selected_list(source, site)
+            }
+            Some(rows::AnyPosition::ProductField) => {
+                let Data::Choice(slot) = self.join_produced_choices(producers, site)? else {
+                    return Err(mismatch(site));
+                };
+                self.dispatch(slot, site, |_, value| Ok(value))
+            }
         }
     }
 

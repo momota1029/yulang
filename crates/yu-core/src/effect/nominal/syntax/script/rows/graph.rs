@@ -335,7 +335,7 @@ pub(super) struct Graph {
     // Preserve the declaration, including for an empty list.
     pub enum_lists: Vec<(Node, usize)>,
     pub list_constructions: Vec<(Node, Id)>,
-    pub top_lists: Vec<Node>,
+    pub top_lists: Vec<(Node, AnyPosition)>,
     pub binding_arrows: Vec<Node>,
     pub binding_arrow_rows: Vec<(Id, Node, Permission)>,
     pub float_cells: rustc_hash::FxHashMap<Node, bool>,

@@ -404,7 +404,7 @@ impl Driver<'_> {
         }) {
             return Ok(Data::List(Items::literal(
                 pending,
-                self.decisions.top_lists.contains(site),
+                self.decisions.top_lists.get(site).copied(),
             )));
         }
         self.pack(pending, site).map(Data::Sequence)
