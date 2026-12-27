@@ -41,6 +41,7 @@ pub struct PageStyle {
     pub(super) cover: bool,
     pub(super) custom: bool,
     pub(super) book: bool,
+    pub(super) twoside: bool,
     pub(super) part_page: bool,
     pub(super) open: u8,
     pub(super) headsep: f32,
@@ -181,6 +182,12 @@ impl PageStyle {
             cover: flag("cover")?,
             custom: flag("custom")?,
             book: values.get("class") == Some(&"book"),
+            // Older sheets only supplied the horizontal offsets.
+            twoside: if values.contains_key("twoside") {
+                flag("twoside")?
+            } else {
+                dim("left", 0., 14400.)? != dim("even", 0., 14400.)?
+            },
             part_page: matches!(values.get("class"), Some(&"book" | &"report")),
             open: values
                 .get("open")

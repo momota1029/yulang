@@ -576,7 +576,22 @@ pub(in super::super) fn layout(
         } else {
             None
         };
-        let mut penalty = 0.;
+        // The break before amsthm's end-of-proof box has penalty 9999.
+        // Its stretch and the following rule box are a single suffix.
+        // Cutting between them would put a detached square at the left.
+        let mut penalty = match run.content {
+            Content::Glue(k) if p.glues[k].keep => {
+                if i > 0
+                    && matches!(p.runs[owners[i - 1]].content,
+                    Content::Glue(n) if p.glues[n].keep && p.glues[n].stretch.limit.is_none())
+                {
+                    f64::INFINITY
+                } else {
+                    9_999. * 9_999.
+                }
+            }
+            _ => 0.,
+        };
         let after_label = class == Open && item_start == Some(item.text_range.start);
         let before = if after_label && p.composition.xe {
             // xeCJK removes the opening mark's actual left bearing at a
@@ -700,7 +715,13 @@ pub(in super::super) fn layout(
             } else {
                 (prev, class)
             };
-            let before_skip = matches!(run.content, Content::Glue(_)) || right == Space;
+            // amsthm inserts an empty box before its nonbreaking fill.
+            // The preceding punctuation is at the end of that text run,
+            // with no extra JFM half-space before the fill.
+            let before_skip = match run.content {
+                Content::Glue(k) => !(p.glues[k].keep && p.glues[k].stretch.limit.is_none()),
+                _ => right == Space,
+            };
             let after_skip = i > 0
                 && (matches!(p.runs[owners[i - 1]].content, Content::Glue(_)) || left == Space);
             if article

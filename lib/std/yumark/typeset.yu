@@ -2104,8 +2104,9 @@ impl RenderInline paper citation:
 
 // Keep semantic boundaries until the LaTeX writer. Typeset prose,
 // punctuation and a square at the end are not proof delimiters.
-our latex_proof title mark (body: rows) =
-    my head = span {font:standard,kind:"proof-start",content:title,target:cite (if mark: "auto" else: "manual") ""}
+our latex_proof = latex_named_proof ""
+our latex_named_proof name title mark (body: rows) =
+    my head = span {font:standard,kind:"proof-start",content:title,target:cite (if mark: "auto" else: "manual") name}
     rows {items:[head] + body.items + [plain standard "proof-end" ""],}
 our latex_statement family caption ref style title (body: rows) =
     my head = span {font:standard,kind:"theorem-start",content:caption,target:cite family ref}

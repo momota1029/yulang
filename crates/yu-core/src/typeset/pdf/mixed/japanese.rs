@@ -186,6 +186,8 @@ pub struct BlockStyle {
     sequence: Option<items::Member>,
     list_group: bool,
     after_statement: bool,
+    theorem_before: Option<u16>,
+    theorem_after: Option<u16>,
     proof: Option<u32>,
     qed: Option<u16>,
     qed_row: bool,
@@ -757,6 +759,20 @@ impl Layout {
             }
             "qed-row" => {
                 b.qed_row = true;
+                return Ok(());
+            }
+            "theorem-before" | "theorem-after" => {
+                let gap = text
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|&n| n <= 12000)
+                    .ok_or("invalid theorem spacing")?;
+                if name == "theorem-before" {
+                    b.theorem_before = Some(gap);
+                } else {
+                    b.after_statement = true;
+                    b.theorem_after = Some(gap);
+                }
                 return Ok(());
             }
             "after-statement" => {

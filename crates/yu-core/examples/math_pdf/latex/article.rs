@@ -595,7 +595,10 @@ impl ArticlePage {
             _ => return None,
         };
         let mut options = String::new();
-        let two_sided = length("even").is_some_and(|even| (left - even).abs() > 0.001);
+        let two_sided = fields.get("twoside").map_or_else(
+            || length("even").is_some_and(|even| (left - even).abs() > 0.001),
+            |&value| value == "true",
+        );
         if class != Class::Article {
             options.push_str(if two_sided { ",twoside" } else { ",oneside" });
             options.push_str(if matches!(fields.get("open"), Some(&"1" | &"2")) {

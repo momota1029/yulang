@@ -82,7 +82,7 @@ my structural(tag: str, p: span) =
     span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" tag}
 my rule_picture w h r g b = drawing(w,h,{fill(ink(r,g,b),rect(pt(0,0),pt(w,h)))})
 my line_rule(p:span) = p.kind == "drawing" and p.target.family == "layout" and p.target.name == "line-rule"
-my front_matter(line:float, pt:float, thm_gap:int, proof_gap:int, p: span) =
+my front_matter(line:float, pt:float, thm_gap:int, proof_gap:int, italic_em:float, p: span) =
     if line_rule p:
         my w = line * p.target.level / 20.0
         my h = 200.0 * pt
@@ -91,12 +91,19 @@ my front_matter(line:float, pt:float, thm_gap:int, proof_gap:int, p: span) =
         span {font:p.font,kind:p.kind,content:data,target:cite "layout" "hrule"}
     else if p.kind == "paragraph" and p.content == "front" and not (p.target.family == "layout"): structural p.target.family p
     else if p.kind == "statement-gap":
-        my gap = if p.content == "proof": proof_gap else: thm_gap
+        my gap = if p.content == "proof": proof_gap
+            else if p.content == "italic": nearest(p.target.level*italic_em)
+            else if p.content == "upright": p.target.level
+            else: thm_gap
         span {font:p.font,kind:"glue",content:gap.show+" 0 0 1 0 0 1",target:cite "" ""}
     else if p.target.family == "layout" and (p.target.name == "proof" or p.target.name == "after-proof"):
         structural (p.target.name+" "+(nearest(6000.0*pt)).show) p
     else if p.kind == "statement-end" and p.target.family == "layout":
-        span {font:p.font,kind:p.kind,content:p.content,target:table_target(line, pt, p)}
+        // The two horizontal strokes and two vertical strokes have the
+        // default TeX rule thickness of 0.4 pt, including magnification.
+        if p.target.name == "line proof-box": structural ("line qed "+(nearest(400.0*pt)).show) p
+        else if p.target.name == "qed-line 399": structural ("qed-line "+(nearest(400.0*pt)).show) p
+        else: span {font:p.font,kind:p.kind,content:p.content,target:table_target(line, pt, p)}
     else: p
 
 // A # heading carries its own level and counter. The class chooses
@@ -205,16 +212,16 @@ my japanese family engine {
     my heads = title_style+" headsep="+header.show+" footskip="+footer.show+" open="+opening.show+" cover="+cover.show+" custom="+custom.show+furniture
     my flex = if distance < 0.0: "" else: " display_plus="+(grow*pt).show+" display_minus="+(shrink*pt).show
     my math = " above="+above.show+" below="+below.show+" above_short="+(short_above*pt).show+" below_short="+short.show+" jot="+(jot*pt).show+counter+flex
-    my font_info = " design_scale="+faces.show+" optical="+optical.show+" modern="+modern.show+" english="+english.show
+    my font_info = " design_scale="+faces.show+" optical="+optical.show+" modern="+modern.show+" english="+english.show+" twoside="+twoside.show
     my cols = if columns == 2: " columns=2 gutter="+column_gap.show+" columnrule="+(column_rule*pt).show else: ""
-    // Keep class options for editable LaTeX. The PDF engine needs only the
-    // dimensions above, which alone cannot distinguish nomag from nomag*,
-    // class defaults from geometry, or a centred two-sided page from one-sided.
+    // The PDF engine also needs twoside for centred pages. Keep the
+    // remaining class options for editable LaTeX, where the lengths alone
+    // cannot distinguish nomag from nomag* or class defaults from geometry.
     my native = if editor_latex and (engine == "js" or engine == "lua") and scale == design size and sheet_width < 0.0 and sheet_height < 0.0:
         my mode = if magnify: "mag" else if fixed: "fixed" else: "nomag"
         my layout = not (left < 0.0 and right < 0.0 and top < 0.0 and bottom < 0.0) or width > 0.0 or height > 0.0 or not (sheetscale == 1.0)
         my stock_info = " stock="+stock+" landscape="+landscape.show+" sheetscale="+sheetscale.show
-        my geometry = " geometry="+layout.show+" twoside="+twoside.show+" numbering="+folio
+        my geometry = " geometry="+layout.show+" numbering="+folio
         my overrides = " setfooter="+(not (footskip < 0.0)).show+" setheader="+(not (headsep < 0.0)).show
         my height_override = if headheight < 0.0: "" else: " headheight="+head_box.show
         // Preserve an author's TeX line-breaking allowance in em. It
@@ -233,6 +240,15 @@ my japanese family engine {
         my body = paragraph(with_size(f.render manuscript,10), para {align:"auto",indent:nearest indent,before:0})
         my start = setup.items.map: \p -> structural style p
         my one = 1.0 * nearest(1000.0*em)
+        // In a custom amsthm style the body font is selected before the
+        // gap following the heading is measured. The italic TeX quads
+        // use the design sizes of cmti7, cmti8, cmti9, cmti10 and cmti12.
+        my italic_em = if xe or engine == "lua": 1.0
+            else if optical < 750: 1.206365
+            else if optical < 850: 1.097225
+            else if optical < 950: 1.049397
+            else if optical < 1150: 1.022217
+            else: 1.00001
         my thm_gap = nearest((1000.0 * nearest(5000.0*pt))/one)
         my proof_gap = if engine == "xe": thm_gap else: nearest((1000.0 * nearest(500.0*zw))/one)
         my content = body.items.map: \p ->
@@ -246,7 +262,7 @@ my japanese family engine {
                 my title = if english: "Contents" else: "目次"
                 my kind = if engine == "xe": "plain" else if family == "article": "article" else: "book"
                 span {font:p.font,kind:p.kind,content:p.content,target:cite_at "depth" (kind+" "+title) p.target.level}
-            else: front_matter line pt thm_gap proof_gap p
+            else: front_matter line pt thm_gap proof_gap italic_em p
         rows {items:start+content,}
 
 pub xearticle = japanese "article" "xe"
@@ -498,7 +514,7 @@ pub qed() =
     my tag name = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("line " + name)}
     my gap = span {font:current(),kind:"glue",content:"1000 * 1 1 0 0 1 keep",target:cite "" ""}
     my mark = span {font:current(),kind:"glue",content:"778 0 0 1 0 0 1 keep",target:cite "" ""}
-    phrase {items:[gap,tag "qed 399",mark,tag "end"],}
+    phrase {items:[gap,tag "proof-box",mark,tag "end"],}
 
 pub assertion(family: str, name: str, key: str, d: _ -> [typography] rows) =
     my body = fragment d
@@ -531,7 +547,6 @@ my runin_title name {numbered = true, toc_title = ""} (d: _ -> [typography] phra
 pub paragraph_title = runin_title "paragraph"
 pub subparagraph_title = runin_title "subparagraph"
 
-my head_dot() = with_family(head_text ".",faces(heavy=1,1))
 my head_flag name = span {font:standard,kind:"statement-end",content:"",target:cite "heading-option" name}
 my has_head_flag parts name =
     my $open = true
@@ -542,9 +557,12 @@ my has_head_flag parts name =
             &open = false
     $matched
 pub theorem_note(d: _ -> [typography] phrase) =
-    my title = d(paper {site:"",})
+    my title = with_body(d(paper {site:"",}),0)
     if editor_latex: latex_note title
-    else: phrase {items:[head_flag "theorem-note"] + (head_text " (").items + title.items + (head_text ")").items + head_dot().items + [head_gap "theorem"],}
+    else:
+        my open = with_body(head_text "(",0)
+        my close = with_body(head_text ")",0)
+        phrase {items:[head_flag "theorem-note"] + open.items + title.items + close.items + [head_flag "note-mark",head_flag "note-gap"],}
 // A run-in heading is part of the following paragraph. Its counter,
 // title and optional reference all survive reflow of the following text.
 pub step_heading {within = "document", ink = (0,0,0), gap = true} caption series ref (d: _ -> [typography] phrase) =
@@ -571,26 +589,59 @@ pub newstep caption series within {ref = ""} (d: _ -> [typography] rows) =
             rows {items:[structural "statement" p,heading]+title+[cue "after-statement"],}
         _ -> ((paper {site:"",}).render_block(phrase {items:[heading],}))
 
-pub newtheorem {style = "plain"} caption series within {ref = "", title = ""} (d: _ -> [typography] rows) =
+my make_theorem style italic mark (gap: int) (above: int) (below: int) caption series within ref title (d: _ -> [typography] rows) =
     my prefix = if within == "section": "texsec-" else if within == "chapter": "texchap-" else if within == "unnumbered": "texstar-" else if within == "Alph": "texalpha-" else: "texdoc-"
     my name = if within == "unnumbered": caption else: caption+" "
-    my body = if style == "plain" and not editor_latex: with_body(fragment d, 2) else: fragment d
+    my body = if italic and not editor_latex: with_body(fragment d, 2) else: fragment d
     my tag = if ref == "": "statement" else: "statement-labelled"
     my face = change current() {fonts:single(if style == "remark": 2 else: 1),}
     my heading = span {font:face,kind:"heading",content:name,target:cite (prefix+series) ref}
-    my extra = if title == "": [] else: (head_text (" ("+title+")")).items
-    my suffix = extra + head_dot().items + [head_gap "theorem"]
+    // In amsthm the interword space precedes the change of font for
+    // the parenthesized note. The punctuation returns to the head face.
+    my join = span {font:face,kind:"text",content:" ",target:cite "" ""}
+    my extra = if title == "": [] else: [join] + (head_text ("("+title+")")).items
+    my custom = gap > -1
+    my stop = span {font:face,kind:"text",content:mark,target:cite "" ""}
+    my shape = if italic: "italic" else: "upright"
+    my space = if custom: span {font:current(),kind:"statement-gap",content:shape,target:cite_at "" "" gap} else: head_gap "theorem"
+    my start = if custom: [cue ("theorem-before "+above.show)] else: []
+    my end = if custom: [cue ("theorem-after "+below.show)] else: [cue "after-statement"]
     if editor_latex: latex_statement (prefix+series) caption ref style title body
     else: case body.items:
         [p,..rest] ->
-            my parts = if has_head_flag rest "theorem-note": rest else: suffix + rest
-            if p.kind == "paragraph": rows {items:[structural tag p,heading] + parts + [cue "after-statement"],}
+            my parts =
+                if has_head_flag rest "theorem-note":
+                    rest.map: \s ->
+                        if s.target.family == "heading-option" and s.target.name == "theorem-note": join
+                        else if s.target.family == "heading-option" and s.target.name == "note-mark": stop
+                        else if s.target.family == "heading-option" and s.target.name == "note-gap": space
+                        else: s
+                else: extra + [stop,space] + rest
+            if p.kind == "paragraph": rows {items:start + [structural tag p,heading] + parts + end,}
             else:
                 // A display or list starts on a fresh line. Its heading still
                 // owns the usual title, punctuation and reference destination.
                 my intro = span {font:current(),kind:"paragraph",content:"",target:cite "layout" tag}
-                rows {items:[intro,heading] + extra + head_dot().items + body.items + [cue "after-statement"],}
+                rows {items:start + [intro,heading] + extra + [stop] + body.items + end,}
         _ -> body
+
+pub newtheorem {style = "plain"} caption series within {ref = "", title = ""} (d: _ -> [typography] rows) =
+    make_theorem(style,style == "plain",".",-1,0,0,caption,series,within,ref,title,d)
+
+// A named amsthm style belongs to the declaration, not to its counter.
+// The same constructor can therefore be used for several titles, or the
+// same series can run through several styles. Lengths are in em.
+pub theorem_style {above = 0.6, below = 0.6, gap = 0.5, mark = "．", italic = false} name caption series within {ref = "", title = ""} (d: _ -> [typography] rows) =
+    my length x =
+        if not (x < 0.0 or x > 12.0): nearest (1000.0*x)
+        else: builtin::abort "theorem style spacing must be between 0 and 12 em"
+    my before = length above
+    my after = length below
+    my space = length gap
+    my punct = if mark == "": "none" else: mark
+    my shape = if italic: "italic" else: "upright"
+    my spec = "style "+name+" "+before.show+" "+after.show+" "+space.show+" "+punct+" "+shape
+    make_theorem spec italic mark space before after caption series within ref title d
 
 my proof_intro(text: phrase) =
     phrase {items:text.items + [head_gap "proof"],}
@@ -614,9 +665,17 @@ my proof_list(parts: list span, title: phrase) =
                 &matched = true
                 &result = $result+title.items+[cue "proof-item",head_gap "proof"]
     if $matched: $result else: []
-pub newproof caption {title = caption, mark = true, separate = false} (d: _ -> [typography] rows) =
+my proof_with bold caption {title = caption, mark = true, separate = false} (d: _ -> [typography] rows) =
     my body = fragment d
-    my start = proof_intro: with_body(head_text(title+"."),2)
+    my name = (if bold: "bold " else: "normal ") + caption
+    // A bold proof name ends before amsthm inserts its italic period.
+    my start =
+        if bold and title == caption:
+            my heavy = change current() {fonts:single 1,}
+            my word = span {font:heavy,kind:"text",content:title,target:cite "" ""}
+            my period = with_body(head_text ".",2)
+            proof_intro: phrase {items:[word]+period.items,}
+        else: proof_intro: with_body(head_text(title+"."),2)
     my leading = if print_flow: proof_list(body.items,start) else: []
     my first = if builtin::length leading > 0: leading else: case body.items:
         [p,..rest] ->
@@ -636,9 +695,12 @@ pub newproof caption {title = caption, mark = true, separate = false} (d: _ -> [
         else: qed().items
     if editor_latex and separate and mark:
         my end = span {font:standard,kind:"statement-end",content:"",target:cite "paragraph-start" ""}
-        latex_proof title mark: rows {items:body.items + [end],}
-    else if editor_latex: latex_proof title mark body
+        latex_named_proof name title mark: rows {items:body.items + [end],}
+    else if editor_latex: latex_named_proof name title mark body
     else: rows {items:[cue "proof"] + first + ending + [cue "after-proof"],}
+
+pub newproof = proof_with false
+pub bold_proof = proof_with true
 
 pub figure_caption(family: str, name: str, key: str, d: _ -> [typography] rows) =
     my body = caption_body(fragment d)

@@ -28,11 +28,29 @@ fn page_cost(used: u64, target: u64, stretch: u64, shrink: u64, penalty: i32) ->
     }
 }
 
+impl super::BlockStyle {
+    // Adjacent amsthm trivlists combine the preceding postskip and
+    // following preskip with addvspace, even for two distinct styles.
+    fn theorem_skip(&self, em: f32, usual: f32) -> f32 {
+        let length = |v: Option<u16>| v.map_or(usual, |n| em * f32::from(n) / 1000.);
+        let after = if self.after_statement {
+            length(self.theorem_after)
+        } else {
+            0.
+        };
+        if self.role == Statement && self.proof.is_none() {
+            after.max(length(self.theorem_before))
+        } else {
+            after
+        }
+    }
+}
+
 impl PageStyle {
     pub(in super::super) fn blank_before(&self, index: usize, p: &Paragraph) -> bool {
         let b = &p.composition;
         if matches!(b.matter, Some(super::Matter::Front | super::Matter::Main)) {
-            return index % 2 != 0 && self.even != self.left;
+            return index % 2 != 0 && self.twoside;
         }
         self.open != 0
             && index % 2 + 1 != self.open as usize
@@ -509,7 +527,7 @@ impl PageStyle {
                     // jsclasses' startsection. It survives addvspace.
                     if self.xe == 0 && !self.columns {
                         if p.composition.after_statement {
-                            v += self.cv * 0.5;
+                            v += p.composition.theorem_skip(self.em, self.cv * 0.5);
                         } else if let Some(skip) = p.composition.after_proof {
                             v += skip as f32 / 1000.;
                         }
@@ -706,7 +724,7 @@ impl PageStyle {
                     if p.composition.after_statement
                         || role == Statement && p.composition.proof.is_none()
                     {
-                        v = v.max(topsep);
+                        v = v.max(p.composition.theorem_skip(self.em, topsep));
                     }
                     // Adjacent trivlists use the larger of the two skips.
                     for gap in [p.composition.proof, p.composition.after_proof]
@@ -744,7 +762,7 @@ impl PageStyle {
                 // paragraph contributes a new parskip. Consecutive
                 // theorem environments combine their list glue.
                 if self.xe > 0 && p.composition.after_statement && role == Body {
-                    v = topsep.max(v) + parskip;
+                    v = p.composition.theorem_skip(self.em, topsep).max(v) + parskip;
                 }
                 if r.table.as_ref().is_some_and(|t| t.parallel.is_some())
                     || prev.table.as_ref().is_some_and(|t| t.parallel.is_some())
@@ -990,7 +1008,7 @@ impl PageStyle {
                                 // stretch. A theorem's fixed topsep usually wins.
                                 let c = &ps[r.paragraph].composition;
                                 if (c.after_statement || a == Statement && c.proof.is_none())
-                                    && skip as u64 <= mp(self.cv * 0.5)
+                                    && skip as u64 <= mp(c.theorem_skip(self.em, self.cv * 0.5))
                                 {
                                     (0., 0.)
                                 } else {

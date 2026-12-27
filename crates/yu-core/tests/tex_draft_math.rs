@@ -1243,6 +1243,55 @@ jsarticle(manuscript::get())
 }
 
 #[test]
+fn named_theorem_styles_do_not_own_counters_or_flatten_proof_titles() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+my jp = theorem_style(above=0.8, below=0.5, "jp")
+my lemma = jp("補題", "lemma", "section")
+my example = jp("例", "lemma", "section")
+my remark = newtheorem(style="remark", "注意", "lemma", "section")
+my proof = bold_proof "証明"
+jsarticle(manuscript::get())
+...
+
+# 計算
+
+\lemma(ref="one",title="名前"){One.}
+
+\proof(title="別証"){Alternative.}
+
+\remark{Another.}
+
+\example{\theorem_note[仮定 $x$] Two.}
+
+\proof{Proof body.}
+"#,
+    );
+    for part in [
+        r"\newtheoremstyle{jp}{0.8em}{0.5em}{\normalfont}{}{\bfseries}{．}{0.5em}{}",
+        r"\theoremstyle{jp}",
+        r"\theoremstyle{remark}",
+        r"\newtheorem{lemma}{補題}[section]",
+        r"\newtheorem{example}[lemma]{例}",
+        r"\newtheorem{remark}[lemma]{注意}",
+        r"\begin{lemma}[名前]\label{one}",
+        r"\begin{example}[仮定",
+        r"\renewcommand{\proofname}{\textbf{証明}}",
+        r"\begin{proof}[別証]",
+    ] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+    assert_eq!(tex.matches(r"\newtheoremstyle").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"\begin{proof}").count(), 2, "{tex}");
+    assert!(!tex.contains(r"\begin{proof}[証明]"), "{tex}");
+}
+
+#[test]
 fn japanese_theorem_styles_share_a_counter_and_write_native_environments() {
     let tex = render_latex(
         r#"use std::mark::format::*

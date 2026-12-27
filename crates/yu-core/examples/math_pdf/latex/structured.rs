@@ -2,12 +2,16 @@
 use super::{Class, Index, Span, Tex, escape, take_text};
 use std::{collections::BTreeMap, fmt::Write};
 
+mod styles;
+
 #[derive(Default)]
 pub(super) struct Structure {
     pub ams: Option<Ams>,
     pub numbered_depth: u8,
     pub document_equations: bool,
     statements: Vec<Statement>,
+    styles: styles::Styles,
+    proof: Option<(String, bool)>,
     last_claim: u32,
 }
 
@@ -156,7 +160,7 @@ impl Ams {
 struct Statement {
     family: String,
     title: String,
-    style: &'static str,
+    style: String,
     name: String,
 }
 
@@ -189,10 +193,29 @@ fn environment(title: &str) -> &'static str {
 
 impl Structure {
     pub(super) fn titles(&self) -> impl Iterator<Item = char> + '_ {
-        self.statements.iter().flat_map(|s| s.title.chars())
+        self.statements
+            .iter()
+            .flat_map(|s| s.title.chars())
+            .chain(self.proof.iter().flat_map(|(name, _)| name.chars()))
     }
 
-    pub(super) fn environment(&mut self, part: &Span, style: &str, claim: bool) -> String {
+    // Name the default once. An optional proof heading remains local,
+    // even if the first proof in the document has its own title.
+    pub(super) fn proof_caption(&mut self, name: &str) -> Tex {
+        let (title, _) = self.proof.get_or_insert_with(|| {
+            if let Some(s) = name.strip_prefix("bold ") {
+                (s.to_owned(), true)
+            } else {
+                (
+                    name.strip_prefix("normal ").unwrap_or("Proof").to_owned(),
+                    false,
+                )
+            }
+        });
+        escape(title)
+    }
+
+    pub(super) fn environment(&mut self, part: &Span, style: &str, claim: bool) -> Tex {
         let title = part.text.trim();
         let family = if claim {
             "claim"
@@ -202,17 +225,13 @@ impl Structure {
                 _ => "",
             }
         };
-        let style = match style {
-            "definition" => "definition",
-            "remark" => "remark",
-            _ => "plain",
-        };
+        let style = self.styles.resolve(style)?;
         if let Some(s) = self
             .statements
             .iter()
             .find(|s| s.family == family && s.title == title && s.style == style)
         {
-            return s.name.clone();
+            return Ok(s.name.clone());
         }
         let stem = environment(title);
         let mut name = stem.to_owned();
@@ -227,7 +246,7 @@ impl Structure {
             style,
             name: name.clone(),
         });
-        name
+        Ok(name)
     }
 
     pub(super) fn claim(
@@ -275,6 +294,18 @@ impl Structure {
     }
 
     pub(super) fn declare(&self, out: &mut String, class: Class) -> Result<(), String> {
+        self.styles.declare(out);
+        if let Some((caption, bold)) = &self.proof
+            && (caption != "Proof" || *bold)
+        {
+            let text = escape(caption)?;
+            let name = if *bold {
+                format!(r"\textbf{{{text}}}")
+            } else {
+                text
+            };
+            writeln!(out, r"\renewcommand{{\proofname}}{{{name}}}").unwrap();
+        }
         let mut counters = BTreeMap::new();
         let mut style = "plain";
         for s in self.ordered() {
@@ -282,7 +313,7 @@ impl Structure {
             let title = escape(&s.title)?;
             let family = &s.family;
             if style != s.style {
-                style = s.style;
+                style = &s.style;
                 writeln!(out, "\\theoremstyle{{{style}}}").unwrap();
             }
             if family.starts_with("texstar-") {
@@ -348,7 +379,12 @@ pub(super) fn optional(title: &str) -> String {
     }
 }
 
-pub(super) fn note(spans: &mut &[Span], index: &mut Index, title: &str, proof: bool) -> Tex {
+pub(super) fn note(
+    spans: &mut &[Span],
+    index: &mut Index,
+    title: &str,
+    proof: Option<&str>,
+) -> Tex {
     // The first body paragraph is already begun by the environment.
     if let [p, tail @ ..] = *spans
         && p.kind == "paragraph"
@@ -372,7 +408,7 @@ pub(super) fn note(spans: &mut &[Span], index: &mut Index, title: &str, proof: b
     } else {
         escape(title.trim())?
     };
-    if proof {
+    if let Some(caption) = proof {
         // amsthm still adds a period to an explicitly empty heading.
         // Omitting [] here would put the class's default proof name back.
         if title == "." {
@@ -381,7 +417,7 @@ pub(super) fn note(spans: &mut &[Span], index: &mut Index, title: &str, proof: b
         if title.ends_with('.') {
             title.pop();
         }
-        if title == "Proof" {
+        if title == caption {
             title.clear();
         }
     }

@@ -1087,9 +1087,9 @@ impl Paper {
                     }
                     spans = rest;
                     let claim = claim_number.take();
-                    let env = structure.environment(part, info.family, claim.is_some());
+                    let env = structure.environment(part, info.family, claim.is_some())?;
                     let label = index.label(part.name, part.family, data)?;
-                    let note = structured::note(&mut spans, index, &info.text, false)?;
+                    let note = structured::note(&mut spans, index, &info.text, None)?;
                     if let Some(n) = claim {
                         structure.claim(n, &env, body)?;
                     }
@@ -1121,7 +1121,8 @@ impl Paper {
                     environments.push(env);
                 }
                 "proof-start" => {
-                    let note = structured::note(&mut spans, index, data, true)?;
+                    let caption = structure.proof_caption(part.name)?;
+                    let note = structured::note(&mut spans, index, data, Some(&caption))?;
                     writeln!(body, "\n\\begin{{proof}}{note}").unwrap();
                     if part.family == "manual"
                         && !spans
