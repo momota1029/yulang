@@ -6,6 +6,7 @@ use super::{catalog::Signature, *};
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Pin {
     Slot(usize),
+    Packet(usize),
     Center(usize),
 }
 
@@ -122,6 +123,14 @@ impl Driver<'_> {
             .flow(Some(Pin::Slot(from)), Some(Pin::Slot(to)));
     }
 
+    // An opaque packet may carry lists with different invariant
+    // centers. Only the VM mask flows to a private capture slot.
+    pub(in super::super) fn packet_list_flow(&mut self, from: usize, to: usize) {
+        self.effects
+            .ports
+            .flow(Some(Pin::Slot(from)), Some(Pin::Packet(to)));
+    }
+
     // Allocate after all handler windows close. Centers are solver cells
     // only, with no Eval instructions or entries in saved continuations.
     pub(in super::super) fn resolve_ports(&mut self, site: &Node) -> Check<Vec<(usize, usize)>> {
@@ -131,14 +140,16 @@ impl Driver<'_> {
             self.pending(lists::center(&[]));
         }
         let index = |p| match p {
-            Pin::Slot(i) => i,
+            Pin::Slot(i) | Pin::Packet(i) => i,
             Pin::Center(i) => offset + i,
         };
         let mut flow = Vec::with_capacity(edges.len());
         for (a, b) in edges {
             let (i, j) = (index(a), index(b));
             self.same_layout(i, j, site)?;
-            self.list_links.push((i, j));
+            if !matches!(b, Pin::Packet(_)) {
+                self.list_links.push((i, j));
+            }
             flow.push((i, j));
         }
         Ok(flow)

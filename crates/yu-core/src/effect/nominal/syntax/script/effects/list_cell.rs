@@ -3,23 +3,21 @@
 //! Store the same tagged packets as a heterogeneous branch join. An
 //! indexed read selects the packet before opening its captures.
 use super::*;
-use crate::recursive::branch::{
-    handlers::{Closing, Source},
-    lists::Op as ListOp,
-};
-use lists::{Run, Segment};
+use crate::recursive::branch::{handlers::Closing, lists::Op as ListOp};
+use lists::{RowShape, Run, Segment};
 
 pub(super) struct Lifetime {
     first_region: usize,
     loop_read: Option<usize>,
     read: bool,
     recipes: Vec<Recipe>,
+    collecting: Option<references::ItemShapes>,
 }
 
 struct Recipe {
     tag: usize,
-    tuple: bool,
-    fields: Vec<usize>,
+    shape: RowShape,
+    slots: Data,
 }
 
 fn scalar(value: &Data) -> bool {
@@ -58,6 +56,7 @@ impl Driver<'_> {
                 loop_read: None,
                 read: false,
                 recipes: Vec::new(),
+                collecting: None,
             },
         );
         Ok(list(array, end))
@@ -128,7 +127,7 @@ impl Driver<'_> {
                 || !self.effects.active.is_empty()
                 || !self.effects.tails.is_empty())
         {
-            self.prepare_loop_items(array);
+            self.prepare_loop_items(array, site)?;
         }
         let to = self.copy_closure(array, site)?;
         self.steps.push(Step::Set { to, from: array });
@@ -189,7 +188,7 @@ impl Driver<'_> {
         let store = |d: &mut Self, from| {
             d.emit_control(Control::Closing(Closing::StoreItem { array, index, from }));
         };
-        if let Some(from) = self.make_loop_item(target, &value) {
+        if let Some(from) = self.make_loop_item(target, &value, site)? {
             store(self, from);
             return Ok(());
         }
@@ -205,7 +204,7 @@ impl Driver<'_> {
         if self.frozen_item_table(target) {
             self.dispatch(from, site, |d, item| {
                 let slot = d
-                    .make_loop_item(target, &item)
+                    .make_loop_item(target, &item, site)?
                     .ok_or_else(|| unsupported(site))?;
                 store(d, slot);
                 Ok(Data::unit())
@@ -222,75 +221,122 @@ impl Driver<'_> {
         Ok(())
     }
 
-    // A read in a loop may run again after the write. Declare a
-    // reusable packet before emitting that read, as for recursive
-    // handlers. Each scalar field gets its own union of incoming slots.
-    fn prepare_loop_items(&mut self, array: usize) {
+    // A loop can revisit an Open emitted before its writes. Declare
+    // the packet tags up front. All registers and the actual write
+    // checks belong to this driver, including on repeated instantiations.
+    fn prepare_loop_items(&mut self, array: usize, site: &Node) -> Check<()> {
+        let (mut shapes, collecting) = self.loop_item_shapes(site);
+        self.effects.item_cells.get_mut(&array).unwrap().collecting = collecting;
         let root = self.effects.origin(array);
         let mut cases = self.effects.closures[&root].to_vec();
-        let widths: std::collections::BTreeSet<_> = cases
-            .iter()
-            .filter_map(|alt| {
-                let Data::Tuple(xs) = &alt.body else {
-                    return None;
-                };
-                xs.iter().all(scalar).then_some(xs.len())
-            })
-            .collect();
-        let mut recipes = Vec::new();
-        for width in std::iter::once(None).chain(widths.into_iter().map(Some)) {
-            let fields = (0..width.unwrap_or(1))
-                .map(|_| self.transfer_cell(lists::center(&[])))
-                .collect::<Vec<_>>();
-            let tag = self.steps.len();
-            let layout = fields.iter().copied().map(Source::Cell).collect();
-            self.emit_control(Control::Closing(Closing::Recipe { layout }));
-            let field = |i| Data::Inferred(Expr::Read(i + 1), None);
-            let body = match width {
-                Some(n) => Data::Tuple((0..n).map(field).collect()),
-                None => field(0),
-            };
-            cases.push(escape::Alternative {
-                tag,
-                other: Vec::new(),
-                body,
-            });
-            recipes.push(Recipe {
-                tag,
-                tuple: width.is_some(),
-                fields,
-            });
+        shapes.push(RowShape::Leaf);
+        for alt in &cases {
+            if let Data::Tuple(xs) = &alt.body
+                && xs.iter().all(scalar)
+                && let Some(shape) = lists::row_shape(self, &alt.body, site)
+            {
+                shapes.push(shape);
+            }
         }
-        self.effects.item_cells.get_mut(&array).unwrap().recipes = recipes;
+        for shape in shapes {
+            if !self.effects.item_cells[&array]
+                .recipes
+                .iter()
+                .any(|r| r.shape == shape)
+            {
+                cases.push(self.item_recipe(array, shape, site)?);
+            }
+        }
         self.effects.origins.remove(&array);
         self.effects.closures.insert(array, cases.into());
+        Ok(())
     }
 
-    fn make_loop_item(&mut self, array: usize, value: &Data) -> Option<usize> {
-        let (tuple, values) = match value {
-            Data::Tuple(xs) if xs.iter().all(scalar) => (true, xs.as_ref()),
-            v if scalar(v) => (false, std::slice::from_ref(v)),
-            _ => return None,
-        };
-        let recipe = self
-            .effects
+    fn item_recipe(
+        &mut self,
+        array: usize,
+        shape: RowShape,
+        site: &Node,
+    ) -> Check<escape::Alternative> {
+        let slots = self.item_slots(&shape).ok_or_else(|| unsupported(site))?;
+        let mut body = slots.clone();
+        let layout = Self::capture_layout(&mut body, site)?;
+        let tag = self.steps.len();
+        self.emit_control(Control::Closing(Closing::Recipe { layout }));
+        self.effects
             .item_cells
-            .get(&array)?
+            .get_mut(&array)
+            .unwrap()
             .recipes
-            .iter()
-            .find(|r| r.tuple == tuple && r.fields.len() == values.len())?;
-        let tag = recipe.tag;
-        for (to, value) in recipe.fields.clone().into_iter().zip(values) {
-            let (Data::Scalar(_, expr) | Data::Inferred(expr, _)) = value else {
-                unreachable!()
-            };
-            let from = self.slot(expr.clone());
-            self.exit_flow(from, to);
-            self.steps.push(Step::Set { to, from });
+            .push(Recipe { tag, shape, slots });
+        Ok(escape::Alternative {
+            tag,
+            other: Vec::new(),
+            body,
+        })
+    }
+
+    fn item_slots(&mut self, shape: &RowShape) -> Option<Data> {
+        let blank = || lists::center(&[]);
+        Some(match shape {
+            RowShape::Leaf => Data::Inferred(Expr::Read(self.transfer_cell(blank()) + 1), None),
+            RowShape::Unit => Data::unit(),
+            RowShape::Tuple(fields) => Data::Tuple(
+                fields
+                    .iter()
+                    .map(|field| self.item_slots(field))
+                    .collect::<Option<_>>()?,
+            ),
+            RowShape::Record(name, fields) => Data::Record(
+                name.clone(),
+                Rc::new(
+                    fields
+                        .iter()
+                        .map(|(k, field)| Some((k.clone(), self.item_slots(field)?)))
+                        .collect::<Option<_>>()?,
+                ),
+            ),
+            RowShape::List(child) if **child == RowShape::Leaf => {
+                Data::Sequence(self.list_slot(blank()))
+            }
+            RowShape::List(child) => Data::Columns(lists::Columns {
+                shape: child.as_ref().clone(),
+                slots: (0..child.width())
+                    .map(|_| self.list_slot(blank()))
+                    .collect(),
+            }),
+            _ => return None,
+        })
+    }
+
+    fn make_loop_item(&mut self, array: usize, value: &Data, site: &Node) -> Check<Option<usize>> {
+        let cell = &self.effects.item_cells[&array];
+        if cell.recipes.is_empty() || !self.frozen_item_table(array) {
+            return Ok(None);
         }
+        let Some(shape) = lists::row_shape(self, value, site) else {
+            return Ok(None);
+        };
+        let recipe = if let Some(r) = cell.recipes.iter().find(|r| r.shape == shape) {
+            r
+        } else if let Some(plan) = cell.collecting.clone() {
+            // This pass is never executed. Learn one additional shape
+            // and carry it to later reads in the isolated lowering.
+            plan.borrow_mut().push(shape.clone());
+            let alt = self.item_recipe(array, shape, site)?;
+            let root = self.effects.origin(array);
+            let mut cases = self.effects.closures[&root].to_vec();
+            cases.push(alt);
+            self.effects.closures.insert(root, cases.into());
+            self.effects.item_cells[&array].recipes.last().unwrap()
+        } else {
+            return Ok(None);
+        };
+        let tag = recipe.tag;
+        self.write_packet(&recipe.slots.clone(), value.clone(), site)?;
         let to = self.opaque(Kind::Closure);
         self.emit_control(Control::Closing(Closing::Make { tag, to }));
-        Some(to)
+        Ok(Some(to))
     }
 
     fn frozen_item_table(&self, array: usize) -> bool {

@@ -1,7 +1,8 @@
-//! Storage for an empty cell whose consumer has no open type scheme.
-//! An isolated lowering can see the shape of the actual first write.
-//! Only that shape can cross into ordinary checking, never a register,
-//! a type judgement, a diagnostic or a step from the isolated driver.
+//! Cells whose layout must be known before a later write. An isolated
+//! lowering can see the first write of an empty cell and the packet
+//! shapes of a list any read on a back edge. Only shapes can cross
+//! into ordinary checking, never a register, a type judgement, a
+//! diagnostic or a step from the isolated driver.
 use super::*;
 use std::{
     cell::{OnceCell, RefCell},
@@ -11,12 +12,18 @@ use std::{
 // One declaration can be specialized repeatedly, including at unrelated
 // types. A scalar write also occupies its position in the sequence.
 type Slot = Rc<OnceCell<lists::RowShape>>;
-pub(in super::super) type Layouts = rustc_hash::FxHashMap<Node, VecDeque<Slot>>;
+pub(in super::super) type Layouts = rustc_hash::FxHashMap<Node, VecDeque<Layout>>;
+pub(in super::super) type ItemShapes = Rc<RefCell<Vec<lists::RowShape>>>;
+
+pub(in super::super) enum Layout {
+    Columns(Slot),
+    Items(ItemShapes),
+}
 
 #[derive(Clone, Copy)]
 pub(in super::super) enum Planning<'a> {
     Collect(&'a RefCell<Layouts>),
-    Apply(&'a dyn Fn(&Node) -> Option<lists::RowShape>),
+    Apply(&'a dyn Fn(&Node) -> Option<Layout>),
 }
 
 impl Prelude {
@@ -29,7 +36,7 @@ impl Prelude {
         link: &'a Option<super::super::super::modules::Link>,
         entry: &'a Entry<'a>,
         test: bool,
-    ) -> impl Fn(&Node) -> Option<lists::RowShape> + 'a {
+    ) -> impl Fn(&Node) -> Option<Layout> + 'a {
         let layouts = OnceCell::new();
         move |site| {
             let table = layouts.get_or_init(|| {
@@ -45,20 +52,22 @@ impl Prelude {
                         None,
                     )
                 };
-                match link {
+                let result = match link {
                     Some(scope) => scope.without_test_reads(check),
                     None => check(),
+                };
+                // A later error must not hide a valid earlier loop behind
+                // a missing packet. Each recorded shape is rechecked at the
+                // actual write. An empty column needs a complete query.
+                if result.is_err() {
+                    found.borrow_mut().retain(|_, queue| {
+                        queue.retain(|layout| matches!(layout, Layout::Items(_)));
+                        !queue.is_empty()
+                    });
                 }
-                .ok()?;
-                Some(found)
+                found
             });
-            table
-                .as_ref()?
-                .borrow_mut()
-                .get_mut(site)?
-                .pop_front()?
-                .get()
-                .cloned()
+            table.borrow_mut().get_mut(site)?.pop_front()
         }
     }
 }
@@ -76,7 +85,7 @@ impl Pending {
             .borrow_mut()
             .entry(site.clone())
             .or_default()
-            .push_back(layout.clone());
+            .push_back(Layout::Columns(layout.clone()));
         Box::new(Self {
             layout,
             empty: empty.clone(),
@@ -90,6 +99,28 @@ impl Pending {
 }
 
 impl Driver<'_> {
+    pub(in super::super) fn loop_item_shapes(
+        &self,
+        site: &Node,
+    ) -> (Vec<lists::RowShape>, Option<ItemShapes>) {
+        match self.cell_planning {
+            Some(Planning::Collect(layouts)) => {
+                let shapes = ItemShapes::default();
+                layouts
+                    .borrow_mut()
+                    .entry(site.clone())
+                    .or_default()
+                    .push_back(Layout::Items(shapes.clone()));
+                (Vec::new(), Some(shapes))
+            }
+            Some(Planning::Apply(demand)) => match demand(site) {
+                Some(Layout::Items(shapes)) => (shapes.take(), None),
+                _ => Default::default(),
+            },
+            None => Default::default(),
+        }
+    }
+
     pub(super) fn cell_columns(
         &self,
         env: &Env,
@@ -119,7 +150,10 @@ impl Driver<'_> {
             return (None, None);
         }
         match self.cell_planning {
-            Some(Planning::Apply(demand)) => (demand(site), None),
+            Some(Planning::Apply(demand)) => match demand(site) {
+                Some(Layout::Columns(slot)) => (slot.get().cloned(), None),
+                _ => (None, None),
+            },
             Some(Planning::Collect(layouts)) => (None, Some(Pending::new(layouts, site, value))),
             None => (None, None),
         }

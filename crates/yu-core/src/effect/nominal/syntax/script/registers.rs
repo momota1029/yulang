@@ -14,6 +14,13 @@ pub(super) enum ScalarTag {
     Upper(Option<Base>),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Write {
+    Assign,
+    Join,
+    Packet,
+}
+
 // Runtime shapes a join can tell apart. A join within one family keeps its
 // own shared representation; different families keep the selected member.
 #[derive(PartialEq, Eq)]
@@ -459,21 +466,27 @@ impl Driver<'_> {
     }
 
     pub(super) fn write(&mut self, target: &Data, value: Data, site: &Node) -> Check<()> {
-        self.write_value(target, value, site, false)
+        self.write_value(target, value, site, Write::Assign)
     }
 
     // Back edges and constructor captures constrain the same scalar
     // center on every path, including inside a tuple or record.
     pub(super) fn write_joined(&mut self, target: &Data, value: Data, site: &Node) -> Check<()> {
-        self.write_value(target, value, site, true)
+        self.write_value(target, value, site, Write::Join)
     }
 
-    fn write_value(&mut self, target: &Data, value: Data, site: &Node, join: bool) -> Check<()> {
+    // Fields of a packet for any are private transfer slots. Two lists
+    // sharing a representation need not have the same element type.
+    pub(super) fn write_packet(&mut self, target: &Data, value: Data, site: &Node) -> Check<()> {
+        self.write_value(target, value, site, Write::Packet)
+    }
+
+    fn write_value(&mut self, target: &Data, value: Data, site: &Node, mode: Write) -> Check<()> {
         match (target, value) {
             (
                 Data::Inferred(Expr::Read(i), _),
                 v @ (Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_)),
-            ) if join => {
+            ) if mode != Write::Assign => {
                 // A polymorphic reply can still be awaiting its layout.
                 // Include it in the back edge before checking Step::Set.
                 let (_, e) = self.scalar_input(v, site).scalar(site)?;
@@ -508,7 +521,7 @@ impl Driver<'_> {
                 from.complete(self, &to.shape)
                     .ok_or_else(|| mismatch(site))?;
                 for (&to, &from) in to.iter().zip(from.iter()) {
-                    self.write(&Data::Sequence(to), Data::Sequence(from), site)?;
+                    self.write_value(&Data::Sequence(to), Data::Sequence(from), site, mode)?;
                 }
             }
             (Data::Dense(to), Data::Dense(from)) => {
@@ -522,7 +535,11 @@ impl Driver<'_> {
                 self.write(&Data::Sequence(to.data), Data::Sequence(from.data), site)?;
             }
             (Data::Sequence(to), Data::Sequence(from)) => {
-                self.weak.ties.push((*to, from));
+                if mode == Write::Packet {
+                    self.packet_list_flow(from, *to);
+                } else {
+                    self.weak.ties.push((*to, from));
+                }
                 self.steps.push(Step::Set { to: *to, from });
             }
             (Data::Function(x), Data::Function(y)) if Rc::ptr_eq(x, &y) => (),
@@ -548,14 +565,14 @@ impl Driver<'_> {
                 items.sort_unstable_by_key(|(name, _)| *name);
                 for (key, dest) in items {
                     let v = ys.get(key).ok_or_else(|| mismatch(site))?;
-                    self.write_value(dest, v.clone(), site, join)?;
+                    self.write_value(dest, v.clone(), site, mode)?;
                 }
             }
             (Data::List(_), src @ Data::List(_)) | (Data::Tuple(_), src @ Data::Tuple(_))
                 if target.elements().len() == src.elements().len() =>
             {
                 for (dst, v) in target.elements().iter().zip(src.elements()) {
-                    self.write_value(dst, v.clone(), site, join)?
+                    self.write_value(dst, v.clone(), site, mode)?
                 }
             }
             _ => return Err(mismatch(site)),

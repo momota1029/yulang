@@ -2,7 +2,7 @@
 //! Lists with data-dependent length in the ordinary script VM (§3.2,
 //! §4.7, §5.2). Use the same entry for visible I/O, checks and roots.
 use yu_core::effect::nominal::syntax::{
-    Diagnostic, Prelude,
+    Cause, Diagnostic, Prelude,
     script::{RunError, Script},
 };
 
@@ -415,6 +415,88 @@ replace [..(1..3)]"#;
         "my $q:list int=p\n$q",
     ] {
         assert!(compile(&format!("{init}{bad}")).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn dynamic_any_loop_reads_new_shapes_without_replaying_effects() {
+    let src = r#"my $p:list any=[1,2]
+for i in 0..1: {
+    my before = $p
+    &p[{say "index";i}]={say "value";(i,[i,i+1],(i,true))}
+    say: before
+}
+case $p: [a,..t] -> (a,t), _ -> (0,[])"#;
+    let (roots, out) = run(src);
+    assert_eq!(
+        out,
+        "index\nvalue\n[1, 2]\nindex\nvalue\n[(0, [0, 1], (0, true)), 2]\n"
+    );
+    assert_eq!(
+        roots,
+        ["()", "((0, [0, 1], (0, true)), [(1, [1, 2], (1, true))])"]
+    );
+}
+
+#[test]
+fn dynamic_any_loop_preserves_nested_lengths_and_record_keys() {
+    let src = "my $p:list any=[1,2,3]
+for i in 0..1: {
+    my q = $p
+    &p[0]=[[i], [i,i+1]]
+    &p[1]={x:[i],y:(true,i)}
+    &p[2]=[(i,true),(i+1,false)]
+    say: q
+}
+$p";
+    let (roots, out) = run(src);
+    assert_eq!(
+        out,
+        "[1, 2, 3]\n[[[0], [0, 1]], {x: [0], y: (true, 0)}, [(0, true), (1, false)]]\n"
+    );
+    assert_eq!(
+        roots,
+        [
+            "()",
+            "[[[1], [1, 2]], {x: [1], y: (true, 1)}, [(1, true), (2, false)]]"
+        ]
+    );
+}
+
+#[test]
+fn dynamic_any_loop_does_not_unify_lists_that_share_a_packet_layout() {
+    let src = r#"my $p:list any=[1,2]
+my a:list int=[1,2]
+my b:list str=["x"]
+for i in 0..1: {my old = $p; &p[0]=a; &p[1]=b; say: old}
+(a[0]+1,b[0]+"!")
+$p"#;
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["()", r#"(2, "x!")"#, r#"[[1, 2], ["x"]]"#]);
+    assert_eq!(out, "[1, 2]\n[[1, 2], [x]]\n");
+}
+
+#[test]
+fn dynamic_any_loop_specializes_each_call_separately() {
+    let src = r#"our fill(x)={my $p:list any=[1,2]; for i in 0..1: {my q = $p; &p[i]=x; say: q}; $p}
+fill [1,2]
+fill (2,true,"x")"#;
+    let (roots, out) = run(src);
+    assert_eq!(
+        roots,
+        ["[[1, 2], [1, 2]]", r#"[(2, true, "x"), (2, true, "x")]"#]
+    );
+    assert_eq!(out, "[1, 2]\n[[1, 2], 2]\n[1, 2]\n[(2, true, x), 2]\n");
+}
+
+#[test]
+fn dynamic_any_loop_keeps_errors_on_the_invalid_use_after_the_loop() {
+    let prefix = "my $p:list any=[1,2]\nfor i in 0..1: {say: $p; &p[i]=(i,[i])}\n";
+    for expr in ["$p[0].0", "$p[0]+1", "1+true"] {
+        let src = format!("{prefix}{expr}");
+        let err = compile(&src).err().expect("ill-typed use");
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        assert_eq!(&src[err.range], expr);
     }
 }
 
