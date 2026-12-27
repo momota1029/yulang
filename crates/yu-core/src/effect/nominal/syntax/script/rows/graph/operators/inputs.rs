@@ -1,7 +1,7 @@
 //! Lower evidence for an operator depends only on its predecessors.
 //! Retain both endpoints: grouping an unresolved dictionary can observe
 //! its associated output even when no comparison reads that result.
-use super::{Id, Predecessors};
+use super::{Graph, Id, Predecessors};
 use crate::recursive::graph::{Group, partition};
 
 pub(super) struct Inputs {
@@ -10,9 +10,9 @@ pub(super) struct Inputs {
 }
 
 impl Inputs {
-    pub fn collect(edges: &[Predecessors], roots: impl Iterator<Item = Id>) -> Self {
-        let mut index = vec![Id::MAX; edges.len()];
-        let mut ports = Vec::new();
+    pub fn collect(g: &Graph, roots: impl Iterator<Item = Id>) -> Self {
+        let mut index = vec![Id::MAX; g.ports.len()];
+        let mut ports = Vec::with_capacity(roots.size_hint().0);
         let mut local = |id: Id, ports: &mut Vec<Id>| {
             if index[id] == Id::MAX {
                 index[id] = ports.len();
@@ -26,10 +26,13 @@ impl Inputs {
         // A predecessor-closed subgraph contains every path starting at
         // its roots, including entire cycles. Keep the temporary division
         // edges here, before deciding which numerical transfers to emit.
-        let mut rows = Vec::with_capacity(ports.len());
+        // Use the empty predecessor storage released by a previous
+        // snapshot. Only the compact rows are copied into this buffer.
+        let mut rows = g.rows.empty_buffer();
+        rows.reserve(ports.len());
         while let Some(&port) = ports.get(rows.len()) {
             let mut row = Predecessors::new();
-            for &source in &edges[port] {
+            for &source in &g.ports[port].before {
                 row.push(local(source, &mut ports));
             }
             rows.push(row);
@@ -53,7 +56,7 @@ impl Inputs {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Arithmetic, Base, Bound, Graph};
+    use super::super::{Arithmetic, Base, Bound};
     use super::*;
 
     #[test]
@@ -63,9 +66,14 @@ mod tests {
                 .map(|i| (0..3).filter(|j| bits & (1 << (3 * i + j)) != 0).collect())
                 .collect();
             let full = partition(&edges, std::iter::empty());
+            let mut g = Graph::default();
+            for row in &edges {
+                let id = g.port();
+                g.ports[id].before = row.clone();
+            }
             for mask in 0..8 {
                 let roots = (0..3).filter(|i| mask & (1 << i) != 0);
-                let inputs = Inputs::collect(&edges, roots.clone());
+                let inputs = Inputs::collect(&g, roots.clone());
                 let mut reached = [false; 3];
                 for i in roots {
                     reached[i] = true;
@@ -113,5 +121,27 @@ mod tests {
         assert_eq!(g.resolve_operators(), Some(true));
         assert_eq!(g.ports[source].upper, Some(cap));
         assert!(g.operators.is_empty());
+    }
+
+    #[test]
+    fn structural_evidence_follows_the_declared_interface_only() {
+        for direct in [false, true] {
+            let mut g = Graph::default();
+            let receiver = g.literal(Bound::scalar(Base::Int));
+            let output = g.port();
+            let row = g.row();
+            let callback = g.arrow(receiver, output, row);
+            let source = g.port();
+            g.structure_bound(source, callback);
+            let alias = g.port();
+            g.ports[alias].before.push(source);
+            // Only an explicit structural bound on the projection can
+            // expose the receiver as an open callback parameter here.
+            g.projections.push(if direct { source } else { alias });
+            g.request(receiver, receiver, Arithmetic::Add);
+            assert_eq!(g.resolve_operators(), Some(true));
+            assert_eq!(g.operators.len(), usize::from(direct));
+            assert_eq!(g.ports[alias].before.as_slice(), [source]);
+        }
     }
 }

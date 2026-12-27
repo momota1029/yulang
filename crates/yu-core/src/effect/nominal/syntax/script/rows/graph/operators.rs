@@ -235,15 +235,11 @@ impl Graph {
         }
         // Collect lower evidence once per component. Never add the
         // precision floor of division as evidence for its own receiver.
-        // Row snapshots and this temporary table both store predecessor
-        // lists. Borrow only an empty allocation, never a live row.
-        let mut edges = self.rows.empty_buffer();
-        edges.extend(self.ports.iter_mut().map(|p| std::mem::take(&mut p.before)));
         let mut divisions = HashMap::new();
         for &(carrier, out, op) in &self.operators {
             if op == Arithmetic::Div {
                 divisions.insert(out, carrier);
-                edges[out].push(carrier);
+                self.ports[out].before.push(carrier);
             }
         }
         let roots = self
@@ -251,9 +247,16 @@ impl Graph {
             .iter()
             .flat_map(|&(a, b, _)| [a, b])
             .chain(self.comparisons.iter().flat_map(|&(a, b, _)| [a, b]));
-        let scc = inputs::Inputs::collect(&edges, roots);
+        let scc = inputs::Inputs::collect(self, roots);
         for &out in divisions.keys() {
-            edges[out].pop();
+            self.ports[out].before.pop();
+        }
+        // Interface seeds see only the written structure. Only a
+        // structured lower bound enables mark_interface to follow
+        // value predecessors, so hide those lists just in that case.
+        let mut hidden = self.rows.empty_buffer();
+        if !self.product_bounds.is_empty() {
+            hidden.extend(self.ports.iter_mut().map(|p| std::mem::take(&mut p.before)));
         }
         // One extra slot records seeds outside the operator inputs.
         let mut live = vec![false; scc.members.len() + 1];
@@ -270,6 +273,10 @@ impl Graph {
                 }
             },
         );
+        for (port, before) in self.ports.iter_mut().zip(hidden.drain(..)) {
+            port.before = before;
+        }
+        drop(hidden);
         for &(_, _, item) in &self.elements {
             live[scc.seed(item)] = true;
         }
@@ -300,7 +307,7 @@ impl Graph {
                         }
                     }
                 }
-                for &k in &edges[j] {
+                for &k in &self.ports[j].before {
                     let source = scc.index[k];
                     lower = lower.join(bounds[source]);
                     if !self.ports[j].annotated {
@@ -311,10 +318,6 @@ impl Graph {
             }
             bounds[i] = lower;
         }
-        for (port, before) in self.ports.iter_mut().zip(edges.drain(..)) {
-            port.before = before;
-        }
-        drop(edges);
         for (a, b, order_site) in std::mem::take(&mut self.comparisons) {
             if !self.leaf(a) || !self.leaf(b) {
                 return None;
