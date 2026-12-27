@@ -37,16 +37,21 @@ pub(crate) struct Slot {
 // Keep address identity when callers take ownership of a borrowed fragment.
 // A weak link lets us do this without reconstructing an Arc from a raw pointer.
 macro_rules! fragment {
-    ($owned:ident, $data:ident, $body:ty) => {
+    ($owned:ident, $data:ident, $body:ty $(, $cache:ident: $type:ty)?) => {
         pub struct $data {
             owner: Weak<Self>,
             body: $body,
+            // Derived data is not part of equality, hashing or formatting.
+            $(#[cfg(feature = "shared-index")]
+              pub(crate) $cache: $type,)?
         }
         impl $owned {
             fn wrap(body: $body) -> Self {
                 Self(Arc::new_cyclic(|owner| $data {
                     owner: owner.clone(),
                     body,
+                    $(#[cfg(feature = "shared-index")]
+                      $cache: Default::default(),)?
                 }))
             }
         }
@@ -85,7 +90,8 @@ macro_rules! fragment {
         }
     };
 }
-fragment!(GreenNode, GreenNodeData, Body);
+fragment!(GreenNode, GreenNodeData, Body,
+    descendants: once_cell::race::OnceBox<Vec<crate::index::Occurrence>>);
 fragment!(GreenToken, GreenTokenData, (SyntaxKind, SmolStr));
 
 impl GreenNode {
@@ -323,3 +329,9 @@ impl<N: fmt::Display, T: fmt::Display> fmt::Display for NodeOrToken<N, T> {
         }
     }
 }
+
+#[cfg(feature = "index-counters")]
+pub mod counters;
+
+#[cfg(all(test, feature = "shared-index"))]
+mod tests;

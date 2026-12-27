@@ -1,5 +1,4 @@
-//! Occurrence IDs are local to one root. An edit shares unmodified
-//! fragments, then constructs an independent index for the new snapshot.
+//! Common read-only API for the whole-root and shared fragment indexes.
 use super::*;
 use std::{
     borrow::Cow,
@@ -9,12 +8,14 @@ use std::{
     rc::Rc,
 };
 
-#[derive(Clone)]
-pub struct SyntaxNode<L> {
-    tree: Rc<Vec<Occurrence>>,
-    id: u32,
-    marker: PhantomData<L>,
-}
+#[cfg(not(feature = "shared-index"))]
+mod flat;
+#[cfg(not(feature = "shared-index"))]
+pub use flat::SyntaxNode;
+#[cfg(feature = "shared-index")]
+mod shared;
+#[cfg(feature = "shared-index")]
+pub use shared::SyntaxNode;
 
 #[derive(Clone)]
 pub struct SyntaxToken<L> {
@@ -23,7 +24,7 @@ pub struct SyntaxToken<L> {
 }
 pub type SyntaxElement<L> = NodeOrToken<SyntaxNode<L>, SyntaxToken<L>>;
 
-struct Occurrence {
+pub(crate) struct Occurrence {
     green: GreenNode,
     parent: u32,
     index: u32,
@@ -31,86 +32,22 @@ struct Occurrence {
 }
 
 impl<L: Language> SyntaxNode<L> {
-    pub fn new_root(green: GreenNode) -> Self {
-        let mut rows = Vec::with_capacity(green.nodes() as usize);
-        rows.push(Occurrence {
-            green,
-            parent: 0,
-            index: 0,
-            start: 0.into(),
-        });
-        // Preorder, using the completed parent links to unwind. Never use
-        // the process stack, even for a deeply nested fragment.
-        let (mut id, mut slot) = (0u32, 0usize);
-        loop {
-            let parent = &rows[id as usize];
-            let slots = parent.green.slots();
-            if let Some((i, child)) = slots
-                .iter()
-                .enumerate()
-                .skip(slot)
-                .find(|(_, s)| s.element.as_node().is_some())
-            {
-                let next = Occurrence {
-                    green: child.element.as_node().unwrap().clone(),
-                    parent: id,
-                    index: u32::try_from(i).unwrap(),
-                    start: parent.start + child.at,
-                };
-                debug_assert_eq!(id + child.before, rows.len() as u32);
-                id = rows.len() as u32;
-                rows.push(next);
-                slot = 0;
-            } else if id != 0 {
-                slot = parent.index as usize + 1;
-                id = parent.parent;
-            } else {
-                break;
-            }
-        }
-        debug_assert_eq!(rows.len(), rows[0].green.nodes() as usize);
-        Self {
-            tree: Rc::new(rows),
-            id: 0,
-            marker: PhantomData,
-        }
-    }
-    fn row(&self) -> &Occurrence {
-        &self.tree[self.id as usize]
-    }
-    fn at(&self, id: u32) -> Self {
-        Self {
-            tree: self.tree.clone(),
-            id,
-            marker: PhantomData,
-        }
-    }
     pub fn kind(&self) -> L::Kind {
-        L::kind_from_raw(self.row().green.kind())
-    }
-    pub fn index(&self) -> usize {
-        self.row().index as usize
+        L::kind_from_raw(self.data().kind())
     }
     pub fn green(&self) -> Cow<'_, GreenNodeData> {
-        Cow::Borrowed(&self.row().green)
+        Cow::Borrowed(self.data())
     }
     pub fn text_range(&self) -> TextRange {
-        TextRange::at(self.row().start, self.row().green.text_len())
-    }
-    pub fn parent(&self) -> Option<Self> {
-        (self.id != 0).then(|| self.at(self.row().parent))
+        TextRange::at(self.start(), self.data().text_len())
     }
     pub fn ancestors(&self) -> impl Iterator<Item = Self> + use<L> {
         std::iter::successors(Some(self.clone()), Self::parent)
     }
-    pub fn descendants(&self) -> impl Iterator<Item = Self> + use<L> {
-        let root = self.clone();
-        (self.id..self.id + self.row().green.nodes()).map(move |id| root.at(id))
-    }
     fn element(&self, i: usize) -> Option<SyntaxElement<L>> {
-        let slot = self.row().green.slots().get(i)?;
+        let slot = self.data().slots().get(i)?;
         Some(match slot.element {
-            NodeOrToken::Node(_) => NodeOrToken::Node(self.at(self.id + slot.before)),
+            NodeOrToken::Node(_) => NodeOrToken::Node(self.child_at(i, slot)),
             NodeOrToken::Token(_) => NodeOrToken::Token(SyntaxToken {
                 parent: self.clone(),
                 index: u32::try_from(i).unwrap(),
@@ -120,7 +57,7 @@ impl<L: Language> SyntaxNode<L> {
     pub fn children_with_tokens(&self) -> SyntaxElementChildren<L> {
         SyntaxElementChildren {
             parent: self.clone(),
-            slots: 0..self.row().green.slots().len(),
+            slots: 0..self.data().slots().len(),
         }
     }
     pub fn children(&self) -> SyntaxNodeChildren<L> {
@@ -138,17 +75,13 @@ impl<L: Language> SyntaxNode<L> {
     pub fn last_child_or_token(&self) -> Option<SyntaxElement<L>> {
         self.children_with_tokens().next_back()
     }
-    pub fn next_sibling(&self) -> Option<Self> {
-        let next = self.id + self.row().green.nodes();
-        let row = self.tree.get(next as usize)?;
-        (row.parent == self.row().parent).then(|| self.at(next))
-    }
     pub fn prev_sibling(&self) -> Option<Self> {
         let parent = self.parent()?;
-        let slot = parent.row().green.slots()[..self.index()]
+        let (i, slot) = parent.data().slots()[..self.index()]
             .iter()
-            .rfind(|s| s.element.as_node().is_some())?;
-        Some(self.at(parent.id + slot.before))
+            .enumerate()
+            .rfind(|(_, s)| s.element.as_node().is_some())?;
+        Some(parent.child_at(i, slot))
     }
     pub fn siblings(&self, dir: Direction) -> impl Iterator<Item = Self> + use<L> {
         std::iter::successors(Some(self.clone()), move |n| match dir {
@@ -157,9 +90,9 @@ impl<L: Language> SyntaxNode<L> {
         })
     }
     pub fn child_or_token_at_range(&self, range: TextRange) -> Option<SyntaxElement<L>> {
-        let row = self.row();
-        let slots = row.green.slots();
-        let range_of = |slot: &Slot| TextRange::at(row.start + slot.at, slot.element.text_len());
+        let start = self.start();
+        let slots = self.data().slots();
+        let range_of = |slot: &Slot| TextRange::at(start + slot.at, slot.element.text_len());
         let i = match slots.binary_search_by(|slot| TextRange::ordering(range_of(slot), range)) {
             Ok(i) => i,
             Err(end) => end.saturating_sub(1),
@@ -219,7 +152,7 @@ impl<L: Language> SyntaxToken<L> {
         self.index as usize
     }
     fn slot(&self) -> &Slot {
-        &self.parent.row().green.slots()[self.index()]
+        &self.parent.data().slots()[self.index()]
     }
     pub fn green(&self) -> &GreenTokenData {
         self.slot().element.as_token().unwrap()
@@ -238,7 +171,7 @@ impl<L: Language> SyntaxToken<L> {
     }
     pub fn text_range(&self) -> TextRange {
         TextRange::at(
-            self.parent.row().start + self.slot().at,
+            self.parent.start() + self.slot().at,
             self.green().text_len(),
         )
     }
@@ -362,8 +295,7 @@ macro_rules! identity {
         }
     };
 }
-identity!(SyntaxNode, GreenNodeData, |n: &Self| &*n.row().green
-    as *const _);
+identity!(SyntaxNode, GreenNodeData, |n: &Self| n.data() as *const _);
 identity!(SyntaxToken, GreenTokenData, |t: &Self| t.green()
     as *const _);
 impl<L: Language> fmt::Display for SyntaxToken<L> {
@@ -373,7 +305,7 @@ impl<L: Language> fmt::Display for SyntaxToken<L> {
 }
 impl<L: Language> fmt::Display for SyntaxNode<L> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.row().green.fmt(f)
+        self.data().fmt(f)
     }
 }
 pub struct SyntaxText<L: Language>(SyntaxNode<L>);
@@ -384,7 +316,7 @@ impl<L: Language> fmt::Display for SyntaxText<L> {
 }
 impl<L: Language> SyntaxText<L> {
     pub fn for_each_chunk(&self, mut emit: impl FnMut(&str)) {
-        let Ok(()) = self.0.row().green.chunks(|s| {
+        let Ok(()) = self.0.data().chunks(|s| {
             emit(s);
             Ok::<_, std::convert::Infallible>(())
         });
@@ -424,7 +356,7 @@ impl<L: Language> SyntaxElement<L> {
 }
 impl<L: Language> SyntaxText<L> {
     pub fn len(&self) -> TextSize {
-        self.0.row().green.text_len()
+        self.0.data().text_len()
     }
     pub fn is_empty(&self) -> bool {
         self.len() == TextSize::default()
