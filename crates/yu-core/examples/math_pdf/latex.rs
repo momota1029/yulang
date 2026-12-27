@@ -1413,6 +1413,22 @@ impl Paper {
                         body.push_str(r"\noindent ");
                     }
                 }
+                "statement-end" if part.family == "contents-entry" => {
+                    if !matches!(
+                        part.name,
+                        "part" | "chapter" | "section" | "subsection" | "subsubsection"
+                    ) {
+                        return Err("invalid contents level".into());
+                    }
+                    start_line(body);
+                    writeln!(
+                        body,
+                        r"\phantomsection\addcontentsline{{toc}}{{{}}}{{{}}}",
+                        part.name,
+                        text::heading(data)?
+                    )
+                    .unwrap();
+                }
                 "statement-end" if part.family == "section-series" => {
                     if interlude {
                         body.push_str("\n\\endgroup\n");
@@ -1489,6 +1505,11 @@ impl Paper {
                     if cmd == "chapter"
                         && star == "*"
                         && page.as_ref().is_some_and(|p| p.class == Class::Book)
+                        && !spans.iter().find(|s| s.kind != "whole").is_some_and(|s| {
+                            s.kind == "statement-end"
+                                && s.family == "layout"
+                                && s.name.starts_with("page-titles ")
+                        })
                     {
                         writeln!(body, r"\markboth{{{text}}}{{}}").unwrap();
                     }

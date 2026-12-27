@@ -262,6 +262,19 @@ fn class_marker(
         "begin-cover left" => out.push_str("\n\\begingroup\n"),
         "end-cover" => out.push_str("\n\\par\\endgroup\n"),
         "vfill" => out.push_str("\n\\par\\vfill\n"),
+        _ if name.starts_with("page-titles ") => {
+            let (even, odd) = name["page-titles ".len()..]
+                .split_once('\t')
+                .ok_or("expected two running titles")?;
+            let left = running::label(even).ok_or("invalid even page title")?;
+            let right = running::label(odd).ok_or("invalid odd page title")?;
+            writeln!(out, r"\markboth{{{left}}}{{{right}}}").unwrap();
+        }
+        _ if name.starts_with("odd-title ") => {
+            let right =
+                running::label(&name["odd-title ".len()..]).ok_or("invalid odd page title")?;
+            writeln!(out, r"\markright{{{right}}}").unwrap();
+        }
         "frontmatter" | "mainmatter" | "backmatter" if page.class == Class::Book => {
             writeln!(out, "\n\\{name}").unwrap();
         }
@@ -716,6 +729,27 @@ mod tests {
         ))
         .unwrap();
         assert!(plain.contains("yuHeadSans"));
+    }
+
+    #[test]
+    fn explicit_headers_replace_automatic_marks_and_leave_the_title_alone() {
+        let spans = concat!(
+            "paragraph 1 layout\nchapter-star\n|\nsection 1 chapter\npre\n|序章\n",
+            "whole 1 \n\n|\nstatement-end 1 layout\npage-titles 左\t右\n|\n",
+            "statement-end 1 layout\nodd-title A & B\n|\n",
+            "statement-end 1 contents-entry\nchapter\n|付記\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|本文\n",
+        );
+        let source = format!("{BOOK}{spans}");
+        let tex = export(&source).unwrap();
+        assert!(tex.contains(r"\chapter*{序章}"));
+        let body = tex.split_once(r"\begin{document}").unwrap().1;
+        assert_eq!(body.matches(r"\markboth{").count(), 1, "{body}");
+        assert!(tex.contains(r"\markboth{左}{右}"));
+        assert!(tex.contains(r"\markright{A \& B}"));
+        assert!(tex.contains(r"\phantomsection\addcontentsline{toc}{chapter}{付記}"));
+        assert!(export(&source.replace("左\t右", "右")).is_err());
+        assert!(export(&source.replace("\nchapter\n|付記", "\nunknown\n|付記")).is_err());
     }
 
     #[test]

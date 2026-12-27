@@ -3,11 +3,24 @@
 use super::super::{Book, Error, Page, Paragraph, Point, Rect, Row, Shaper};
 use super::{LocalStyle, PageStyle, Role};
 
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct Titles {
+    pub(super) even: Option<String>,
+    pub(super) odd: String,
+}
+
+#[derive(Clone, Copy)]
+enum Title {
+    Heading(usize),
+    Literal(usize),
+}
+
 #[derive(Default)]
 pub(in super::super) struct Marks {
     mark: String,
-    chapter: Option<usize>,
-    section: Option<usize>,
+    chapter: Option<Title>,
+    section: Option<Title>,
+    first: Option<Title>,
 }
 
 pub(in super::super) struct PageData<'a, 'b, 'c> {
@@ -22,6 +35,10 @@ pub(in super::super) struct PageData<'a, 'b, 'c> {
 
 impl Marks {
     pub(in super::super) fn advance(&mut self, rows: &[Row], ps: &[Paragraph]) {
+        // TeX uses the first right mark on this page and the last
+        // left mark. A page without marks inherits the previous pair.
+        let mut marked = false;
+        self.first = self.section;
         for row in rows {
             if row.glyphs.start != 0 {
                 continue;
@@ -35,10 +52,22 @@ impl Marks {
                 self.chapter = None;
                 self.section = None;
             } else if b.role == Role::Chapter {
-                self.chapter = Some(row.paragraph);
+                self.chapter = Some(Title::Heading(row.paragraph));
                 self.section = None;
-            } else if b.role == Role::Section {
-                self.section = Some(row.paragraph);
+            } else if b.role == Role::Section && !b.starred {
+                self.section = Some(Title::Heading(row.paragraph));
+            } else if b.titles.is_none() {
+                continue;
+            }
+            if let Some(titles) = &b.titles {
+                if titles.even.is_some() {
+                    self.chapter = Some(Title::Literal(row.paragraph));
+                }
+                self.section = Some(Title::Literal(row.paragraph));
+            }
+            if !marked {
+                self.first = self.section;
+                marked = true;
             }
         }
     }
@@ -210,13 +239,18 @@ impl PageStyle {
         f: Face,
         shapers: &[Shaper<'_, '_>],
     ) -> Result<Line<&'a str>, Error> {
+        let zw = f.em * self.zw / self.em;
+        let f = Face {
+            em: self.latin_size(f.em),
+            ..f
+        };
         let gap = f.em
             * if f.latin == 11 && !self.modern {
                 0.917237 * 0.25
             } else {
                 0.25
             };
-        Line::compose(s, f, shapers, f.em * self.zw / self.em, gap, false)
+        Line::compose(s, f, shapers, zw, gap, false)
     }
 
     pub(super) fn part_title(&self, number: &str) -> String {
@@ -253,7 +287,7 @@ impl PageStyle {
     ) -> Result<(), Error> {
         use super::Content;
         let (left, end, y, even) = bounds;
-        let prefix = if even && !p.composition.number.is_empty() {
+        let prefix = if p.composition.role == Role::Chapter && !p.composition.number.is_empty() {
             format!("{}　", self.chapter_title(&p.composition.number))
         } else {
             String::new()
@@ -406,21 +440,56 @@ impl PageStyle {
             };
             let value = self.label(&label, if plain { title } else { folio }, shapers)?;
             if self.book && !plain {
-                let even = index % 2 == 1;
-                let left = self.even.min(self.left);
-                let right = left + self.width + (self.even - self.left).abs();
+                let even = self.twoside && index % 2 == 1;
+                let (left, right) = if let Some(width) = self.head_width {
+                    // jsbook uses an hbox to \fullwidth, with \hss on
+                    // the outer side. The inner edge follows the body.
+                    if even {
+                        let edge = self.even + self.width;
+                        ((edge - width).max(0.), edge)
+                    } else {
+                        (self.left, (self.left + width).min(book.settings.width))
+                    }
+                } else {
+                    (
+                        self.even.min(self.left),
+                        self.even.max(self.left) + self.width,
+                    )
+                };
                 let y = self.top - self.headsep;
                 value.draw(canvas, if even { left } else { right - value.width }, y);
                 if ps[first.paragraph].composition.role != Role::Chapter {
-                    let mark = if even { marks.chapter } else { marks.section };
-                    if let Some(head) = mark.and_then(|i| ps.get(i)) {
+                    let chapter = even || !self.twoside;
+                    let mark = if chapter { marks.chapter } else { marks.first };
+                    if let Some(head) = mark {
                         let reserve = value.width + self.em;
                         let bounds = if even {
                             (left + reserve, right, y, true)
                         } else {
                             (left, right - reserve, y, false)
                         };
-                        self.running_head(canvas, head, title, shapers, bounds)?;
+                        match head {
+                            Title::Heading(i) => {
+                                self.running_head(canvas, &ps[i], title, shapers, bounds)?
+                            }
+                            Title::Literal(i) => {
+                                let names =
+                                    ps[i].composition.titles.as_ref().ok_or(Error::Geometry)?;
+                                let text = if chapter {
+                                    names.even.as_deref().unwrap_or("")
+                                } else {
+                                    &names.odd
+                                };
+                                let line = self.label(text, title, shapers)?;
+                                if line.width <= bounds.1 - bounds.0 {
+                                    line.draw(
+                                        canvas,
+                                        if even { right - line.width } else { left },
+                                        y,
+                                    );
+                                }
+                            }
+                        }
                     }
                     canvas.rule(
                         left,

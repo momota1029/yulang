@@ -73,10 +73,21 @@ my sheet_size name =
     else if name == "a6": (105.0*mm,148.0*mm)
     else if name == "b4": (257.0*mm,364.0*mm)
     else if name == "b5": (182.0*mm,257.0*mm)
+    else if name == "iso-b4": (250.0*mm,353.0*mm)
+    else if name == "iso-b5": (176.0*mm,250.0*mm)
+    else if name == "iso-b6": (125.0*mm,176.0*mm)
     else if name == "b6": (128.0*mm,182.0*mm)
     else if name == "letter": (612.0,792.0)
     else if name == "legal": (612.0,1008.0)
     else: (210.0*mm,297.0*mm)
+
+// jsclasses calls the JIS size b5paper. Geometry uses the same
+// spelling for the ISO sheet and b5j for the JIS sheet.
+my class_paper name =
+    if name == "iso-b4": "b4"
+    else if name == "iso-b5": "b5"
+    else if name == "iso-b6": "b6"
+    else: name
 
 my structural(tag: str, p: span) =
     span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" tag}
@@ -120,7 +131,7 @@ pub heading level key title =
 // baselines, paragraph indent and math display spacing. Override only the
 // dimensions that differ from the class.
 my japanese family engine {
-    size = 10, stock = if engine == "xe": "letter" else: "a4", landscape = false, columns = 1,
+    size = 10, stock = if engine == "xe": "letter" else: "a4", class_stock = class_paper stock, landscape = false, columns = 1,
     margin = -1.0, horizontal = margin, vertical = margin,
     left = horizontal, right = horizontal, top = vertical, bottom = vertical,
     parskip = 0.0, parindent = -1.0, stretch = 1.0, emergency_stretch = -1.0,
@@ -209,7 +220,15 @@ my japanese family engine {
     my area = " left="+inner.show+" even="+even.show+" top="+down.show+" width="+line.show+" height="+block.show+" indent="+indent.show+" parskip="+(parskip*pt).show
     my title_style = " title="+title.show+" rule_before="+(rule_before*pt).show+" rule_only="+(rule_only*pt).show+" rule_after="+(rule_after*pt).show+" sub_before="+(sub_before*pt).show+" sub_after="+(sub_after*pt).show
     my furniture = if left_head == "" and right_head == "" and left_foot == "": "" else: " head_rule="+(head_rule*pt).show+" folio="+folio
-    my heads = title_style+" headsep="+header.show+" footskip="+footer.show+" open="+opening.show+" cover="+cover.show+" custom="+custom.show+furniture
+    // jsbook fixes its running width before geometry changes the stock
+    // and margins. The box stays attached to the inner edge of the text.
+    my running_width = if book and not xe:
+        my (cw,ch) = sheet_size class_stock
+        my stock_measure = (if landscape: ch else: cw)-36.0*scale*mm
+        my span = whole((stock_measure+adjust)/quantum)*quantum
+        " head_width="+span.show
+    else: ""
+    my heads = title_style+running_width+" headsep="+header.show+" footskip="+footer.show+" open="+opening.show+" cover="+cover.show+" custom="+custom.show+furniture
     my flex = if distance < 0.0: "" else: " display_plus="+(grow*pt).show+" display_minus="+(shrink*pt).show
     my math = " above="+above.show+" below="+below.show+" above_short="+(short_above*pt).show+" below_short="+short.show+" jot="+(jot*pt).show+counter+flex
     my font_info = " design_scale="+faces.show+" optical="+optical.show+" modern="+modern.show+" english="+english.show+" twoside="+twoside.show
@@ -219,8 +238,8 @@ my japanese family engine {
     // cannot distinguish nomag from nomag* or class defaults from geometry.
     my native = if editor_latex and (engine == "js" or engine == "lua") and scale == design size and sheet_width < 0.0 and sheet_height < 0.0:
         my mode = if magnify: "mag" else if fixed: "fixed" else: "nomag"
-        my layout = not (left < 0.0 and right < 0.0 and top < 0.0 and bottom < 0.0) or width > 0.0 or height > 0.0 or not (sheetscale == 1.0)
-        my stock_info = " stock="+stock+" landscape="+landscape.show+" sheetscale="+sheetscale.show
+        my layout = not (left < 0.0 and right < 0.0 and top < 0.0 and bottom < 0.0) or width > 0.0 or height > 0.0 or not (sheetscale == 1.0) or not (stock == class_stock)
+        my stock_info = " stock="+stock+" class_stock="+class_stock+" landscape="+landscape.show+" sheetscale="+sheetscale.show
         my geometry = " geometry="+layout.show+" numbering="+folio
         my overrides = " setfooter="+(not (footskip < 0.0)).show+" setheader="+(not (headsep < 0.0)).show
         my height_override = if headheight < 0.0: "" else: " headheight="+head_box.show
@@ -288,8 +307,21 @@ pub runin() = control "runin"
 // Start a separately lettered series without stepping the chapter.
 pub interlude(label:str) =
     rows {items:[span {font:standard,kind:"statement-end",content:label,target:cite "section-series" ""}],}
+// An explicit entry need not duplicate the next visible heading.
+pub contents_entry(level: str, title: str) =
+    my depth = if level == "subsection": 2 else if level == "subsubsection": 3 else: 1
+    if title == "" or not (level == any ["part","chapter","section","subsection","subsubsection"]):
+        builtin::abort "invalid contents entry"
+    else:
+        rows {items:[span {font:standard,kind:"statement-end",content:title,target:cite_at "contents-entry" level depth}],}
 pub newpage() = control "next"
 pub clearpage() = control "clear"
+// Fixed running titles remain independent of the chapter text and its
+// table of contents entry. The default repeats one title on both sides.
+pub page_titles({both = "", even = both, odd = both}) =
+    if even.contains("\t") or odd.contains("\t"): builtin::abort "tab in running title"
+    else: control ("page-titles "+even+"\t"+odd)
+pub odd_title(name: str) = control ("odd-title "+name)
 // Stretchable space belongs to the sheet containing it. A final
 // vspace is the bottom margin of this sheet, never the next one.
 pub titlepage({align = "left"},d: _ -> [typography] rows) =
@@ -583,15 +615,17 @@ my head_text s = (paper {site:"",}).render_inline s
 // Keep a run-in title and the following prose in one editable paragraph.
 // Only the page renderer needs the class mark and the full-width gap.
 my runin_title name {numbered = true, toc_title = ""} (d: _ -> [typography] phrase) =
-    my title = d(paper {site:"",})
-    if editor_latex: runin_source name numbered toc_title title
+    if editor_latex: runin_source name numbered toc_title (d(paper {site:"",}))
     else:
         my top = name == "paragraph"
         my start = cue (if top: "runin-title" else: "noindent-title")
-        my part kind = span {font:current(),kind:kind,content:"",target:cite "" ""}
-        my mark = if top: [part "runin-mark"] else: []
-        my bold = with_family(phrase {items:mark+title.items,}, faces(heavy=1,1))
-        phrase {items:[start]+bold.items+[part "runin-gap"],}
+        // jsclasses selects Gothic and sans serif while reading the title.
+        // The gap and the text that follows use the enclosing paragraph font.
+        my face = change current() {fonts:faces(heavy=1,10),}
+        my title = with_style(d(paper {site:"",}),face)
+        my part font kind = span {font,kind,content:"",target:cite "" ""}
+        my mark = if top: [part face "runin-mark"] else: []
+        phrase {items:[start]+mark+title.items+[part (current()) "runin-gap"],}
 pub paragraph_title = runin_title "paragraph"
 pub subparagraph_title = runin_title "subparagraph"
 

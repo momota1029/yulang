@@ -3128,8 +3128,12 @@ my opening(p: para, gap: int) =
 my is_heading(kind: str) = kind == "section" or kind == "listed-section" or kind == "division"
 my outline_depth(h: span) =
     if h.target.family == "depth": h.target.level else: 0
+my independent_entry(h: span) = h.kind == "statement-end" and h.target.family == "contents-entry"
 my outline_entry(h: span, i: int) =
-    if not (h.target.name == ""): h
+    if independent_entry h:
+        my label = cite_at h.target.name ("@contents/" + i.show) h.target.level
+        span {font:h.font,kind:"listed-section",content:h.content,target:label}
+    else if not (h.target.name == ""): h
     else:
         my label = cite_at h.target.family ("@contents/" + i.show) h.target.level
         span {font:h.font,kind:h.kind,content:h.content,target:label}
@@ -3159,7 +3163,7 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int, e
         &before = 0
     for i in indexes:
         my head = sections[i]
-        my listed = head.kind == "listed-section"
+        my listed = head.kind == "listed-section" or independent_entry head
         if not english and head.kind == "section" and head.content == "": next
         if depth == 0:
             if head.target.name == "" and not listed: next
@@ -3353,7 +3357,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         my kind = document.items[i].kind
         if kind == "paper": &has_paper = true
         if kind == "columns": &has_columns = true
-        if is_heading kind: &headings = $headings + [i]
+        if is_heading kind or independent_entry document.items[i]: &headings = $headings + [i]
         // amsart already writes a TOC entry for a starred heading. An
         // explicit addcontentsline contributes a second entry, just as in
         // its .toc file. Only the heading in the body owns the destination.
@@ -3396,6 +3400,11 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         my initial = i < 0
         my original = if initial: setup.items[count+i] else: document.items[i]
         if not (web or beamer or initial):
+            if independent_entry original:
+                my h = outline_entry original i
+                print_job::line: "parent-anchor " + key h.target
+                print_job::line "parent-tag "
+                next
             if original.kind == "paragraph" and original.content == "" and original.target.family == "":
                 &point_end = point_paragraph_end document.items i
                 if i < $point_end: next

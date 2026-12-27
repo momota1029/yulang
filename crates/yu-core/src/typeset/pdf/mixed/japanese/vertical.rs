@@ -1038,6 +1038,12 @@ impl PageStyle {
                                 (0.06 * self.zw + proof as f32 / 1000., 0.024 * self.zw)
                             } else if matches!(b, Section | Subsection | SmallSection) {
                                 (0.036 * self.zw, 0.)
+                            } else if ps[r.paragraph].composition.runin
+                                && r.paragraph != prev.paragraph
+                                && !self.columns
+                            {
+                                // The run-in skip has +0.5 Cdp and -0.2 Cdp.
+                                (0.06 * self.zw, 0.024 * self.zw)
                             } else if let Some(skip) = ps[r.paragraph]
                                 .composition
                                 .proof
@@ -1131,13 +1137,15 @@ impl PageStyle {
                         && at > start
                         && rows[at].paragraph == rows[end].paragraph
                         && rows[at].paragraph != rows[at - 1].paragraph
-                        && matches!(
-                            ps[rows[at - 1].paragraph].composition.role,
-                            Section | Subsection | SmallSection
-                        )
+                        && (ps[rows[at].paragraph].composition.runin
+                            || matches!(
+                                ps[rows[at - 1].paragraph].composition.role,
+                                Section | Subsection | SmallSection
+                            ))
                     {
-                        // LaTeX's afterheading sets clubpenalty to 10000.
-                        // Never strand the first line with the heading.
+                        // Both \@afterheading and the run-in branch of
+                        // \@xsect set \clubpenalty to 10000. Do not leave
+                        // one line of the new paragraph behind.
                         continue;
                     }
                     if self.xe == 0 && self.custom {

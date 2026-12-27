@@ -218,6 +218,7 @@ pub struct BlockStyle {
     label_width: Option<f32>,
     number: String,
     mark: Option<String>,
+    titles: Option<Box<decoration::Titles>>,
     matter: Option<Matter>,
     new_page: bool,
     clear_page: bool,
@@ -448,6 +449,41 @@ impl Layout {
             index
         };
         match name {
+            "page-titles" | "odd-title" => {
+                let (even, odd) = if name == "page-titles" {
+                    let (even, odd) = text.split_once('\t').ok_or("expected two running titles")?;
+                    (Some(settings::decode(even)?), settings::decode(odd)?)
+                } else {
+                    (None, settings::decode(text)?)
+                };
+                // A mark immediately after a heading travels with that
+                // heading, including a break before the next paragraph.
+                let at = index
+                    .checked_sub(1)
+                    .filter(|prev| {
+                        self.blocks.get(prev).is_some_and(|b| {
+                            matches!(
+                                b.role,
+                                Role::Chapter
+                                    | Role::Section
+                                    | Role::Subsection
+                                    | Role::SmallSection
+                            )
+                        })
+                    })
+                    .unwrap_or(index);
+                let titles = self
+                    .blocks
+                    .entry(at)
+                    .or_default()
+                    .titles
+                    .get_or_insert_with(Default::default);
+                if even.is_some() {
+                    titles.even = even;
+                }
+                titles.odd = odd;
+                return Ok(());
+            }
             "begin-cover" => {
                 if self.cover_start.is_some() || !matches!(text, "left" | "center") {
                     return Err("invalid title page");
@@ -1391,6 +1427,17 @@ fn relative_size(n: u8) -> (f32, f32) {
     }
 }
 impl PageStyle {
+    // With jsclasses' nomag, NFSS requests a scaled design size and
+    // substitutes the nearest available Computer Modern size. Japanese
+    // glyphs keep their own em. nomag* and magnification scale both faces.
+    fn latin_size(&self, bp: f32) -> f32 {
+        if self.fixed_design || self.modern || self.xe != 0 || self.bx_xe {
+            bp
+        } else {
+            PT * computer_modern_size(bp / PT)
+        }
+    }
+
     fn body_pitch(&self, size: u8) -> f32 {
         if size == 10 || self.columns && size == 12 {
             self.leading
@@ -1541,18 +1588,17 @@ impl PageStyle {
             }
         };
         let small = n == 9 || role == Quote && p.runs.first().is_some_and(|r| r.size == Some(9.));
-        p.composition.quad = self.em
-            * if small {
-                0.9 * 1.027771
-            } else if role == Headline {
-                1.728 * 1.125
-            } else if matches!(role, Section | Subsection) && factor > 1. {
-                factor * 0.9791565
-            } else if matches!(role, Title | Author | Date) {
-                factor
-            } else {
-                1.
-            };
+        p.composition.quad = if small {
+            self.latin_size(self.em * 0.9) * 1.027771
+        } else if role == Headline {
+            self.latin_size(self.em * 1.728) * 1.125
+        } else if matches!(role, Section | Subsection) && factor > 1. {
+            self.latin_size(self.em * factor) * 0.9791565
+        } else if matches!(role, Title | Author | Date) {
+            self.latin_size(self.em * factor)
+        } else {
+            self.latin_size(self.em)
+        };
         if p.composition.author_columns {
             p.composition.quad = self.em;
         }
@@ -1614,7 +1660,7 @@ impl PageStyle {
             } else {
                 self.em * ratio
             };
-            let pt = self.em * ratio * table_scale;
+            let pt = self.latin_size(self.em * ratio) * table_scale;
             let ja = self.zw * ratio * table_scale;
             let (pt, design) = if let Some(explicit) = r.points
                 && self.xe == 0
@@ -1754,6 +1800,8 @@ impl PageStyle {
                             Unit if p.composition.first_unit => 15,
                             Unit | Sub | Claim => 7,
                             Subsection if self.columns => 10,
+                            Chapter | Part if design >= 16. => 11,
+                            Section | Subsection if !self.fixed_design && design >= 16. => 11,
                             Section | Subsection => 8,
                             SmallSection => 10,
                             _ if r.face == 2 && p.composition.italic.is_some() => {
@@ -1805,7 +1853,7 @@ impl PageStyle {
                     }
                 } else if self.ipa {
                     if bold || r.face == 10 { 18 } else { 17 }
-                } else if bold {
+                } else if bold || r.face == 10 {
                     1
                 } else {
                     0

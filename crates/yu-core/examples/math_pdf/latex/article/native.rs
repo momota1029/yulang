@@ -70,10 +70,15 @@ impl Native {
             return None;
         }
         let stock = value("stock")?;
-        if !matches!(
-            stock,
-            "a3" | "a4" | "a5" | "a6" | "b4" | "b5" | "b6" | "letter" | "legal"
-        ) {
+        let class_stock = value("class_stock").unwrap_or(stock);
+        let valid = |name: &str| {
+            matches!(
+                name,
+                "a3" | "a4" | "a5" | "a6" | "b4" | "b5" | "b6" | "letter" | "legal"
+            )
+        };
+        if !valid(class_stock) || !(valid(stock) || matches!(stock, "iso-b4" | "iso-b5" | "iso-b6"))
+        {
             return None;
         }
         let em = length("em")?;
@@ -106,7 +111,7 @@ impl Native {
         if !(0.8..=4.31).contains(&mag) || (!true_paper && (scaled - mag).abs() > 1e-5) {
             return None;
         }
-        write!(options, "{size}pt,{stock}paper").unwrap();
+        write!(options, "{size}pt,{class_stock}paper").unwrap();
         if flag("landscape") {
             options.push_str(",landscape");
         }
@@ -157,6 +162,15 @@ impl Native {
         if flag("geometry") {
             if true_paper && (mag - 1.).abs() > 1e-5 {
                 geometry.push("truedimen".to_string());
+            }
+            // Preserve the class grid if geometry selects another stock.
+            // jsclasses b5paper is JIS, geometry b5paper is ISO.
+            match stock {
+                "b4" | "b5" | "b6" => geometry.push(format!("{stock}j")),
+                _ if stock.strip_prefix("iso-").unwrap_or(stock) != class_stock => geometry.push(
+                    format!("{}paper", stock.strip_prefix("iso-").unwrap_or(stock)),
+                ),
+                _ => {}
             }
             let left = length("left")?;
             let top = length("top")?;

@@ -46,6 +46,7 @@ pub struct PageStyle {
     pub(super) part_page: bool,
     pub(super) open: u8,
     pub(super) headsep: f32,
+    pub(super) head_width: Option<f32>,
     pub(super) head_rule: f32,
     pub(super) footskip: f32,
     pub(super) names: Vec<String>,
@@ -209,6 +210,10 @@ impl PageStyle {
             roman: false,
             extra: false,
             headsep: dim("headsep", -32., 200.)?,
+            head_width: values
+                .contains_key("head_width")
+                .then(|| dim("head_width", 1., 14400.))
+                .transpose()?,
             head_rule: if values.contains_key("head_rule") {
                 dim("head_rule", 0., 64.)?
             } else {
