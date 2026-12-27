@@ -1,6 +1,6 @@
 //! First-order functions still use logical symbols here. A cached
 //! object has no source locations, runtime addresses or lifted arms.
-use super::super::super::{K, children, one, script::same_tree};
+use super::super::super::{K, children, modules, one, script::same_tree};
 use super::{Function, Node, Parameter, Rc, Site, Symbols, Union, calls};
 use rowan::GreenNode;
 use smallvec::SmallVec;
@@ -75,6 +75,7 @@ pub(super) struct Saved {
 
 pub(super) type Targets = SmallVec<[usize; 2]>;
 
+#[derive(Clone)]
 struct Lowered {
     header: GreenNode,
     param: Parameter,
@@ -112,7 +113,7 @@ impl<'a> Cache<'a> {
         Some((name, param, rhs))
     }
 
-    pub(super) fn start(self, candidates: &[(Rc<str>, Parameter, Node)]) -> Edits<'a> {
+    pub(super) fn start(self, candidates: &[(Rc<str>, Parameter, Node, bool)]) -> Edits<'a> {
         let Self { old, next, fresh } = self;
         next.writable().resize(candidates.len(), None);
         let mut gap = None;
@@ -161,7 +162,13 @@ impl Edits<'_> {
         }
     }
 
-    pub(super) fn load(&mut self, i: usize, param: &Parameter, rhs: &Node) -> Option<Object> {
+    pub(super) fn load(
+        &mut self,
+        i: usize,
+        param: &Parameter,
+        rhs: &Node,
+        checked_header: bool,
+    ) -> Option<Object> {
         let prev = match self.gap {
             Some(at) if i == at => return None,
             Some(at) if i > at => i - 1,
@@ -171,13 +178,28 @@ impl Edits<'_> {
         if &entry.body.param != param || !same_tree(&entry.body.rhs, &rhs.green()) {
             return None;
         }
-        let saved = if let Some(at) = self.gap {
-            self.next.reindexed += 1;
+        let mut saved = if let Some(at) = self.gap {
             entry.shifted(at)
         } else {
-            self.next.reused += 1;
             entry.clone()
         };
+        // Cache::header already compared the header for this unique name
+        // on a hit. A miss can still reuse the code after a visibility or
+        // whitespace edit. Publish the current header for Site::retained
+        // without modifying the rollback snapshot.
+        if !checked_header {
+            let item = rhs.parent()?.parent()?;
+            let syntax = item.green();
+            let header = modules::binding_header(&syntax)?;
+            if !same_tree(&saved.body.header, header) {
+                Rc::make_mut(&mut saved.body).header = header.to_owned();
+            }
+        }
+        if self.gap.is_some() {
+            self.next.reindexed += 1;
+        } else {
+            self.next.reused += 1;
+        }
         self.next.writable()[i] = Some(saved.clone());
         Some(Object::Shared(saved))
     }

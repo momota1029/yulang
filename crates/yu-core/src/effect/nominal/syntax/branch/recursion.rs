@@ -222,7 +222,9 @@ impl Prelude {
             .enumerate()
         {
             bindings += 1;
-            let binding = match cache.as_ref().and_then(|cache| cache.header(index, &item)) {
+            let cached = cache.as_ref().and_then(|cache| cache.header(index, &item));
+            let checked_header = cached.is_some();
+            let binding = match cached {
                 Some((name, param, rhs)) => Ok((name, Some(param), rhs)),
                 None => self
                     .recursive_binding(&item, types)
@@ -247,13 +249,13 @@ impl Prelude {
                 shadowed.insert(name.clone());
             }
             if let Ok((name, Some(param), rhs)) = binding {
-                candidates.push((name, param, rhs));
+                candidates.push((name, param, rhs, checked_header));
             }
         }
         // The script elaborator owns implicit conversions at annotated
         // boundaries. A cast may be declared after its use.
         candidates
-            .retain(|(name, param, _)| !shadowed.contains(name) && !(casts && param.annotated()));
+            .retain(|(name, param, ..)| !shadowed.contains(name) && !(casts && param.annotated()));
         if candidates.is_empty() {
             return Ok(Library::default());
         }
@@ -271,8 +273,11 @@ impl Prelude {
         let mut scope = function_scope(self, types, &symbols, &methods);
         let mut bodies = Vec::with_capacity(candidates.len());
         let mut sites = Vec::with_capacity(candidates.len());
-        for (i, (name, param, rhs)) in candidates.into_iter().enumerate() {
-            if let Some(hit) = edits.as_mut().and_then(|e| e.load(i, &param, &rhs)) {
+        for (i, (name, param, rhs, checked_header)) in candidates.into_iter().enumerate() {
+            if let Some(hit) = edits
+                .as_mut()
+                .and_then(|e| e.load(i, &param, &rhs, checked_header))
+            {
                 sites.push((Some(name), rhs));
                 bodies.push(Some(hit));
                 continue;
