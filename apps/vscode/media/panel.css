@@ -29,6 +29,7 @@ footer.error { color: var(--vscode-errorForeground); }
 #edit[aria-pressed="true"] { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
 .handle { position: absolute; transform: translate(-50%,-50%); width: 24px; height: 24px; cursor: grab; touch-action: none; font: 16px/1 sans-serif; padding: 0; border: 1px solid #fff; background: #226797; color: white; }
 .handle:hover, .handle:active { background: #12496d; }
+.handle svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .ghost { pointer-events: none; opacity: .86; outline: 1px solid #2275b5; }
 
 @font-face { font-family: YuMincho; src: url("./fonts/HaranoAjiMincho-Regular.otf"); }

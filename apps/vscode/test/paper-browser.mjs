@@ -17,14 +17,14 @@ page.setDefaultTimeout(10000);
 page.on("pageerror",e => { errors.push(e); console.error(e); });
 page.on("console",m => { if (m.type()==="error") console.error(m.text()); });
 let drafts = 0;
-let onMessage, changed, dispose, html, map, info, text = original;
+let onMessage, changed, saved, dispose, html, map, info, text = original;
 const noop = () => ({dispose(){}});
 const uri = fsPath => ({fsPath,path:fsPath,scheme:"file",toString:()=>fsPath});
 const fixture = manuscript();
 let figureChanged;
 let saveTo=uri(join(fixture.dir,"chart.pdf"));
 const warnings=[];
-const doc = {uri:uri(resolve(fixture.dir,"main.yu")),getText:()=>text,isDirty:true};
+const doc = {uri:uri(resolve(fixture.dir,"main.yu")),getText:r=>r ? text.slice(at(r.start),at(r.end)) : text,isDirty:true};
 const watcher = {onDidChange:f=>{figureChanged=f;return noop();},onDidCreate:noop,onDidDelete:noop,dispose:noop};
 const at = ({line,column}) => text.split("\n").slice(0,line).join("\n").length+(line ? 1 : 0)+column;
 const webview = {
@@ -47,6 +47,7 @@ globalThis.api = {
     workspace:{
         textDocuments:[doc],fs:{readDirectory:()=>[],writeFile:(file,bytes)=>writeFileSync(file.fsPath,bytes)},createFileSystemWatcher:()=>watcher,
         onDidChangeTextDocument:f=>{changed=f; return noop();},onDidCloseTextDocument:noop,
+        onDidSaveTextDocument:f=>{saved=f; return noop();},getConfiguration:()=>({get:(_,value)=>value}),
         openTextDocument:()=>doc,
         applyEdit({edits}) {
             for (const [a,b,value] of edits.sort((l,r)=>r[0]-l[0])) text=text.slice(0,a)+value+text.slice(b);
@@ -76,6 +77,11 @@ try {
     await page.addInitScript(()=>{window.acquireVsCodeApi=()=>({postMessage:m=>window.toHost(m)});});
     await page.goto("http://desk/");
     await page.locator("#pdf:enabled").waitFor();
+    const prefix=text.slice(0,text.indexOf("厚さを")).split("\n");
+    api.window.activeTextEditor={document:doc,selection:{active:{line:prefix.length-1,column:prefix.at(-1).length}}};
+    saved(doc);
+    await page.locator("#source-mark").waitFor();
+    if (process.env.CAPTURE_FOLLOW) await page.screenshot({path:process.env.CAPTURE_FOLLOW});
     await page.locator("#edit").click();
     const canvas=page.locator("#paper canvas").first();
     const pixels=()=>canvas.evaluate(c=>c.toDataURL());
@@ -130,6 +136,8 @@ try {
     text=readFileSync(new URL("../../../examples/yumark_slides/main.yu",import.meta.url),"utf8").replaceAll("\r\n","\n");
     changed({document:doc,contentChanges:[{}]});
     const handle=page.locator(".handle").first();
+    await handle.locator("svg").waitFor();
+    if (process.env.CAPTURE_SLIDE) await page.screenshot({path:process.env.CAPTURE_SLIDE});
     await handle.waitFor();
     await click("三つの点","literal");
     await page.keyboard.insertText("この");
@@ -198,8 +206,62 @@ write_article manuscript::get()
     await preview.exportPdf();
     assert.match(readFileSync(saveTo.fsPath,"latin1"),/\/Form\b/);
     if (process.env.CAPTURE_PDF) await page.screenshot({path:process.env.CAPTURE_PDF});
+    // The two labels have the same number of glyphs. Recolouring the
+    // vertical run exercises repaint of both ends away from its baseline.
+    text=String.raw`use std::mark::format::*
+use std::mark::article::*
+use std::mark::drawing::*
+use std::mark::print::*
+
+write_article manuscript::get()
+
+...
+
+\drawing(15000,12000,{
+    text_at(turn=-90, ink=ink(188,24,99), pt(3000,6000), "Temperature")
+    text_at(ink=ink(7,106,159), pt(9000,6000), "Horizontal")
+})
+`;
+    const labels = async red => {
+        changed({document:doc,contentChanges:[{}]});
+        await page.waitForFunction(red=>{
+            const c=document.querySelector("#paper canvas");
+            const pixels=c.getContext("2d").getImageData(0,0,c.width,c.height).data;
+            const a=[c.width,c.height,0,0], b=a.slice();
+            for (let i=0;i<pixels.length;i+=4) {
+                let bounds;
+                if (pixels[i+1]===24 && pixels[i+2]===99) {
+                    if (pixels[i]!==red) return false;
+                    bounds=a;
+                } else if (pixels[i]===7 && pixels[i+1]===106 && pixels[i+2]===159) bounds=b;
+                else continue;
+                const x=i/4%c.width, y=Math.floor(i/4/c.width);
+                bounds[0]=Math.min(bounds[0],x);
+                bounds[1]=Math.min(bounds[1],y);
+                bounds[2]=Math.max(bounds[2],x);
+                bounds[3]=Math.max(bounds[3],y);
+            }
+            return a[2]>a[0] && b[3]>b[1] && a[3]-a[1]>4*(a[2]-a[0]) && b[2]-b[0]>4*(b[3]-b[1]);
+        }, red);
+    };
+    await labels(188);
+    text=text.replace("188,24,99", "99,24,99");
+    await labels(99);
+    text=readFileSync(new URL("../../../examples/yumark_graphics/comparison.yu",import.meta.url),"utf8");
+    changed({document:doc,contentChanges:[{}]});
+    await page.waitForFunction(()=>{
+        const c=document.querySelector("#paper canvas");
+        const pixels=c.getContext("2d").getImageData(0,0,c.width,c.height).data;
+        let count=0;
+        for (let i=0;i<pixels.length;i+=4) {
+            if (pixels[i]===16 && pixels[i+1]===87 && pixels[i+2]===148 && ++count>100) return true;
+        }
+        return false;
+    });
+    if (process.env.CAPTURE_PLOT) await page.screenshot({path:process.env.CAPTURE_PLOT});
     assert.deepEqual(warnings,[]);
     assert.deepEqual(errors,[]);
+    console.log("Turned labels, incremental repaint and a framed plot passed");
     console.log("Live PNG replacement, PDF preview, input preservation and vector export passed");
     console.log("Webview native preview, IME, caret, vertical move, selection, equation draft, undo, slide typing and placement passed");
 } finally {
