@@ -4,9 +4,15 @@
 use super::*;
 
 impl ItemCenter {
-    fn read(ty: &Ty) -> Option<Self> {
+    fn read(ty: &Ty, in_column: bool) -> Option<Self> {
         match ty {
-            Ty::Top => Some(Self::Any),
+            Ty::Top if !in_column => Some(Self::Any),
+            // Only a closed sequence can be shared across graphs. Its
+            // constructor remains significant even inside another row.
+            Ty::List(_, item, _, kind @ (Container::List | Container::Array)) => {
+                let element = Self::read(item, true)?;
+                Some(Self::List(*kind, Box::new(element)))
+            }
             Ty::Output(vars, b) if vars.is_empty() && *b != Bound::NEVER => Some(Self::Fixed(*b)),
             Ty::Product(fields, layout)
                 if !layout.open && layout.optional.is_empty() && layout.spread.is_none() =>
@@ -14,7 +20,7 @@ impl ItemCenter {
                 Some(Self::Product(
                     fields
                         .iter()
-                        .map(|(k, v)| Some((k.clone(), Self::read(v)?)))
+                        .map(|(k, v)| Some((k.clone(), Self::read(v, in_column)?)))
                         .collect::<Option<_>>()?,
                 ))
             }
@@ -22,11 +28,42 @@ impl ItemCenter {
         }
     }
 
+    pub(in super::super::super) fn column_shape(&self) -> Option<RowShape> {
+        Some(match self {
+            Self::Any => return None,
+            Self::Fixed(Bound::UNIT) => RowShape::Unit,
+            Self::Fixed(b) if !b.unit && !b.range => RowShape::Leaf,
+            Self::Fixed(_) => return None,
+            Self::List(_, item) => RowShape::List(Rc::new(item.column_shape()?)),
+            Self::Product(fields) if product::tuple(fields) => RowShape::Tuple(
+                fields
+                    .values()
+                    .map(Self::column_shape)
+                    .collect::<Option<_>>()?,
+            ),
+            Self::Product(fields) => RowShape::Record(
+                None,
+                fields
+                    .iter()
+                    .map(|(key, field)| {
+                        let Field::Name(name) = key else { return None };
+                        Some((name.clone(), field.column_shape()?))
+                    })
+                    .collect::<Option<_>>()?,
+            ),
+        })
+    }
+
     fn bind(&self, g: &mut Graph) -> Id {
         let id = g.port();
         match self {
             Self::Any => g.annotate_top(id),
             Self::Fixed(b) => g.annotate(id, *b),
+            Self::List(kind, element) => {
+                let item = element.bind(g);
+                g.bind_list(id, item, true);
+                g.containers.insert(id, *kind);
+            }
             Self::Product(fields) => {
                 let fields = fields.iter().map(|(k, v)| (k.clone(), v.bind(g))).collect();
                 g.product(id, fields, false);
@@ -284,7 +321,7 @@ impl Graph {
         }
         let center = self
             .selection_types(&[root])
-            .and_then(|types| ItemCenter::read(&types[0]))
+            .and_then(|types| ItemCenter::read(types.first()?, false))
             .map(Rc::new);
         Some(AnyPosition::ProductFields {
             paths: paths.into(),

@@ -108,7 +108,7 @@ impl Driver<'_> {
         }
     }
 
-    fn item_slots(&mut self, shape: &RowShape) -> Option<Data> {
+    pub(super) fn item_slots(&mut self, shape: &RowShape) -> Option<Data> {
         let blank = || lists::center(&[]);
         Some(match shape {
             RowShape::Leaf => Data::Inferred(Expr::Read(self.transfer_cell(blank()) + 1), None),

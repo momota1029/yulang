@@ -69,6 +69,7 @@ pub(super) enum AnyPosition {
 pub(super) enum ItemCenter {
     Any,
     Fixed(Bound),
+    List(Container, Box<Self>),
     Product(Product<Self>),
 }
 

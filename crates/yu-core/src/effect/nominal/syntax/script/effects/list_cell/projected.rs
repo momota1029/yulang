@@ -70,10 +70,10 @@ impl Driver<'_> {
     ) -> Check<Data> {
         Ok(match center {
             ItemCenter::Any => Data::Choice(self.copy_closure(children, site)?),
-            ItemCenter::Fixed(rows::Bound::UNIT) => Data::unit(),
-            ItemCenter::Fixed(_) => {
-                Data::Inferred(Expr::Read(self.transfer_cell(lists::center(&[])) + 1), None)
-            }
+            ItemCenter::Fixed(_) | ItemCenter::List(..) => center
+                .column_shape()
+                .and_then(|shape| self.item_slots(&shape))
+                .ok_or_else(|| unsupported(site))?,
             ItemCenter::Product(fields)
                 if matches!(fields.keys().next(), Some(Field::Index(_))) =>
             {

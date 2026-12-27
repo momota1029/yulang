@@ -690,6 +690,48 @@ $q[0].w+1";
 }
 
 #[test]
+fn dynamic_any_cells_preserve_lists_in_sibling_fields() {
+    let src = "my $p:list (any,list int)=[(7,[1]),((1,true),[2,3])]
+for i in 0..1: {my saved = $p; &p[i]=((saved[i].0,i),saved[i].1+[4]); say: saved}
+$p
+$p[0].1[1]+$p[1].1[2]";
+    let (roots, out) = run(src);
+    assert_eq!(
+        out,
+        "[(7, [1]), ((1, true), [2, 3])]\n[((7, 0), [1, 4]), ((1, true), [2, 3])]\n"
+    );
+    assert_eq!(
+        roots,
+        ["()", "[((7, 0), [1, 4]), (((1, true), 1), [2, 3, 4])]", "8"]
+    );
+
+    let src = "my $p:list {v:any,xs:list int}=[{v:7,xs:[1],},{v:(1,true),xs:[2],}]
+my $q = $p
+&q[0]={xs:[3,4],v:true,}
+$q[0].xs[1]+1
+$p[0].xs[0]+1";
+    assert_eq!(run(src).0, ["()", "5", "2"]);
+
+    let src = "my $p:list (any,list (int,bool))=[(7,[]),((1,true),[(3,false)])]
+for i in 0..1: &p[i]=([i],[(i+1,true)])
+$p[0].1[0].0+$p[1].1[0].0";
+    assert_eq!(run(src).0, ["()", "3"]);
+
+    for write in [
+        "&p[0]=(true,[false])",
+        "&p[0]=(true,false)",
+        "my $q = $p\n&q[0]=(false,[true])",
+    ] {
+        let src = format!("my $p:list (any,list int)=[(7,[1]),((1,true),[2,3])]\n{write}");
+        assert_eq!(
+            compile(&src).err().expect(&src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn dynamic_any_loop_keeps_the_outer_shape_and_the_inner_length() {
     let src = "my $q:list (list any)=[[7],[(3,true)]]
 for i in 0..1: {say: $q; &q[0]=[$q[0][0],(i,true)]}
