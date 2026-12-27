@@ -61,9 +61,16 @@ impl Env {
         self.names.extend(local.names);
     }
     pub fn get(&self, name: &str) -> Option<&Data> {
-        self.names
-            .get(name)
-            .or_else(|| self.peers.as_ref()?.get(name))
+        // A small lexical frame fits in one table group. Bound the scan
+        // by capacity, including when a formerly large scope lost entries.
+        let local = if self.names.capacity() <= 3 {
+            self.names
+                .iter()
+                .find_map(|(key, value)| (key == name).then_some(value))
+        } else {
+            self.names.get(name)
+        };
+        local.or_else(|| self.peers.as_ref()?.get(name))
     }
     pub fn insert(&mut self, name: String, x: Data) {
         self.names.insert(name, x);

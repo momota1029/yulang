@@ -242,9 +242,9 @@ impl Driver<'_> {
                 continue;
             }
             let methods = &self.effects.catalog.methods;
-            let Some(name) = tokens(node)
-                .find(|t| t.kind() == K::Identifier)
-                .and_then(|t| methods.names.get(t.text()).copied())
+            let Some(name) = spellings(&node.green())
+                .find(|(kind, _)| *kind == K::Identifier)
+                .and_then(|(_, word)| methods.names.get(word).copied())
             else {
                 continue;
             };

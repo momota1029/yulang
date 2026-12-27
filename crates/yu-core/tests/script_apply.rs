@@ -68,6 +68,19 @@ add 4: 8"#;
 }
 
 #[test]
+fn shared_application_syntax_keeps_local_callees_and_replays_effects() {
+    let src = r#"my twice ref x = ref (ref x)
+my next_value x = {say x; x + 1}
+my twice_value x = x * 2
+twice next_value 3
+twice twice_value 3
+twice next_value 7"#;
+    let (roots, output) = run(src);
+    assert_eq!(roots, ["5", "12", "9"]);
+    assert_eq!(output, "3\n4\n7\n8\n");
+}
+
+#[test]
 fn optional_head_only_in_c_calls() {
     let f = "my f {x = 0} y = x + y\n";
     let src = format!(

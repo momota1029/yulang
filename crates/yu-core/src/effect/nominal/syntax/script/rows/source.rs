@@ -1673,10 +1673,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
         if self.g.source_closures_enabled() {
             if n.kind() == K::LambdaExpression || self.member_value(self.params, n) {
                 self.g.record_source_closure(n, n);
-            } else if matches!(
-                n.kind(),
-                K::OperatorChain | K::ParenthesizedExpression | K::MlArgument
-            ) && !(n.kind() == K::ParenthesizedExpression && syntax::comma(n))
+            } else if self.g.has_source_closures()
+                && matches!(
+                    n.kind(),
+                    K::OperatorChain | K::ParenthesizedExpression | K::MlArgument
+                )
+                && !(n.kind() == K::ParenthesizedExpression && syntax::comma(n))
                 && let Ok(child) = single(n)
                 && let Some(producer) = self.g.source_closure(&child)
             {
@@ -1796,12 +1798,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
             K::OperatorChain => self.chain(n, now),
             K::ParenthesizedExpression => self.parens(n, now),
             K::ListExpression => {
-                if n.first_child().is_none() {
+                let mut items = n.children().peekable();
+                if items.peek().is_none() {
                     return Some(self.g.empty_literal());
                 }
                 let center = self.g.port();
                 let mut exit = None;
-                for item in n.children() {
+                for item in items {
                     // §3.2. Fold contributes a lower bound to a fresh
                     // center, never an equality with the source list.
                     let value = if item.kind() == K::ListExpressionSpreadItem {
@@ -2401,6 +2404,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
     }
 
     fn chain(&mut self, n: &Node, now: Id) -> Option<Id> {
+        // A previous pass can already own the entire operand. Only reuse
+        // the syntax. Resolve its names, arguments and effects in this graph.
+        if let Some(chain) = self.d.chains.get(n)
+            && let expression::Chain::Application { nodes, .. } = &*chain
+        {
+            return self.chain_parts(n, nodes, now, false);
+        }
         let nodes: smallvec::SmallVec<[Node; 3]> = n.children().collect();
         if let [operand @ .., tail] = nodes.as_slice()
             && tail.kind() == K::WithBodyTail

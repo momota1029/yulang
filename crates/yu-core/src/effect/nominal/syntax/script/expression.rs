@@ -15,7 +15,7 @@ use product::Rendering;
 pub(super) struct Chains(std::cell::RefCell<rustc_hash::FxHashMap<Node, Rc<Chain>>>);
 
 impl Chains {
-    fn get(&self, n: &Node) -> Option<Rc<Chain>> {
+    pub(super) fn get(&self, n: &Node) -> Option<Rc<Chain>> {
         self.0.borrow().get(n).cloned()
     }
 
@@ -196,19 +196,21 @@ impl Driver<'_> {
             K::OperatorChain => {
                 // The operator table is fixed within one driver. The only
                 // resolved heads kept here are direct builtin operations.
-                if self.depth != 0
-                    && let Some(chain) = self.chains.get(n)
-                {
+                if let Some(chain) = self.chains.get(n) {
                     return match &*chain {
+                        Chain::Group(_) if self.depth == 0 => self.uncached_chain(env, n),
                         Chain::Group(group) => self.group(env, group, n),
+                        // The complete child list also serves top-level expressions.
+                        // Only nested calls can reuse a resolved primitive plan.
                         Chain::Application { nodes, primitive } => match primitive.get() {
-                            Some(plan) if plan.position == env.position => self.primitive_builtin(
-                                env,
-                                plan.op,
-                                &mut &nodes[2..],
-                                n,
-                                plan.names.as_deref(),
-                            ),
+                            Some(plan) if self.depth != 0 && plan.position == env.position => self
+                                .primitive_builtin(
+                                    env,
+                                    plan.op,
+                                    &mut &nodes[2..],
+                                    n,
+                                    plan.names.as_deref(),
+                                ),
                             _ => self.apply(env, nodes, n),
                         },
                     };
@@ -257,10 +259,11 @@ impl Driver<'_> {
     // Resolving a with scope, an escape or an ascription requires
     // temporary environments. Do not retain them on every cached call.
     fn uncached_chain(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let mut nodes = n.children().collect::<Vec<_>>();
+        let mut nodes: smallvec::SmallVec<[Node; 2]> = n.children().collect();
         let mut reusable = self.depth != 0;
         let mut local;
-        let env = if let Some(tail) = nodes.pop_if(|t| t.kind() == K::WithBodyTail) {
+        let env = if nodes.last().is_some_and(|t| t.kind() == K::WithBodyTail) {
+            let tail = nodes.pop().unwrap();
             use bindings::with_scope::Step;
             reusable = false;
             let plan = self.with_plan(env.position, &tail, &|key| {
@@ -305,7 +308,7 @@ impl Driver<'_> {
         if reusable {
             if matches!(group, Group::Operand(_)) {
                 let chain = Rc::new(Chain::Application {
-                    nodes: nodes.into_iter().collect(),
+                    nodes,
                     primitive: Default::default(),
                 });
                 self.chains.insert(n, chain.clone());
@@ -1327,23 +1330,25 @@ impl Driver<'_> {
                 } else {
                     self.qualified_head(env, first, head.into_owned(), &mut rest, site)?
                 }
-            } else if matches!(head, std::borrow::Cow::Borrowed(_))
-                && !matches!(name, "true" | "false")
-                && env.marker.as_ref().is_none_or(|(site, _)| site != first)
-                && let Some(value) = env.local_at(self, name, first)
-            {
-                self.force_argument(env, value)?
-            } else if env.get(name).is_none()
-                && let Some(link) = self.link
+            } else if let Some(local) = env.get(name) {
+                // A local shadows all the constructor and handler cases below.
+                // Sigils, markers and literals still need ordinary emission.
+                if matches!(head, std::borrow::Cow::Borrowed(_))
+                    && !matches!(name, "true" | "false")
+                    && env.marker.as_ref().is_none_or(|(site, _)| site != first)
+                {
+                    let value = env.selected_local(self, local, first);
+                    self.force_argument(env, value)?
+                } else {
+                    self.expr(env, first)?
+                }
+            } else if let Some(link) = self.link
                 && link.imports_reference(env.position, name, first)?
             {
                 self.construct_reference(env, &mut rest, site)?
-            } else if env.get(name).is_none()
-                && let Some(owner) = self.local_constructor(env.position, name, first)?
-            {
+            } else if let Some(owner) = self.local_constructor(env.position, name, first)? {
                 self.construct_shape(env, owner.to_owned(), &mut rest, site)?
             } else if let Some(mark) = self.lib.escapes.handlers.get(name)
-                && env.get(name).is_none()
                 && self.lookup_global(env, name, first)?.is_none()
                 && matches!(
                     rest[0].kind(),
@@ -1356,12 +1361,10 @@ impl Driver<'_> {
             } else if name == "ref"
                 && self.lib.standard_entry
                 && !self.shapes.contains_key(name)
-                && env.get(name).is_none()
                 && self.lookup_global(env, name, first)?.is_none()
             {
                 self.construct_reference(env, &mut rest, site)?
             } else if self.shapes.contains_key(name)
-                && env.get(name).is_none()
                 && self.lookup_global(env, name, first)?.is_none()
             {
                 self.construct_shape(env, head.into_owned(), &mut rest, site)?

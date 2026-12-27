@@ -995,14 +995,18 @@ impl Partial {
 
 impl Env {
     pub(super) fn local_at(&self, d: &Driver<'_>, name: &str, site: &Node) -> Option<Data> {
-        let mut value = self.get(name)?.clone();
+        Some(self.selected_local(d, self.get(name)?, site))
+    }
+
+    pub(super) fn selected_local(&self, d: &Driver<'_>, local: &Data, site: &Node) -> Data {
+        let mut value = local.clone();
         if let Some(choices) = d.result_choices(self, site) {
             value.attach_results(choices);
         }
         if let Some(roles) = d.role_choices(self, site) {
             value.attach_selection(None, None, Some(roles));
         }
-        Some(value)
+        value
     }
 }
 

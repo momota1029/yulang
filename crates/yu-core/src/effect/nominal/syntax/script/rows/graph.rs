@@ -889,6 +889,13 @@ impl Graph {
         self.source_closures.is_some()
     }
 
+    // An annotation enables tracking before there is any witness to forward.
+    pub(super) fn has_source_closures(&self) -> bool {
+        self.source_closures
+            .as_ref()
+            .is_some_and(|sites| !sites.is_empty())
+    }
+
     pub(super) fn source_closure(&self, occurrence: &Node) -> Option<Node> {
         self.source_closures.as_ref()?.get(occurrence).cloned()
     }

@@ -157,7 +157,7 @@ impl<'a> Values<'a, '_> {
         }
         let (prefix, supplied) = match call.head.kind() {
             K::IdentifierExpression => {
-                let name = identifier(&call.head).ok()?;
+                let name = identifier_text(&call.head).ok()?;
                 if let Some(v) = (self.named)(&name, &call.head) {
                     v
                 } else {
@@ -234,15 +234,22 @@ pub(in super::super) fn lambda_prefix(node: &Node, start: usize) -> ValuePrefix 
 impl Values<'_, '_> {
     pub(in super::super) fn is_value(&self, node: &Node) -> bool {
         match node.kind() {
-            K::OperatorChain if node.children().nth(1).is_some() => {
+            K::OperatorChain
+                if node
+                    .green()
+                    .children()
+                    .filter_map(|c| c.into_node())
+                    .nth(1)
+                    .is_some() =>
+            {
                 Application::read(node).and_then(|call| self.classify(&call))
                     == Some(Instantiation::Fresh)
             }
             K::OperatorChain | K::MlArgument => single(node).is_ok_and(|n| self.is_value(&n)),
             K::LambdaExpression | K::IntegerLiteral | K::FloatLiteral => true,
             K::IdentifierExpression => {
-                tokens(node).all(|t| t.kind() != K::SigilIdentifier)
-                    && identifier(node).is_ok_and(|id| (self.is_bound)(&id))
+                spellings(&node.green()).all(|(kind, _)| kind != K::SigilIdentifier)
+                    && identifier_text(node).is_ok_and(|id| (self.is_bound)(&id))
             }
             K::StringLiteral => !node.children().any(|n| n.kind() == K::StringInterpolation),
             K::ParenthesizedExpression => node.children().all(|c| self.is_value(&c)),

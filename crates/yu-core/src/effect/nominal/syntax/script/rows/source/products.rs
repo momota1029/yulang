@@ -937,19 +937,18 @@ impl Source<'_, '_> {
     }
 
     pub(super) fn parens(&mut self, n: &Node, now: Id) -> Option<Id> {
-        if n.first_child().is_none() {
+        let mut fields = n.children().peekable();
+        let Some(first) = fields.next() else {
             return Some(self.g.literal(Bound::UNIT));
-        }
-        if !syntax::comma(n)
-            && let Ok(inner) = single(n)
-        {
-            let (id, exit) = self.completed_expression(&inner, now)?;
+        };
+        if fields.peek().is_none() && !syntax::comma(n) {
+            let (id, exit) = self.completed_expression(&first, now)?;
             self.note_strict_exit(id, n, exit);
             return Some(id);
         }
         let mut items = Product::new();
         let mut exit = None;
-        for (i, field) in n.children().enumerate() {
+        for (i, field) in std::iter::once(first).chain(fields).enumerate() {
             let (item, leaves) = self.completed_expression(&field, now)?;
             exit = exit.or(leaves);
             items.insert(Field::Index(i), item);
