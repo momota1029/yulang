@@ -342,6 +342,7 @@ impl Driver<'_> {
         self.decisions.field_checks.extend(g.field_checks.drain(..));
         self.decisions.enum_lists.extend(g.enum_lists.drain(..));
         self.decisions.top_lists.extend(g.take_top_lists());
+        self.decisions.top_cells.extend(g.top_cells.drain(..));
         self.decisions
             .reference_checks
             .extend(g.reference_checks.drain(..));

@@ -232,6 +232,7 @@ impl Graph {
             && self.enum_lists.is_empty()
             && self.list_constructions.is_empty()
             && self.top_lists.is_empty()
+            && self.top_cells.is_empty()
             && !self.has_construction_plans()
             && self.binding_arrows.is_empty()
             && self.local_groups.is_empty()

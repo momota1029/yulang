@@ -223,6 +223,11 @@ impl Driver<'_> {
         {
             return Ok(pending.empty.clone());
         }
+        if let Data::Choice(slot) = slots {
+            return self
+                .snapshot_item_slot(*slot, &rows::AnyPosition::Item, site)
+                .map(Data::Choice);
+        }
         if let Data::Segments(parts) = slots {
             return self.snapshot_boxed_list(parts, site);
         }

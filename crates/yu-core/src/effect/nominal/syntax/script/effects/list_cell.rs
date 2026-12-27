@@ -59,6 +59,35 @@ fn location(parts: &[Segment], site: &Node) -> Check<(usize, usize)> {
 }
 
 impl Driver<'_> {
+    // A location declared as any holds one captured value. Give it a
+    // private slot even when the initializer is another location's read.
+    // Reuse the item alternatives for later writes and loop snapshots.
+    pub(in super::super) fn any_cell(&mut self, value: Data, site: &Node) -> Check<Data> {
+        let Data::Choice(from) = self.choice_value(value, site)? else {
+            return Err(mismatch(site));
+        };
+        let to = self.copy_closure(from, site)?;
+        self.steps.push(Step::Set { to, from });
+        self.effects
+            .item_cells
+            .insert(to, Lifetime::new(self.labels.len()));
+        Ok(Data::Choice(to))
+    }
+
+    pub(in super::super) fn write_any_cell(
+        &mut self,
+        to: usize,
+        value: Data,
+        site: &Node,
+    ) -> Check<()> {
+        if !self.effects.item_cells.contains_key(&to) {
+            return Err(mismatch(site));
+        }
+        let from = self.item_source(to, value, site)?;
+        self.steps.push(Step::Set { to, from });
+        Ok(())
+    }
+
     pub(in super::super) fn boxed_list_cell(
         &mut self,
         value: &Data,
@@ -139,12 +168,12 @@ impl Driver<'_> {
         Ok((array, end))
     }
 
-    pub(in super::super) fn snapshot_boxed_list(
+    pub(in super::super) fn snapshot_item_slot(
         &mut self,
-        parts: &[Segment],
+        array: usize,
+        top: &rows::AnyPosition,
         site: &Node,
-    ) -> Check<Data> {
-        let (array, size) = location(parts, site)?;
+    ) -> Check<usize> {
         let lifetime = self
             .effects
             .item_cells
@@ -166,14 +195,24 @@ impl Driver<'_> {
                 || !self.effects.active.is_empty()
                 || !self.effects.tails.is_empty())
         {
-            if parts[0].top == rows::AnyPosition::Item {
+            if *top == rows::AnyPosition::Item {
                 self.prepare_loop_items(array, site)?;
             } else {
-                self.prepare_projected(array, &parts[0].top, site)?;
+                self.prepare_projected(array, top, site)?;
             }
         }
         let to = self.copy_closure(array, site)?;
         self.steps.push(Step::Set { to, from: array });
+        Ok(to)
+    }
+
+    pub(in super::super) fn snapshot_boxed_list(
+        &mut self,
+        parts: &[Segment],
+        site: &Node,
+    ) -> Check<Data> {
+        let (array, size) = location(parts, site)?;
+        let to = self.snapshot_item_slot(array, &parts[0].top, site)?;
         let end = self.transfer_cell(Expr::Read(size + 1));
         self.steps.push(Step::Set {
             to: end,

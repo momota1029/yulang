@@ -104,6 +104,7 @@ pub(super) struct Decisions {
     pub(super) reference_checks: rustc_hash::FxHashSet<Node>,
     pub(super) enum_lists: rustc_hash::FxHashMap<Node, usize>,
     pub(super) top_lists: rustc_hash::FxHashMap<Node, AnyPosition>,
+    pub(super) top_cells: rustc_hash::FxHashSet<Node>,
     pub(super) binding_arrows: rustc_hash::FxHashSet<Node>,
     pub(super) float_cells: rustc_hash::FxHashMap<Node, bool>,
     pub(super) column_plans: rustc_hash::FxHashMap<Node, ColumnPlan>,

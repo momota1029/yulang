@@ -143,8 +143,11 @@ impl Graph {
             // A join of lists equates their invariant element centers.
             // Restore those edges before looking inside the literals,
             // so either arm can supply the other one's any demand.
+            // A declared top at the join accepts the whole value and
+            // must not inherit the list shape of a replacement.
             let mut lists: PortSet = centers
                 .intersection(&self.covariant_joins)
+                .filter(|&&id| !probe.ports[id].top)
                 .copied()
                 .collect();
             for &(from, to) in &self.pending {
@@ -363,6 +366,12 @@ impl Graph {
         // the column projection depth bound for cyclic or deep graphs.
         let mut chains = Vec::new();
         for (node, id) in std::mem::take(&mut self.list_constructions) {
+            // A binding can inherit any from another location. Only the
+            // solved type warrants an opaque cell, never a runtime tag.
+            if self.ports[id].top && node.kind() == K::IdentifierPattern {
+                self.top_cells.push(node);
+                continue;
+            }
             let Some(mut item) = self.lists.get(&id).copied() else {
                 continue;
             };

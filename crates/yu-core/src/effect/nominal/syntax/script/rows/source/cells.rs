@@ -167,6 +167,12 @@ impl Source<'_, '_> {
         let (id, origin, slots, ty) = cell.single_storage(site)?;
         // A later root gets a fresh graph. Restore the whole invariant
         // center, including the fixed siblings of any fields.
+        if let Data::Choice(_) = slots {
+            let center = self.g.port();
+            self.g.annotate_top(center);
+            let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
+            return Some(reference);
+        }
         if let Data::Segments(xs) = slots {
             let top = &xs.first()?.top;
             let center = if let Some(ty) = ty
@@ -350,6 +356,11 @@ impl Source<'_, '_> {
         if let Some(i) = index {
             self.g.write_element(center, i, rhs, item);
         } else {
+            // A replacement contributes a lower bound. Let the reference
+            // expose a declared any before fixing the shape of the value.
+            if op.is_none() {
+                self.g.note_branch_join(center);
+            }
             let checked = self.g.expected(rhs, center);
             self.g.flow(checked, center);
         }

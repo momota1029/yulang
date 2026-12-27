@@ -476,12 +476,21 @@ impl Driver<'_> {
         // An open sibling has no portable type for the next root.
         // Keep its existing column or per-position storage in that case.
         let top_list = top_list.filter(rows::AnyPosition::closed);
-        let (shape, pending) = if top_list.is_some() {
+        let top = match annotation {
+            Some(ty) => {
+                let grouped = product::transparent_type_group(ty, false);
+                self.denotes_top(grouped.as_ref().unwrap_or(ty))
+            }
+            None => self.decisions.top_cells.contains(site),
+        };
+        let (shape, pending) = if top || top_list.is_some() {
             (None, None)
         } else {
             self.cell_columns(env, site, value, annotation)
         };
-        let slots = if let Some(top) = top_list {
+        let slots = if top {
+            self.any_cell(value.clone(), site)?
+        } else if let Some(top) = top_list {
             self.boxed_list_cell(value, top, site)?
         } else if let Some(shape) = shape {
             // Preserve nonempty tag and length columns. Only a literal
@@ -617,6 +626,7 @@ impl Driver<'_> {
         }
         match dst {
             Data::Closure(to) if rhs.callable() => self.write_function(*to, rhs, site),
+            Data::Choice(to) => self.write_any_cell(*to, rhs, site),
             _ => self.write(dst, rhs, site),
         }
     }

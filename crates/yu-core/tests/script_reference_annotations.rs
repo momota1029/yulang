@@ -3,6 +3,61 @@
 use yu_core::effect::nominal::syntax::{Cause, Prelude};
 
 #[test]
+fn an_any_location_keeps_reads_opaque_and_writes_independent_of_the_initial_shape() {
+    let lib = Prelude::standard().unwrap();
+    let run = |src: &str| {
+        lib.compile_script(src.into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+            .run(&mut Vec::new(), 256)
+            .unwrap()
+    };
+
+    let src = "type hidden=any
+my $x:hidden=7
+my old = $x
+my $y = $x
+my &alias = &x
+&alias = (1,true)
+&y = [7,8]
+old
+$x
+$y
+&x = false
+$x";
+    assert_eq!(
+        run(src),
+        ["()", "()", "7", "(1, true)", "[7, 8]", "()", "false"]
+    );
+
+    let src = "my $x:any=7
+my old = $x
+for i in 0..2: &x=[$x]
+old
+$x";
+    assert_eq!(run(src), ["()", "7", "[[[7]]]"]);
+    assert_eq!(
+        run("my $x:any=7\nfor i in 0..2: &x=($x,i)\n$x"),
+        ["()", "(((7, 0), 1), 2)"]
+    );
+    assert_eq!(run("type any=int\nmy $x:any=7\n&x=2\n$x+1"), ["()", "3"]);
+
+    for src in [
+        "my $x:any=7\n&x=3\n$x+1",
+        "my $x:any=7\nmy $y = $x\n$y+1",
+        "my $x:any=7\nmy $n:int=0\n&n = $x",
+        "my $x:any=7\n&x += 1",
+        "my $x:any=[1,2]\n&x[0]=7",
+        "my $x:any=(1,2)\n$x.0",
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn custom_reference_annotations_constrain_all_callback_arguments() {
     let lib = Prelude::standard().unwrap();
     for source in [
