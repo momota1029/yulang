@@ -29,6 +29,10 @@ enum Family<'a> {
 }
 
 impl Data {
+    pub(super) fn needs_choice(&self, other: &Self) -> bool {
+        matches!((self.family(), other.family()), (Some(a), Some(b)) if a != b || a == Family::Choice)
+    }
+
     // None for a value whose shape is still open or which has its own rule
     // at a join, such as a reference or an optional field.
     fn family(&self) -> Option<Family<'_>> {
@@ -221,9 +225,7 @@ impl Driver<'_> {
         {
             return self.join_boxed(branch, yes, no, site);
         }
-        if let (Some(a), Some(b)) = (yes.family(), no.family())
-            && (a != b || a == Family::Choice)
-        {
+        if yes.needs_choice(&no) {
             return self.join_choice(branch, yes, no, site);
         }
         match (yes, no) {

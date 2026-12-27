@@ -134,6 +134,13 @@ impl Columns {
 
 fn complete_row(d: &mut Driver<'_>, tree: &RowShape, value: &mut Data) -> Option<()> {
     match (tree, &mut *value) {
+        // Only an empty payload can take on the shape of its siblings.
+        // A scalar in a heterogeneous row already has a value.
+        (_, Data::Scalar(..) | Data::Inferred(..) | Data::Pending(_) | Data::Never(_))
+            if *tree != RowShape::Leaf =>
+        {
+            return None;
+        }
         (RowShape::List(child), Data::Sequence(i)) if **child != RowShape::Leaf => {
             d.general_empty(*i).then_some(())?;
             *value = d.empty_columns((**child).clone());

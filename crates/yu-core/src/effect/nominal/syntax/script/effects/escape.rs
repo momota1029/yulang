@@ -134,13 +134,22 @@ impl Driver<'_> {
         producers: Vec<(Option<usize>, Data)>,
         site: &Node,
     ) -> Check<Data> {
+        // An indexed selection can have the same heterogeneous members
+        // as a branch join. Pack all alternatives under the same kind.
+        let choice = producers
+            .first()
+            .is_some_and(|(_, first)| producers.iter().any(|(_, value)| first.needs_choice(value)));
         let mut arms = Vec::with_capacity(producers.len());
         let mut transfers = Vec::with_capacity(producers.len());
         for (incoming, value) in producers {
             if let Some(incoming) = incoming {
                 self.patch(incoming);
             }
-            let arm = self.port(value, site)?;
+            let arm = if choice {
+                self.choice_port(value, site)?
+            } else {
+                self.port(value, site)?
+            };
             let from = arm.slot().ok_or_else(|| mismatch(site))?;
             arms.push(arm);
             let set = self.steps.len();

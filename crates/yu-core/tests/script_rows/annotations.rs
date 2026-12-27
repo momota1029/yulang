@@ -914,6 +914,40 @@ fn explicit_any_keeps_invariant_list_centers_and_other_field_demands() {
 }
 
 #[test]
+fn explicit_any_preserves_mixed_list_items_in_either_order() {
+    let src = "my xs:list any=[(1,2),true]
+our get(xs:list any,i:int)=xs[i]
+xs
+get xs 0
+get xs 1
+get [true,(3,4)] 1
+get [{a:1,},true] 0
+get [just 1,false] 1
+get [[1,2],3] 0";
+    check(src, &[("get", "list any -> int -> any")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [
+            "[(1, 2), true]",
+            "(1, 2)",
+            "true",
+            "(3, 4)",
+            "{a: 1}",
+            "false",
+            "[1, 2]"
+        ]
+    );
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my xs:list (int,int)=[(1,2),true]",
+        "my xs:list any=[(1,2),true]\nxs[0].0",
+        "my xs:list any=[(1,2),true]\nmy x:bool=xs[1]",
+    ] {
+        assert!(lib.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn explicit_any_keeps_the_argument_computation_and_return_row() {
     let src = "our give(x:[_] any)=x
 our ignore(x:[_] any)=4
