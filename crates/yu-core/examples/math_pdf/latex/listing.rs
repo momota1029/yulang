@@ -85,6 +85,15 @@ pub(super) fn environment(part: &Span<'_>) -> Tex {
     if !known.is_empty() {
         options.push(format!("language={known}"));
     }
+    if let Some(stop) = part
+        .name
+        .split_ascii_whitespace()
+        .filter_map(|field| field.strip_prefix("tabsize=")?.parse::<u8>().ok())
+        .filter(|n| (1..=32).contains(n))
+        .next_back()
+    {
+        options.push(format!("tabsize={stop}"));
+    }
     let mut fields = part.name.split_ascii_whitespace();
     if fields.any(|s| s == "frame=single") {
         options.push("frame=single".to_owned());
@@ -131,6 +140,22 @@ mod tests {
             r"\begin{lstlisting}[language=Python,numbers=left,firstnumber=84,xleftmargin=3em]"
         ));
         assert!(tex.contains("def price(x):\n    return '$' + str(x)  # 10%\n\nprint(r'\\end{tabular}\\YumarkBibliography{}')\n\\end{lstlisting}"));
+    }
+
+    #[test]
+    fn listing_keeps_tabs_and_a_numeric_tab_stop() {
+        let tex =
+            export("code-block 1 listing\nlisting C tabsize=4 first=8\n|\tif (a)\n|\t\tf();\n")
+                .unwrap();
+        assert!(tex.contains("language=C,tabsize=4,numbers=left,firstnumber=8"));
+        assert!(tex.contains("\n\tif (a)\n\t\tf();\n"));
+        for stop in ["0", "33", "4,escapechar=$"] {
+            let tex = export(&format!(
+                "code-block 1 listing\nlisting C tabsize={stop}\n|a\tb\n"
+            ))
+            .unwrap();
+            assert!(!tex.contains("tabsize=") && !tex.contains("escapechar="));
+        }
     }
 
     #[test]

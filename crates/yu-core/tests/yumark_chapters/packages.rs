@@ -285,6 +285,27 @@ After.
 }
 
 #[test]
+fn code_tabs_align_from_the_source_column_instead_of_the_line_number() {
+    with_book("mark-tabstops", |book| {
+        let source = concat!(
+            "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::*\n",
+            "use std::mark::js::*\nuse std::mark::print::*\n",
+            "ltjsarticle(manuscript::get())\n...\n\n",
+            "```listing C first=9 tabsize=4\n\t\tfoo\na\tb\tend\n1234\tx\n```\n\n",
+            "```listing C\na\tb\n```\n",
+        );
+        let mut args = vec!["--flow".to_owned(), String::new()];
+        args.extend(vec!["0".to_owned(); 34]);
+        args[2 + 18] = "34".into();
+        args[2 + 19] = "34".into();
+        let out = output(&book.compile(source).unwrap(), &args);
+        for expected in ["        foo", "a   b   end", "1234    x", "a       b"] {
+            assert!(out.contains(expected), "{out}");
+        }
+    });
+}
+
+#[test]
 fn width_on_an_editable_table_is_relative_to_the_line() {
     with_book("mark-relative-table", |book| {
         let source = r#"use std::mark::format::*
