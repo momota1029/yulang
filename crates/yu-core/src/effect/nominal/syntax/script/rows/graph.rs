@@ -11,6 +11,7 @@ mod default_members;
 #[cfg(test)]
 mod default_probe;
 mod default_reads;
+mod default_shapes;
 mod incoming;
 mod origins;
 mod ports;
@@ -1346,7 +1347,7 @@ impl Graph {
         Some(width.finish(self))
     }
 
-    fn finish_values(&mut self) -> Option<bool> {
+    pub(super) fn finish_values(&mut self) -> Option<bool> {
         self.settle_projections();
         let sent = self.operations.len();
         let mut divisions = divisions::Plan::new(self);
@@ -1440,6 +1441,15 @@ impl Graph {
         width: &mut width::Width,
         prefix: Option<&mut shape::Prefix>,
     ) -> Option<bool> {
+        self.align_with_cut(width, prefix, None)
+    }
+
+    fn align_with_cut(
+        &mut self,
+        width: &mut width::Width,
+        prefix: Option<&mut shape::Prefix>,
+        cut: Option<&mut default_shapes::Cut>,
+    ) -> Option<bool> {
         if prefix.is_none() && self.only_scalar_edges() {
             let mut incoming = Incoming::new(self.ports.len());
             for (s, t) in self.pending.drain(..) {
@@ -1456,6 +1466,9 @@ impl Graph {
         if !self.prepare_dense() {
             return Some(false);
         }
+        // Eq can reconnect a previously separated bound. Record only
+        // streams on which neither join pass separated any input.
+        let cut = cut.filter(|_| self.product_bounds.is_empty());
         let mut operators = self.split_operator_bounds()?;
         let mut fresh;
         let shapes = if let Some(prefix) = prefix {
@@ -1481,6 +1494,9 @@ impl Graph {
             return self.product_error.as_ref().map(|_| false);
         };
         self.resolve_elements(shapes)?;
+        if let Some(cut) = cut {
+            cut.observe(self, shapes);
+        }
         // ListFlow.forced. Once an independent witness fixes + as
         // append, both transfers share the result's invariant center.
         self.operators.retain(|&(_, out, op)| {

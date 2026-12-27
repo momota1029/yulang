@@ -320,7 +320,8 @@ impl Graph {
         // Width computes the remaining sources of possible absence.
         let mut open = self.snapshot();
         let mut prefix = self.default_prefix();
-        if !open.solve_inner(prefix.clone().as_mut())? {
+        let mut aligned = None;
+        if !open.solve_cut(prefix.clone().as_mut(), &mut aligned)? {
             self.product_error = open.product_error;
             self.failed_bound = open.failed_bound;
             self.undeclared = open.undeclared;
@@ -341,6 +342,11 @@ impl Graph {
         }
         if open.defaults.iter().any(|d| d.missing.is_some()) {
             self.template = Some(Box::new(open));
+        }
+        if let Some((initial, aligned)) = aligned
+            && self.resume_defaults(initial, aligned)
+        {
+            return self.finish_values();
         }
         self.solve_inner(prefix.as_mut())
     }
