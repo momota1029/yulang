@@ -7,6 +7,7 @@ pub(super) use origin::Origin;
 mod reinstall;
 pub(super) use reinstall::{Reinstall, Suffix};
 mod order;
+mod suspension;
 pub(super) use order::Before;
 use std::collections::HashSet;
 
@@ -131,75 +132,23 @@ impl Graph {
         Self::build(owner, steps, routes)
     }
 
-    fn reach(&self, todo: Vec<usize>) -> Vec<bool> {
-        self.reach_until(todo, |_| false)
-    }
-
-    fn reach_until(&self, mut todo: Vec<usize>, stop: impl Fn(usize) -> bool) -> Vec<bool> {
+    fn reach(&self, mut todo: Vec<usize>) -> Vec<bool> {
         let mut live = vec![false; self.edges.len()];
         while let Some(i) = todo.pop() {
-            if !std::mem::replace(&mut live[i], true) && !stop(i) {
-                todo.extend(&self.edges[i]);
+            if !std::mem::replace(&mut live[i], true) {
+                todo.extend_from_slice(&self.edges[i]);
             }
         }
         live
-    }
-
-    // A total interception transfers control to an arm. The strict
-    // suffix is already published at each bare resume site, even if
-    // the continuation escapes. Keep the original occurrence in the
-    // conservative effect row, but do not infer a sequence from that
-    // PC to its own resumption. Reinstalls may reenter the action, and
-    // summarized calls and guarded arms can fall through.
-    pub fn record_suspended(
-        &self,
-        steps: &[Step],
-        action: &[Occurrence],
-        covered: &HashSet<usize>,
-        routes: &mut Routes,
-    ) {
-        if action.len() < 2 || covered.is_empty() || self.edges.len() < 2 {
-            return;
-        }
-        let mut cuts = HashSet::new();
-        for q in action.iter() {
-            if q.pc < self.end
-                && covered.contains(&q.operation)
-                && !q.hidden.contains(&self.owner)
-                && matches!(&steps[q.pc], Step::Handler(op) if matches!(op.as_ref(),
-                    Control::Perform(send) if send.operation == q.operation))
-            {
-                cuts.insert(q.pc - self.owner);
-            }
-        }
-        if cuts.is_empty()
-            || steps[self.end..].iter().any(|step| {
-                matches!(step, Step::Handler(op) if matches!(op.as_ref(),
-                Control::Resume { owner, wrap: true, .. } if *owner == self.owner))
-            })
-        {
-            return;
-        }
-        let direct = self.reach_until(vec![1], |i| cuts.contains(&i));
-        let original = self.reach(vec![1]);
-        for q in action {
-            if q.pc >= self.end {
-                continue;
-            }
-            let index = q.pc - self.owner;
-            if direct[index] && cuts.contains(&index) {
-                routes.pending.insert(q.operation);
-            } else if original[index] && !direct[index] {
-                routes.suspended.push(q.pc);
-            }
-        }
     }
 
     pub(super) fn build(owner: usize, steps: &[Step], routes: &HashMap<usize, Routes>) -> Self {
         let mut g = Self {
             owner,
             end: steps.len(),
-            edges: vec![Successors::new(); steps.len() - owner],
+            edges: std::iter::repeat_with(Successors::new)
+                .take(steps.len() - owner)
+                .collect(),
             gates: HashMap::new(),
             suspended: HashSet::new(),
         };
