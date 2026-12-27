@@ -43,7 +43,7 @@ impl Width {
 
     // Only a tail reaching an actual parameter stays open after
     // substitution. Known literal spreads have a finite field list.
-    pub(super) fn mark_open(&self, g: &mut Graph, inputs: &HashSet<Id>) {
+    pub(super) fn mark_open(&self, g: &mut Graph, inputs: &PortSet) {
         let mut seen = HashSet::new();
         let mut todo: Vec<_> = g.spreads.values().map(|s| s.tail).collect();
         let mut open = Vec::new();

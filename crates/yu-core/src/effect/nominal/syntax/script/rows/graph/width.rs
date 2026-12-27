@@ -173,6 +173,7 @@ impl Width {
         }
         // FieldStack.equivalent. Drain one field before the next seed.
         for (start, keys) in demands.into_iter().rev() {
+            let singleton = keys.singleton();
             for k in keys.iter() {
                 ports.push(start);
                 while let Some(id) = ports.pop() {
@@ -180,7 +181,13 @@ impl Width {
                         continue;
                     }
                     for &p in self.before.get(&id).into_iter().flatten() {
-                        if g.required.entry(p).or_default().insert(k.clone()) {
+                        // The preceding reachability pass installed every
+                        // predecessor, including empty record demands.
+                        let required = g.required.get_mut(&p).unwrap();
+                        if singleton && required.is_empty() {
+                            *required = keys.clone();
+                            ports.push(p);
+                        } else if required.insert(k.clone()) {
                             ports.push(p);
                         }
                     }
@@ -221,7 +228,7 @@ impl Width {
         }
         // Products.guaranteed. An input only guarantees the fields of
         // its public contract, even if another branch provides more.
-        let mut inputs = HashSet::new();
+        let mut inputs = PortSet::default();
         g.mark_interface(g.members.iter().copied(), |id, pos| {
             if !pos && let Some(fields) = g.products.get(&id) {
                 if !g.defaults.is_empty() || !g.optional.is_empty() || !g.spreads.is_empty() {
@@ -263,11 +270,16 @@ impl Width {
                 }
             }
         }
-        let mut seen = HashSet::new();
+        let mut seen = visits::Visits::new(if self.absent.is_empty() {
+            0
+        } else {
+            g.ports.len()
+        });
         for (start, k) in self.absent.iter().rev() {
+            let mut first = seen.for_key(k);
             ports.push(*start);
             while let Some(id) = ports.pop() {
-                if !seen.insert((id, k)) {
+                if !first(id) {
                     continue;
                 }
                 if g.requires(id, k) {
@@ -305,12 +317,12 @@ impl Width {
     fn origins(
         &self,
         g: &Graph,
-        inputs: &HashSet<Id>,
+        inputs: &PortSet,
         keys: &[(Id, Field)],
     ) -> Option<Vec<(Id, Field)>> {
         let mut open = Vec::new();
         for (id, k) in keys {
-            let mut seen = HashSet::new();
+            let mut seen = PortSet::default();
             let mut work = vec![*id];
             while let Some(i) = work.pop() {
                 if !seen.insert(i) || g.requires(i, k) {

@@ -30,6 +30,15 @@ impl Required {
         }
     }
 
+    // A single field is transferred as one unit. The recipient may
+    // share this snapshot until another field becomes mandatory.
+    pub(super) fn singleton(&self) -> bool {
+        match self {
+            Self::Layout(fields) => fields.len() == 1,
+            Self::Keys(keys) => keys.len() == 1,
+        }
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         match self {
             Self::Layout(fields) => fields.is_empty(),

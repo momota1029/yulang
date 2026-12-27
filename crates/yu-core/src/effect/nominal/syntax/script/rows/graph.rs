@@ -15,6 +15,7 @@ mod origins;
 mod ports;
 mod positions;
 mod sites;
+mod visits;
 mod weak_keys;
 pub(super) use origins::DemandSite;
 pub(super) use positions::Position;
@@ -415,7 +416,7 @@ pub(super) struct Graph {
     conversions: HashMap<(Id, Key), (Id, Operation)>,
     families: Option<Box<families::Routes>>,
     visible: Vec<Vec<Operation>>,
-    handled: sites::SiteTable<HashMap<Id, Vec<Key>>>,
+    handled: sites::SiteTable<PortMap<Vec<Key>>>,
     // Subgraph of value forwarding. Calling the value releases its
     // latent effects, while passing the value on preserves protection.
     forwarded: PortMap<Predecessors>,

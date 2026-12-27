@@ -1,5 +1,6 @@
 //! Each graph owns its ports. A snapshot may take the empty allocation
 //! left by an earlier snapshot in the same group of declarations.
+use super::{Port, Predecessors};
 use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
@@ -33,10 +34,33 @@ impl<T> Ports<T> {
     }
 }
 
-impl<T: Clone> Clone for Ports<T> {
+// Probes copy many unconnected ports. Predecessors contain only port
+// numbers. Copy the populated slice, without an element iterator or
+// a heap allocation for the common one- and two-edge rows.
+#[inline]
+fn copy_edges(edges: &Predecessors) -> Predecessors {
+    if edges.is_empty() {
+        Predecessors::new()
+    } else {
+        Predecessors::from_slice(edges)
+    }
+}
+
+impl Clone for Ports<Port> {
     fn clone(&self) -> Self {
         let mut copy = self.empty_buffer();
-        copy.values.extend_from_slice(&self.values);
+        copy.values.extend(self.values.iter().map(|port| Port {
+            before: copy_edges(&port.before),
+            ..*port
+        }));
+        copy
+    }
+}
+
+impl Clone for Ports<Predecessors> {
+    fn clone(&self) -> Self {
+        let mut copy = self.empty_buffer();
+        copy.values.extend(self.values.iter().map(copy_edges));
         copy
     }
 }
@@ -80,6 +104,29 @@ impl<T> DerefMut for Ports<T> {
 #[cfg(test)]
 mod tests {
     use super::super::{Base, Bound, Buffers, Graph};
+
+    #[test]
+    fn snapshots_keep_order_and_own_both_inline_and_spilled_edges() {
+        let mut graph = Graph::default();
+        for _ in 0..5 {
+            graph.port();
+            graph.row();
+        }
+        let sources = [0, 1, 0, 2];
+        for i in 0..=sources.len() {
+            graph.ports[i].before.extend_from_slice(&sources[..i]);
+            graph.rows[i].extend_from_slice(&sources[..i]);
+        }
+        let mut copy = graph.snapshot();
+        for i in 0..=sources.len() {
+            assert_eq!(copy.ports[i].before.as_slice(), &sources[..i]);
+            assert_eq!(copy.rows[i].as_slice(), &sources[..i]);
+            copy.ports[i].before.clear();
+            copy.rows[i].push(4);
+            assert_eq!(graph.ports[i].before.as_slice(), &sources[..i]);
+            assert_eq!(graph.rows[i].as_slice(), &sources[..i]);
+        }
+    }
 
     #[test]
     fn overlapping_snapshots_reuse_only_released_storage() {

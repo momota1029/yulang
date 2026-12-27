@@ -168,19 +168,20 @@ impl Graph {
         let mut work = Vec::new();
         // Only membership matters. The seed sequence and the traversal
         // stack, never this set, determine the first label at each row.
-        let mut seen = rustc_hash::FxHashSet::default();
+        let mut seen = visits::Visits::new(visible.len());
         #[cfg(test)]
         let mut order = Vec::new();
         let mut seeds = self.operations.iter().map(|(i, op)| (i, op));
         let mut converted = VecDeque::new();
         while let Some((start, op)) = seeds.next().or_else(|| converted.pop_front()) {
             let key = (op.parent, op.op);
+            let mut first = seen.for_key(key);
             work.push(*start);
             self.traverse(
                 key,
                 &mut work,
                 |i| {
-                    let fresh = seen.insert((i, key));
+                    let fresh = first(i);
                     #[cfg(test)]
                     if fresh {
                         order.push((i, key));
@@ -553,4 +554,37 @@ impl Graph {
         }
         parents
     }
+}
+
+#[test]
+fn propagation_preserves_the_first_label_across_filters_and_conversion_cycles() {
+    let mut graph = Graph::default();
+    let (source, converted, target) = (graph.row(), graph.row(), graph.row());
+    let op = |i, name: &str| Operation {
+        parent: 1,
+        op: i,
+        name: name.into(),
+    };
+    for i in 0..40 {
+        graph.emit(op(i, "first"), source);
+        graph.emit(op(i, "later"), source);
+    }
+    graph.convert(
+        source,
+        converted,
+        std::iter::once((op(3, "three"), op(40, "converted"))),
+    );
+    graph.convert(
+        converted,
+        source,
+        std::iter::once((op(40, "forty"), op(3, "cycle"))),
+    );
+    graph.residual(converted, vec![(1, 1), (1, 35)], target);
+    graph.propagate();
+    let mut expected: Vec<_> = (0..40)
+        .filter(|i| !matches!(i, 1 | 3 | 35))
+        .map(|i| op(i, "first"))
+        .collect();
+    expected.push(op(40, "converted"));
+    assert_eq!(graph.visible(target), expected);
 }
