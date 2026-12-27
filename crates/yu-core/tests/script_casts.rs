@@ -537,9 +537,27 @@ fn a_mixed_literal_keeps_its_union_in_either_order_until_constrained() {
             &[],
             &[ints, users],
         );
+        check(
+            &format!("{setup}our xs={items}\nour y=xs[0]\nxs"),
+            &[
+                ("xs", "(array | '_a)(int | user_id | '_b)"),
+                ("y", "(int | user_id)"),
+            ],
+            &[values],
+        );
+        // A unique receiver permits a conversion at the use site.
+        // It must not change the values stored in the original list.
+        let raw = if items == "[u,1]" { "8" } else { "2" };
+        check(
+            &format!("{setup}my xs={items}\nxs[0].raw+1\nxs"),
+            &[],
+            &[raw, values],
+        );
         let lib = Prelude::standard().unwrap();
-        for use_site in ["xs[0].raw", "xs[0]+1"] {
-            let src = format!("{setup}my xs={items}\n{use_site}");
+        for use_site in ["xs[0].raw", "my b:bool=xs[0]"] {
+            let src = format!(
+                "struct user_id {{raw:int}}\nmy u=user_id {{raw:7}}\nmy xs={items}\n{use_site}"
+            );
             assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
         }
     }

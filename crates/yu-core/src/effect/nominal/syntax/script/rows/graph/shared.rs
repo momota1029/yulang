@@ -320,8 +320,18 @@ impl Boundary {
             .into_iter()
             .map(|id| {
                 let mut input = self.read(g, id, true);
-                if let Ty::Output(sources, _) = &mut input {
-                    sources.retain(|&v| v != id);
+                // The captured equation x >= x | lower contributes only
+                // lower. Keep the other inputs, including dependencies
+                // inside constructors, but do not reopen a cycle through
+                // the scalar alternative of a mixed union (§4.7, §6.5).
+                let parts = match &mut input {
+                    Ty::Union(parts) => parts.as_mut_slice(),
+                    ty => std::slice::from_mut(ty),
+                };
+                for part in parts {
+                    if let Ty::Output(sources, _) = part {
+                        sources.retain(|&v| v != id);
+                    }
                 }
                 (id, input, g.ports[id].upper)
             })

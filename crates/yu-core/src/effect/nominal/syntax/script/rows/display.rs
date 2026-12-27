@@ -678,6 +678,20 @@ impl Names {
         }
     }
 
+    fn union_terms(&mut self, parts: &[Ty]) -> Vec<String> {
+        parts
+            .iter()
+            .map(|part| {
+                let text = self.ty(part);
+                if matches!(part, Ty::Arrow(..)) {
+                    format!("({text})")
+                } else {
+                    text
+                }
+            })
+            .collect()
+    }
+
     fn ty(&mut self, t: &Ty) -> String {
         self.ty_with_record_view(t, None)
     }
@@ -856,6 +870,11 @@ impl Names {
                 // The constructor and its argument are separate unknowns (§4b.1).
                 let fresh = self.fresh(true);
                 let head = self.heads.entry(*center).or_insert(fresh).clone();
+                if let Ty::Union(parts) = item.as_ref() {
+                    let mut terms = self.union_terms(parts);
+                    terms.push(self.value_name(*center, true));
+                    return format!("(array | {head}){}", union(terms));
+                }
                 let mut element = self.ty(item);
                 if matches!(item.as_ref(),Ty::Output(vars,lower) if vars.is_empty() && *lower!=Bound::NEVER)
                 {
@@ -881,19 +900,7 @@ impl Names {
                     format!("{name} {text}")
                 }
             }
-            Ty::Union(parts) => union(
-                parts
-                    .iter()
-                    .map(|part| {
-                        let text = self.ty(part);
-                        if matches!(part, Ty::Arrow(..)) {
-                            format!("({text})")
-                        } else {
-                            text
-                        }
-                    })
-                    .collect(),
-            ),
+            Ty::Union(parts) => union(self.union_terms(parts)),
             Ty::Product(fields, layout) => {
                 let tuple = product::tuple(fields);
                 // Use this view only at its own product. Do not invent types
