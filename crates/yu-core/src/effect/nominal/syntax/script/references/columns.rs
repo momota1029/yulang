@@ -61,8 +61,15 @@ impl ItemShapes {
 pub(in super::super) enum ItemShape {
     Row(lists::RowShape),
     // Children have the same finite set of tags as the enclosing cell.
-    // The value is a frozen array, never a reference to the live cell.
-    Items,
+    // Each child is a frozen packet, never a reference to the live cell.
+    Children(ChildLayout),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(in super::super) enum ChildLayout {
+    List,
+    Tuple(usize),
+    Record(Rc<[String]>),
 }
 
 pub(in super::super) enum Layout {

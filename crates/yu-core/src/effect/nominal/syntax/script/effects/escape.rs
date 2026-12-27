@@ -465,6 +465,15 @@ impl Driver<'_> {
         site: &Node,
         mut apply: impl FnMut(&mut Self, Data) -> Check<Data>,
     ) -> Check<Data> {
+        self.dispatch_tagged(from, site, |d, _, item| apply(d, item))
+    }
+
+    pub(super) fn dispatch_tagged(
+        &mut self,
+        from: usize,
+        site: &Node,
+        mut apply: impl FnMut(&mut Self, usize, Data) -> Check<Data>,
+    ) -> Check<Data> {
         let root = self.effects.origin(from);
         // A recursive enum can refer to its own alternatives. A
         // repeated dispatch at the same syntax must use a real call.
@@ -485,7 +494,7 @@ impl Driver<'_> {
         &mut self,
         from: usize,
         site: &Node,
-        apply: &mut dyn FnMut(&mut Self, Data) -> Check<Data>,
+        apply: &mut dyn FnMut(&mut Self, usize, Data) -> Check<Data>,
     ) -> Check<Data> {
         let variants = self
             .effects
@@ -550,7 +559,7 @@ impl Driver<'_> {
             {
                 Rc::make_mut(cb).installed_at(*owner, from, grant.clone());
             }
-            let value = apply(self, body)?;
+            let value = apply(self, v.tag, body)?;
             let value = if value.dispatchable()
                 || matches!(
                     value,

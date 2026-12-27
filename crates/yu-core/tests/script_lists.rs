@@ -615,6 +615,59 @@ $q";
 }
 
 #[test]
+fn dynamic_any_loop_copies_the_head_and_tail_of_a_pattern_as_record_fields() {
+    let src = r#"my $p:list any=["start",2,3]
+my $q:list any=[false,4]
+for i in 0..2: {
+    say: $q
+    &q[0]=$p[0]
+    &p[0]=(case $p: [x,..xs] -> {rest:xs,head:x}, [] -> {rest:[],head:i})
+}
+&p[1]=true
+$q"#;
+    let (roots, out) = run(src);
+    assert_eq!(
+        out,
+        "[false, 4]\n[start, 4]\n[{head: \"start\", rest: [2, 3]}, 4]\n"
+    );
+    assert_eq!(
+        roots,
+        [
+            "()",
+            "()",
+            r#"[{head: {head: "start", rest: [2, 3]}, rest: [2, 3]}, 4]"#
+        ]
+    );
+}
+
+#[test]
+fn dynamic_any_loop_stages_all_siblings_before_reusing_a_tuple_recipe() {
+    let src = r#"my $p:list any=["a",2]
+for i in 0..1: {my old = $p; &p[0]=(($p[0],i),($p[1],i)); say: old}
+$p"#;
+    let (roots, out) = run(src);
+    assert_eq!(out, "[a, 2]\n[((a, 0), (2, 0)), 2]\n");
+    assert_eq!(roots, ["()", r#"[(((("a", 0), (2, 0)), 1), (2, 1)), 2]"#]);
+}
+
+#[test]
+fn dynamic_any_loop_alternates_lists_and_tuples_without_exposing_any() {
+    let prefix = "my $p:list any=[1,2]\nfor i in 0..2: &p[0]=(i,[$p[0]])\n";
+    assert_eq!(
+        run(&format!("{prefix}$p")).0,
+        ["()", "[(2, [(1, [(0, [1])])]), 2]"]
+    );
+    for expr in ["$p[0].0", "$p[0][0]", "case $p: [x,..xs] -> x.0, [] -> 0"] {
+        let bad = format!("{prefix}{expr}");
+        let err = compile(&bad)
+            .err()
+            .expect("a product stored as any stays opaque");
+        assert_eq!(err.cause, Cause::InconsistentTypes);
+        assert_eq!(&bad[err.range], expr);
+    }
+}
+
+#[test]
 fn reference_update_preserves_alias_and_checks_both_index_bounds() {
     assert_eq!(
         search(

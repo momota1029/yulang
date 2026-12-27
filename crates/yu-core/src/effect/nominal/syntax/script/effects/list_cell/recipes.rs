@@ -3,8 +3,14 @@
 //! and list shapes. The executable pass allocates fresh slots for those
 //! shapes and checks each transfer against its actual source.
 use super::*;
+use crate::recursive::branch::handlers::Source;
 use lists::RowShape;
 use references::ItemShape;
+
+pub(super) enum ProductSource<'a> {
+    Fields(&'a [usize]),
+    Array(usize),
+}
 
 pub(super) struct Recipe {
     tag: usize,
@@ -54,33 +60,52 @@ impl Driver<'_> {
         shape: ItemShape,
         site: &Node,
     ) -> Check<escape::Alternative> {
+        let mut child = || {
+            let slot = self.opaque(Kind::Closure);
+            self.effects.origins.insert(slot, array);
+            slot
+        };
         let slots = match &shape {
             ItemShape::Row(row) => self.item_slots(row).ok_or_else(|| unsupported(site))?,
-            ItemShape::Items => {
-                // Every descendant is a packet of this cell. Only the
-                // frozen handle and its length need new capture slots.
-                let child = self.opaque(Kind::Closure);
-                self.effects.origins.insert(child, array);
+            ItemShape::Children(ChildLayout::List) => {
+                let array = child();
                 let end = self.transfer_cell(Expr::Literal(Value::Num(0.into())));
-                list(child, end)
+                list(array, end)
             }
+            // Allocate distinct slots even when the same value occurs
+            // twice. Index must see exactly one packet per position.
+            ItemShape::Children(ChildLayout::Tuple(n)) => {
+                Data::Tuple((0..*n).map(|_| Data::Choice(child())).collect())
+            }
+            ItemShape::Children(ChildLayout::Record(keys)) => Data::Record(
+                None,
+                Rc::new(
+                    keys.iter()
+                        .map(|k| (k.clone(), Data::Choice(child())))
+                        .collect(),
+                ),
+            ),
         };
         let mut body = slots.clone();
         let layout = Self::capture_layout(&mut body, site)?;
         let tag = self.steps.len();
         self.emit_control(Control::Closing(Closing::Recipe { layout }));
-        self.effects.item_owners.insert(tag, array);
-        self.effects
-            .item_cells
-            .get_mut(&array)
-            .unwrap()
-            .recipes
-            .push(Recipe { tag, shape, slots });
+        let recipes = &mut self.effects.item_cells.get_mut(&array).unwrap().recipes;
+        self.effects.item_owners.insert(tag, (array, recipes.len()));
+        recipes.push(Recipe { tag, shape, slots });
         Ok(escape::Alternative {
             tag,
             other: Vec::new(),
             body,
         })
+    }
+
+    pub(super) fn item_children(&self, tag: usize) -> Option<&ChildLayout> {
+        let &(array, index) = self.effects.item_owners.get(&tag)?;
+        match &self.effects.item_cells[&array].recipes[index].shape {
+            ItemShape::Children(children) => Some(children),
+            ItemShape::Row(_) => None,
+        }
     }
 
     fn item_slots(&mut self, shape: &RowShape) -> Option<Data> {
@@ -149,6 +174,28 @@ impl Driver<'_> {
             self.emit_control(Control::Closing(Closing::Make { tag, to }));
             return Ok(Some(to));
         }
+        // A product containing a dynamic item has no column layout.
+        // Its outer shape is still fixed. Collect all children before
+        // writing shared Make slots, including nested uses of this tag.
+        let product = match value {
+            Data::Tuple(xs) => Some((ChildLayout::Tuple(xs.len()), xs.to_vec())),
+            Data::Record(None, fields) if !fields.is_empty() => {
+                let mut keys = fields.keys().cloned().collect::<Vec<_>>();
+                keys.sort_unstable();
+                let values = keys.iter().map(|k| fields[k].clone()).collect();
+                Some((ChildLayout::Record(keys.into()), values))
+            }
+            _ => None,
+        };
+        if let Some((shape, values)) = product {
+            let sources = values
+                .into_iter()
+                .map(|v| self.item_source(array, v, site))
+                .collect::<Check<Vec<_>>>()?;
+            let to = self.opaque(Kind::Closure);
+            self.pack_product_items(array, shape, ProductSource::Fields(&sources), to, site)?;
+            return Ok(Some(to));
+        }
         if !matches!(value, Data::List(xs) if xs.owner().is_none())
             && !matches!(value, Data::Segments(_))
         {
@@ -177,7 +224,7 @@ impl Driver<'_> {
         to: usize,
         site: &Node,
     ) -> Check<()> {
-        let (tag, slots) = self.loop_recipe(array, ItemShape::Items, site)?;
+        let (tag, slots) = self.loop_recipe(array, ItemShape::Children(ChildLayout::List), site)?;
         let Data::Segments(parts) = slots else {
             return Err(mismatch(site));
         };
@@ -190,6 +237,37 @@ impl Driver<'_> {
             to: end,
             from: size,
         });
+        self.emit_control(Control::Closing(Closing::Make { tag, to }));
+        Ok(())
+    }
+
+    pub(super) fn pack_product_items(
+        &mut self,
+        array: usize,
+        shape: ChildLayout,
+        source: ProductSource<'_>,
+        to: usize,
+        site: &Node,
+    ) -> Check<()> {
+        let (tag, mut slots) = self.loop_recipe(array, ItemShape::Children(shape), site)?;
+        // The packet's capture order is positional for tuples and
+        // lexicographic for anonymous records, the same as render_record.
+        let layout = Self::capture_layout(&mut slots, site)?;
+        for (i, target) in layout.into_iter().enumerate() {
+            let Source::Cell(to) = target else {
+                return Err(mismatch(site));
+            };
+            match source {
+                ProductSource::Fields(fields) => {
+                    let from = *fields.get(i).ok_or_else(|| mismatch(site))?;
+                    self.steps.push(Step::Set { to, from });
+                }
+                ProductSource::Array(array) => {
+                    let index = self.slot(Expr::Literal(Value::Num(i.into())));
+                    self.emit_control(Control::Closing(Closing::Index { array, index, to }));
+                }
+            }
+        }
         self.emit_control(Control::Closing(Closing::Make { tag, to }));
         Ok(())
     }

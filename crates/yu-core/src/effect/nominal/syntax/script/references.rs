@@ -4,7 +4,7 @@
 use super::*;
 use std::{collections::BTreeMap, rc::Weak};
 mod columns;
-pub(super) use columns::{ItemShape, ItemShapes, Layouts, Planning};
+pub(super) use columns::{ChildLayout, ItemShape, ItemShapes, Layouts, Planning};
 
 /// Runtime representation promised at a checked reference boundary.
 #[derive(Clone, PartialEq, Eq)]

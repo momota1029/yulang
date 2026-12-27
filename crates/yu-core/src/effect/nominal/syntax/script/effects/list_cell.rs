@@ -5,7 +5,7 @@
 use super::*;
 use crate::recursive::branch::{handlers::Closing, lists::Op as ListOp};
 use lists::{Run, Segment};
-use references::ItemShapes;
+use references::{ChildLayout, ItemShapes};
 
 mod recipes;
 mod walk;
@@ -180,12 +180,14 @@ impl Driver<'_> {
         value: Data,
         site: &Node,
     ) -> Check<()> {
-        let store = |d: &mut Self, from| {
-            d.emit_control(Control::Closing(Closing::StoreItem { array, index, from }));
-        };
+        let from = self.item_source(target, value, site)?;
+        self.emit_control(Control::Closing(Closing::StoreItem { array, index, from }));
+        Ok(())
+    }
+
+    fn item_source(&mut self, target: usize, value: Data, site: &Node) -> Check<usize> {
         if let Some(from) = self.make_loop_item(target, &value, site)? {
-            store(self, from);
-            return Ok(());
+            return Ok(from);
         }
         let Data::Choice(from) = self.choice_value(value, site)? else {
             return Err(mismatch(site));
@@ -196,7 +198,7 @@ impl Driver<'_> {
             && let Some(arms) = self.effects.closures.get(&self.effects.origin(from))
         {
             for arm in arms.iter() {
-                if let Some(owner) = self.effects.item_owners.get(&arm.tag)
+                if let Some((owner, _)) = self.effects.item_owners.get(&arm.tag)
                     && let Some(src) = &self.effects.item_cells[owner].collecting
                 {
                     src.copy_to(dest);
@@ -204,14 +206,12 @@ impl Driver<'_> {
             }
         }
         if self.effects.accepts_callback(target, from) {
-            store(self, from);
-            return Ok(());
+            return Ok(from);
         }
         // A slice selected by a case can combine an existing packet
         // with a fresh alternative. Re-encode only the selected item.
         if self.frozen_item_table(target) {
-            let slot = self.repack_item(target, from, site)?;
-            store(self, slot);
+            self.repack_item(target, from, site)
         } else {
             let Port::Choice(table) =
                 self.join_closures(&[Port::Choice(target), Port::Choice(from)], site)?
@@ -219,9 +219,8 @@ impl Driver<'_> {
                 return Err(mismatch(site));
             };
             self.effects.origins.insert(target, table);
-            store(self, from);
+            Ok(from)
         }
-        Ok(())
     }
 
     fn frozen_item_table(&self, array: usize) -> bool {
