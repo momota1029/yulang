@@ -20,7 +20,7 @@ mod visits;
 mod weak_keys;
 use incoming::Incoming;
 pub(super) use origins::DemandSite;
-pub(super) use positions::Position;
+pub(super) use positions::{Position, PositionConflict};
 
 pub(super) type Id = usize;
 

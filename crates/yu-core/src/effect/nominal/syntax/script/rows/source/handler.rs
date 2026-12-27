@@ -1286,7 +1286,7 @@ pub(super) fn resolve(
     Some(valid)
 }
 
-// Only a proved deficient supplied tuple alternative turns an otherwise
+// Only a supplied alternative missing the field turns an otherwise
 // unresolved numeric selector into an error. Keep the written dot site
 // so the error does not disappear when an unused function is deferred.
 fn reject_joined_position(
@@ -1304,15 +1304,18 @@ fn reject_joined_position(
         if g.field_writes.contains(&dot.result) {
             continue;
         }
-        let Some(width) = solved.missing_joined_position(dot.value, index, &mut budget) else {
+        let Some(conflict) = solved.missing_joined_position(dot.value, index, &mut budget) else {
             continue;
         };
         let mut issue = mismatch(&dot.node);
         issue.shape = Some(Box::new(ShapeMismatch {
-            actual: format!(
-                "tuple with {width} positional field{}",
-                if width == 1 { "" } else { "s" }
-            ),
+            actual: match conflict {
+                graph::PositionConflict::ShortTuple(width) => format!(
+                    "tuple with {width} positional field{}",
+                    if width == 1 { "" } else { "s" }
+                ),
+                graph::PositionConflict::NonTuple => "value without positional fields".into(),
+            },
             required: format!("tuple field .{index}"),
             related: None,
         }));
@@ -1444,14 +1447,14 @@ pub(super) fn solve_body(
                 return Some(false);
             }
             None => {
-                // The numeric reads can make distinct widths meet as
+                // Numeric reads can make incompatible alternatives meet as
                 // structural equations before any dot is selected. Only
                 // on this unresolved path, try one independent probe
                 // without the newly collected reads from the written
                 // dots. Keep existing/reopened position obligations.
                 if dots.iter().any(|dot| {
                     matches!(dot.key, Field::Index(_)) && !g.field_writes.contains(&dot.result)
-                }) && g.mixed_supplied_tuple_widths()
+                }) && (g.mixed_supplied_tuple_widths() || g.has_tuple_alternative())
                 {
                     let mut alternatives = g.probe();
                     for dot in &dots {

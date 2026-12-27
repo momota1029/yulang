@@ -10,6 +10,12 @@ pub(in super::super) struct Position<T, Input = T> {
     pub result: T,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(in super::super) enum PositionConflict {
+    ShortTuple(usize),
+    NonTuple,
+}
+
 impl Graph {
     // §4.7. A local prefix is checked before its remaining formal is
     // supplied. Uses reopen its scheme at fresh ports. Only this private
@@ -80,9 +86,20 @@ impl Graph {
             .then_some(fields.len())
     }
 
-    // A failed projection probe only needs another solve when different
-    // supplied tuple widths are already present. A reopened union need
-    // not have a marked source-level branch join in this graph.
+    // A reopened union need not have a marked source-level branch join.
+    // A product lower bound may also meet a scalar on an ordinary edge.
+    pub(in super::super) fn has_tuple_alternative(&self) -> bool {
+        self.defaults.iter().any(|d| {
+            !d.thunk
+                && d.missing.is_none()
+                && self.closed_product(d.from)
+                && self
+                    .products
+                    .get(&d.from)
+                    .is_some_and(|fields| product::tuple(fields))
+        })
+    }
+
     pub(in super::super) fn mixed_supplied_tuple_widths(&self) -> bool {
         let mut width = None;
         for &input in &self.provided {
@@ -100,8 +117,8 @@ impl Graph {
         false
     }
 
-    // §4.4, §4.7b. A supplied alternative of insufficient width is a
-    // counterexample to a position demand. Inspect only the receiver's
+    // §4.4, §4.7b. A tuple that is too short, or a scalar alongside
+    // a tuple, refutes the position demand. Inspect only the receiver's
     // lower bounds, not other products or shapes introduced by demands.
     // This is a negative check, not a projection of a heterogeneous
     // tuple or a solution of an unknown tuple obligation.
@@ -110,13 +127,14 @@ impl Graph {
         input: Id,
         index: usize,
         budget: &mut usize,
-    ) -> Option<usize> {
+    ) -> Option<PositionConflict> {
         if self.product_bounds.is_empty() || !self.free_leaf(input) {
             return None;
         }
         let mut seen = HashSet::new();
         let mut work = vec![(input, false)];
         let (mut shortest, mut longest) = (usize::MAX, 0);
+        let mut non_tuple = false;
         while let Some((port, alternative)) = work.pop() {
             *budget = budget.checked_sub(1)?;
             if !seen.insert((port, alternative)) {
@@ -126,8 +144,12 @@ impl Graph {
                 shortest = shortest.min(width);
                 longest = longest.max(width);
                 if shortest < longest && index >= shortest {
-                    return Some(shortest);
+                    return Some(PositionConflict::ShortTuple(shortest));
                 }
+            }
+            non_tuple |= self.ports[port].lower != Bound::NEVER;
+            if non_tuple && shortest != usize::MAX {
+                return Some(PositionConflict::NonTuple);
             }
             let before = &self.ports[port].before;
             let bounds = self.product_bounds.get(&port).into_iter().flatten();
@@ -309,9 +331,38 @@ mod tests {
         assert!(g.mixed_supplied_tuple_widths());
         assert_eq!(g.solve(), Some(true));
         let mut budget = TREE_LIMIT;
-        assert_eq!(g.missing_joined_position(out, 1, &mut budget), Some(1));
-        assert_eq!(g.missing_joined_position(alias, 1, &mut budget), Some(1));
+        assert_eq!(
+            g.missing_joined_position(out, 1, &mut budget),
+            Some(PositionConflict::ShortTuple(1))
+        );
+        assert_eq!(
+            g.missing_joined_position(alias, 1, &mut budget),
+            Some(PositionConflict::ShortTuple(1))
+        );
         assert_eq!(g.missing_joined_position(alias, 0, &mut budget), None);
+    }
+
+    #[test]
+    fn a_scalar_must_reach_the_same_receiver_as_a_supplied_tuple() {
+        let mut g = Graph::default();
+        let row = tuple(&mut g, 2, true);
+        let scalar = g.literal(Bound::scalar(Base::Bool));
+        let with_scalar = g.port();
+        let without_scalar = g.port();
+        g.alternative(row, with_scalar);
+        g.alternative(row, without_scalar);
+        g.flow(scalar, with_scalar);
+        assert!(g.has_tuple_alternative());
+        assert_eq!(g.solve(), Some(true));
+        let mut budget = TREE_LIMIT;
+        assert_eq!(
+            g.missing_joined_position(with_scalar, 0, &mut budget),
+            Some(PositionConflict::NonTuple)
+        );
+        assert_eq!(
+            g.missing_joined_position(without_scalar, 0, &mut budget),
+            None
+        );
     }
 
     #[test]

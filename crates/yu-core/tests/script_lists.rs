@@ -961,6 +961,24 @@ fn a_scalar_row_is_not_an_empty_column_in_a_mixed_literal() {
 }
 
 #[test]
+fn list_patterns_cannot_project_a_tuple_from_a_scalar_alternative() {
+    let prefix = "our f () = [((1,true),3),(false,4)]
+my xs = f()
+case xs: ";
+    let valid = format!("{prefix}[(x,n),..] -> n+1, _ -> 0");
+    assert_eq!(run(&valid).0, ["4"]);
+
+    // A known first row must not erase the other row's bool lower bound.
+    for arm in ["[(x,n),..] -> x.0", "[y,..] -> y.0.0"] {
+        let src = format!("{prefix}{arm}, _ -> 0");
+        let err = compile(&src).err().expect("mixed tuple projection");
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        assert_eq!(err.range.start, src.rfind(".0").unwrap(), "{src}");
+        assert_eq!(&src[err.range], ".0");
+    }
+}
+
+#[test]
 fn open_elements_do_not_hide_other_literal_alternatives() {
     let lib = Prelude::standard().unwrap();
     for items in [
