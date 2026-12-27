@@ -58,6 +58,35 @@ pub(super) fn prose(s: String) -> String {
     out
 }
 
+// The scanner has already separated paragraphs. Folding a soft line
+// break also consumes its adjacent source indentation. Leave deliberate
+// spacing on a single line, non-breaking spaces and literal spans alone.
+fn prose_line(s: &str) -> String {
+    if !s.contains(['\r', '\n']) {
+        return prose(s.replace('\t', " "));
+    }
+    let mut line = String::with_capacity(s.len());
+    let mut wrapped = false;
+    for c in s.chars() {
+        match c {
+            '\n' | '\r' => {
+                if !wrapped {
+                    line.truncate(line.trim_end_matches(' ').len());
+                    line.push(' ');
+                }
+                wrapped = true;
+            }
+            ' ' | '\t' if wrapped => (),
+            '\t' => line.push(' '),
+            _ => {
+                wrapped = false;
+                line.push(c);
+            }
+        }
+    }
+    prose(line)
+}
+
 impl Renderer<'_> {
     pub(super) fn literal(&mut self, out: &mut String, text: &str) {
         self.review.insert("literal TeX");
@@ -95,11 +124,7 @@ impl Renderer<'_> {
             text = inner;
         }
         let fold = |s: &str| {
-            let text = s
-                .replace("\r\n", "\n")
-                .replace(['\n', '\t', '\r'], " ")
-                .replace('~', "\u{a0}");
-            let text = prose(text);
+            let text = prose_line(s).replace('~', "\u{a0}");
             plain_fragment(&text).then_some(text)
         };
         let mut parts = Vec::new();
@@ -131,7 +156,11 @@ impl Renderer<'_> {
             let rest = &s[first.len_utf8()..];
             if first == '%' {
                 self.review.insert("comment");
-                s = rest.split_once('\n').map_or("", |(_, t)| t);
+                // A comment absorbs the endline. Indentation on the
+                // next line cannot add a space in the middle of a word.
+                s = rest
+                    .split_once('\n')
+                    .map_or("", |(_, t)| t.trim_start_matches([' ', '\t']));
                 continue;
             }
             if let Some(mut f) = delimited(s) {
@@ -344,7 +373,7 @@ impl Renderer<'_> {
                 n
             };
             let (chunk, tail) = s.split_at(n);
-            let mut simple = prose(chunk.replace(['\n', '\t', '\r'], " "));
+            let mut simple = prose_line(chunk);
             // A bare tie in prose is the same unbreakable space as in a
             // citation locator. An accent (\~n) is consumed by letter above.
             if simple.contains('~') {

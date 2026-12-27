@@ -103,6 +103,27 @@ a^2+b^2=c^2
 }
 
 #[test]
+fn proof_wraps_do_not_turn_source_indents_into_word_spaces() {
+    for end in ["\n", "\r\n"] {
+        let tex = concat!(
+            "\\begin{document}\n\\section{Result}\n\\begin{proof}\n",
+            "  First $x$.  \n\t  Equality holds\n    for $y$.\n",
+            "  A  pair~of\\ words. To% editorial\n    gether.\n",
+            "\\end{proof}\n\\end{document}"
+        )
+        .replace('\n', end);
+        let draft = request(&tex, None).convert_document().unwrap();
+        let yu = draft["source"].as_str().unwrap();
+        assert!(
+            yu.contains("\\proof:\n    First $ x $. Equality holds for $ y $."),
+            "{yu}"
+        );
+        assert!(yu.contains("A  pair\u{a0}of\u{a0}words. Together."), "{yu}");
+        yu_core::yumark::tex_map::verify(&draft["map"], &tex, yu).unwrap();
+    }
+}
+
+#[test]
 fn indented_statements_keep_their_formula_and_macro_ranges() {
     let tex = r"\newcommand{\A}{x}
 \begin{document}
