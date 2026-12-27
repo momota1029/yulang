@@ -140,16 +140,29 @@ impl Graph {
             .any(|(head, _)| is_enum(head) || matches!(head.owner, Nominal::Projected(_)))
     }
 
+    // After successful closure a class has a structural head exactly
+    // when one of its original ports did. Scalar lower and upper bounds
+    // can come from different aliases, so collect both independently.
+    fn join_evidence(&self, shapes: &shape::Classes) -> (Vec<bool>, Vec<bool>) {
+        let mut known = vec![false; self.ports.len()];
+        let mut demanded = vec![false; self.ports.len()];
+        for (i, p) in self.ports.iter().enumerate() {
+            let root = shapes.representative(i);
+            if i == root && !matches!(shapes.head(i), shape::Shape::Unknown) {
+                known[i] = true;
+                demanded[i] = true;
+            } else {
+                known[root] |= p.lower != Bound::NEVER;
+                demanded[root] |= p.upper.is_some();
+            }
+        }
+        (known, demanded)
+    }
+
     // Sources of one shape are decomposed together, which equates their
     // fields. That is wrong once a structure meets anything else, at the
     // join or inside a common tuple or structure. Return those sources.
-    fn disagreeing(&self, shapes: &shape::Classes, edges: &mut JoinGraph) -> Vec<Id> {
-        let mut known = vec![false; self.ports.len()];
-        for (i, p) in self.ports.iter().enumerate() {
-            let root = shapes.representative(i);
-            known[root] |=
-                p.lower != Bound::NEVER || !matches!(shapes.head(root), shape::Shape::Unknown);
-        }
+    fn disagreeing(shapes: &shape::Classes, edges: &mut JoinGraph, known: &[bool]) -> Vec<Id> {
         let same_kind = |a, b| match (shapes.product(a), shapes.product(b)) {
             (Some(a), Some(b)) => a.keys().eq(b.keys()),
             (a, b) => a.is_none() && b.is_none(),
@@ -170,7 +183,7 @@ impl Graph {
                 && edges[t]
                     .kinds
                     .iter()
-                    .any(|&k| disagree(shapes, &known, k, s, FIELD_DEPTH))
+                    .any(|&k| disagree(shapes, known, k, s, FIELD_DEPTH))
             {
                 mixed.push(t);
             } else if !edges[t].kinds.iter().any(|&k| same_kind(k, s)) {
@@ -180,6 +193,9 @@ impl Graph {
         }
         // A later join meets the same sources, and every source above a
         // mixed join takes part in it.
+        if mixed.is_empty() {
+            return mixed;
+        }
         let mixed = edges.closure(mixed, |row| &row.outgoing);
         let mut above = edges.closure(mixed, |row| &row.incoming);
         above.retain(|&s| known[s]);
@@ -239,18 +255,17 @@ impl Graph {
         let mut edges = JoinGraph::new(first, cuts);
         // A demand constrains every incoming branch, transitively. In
         // contrast, a producer cannot require anything of its siblings.
-        let mut demanded = vec![false; self.ports.len()];
-        let mut work: Vec<_> = self
-            .ports
-            .iter()
-            .enumerate()
-            .filter(|(i, p)| p.upper.is_some() || !self.leaf(*i))
-            .map(|(i, _)| root(i))
+        let (known, mut demanded) = self.join_evidence(&shapes);
+        let mut work: Vec<_> = edges
+            .active()
+            .filter_map(|(t, row)| (demanded[t] && !row.incoming.is_empty()).then_some(t))
             .collect();
         while let Some(t) = work.pop() {
-            if !demanded[t] {
-                demanded[t] = true;
-                work.extend_from_slice(&edges[t].incoming);
+            for &s in &edges[t].incoming {
+                if !demanded[s] {
+                    demanded[s] = true;
+                    work.push(s);
+                }
             }
         }
         // Width, invariant lists and function joins retain their own
@@ -262,7 +277,7 @@ impl Graph {
                 .filter(|(_, (head, _))| is_enum(head))
                 .map(|(&s, _)| root(s)),
         );
-        work.extend(self.disagreeing(&shapes, &mut edges));
+        work.extend(Self::disagreeing(&shapes, &mut edges, &known));
         while let Some(t) = work.pop() {
             if !nominal[t] {
                 nominal[t] = true;
@@ -276,46 +291,41 @@ impl Graph {
         let atomic = |v| matches!(shapes.head(v), shape::Shape::Unknown);
         // Propagate the common head through nested and recursive
         // joins. A back edge by itself supplies no extra alternative.
-        let mut lower = vec![Heads::Empty; self.ports.len()];
-        for (i, p) in self.ports.iter().enumerate() {
-            let t = root(i);
-            if !edges[t].outgoing.is_empty() {
-                let head = match shapes.variant(i) {
-                    Some((head, item)) => match head.owner {
-                        Nominal::Enum(_) if atomic(*item) => Heads::One(head.owner),
-                        // A closed sum has no parameters to join. Its empty
-                        // parameter product can itself come from a join.
-                        Nominal::MultiEnum(_)
-                            if head.layout.as_ref().is_some_and(|l| l.arity == 0) =>
-                        {
-                            Heads::One(head.owner)
-                        }
-                        Nominal::MultiEnum(_)
-                            if shapes
-                                .product(*item)
-                                .is_some_and(|fields| fields.values().all(|&v| atomic(v))) =>
-                        {
-                            Heads::One(head.owner)
-                        }
-                        _ => Heads::Mixed,
-                    },
-                    None if !edges[t].incoming.is_empty()
-                        && atomic(i)
-                        && p.lower == Bound::NEVER =>
-                    {
-                        continue;
-                    }
-                    None => Heads::Mixed,
-                };
-                if lower[t].include(head) {
-                    work.push(t);
-                }
+        // Every alias has the same head. For an unstructured class
+        // known[t] records exactly whether any alias supplied a lower.
+        let slot = |t| edges.slots[t];
+        let mut lower = vec![Heads::Empty; edges.rows.len()];
+        for (t, row) in edges.active() {
+            if row.outgoing.is_empty() {
+                continue;
             }
+            let head = match shapes.variant(t) {
+                Some((head, item)) => match head.owner {
+                    Nominal::Enum(_) if atomic(*item) => Heads::One(head.owner),
+                    // A closed sum has no parameters to join. Its empty
+                    // parameter product can itself come from a join.
+                    Nominal::MultiEnum(_) if head.layout.as_ref().is_some_and(|l| l.arity == 0) => {
+                        Heads::One(head.owner)
+                    }
+                    Nominal::MultiEnum(_)
+                        if shapes
+                            .product(*item)
+                            .is_some_and(|fields| fields.values().all(|&v| atomic(v))) =>
+                    {
+                        Heads::One(head.owner)
+                    }
+                    _ => Heads::Mixed,
+                },
+                None if !row.incoming.is_empty() && !known[t] => continue,
+                None => Heads::Mixed,
+            };
+            lower[slot(t)] = head;
+            work.push(t);
         }
         while let Some(s) = work.pop() {
-            let head = lower[s];
+            let head = lower[slot(s)];
             for &t in &edges[s].outgoing {
-                if lower[t].include(head) {
+                if lower[slot(t)].include(head) {
                     work.push(t);
                 }
             }
@@ -324,8 +334,8 @@ impl Graph {
             if joins[t]
                 && !demanded[root(t)]
                 && nominal[root(t)]
-                && !matches!(lower[root(t)], Heads::One(_))
-                && (matches!(lower[root(s)], Heads::One(_)) || !atomic(s))
+                && !matches!(lower[slot(root(t))], Heads::One(_))
+                && (matches!(lower[slot(root(s))], Heads::One(_)) || !atomic(s))
             {
                 self.product_bounds.entry(t).or_default().push(s);
                 return false;
@@ -441,4 +451,50 @@ fn join_rows_preserve_port_order_multiplicity_and_isolated_demands() {
     assert_eq!(&graph[2].kinds[..], &[8]);
     assert!(graph[3].kinds.is_empty());
     assert_eq!(graph.closure(vec![9, 2], |r| &r.incoming), [2, 8, 1, 9]);
+}
+
+#[test]
+fn an_alias_can_supply_a_lower_or_demand_both_joins() {
+    let mut g = Graph::default();
+    let [a, b, c] = std::array::from_fn(|_| {
+        let item = g.port();
+        g.variant(
+            Head {
+                owner: Nominal::Enum(0),
+                name: "choice".into(),
+                layout: None,
+            },
+            item,
+            true,
+        )
+    });
+    let alias = g.port();
+    let mid = g.port();
+    let out = g.port();
+    let consumer = g.port();
+    g.flow(a, mid);
+    g.flow(b, mid);
+    g.flow(mid, alias);
+    g.flow(alias, out);
+    g.flow(c, out);
+    g.flow(out, consumer);
+
+    let mut common = g.clone();
+    common.split_join_bounds();
+    assert_eq!(common.pending, g.pending);
+    assert!(common.product_bounds.is_empty());
+
+    // The earlier port supplies a lower to a later representative.
+    // An upper on a downstream alias must reach the first join too.
+    g.supply(alias, Bound::scalar(Base::Int));
+    let mut demanded = g.clone();
+    demanded.require(consumer, Bound::scalar(Base::Int));
+    demanded.split_join_bounds();
+    assert_eq!(demanded.pending, g.pending);
+    assert!(demanded.product_bounds.is_empty());
+
+    g.split_join_bounds();
+    assert_eq!(g.product_bounds[&mid], [a, b]);
+    assert_eq!(g.product_bounds[&out], [c]);
+    assert_eq!(g.pending, [(mid, alias), (alias, out), (out, consumer)]);
 }
