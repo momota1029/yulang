@@ -311,54 +311,84 @@ impl Classes {
         Some(())
     }
 
-    fn children(&self, i: Id, mut visit: impl FnMut(Id)) {
-        match self.shape[i] {
-            Shape::Arrow(input, output) => {
-                visit(input);
-                visit(output);
-            }
-            Shape::List(k) => visit(k),
-            Shape::Variant(slot) => visit(self.variants[slot].1),
-            Shape::Product(slot) => self.products[slot].values().copied().for_each(visit),
-            Shape::Unknown | Shape::Conflict => (),
+    // Only the compressed representative of each child can be on
+    // the current path. An edge to a finished head is harmless even
+    // when several fields share it. Keep a cursor per ancestor so a
+    // wide record does not put every pending edge on the stack.
+    fn acyclic(&self) -> Option<()> {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Mark {
+            New,
+            Active,
+            Done,
         }
+
+        let mut marks = vec![Mark::New; self.len()];
+        let mut path = Vec::new();
+        for (start, head) in self.shape.iter().enumerate() {
+            if matches!(head, Shape::Unknown) || marks[start] == Mark::Done {
+                continue;
+            }
+            let mut i = start;
+            let mut children = self.children(i)?;
+            marks[i] = Mark::Active;
+            loop {
+                if let Some(child) = children.next() {
+                    let j = self.parent[child];
+                    match marks[j] {
+                        Mark::Active => return None,
+                        Mark::Done => continue,
+                        Mark::New if matches!(self.shape[j], Shape::Unknown) => continue,
+                        Mark::New => {
+                            path.push((i, children));
+                            i = j;
+                            children = self.children(j)?;
+                            marks[j] = Mark::Active;
+                        }
+                    }
+                } else {
+                    marks[i] = Mark::Done;
+                    let Some(parent) = path.pop() else { break };
+                    (i, children) = parent;
+                }
+            }
+        }
+        Some(())
     }
 
-    fn acyclic(&self) -> Option<()> {
-        // Non-roots were cleared during union. Count each occurrence
-        // of a shared child, including repeated fields.
-        let mut degree = smallvec::SmallVec::<[usize; 32]>::from_elem(0, self.len());
-        let mut stack = smallvec::SmallVec::<[Id; 16]>::new();
-        for (i, head) in self.shape.iter().enumerate() {
-            match head {
-                Shape::Conflict => return None,
-                Shape::Unknown => continue,
-                _ => {
-                    stack.push(i);
-                    self.children(i, |k| degree[self.parent[k]] += 1);
-                }
+    fn children(&self, i: Id) -> Option<Children<'_>> {
+        Some(match self.shape[i] {
+            Shape::Arrow(a, b) => Children::Pair(a, b),
+            Shape::List(k) => Children::One(k),
+            Shape::Variant(slot) => Children::One(self.variants[slot].1),
+            Shape::Product(slot) => Children::Fields(self.products[slot].values()),
+            Shape::Conflict => return None,
+            Shape::Unknown => Children::End,
+        })
+    }
+}
+
+enum Children<'a> {
+    Pair(Id, Id),
+    One(Id),
+    Fields(std::collections::btree_map::Values<'a, super::Field, Id>),
+    End,
+}
+
+impl Children<'_> {
+    fn next(&mut self) -> Option<Id> {
+        match *self {
+            Self::Pair(a, b) => {
+                *self = Self::One(b);
+                Some(a)
             }
+            Self::One(i) => {
+                *self = Self::End;
+                Some(i)
+            }
+            Self::Fields(ref mut fields) => fields.next().copied(),
+            Self::End => None,
         }
-        // Only structured representatives can lie on a cycle. Filter the
-        // compact list of heads and count them as they leave the queue.
-        let mut remaining = stack.len();
-        stack.retain(|i| degree[*i] == 0);
-        // No edge between structured representatives. Every child is a
-        // leaf, so visiting all those edges again cannot expose a cycle.
-        if stack.len() == remaining {
-            return Some(());
-        }
-        while let Some(i) = stack.pop() {
-            remaining -= 1;
-            self.children(i, |k| {
-                let j = self.parent[k];
-                degree[j] -= 1;
-                if degree[j] == 0 && !matches!(self.shape[j], Shape::Unknown) {
-                    stack.push(j);
-                }
-            });
-        }
-        (remaining == 0).then_some(())
     }
 }
 
@@ -519,6 +549,61 @@ mod tests {
                 assert_eq!(streamed.product(5), queued.product(5));
             }
         }
+    }
+
+    #[test]
+    fn product_cycles_match_transitive_closure() {
+        // All directed graphs on three products, including empty records,
+        // cross edges to a sibling and self edges. Compute reachability
+        // independently without following the shape traversal order.
+        for mask in 0u16..512 {
+            let mut paths: [u16; 3] = std::array::from_fn(|i| (mask >> (3 * i)) & 7);
+            let products = paths
+                .iter()
+                .enumerate()
+                .map(|(i, &bits)| {
+                    let fields: Product<_> = (0..3)
+                        .filter(|j| bits & (1 << j) != 0)
+                        .map(|j| (Field::Index(j), j))
+                        .collect();
+                    (i, fields.into())
+                })
+                .collect();
+            let graph = Classes::new(
+                [None; 3].into_iter(),
+                &products,
+                &PortMap::default(),
+                &PortMap::default(),
+            );
+            for k in 0..3 {
+                for i in 0..3 {
+                    if paths[i] & (1 << k) != 0 {
+                        paths[i] |= paths[k];
+                    }
+                }
+            }
+            let cycle = (0..3).any(|i| paths[i] & (1 << i) != 0);
+            assert_eq!(graph.acyclic().is_none(), cycle, "edges {mask:09b}");
+        }
+    }
+
+    #[test]
+    fn deep_shared_arrow_chains_finish_without_recursion() {
+        let depth = 20_000;
+        let mut graph = Classes::new(
+            (0..=depth).map(|i| {
+                (i < depth).then_some(Arrow {
+                    input: i + 1,
+                    output: i + 1,
+                    latent: 0,
+                })
+            }),
+            &PortMap::default(),
+            &PortMap::default(),
+            &PortMap::default(),
+        );
+        assert_eq!(graph.acyclic(), Some(()));
+        assert_eq!(graph.close([(depth, 0)].into(), &BTreeMap::new()), None);
     }
 
     #[test]
