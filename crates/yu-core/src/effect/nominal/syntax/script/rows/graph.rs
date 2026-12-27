@@ -37,6 +37,7 @@ type ProductLinks = smallvec::SmallVec<[Id; 2]>;
 // Preserve insertion order across collection, graph snapshots and SCC
 // sweeps. A single edge and a binary join need no separate allocation.
 type Predecessors = smallvec::SmallVec<[Id; 2]>;
+type Successors = smallvec::SmallVec<[Id; 2]>;
 
 // Deduplicate incoming value edges in first-occurrence order. Keep the
 // first source in a dense slot even for ports created by shape expansion.
@@ -441,9 +442,8 @@ pub(super) struct Graph {
     exits: PortMap<routes::Exit>,
     #[cfg(test)]
     replay: Option<Box<routes::observations::Replay>>,
-    // Reverse routing is commonly a single path. Branching rows spill
-    // to the heap in the same order, retaining repeated destinations.
-    next: Vec<smallvec::SmallVec<[Id; 1]>>,
+    // Keep a path or a two-way branch inline, including repeated destinations.
+    next: Vec<Successors>,
     calls: HashMap<Id, (Id, Permission)>,
     // A recursive slot can itself be selected, as well as receiving
     // values from other slots. Separate uses name each slot directly.

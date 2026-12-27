@@ -108,10 +108,10 @@ impl Graph {
         routes.into()
     }
 
-    pub(super) fn route_successors(&self) -> Vec<smallvec::SmallVec<[Id; 1]>> {
+    pub(super) fn route_successors(&self) -> Vec<Successors> {
         // SmallVec::clone copies through an iterator even for an empty row.
         let mut edges = Vec::with_capacity(self.rows.len());
-        edges.resize_with(self.rows.len(), smallvec::SmallVec::new);
+        edges.resize_with(self.rows.len(), Successors::new);
         for (to, inputs) in self.rows.iter().enumerate() {
             for &from in inputs {
                 edges[from].push(to);

@@ -85,9 +85,9 @@ impl Routes {
     }
 }
 
-// Ordinary instructions fall through to a single successor. Keep that
-// edge in the row itself. Preserve order and duplicates at branches.
-type Successors = smallvec::SmallVec<[usize; 1]>;
+// With SmallVec's union storage both arms of an Unless fit in the
+// same space as one successor. Larger switches spill in written order.
+type Successors = smallvec::SmallVec<[usize; 2]>;
 
 pub(super) struct Graph {
     owner: usize,
@@ -315,4 +315,18 @@ fn successor(pc: usize, step: &Step) -> usize {
         return block.end;
     }
     pc + 1
+}
+
+#[test]
+fn binary_successors_stay_inline_and_spill_in_order() {
+    assert_eq!(
+        size_of::<Successors>(),
+        size_of::<smallvec::SmallVec<[usize; 1]>>()
+    );
+    let mut row = Successors::new();
+    row.push(4);
+    row.push(4);
+    assert!(!row.spilled());
+    row.push(1);
+    assert_eq!(row.as_slice(), [4, 4, 1]);
 }
