@@ -306,37 +306,7 @@ impl Classes {
             }
             (Shape::Product(a), Shape::Product(b)) => {
                 let right = std::mem::take(&mut self.products[b]);
-                let left = &mut self.products[a];
-                let tuple = product::tuple(left);
-                if tuple != product::tuple(&right) || tuple && left.len() != right.len() {
-                    return None;
-                }
-                // ShapeProducts.disjoint, ShapeProducts.covered. Share an
-                // entire right table with an empty record. Otherwise detach
-                // only on a new key. Common ports still emit equations in order.
-                if left.is_empty() {
-                    *left = right;
-                } else {
-                    for (key, &v) in &right {
-                        if let Some(&u) = left.get(key) {
-                            // As in Width::align, a fixed any field imposes
-                            // no shared payload shape. Retain that field in
-                            // the class so later producers stay independent.
-                            // Value flow in the other direction still goes
-                            // through the original ports in Width.
-                            if self.top.get(u) == Some(&true) {
-                                continue;
-                            }
-                            if self.top.get(v) == Some(&true) {
-                                left.edit().insert(key.clone(), v);
-                            } else {
-                                work.push_back((u, v));
-                            }
-                        } else {
-                            left.edit().insert(key.clone(), v);
-                        }
-                    }
-                }
+                self.products[a].merge_shape(right, &self.top, work)?;
             }
             _ => {
                 self.shape[x] = Shape::Conflict;
