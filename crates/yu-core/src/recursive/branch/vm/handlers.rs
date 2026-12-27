@@ -756,6 +756,18 @@ impl Snapshot {
         }
     }
 
+    // A return consumes its frame, but another shot may still share
+    // the saved slice. Only the last owner can exchange it with the callee.
+    fn restore_owned(mut self, cells: &mut [Slot], choices: &mut Choices) {
+        if let Some(data) = Rc::get_mut(&mut self.data) {
+            let span = self.first..self.first + data.len();
+            choices.before_writes(cells, span.clone());
+            cells[span].swap_with_slice(data);
+        } else {
+            self.restore(cells, choices);
+        }
+    }
+
     fn restore(&self, cells: &mut [Slot], choices: &mut Choices) {
         let span = self.first..self.first + self.data.len();
         choices.before_writes(cells, span.clone());
@@ -1365,10 +1377,13 @@ fn deliver(
             choices.leave()?;
         }
         if let Some((_, parent)) = back.caller {
-            parent.restore(cells, choices);
+            parent.main.restore_owned(cells, choices);
+            if let Some(extra) = parent.extra {
+                extra.restore_owned(cells, choices);
+            }
         }
         if let Some(arm) = back.arm {
-            arm.restore(cells, choices);
+            arm.restore_owned(cells, choices);
         }
         put(back.dest, value, cells, choices)?;
         Some(back.pc)

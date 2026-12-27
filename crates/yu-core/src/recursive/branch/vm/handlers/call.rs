@@ -57,10 +57,8 @@ impl Call {
         // ScriptCall.enter. Read overlapping sources from the frozen
         // window. Uninitialized cells must not retain old continuations.
         let code = table(steps, self.owner)?;
-        let caller = Body::take(code, cells)?;
         let owned = code.first..code.body_end;
-        choices.before_writes(cells, owned.clone());
-        cells[owned.clone()].fill_with(|| Slot::scalar(super::super::Value::Bit(false)));
+        let caller = Body::enter(owned.clone(), cells, choices)?;
         for &(to, from) in &self.args {
             cells[to] = if owned.contains(&from) {
                 caller.main.data[from - code.first].clone()
@@ -87,6 +85,25 @@ impl Call {
     }
 }
 
+impl Body {
+    // A checked procedure owns exactly one contiguous window. Record
+    // pending choices and suspended actions while every cell is still live.
+    // Each replaced value then belongs to the caller's frame.
+    fn enter(owned: Range<usize>, cells: &mut [Slot], choices: &mut Choices) -> Option<Self> {
+        cells.get(owned.clone())?;
+        choices.before_writes(cells, owned.clone());
+        let first = owned.start;
+        let data = cells[owned]
+            .iter_mut()
+            .map(|cell| std::mem::replace(cell, Slot::scalar(super::super::Value::Bit(false))))
+            .collect();
+        Some(Self {
+            main: Snapshot { first, data },
+            extra: None,
+        })
+    }
+}
+
 impl Capture {
     // ScriptCall.enclosing. Resuming an inner action may also restore
     // an older caller of the surrounding function. All code regions
@@ -107,3 +124,6 @@ impl Capture {
             .min()
     }
 }
+
+#[cfg(test)]
+mod tests;
