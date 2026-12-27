@@ -89,6 +89,7 @@ pub(super) fn with_media(
             rest => (beamer::Layout::SLIDES, rest),
         };
         layout.select_math(body);
+        layout.frame_style(body)?;
         beamer::assemble(&mut paper, body, layout)?;
         paper.finish(Some(layout))
     } else {
@@ -302,6 +303,7 @@ struct Index {
     citations: Vec<String>,
     cited: BTreeSet<String>,
     manual: BTreeSet<String>,
+    beamer_bib: BTreeSet<String>,
     document_captions: BTreeSet<&'static str>,
     starred_caption: bool,
     here_float: bool,
@@ -404,6 +406,13 @@ impl Index {
                     return Err(format!("expected {want} for {name:?}, got {family}"));
                 }
                 if family == "tex-bib" && self.manual.contains(name) {
+                    if self.beamer_bib.contains(name) {
+                        return Ok(format!(
+                            r"\hyperlink{{beamerbib{}}}{{{}}}",
+                            manual::id(name),
+                            escape(title)?
+                        ));
+                    }
                     // A bare bibref is a label without the brackets of \cite.
                     return Ok(format!(
                         r"\hyperlink{{cite.{}}}{{{}}}",
@@ -708,6 +717,9 @@ fn inline_run(
     tail: &mut &[Span],
     index: &mut Index,
 ) -> Result<Option<String>, String> {
+    if let Some(part) = manual::slide_citation(first, tail, index)? {
+        return Ok(Some(part));
+    }
     let Some(name) = named_size(first, index) else {
         return inline(first, index);
     };
@@ -1710,11 +1722,11 @@ impl Paper {
                 document.push_str("\\maketitle\n");
             }
         }
-        if self.structure.ams.is_none() {
+        if self.structure.ams.is_none() && slides.is_none() {
             document.push_str(&self.front);
         }
         document.push_str(&body);
-        let ja = document.chars().chain(self.statements.titles()).chain(self.structure.titles())
+        let ja = document.chars().chain(self.front.chars()).chain(self.statements.titles()).chain(self.structure.titles())
             .chain(self.page.iter().flat_map(|p| p.geometry.chars())).any(
             |c| matches!(c,'\u{3000}'..='\u{30ff}'|'\u{3400}'..='\u{9fff}'|'\u{ff00}'..='\u{ffef}'),
         );
@@ -1957,6 +1969,9 @@ impl Paper {
             out.push_str(listing::PREAMBLE);
         }
         self.index.external_labels(&mut out);
+        if slides.is_some() && !self.front.is_empty() {
+            out.push_str(&self.index.resolve(&self.front, ja)?);
+        }
         out.push_str("\\begin{document}\n");
         indent::document(&mut out, &self.index.resolve(&document, ja)?);
         out.push_str("\n\\end{document}\n");

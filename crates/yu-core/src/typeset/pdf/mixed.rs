@@ -238,6 +238,8 @@ pub struct Paragraph {
     pub full_width: bool,
     /// A fixed presentation frame or an absolute rectangle on that frame.
     pub slide: Option<Box<Slide>>,
+    slide_counter: Option<slides::Counter>,
+    slide_breaks: Option<Box<slides::Breaks>>,
     slide_format: Option<slides::Format>,
     slide_cell: Option<Box<slides::Cell>>,
     /// A full-bleed colour layer, including the fractional paper edges.
@@ -1081,6 +1083,7 @@ pub fn layout_book_deferred<T: BookTarget>(
     if let Some(src) = guide
         && boxes.is_empty()
         && book.columns.is_none()
+        && !slides.as_ref().is_some_and(slides::Flow::has_continuations)
     {
         guided = japanese::guide::apply(
             src,
@@ -1139,6 +1142,9 @@ pub fn layout_book_deferred<T: BookTarget>(
         guided,
     );
     (trace.phase)(BookPhase::Pages);
+    if let Some(flow) = &slides {
+        target.slide_pages(&flow.pages);
+    }
     let em = shapers[0].face.units_per_em() as f32;
     let mut offset = 0;
     let mut titles = Titles::default();
@@ -1173,7 +1179,13 @@ pub fn layout_book_deferred<T: BookTarget>(
         if book.composition.is_some() {
             marks.advance(lines, paragraphs);
         }
+        let sheets = match &slides {
+            Some(flow) => flow.sheets(index, lines, paragraphs)?,
+            None => None,
+        };
         let mut paint = |canvas: &mut dyn Page, page: usize, step: usize| {
+            let sheet = sheets.as_ref().map(|sheets| sheets.page(lines, step));
+            let lines = sheet.as_deref().unwrap_or(lines);
             if slides.is_some()
                 && let Some(layer) = lines
                     .iter()
@@ -1292,7 +1304,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                 }
                 .paint(canvas, em, &geo, text, &shapers[0].label(text)?)?;
             }
-            for (line, row) in rows[offset..offset + count as usize].iter().enumerate() {
+            for (line, row) in lines.iter().enumerate() {
                 let p = &paragraphs[row.paragraph];
                 if p.slide.as_ref().is_some_and(|slide| slide.step > step)
                     && !p.slide_format.is_some_and(|style| style.running)
@@ -1338,6 +1350,20 @@ pub fn layout_book_deferred<T: BookTarget>(
                             * geo.scale
                 };
                 let edge = Point::from_xy(origin + row_width as f32 * geo.scale, y);
+                if p.slide_format.is_some_and(|v| v.roman())
+                    && lines
+                        .get(line + 1)
+                        .is_none_or(|next| next.paragraph != row.paragraph)
+                {
+                    p.paint_continuation(
+                        canvas,
+                        &shapers,
+                        step,
+                        Point::from_xy(x(end), y),
+                        origin,
+                        edge,
+                    )?;
+                }
                 if let Some(format) = p.slide_format
                     && p.slide.as_ref().is_some_and(|s| s.step == step)
                     && !row.glyphs.is_empty()
@@ -1582,7 +1608,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                         .flatten()
                         .ok_or(Error::Geometry)?;
                     // A destination may be introduced after the title.
-                    let first = paragraphs[*target].slide.as_ref().map_or(0, |s| s.step);
+                    let first = paragraphs[*target].first_step();
                     canvas.link(rect, physical(page).start + first, point);
                 }
                 if row.glyphs.start == 0
@@ -1754,6 +1780,9 @@ pub fn layout_book_deferred<T: BookTarget>(
                 if turn.is_some() {
                     canvas.rotate_row(Point::from_xy(0., 0.), 0.);
                 }
+            }
+            if let Some(flow) = &slides {
+                flow.folio(canvas, &shapers, index, step, s)?;
             }
             if !running && let Some((folio, align)) = book.folio(index) {
                 draw::Margin {

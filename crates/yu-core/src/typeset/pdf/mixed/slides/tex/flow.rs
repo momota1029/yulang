@@ -1,6 +1,7 @@
 //! Layout of an editable frame between user-defined head and foot boxes.
 //! Resolve vertical stretch after wrapping. The unit here is 1/1000 bp.
 use super::{Paragraph, Row};
+mod pagination;
 mod tabular;
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Setting {
@@ -12,10 +13,13 @@ pub(super) struct Setting {
     before: i32,
     align: char,
     pub(super) side: char,
+    pub(super) bibliography: Option<u16>,
     class: u32,
     pub(super) cm_sans: bool,
     column: Option<Column>,
     new_paragraph: bool,
+    cover_box: bool,
+    pub(super) explicit_label: bool,
     pub(super) short_display: bool,
     spacing: Spacing,
     pub(super) rounded: Option<Rounded>,
@@ -36,6 +40,7 @@ struct Spacing {
     between: i32,
     after: i32,
     shrink: [u32; 3],
+    itemsep: Option<u16>,
     ambient: i32,
 }
 
@@ -65,7 +70,20 @@ impl Spacing {
             }
             *value = n.min(space.max(0)) as u32;
         }
-        let ambient = number()?;
+        let field = args.next();
+        let (itemsep, ambient) = if field == Some("itemsep") {
+            let n = args
+                .next()
+                .and_then(|s| s.parse::<u16>().ok())
+                .filter(|&v| v <= 12000)
+                .ok_or("invalid item separation")?;
+            (Some(n), args.next())
+        } else {
+            (None, field)
+        };
+        let ambient = ambient
+            .and_then(|s| s.parse::<i32>().ok())
+            .ok_or("invalid slide font size")?;
         if !(4..=48).contains(&ambient) {
             return Err("invalid slide font size".into());
         }
@@ -76,6 +94,7 @@ impl Spacing {
             between,
             after,
             shrink,
+            itemsep,
             ambient,
         })
     }
@@ -146,9 +165,24 @@ impl Setting {
             .ok_or("invalid slide gap")?;
         let side = args
             .next()
-            .filter(|k| matches!(*k, "l" | "c" | "r" | "m" | "e" | "h" | "p" | "H" | "P"))
+            .filter(|k| {
+                matches!(
+                    *k,
+                    "l" | "c" | "r" | "m" | "e" | "h" | "p" | "H" | "P" | "w" | "d"
+                )
+            })
             .and_then(|s| s.chars().next())
             .ok_or("invalid horizontal alignment")?;
+        let bibliography = if side == 'w' {
+            Some(
+                args.next()
+                    .and_then(|v| v.parse::<u16>().ok())
+                    .filter(|&n| n <= 12000)
+                    .ok_or("invalid bibliography item separation")?,
+            )
+        } else {
+            None
+        };
         let rounded = if side.is_ascii_uppercase() {
             let mut color = || {
                 args.next()
@@ -185,12 +219,20 @@ impl Setting {
         // Older slide-v1 tags go directly from alignment to a column.
         let mut spacing = Spacing::default();
         let mut key = args.next();
+        let cover_box = key == Some("cover");
+        if cover_box {
+            key = args.next();
+        }
         if key == Some("s") {
             spacing = Spacing::read(&mut args)?;
             key = args.next();
         }
         let new_paragraph = key == Some("new-par");
         if new_paragraph {
+            key = args.next();
+        }
+        let explicit_label = key == Some("item-label");
+        if explicit_label {
             key = args.next();
         }
         let column = if let Some(key) = key {
@@ -251,9 +293,12 @@ impl Setting {
             before,
             side,
             class: class as u32,
+            bibliography,
             cm_sans: false,
             column,
             new_paragraph,
+            cover_box,
+            explicit_label,
             short_display: false,
             rounded,
             spacing,
@@ -494,6 +539,14 @@ impl Cursor {
             self.depth = depth;
             return;
         }
+        // Beamer's \bibitem puts a raised hyperlink target on the
+        // opening line, followed by a quarter-em deep label box.
+        let (up, depth) = if flow.bibliography.is_some() && item {
+            let size = p.composition.quad;
+            (up.max(em(1.5 * size)), depth.max(em(0.25 * size)))
+        } else {
+            (up, depth)
+        };
         let center = flow.side == 'c' || flow.side == 'r';
         let boxed = p.callouts.iter().any(|layer| layer.balanced_start);
         if !boxed {
@@ -515,7 +568,34 @@ impl Cursor {
             self.shrink += self.after_shrink;
         }
         if item {
-            if spacing.depth > 0 {
+            if let Some(sep) = flow.bibliography {
+                if self.side == 'w' {
+                    // thebibliography resets topsep and itemsep, keeping
+                    // the current size's parsep and a local itemsep in ex.
+                    let gap = match (flow.class, lead) {
+                        (11000, 11955) => 2989,
+                        (11000, 10959) | (10000, 10959) => 1993,
+                        _ => 0,
+                    };
+                    before += gap
+                        + (f64::from(sep) * f64::from(p.composition.quad) * flow.ex_ratio()).round()
+                            as u64;
+                }
+            } else if let Some(ex) = spacing.itemsep
+                && self.level >= level
+            {
+                let parse = match (flow.class, lead) {
+                    (11000, 11955) => 2989,
+                    (11000, 10959) | (10000, 10959) => 1993,
+                    _ => 0,
+                };
+                skip += parse
+                    + (f64::from(ex) * f64::from(p.composition.quad) * flow.ex_ratio()).round()
+                        as i64;
+                if parse > 0 {
+                    self.shrink += 996;
+                }
+            } else if spacing.depth > 0 {
                 skip += i64::from(if self.level < level {
                     spacing.before
                 } else {
@@ -532,7 +612,7 @@ impl Cursor {
         // text resumes the existing paragraph and does not add parskip.
         let starts_paragraph = self.side == '\0'
             || flow.new_paragraph
-            || !p.display_math && self.below_display.is_none();
+            || !p.display_math && flow.side != 'd' && self.below_display.is_none();
         if starts_paragraph
             && (!item || self.level == 0)
             && flow.column.is_none()
@@ -572,7 +652,7 @@ impl Cursor {
             before += gap;
             self.shrink += shrink;
         }
-        if p.display_math {
+        if p.display_math || flow.side == 'd' {
             // A second display has no text in front of it. Retain the
             // first display's below skip and use zero above the second.
             if starts_paragraph {
@@ -603,7 +683,16 @@ impl Cursor {
         // beamerbaseboxes.sty: 4 bp above the heading, a transition
         // (-1 + 6 - .5 pt), 2 pt of padding in the lower vbox, then
         // .5 pt and 2 bp beneath its final baseline and depth.
-        let advance = if boxed && self.side != '\0' {
+        let advance = if flow.cover_box {
+            // A title page begins with an empty vbox. Each color box
+            // clears the preceding depth and adds one point of lineskip.
+            let start = if self.side == '\0' && !self.plain {
+                normal
+            } else {
+                0
+            };
+            start + self.depth + 996 + up
+        } else if boxed && self.side != '\0' {
             // The half-baseline gap is measured from at least 0.3 lines
             // below the preceding baseline. No interline glue follows.
             let reference = if self.panel.is_some() {
@@ -641,7 +730,7 @@ impl Cursor {
         };
         self.after = if spacing.depth > 0 {
             spacing.after.max(0) as u64
-        } else if item {
+        } else if item && flow.bibliography.is_none() {
             list_gap(flow, lead)
         } else if center {
             center_gap
@@ -787,7 +876,14 @@ fn minipages(layout: &mut Cursor, ps: &mut [Paragraph], rows: &[Row], group: Col
         }
     }
 }
-pub(super) fn stack(ps: &mut [Paragraph], rows: &[Row], width: f32, height: f32) -> bool {
+pub(super) fn stack(
+    ps: &mut [Paragraph],
+    rows: &[Row],
+    width: f32,
+    height: f32,
+    foot: f32,
+    extra: [u64; 2],
+) -> bool {
     let Some(first) = ps[0].slide_format.and_then(|v| v.flow) else {
         return false;
     };
@@ -798,6 +894,7 @@ pub(super) fn stack(ps: &mut [Paragraph], rows: &[Row], width: f32, height: f32)
         return false;
     }
     let top = u64::from(first.top);
+    let flowing = ps[0].slide_breaks.is_some();
     let bottom = u64::from(first.bottom).min((height * 1000.).round() as u64);
     // beamerbaseframe.sty begins the frame with a negative parskip,
     // including when the first box is a set of columns.
@@ -836,9 +933,17 @@ pub(super) fn stack(ps: &mut [Paragraph], rows: &[Row], width: f32, height: f32)
             layout.append(ps, &rows[pos..end], &mut shrink);
             pos = end;
         }
-        if layout.base > bottom + layout.shrink {
+        if !flowing && layout.base > bottom + layout.shrink {
             return false;
         }
+    }
+    if flowing {
+        let limit = if ps[0].slide_counter.is_some() || layout.plain {
+            bottom
+        } else {
+            bottom.min(em(height - foot))
+        };
+        return pagination::split(ps, rows, &shrink, start, limit, width, extra);
     }
     // A vbox with a negative glue ratio uses the finite minus components
     // of topsep, itemsep, parsep and display skips before scaling the frame.

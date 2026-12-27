@@ -2,7 +2,8 @@
 //! actual styled paragraphs before drawing the panels. Keep a separate
 //! cursor in each column and rejoin them for source tags and closing bars.
 use super::super::super::{
-    Book, Data, DiagramPath, Error, Geometry, Page, Paragraph, Point, Row, Shaper, SlideLayer, runs,
+    Book, Content, Data, DiagramPath, Error, Geometry, Page, Paragraph, Point, Row, Shaper,
+    SlideLayer, runs,
 };
 use super::super::Flow;
 use std::num::NonZeroU32;
@@ -50,6 +51,72 @@ pub(super) struct Layer {
     pub(super) height: f32,
 }
 
+// Explicit list markers, bullet glyphs and bibliography labels end in a
+// dedicated glue. Measure the actual face selected for each marker.
+fn label_gap(p: &Paragraph) -> Option<(usize, usize)> {
+    let flow = p.slide_format?.flow?;
+    let (name, _) = p.text.split_once('\u{fffc}')?;
+    if flow.bibliography.is_some() {
+        if !name.trim_start().starts_with('[') || !name.ends_with(']') {
+            return None;
+        }
+    } else if !flow.explicit_label && name.trim_start() != "•" {
+        return None;
+    }
+    p.runs
+        .iter()
+        .enumerate()
+        .find_map(|(i, r)| match r.content {
+            Content::Glue(g) if r.start == name.len() => Some((i, g)),
+            _ => None,
+        })
+}
+
+fn arrange_labels(ps: &mut [Paragraph], widths: &[f32]) {
+    let entry = |p: &Paragraph| {
+        p.slide_format
+            .and_then(|f| f.flow)
+            .and_then(|f| f.bibliography)
+    };
+    let mut at = 0;
+    for group in ps.chunk_by_mut(|a, b| entry(a) == entry(b)) {
+        let samples = &widths[at..at + group.len()];
+        at += group.len();
+        if entry(&group[0]).is_none() {
+            // Beamer right aligns list markers immediately before labelsep.
+            // A bibliography instead reserves the same box for every label.
+            for (p, &w) in group.iter_mut().zip(samples) {
+                if let Some((run, glue)) = label_gap(p) {
+                    let em = p.runs[run].size.unwrap_or(p.composition.quad);
+                    let gap = em * p.glues[glue].width as f32 / 1000.;
+                    p.glues[glue].keep = true;
+                    let side = p.composition.side.unwrap_or(2. * em);
+                    p.slide_format.as_mut().unwrap().hang = (w + gap).min(side);
+                }
+            }
+            continue;
+        }
+        let flow = group[0].slide_format.unwrap().flow.unwrap();
+        let widest = samples.iter().copied().fold(0., f32::max);
+        let sep = 0.5 * flow.quad() * 72.0 / 72.27;
+        let edge = widest + sep;
+        if widest <= 0. || edge > flow.measure().unwrap_or(0) as f32 * 0.00065 {
+            continue;
+        }
+        for (p, &w) in group.iter_mut().zip(samples) {
+            if let Some((run, glue)) = label_gap(p) {
+                let em = p.runs[run].size.unwrap_or(p.composition.quad);
+                let g = &mut p.glues[glue];
+                g.width = (1000. * (edge - w) / em).round() as u32;
+                g.keep = true;
+                p.slide_format.as_mut().unwrap().hang = edge;
+            }
+            p.composition.side = Some(edge);
+            p.composition.left_only = true;
+        }
+    }
+}
+
 fn measure(
     ps: &mut [Paragraph],
     data: &[Data],
@@ -86,6 +153,12 @@ fn measure(
             Vec::new(),
             Some(&mut flow),
         )?;
+        if let Some(widths) = widths.as_deref_mut()
+            && let Some((run, _)) = label_gap(p)
+        {
+            let end = shaped.owners.partition_point(|&j| j < run);
+            widths[i] = shaped.glyphs.position(end) as f32 * geo.scale;
+        }
         if let Some(widths) = widths.as_deref_mut()
             && p.slide_cell.as_ref().is_some_and(|c| c.natural())
         {
@@ -306,6 +379,7 @@ pub(in super::super::super) fn fit(
             end += 1;
         }
         let anchors: Vec<_> = (index..end).filter(|&i| dynamic(&paragraphs[i])).collect();
+        let sheet_paragraphs = &paragraphs[index..end];
         index = end;
         if anchors.is_empty() {
             continue;
@@ -317,6 +391,35 @@ pub(in super::super::super) fn fit(
             .any(|&i| paragraphs[i].slide_format.unwrap().flow.is_some() != flow)
         {
             return Err(super::super::error(sheet, "mixed slide positioning modes"));
+        }
+        // The continuation suffix can add a line to the title. Shape both
+        // variants once, using the same fonts and panel width as the page.
+        let mut extra = [0u64; 2];
+        for p in sheet_paragraphs {
+            let Some(heading) = p.slide_format.and_then(|s| s.heading) else {
+                continue;
+            };
+            let mut title = p.clone();
+            let slide = title.slide.as_mut().ok_or(Error::Geometry)?;
+            slide.page = 0;
+            slide.step = 0;
+            let lines = measure(
+                std::slice::from_mut(&mut title),
+                data,
+                book,
+                gap,
+                &mut budget,
+                None,
+            )?;
+            if let (Some(a), Some(b)) = (lines.first(), lines.last()) {
+                let span = b.baseline.saturating_sub(a.baseline);
+                if heading != super::Heading::Next {
+                    extra[0] = extra[0].max(span);
+                }
+                if heading != super::Heading::First {
+                    extra[1] = extra[1].max(span);
+                }
+            }
         }
         let mut fitted = false;
         for percent in [100, 98, 96, 94, 92, 90, 87, 84, 80, 75, 70, 60] {
@@ -352,6 +455,7 @@ pub(in super::super::super) fn fit(
                 blocks.push(p);
             }
             let has_table = blocks.iter().any(|p| p.slide_cell.is_some());
+            let labels = blocks.iter().any(|p| label_gap(p).is_some());
             let natural = has_table
                 && blocks
                     .iter()
@@ -363,11 +467,15 @@ pub(in super::super::super) fn fit(
                 {
                     return Err(super::super::error(sheet, "table wider than slide"));
                 }
-                if natural {
+                if natural || labels {
                     let mut widths = vec![0.; blocks.len()];
                     measure(&mut blocks, data, book, gap, &mut budget, Some(&mut widths))?;
-                    if !super::table::arrange(&mut blocks, book, Some(&widths))
-                        .map_err(|s| super::super::error(sheet, s))?
+                    if labels {
+                        arrange_labels(&mut blocks, &widths);
+                    }
+                    if natural
+                        && !super::table::arrange(&mut blocks, book, Some(&widths))
+                            .map_err(|s| super::super::error(sheet, s))?
                     {
                         return Err(super::super::error(sheet, "table wider than slide"));
                     }
@@ -388,6 +496,8 @@ pub(in super::super::super) fn fit(
                     &rows,
                     book.settings.width,
                     book.settings.height,
+                    book.bottom,
+                    extra,
                 )
             } else {
                 stack(&mut blocks, &rows, book, ratio)?

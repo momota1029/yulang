@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 mod columns;
 pub(super) mod decoration;
 mod folios;
+pub(super) use folios::roman;
 pub(super) mod formula_index;
 pub(super) use folios::Folios;
 pub(super) mod graph;

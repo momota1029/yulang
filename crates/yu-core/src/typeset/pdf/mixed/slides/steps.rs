@@ -75,6 +75,71 @@ fn fractional_slide_keeps_the_same_frame_and_follows_small_print_pitch() {
 }
 
 #[test]
+fn untitled_measured_frame_keeps_its_glue_and_fractional_measure() {
+    let mut book = Book::symmetric(Settings {
+        width: 453.,
+        height: 255.,
+        margin_x: 10.,
+        margin_y: 10.,
+        leading: 13.6,
+        size: 11.,
+        ..Settings::default()
+    });
+    book.style = super::PageStyle::Beamer;
+    let mut p = paragraph((0, 0));
+    let spec = "ptex-ja 11000 12000 909 0 left flow width 431725 0 229339 c 1 2 7970 m cover s 0 0 0 0 0 0 0 0 14";
+    p.slide_format(spec, Default::default(), false).unwrap();
+    assert!((p.slide_width_correction(433, 1.) + 1.275).abs() < 0.0001);
+    assert_eq!(p.slide_width_correction(395, 1.), 0.);
+    let deck = [p, paragraph((1, 0))];
+    let flow = super::Flow::new(&deck, &book, 2.).unwrap().unwrap();
+    assert!(!flow.frames[0].center);
+    assert!(flow.frames[1].center);
+}
+
+#[test]
+fn continuations_count_as_frames_but_overlay_steps_do_not() {
+    let book = Book::symmetric(Settings {
+        width: 453.,
+        height: 255.,
+        margin_x: 10.,
+        margin_y: 10.,
+        leading: 13.6,
+        size: 11.,
+        ..Settings::default()
+    });
+    let mut deck = [(0, 0), (0, 1), (1, 0), (2, 0), (3, 0)].map(paragraph);
+    for (i, p) in deck.iter_mut().enumerate() {
+        p.frame_counter(i == 3, false, Default::default());
+    }
+    let p = &mut deck[2];
+    assert!(!p.frame_breaks(0.95, false));
+    p.slide_format(
+        "ja 11000 12000 0 0 left flow 0 240000 c 0 0 0 l",
+        Default::default(),
+        false,
+    )
+    .unwrap();
+    for v in [0., 1.1, f32::NAN] {
+        assert!(!p.frame_breaks(v, false));
+    }
+    assert!(p.frame_breaks(0.95, false));
+    p.slide_breaks.as_mut().unwrap().lines = vec![(0, 20000), (1, 20000), (2, 20000)];
+    let flow = super::Flow::new(&deck, &book, 2.).unwrap().unwrap();
+    assert_eq!(flow.pages, [0..2, 2..5, 5..6, 6..7]);
+    assert_eq!(
+        flow.frames
+            .iter()
+            .map(|f| (f.number, f.total))
+            .collect::<Vec<_>>(),
+        [(1, 4), (2, 4), (1, 2), (2, 2)]
+    );
+    let mut overlay = paragraph((1, 1));
+    overlay.frame_counter(false, false, Default::default());
+    assert!(super::Flow::new(&[deck[0].clone(), deck[2].clone(), overlay], &book, 2.).is_err());
+}
+
+#[test]
 fn steps_are_contiguous_and_reset_at_each_slide() {
     let deck = [(0, 0), (0, 0), (0, 1), (0, 2), (1, 0), (2, 0), (2, 1)].map(paragraph);
     assert_eq!(slide_pages(&deck), [0..3, 3..4, 4..6]);

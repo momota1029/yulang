@@ -725,6 +725,8 @@ pub(super) fn write(
             }
             if part.kind == "glue" {
                 body.push_str(&tex);
+            } else if part.kind == "text" && part.text.trim() == "•" && i == 0 {
+                styled(&mut body, &style, part, r"$\bullet$");
             } else if part.kind == "text" && part.text.trim() == "▶" && i == 0 {
                 let mut marker = part.clone();
                 if head.stock.is_some() {

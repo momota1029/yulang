@@ -163,8 +163,11 @@ pub struct SlideInfo {
     pub end: usize,
 }
 
-fn slide_index(paragraphs: &[mixed::Paragraph]) -> Vec<SlideInfo> {
-    let mut slides: Vec<_> = mixed::slide_pages(paragraphs)
+fn slide_index(
+    paragraphs: &[mixed::Paragraph],
+    pages: Vec<std::ops::Range<usize>>,
+) -> Vec<SlideInfo> {
+    let mut slides: Vec<_> = pages
         .into_iter()
         .map(|range| SlideInfo {
             title: String::new(),
@@ -864,7 +867,7 @@ impl Layout<'_> {
         })?;
         starts.resize(pages.len() + 1, entries.len());
         #[allow(unused_mut)]
-        let mut slides = slide_index(&paragraphs);
+        let mut slides = slide_index(&paragraphs, std::mem::take(&mut print.slide_pages));
         #[cfg(not(target_arch = "wasm32"))]
         if slides.len() == insertions.len() {
             for (slide, points) in slides.iter_mut().zip(insertions) {

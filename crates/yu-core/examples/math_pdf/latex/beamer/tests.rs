@@ -24,6 +24,46 @@ fn at(x: f32, y: f32, start: usize, end: usize) -> SlideLine {
 }
 
 #[test]
+fn editable_title_and_section_have_no_placed_furniture() {
+    let input = concat!(
+        "slide-start 3000 screen\n10 10 0 0 0 normal second Boadilla seagull dot ptex\n|frame\n",
+        "slide-title-end 0 \n\n|\nslide-source 0 center\n\n|\ncover-start 0 \n\n|\n",
+        "cover-field 0 cover\nShort] title\n|title\nparagraph 0 \n\n|\ntext 0 \n\n|A & B\n",
+        "cover-field 0 cover\n\n|subtitle\nparagraph 0 \n\n|\ntext 0 \n\n|Part one\n",
+        "cover-field 1000 cover\n\n|subtitle\nparagraph 0 \n\n|\ntext 0 \n\n|Part two\n",
+        "cover-end 0 \n\n|\nslide-end 0 \n\n|\n",
+        "slide-start 3000 screen\n10 10 0 0 0 normal second Boadilla seagull dot ptex\n|frame\n",
+        "slide-section 0 \nNotes\n|Notes & examples\nslide-title-end 0 \n\n|\n",
+        "slide-source 0 center\n\n|\nsection-page 0 \n\n|\nslide-end 0 \n\n|\n",
+    );
+    let tex = export(input).unwrap();
+    let (head, body) = tex.split_once(r"\begin{document}").unwrap();
+    assert!(head.contains(r"\title[{Short] title}]{A \& B}"));
+    assert!(head.contains("\\subtitle{Part one\\\\[1ex]\n  Part two}"));
+    assert!(head.contains(r"\date{}"));
+    assert!(body.contains(r"\titlepage") && body.contains(r"\insertsectionhead"));
+    assert!(body.contains(r"\section[Notes]{Notes \& examples}"));
+    assert!(!tex.contains(r"\yuAt"));
+    for broken in ["input", "begin", "title\\end"] {
+        assert!(export(&input.replace("|title\n", &format!("|{broken}\n"))).is_err());
+    }
+}
+
+#[test]
+fn break_settings_cannot_inject_frame_options_and_fraction_is_bounded() {
+    let input = concat!(
+        "slide-start 1 \n\n|\nslide-title-end 1 \n\n|\n",
+        "slide-flow 0 top\nplain\n|0.88\ntext 0 \n\n|First\nslide-break 1 \n\n|\ntext 0 \n\n|Last\nslide-end 1 \n\n|\n"
+    );
+    let tex = export(input).unwrap();
+    assert!(tex.contains(r"\begin{frame}[allowframebreaks=0.88,t,plain]"));
+    assert!(tex.contains(r"\framebreak"));
+    for invalid in ["0", "-0.3", "1.05", "NaN", "0.9,b", "1]"] {
+        assert!(export(&input.replace("0.88", invalid)).is_err());
+    }
+}
+
+#[test]
 fn paragraphs_in_a_panel_use_their_own_baselines_and_fall_back_together() {
     let input = format!(
         concat!(
@@ -626,7 +666,7 @@ fn measured_table_preserves_rows_spans_and_a_following_paragraph() {
         r"\toprule",
         r"\textbf{A\&B} & \shortstack[r]{one \\ two} \\",
         r"\midrule",
-        r"\multicolumn{2}{l}{all} \\[2.0000bp]",
+        r"\multicolumn{2}{@{}l@{}}{all} \\[2.0000bp]",
         r"\bottomrule",
         r"\end{tabularx}",
         r"\yuAt{113.000}{73.000}",

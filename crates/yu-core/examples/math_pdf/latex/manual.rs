@@ -21,6 +21,77 @@ fn text(part: &Span<'_>, value: &str) -> bool {
     part.kind == "text" && part.text == value
 }
 
+/// Collect the whole presentation before writing a frame. A citation
+/// generally precedes the frame with its bibliography.
+pub(super) fn slide_entries(spans: &[Span], index: &mut Index) {
+    let mut active = false;
+    for part in spans {
+        match part.kind {
+            "references-start" => active = part.family == "beamer",
+            "references-end" => active = false,
+            _ if active && entry(part) => {
+                index.beamer_bib.insert(part.name.to_owned());
+            }
+            _ => (),
+        }
+    }
+}
+
+/// Collapse a complete bracketed group emitted by citation(s). A bare
+/// bibref, rich locator or unregistered key keeps its inline spelling.
+pub(super) fn slide_citation(
+    first: &Span,
+    rest: &mut &[Span],
+    index: &Index,
+) -> Result<Option<String>, String> {
+    if index.beamer_bib.is_empty() || !text(first, "[") {
+        return Ok(None);
+    }
+    let mut names = Vec::new();
+    let mut cursor = *rest;
+    while let [target, after, tail @ ..] = cursor {
+        if target.kind != "ref"
+            || target.family != "tex-bib"
+            || !index.beamer_bib.contains(target.name)
+        {
+            return Ok(None);
+        }
+        names.push(id(target.name));
+        if text(after, "]") {
+            *rest = tail;
+            return Ok(Some(format!("\\cite{{{}}}", names.join(","))));
+        }
+        // The inline reader may coalesce the comma with its locator.
+        if after.kind != "text" {
+            break;
+        }
+        let Some(suffix) = after.text.strip_prefix(',') else {
+            break;
+        };
+        if suffix.trim().is_empty() && tail.first().is_some_and(|s| s.family == "tex-bib") {
+            cursor = tail;
+            continue;
+        }
+        if suffix.contains(['[', ']', '\n']) {
+            break;
+        }
+        let mut note = suffix.to_owned();
+        for (i, p) in tail.iter().take(24).enumerate() {
+            if text(p, "]") && !note.is_empty() {
+                let locator = escape(note.trim())?;
+                *rest = &tail[i + 1..];
+                return Ok(Some(format!("\\cite[{locator}]{{{}}}", names.join(","))));
+            }
+            if p.kind != "text" || p.text.contains(['[', ']', '\n']) {
+                break;
+            }
+            note.push_str(&p.text);
+        }
+        break;
+    }
+    Ok(None)
+}
+
 impl List {
     pub(super) fn collect(spans: &[Span], index: &mut Index) -> Result<Self, String> {
         let mut inside = false;
@@ -72,6 +143,25 @@ impl List {
                     "refname"
                 };
                 writeln!(out, "\n\\begingroup").unwrap();
+                if part.family == "beamer" {
+                    let sample = if part.text.is_empty() {
+                        &widest.text
+                    } else {
+                        &part.text
+                    };
+                    let gap = part
+                        .name
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| (0.0..=12.).contains(v))
+                        .ok_or("invalid bibliography item separation")?;
+                    writeln!(out, r"\setbeamertemplate{{bibliography item}}[text]").unwrap();
+                    writeln!(out, r"\begin{{thebibliography}}{{{}}}", escape(sample)?).unwrap();
+                    if gap > 0. {
+                        writeln!(out, r"\setlength{{\itemsep}}{{{gap}ex}}").unwrap();
+                    }
+                    return Ok(true);
+                }
                 if !part.text.is_empty() {
                     writeln!(
                         out,

@@ -84,9 +84,19 @@ pub(super) fn column_spec(
     columns: &[imported::Col],
     mag: f32,
 ) -> Result<(String, f32), String> {
+    columns_for(spec, columns, mag, None, false)
+}
+
+fn columns_for(
+    spec: imported::Spec,
+    columns: &[imported::Col],
+    mag: f32,
+    ratios: Option<&str>,
+    plain_tabular: bool,
+) -> Result<(String, f32), String> {
     // The common LaTeX case needs only tabcolsep and perhaps @{} at
     // the edges. Keep explicit glue for overlapping vertical strokes.
-    let plain = spec.bars == 0 || spec.advance;
+    let plain = spec.bars == 0 || spec.advance || plain_tabular;
     let padding = if plain { spec.gap / 2. } else { 0. };
     let mut preamble = String::new();
     for i in 0..=columns.len() {
@@ -136,7 +146,18 @@ pub(super) fn column_spec(
                     Alignment::Justify => "",
                 });
                 if let Some(width) = col.width {
-                    write!(preamble, "p{{{:.4}bp}}", width / mag).unwrap();
+                    // The spec has been validated by the table reader. Use
+                    // numeric values only; never splice column text into TeX.
+                    let relative = ratios
+                        .and_then(|list| list.split(',').nth(i))
+                        .and_then(|raw| raw.trim_matches('|').rsplit(':').next()?.strip_suffix('%'))
+                        .and_then(|n| n.parse::<f64>().ok())
+                        .filter(|n| n.is_finite() && *n > 0.);
+                    if let Some(n) = relative {
+                        write!(preamble, "p{{{}\\linewidth}}", n / 100.).unwrap();
+                    } else {
+                        write!(preamble, "p{{{:.4}bp}}", width / mag).unwrap();
+                    }
                 } else {
                     preamble.push('X');
                 }
@@ -156,6 +177,12 @@ pub(super) fn column_spec(
 pub(super) enum Placement<'a> {
     Body,
     AfterRunIn,
+    Slide {
+        base: u16,
+        current: u16,
+        plain: bool,
+        centered: bool,
+    },
     LongCaption(&'a str, &'a str, &'a str),
 }
 
@@ -176,11 +203,22 @@ pub(super) fn render(
     if flexible && spec.long.is_some() {
         return Err("X columns need a single tabularx".into());
     }
-    let (preamble, padding) = column_spec(spec, &columns, mag)?;
+    let slide = matches!(placement, Placement::Slide { .. });
+    let ratios = if slide && spec.scale == 1. {
+        settings.split_whitespace().find(|s| s.contains('%'))
+    } else {
+        None
+    };
+    let plain_tabular = matches!(placement, Placement::Slide { plain: true, .. });
+    let (preamble, padding) = columns_for(spec, &columns, mag, ratios, plain_tabular)?;
     // \paragraph delays its title until the next horizontal material.
     // A full-width box would put both on the same line. A center
     // environment gives a centered table its own paragraph and group.
-    let center = matches!(placement, Placement::AfterRunIn) && spec.centered && spec.long.is_none();
+    let center = match placement {
+        Placement::Slide { centered, .. } => centered || spec.centered,
+        Placement::AfterRunIn => spec.centered && spec.long.is_none(),
+        _ => false,
+    };
     let mut out = String::from(if center {
         "\n\\begin{center}\n"
     } else if matches!(placement, Placement::AfterRunIn) {
@@ -189,8 +227,19 @@ pub(super) fn render(
         "\n\\par\\begingroup\n"
     });
     let boxed = !center && spec.centered && spec.width != 100;
-    let native = ams || index.metrics.is_some_and(|m| m.native_mag.is_some());
-    if native
+    let native = slide || ams || index.metrics.is_some_and(|m| m.native_mag.is_some());
+    if let Placement::Slide { base, current, .. } = placement
+        && spec.scale == 1.
+    {
+        if u16::from(spec.size) != current {
+            writeln!(
+                out,
+                "{}",
+                super::beamer::size_command(u16::from(spec.size), base)
+            )
+            .unwrap();
+        }
+    } else if native
         && spec.scale == 1.
         && let Some(name) = super::article::size_command(spec.size)
     {
@@ -212,7 +261,9 @@ pub(super) fn render(
     if !native || (padding - default_padding * pt).abs() > 0.001 {
         writeln!(out, r"\setlength{{\tabcolsep}}{{{padding:.5}bp}}").unwrap();
     }
-    if !native || spec.stretch != 1. {
+    if slide && spec.stretch != 1. {
+        writeln!(out, r"\renewcommand{{\arraystretch}}{{{}}}", spec.stretch).unwrap();
+    } else if !native || spec.stretch != 1. {
         writeln!(
             out,
             r"\renewcommand{{\arraystretch}}{{{:.4}}}",
@@ -298,6 +349,10 @@ pub(super) fn render(
         let mut cells: Vec<Vec<String>> = vec![];
         let cell = |span: &Span| match signal(span)? {
             "cell" => Some(None),
+            "cell auto" if slide && span.level == 1 => Some(None),
+            "cell auto:stack" | "cell center:stack" if slide && span.level == 1 => Some(Some('c')),
+            "cell left:stack" if slide && span.level == 1 => Some(Some('l')),
+            "cell right:stack" if slide && span.level == 1 => Some(Some('r')),
             "cell stack left" => Some(Some('l')),
             "cell stack center" => Some(Some('c')),
             "cell stack right" => Some(Some('r')),

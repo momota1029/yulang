@@ -1,5 +1,8 @@
 //! Beamer uses PDF points (bp) for the slide coordinates. Keep inline text,
 //! equations, panels and the label index shared with the article writer.
+mod continuation;
+mod cover;
+pub(super) use continuation::size_command;
 mod exclusion;
 mod layout;
 mod placed;
@@ -65,11 +68,26 @@ pub(super) fn assemble(
     mut spans: &[Span],
     layout: Layout,
 ) -> Result<(), String> {
+    super::manual::slide_entries(spans, &mut paper.index);
     while let Some((first, tail)) = spans.split_first() {
         if first.kind != "slide-start" {
             return Err(format!("{} outside a slide", first.kind));
         }
         let (frame, rest) = split(tail, "slide-end")?;
+        if matches!(
+            first.text.trim_end_matches("-plain"),
+            "appendix" | "restart" | "extra"
+        ) {
+            paper.body.push_str("\\appendix\n");
+        }
+        let frame = if let [section, rest @ ..] = frame
+            && section.kind == "slide-section"
+        {
+            cover::section(paper, section)?;
+            rest
+        } else {
+            frame
+        };
         let (mut title, body) = split(frame, "slide-title-end")?;
         let placed_title = title.first().and_then(|s| match s.lines {
             [line] if s.stock.is_some() && line.em > 0. => Some(line),
@@ -82,17 +100,30 @@ pub(super) fn assemble(
         if !title.is_empty() {
             return Err("slide title must be one inline paragraph".into());
         }
+        if let [marker, content @ ..] = body
+            && matches!(marker.kind, "slide-flow" | "slide-source")
+        {
+            continuation::write(paper, layout, marker, &heading, content)?;
+            spans = rest;
+            continue;
+        }
         let titled = if heading.is_empty() && placed_title.is_none() {
             panel_heading(body, &mut heading, paper)?
         } else {
             Cow::Borrowed(body)
         };
         let body = &*titled;
-        writeln!(
-            paper.body,
-            "\\begin{{frame}}[plain]\n\\frametitle{{{heading}}}"
-        )
-        .unwrap();
+        paper.body.push_str(
+            if layout.frames.numbered && !first.text.ends_with("-plain") {
+                "\\begin{frame}\n"
+            } else {
+                "\\begin{frame}[plain]\n"
+            },
+        );
+        if layout.frames.flowing {
+            paper.body.push_str("\\setbeamertemplate{frametitle}{}\n");
+        }
+        writeln!(paper.body, "\\frametitle{{{heading}}}").unwrap();
         // The layout adapter may insert a marker before the label.
         // Frame labels belong to the first overlay whatever their position.
         let content;
@@ -568,7 +599,7 @@ fn block(paper: &mut Paper, spans: &[Span]) -> Tex {
 
 pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> String {
     let tables = body.contains(r"\begin{tabular");
-    let positioned = tables || body.contains(r"\yuAt{");
+    let positioned = (tables && !layout.frames.only_flow) || body.contains(r"\yuAt{");
     let labels = body.contains(r"\SlideText{");
     if labels
         && !positioned
@@ -639,7 +670,7 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else {
         ""
     };
-    let tables = if tables {
+    let tables = if tables && !layout.frames.plain_tables {
         "\\usepackage{array,tabularx}\n"
     } else {
         ""
@@ -651,10 +682,35 @@ pub(super) fn preamble(ja: bool, engine: &str, layout: Layout, body: &str) -> St
     } else {
         r"\let\yuGothic\sffamily\let\yuIpa\sffamily\let\yuLatin\sffamily\let\yuStock\sffamily\let\yuMincho\sffamily\let\yuLatinMincho\sffamily\let\yuLatinFull\sffamily"
     };
+    let mut setup = layout.setup();
+    let mut macros = include_str!("beamer/layout.tex").to_owned();
+    if layout.frames.only_flow {
+        setup = setup.lines().take(2).collect::<Vec<_>>().join("\n");
+        macros = r"\usepackage{amsmath,amssymb,mathtools,bm}
+\usepackage{graphicx,booktabs,tikz}
+\hypersetup{hidelinks}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{caption}[numbered]"
+            .into();
+    } else if layout.frames.flowing {
+        // Placed titles use \insertframetitle directly. Restore the native
+        // template on flowing frames and scope the suppression to the rest.
+        macros = macros.replace(r"\setbeamertemplate{frametitle}{}", "");
+    }
+    setup.push_str(&layout.frame_setup());
+    let fonts = if ja && layout.frames.flowing {
+        let mut settings = fonts.replace(r"\setCJKsansfont[", r"\setCJKsansfont[Scale=0.962216,");
+        if layout.frames.ptex {
+            settings.push_str("\n\\xeCJKsetup{CJKspace=true,CJKecglue=\\hskip .25em\\relax}");
+        }
+        settings
+    } else {
+        fonts.to_owned()
+    };
     format!(
         "% !TeX program = {engine}\n{}\n{fonts}\n{clip}\n{tables}{}\n{placed}\n{helpers}\n{}\n",
-        layout.setup(),
-        include_str!("beamer/layout.tex"),
+        setup,
+        macros,
         layout.math_setup(ja)
     )
 }

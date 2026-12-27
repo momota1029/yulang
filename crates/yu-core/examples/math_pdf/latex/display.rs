@@ -4,6 +4,10 @@ use super::{Index, escape, math};
 use roxmltree::{Document, Node};
 
 pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
+    render_as(xml, index, false)
+}
+
+pub(super) fn render_as(xml: &str, index: &mut Index, in_frame: bool) -> Result<String, String> {
     let doc = Document::parse(xml).map_err(|e| format!("invalid display MathML: {e}"))?;
     let root = doc.root_element();
     if !root.has_tag_name("mtable") {
@@ -88,7 +92,15 @@ pub(super) fn render(xml: &str, index: &mut Index) -> Result<String, String> {
         return Err("expected equation row".into());
     }
     let aligned = rows.iter().any(|r| r.cells.len() > 1);
-    if let Some(name) = split.or(long) {
+    // The Beamer compositor keeps a bare unnumbered multi-row
+    // display in one box. Keep that boundary through \vsplit as well.
+    let boxed = in_frame
+        && parent.is_none()
+        && rows.len() > 1
+        && rows
+            .iter()
+            .all(|r| !r.numbered() && r.hidden.is_none() && r.aside.is_none());
+    if let Some(name) = split.or(long).or(boxed.then_some("")) {
         let label = index.label(name, "equation", "")?;
         let mut body = rows
             .iter()

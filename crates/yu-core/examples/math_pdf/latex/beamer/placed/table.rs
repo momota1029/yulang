@@ -36,7 +36,16 @@ fn paragraph(
     if head.kind == "drawing" {
         let w = head.lines[0].width.max(0.01);
         let image = panels::render_with_unit("drawing", &head.text, Some(10))?;
-        return Ok(format!(r"\resizebox{{{w:.3}bp}}{{!}}{{{image}}}"));
+        let box_tex = format!(r"\resizebox{{{w:.3}bp}}{{!}}{{{image}}}");
+        // A padded QR code has ink below its baseline. A naked
+        // resizebox would turn that depth into height and then add
+        // the array strut and the optional row gap for a second time.
+        let depth = head.lines[0].depth;
+        return Ok(if depth > 0. {
+            format!(r"\raisebox{{-{depth:.3}bp}}{{{box_tex}}}")
+        } else {
+            box_tex
+        });
     }
     if head.kind == "display" {
         let formula = math::formula(&head.text)?;
@@ -125,7 +134,19 @@ fn render(table: &SlideTable, base: &TableStyle, text: &[String]) -> Result<Stri
             at += cell.len();
             let align = side(c.side);
             if c.span > 1 {
-                write!(out, r"\multicolumn{{{}}}{{{align}}}{{", c.span).unwrap();
+                // \multicolumn replaces the full preamble, including
+                // any removed outer padding on this part of the row.
+                let left = if c.column == 0 && spec.left == 0. {
+                    "@{}"
+                } else {
+                    ""
+                };
+                let right = if c.column + c.span == table.columns.len() && spec.right == 0. {
+                    "@{}"
+                } else {
+                    ""
+                };
+                write!(out, r"\multicolumn{{{}}}{{{left}{align}{right}}}{{", c.span).unwrap();
             }
             let col = table.columns[c.column];
             if c.stack || (contents.len() > 1 && col.width.is_none() && !col.flexible) {

@@ -825,17 +825,7 @@ pub(in super::super) fn layout(
     }
     // Both margins and the sheet's outer width were rounded down for
     // the integral placement grid. Use the original measure for breaks.
-    let correction = p.slide_format.and_then(|s| s.measure()).map_or(0., |w| {
-        let actual = f64::from(w) * 0.001;
-        let grid =
-            f64::from(width) * f64::from(scale) + f64::from(p.composition.side.unwrap_or(0.));
-        let delta = actual - grid;
-        if delta.abs() <= 2.05 {
-            delta / f64::from(scale)
-        } else {
-            0.
-        }
-    });
+    let correction = p.slide_width_correction(width, scale);
     let choices = choose(&points, pieces, &metrics, first, width, correction, p)?;
     let mut lines = Vec::new();
     let mut pos = 0.;
@@ -858,7 +848,8 @@ pub(in super::super) fn layout(
             let delta = p
                 .slide_format
                 .map_or(0., |s| f64::from(s.width_delta) * 0.001 / f64::from(scale));
-            let add = (f64::from(room - columns) + delta).max(0.) / (after - first_fill) as f64;
+            let add = (f64::from(room - columns) + delta + correction).max(0.)
+                / (after - first_fill) as f64;
             for &k in &fills[first_fill..after] {
                 metrics[k].after.width += add;
             }

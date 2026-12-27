@@ -308,6 +308,13 @@ pub(super) fn reflow<'a>(
             }),
         )
     });
+    // The themed stack owns the final height check. Its natural size
+    // can exceed the sheet before shrinkable skips are taken up.
+    if p.slide_format.is_some_and(|s| s.themed())
+        && let Some(area) = &mut area
+    {
+        area.measure_frame();
+    }
     let full = area.as_ref().map_or(geo.width.get(), |a| a.units(geo));
     let full = p
         .composition
@@ -698,7 +705,13 @@ pub(super) fn reflow<'a>(
     };
     for (line_no, line) in para.lines.iter().enumerate() {
         let room = available(line_no);
-        let slack = (room - line.columns) as f32;
+        let mut slack = (room - line.columns) as f32;
+        if slack > 0.
+            && p.slide_format.is_some()
+            && matches!(p.block.align, Alignment::Center | Alignment::Right)
+        {
+            slack = (slack + p.slide_width_correction(room, geo.scale) as f32).max(0.);
+        }
         let inset = (inset(line_no) - right) as f32
             + if shaped.wrapped.is_some() {
                 0.

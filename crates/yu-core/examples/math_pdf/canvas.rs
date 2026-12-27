@@ -82,6 +82,9 @@ impl<'a> Sheets<'a> {
 
 impl BookTarget for Sheets<'_> {
     type Output = Vec<Vec<Item>>;
+    fn slide_pages(&mut self, pages: &[std::ops::Range<usize>]) {
+        self.print.slide_pages = pages.to_vec();
+    }
     fn page(
         &mut self,
         _: usize,

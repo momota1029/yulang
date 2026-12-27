@@ -1227,6 +1227,7 @@ impl Scene {
         point_fonts.finish()?;
         languages.finish()?;
         slides.finish(paragraphs.len())?;
+        slides.number(&mut paragraphs, fonts);
         if wide.is_some() {
             return Err("unclosed full-width panel".into());
         }
@@ -1290,7 +1291,12 @@ impl Scene {
                         Ok(size)
                     })?;
                 }
-                scene.slide_tags.push((index, spec.into()));
+                // Flowing frames are exported directly as Beamer source.
+                // Their proof positions must not invalidate the next
+                // ordinary frame's layout tags.
+                if !slides.flowing(index, p) {
+                    scene.slide_tags.push((index, spec.into()));
+                }
             }
         }
         if !stock.is_empty() {

@@ -1,5 +1,6 @@
 //! The absolute placements use integer PDF points. Keep the full physical
 //! paper dimensions in TeX and round down only for integer placement bounds.
+mod frames;
 #[derive(Clone, Copy, PartialEq)]
 enum MathFace {
     Sans,
@@ -9,6 +10,7 @@ enum MathFace {
 
 #[derive(Clone, Copy)]
 pub(in super::super) struct Layout {
+    pub(super) frames: frames::Style,
     pub(super) page_width: u16,
     pub(super) page_height: u16,
     pub(super) left: u16,
@@ -23,6 +25,7 @@ pub(in super::super) struct Layout {
 }
 impl Layout {
     pub(in super::super) const SLIDES: Self = Self {
+        frames: frames::Style::PLAIN,
         page_width: 720,
         page_height: 405,
         left: 32,
@@ -74,6 +77,7 @@ impl Layout {
             return Err("invalid Beamer body size".into());
         }
         let layout = Self {
+            frames: frames::Style::PLAIN,
             page_width: stock.map_or(453, |s| s.0 as u16),
             page_height: stock.map_or(255, |s| s.1 as u16),
             stock,
@@ -99,6 +103,9 @@ impl Layout {
     pub(super) fn width(self) -> u16 {
         self.page_width - self.left - self.right
     }
+    pub(super) fn body_size(self) -> u16 {
+        self.beamer.map_or(18, |b| b.0)
+    }
 
     pub(super) fn sheet(self) -> (f32, f32) {
         match self.stock {
@@ -120,13 +127,14 @@ impl Layout {
                 .strip_prefix("slide-v1 ")
                 .and_then(|s| s.split_ascii_whitespace().next())
             {
+                let name = name.strip_prefix("ptex-").unwrap_or(name);
                 match name.rsplit_once('-') {
                     Some((_, "sansmath")) => MathFace::Sans,
                     Some((_, "serifmath")) => MathFace::Serif,
                     Some((_, "newtx")) => MathFace::NewTx,
                     // The stock theme uses the flowing compositor for
                     // tables. Its text is sans, its formulae are still CM.
-                    _ if matches!(name, "sans" | "sans-bold") => MathFace::Serif,
+                    _ if matches!(name, "sans" | "sans-bold" | "ja" | "ja-bold") => MathFace::Serif,
                     _ => continue,
                 }
             } else {
@@ -178,7 +186,7 @@ impl Layout {
                 }
                 _ => String::from("paperwidth=160mm,paperheight=90mm"),
             };
-            let class_size = body.clamp(10, 12);
+            let class_size = body.clamp(if self.frames.only_flow { 8 } else { 10 }, 12);
             let text = if body == class_size {
                 String::from(r"\normalsize")
             } else {

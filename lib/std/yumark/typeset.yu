@@ -2507,18 +2507,40 @@ my row_number(r: equation_row, parent, i) = {
 my write_para(p: para) = print_job::line: "block " + p.align + " " + xy p.indent p.before
 // Only the standard article classes supply a leading. Box dimensions
 // are in thousandths of the formula em, block spacing is in PDF points.
-struct math_spacing {height:int,gap:int,between:int,align:str,ams:bool,left:bool,point:int}
-my display_spacing(english: bool, left: bool, leading: int, font: style) =
+struct math_spacing {height:int,gap:int,between:int,align:str,ams:bool,left:bool,point:int,lead:int,jot:int}
+// Beamer inherits the article size files. The ordinary baseline and
+// \jot are independent of the formula's tallest glyphs. Lengths are
+// in thousandths of a TeX point until converted to the current math em.
+my slide_leading(base:int, size:int) =
+    if base == 8 and size == 10: 10950
+    else if base == 8 and size == 11: 12000
+    else if base == 9 and size == 8: 9000
+    else if base == 9 and size == 9: 10950
+    else if base == 9 and size == 11: 13000
+    else if base == 12 and size == 12: 14500
+    else if size == 11: 13600
+    else if size == 12: 14000
+    else if size == 9: 11000
+    else if size == 8: 9500
+    else if size == 7: 8000
+    else if size == 6: 7000
+    else if size == 14: 18000
+    else if size == 17: 22000
+    else if size == 21: 25000
+    else if size == 22 or size == 25: 30000
+    else: size * 1200
+my display_spacing(english: bool, left: bool, leading: int, font: style, base:int, jot:int) =
     my size = maximum 1 font.size
     my ams = english and leading > 0
-    my em = if ams and size == 11: 10950 else: size*1000
+    my em = if (ams or not (jot < 0)) and size == 11: 10950 else: size*1000
     my units n = std::int::div(n*1000+half em, em)
     my height = if ams: units (leading*1000) else: std::int::div(leading*1000, size)
     my gap = if ams: units (leading*250+1000) else if leading == 0: 400 else: 300
     // Account for the clearance already supplied by the page layout.
     my minimum = if english: 1 else: 2
     my between = maximum(0, scaled(size, gap) - minimum)
-    math_spacing {height:height,gap:gap,between:between,align:font.paragraph.align,ams:ams,left:left,point:units 1000}
+    my lead = if jot < 0: 0 else: units(slide_leading base size)
+    math_spacing {height:height,gap:gap,between:between,align:font.paragraph.align,ams:ams,left:left,point:units 1000,lead:lead,jot:units(maximum 0 jot)}
 // amsmath's alignment strut removes 1pt from the normal strut and
 // shifts it down by .5pt. A printed equation tag can be taller.
 my ams_strut(spacing: math_spacing, raw: box, tagged: bool) =
@@ -2690,14 +2712,22 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
             // one-point negative kern, shifted down half a point. The
             // parentheses of an equation tag can exceed its ascent.
             my ascent = if tagged: 750 else: 690
-            my line = if spacing.ams: ams_strut(spacing, raw, tagged and not grouped)
+            my line = if grouped and spacing.lead > 0: strut spacing.lead raw
+            else if spacing.ams: ams_strut(spacing, raw, tagged and not grouped)
             else if f.tex:
                 box {id:raw.id,width:raw.width,up:maximum raw.up ascent,down:maximum raw.down 410,slot:(-1)}
             else: strut spacing.height raw
             if line.id < 0: builtin::abort "empty equation row"
             if grouped:
                 my prev = $stack
-                &stack = if prev.id < 0: line else: stack_boxes row_gap prev line
+                // \openup adds the same jot to baseline, line skip
+                // and line-skip limit. Tall formulae still clear the
+                // preceding row by the class's one-point line skip.
+                my occupied = prev.down + line.up
+                my gap = if spacing.lead == 0: row_gap
+                else if occupied > spacing.lead: spacing.jot + spacing.point
+                else: spacing.jot + spacing.lead - occupied
+                &stack = if prev.id < 0: line else: stack_boxes gap prev line
             else:
                 if i > 0 and spacing.height > 0:
                     write_para between_rows
@@ -2875,7 +2905,7 @@ my design_scale(tag: str) =
         ["slide-v1",tagged,.._] ->
             // A Japanese weight override has no effect on the math alphabet.
             my (_,head,tail) = builtin::str_partition tagged "-"
-            my face = if head == "medium" or head == "mincho": tail else: tagged
+            my face = if head == "medium" or head == "mincho" or head == "ptex": tail else: tagged
             if face == "ipa-sansmath" or face == "ja-latin-sansmath": face
             else if face == "ipa-serifmath" or face == "ja-latin-serifmath": face
             else if face == "ipa-newtx" or face == "ja-latin-newtx" or face == "ja-newtx": "newtx"
@@ -2930,7 +2960,7 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), bl
         _ -> block font slot size
     if linked: print_job::line "end-link" else: ()
 
-my write_block(english: bool, left: bool, leading: int, part: span, scales: (int,int,str), font: style, slot: int, size: int) =
+my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part: span, scales: (int,int,str), font: style, slot: int, size: int) =
     my (scale,optical,alphabet) = scales
     case part.kind:
         "font-size" -> print_job::line: "font-size " + field part.content
@@ -3002,7 +3032,7 @@ my write_block(english: bool, left: bool, leading: int, part: span, scales: (int
         "display" ->
             my sites = if part.target.family == "tex-align": part.target.name.split "\n" else: []
             my pt = size * maximum 1 scale
-            write_display(font.formula, slot, font.fonts.regular, pt, part.content, display_spacing english left leading font, size*optical, sites, alphabet)
+            write_display(font.formula, slot, font.fonts.regular, pt, part.content, display_spacing english left leading font base jot, size*optical, sites, alphabet)
         _ -> builtin::abort "unknown span"
 // Preserve an invalid opening space for the usual diagnostic.
 my opening(p: para, gap: int) =
@@ -3126,6 +3156,9 @@ my boundary kind = case kind:
     "slide-label" -> true
     "slide-end" -> true
     "slide-pause" -> true
+    "slide-flow" -> true
+    "slide-source" -> true
+    "slide-break" -> true
     "slide-image" -> true
     "slide-picture" -> true
     "slide-rect" -> true
@@ -3136,6 +3169,10 @@ my boundary kind = case kind:
 my write_boundary(part: span, frame_number: int) =
     my kind = part.kind
     if kind == "slide-label": print_command: "slide-anchor " + frame_number.show + " " + field part.content
+    else if kind == "slide-start" and not (part.content == "" or part.content == "extra"):
+        print_command kind
+        print_command: "slide-folio " + field part.content
+    else if kind == "slide-flow": print_command: "slide-flow " + field part.content
     else if kind == "place-start": print_command: "place-start " + field part.content
     else if kind == "slide-image" or kind == "slide-picture" or kind == "slide-rect": write_panel kind part.content
     else: print_command kind
@@ -3255,6 +3292,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     my $final_dot = false
     my $frame_number = 0
     my $tex_metrics = (0,0,"")
+    my $jot = 0 - 1
     my $body_design = em
     my $table_em = 0
     my $work = false
@@ -3415,7 +3453,9 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         else if edge or item or kind == "paragraph":
             if edge:
                 &after = 0
-                if kind == "slide-start": &frame_number = $frame_number + 1
+                if kind == "slide-start":
+                    &frame_number = $frame_number + 1
+                    if part.target.family == "screen": &jot = part.target.level
                 write_boundary part $frame_number
             else: print_job::line "paragraph"
         else if kind == "enter" or kind == "language-start": print_job::line: kind + " " + field part.content
@@ -3451,7 +3491,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 my scale = if effective.font.size == 11: 995 else: 1000
                 (scale,scale,"ams")
             else: $tex_metrics
-            write_part english size effective scales: write_block english left leading effective scales
+            write_part english size effective scales: write_block english left leading em $jot effective scales
     if $listing: print_job::line "list-end"
     else: ()
 }
@@ -3527,12 +3567,14 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float) =
                 else if slot == 10: "tex-sans"
                 else: t.family
             else: t.family
-            print_job::line: field part.kind + " " + t.level.show + " " + field family
+            my skip = part.kind == "skip" and t.family == "skip"
+            my level = if skip: "0" else: t.level.show
+            print_job::line: field part.kind + " " + level + " " + field family
             // A migrated alignment stores one source site per row.
             // Its equation labels are carried by the display MathML.
             my name = if part.kind == "display" and t.family == "tex-align": "" else: t.name
             print_job::line: field name
-            my text = (part.content.split "\r\n").join "\n"
+            my text = if skip: t.level.show else: (part.content.split "\r\n").join "\n"
             print_job::line: "|" + (text.split "\n").join "\n|"
 
 our latex_source_with manuscript base metadata =

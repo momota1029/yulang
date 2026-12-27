@@ -4,6 +4,8 @@ use super::*;
 
 pub trait BookTarget {
     type Output;
+    /// Physical ranges after the final line breaks, including overlays.
+    fn slide_pages(&mut self, _pages: &[std::ops::Range<usize>]) {}
     fn prepare(&mut self, _fonts: &[Data]) -> Result<(), Error> {
         Ok(())
     }

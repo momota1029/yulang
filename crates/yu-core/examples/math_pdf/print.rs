@@ -42,6 +42,7 @@ enum Draw {
 
 #[derive(Default)]
 pub struct Pages {
+    pub slide_pages: Vec<Range<usize>>,
     pub display_sizes: std::collections::BTreeMap<usize, f32>,
     pub slide_lines: std::collections::BTreeMap<usize, Vec<mixed::SlideLine>>,
     starts: Vec<(Settings, usize)>,
