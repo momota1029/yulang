@@ -10,6 +10,30 @@ fn uncertain_equality_keeps_its_annotation() {
 }
 
 #[test]
+fn scripted_extrema_preserve_the_authors_choice_of_delimiters() {
+    for (tex, yu) in [
+        (
+            r"\{x\mid\inf_{i} a_i<x\}",
+            r#"fixed(brace.l x mid limits("inf")_(i)a_i<x brace.r)"#,
+        ),
+        (
+            r"\left\{x\mid\inf_{i} a_i<x\right\}",
+            r#"lr(brace.l x mid limits("inf")_(i)a_i<x brace.r)"#,
+        ),
+        (
+            r"\max\{\sup _{i} a_i,b\}+(y)",
+            r#"limits("max")fixed(brace.l limits("sup")_(i)a_i,b brace.r)+(y)"#,
+        ),
+        (
+            r"\{\min(a,b)\}",
+            r#"lr(brace.l limits("min")(a,b) brace.r)"#,
+        ),
+    ] {
+        assert_eq!(simple(tex).unwrap(), yu, "{tex}");
+    }
+}
+
+#[test]
 fn normal_delimiters_differ_from_left_right_only_for_tall_content() {
     for (tex, yu) in [
         (r"f(x)", "f(x)"),

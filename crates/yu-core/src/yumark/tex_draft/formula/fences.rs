@@ -134,6 +134,7 @@ impl Formula<'_, '_> {
         self.emit(left);
         let start = self.out.text.len() - left.len();
         let body = self.out.text.len();
+        let limits_before = self.scripted_limits;
         self.row(End::Fence { close, prefix }, depth + 1)?;
         // Ordinary TeX marks stay on the baseline even around a tall
         // fraction or an iterated power. Keep short calls as f(x), and
@@ -155,6 +156,10 @@ impl Formula<'_, '_> {
             ]
             .iter()
             .any(|s| value.contains(s))
+                // Movable limits turn into under/over scripts in display
+                // math. Letting them stretch ordinary TeX braces would also
+                // prevent line breaks in an inline set comprehension.
+                || self.scripted_limits != limits_before
                 || (value.contains("^(") && value.matches('^').count() > 1));
         let gap = self.out.text[..start].ends_with(char::is_alphanumeric);
         // Intervals may use a closing bracket different from the opener.

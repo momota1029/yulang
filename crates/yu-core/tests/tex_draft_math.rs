@@ -1391,6 +1391,23 @@ and finish the argument.
 }
 
 #[test]
+fn ordinary_sets_with_scripted_limits_can_still_wrap_in_inline_math() {
+    let d = draft(
+        r"\newcommand{\A}{\mathcal{A}}
+\section{Test}
+Compare $\{x\in\A\mid \inf_{i\in I} a_i<x\}$ with
+$\left\{x\in\A\mid \inf_{i\in I} a_i<x\right\}$.",
+    );
+    let yu = d["source"].as_str().unwrap();
+    assert_eq!(yu.matches("fixed(brace.l").count(), 1, "{yu}");
+    assert_eq!(yu.matches("lr(brace.l").count(), 1, "{yu}");
+    let tex = render_latex(yu);
+    assert_eq!(tex.matches(r"\left\{").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"\right\}").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"\inf_").count(), 2, "{tex}");
+}
+
+#[test]
 fn ordinary_fence_size_and_scripts_survive_article_export() {
     let tex = render_latex(
         r#"use std::mark::format::*

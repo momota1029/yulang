@@ -55,6 +55,7 @@ pub(super) fn translate(
     let mut p = Formula {
         s,
         at: 0,
+        scripted_limits: 0,
         parameter,
         lookup,
         out: Translation::default(),
@@ -66,6 +67,7 @@ pub(super) fn translate(
 struct Formula<'s, 'f> {
     s: &'s str,
     at: usize,
+    scripted_limits: usize,
     parameter: bool,
     lookup: &'f mut dyn FnMut(&str) -> Result<Option<Target>, String>,
     out: Translation,
@@ -548,6 +550,9 @@ impl<'s> Formula<'s, '_> {
             return Ok(());
         }
         if let Some(value) = symbols::atom(name) {
+            if value.starts_with("limits(") && self.rest().trim_start().starts_with(['_', '^']) {
+                self.scripted_limits += 1;
+            }
             self.emit(value);
             return Ok(());
         }

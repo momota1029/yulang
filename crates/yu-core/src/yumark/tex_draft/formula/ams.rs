@@ -24,6 +24,7 @@ pub(in super::super) fn aligned(
     let mut p = Formula {
         s,
         at: opening.len(),
+        scripted_limits: 0,
         parameter: false,
         lookup,
         out: Translation::default(),
