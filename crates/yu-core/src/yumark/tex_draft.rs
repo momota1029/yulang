@@ -34,19 +34,19 @@ struct Targets {
 }
 
 impl Targets {
-    fn assign(&mut self, key: Option<&str>, prefix: &str) -> String {
+    fn assign(&mut self, key: &str, prefix: &str) -> String {
         // A label declares a handle in the file's scope. Bare names like
         // "result", "label" or "theorem" would shadow imported bindings.
-        let name = key
-            .filter(|key| {
-                !key.is_empty()
-                    && key.len() <= 64
-                    && key
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"_-:.".contains(&b))
-            })
-            .map(|key| key.replace([':', '-', '.'], "_"))
-            .unwrap_or_else(|| "item".to_owned());
+        let name = if !key.is_empty()
+            && key.len() <= 64
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-:.".contains(&b))
+        {
+            key.replace([':', '-', '.'], "_")
+        } else {
+            "item".to_owned()
+        };
         let base = match name.split_once('_') {
             Some((
                 "eq" | "fig" | "tab" | "tbl" | "thm" | "sec" | "def" | "lem" | "prop" | "rem"
@@ -146,7 +146,7 @@ pub(super) fn render(
                 .and_modify(|v| *v = None)
                 .or_insert_with(|| {
                     if frame {
-                        Some(targets.assign(Some(key), "frm"))
+                        Some(targets.assign(key, "frm"))
                     } else {
                         (!slides && block.numbered).then(|| {
                             let kind = match block.statement.unwrap_or(block.kind) {
@@ -161,7 +161,7 @@ pub(super) fn render(
                                 _ if block.level > 0 => "sec",
                                 _ => "ref",
                             };
-                            targets.assign(Some(key), kind)
+                            targets.assign(key, kind)
                         })
                     }
                 });
@@ -184,20 +184,20 @@ pub(super) fn render(
             let Some(display) = math::delimited(raw) else {
                 continue;
             };
-            let (label, _) = slides::equation_label(display.inner);
-            let id = targets.assign(label, "eq");
-            if let Some(key) = label {
-                render
-                    .labels
-                    .entry(key)
-                    .and_modify(|v| *v = None)
-                    .or_insert_with(|| f.reason.is_none().then(|| id.clone()));
-            }
+            // An unlabelled equation already advances the native counter
+            // through \numbered. Do not invent a public name for it.
+            let (Some(key), _) = slides::equation_label(display.inner) else {
+                continue;
+            };
+            let id = targets.assign(key, "eq");
+            render
+                .labels
+                .entry(key)
+                .and_modify(|v| *v = None)
+                .or_insert_with(|| f.reason.is_none().then(|| id.clone()));
             if f.reason.is_none() {
-                if let Some(key) = label {
-                    render.equation_keys.insert(key);
-                }
-                render.slide_equations.insert(f.span.start, (label, id));
+                render.equation_keys.insert(key);
+                render.slide_equations.insert(f.span.start, (key, id));
             }
         }
     }
@@ -307,7 +307,7 @@ struct Renderer<'a> {
     labels: BTreeMap<&'a str, Option<String>>,
     presentation: bool,
     equation_keys: BTreeSet<&'a str>,
-    slide_equations: BTreeMap<usize, (Option<&'a str>, String)>,
+    slide_equations: BTreeMap<usize, (&'a str, String)>,
     keys: BTreeSet<String>,
     unresolved: BTreeSet<String>,
     review: BTreeSet<&'static str>,

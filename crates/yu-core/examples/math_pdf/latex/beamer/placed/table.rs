@@ -62,7 +62,7 @@ fn paragraph(
         }
         let mut tex = inline_body(part, &mut paper.index)?.ok_or("missing table text")?;
         if part.kind == "page" {
-            let key = super::super::super::key(part.name);
+            let key = paper.index.label_key(part.name);
             tex = format!(r"\hyperref[{key}]{{\pageref*{{{key}}}}}");
         }
         if matches!(part.kind, "text" | "inline") {

@@ -314,7 +314,9 @@ fn answer(
             let page = draft.frame().area.panels[panel].page;
             draft_reply(session, &draft, page)
         }
-        Request::Latex { revision } => Ok(json!({"latex":session.latex(revision)?})),
+        Request::Latex { revision, labels } => {
+            Ok(json!({"latex":session.latex_with_labels(revision, &labels)?}))
+        }
         Request::Pdf { revision } => {
             let images = session.pdf_image_names(revision)?;
             if !images.is_empty() {

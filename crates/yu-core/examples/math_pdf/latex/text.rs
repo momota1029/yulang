@@ -165,12 +165,20 @@ fn code_may_wrap_without_changing_the_text() {
     );
 }
 
-// Reserve a disjoint spelling for labels containing punctuation or
-// non-ASCII text. Keep ordinary source names legible for editing.
+// Keep citation keys independent of the spelling restored for labels.
 pub(super) fn key(s: &str) -> String {
+    identifier(s, b":-._")
+}
+
+pub(super) fn label_key(s: &str) -> String {
+    identifier(s, b":-._/=")
+}
+
+// Reserve a disjoint spelling for other punctuation and non-ASCII text.
+fn identifier(s: &str, punctuation: &[u8]) -> String {
     if !s.starts_with("yu:")
         && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b":-._".contains(&b))
+            .all(|b| b.is_ascii_alphanumeric() || punctuation.contains(&b))
     {
         return s.into();
     }

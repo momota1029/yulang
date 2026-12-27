@@ -30,7 +30,7 @@ pub(crate) fn latex(entry: &Path, files: &HashMap<PathBuf, Arc<str>>) -> Result<
             }
         })?;
 
-    print(script, entry, files, &[], &[])
+    print(script, entry, files, &[], &[], &[])
 }
 
 pub(super) fn print(
@@ -39,6 +39,7 @@ pub(super) fn print(
     files: &HashMap<PathBuf, Arc<str>>,
     slides: &[latex::Placed<'_>],
     displays: &[(&str, Option<f32>)],
+    labels: &[(String, String)],
 ) -> Result<String, Problem> {
     // Keep say output separate. The suggested name is visible to the writer,
     // but a returned path never authorizes a file write here.
@@ -81,17 +82,15 @@ pub(super) fn print(
     let source = commands
         .strip_prefix("latex\n")
         .ok_or_else(|| "expected LaTeX source".to_owned())?;
-    if let Some(data) = files.get(Path::new(".yumark-media"))
-        && source.contains("slide-picture ")
-    {
-        latex::with_media(
-            source,
-            slides,
-            super::scene::graphic::dimensions(data),
-            displays,
-        )
-    } else if !displays.is_empty() {
-        latex::with_media(source, slides, Default::default(), displays)
+    let media = files
+        .get(Path::new(".yumark-media"))
+        .filter(|_| source.contains("slide-picture "))
+        .map(|data| super::scene::graphic::dimensions(data))
+        .unwrap_or_default();
+    if !labels.is_empty() {
+        latex::with_labels(source, slides, media, displays, labels)
+    } else if !displays.is_empty() || !media.is_empty() {
+        latex::with_media(source, slides, media, displays)
     } else if slides.is_empty() {
         latex::export(source)
     } else {

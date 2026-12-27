@@ -24,7 +24,7 @@ fn navigation(text: &str, links: &str) -> Option<String> {
         if name.is_empty() || name == "-" {
             parts.push(v);
         } else {
-            let key = super::super::text::key(name);
+            let key = super::super::text::label_key(name);
             parts.push(format!(r"\hyperref[{key}]{{{v}}}"));
         }
     }

@@ -520,7 +520,7 @@ impl ArticlePage {
         const PT: f32 = 72. / 72.27;
         page.map_or((10. * PT, 16. * PT), |p| (p.em, p.leading))
     }
-    pub(super) fn from_span(span: &Span) -> Option<Self> {
+    pub(super) fn from_span(span: &Span, index: &super::Index) -> Option<Self> {
         let mut paper = span.text.split_ascii_whitespace();
         let dimension = |raw: &str| {
             raw.parse::<f64>()
@@ -538,6 +538,18 @@ impl ArticlePage {
             if fields.insert(name, value).is_some() {
                 return None;
             }
+        }
+        // A running footer may link to sections in a later chapter.
+        let links;
+        if let Some(names) = fields.get_mut("links")
+            && !index.source_keys.is_empty()
+        {
+            links = names
+                .split(',')
+                .map(|name| index.source_name(name))
+                .collect::<Vec<_>>()
+                .join(",");
+            *names = &links;
         }
         let length = |key| dimension(fields.get(key)?);
         let (width, height) = (length("width")?, length("height")?);

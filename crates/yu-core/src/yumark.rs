@@ -240,11 +240,22 @@ impl Session {
     /// Run the accepted revision's program with a fresh TeX print job.
     /// This never runs a TeX engine or writes to a destination.
     pub fn latex(&self, revision: u64) -> Result<String, Problem> {
+        self.latex_with_labels(revision, &[])
+    }
+
+    /// Keep the TeX keys of known targets without changing the compiled
+    /// document, preview, or any later export from the session.
+    pub fn latex_with_labels(
+        &self,
+        revision: u64,
+        labels: &[(String, String)],
+    ) -> Result<String, Problem> {
         let r = self.exportable(revision)?;
         let proof = r.original.as_ref().unwrap_or(&r.display);
         // Only a successful build of the latest inputs may use this image.
         // Reveal and placement trials do not compile in the canonical preview.
-        self.preview.checked_latex(&self.entry, &self.files, proof)
+        self.preview
+            .checked_latex(&self.entry, &self.files, proof, labels)
     }
 
     /// Reflow the raw spelling of the open command in the entry buffer.

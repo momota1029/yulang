@@ -12,6 +12,7 @@ mod groups;
 mod imported_diagram;
 mod imported_table;
 mod indent;
+mod labels;
 mod listing;
 mod manual;
 mod math;
@@ -42,6 +43,16 @@ pub(super) fn with_media(
     slides: &[Placed<'_>],
     media: Dimensions,
     displays: &[(&str, Option<f32>)],
+) -> Tex {
+    with_labels(input, slides, media, displays, &[])
+}
+
+pub(super) fn with_labels(
+    input: &str,
+    slides: &[Placed<'_>],
+    media: Dimensions,
+    displays: &[(&str, Option<f32>)],
+    labels: &[(String, String)],
 ) -> Tex {
     let mut spans = parse(input)?;
     listing::prepare(&mut spans);
@@ -81,8 +92,29 @@ pub(super) fn with_media(
         media,
         ..Default::default()
     };
+    paper.index.source_keys = labels::keys(labels);
+    let mut layout = assemble_output(&mut paper, &mut spans, displays)?;
+    // The author may have added labels since migration. Only the actual
+    // document branch knows all destinations, including individual math
+    // rows. On collision rebuild the TeX body once without those aliases.
+    if let Some(keys) = paper.index.without_conflicts() {
+        paper = Paper {
+            media: paper.media,
+            ..Default::default()
+        };
+        paper.index.source_keys = keys;
+        layout = assemble_output(&mut paper, &mut spans, displays)?;
+    }
+    paper.finish(layout)
+}
+
+fn assemble_output(
+    paper: &mut Paper,
+    spans: &mut [Span<'_>],
+    displays: &[(&str, Option<f32>)],
+) -> Result<Option<beamer::Layout>, String> {
     if spans.iter().any(|s| s.kind == "slide-start") {
-        let (mut layout, body) = match spans.as_slice() {
+        let (mut layout, body) = match &*spans {
             [head, rest @ ..] if head.kind == "slide-format" => {
                 (beamer::Layout::read(&head.text)?, rest)
             }
@@ -90,10 +122,10 @@ pub(super) fn with_media(
         };
         layout.select_math(body);
         layout.frame_style(body)?;
-        beamer::assemble(&mut paper, body, layout)?;
-        paper.finish(Some(layout))
+        beamer::assemble(paper, body, layout)?;
+        Ok(Some(layout))
     } else {
-        if let [head, rest @ ..] = spans.as_slice()
+        if let [head, rest @ ..] = &*spans
             && head.kind == "article-grid"
         {
             let grid = article::grid(&head.text)?;
@@ -123,10 +155,10 @@ pub(super) fn with_media(
                 }
             }
             paper.assemble(&spans[1..])?;
-            return paper.finish(None);
+        } else {
+            paper.assemble(spans)?;
         }
-        paper.assemble(&spans)?;
-        paper.finish(None)
+        Ok(None)
     }
 }
 
@@ -296,6 +328,7 @@ struct Index {
     listings: Vec<String>,
     class_front: bool,
     labels: BTreeMap<String, (String, String)>,
+    source_keys: labels::Keys,
     references: Vec<(String, String)>,
     books: BTreeMap<String, Tex>,
     work_order: Vec<String>,
@@ -321,7 +354,7 @@ impl Index {
         {
             return Err(format!("duplicate label {name:?}"));
         }
-        Ok(format!(r"\label{{{}}}", key(name)))
+        Ok(format!(r"\label{{{}}}", self.label_key(name)))
     }
     fn reference(&mut self, s: &Span) -> Tex {
         let (name, family) = if s.kind == "auto-ref" {
@@ -334,7 +367,7 @@ impl Index {
         }
         let i = self.references.len();
         self.references.push((name.into(), family.into()));
-        let id = key(name);
+        let id = self.label_key(name);
         Ok(match (s.kind, family) {
             // In migrated TeX the author supplies any surrounding words.
             ("auto-ref", _) if s.family == "tex-number" => format!(r"\ref{{{id}}}"),
@@ -393,7 +426,7 @@ impl Index {
                 {
                     // An original key can collide with a synthesized
                     // texrefN. The disjoint prefix cannot be a real key.
-                    let mut id = key(name);
+                    let mut id = text::label_key(name);
                     if self.labels.contains_key(name) {
                         id.insert_str(0, "yu:pending:");
                     }
@@ -422,7 +455,11 @@ impl Index {
                     ));
                 }
                 if matches!(family.as_str(), "tex-bib" | "texpoint") {
-                    return Ok(format!(r"\hyperref[{}]{{{}}}", key(name), escape(title)?));
+                    return Ok(format!(
+                        r"\hyperref[{}]{{{}}}",
+                        self.label_key(name),
+                        escape(title)?
+                    ));
                 }
                 let prefix = match (family.as_str(), ja) {
                     ("equation", false) => "",
@@ -452,7 +489,7 @@ impl Index {
                 Ok(format!(
                     "{}{gap}\\{cmd}{{{}}}{suffix}",
                     escape(prefix)?,
-                    key(name)
+                    self.label_key(name)
                 ))
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -682,7 +719,9 @@ fn inline_body(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
                 format!(r"\href{{{uri}}}{{{body}}}")
             }
         }
-        ("text" | "inline", "text-link") => format!(r"\hyperref[{}]{{{body}}}", key(s.name)),
+        ("text" | "inline", "text-link") => {
+            format!(r"\hyperref[{}]{{{body}}}", index.label_key(s.name))
+        }
         ("text" | "inline", "tex-italic") => format!(r"\textit{{{body}}}"),
         ("text" | "inline", "tex-emph") => format!(r"\emph{{{body}}}"),
         ("text" | "inline", "tex-strong") => format!(r"\textbf{{{body}}}"),
@@ -1148,7 +1187,7 @@ impl Paper {
                 }
                 "statement-end" if part.family == "paragraph-start" => body.push_str("\n\n"),
                 "paper" => {
-                    *page = ArticlePage::from_span(part);
+                    *page = ArticlePage::from_span(part, index);
                     index.metrics = page.as_ref().map(ArticlePage::font_metrics);
                 }
                 "paragraph"

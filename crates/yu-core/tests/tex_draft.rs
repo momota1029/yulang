@@ -402,6 +402,30 @@ See \ref{a}.
 }
 
 #[test]
+fn unlabelled_slide_equations_advance_without_consuming_a_label() {
+    let tex = r"\documentclass{beamer}
+\begin{document}
+\begin{frame}{Proof}
+\begin{equation}a=1\end{equation}
+\begin{equation}\label{eq:item}b=2\end{equation}
+See \eqref{eq:item}.
+\end{frame}
+\end{document}";
+    let d = request(tex, None).convert_document().unwrap();
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains(r"a=1 \numbered"), "{yu}");
+    assert!(yu.contains("$$:eq_item\n"), "{yu}");
+    assert!(yu.contains(r"\paren_ref:eq_item;"));
+    assert_eq!(
+        d["map"]["items"][0]["equations"],
+        serde_json::json!([
+            {"label":"eq:item", "target":"eq_item"}
+        ])
+    );
+    yu_core::yumark::tex_map::verify(&d["map"], tex, yu).unwrap();
+}
+
+#[test]
 fn beamer_equations_have_independent_forward_links_and_byte_ranges() {
     let tex = r"\documentclass{beamer}
 \begin{document}

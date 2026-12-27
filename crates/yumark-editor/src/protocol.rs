@@ -9,6 +9,7 @@ pub const VERSION: u32 = 1;
 #[serde(rename_all = "snake_case")]
 pub enum Feature {
     Latex,
+    LatexLabels,
     PdfImages,
     Reveal,
     Draft,
@@ -20,6 +21,7 @@ pub enum Feature {
 
 pub const FEATURES: &[Feature] = &[
     Feature::Latex,
+    Feature::LatexLabels,
     Feature::PdfImages,
     Feature::Reveal,
     Feature::Draft,
@@ -93,6 +95,9 @@ pub enum Request {
     },
     Latex {
         revision: u64,
+        /// Optional (Yumark target, original TeX key) pairs from the source map.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        labels: Vec<(String, String)>,
     },
     Pdf {
         revision: u64,
@@ -119,7 +124,7 @@ impl Request {
             | Self::Locate { revision, .. }
             | Self::Draft { revision, .. }
             | Self::Place { revision, .. }
-            | Self::Latex { revision }
+            | Self::Latex { revision, .. }
             | Self::Pdf { revision }
             | Self::PdfWithImages { revision, .. } => Some(revision),
         }

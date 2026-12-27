@@ -1,7 +1,7 @@
 //! Make a standalone manuscript portable without reading auxiliary files.
 //! Keep one standard LaTeX label per cited external destination. A missing
 //! number stays missing, and bracketed bibliography text remains literal.
-use super::{Index, Span, Tex, escape, key};
+use super::{Index, Span, Tex, escape, text::label_key as key};
 use std::{collections::BTreeMap, fmt::Write};
 
 #[derive(Clone, Default)]

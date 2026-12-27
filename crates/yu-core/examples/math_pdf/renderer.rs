@@ -60,6 +60,7 @@ impl Preview {
         entry: &std::path::Path,
         files: &std::collections::HashMap<std::path::PathBuf, std::sync::Arc<str>>,
         proof: &Proof,
+        labels: &[(String, String)],
     ) -> Result<String, Problem> {
         let script = self
             .compiler
@@ -84,7 +85,7 @@ impl Preview {
                 (source.as_ref(), size)
             })
             .collect();
-        export::print(script, entry, files, &tags, &displays)
+        export::print(script, entry, files, &tags, &displays, labels)
     }
 }
 

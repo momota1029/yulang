@@ -704,7 +704,7 @@ pub(super) fn write(
             };
             if part.kind == "page" {
                 // Beamer's pageref prints the number without a link.
-                let name = super::super::key(part.name);
+                let name = paper.index.label_key(part.name);
                 tex = format!(r"\hyperref[{name}]{{\pageref*{{{name}}}}}");
             }
             if part.kind == "text" && part.family.is_empty() && part.text.contains('　') {
