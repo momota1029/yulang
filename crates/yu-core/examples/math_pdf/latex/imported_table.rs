@@ -153,13 +153,19 @@ pub(super) fn column_spec(
     Ok((preamble, padding / mag))
 }
 
+pub(super) enum Placement<'a> {
+    Body,
+    AfterRunIn,
+    LongCaption(&'a str, &'a str, &'a str),
+}
+
 pub(super) fn render(
     settings: &str,
     spans: &mut &[Span],
     index: &mut Index,
     (em, leading): (f32, f32),
     ams: bool,
-    caption: Option<(&str, &str, &str)>,
+    placement: Placement<'_>,
 ) -> Tex {
     let (spec, columns) = imported::table(settings)?;
     // Measured columns, stroke and padding are physical PDF lengths.
@@ -171,7 +177,18 @@ pub(super) fn render(
         return Err("X columns need a single tabularx".into());
     }
     let (preamble, padding) = column_spec(spec, &columns, mag)?;
-    let mut out = String::from("\n\\par\\begingroup\n");
+    // \paragraph delays its title until the next horizontal material.
+    // A full-width box would put both on the same line. A center
+    // environment gives a centered table its own paragraph and group.
+    let center = matches!(placement, Placement::AfterRunIn) && spec.centered && spec.long.is_none();
+    let mut out = String::from(if center {
+        "\n\\begin{center}\n"
+    } else if matches!(placement, Placement::AfterRunIn) {
+        "\\leavevmode\\par\n\\begingroup\n"
+    } else {
+        "\n\\par\\begingroup\n"
+    });
+    let boxed = !center && spec.centered && spec.width != 100;
     let native = ams || index.metrics.is_some_and(|m| m.native_mag.is_some());
     if native
         && spec.scale == 1.
@@ -220,7 +237,7 @@ pub(super) fn render(
             r"\setlength{{\LTpre}}{{{skip:.5}bp}}\setlength{{\LTpost}}{{\LTpre}}"
         )
         .unwrap();
-        if let Some((name, _, _)) = caption {
+        if let Placement::LongCaption(name, _, _) = placement {
             writeln!(out, r"\renewcommand{{\tablename}}{{{name}}}").unwrap();
             if name.ends_with(super::japanese_letter)
                 && let Some(depth) = index.metrics.and_then(|m| m.js_depth())
@@ -235,18 +252,20 @@ pub(super) fn render(
             }
         }
         writeln!(out, r"\begin{{longtable}}[{align}]{{{preamble}}}").unwrap();
-        if let Some((_, text, label)) = caption {
+        if let Placement::LongCaption(_, text, label) = placement {
             writeln!(out, r"\caption{{{text}}}{label}\\").unwrap();
         }
     } else {
-        if caption.is_some() {
+        if matches!(placement, Placement::LongCaption(..)) {
             return Err("longtable caption before ordinary tabular".into());
         }
-        out.push_str(r"\noindent");
+        if !center {
+            out.push_str(r"\noindent");
+        }
         if flexible {
             writeln!(out, "\\begin{{tabularx}}{{\\linewidth}}{{{preamble}}}").unwrap();
         } else {
-            if spec.centered && spec.width != 100 {
+            if boxed {
                 out.push_str("\\makebox[\\linewidth][c]{%\n");
             }
             if spec.width != 0 {
@@ -352,7 +371,7 @@ pub(super) fn render(
         }
         rows += 1;
         if rows == spec.head {
-            if caption.is_some() {
+            if matches!(placement, Placement::LongCaption(..)) {
                 let head = out[header_start..].to_owned();
                 out.push_str("\\endfirsthead\n");
                 out.push_str(&head);
@@ -372,17 +391,52 @@ pub(super) fn render(
         if spec.width != 0 {
             out.push_str("%\n}");
         }
-        if spec.centered && spec.width != 100 {
+        if boxed {
             out.push_str("%\n}");
         }
     }
-    out.push_str("\\par\\endgroup\n");
+    if center {
+        out.push_str("\n\\end{center}\n");
+    } else {
+        out.push_str("\\par\\endgroup\n");
+    }
     Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::export;
+
+    #[test]
+    fn table_after_a_run_in_heading_starts_below_the_title() {
+        let heading = concat!(
+            "paragraph 1 \n\n|\nrunin-start 1 layout\nparagraph\n|Summary\n",
+            "text 1 \n\n|Values\nrunin-end 1 \n\n|\n",
+        );
+        let table = concat!(
+            "statement-end 1 layout\ntable 10 1 4000 8000 4000 l,r\n|\n",
+            "statement-end 1 layout\nrow none none\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|One\nparagraph 1 \n\n|\ntext 1 \n\n|Two\n",
+            "statement-end 1 layout\nendtable\n|\n",
+        );
+        let centered = export(&format!("{heading}{table}")).unwrap();
+        let (_, rest) = centered.split_once(r"\paragraph[Summary]{Values}").unwrap();
+        assert!(rest.trim_start().starts_with(r"\begin{center}"), "{rest}");
+        assert!(!rest.contains(r"\makebox"));
+        assert!(rest.contains("\\end{tabular}\n\\end{center}"));
+
+        let left = table.replace("table 10 1", "table 10 0");
+        let bare = export(&format!("{heading}{left}")).unwrap();
+        assert!(bare.contains(r"\leavevmode\par"), "{bare}");
+        assert!(!bare.contains(r"\begin{center}"));
+        let with_body = export(&format!("{heading}text 1 \n\n|First.\n{table}")).unwrap();
+        assert!(!with_body.contains(r"\begin{center}"));
+        assert!(!with_body.contains(r"\leavevmode"));
+        assert!(with_body.contains(r"\makebox[\linewidth][c]"));
+        let last = export(heading).unwrap();
+        assert!(last.contains("\\paragraph[Summary]{Values}\n\\leavevmode"));
+    }
+
     #[test]
     fn resized_table_keeps_editable_columns_and_blank_cells() {
         let input = concat!(

@@ -801,6 +801,7 @@ impl Paper {
         let mut heading = None;
         let mut noindent = false;
         let mut after_display = false;
+        let mut after_run_in = false;
         let mut lesson_end: Option<usize> = None;
         let mut in_proof = false;
         let mut claim_number = None;
@@ -832,6 +833,7 @@ impl Paper {
             spans = tail;
             let data = &part.text;
             let kind = part.kind;
+            let follows_title = std::mem::take(&mut after_run_in);
             // In jsclasses and amsart a display can occur mid-paragraph.
             // The explicit new-par or paragraph-start marker below records
             // a genuine break before the next line of prose.
@@ -959,7 +961,11 @@ impl Paper {
                         index,
                         ArticlePage::metrics(page.as_ref()),
                         structure.ams.is_some(),
-                        None,
+                        if follows_title {
+                            imported_table::Placement::AfterRunIn
+                        } else {
+                            imported_table::Placement::Body
+                        },
                     )?);
                     continue;
                 }
@@ -1202,7 +1208,7 @@ impl Paper {
                             index,
                             ArticlePage::metrics(page.as_ref()),
                             structure.ams.is_some(),
-                            Some((&name, caption.trim(), &label)),
+                            imported_table::Placement::LongCaption(&name, caption.trim(), &label),
                         )?);
                         continue;
                     }
@@ -1384,6 +1390,11 @@ impl Paper {
                         return Err("short title on a starred paragraph".into());
                     }
                     writeln!(body, "\\{cmd}{short}{{{title}}}").unwrap();
+                    after_run_in = true;
+                    if spans.is_empty() {
+                        // A heading pending in LaTeX's \everypar would vanish at EOF.
+                        body.push_str("\\leavevmode\n");
+                    }
                 }
                 "step-heading" => {
                     let label = index.label(part.name, part.family, data)?;
