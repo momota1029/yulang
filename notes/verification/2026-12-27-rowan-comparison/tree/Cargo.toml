@@ -1,0 +1,12 @@
+[package]
+name = "yu-index-tree"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+smallvec = { version = "1", features = ["union"] }
+smol_str = "0.3"
+text-size = "1"
