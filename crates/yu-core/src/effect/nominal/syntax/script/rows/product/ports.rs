@@ -45,9 +45,6 @@ impl FieldPorts {
         top: &[bool],
         work: &mut VecDeque<(Id, Id)>,
     ) -> Option<()> {
-        if self.0.is_none() && right.0.is_none() {
-            return Some(());
-        }
         if top.is_empty() && self.len() == right.len() && self.keys().eq(right.keys()) {
             work.extend(self.values().copied().zip(right.values().copied()));
             return Some(());

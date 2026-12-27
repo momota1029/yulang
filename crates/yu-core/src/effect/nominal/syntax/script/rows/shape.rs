@@ -21,7 +21,9 @@ pub(super) enum Shape<P = usize, V = usize> {
 pub(super) struct Classes {
     parent: Vec<Id>,
     top: Vec<bool>,
-    shape: Vec<Shape>,
+    // Product(None) is an empty record, distinct from an unknown
+    // head. Only a product with children needs a side-table slot.
+    shape: Vec<Shape<Option<usize>>>,
     products: Vec<product::FieldPorts>,
     variants: Vec<(Head, Id)>,
 }
@@ -68,10 +70,14 @@ impl Classes {
         for (&i, &child) in lists {
             install(i, Shape::List(child));
         }
-        let mut fields = Vec::with_capacity(products.len());
+        let mut fields = Vec::new();
         for (&i, p) in products {
-            install(i, Shape::Product(fields.len()));
-            fields.push(p.clone());
+            let slot = (!p.is_empty()).then(|| {
+                let slot = fields.len();
+                fields.push(p.clone());
+                slot
+            });
+            install(i, Shape::Product(slot));
         }
         let mut heads = Vec::with_capacity(variants.len());
         for (&i, v) in variants {
@@ -142,20 +148,36 @@ impl Classes {
             Shape::Conflict => Shape::Conflict,
             Shape::Arrow(a, b) => Shape::Arrow(a, b),
             Shape::List(k) => Shape::List(k),
-            Shape::Product(slot) => Shape::Product(&self.products[slot]),
+            Shape::Product(slot) => Shape::Product(self.fields(slot)),
             Shape::Variant(slot) => Shape::Variant(&self.variants[slot]),
         }
     }
 
-    fn product_index(&self, i: Id) -> Option<usize> {
-        match self.shape[self.parent[i]] {
-            Shape::Product(slot) => Some(slot),
-            _ => None,
+    fn fields(&self, slot: Option<usize>) -> &Product<Id> {
+        static EMPTY: Product<Id> = Product::new();
+        match slot {
+            None => &EMPTY,
+            Some(i) => &self.products[i],
         }
     }
 
     pub fn product(&self, i: Id) -> Option<&Product<Id>> {
-        Some(&self.products[self.product_index(i)?])
+        match self.shape[self.parent[i]] {
+            Shape::Product(slot) => Some(self.fields(slot)),
+            _ => None,
+        }
+    }
+
+    // Spreading into an empty record materializes only the receiver.
+    fn receiving_fields(&mut self, i: Id) -> Option<&mut product::FieldPorts> {
+        let Shape::Product(slot) = &mut self.shape[self.parent[i]] else {
+            return None;
+        };
+        let index = slot.get_or_insert_with(|| {
+            self.products.push(product::FieldPorts::default());
+            self.products.len() - 1
+        });
+        Some(&mut self.products[*index])
     }
 
     pub fn list(&self, i: Id) -> Option<Id> {
@@ -262,8 +284,7 @@ impl Classes {
                     if fixed.contains(&key) {
                         continue;
                     }
-                    let slot = self.product_index(b)?;
-                    let fields = &mut self.products[slot];
+                    let fields = self.receiving_fields(b)?;
                     if let Some(&j) = fields.get(&key) {
                         if self.parent[i] != self.parent[j] {
                             work.push_back((i, j));
@@ -304,7 +325,15 @@ impl Classes {
                 }
                 work.push_back((*left, *right));
             }
-            (Shape::Product(a), Shape::Product(b)) => {
+            (Shape::Product(None), Shape::Product(None)) => {}
+            (Shape::Product(None), Shape::Product(Some(slot)))
+            | (Shape::Product(Some(slot)), Shape::Product(None)) => {
+                if product::tuple(&self.products[slot]) {
+                    return None;
+                }
+                self.shape[x] = Shape::Product(Some(slot));
+            }
+            (Shape::Product(Some(a)), Shape::Product(Some(b))) => {
                 let right = std::mem::take(&mut self.products[b]);
                 self.products[a].merge_shape(right, &self.top, work)?;
             }
@@ -341,7 +370,7 @@ impl Classes {
         let mut path = Vec::new();
         let mut fields = Vec::new();
         for (start, head) in self.shape.iter().enumerate() {
-            if matches!(head, Shape::Unknown) || marks[start] == Mark::Done {
+            if matches!(head, Shape::Unknown | Shape::Product(None)) || marks[start] == Mark::Done {
                 continue;
             }
             let mut i = start;
@@ -350,8 +379,9 @@ impl Classes {
                 marks[i] = Mark::Active;
                 let pending = |child: Id| {
                     let j = self.parent[child];
-                    (marks[j] != Mark::Done && !matches!(self.shape[j], Shape::Unknown))
-                        .then_some(j)
+                    (marks[j] != Mark::Done
+                        && !matches!(self.shape[j], Shape::Unknown | Shape::Product(None)))
+                    .then_some(j)
                 };
                 let next = match (resume, self.shape[i]) {
                     (Resume::Finish, _) => None,
@@ -368,7 +398,7 @@ impl Classes {
                     (_, Shape::Variant(slot)) => {
                         pending(self.variants[slot].1).map(|j| (j, Resume::Finish))
                     }
-                    (_, Shape::Product(slot)) => {
+                    (_, Shape::Product(Some(slot))) => {
                         let mut children = if resume == Resume::Fields {
                             fields.pop().unwrap()
                         } else {
@@ -384,7 +414,7 @@ impl Classes {
                         })
                     }
                     (_, Shape::Conflict) => return None,
-                    (_, Shape::Unknown) => unreachable!(),
+                    (_, Shape::Unknown | Shape::Product(None)) => unreachable!(),
                 };
                 if let Some((child, rest)) = next {
                     if marks[child] == Mark::Active {
@@ -411,6 +441,46 @@ impl Classes {
 mod tests {
     use super::*;
     use product::Field;
+
+    #[test]
+    fn an_empty_record_can_gain_fields_after_union_without_changing_its_peers() {
+        let mut tables = PortMap::default();
+        for i in 0..4 {
+            tables.insert(i, product::FieldPorts::default());
+        }
+        let name = Field::Name("x".into());
+        tables.insert(4, [(name.clone(), 5)].into());
+        tables.insert(6, [(Field::Index(0), 5)].into());
+        let mut classes = Classes::new(
+            [None; 7].into_iter(),
+            &tables,
+            &PortMap::default(),
+            &PortMap::default(),
+        );
+        for edge in [(0, 6), (6, 0)] {
+            assert!(
+                classes
+                    .clone()
+                    .close([edge].into(), &BTreeMap::new())
+                    .is_none()
+            );
+        }
+        let spreads = [(
+            1,
+            product::Spread {
+                tail: 4,
+                fixed: Default::default(),
+            },
+        )]
+        .into();
+        classes.close([(0, 1), (2, 3)].into(), &spreads).unwrap();
+        for id in [0, 1, 4] {
+            assert_eq!(classes.product(id).unwrap()[&name], 5);
+        }
+        for id in [2, 3] {
+            assert!(classes.product(id).unwrap().is_empty());
+        }
+    }
 
     #[test]
     fn record_unions_preserve_child_order_and_leave_source_tables_intact() {
