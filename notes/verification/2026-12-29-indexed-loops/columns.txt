@@ -1,0 +1,6 @@
+prepared-arg-1024  8.283 (7.404–10.542) → 0.721 (0.694–0.847)  -91.29%  paired -7.571 ms  shorter 12/12  resampled [-91.86, -90.96]%
+prepared-arg-8192  93.019 (86.348–98.749) → 7.747 (7.233–8.389)  -91.67%  paired -85.055 ms  shorter 12/12  resampled [-92.06, -91.22]%
+prepared-checked-8192  0.003 (0.002–0.004) → 0.003 (0.002–0.005)  -2.52%  paired -0.000 ms  shorter 6/12  resampled [-9.50, +7.08]%
+prepared-arrange-8192  87.532 (79.117–101.904) → 7.193 (6.812–8.102)  -91.78%  paired -80.486 ms  shorter 12/12  resampled [-92.16, -91.57]%
+prepared-center-8192  85.467 (79.687–97.596) → 7.370 (6.797–8.780)  -91.38%  paired -78.359 ms  shorter 12/12  resampled [-92.25, -90.96]%
+prepared-positions-8192  102.667 (87.656–132.885) → 11.358 (9.667–13.087)  -88.94%  paired -91.195 ms  shorter 12/12  resampled [-88.99, -88.23]%

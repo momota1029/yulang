@@ -1,0 +1,6 @@
+t0.yu local=0 native=0 stops=0 checked=0 grouped=303 copied=0
+t1.yu local=0 native=0 stops=0 checked=0 grouped=0 copied=0
+t2.yu local=0 native=0 stops=0 checked=0 grouped=0 copied=0
+t3.yu local=0 native=0 stops=0 checked=0 grouped=0 copied=0
+arg.yu local=0 native=0 stops=0 checked=1024 grouped=2048 copied=10
+arg.yu local=0 native=0 stops=0 checked=64 grouped=64 copied=10
