@@ -1,0 +1,21 @@
+index
+PLAN Plan { ops: [Literal(2, 4649808285585637376), Binary(3, Greater, 1, 2), Unless(3, 7), Bit(4, true), Copy(5, 0), Copy(6, 4), Jump(10), Bit(7, false), Copy(5, 0), Copy(6, 7)], outputs: [5, 6], tuple: true }
+LANES 200000 0 fold=false mask=Some(6) [Item, Column(0), Fixed(4649808285585637376), Binary(Greater, 1, 2), Fixed(1), Fixed(0), Choose(3, 4, 5)] [0, 6]
+value
+PLAN Plan { ops: [Literal(2, 4649808285585637376), Binary(3, Greater, 1, 2), Unless(3, 7), Bit(4, true), Copy(5, 1), Copy(6, 4), Jump(10), Bit(7, false), Copy(5, 0), Copy(6, 7)], outputs: [5, 6], tuple: true }
+JOIN unequal 5 Real Column(0) Int Item
+reverse
+PLAN Plan { ops: [Literal(2, 4649808285585637376), Binary(3, Greater, 1, 2), Not(4, 3), Unless(4, 8), Bit(5, false), Copy(6, 0), Copy(7, 5), Jump(11), Bit(8, true), Copy(6, 1), Copy(7, 8)], outputs: [6, 7], tuple: true }
+JOIN unequal 6 Int Item Real Column(0)
+prefix
+PLAN Plan { ops: [Literal(2, 4649808285585637376), Binary(3, Greater, 1, 2), Unless(3, 7), Bit(4, true), Copy(5, 1), Copy(6, 4), Jump(10), Bit(7, false), Copy(5, 0), Copy(6, 7)], outputs: [5, 6], tuple: true }
+JOIN unequal 5 Real Column(0) Int Item
+scaled
+PLAN Plan { ops: [Literal(2, 4649808285585637376), Binary(3, Greater, 1, 2), Unless(3, 9), Literal(4, 4598175219545276416), Binary(5, Mul, 1, 4), Bit(6, true), Copy(7, 5), Copy(8, 6), Jump(12), Bit(9, false), Copy(7, 0), Copy(8, 9)], outputs: [7, 8], tuple: true }
+JOIN unequal 7 Real Binary(Mul, 1, 4) Int Item
+bool
+PLAN Plan { ops: [Literal(2, 4649808285585637376), Binary(3, Greater, 1, 2), Unless(3, 9), Literal(4, 4656510908468559872), Binary(5, Less, 1, 4), Bit(6, true), Copy(7, 5), Copy(8, 6), Jump(12), Bit(9, false), Copy(7, 0), Copy(8, 9)], outputs: [7, 8], tuple: true }
+JOIN unequal 7 Bit Binary(Less, 1, 4) Int Item
+nested
+PLAN Plan { ops: [Literal(2, 4649808285585637376), Binary(3, Greater, 1, 2), Unless(3, 16), Literal(4, 4656836363910381568), Binary(5, Less, 1, 4), Unless(5, 10), Bit(6, true), Copy(7, 1), Copy(8, 6), Jump(13), Bit(9, false), Copy(7, 0), Copy(8, 9), Copy(10, 7), Copy(11, 8), Jump(19), Bit(12, false), Copy(10, 0), Copy(11, 12)], outputs: [10, 11], tuple: true }
+JOIN unequal 7 Real Column(0) Int Item

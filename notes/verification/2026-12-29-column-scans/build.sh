@@ -10,7 +10,7 @@ for name in "$@";do
     mkdir "$w/$name-rlib"
     cargo clean --offline --locked -p yu-core --profile release
     cargo build --offline --locked --release -j3 -p yu-core --features syntax,pdf --lib --bin yuami
-    cp "$w/target/release/libyu_core.rlib" "$w/$name-rlib/"
+    cp "$w/target/release/"{libyu_core.rlib,yuami} "$w/$name-rlib/"
     ln -s "$w/target/release/build" "$w/$name-rlib/build"
     if [[ -d "$w/target/release/deps" ]]; then
         ln -s "$w/target/release/deps" "$w/$name-rlib/deps"

@@ -1,0 +1,15 @@
+trace-index	0.10	0
+trace-value	0.45	0
+trace-reverse	0.51	0
+trace-prefix	0.48	0
+trace-scaled	0.49	0
+trace-bool	0.54	0
+trace-nested	0.52	0
+join-pairs	82.03	0
+versus	8.97	0
+before-value-ir	4.51	0
+before-index-ir	2.12	0
+before-nested-ir	4.88	0
+after-value-ir	2.68	0
+after-index-ir	2.73	0
+after-nested-ir	2.15	0

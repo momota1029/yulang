@@ -35,7 +35,12 @@ for s in ["self.start = Some(Instant::now());", "self.duration = Some(start.elap
     data = data.replace(s, "unsafe { toggle(); } " + s)
 (root / "interval.rs").write_text(data)
 for name in sys.argv[2:]:
-    summaries.prepare(root, name, True)
+    if name in summaries.RESULTS:
+        summaries.prepare(root, name, True)
+    else:
+        # A caller can supply the program and checked output in advance.
+        for ext in (".yu", ".out"):
+            assert (root / (name + ext)).is_file()
 PY
 rustc --edition 2024 -O --cfg prepared_columns "$out/interval.rs" "${deps[@]}" \
     -C link-arg="$out/interval.o" --extern "yu_core=$lib/libyu_core.rlib" \
