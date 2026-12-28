@@ -1,0 +1,7 @@
+prepared-ends  0.487 (0.296–1.119) → 0.366 (0.242–1.072)  -24.92%  paired -0.122 ms  shorter 122/128  resampled [-33.78, -19.53]%
+prepared-reverse  0.257 (0.144–0.433) → 0.231 (0.146–0.391)  -9.85%  paired -0.024 ms  shorter 85/128  resampled [-14.88, -2.86]%
+prepared-difference  0.231 (0.138–0.417) → 0.232 (0.148–0.739)  +0.31%  paired -0.000 ms  shorter 64/128  resampled [-6.26, +7.20]%
+prepared-shift  0.186 (0.126–0.272) → 0.180 (0.117–0.296)  -2.84%  paired -0.004 ms  shorter 70/128  resampled [-6.47, +4.32]%
+prepared-selection  0.473 (0.293–1.049) → 0.476 (0.295–1.012)  +0.58%  paired +0.003 ms  shorter 62/128  resampled [-4.15, +6.02]%
+prepared-identity  1.177 (0.625–2.033) → 1.236 (0.624–2.400)  +5.06%  paired +0.015 ms  shorter 61/128  resampled [-4.18, +12.50]%
+prepared-neighbors  0.276 (0.239–0.475) → 0.282 (0.242–0.606)  +2.40%  paired +0.006 ms  shorter 52/128  resampled [+0.28, +4.75]%

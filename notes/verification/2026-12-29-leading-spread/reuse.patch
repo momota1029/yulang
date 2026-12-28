@@ -1,0 +1,135 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/products.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/products.rs
+index f2aa85cd5d..548dd9050c 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/products.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/products.rs
+@@ -79,36 +79,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
+                 if let &[(src, true)] = xs.as_slice() {
+                     return self.read(src)?.sequence();
+                 }
+-                if let Some(i) = xs.iter().rposition(|&(_, spread)| spread)
+-                    && let Some(mut list) = self.take_spread(xs[i].0, dst)
++                let mut end = xs.len();
++                let mut suffix = SmallVec::<[V; 2]>::new();
++                if !matches!(xs.last(), Some((_, true)))
++                    && let Some(i) = xs.iter().rposition(|&(_, spread)| spread)
++                    && self.owned_spread(xs[i].0, dst)
+                 {
+-                    // Keep the private owner as well as the deque.
+-                    let V::List(skip, seq) = &mut list else {
+-                        unreachable!()
+-                    };
+-                    let Some(value::Sequence::Flat(items, kind)) = Rc::get_mut(seq) else {
+-                        unreachable!()
+-                    };
+-                    items.drain(..*skip as usize);
+-                    *skip = 0;
+-                    let suffix = &xs[i + 1..];
+-                    // Expressions have already run. Read the singles
+-                    // right to left, then restore their source order
+-                    // in the private result (LastSpread.assemble).
+-                    let start = items.len();
+-                    for &(x, _) in suffix.iter().rev() {
+-                        let v = self.read(x)?;
+-                        kind.add(&v, items.is_empty());
+-                        items.push_back(v);
+-                    }
+-                    for j in 0..suffix.len() / 2 {
+-                        items.swap(start + j, items.len() - 1 - j);
++                    // All expressions have already run. Collect the
++                    // remaining singles in the original read order.
++                    end = i + 1;
++                    for &(src, _) in xs[end..].iter().rev() {
++                        suffix.push(self.read(src)?);
+                     }
+-                    self.prepend(&xs[..i], items, kind)?;
+-                    return Ok(list);
+                 }
+-                let mut end = xs.len();
+-                let (mut items, mut kind) = if let Some(&(src, true)) = xs.last() {
++                let (mut items, mut kind) = if let Some(&(src, true)) = xs[..end].last() {
+                     end -= 1;
+                     // Each evaluated subexpression has a fresh temporary
+                     // above dst. Bindings below dst must remain untouched.
+@@ -123,52 +107,44 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
+                 } else {
+                     (VecDeque::with_capacity(end), value::Elements::Plain)
+                 };
+-                self.prepend(&xs[..end], &mut items, &mut kind)?;
++                // LastSpread.assemble: the buffer is reversed, the
++                // retained suffix of the spread is in source order.
++                for x in suffix.into_iter().rev() {
++                    kind.add(&x, items.is_empty());
++                    items.push_back(x);
++                }
++                for &(src, spread) in xs[..end].iter().rev() {
++                    let x = self.read(src)?;
++                    if spread {
++                        let seq = x.sequence()?;
++                        for i in (0..seq.len()?).rev() {
++                            let v = seq.at(i)?;
++                            kind.add(&v, items.is_empty());
++                            items.push_front(v);
++                        }
++                    } else {
++                        kind.add(&x, items.is_empty());
++                        items.push_front(x)
++                    }
++                }
+                 Ok(V::list(items, kind))
+             }
+         }
+     }
+
+-    // A spread in the middle can move only on its last use or
+-    // from a fresh temporary. Keep the old path for shared lists,
+-    // other representations and queues of resumptions.
+-    fn take_spread(&mut self, src: Src, dst: u32) -> Option<V> {
++    // Preserve the original materialization for ranges, shared lists
++    // and mobile values (in particular queues of resumptions).
++    fn owned_spread(&self, src: Src, dst: u32) -> bool {
+         let i = match src {
+             Src::Take(i) => i,
+             Src::Local(i) if i >= dst => i,
+-            _ => return None,
++            _ => return false,
+         };
+-        let slot = &mut self.regs[self.base + i as usize];
+-        if !slot.mobile()
+-            && let V::List(_, xs) = slot
+-            && let Some(value::Sequence::Flat(..)) = Rc::get_mut(xs)
+-        {
+-            Some(std::mem::replace(slot, V::Unit))
+-        } else {
+-            None
+-        }
+-    }
+-
+-    fn prepend(
+-        &self,
+-        xs: &[(Src, bool)],
+-        items: &mut VecDeque<V>,
+-        kind: &mut value::Elements,
+-    ) -> Run<()> {
+-        for &(src, spread) in xs.iter().rev() {
+-            let x = self.read(src)?;
+-            if spread {
+-                let seq = x.sequence()?;
+-                for i in (0..seq.len()?).rev() {
+-                    let v = seq.at(i)?;
+-                    kind.add(&v, items.is_empty());
+-                    items.push_front(v);
+-                }
+-            } else {
+-                kind.add(&x, items.is_empty());
+-                items.push_front(x)
+-            }
+-        }
+-        Ok(())
++        let v = &self.regs[self.base + i as usize];
++        matches!(v, V::List(_, xs)
++            if matches!(&**xs, value::Sequence::Flat(..))
++                && !v.mobile()
++                && Rc::strong_count(xs) == 1
++                && Rc::weak_count(xs) == 0)
+     }
+ }

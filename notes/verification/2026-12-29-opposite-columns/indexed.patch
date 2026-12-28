@@ -1,0 +1,70 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/packed.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/packed.rs
+index 3199112c42..b6cf9b31e5 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/packed.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/packed.rs
+@@ -100,25 +100,56 @@ pub(in super::super) fn facing(code: &Kernel, grid: &Grid, backwards: u32) -> Op
+         let Expr::Column(k) = code.nodes[i as usize].op else {
+             return None;
+         };
+-        Some((
+-            column(code, grid, i)?.iter().copied(),
+-            backwards & (1 << k) != 0,
+-        ))
++        Some((column(code, grid, i)?, backwards & (1 << k) != 0))
+     };
+     let (left, a) = read(x)?;
+     let (right, b) = read(y)?;
+     total(code)?;
+     let mut out = Vec::new();
+     out.try_reserve_exact(grid.width).ok()?;
+-    match (a, b) {
+-        (true, false) => map(op, left.rev().zip(right), &mut out),
+-        (false, true) => map(op, left.zip(right.rev()), &mut out),
+-        (true, true) => map(op, left.rev().zip(right.rev()), &mut out),
+-        (false, false) => map(op, left.zip(right), &mut out),
++    #[cfg(target_arch = "x86_64")]
++    if grid.width >= WIDTH && std::is_x86_feature_detected!("avx2") {
++        // SAFETY: the current CPU supports AVX2.
++        unsafe { facing_wide(op, (left, a), (right, b), &mut out) };
++        return Some(out);
+     }
++    zip_columns(op, (left, a), (right, b), &mut out);
+     Some(out)
+ }
+
++#[cfg(target_arch = "x86_64")]
++#[target_feature(enable = "avx2")]
++fn facing_wide(op: Arithmetic, x: (&[i64], bool), y: (&[i64], bool), out: &mut Vec<i64>) {
++    zip_columns(op, x, y, out)
++}
++
++// Keep both bounds visible inside the vectorized function. With
++// zip(rev(...)) the two iterators advance separately on every row.
++#[inline(always)]
++fn zip_columns(
++    op: Arithmetic,
++    (xs, a): (&[i64], bool),
++    (ys, b): (&[i64], bool),
++    out: &mut Vec<i64>,
++) {
++    use Arithmetic::*;
++    let n = xs.len();
++    assert_eq!(n, ys.len());
++    let pairs = (0..n).map(|i| {
++        (
++            xs[if a { n - 1 - i } else { i }],
++            ys[if b { n - 1 - i } else { i }],
++        )
++    });
++    match op {
++        Add => out.extend(pairs.map(|(x, y)| real_word(Add, x, y))),
++        Sub => out.extend(pairs.map(|(x, y)| real_word(Sub, x, y))),
++        Mul => out.extend(pairs.map(|(x, y)| real_word(Mul, x, y))),
++        Div => out.extend(pairs.map(|(x, y)| real_word(Div, x, y))),
++        _ => unreachable!("a comparison returns a bit"),
++    }
++}
++
+ enum Input<'a> {
+     One(i64),
+     Many(&'a [i64]),

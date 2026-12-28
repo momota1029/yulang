@@ -1,0 +1,6 @@
+prepared-take  0.952 (0.858–1.234) → 0.509 (0.454–0.605)  -46.53%  paired -0.450 ms  shorter 96/96  resampled [-47.57, -45.89]%
+prepared-skip  0.906 (0.838–1.233) → 0.478 (0.441–0.577)  -47.24%  paired -0.429 ms  shorter 96/96  resampled [-48.19, -46.59]%
+prepared-right  0.965 (0.917–1.208) → 0.501 (0.467–0.721)  -48.03%  paired -0.459 ms  shorter 96/96  resampled [-48.46, -46.83]%
+prepared-scale  1.094 (0.979–1.654) → 0.655 (0.587–0.880)  -40.06%  paired -0.437 ms  shorter 96/96  resampled [-41.31, -39.17]%
+prepared-items  0.786 (0.653–1.351) → 0.322 (0.252–0.487)  -59.06%  paired -0.461 ms  shorter 96/96  resampled [-60.27, -57.76]%
+prepared-grow  0.903 (0.840–1.394) → 0.464 (0.418–0.602)  -48.64%  paired -0.446 ms  shorter 96/96  resampled [-49.50, -47.71]%

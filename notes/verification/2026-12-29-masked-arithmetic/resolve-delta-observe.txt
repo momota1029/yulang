@@ -1,0 +1,6 @@
+grow.yu "0\n1\n589.0\n" batch=0 checked=0 local=0 certified=0 reduced=1031 grouped=2045 mapped=1031 copied=0
+items.yu "0\n1\n158845\n" batch=0 checked=0 local=0 certified=0 reduced=1031 grouped=3076 mapped=2062 copied=0
+right.yu "0\n1\n74.25\n" batch=0 checked=1031 local=0 certified=0 reduced=0 grouped=2062 mapped=1031 copied=0
+scale.yu "0\n1\n-1.0\n" batch=0 checked=1031 local=0 certified=0 reduced=0 grouped=3093 mapped=2062 copied=0
+skip.yu "0\n1\n26269.75\n" batch=0 checked=0 local=0 certified=0 reduced=1031 grouped=2045 mapped=1031 copied=0
+take.yu "0\n1\n40986.5\n" batch=0 checked=1031 local=0 certified=0 reduced=0 grouped=2062 mapped=1031 copied=0

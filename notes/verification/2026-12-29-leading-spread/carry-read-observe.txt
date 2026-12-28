@@ -1,0 +1,5 @@
+empty.yu "0\n1\n(1121, 1, 617, 1233)\n" batch=0 checked=0 local=0 certified=0 reduced=0 grouped=0 mapped=0 copied=0
+first.yu "0\n1\n(1123, 1233, 615, 14)\n" batch=0 checked=0 local=0 certified=0 reduced=0 grouped=0 mapped=0 copied=0
+last.yu "0\n1\n(1123, 12, 615, 1233)\n" batch=0 checked=0 local=0 certified=0 reduced=0 grouped=0 mapped=0 copied=0
+plus.yu "0\n1\n(1123, 12, 615, 1233)\n" batch=0 checked=0 local=0 certified=0 reduced=0 grouped=0 mapped=0 copied=2
+typed.yu "0\n1\n(1123, 12.5, 615.5, 1233.5)\n" batch=0 checked=0 local=0 certified=0 reduced=0 grouped=0 mapped=0 copied=0

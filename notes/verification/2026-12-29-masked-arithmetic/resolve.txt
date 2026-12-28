@@ -1,0 +1,8 @@
+prepared-mask  0.042 (0.031–0.150) → 0.041 (0.028–0.174)  -1.96%  paired -0.001 ms  shorter 52/96  resampled [-7.92, +3.39]%
+prepared-down  0.048 (0.027–0.205) → 0.047 (0.029–0.330)  -0.76%  paired -0.001 ms  shorter 49/96  resampled [-9.09, +10.43]%
+prepared-match  0.055 (0.033–0.165) → 0.054 (0.034–0.169)  -1.73%  paired +0.000 ms  shorter 46/96  resampled [-6.61, +6.86]%
+prepared-false  0.041 (0.031–0.097) → 0.039 (0.031–0.098)  -4.20%  paired -0.002 ms  shorter 57/96  resampled [-8.46, +0.85]%
+prepared-bits  0.049 (0.042–0.136) → 0.053 (0.042–0.092)  +8.52%  paired +0.000 ms  shorter 41/96  resampled [-0.75, +12.87]%
+prepared-fold  0.039 (0.029–0.102) → 0.039 (0.030–0.163)  +0.41%  paired +0.001 ms  shorter 39/96  resampled [-8.10, +7.27]%
+prepared-vary  0.789 (0.721–1.130) → 0.274 (0.238–1.683)  -65.25%  paired -0.517 ms  shorter 95/96  resampled [-66.69, -64.44]%
+prepared-each  0.128 (0.117–0.236) → 0.123 (0.112–0.242)  -3.83%  paired -0.003 ms  shorter 65/96  resampled [-6.41, -0.84]%

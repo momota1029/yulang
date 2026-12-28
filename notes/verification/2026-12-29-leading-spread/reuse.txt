@@ -1,0 +1,8 @@
+prepared-last  0.010 (0.009–0.011) → 0.008 (0.008–0.019)  -12.06%  paired -0.001 ms  shorter 22/24  resampled [-13.70, -10.09]%
+prepared-first  0.014 (0.012–0.031) → 0.012 (0.011–0.015)  -8.84%  paired -0.001 ms  shorter 21/24  resampled [-12.32, -6.18]%
+prepared-both  58.844 (51.838–63.081) → 0.559 (0.489–0.771)  -99.05%  paired -58.152 ms  shorter 24/24  resampled [-99.10, -98.93]%
+prepared-several  90.932 (85.162–102.883) → 0.681 (0.557–1.084)  -99.25%  paired -90.272 ms  shorter 24/24  resampled [-99.33, -99.10]%
+prepared-typed  0.015 (0.012–0.033) → 0.014 (0.011–0.048)  -10.82%  paired -0.001 ms  shorter 16/24  resampled [-24.97, +2.80]%
+prepared-pairs  33.902 (29.953–52.683) → 0.719 (0.575–1.196)  -97.88%  paired -32.958 ms  shorter 24/24  resampled [-97.95, -97.71]%
+prepared-plus  0.017 (0.011–0.022) → 0.016 (0.009–0.022)  -7.68%  paired -0.001 ms  shorter 17/24  resampled [-15.44, +5.59]%
+prepared-empty  0.010 (0.009–0.019) → 0.009 (0.008–0.012)  -11.01%  paired -0.001 ms  shorter 21/24  resampled [-16.07, -7.67]%

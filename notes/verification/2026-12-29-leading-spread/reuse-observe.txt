@@ -1,0 +1,8 @@
+both.yu "0\n1\n(2244, 1233, 14, 1234)\n" batch=0 checked=0 local=0 certified=0 reduced=0 grouped=0 mapped=0 copied=0
+empty.yu "0\n1\n(1121, 1, 617, 1233)\n" batch=0 checked=0 local=0 certified=0 reduced=1234 grouped=1234 mapped=0 copied=0
+first.yu "0\n1\n(1123, 1233, 615, 14)\n" batch=0 checked=0 local=0 certified=0 reduced=1234 grouped=1234 mapped=0 copied=0
+last.yu "0\n1\n(1123, 12, 615, 1233)\n" batch=0 checked=0 local=0 certified=0 reduced=1234 grouped=1234 mapped=0 copied=0
+pairs.yu "0\n1\n(1123, (12, 13), (615, 616), (1233, 1234))\n" batch=0 checked=0 local=0 certified=0 reduced=0 grouped=0 mapped=0 copied=0
+plus.yu "0\n1\n(1123, 12, 615, 1233)\n" batch=0 checked=0 local=0 certified=0 reduced=1234 grouped=1234 mapped=0 copied=0
+several.yu "0\n1\n(3365, 12, 617, 1235)\n" batch=0 checked=0 local=0 certified=0 reduced=0 grouped=0 mapped=0 copied=0
+typed.yu "0\n1\n(1123, 12.5, 615.5, 1233.5)\n" batch=0 checked=0 local=0 certified=0 reduced=1234 grouped=1234 mapped=0 copied=0
