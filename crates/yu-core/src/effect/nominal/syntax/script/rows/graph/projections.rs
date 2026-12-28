@@ -315,7 +315,11 @@ impl Graph {
                             role.unary_instance(&input)
                                 .inspect_err(|_| receiver = Some(input))?;
                         } else if let Some(&center) = self.lists.get(&source) {
-                            let input = ReceiverKey::List(self.list_element_key(center, &inputs)?);
+                            let element = self.list_element_key(center, &inputs)?;
+                            if let attached::Upper::Scalar(b) = element {
+                                exact = Some(b);
+                            }
+                            let input = ReceiverKey::List(element);
                             let answer = role
                                 .closed_answer(&input)
                                 .inspect_err(|_| receiver = Some(input))?;
@@ -418,8 +422,7 @@ impl Graph {
                         }
                     }
                     if let Some(b) = exact {
-                        self.retain_input((source, selector.port, item), b);
-                        self.retain_role_key(item, selector, b);
+                        self.retain_input(source, selector, item, b);
                     }
                 }
                 match selected {

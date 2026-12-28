@@ -1011,6 +1011,32 @@ first()"#;
     );
 }
 
+const FIRST: &str = "role Input 'a:
+    type v
+    our a.src: v
+impl Input (list int):
+    type v = int
+    our xs.src=xs[0]
+impl Input (list rat):
+    type v = rat
+    our xs.src=xs[0]
+impl Input (list float):
+    type v = float
+    our xs.src=xs[0]
+my f x=x.src";
+
+#[test]
+fn a_selected_list_method_sees_its_numeric_element_representation() {
+    for body in [
+        "(f [1,2.0], ([1,1/2]).src, f ([1]+[2.0]))",
+        "my go xs=f xs\nmy mk ()=[1,1/2]\n(go [1,2.0],go (mk()),go ([1.0]+[2]))",
+    ] {
+        let src = format!("{FIRST}\n{body}");
+        let out = compile(&src).run(&mut Vec::new(), 32).unwrap();
+        assert_eq!(out, ["(1.0, 1/1, 1.0)"], "{src}");
+    }
+}
+
 #[test]
 fn a_list_instance_must_agree_with_all_writes_even_if_the_body_ignores_the_list() {
     let methods = "role Read 'a:

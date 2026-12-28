@@ -296,7 +296,12 @@ impl Driver<'_> {
         call_end: &Node,
     ) -> Check<Data> {
         let env = scope.body;
-        let value = self.fixed_input(site, value);
+        let value = match value {
+            Data::Sequence(i) if let Some(base) = self.list_receiver_base(env, site) => {
+                Data::Sequence(self.pin_list(i, base, site)?)
+            }
+            value => self.fixed_input(site, value),
+        };
         let input = self
             .unary_receiver(&value, site)
             .ok_or_else(|| mismatch(site))?;

@@ -123,17 +123,24 @@ impl Graph {
         self.direct_inputs.insert(ports, site.clone());
     }
 
-    // GroundedDispatch.delivered_iff. This exact key was chosen before
-    // consuming the demand. Keep it on its original source occurrence
-    // only. The packed pass already carries the two widening keys.
-    pub(super) fn retain_input(&mut self, ports: (Id, Id, Id), key: Base) {
-        if matches!(key, Base::Int | Base::Str | Base::Bool)
-            && let Some(site) = self.direct_inputs.remove(&ports)
-        {
+    // GroundedDispatch.delivered_iff. Retain the selected key both
+    // at the direct site and through reopened dictionary slots. The
+    // packed pass already carries widening keys on scalars. A list
+    // needs its element key even when the element widens.
+    pub(super) fn retain_input(&mut self, source: Id, selector: &Selector, item: Id, key: Base) {
+        let list = selector.unary().is_some() && self.lists.contains_key(&source);
+        if !list && !matches!(key, Base::Int | Base::Str | Base::Bool) {
+            return;
+        }
+        let ports = (source, selector.port, item);
+        if let Some(site) = self.direct_inputs.remove(&ports) {
             #[cfg(test)]
-            attached::output_replay::grounded::emit(&site, ports);
+            if !list {
+                attached::output_replay::grounded::emit(&site, ports);
+            }
             self.inner_representations.push((site, key));
         }
+        self.retain_role_key(item, selector, key);
     }
 
     // The formal port, not just the particular value that arrived,
@@ -521,6 +528,20 @@ impl Driver<'_> {
         };
         Rc::make_mut(&mut keys).extend(fixed.iter());
         Some(keys)
+    }
+
+    pub(in super::super::super) fn list_receiver_base(
+        &self,
+        env: &Env,
+        site: &Node,
+    ) -> Option<Base> {
+        if site.kind() != K::FieldTail {
+            return None;
+        }
+        env.representations
+            .as_ref()
+            .and_then(|p| p.shared.as_ref()?.get(&Site::new(site, p.delta)))
+            .unwrap_or_else(|| self.decisions.representations.get(site).copied())
     }
 
     // A tag is an upper bound. Conversion stays lazy (Data::represented)

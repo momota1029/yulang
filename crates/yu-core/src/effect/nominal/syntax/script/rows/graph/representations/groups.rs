@@ -57,8 +57,7 @@ impl Graph {
 
 impl Graph {
     pub(in super::super) fn retain_role_key(&mut self, item: Id, selector: &Selector, key: Base) {
-        if matches!(key, Base::Int | Base::Str | Base::Bool)
-            && let Some(member) = &selector.member
+        if let Some(member) = &selector.member
             && let Some(roles) = &mut self.role_slots
             && let Some(&(formal, slot)) = roles.outgoing.get(&(item, member.range.start))
         {
