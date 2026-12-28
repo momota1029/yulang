@@ -81,6 +81,37 @@ mod tests {
     }
 
     #[test]
+    fn both_encodings_of_a_converted_list_argument_preserve_the_caller() {
+        use super::super::{Instr, Src};
+
+        let source = r"my grow(a:list float, i:int): list float = a+[i+0.5]
+my initial = [12.0]
+say: (0..<3).fold initial grow
+say initial";
+        let expected = b"[12.0, 0.5, 1.5, 2.5]\n[12.0]\n";
+        round_trip(source, expected);
+        // Encode the previous form, which read the raw list by copy.
+        let mut program = Prelude::standard()
+            .unwrap()
+            .compile_cps_program_at(source.into(), None)
+            .unwrap();
+        let mut count = 0;
+        for op in &mut program.0.code {
+            if let Instr::Cast(_, x, _) = op
+                && let Src::Take(i) = *x
+            {
+                *x = Src::Local(i);
+                count += 1;
+            }
+        }
+        assert!(count > 0);
+        let mut bytes = Vec::new();
+        program.encode(&mut bytes).unwrap();
+        let old = Program::decode(&bytes).unwrap();
+        assert_eq!(old.run(65536).unwrap(), expected);
+    }
+
+    #[test]
     fn a_bare_instance_and_its_constructor_keep_the_same_layout() {
         round_trip(
             "struct marker {} derives Eq\nsay (marker == marker, (marker {}) == marker)",

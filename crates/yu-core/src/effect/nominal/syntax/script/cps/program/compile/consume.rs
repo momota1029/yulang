@@ -35,11 +35,9 @@ pub(super) fn mark(p: &mut Program) {
         // it is also the list being grown. The cast and jump stay in
         // the program and still run in order (TerminalRead.arm).
         let op = match p.code[pc] {
-            jump @ Jump(to) if to > pc => match p.code.get(to..) {
-                Some([Return(x), ..]) => Return(*x),
-                Some([Cast(dst, x, _), Return(Src::Local(out)), ..]) if dst == out => Return(*x),
-                _ => jump,
-            },
+            jump @ Jump(to) if to > pc => {
+                p.code.get(to..).and_then(return_input).map_or(jump, Return)
+            }
             op => op,
         };
         if matches!(op, Return(_) | Call { tail: true, .. } | End) {
@@ -62,6 +60,15 @@ pub(super) fn mark(p: &mut Program) {
                 for &x in args.slice(p) {
                     live.read(x)
                 }
+            }
+            Cast(dst, mut x @ Src::Local(_), ty)
+                if matches!(p.conversions.get(ty as usize), Some(Shape::List(_))) =>
+            {
+                // A spread can cast its tail before the build. Moving
+                // only the converted temporary still shares the deque
+                // with the old input until this frame returns.
+                live.take(&mut x);
+                p.code[pc] = Cast(dst, x, ty);
             }
             Copy(_, x) | Not(_, x) | Format(_, x, _) | Cast(_, x, _) | Project(_, x, _) => {
                 live.read(x)
@@ -118,10 +125,35 @@ pub(super) fn mark(p: &mut Program) {
     }
 }
 
+// Explicit parameter and result annotations can introduce more than
+// one conversion, with copies back into the branch result in between.
+// Only follow a single data dependency (ReturnChain.one_input). Bound
+// work per jump even when many arms converge on a long suffix.
+fn return_input(code: &[Instr]) -> Option<Src> {
+    use Instr::{Cast, Copy, Return};
+
+    let (&first, rest) = code.split_first()?;
+    let (mut slot, input) = match first {
+        Return(x) => return Some(x),
+        Cast(dst, x, _) | Copy(dst, x) => (dst, x),
+        _ => return None,
+    };
+    for &op in rest.iter().take(8) {
+        match op {
+            Return(Src::Local(i)) if i == slot => return Some(input),
+            Cast(dst, Src::Local(i) | Src::Take(i), _) | Copy(dst, Src::Local(i)) if i == slot => {
+                slot = dst
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Instr::{Binary, Cast, Jump, Return, Unless};
+    use Instr::{Binary, Cast, Copy, Jump, Return, Unless};
     use Src::{Bit, Local, Shot, Take};
 
     fn operands(end: &[Instr]) -> (Src, Src) {
@@ -151,6 +183,42 @@ mod tests {
                 (Take(1), Local(2))
             );
         }
+    }
+
+    #[test]
+    fn a_chain_must_forward_only_the_previous_result() {
+        let end = |start, later| {
+            [
+                Cast(4, start, 0),
+                Copy(3, Local(4)),
+                Cast(4, later, 1),
+                Return(Local(4)),
+            ]
+        };
+        assert_eq!(operands(&end(Local(3), Local(3))), (Take(1), Take(2)));
+        assert_eq!(operands(&end(Local(1), Local(3))), (Local(1), Take(2)));
+        assert_eq!(operands(&end(Local(3), Local(2))), (Local(1), Local(2)));
+        let mut long = vec![Copy(3, Local(3)); 9];
+        long.push(Return(Local(3)));
+        assert_eq!(operands(&long), (Local(1), Local(2)));
+    }
+
+    #[test]
+    fn only_move_a_list_cast_input_when_no_later_operand_reads_it() {
+        let cast = |out| {
+            let mut p = Program::default();
+            p.conversions
+                .push(Shape::List(Arc::new(Shape::Number(Base::Float))));
+            p.code.extend([Cast(2, Local(1), 0), Return(out)]);
+            mark(&mut p);
+            let Cast(_, input, _) = p.code[0] else {
+                unreachable!()
+            };
+            input
+        };
+        assert_eq!(cast(Local(2)), Take(1));
+        assert_eq!(cast(Local(1)), Local(1));
+        assert_eq!(cast(Take(1)), Local(1));
     }
 
     #[test]

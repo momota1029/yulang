@@ -400,3 +400,53 @@ pick: (0..<521).map: \i -> 0.5*i"#,
     assert_eq!(stats.copied_items, 1);
     assert!(stats.reused_lists >= 4);
 }
+
+#[test]
+fn a_strict_list_annotation_passes_the_accumulator_on_to_the_body() {
+    let stats = check(
+        r#"my build (column:list float) =
+    my add(a:list float, i:int): list float =
+        if i<8: a+[column[520-i]] else: a
+    my first = (0..<1).map: \i -> column[520-i]
+    say: (1..<521).fold first add
+    say first
+build: (0..<521).map: \i -> i*0.5"#,
+        "[260.0, 259.5, 259.0, 258.5, 258.0, 257.5, 257.0, 256.5]\n[260.0]\n",
+    );
+    assert_eq!(stats.copied_items, 1);
+    assert!(stats.reused_lists >= 6);
+}
+
+#[test]
+fn list_casts_leave_the_partial_application_and_other_arguments_intact() {
+    check(
+        r#"my grow(a:list float, b:list float, n:int) =
+    my both = a+[n+0.5]
+    (both,b,a)
+my f = grow [1,2]
+my g = f [4.5]
+say (g 3)
+say (g 6)
+my x = [7.0,8.0]
+say (grow x x 2)
+say x"#,
+        "([1.0, 2.0, 3.5], [4.5], [1.0, 2.0])\n([1.0, 2.0, 6.5], [4.5], [1.0, 2.0])\n([7.0, 8.0, 2.5], [7.0, 8.0], [7.0, 8.0])\n[7.0, 8.0]\n",
+    );
+}
+
+#[test]
+fn resuming_after_a_list_cast_keeps_the_converted_argument_for_each_reply() {
+    let stats = check(
+        r#"act ask:
+    our get: () -> int
+my submit (x:[ask] _) = catch x:
+    ask::get(), k -> k 1 + k 2
+my run (a:list float) =
+    my i = ask::get()
+    my b = a+[0.5*i]
+    b[0]+b[1]
+say: submit: run [2]"#,
+        "5.5\n",
+    );
+    assert_eq!(stats.resumes, 2);
+}

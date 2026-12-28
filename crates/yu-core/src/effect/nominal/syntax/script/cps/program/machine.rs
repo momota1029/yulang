@@ -556,7 +556,7 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                 }
                 Cast(dst, x, ty) => {
                     let x = self
-                        .read(x)?
+                        .consume(x)?
                         .widen(Some(&self.p.conversions[ty as usize]))?;
                     self.write(dst, x);
                 }

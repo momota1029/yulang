@@ -864,7 +864,7 @@ impl<'a> Compiler<'a> {
             self.bind(name, Src::Local(0));
         }
         for (i, param) in params.iter().enumerate() {
-            let arg = Src::Local(i as u32 + 1);
+            let arg = i as u32 + 1;
             if param.delayed {
                 if let Some(pattern) = &param.pattern {
                     return Err(unsupported(pattern));
@@ -872,10 +872,18 @@ impl<'a> Compiler<'a> {
                 // The row annotates evaluation of the argument. Convert
                 // its result once per force, including after a resume.
                 let view = param.ty.clone().map(|shape| self.conversion(shape));
-                self.bind_with(&param.name, arg, Access::Force(view));
+                self.bind_with(&param.name, Src::Local(arg), Access::Force(view));
                 continue;
             }
-            let slot = self.cast(arg, param.ty.clone());
+            // ConvertedArgument.move: only the converted slot is bound
+            // or destructured. Keeping the raw list argument in this
+            // frame would make a uniquely owned accumulator look shared.
+            let input = if self.debug.is_none() && matches!(param.ty, Some(Shape::List(_))) {
+                Src::Take(arg)
+            } else {
+                Src::Local(arg)
+            };
+            let slot = self.cast(input, param.ty.clone());
             if let Some(pattern) = &param.pattern {
                 self.destructure(pattern, slot, d + 1)?;
             } else {
