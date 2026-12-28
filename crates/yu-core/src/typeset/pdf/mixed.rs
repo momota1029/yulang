@@ -201,6 +201,8 @@ pub use crate::typeset::web_address;
 pub enum ArticleSkip {
     #[default]
     Fixed,
+    Author,
+    Abstract,
     Section,
     Minor,
     Theorem,
@@ -326,6 +328,13 @@ impl Paragraph {
         self.article_ink = true;
         self.article_title = title;
         self.composition.italic = italic;
+    }
+
+    /// The AMS abstract list has a 3pc margin on each side. Keep the
+    /// fractional PDF measure when the compositor chooses line endings.
+    pub fn article_abstract(&mut self) {
+        self.article_skip = ArticleSkip::Abstract;
+        self.composition.side = Some(36. * 72. / 72.27);
     }
 
     /// Group first-page credit lines under the AMS footnote rule.
@@ -595,6 +604,12 @@ impl Paragraph {
         p.styled_object(object, size);
         p
     }
+}
+
+// Class dimensions are expressed in TeX points. The page breaker works
+// in thousandths of a PDF point (bp), including the baseline pitch.
+fn tex_pitch(milli: u64) -> u64 {
+    (milli * 7200 + 3613) / 7227
 }
 
 #[derive(Clone)]
@@ -2119,6 +2134,50 @@ mod tests {
         rows[1].extra = 17;
         let layout = pages(&mut rows, &[n(1); 3], n(50), n(19), 2).unwrap();
         assert_eq!(layout.lines, [1, 1, 1]);
+    }
+
+    #[test]
+    fn ams_front_matter_follows_the_abstract_box_at_each_design_size() {
+        use cuts::ams::Skips;
+        // The first and last abstract line have different heights.
+        // Only the first receives the opening skip. The final depth
+        // belongs to the vtop, followed by the section's own skip.
+        for (normal, small) in [(10, 7), (11, 8), (12, 10), (13, 11), (14, 12)] {
+            let lead = n(tex_pitch(normal * 1000) as u32);
+            let notes = n(tex_pitch(small * 1000) as u32);
+            let mut ps: [Paragraph; 5] = std::array::from_fn(|_| Paragraph::default());
+            ps[0].article_metrics(None, true);
+            ps[1].article_skip = ArticleSkip::Author;
+            ps[1].line_pitch = Some(notes);
+            ps[2].article_abstract();
+            ps[2].line_pitch = Some(notes);
+            ps[3].article_skip = ArticleSkip::Section;
+            let mut rows = [
+                row(6_000, 0),
+                row(5_000, 0),
+                row(6_500, 0),
+                row(4_000, 1_700),
+                row(6_000, 0),
+                row(5_000, 0),
+            ];
+            for (r, i) in rows.iter_mut().zip([0, 1, 2, 2, 3, 4]) {
+                r.paragraph = i;
+            }
+            rows[3].pitch = Some(notes);
+            rows[4].before = ((7 * normal + 5) / 10) * 1000;
+            rows[5].before = normal.div_ceil(2) * 1000;
+            Skips::measure(&ps, &mut rows, lead);
+            cuts::chain(&mut rows, n(500_000), lead, 0).unwrap();
+            let [title, author, first, last, section, body] = rows.map(|r| r.baseline);
+            let topsep = tex_pitch(175 * small);
+            assert_eq!(author - title, 29_888);
+            assert!((first - author).abs_diff(19_925 + topsep + 6_500) <= 1);
+            assert_eq!(last - first, u64::from(notes.get()));
+            assert!(
+                (section - last).abs_diff(33_873 + topsep + 1_700 + tex_pitch(700 * normal)) <= 2
+            );
+            assert!((body - section).abs_diff(tex_pitch(1_500 * normal)) <= 1);
+        }
     }
 
     #[test]

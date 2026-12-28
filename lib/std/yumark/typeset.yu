@@ -3906,7 +3906,6 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     my body_em = if print_article: em else: 0
     my $after = 0
     my $listing = false
-    my $previous_front = ""
     my $after_statement = false
     my $after_display = false
     my $continuation = -1
@@ -4065,7 +4064,6 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 &final_dot = false
                 &continuation = run_in document.items i
             my front = kind == "paragraph" and part.content == "front"
-            my start_body = ams and not front and not ($previous_front == "")
             // Beamer measures the preceding line before selecting a display skip.
             my statement = ams and (first.kind == "heading" or part.content == "proof")
             my (before, closing) = if minor: (scaled leading 500, 0)
@@ -4074,15 +4072,11 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 else if statement: (scaled leading 500, 0)
                 else if (beamer or ams) and first.kind == "display": (0, 0)
                 else if print_article: article_gaps first.kind part.font.size else: (0, 0)
-            my gap = if start_body:
-                if $previous_front == "abstract": if division: 34 else: 25
-                else: if division: 32 else: 24
-            else: maximum $after before
+            my gap = maximum $after before
             my p: para = format_block part
             if statement or ($after_display and kind == "paragraph" and not division) or first.kind == "step-heading" or (runin and (ams or first.target.name == "paragraph")): write_para: para {align:p.align,indent:0,before:gap}
             else: write_para: opening p gap
             if ams:
-                &previous_front = if front: part.target.family else: ""
                 if part.content == "proof": print_job::line "article-part proof"
                 else if first.kind == "heading": print_job::line "article-part theorem"
                 else if $after_statement and not (division or front) and $after > 0:
@@ -4129,9 +4123,8 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         else if kind == "leave" or kind == "language-end" or kind == "column-separator": print_job::line kind
         else if kind == "outline" or kind == "auto-outline":
             my ams = english and print_article and outline_depth(part) > 0
-            my gap = if ams and not ($previous_front == ""): 24 + leading else if ams: maximum $after leading else: $after
+            my gap = if ams: maximum $after leading else: $after
             write_outline part document.items $headings gap english leading $tex_metrics
-            &previous_front = ""
             &after = if ams: 32 else if builtin::length $headings > 0: 0 else: $after
         else if kind == "statement-end": ()
         else:

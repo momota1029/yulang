@@ -228,6 +228,7 @@ impl<'a> Article<'a> {
             return;
         }
         p.article_skip = match self.role {
+            "author" => ArticleSkip::Author,
             "section" | "references" => ArticleSkip::Section,
             "subsection" | "subsubsection" => ArticleSkip::Minor,
             "theorem" => ArticleSkip::Theorem,
@@ -261,7 +262,7 @@ impl<'a> Article<'a> {
             }
             "author" => self.authors.push(index),
             "abstract" => {
-                p.side_inset = 36;
+                p.article_abstract();
                 p.block.align = Alignment::Justify;
                 p.styled_text(
                     "Abstract.",

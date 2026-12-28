@@ -7,7 +7,7 @@ mod tex;
 use super::{
     Error, Geometry, Paragraph, Row,
     book::{Book, PageStyle},
-    typeset,
+    tex_pitch, typeset,
 };
 use std::{num::NonZeroU32, ops::Range};
 pub(super) use tex::Cell;
@@ -396,11 +396,6 @@ impl Flow {
 
 // Default frame title separation is 0.3 cm on all sides.
 const TITLE_INSET: f32 = 3. * 72. / 25.4;
-
-// Beamer leading is given in TeX points. Absolute coordinates are bp.
-fn tex_pitch(milli: u64) -> u64 {
-    (milli * 7200 + 3613) / 7227
-}
 
 fn mpt(x: u32) -> u64 {
     u64::from(x) * 1000

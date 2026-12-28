@@ -33,13 +33,15 @@ my running(short:str, body:rows) = case body.items:
 // administrative notes in the fourth (footnotesize) entry of @typesizes.
 my notes_size(size: int) = if size < 8 or size > 12: 8 else: size-2
 pub title({short = ""}, d: _ -> [typography] _) = running short: with_body(center "title" d current().size 0, 1)
-pub author({short = ""}, d: _ -> [typography] _) = running short: center "author" d (notes_size current().size) 18
+// The printed class positions authors and the abstract from the actual
+// first and last line boxes, after font selection and line breaking.
+pub author({short = ""}, d: _ -> [typography] _) = running short: center "author" d (notes_size current().size) 0
 pub affiliation(d: _ -> [typography] _) = center "affiliation" d (notes_size current().size) 2
 pub abstract(d: _ -> [typography] _) =
     if editor_latex:
         my tag what = span {font:standard,kind:what,content:"",target:cite "" ""}
         rows {items:[tag "abstract-start"] + fragment(d).items + [tag "abstract-end"],}
-    else: article_summary "abstract" d (notes_size current().size) 15
+    else: article_summary "abstract" d (notes_size current().size) 0
 // Keep the source next to the title. In the printed article these four
 // blocks share the first-page footnote area. Contact details follow the text.
 my credit role (d: _ -> [typography] _) =

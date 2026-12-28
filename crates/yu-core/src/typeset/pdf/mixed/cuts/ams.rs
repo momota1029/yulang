@@ -1,7 +1,33 @@
 //! Vertical glue in an AMS article. The natural baseline chain is shared
 //! by all candidate pages. Prefix sums let the page breaker test flexible
 //! skips without remeasuring a paragraph or moving any ink.
-use super::super::{ArticleSkip, NonZeroU32, Paragraph, Row};
+use super::super::{ArticleSkip, NonZeroU32, Paragraph, Row, tex_pitch};
+
+// amsart places the author list 30pt below the title. The abstract
+// is a vtop, so the reference point 20pt below the preceding baseline
+// is its top. Its list topsep is one half of a medskip, at \Small.
+// \@maketitle resets the depth after that vtop and leaves 34pt to the
+// body baseline, in addition to any section or paragraph skip. Reserve
+// these distances once, separately from the flexible class skips.
+fn front_matter(row: &mut Row, p: &Paragraph, prev: &Paragraph, depth: u64, lead: u64) {
+    let topsep = |pitch: u64| (7 * pitch + 20) / 40;
+    let notes = |p: &Paragraph| p.line_pitch.map_or(lead, |v| u64::from(v.get()));
+    let advance = match p.article_skip {
+        ArticleSkip::Author => tex_pitch(30_000),
+        ArticleSkip::Abstract => tex_pitch(20_000) + topsep(notes(p)) + row.up,
+        _ if prev.article_skip == ArticleSkip::Abstract => {
+            tex_pitch(34_000) + topsep(notes(prev)) + depth
+        }
+        _ if prev.article_title || prev.article_skip == ArticleSkip::Author => {
+            tex_pitch(34_000) + topsep(lead)
+        }
+        _ => return,
+    };
+    let pitch = row.pitch.map_or(lead, |v| u64::from(v.get()));
+    if advance > pitch {
+        row.pitch = NonZeroU32::new(u32::try_from(advance).unwrap_or(u32::MAX));
+    }
+}
 
 #[derive(Default, Clone, Copy)]
 struct Flex {
@@ -26,9 +52,16 @@ impl Skips {
     ) -> Self {
         let lead = u64::from(leading.get());
         let medium = 7 * lead / 20;
+        // The stream rounds to whole TeX points *before* conversion
+        // to PDF units. In particular, half of 13pt is encoded as 7,
+        // even though half of its PDF pitch is less than 6.5bp.
+        let nominal = (lead * 7227 + 3_600_000) / 7_200_000;
+        let half = 1000 * nominal.div_ceil(2);
+        let big = 1000 * ((7 * nominal + 5) / 10);
         let mut sums = Vec::with_capacity(rows.len());
         let mut sum = Flex::default();
         let mut previous = None;
+        let mut depth = 0;
         for row in rows {
             let p = &paragraphs[row.paragraph];
             let before = row.before;
@@ -38,12 +71,19 @@ impl Skips {
                 // The document stream rounds paragraph gaps to points.
                 // An explicit larger skip or a front-matter gap wins and
                 // must not acquire the elasticity of a class default.
-                let matches = |width: u64| before.abs_diff(width) <= 500;
                 let (natural, plus, minus) = match p.article_skip {
-                    ArticleSkip::Section if matches(7 * lead / 10) => (7 * lead / 10, lead, 0),
-                    ArticleSkip::Minor if matches(lead / 2) => (lead / 2, 7 * lead / 10, 0),
-                    ArticleSkip::Theorem if matches(lead / 2) => (lead / 2, lead / 5, lead / 5),
-                    ArticleSkip::Proof if matches(lead / 2) => (lead / 2, lead / 2, 0),
+                    ArticleSkip::Section if before == big => (7 * lead / 10, lead, 0),
+                    ArticleSkip::Minor if before == half => (lead / 2, 7 * lead / 10, 0),
+                    ArticleSkip::Theorem if before == half => (lead / 2, lead / 5, lead / 5),
+                    ArticleSkip::Proof if before == half => (lead / 2, lead / 2, 0),
+                    ArticleSkip::Fixed
+                        if before == half
+                            && previous.is_some_and(|i| {
+                                paragraphs[i].article_skip == ArticleSkip::Section
+                            }) =>
+                    {
+                        (lead / 2, 0, 0)
+                    }
                     _ if display
                         && (before == medium
                             || before == medium / 2
@@ -58,8 +98,15 @@ impl Skips {
                 sum.plus += plus;
                 sum.minus += minus;
             }
+            if let Some(i) = previous
+                && i != row.paragraph
+                && row.table.is_none()
+            {
+                front_matter(row, p, &paragraphs[i], depth, lead);
+            }
             sums.push(sum);
             previous = Some(row.paragraph);
+            depth = row.down;
         }
         Self { sums }
     }
