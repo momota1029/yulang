@@ -38,7 +38,7 @@ our h({name}{grant},x:[feed] _)=catch x:
         let script = prelude.compile_script(test.into()).unwrap();
         assert_eq!(script.schemes()[0].1.callback_state.as_ref(), Some(report));
         assert_eq!(script.run(&mut Vec::new(), 512).unwrap(), ["10510"]);
-        let steps = &script.steps;
+        let steps = &script.collector_steps();
         let fresh::Projection {
             sources,
             parent,
