@@ -268,6 +268,7 @@ pub struct BlockStyle {
     noindent: bool,
     new_par: bool,
     quote_next: bool,
+    article_quote: Option<items::Quote>,
     ams_first: bool,
     ams_branches: bool,
     ams_row: bool,
@@ -386,6 +387,9 @@ impl BlockStyle {
 
     pub(super) fn starts_page(&self) -> bool {
         self.new_page
+    }
+    pub(super) fn local_first_pitch(&self) -> bool {
+        self.hanging || self.article_quote.is_some()
     }
     pub(super) fn hide_furniture(&self) -> bool {
         self.page_style == Some(LocalStyle::Empty)
@@ -526,6 +530,8 @@ impl Layout {
                     | "clear"
                     | "center"
                     | "noindent"
+                    | "quote"
+                    | "quotation"
                     | "sequence"
                     | "ams-indent"
                     | "qed-line"
@@ -1032,9 +1038,13 @@ impl Layout {
             "long-caption" => Role::LongCaption,
             "center" => Role::Center,
             "quote" | "quotation" => {
-                b.quote_next = text == "next";
-                if name == "quotation" {
-                    b.indent = self.style.as_ref().map(|js| js.indent);
+                if self.style.is_none() && text.contains(' ') {
+                    b.article_quote = Some(items::Quote::read(name, text)?);
+                } else {
+                    b.quote_next = text == "next";
+                    if name == "quotation" {
+                        b.indent = self.style.as_ref().map(|js| js.indent);
+                    }
                 }
                 Role::Quote
             }
@@ -1232,8 +1242,8 @@ impl Layout {
                         p.line_pitch = NonZeroU32::new((pitch * 1000.).round() as u32);
                     }
                     p.composition = style;
-                    if let (Some(resolve), Some(seq)) = (&mut lists, p.composition.sequence) {
-                        resolve(p, seq);
+                    if let Some(resolve) = &mut lists {
+                        resolve(p);
                     }
                 }
             }

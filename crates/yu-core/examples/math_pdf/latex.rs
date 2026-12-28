@@ -327,6 +327,8 @@ fn parse(input: &str) -> Result<Vec<Span<'_>>, String> {
 struct Index {
     metrics: Option<article::Metrics>,
     heading: bool,
+    ams_quote: bool,
+    t1_literal: bool,
     external: external::Records,
     listings: Vec<String>,
     listing_names: listing::Names,
@@ -692,6 +694,13 @@ fn inline_fragment(
         // A URL split at a measured line boundary still points to the
         // complete address. Only the label is a typewriter fragment.
         "text" if split_address => text::typewriter(data)?,
+        // A quoted line of typewriter text has the same pitch and
+        // advances as \ttfamily, including punctuation in a file name.
+        // OT1 \_ builds a narrow rule instead of a full-width character.
+        "text" if s.family == "literal" && index.ams_quote => {
+            index.t1_literal |= data.contains('_');
+            text::typewriter(data)?
+        }
         "text"
             if s.family == "literal"
                 && (index.heading || (s.article_size.is_some() && !data.contains(['/', '_']))) =>
@@ -1302,6 +1311,7 @@ impl Paper {
                 if let Some(mode) = part.name.strip_prefix("group ") {
                     let group = groups::Group::open(&groups, mode, body, index)?;
                     if matches!(group, groups::Group::Quote(_)) {
+                        index.ams_quote = structure.ams.is_some();
                         // The environment starts the first paragraph. Keep
                         // the optional local size inside it, on its own line.
                         body.push('\n');
@@ -1309,9 +1319,19 @@ impl Paper {
                             && size.kind == "statement-end"
                             && size.family == "layout"
                             && let Some(n) = size.name.strip_prefix("end-size ")
-                            && let Some(page) = page.as_ref()
                         {
-                            page.font(body, n)?;
+                            if let Some(page) = page.as_ref() {
+                                page.font(body, n)?;
+                            } else if structure.ams.is_some() {
+                                let command = n
+                                    .parse()
+                                    .ok()
+                                    .and_then(article::size_command)
+                                    .ok_or("invalid AMS quote size")?;
+                                write!(body, "\\{command}").unwrap();
+                            } else {
+                                return Err("unexpected quote size".into());
+                            }
                             body.push('\n');
                             spans = tail;
                         }
@@ -1330,6 +1350,8 @@ impl Paper {
                         .pop()
                         .ok_or("unmatched end of paragraph group")?
                         .close(body);
+                    index.ams_quote = structure.ams.is_some()
+                        && groups.iter().any(|g| matches!(g, groups::Group::Quote(_)));
                     continue;
                 }
                 if let Some(spec) = part.name.strip_prefix("graph ") {
@@ -2379,6 +2401,7 @@ impl Paper {
             format!("\\usepackage{{xeCJK}}\n{face}{names}")
         } else if self.structure.ams.is_some()
             && document.is_ascii()
+            && !self.index.t1_literal
             && self
                 .statements
                 .titles()

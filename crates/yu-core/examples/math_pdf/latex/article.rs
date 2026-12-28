@@ -269,6 +269,7 @@ pub(super) fn layout_marker(
     match name {
         "next" => out.push_str("\n\\newpage\n"),
         "clear" => out.push_str("\n\\clearpage\n"),
+        "noindent" => *noindent = true,
         "smallskip" | "medskip" | "bigskip" => writeln!(out, "\n\\par\\{name}").unwrap(),
         _ if name.starts_with("need-lines ") => {
             let (mode, n) = yu_core::typeset::pdf::mixed::japanese::imported::line_request(
@@ -330,7 +331,6 @@ fn class_marker(
             }
             *noindent = true;
         }
-        "noindent" => *noindent = true,
         _ if name.starts_with("proof ") || name.starts_with("after-proof ") => {
             let skip = name
                 .split_once(' ')

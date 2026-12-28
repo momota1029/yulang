@@ -1,6 +1,6 @@
 use std::mark::typeset::*
-use std::mark::article::{*, center, article_summary, article_block, article_runin, list_item, description_list, term, list_group, bullet_list, note, contents, figure_block, table_block, figcaption, tablecaption, theorem_note, newtheorem}
-use std::mark::page::{*, newpage, clearpage, thispagestyle, vspace, vskip}
+use std::mark::article::{*, center, article_summary, article_block, article_runin, list_item, description_list, term, list_group, bullet_list, note, contents, figure_block, table_block, figcaption, tablecaption, theorem_note, newtheorem, paragraph_group}
+use std::mark::page::{*, newpage, clearpage, thispagestyle, vspace, vskip, noindent}
 
 pub use list_item
 pub use term
@@ -21,6 +21,48 @@ pub use clearpage
 pub use thispagestyle
 pub use vspace
 pub use vskip
+pub use noindent
+
+// A quotation starts a new anonymous list. Keep the declaration on the
+// list so it sets both the font and the pitch, including at line breaks.
+my quotation_size(name: str) = case name:
+    "normal" -> 10
+    "normalsize" -> 10
+    "small" -> 9
+    "footnotesize" -> 8
+    "scriptsize" -> 7
+    "tiny" -> 6
+    "large" -> 12
+    "Large" -> 14
+    "LARGE" -> 17
+    "huge" -> 20
+    "Huge" -> 22
+    _ -> builtin::abort "expected a named article size"
+my quoted_block tag {size = "normal"} (d: _ -> [typography] rows) =
+    my n = quotation_size size
+    if editor_latex:
+        my step = span {font:standard,kind:"statement-end",content:"",target:cite "layout" ("end-size "+n.show)}
+        my prefix = if n == 10: [] else: [step]
+        paragraph_group(tag, rows {items:prefix + fragment(d).items,})
+    else:
+        my body = if n == 10: fragment d else: with_size(fragment d,0-n)
+        my $parts = body.items
+        my $first = -1
+        my $final_index = -1
+        for i in 0..<(builtin::length body.items):
+            if body.items[i].kind == "paragraph":
+                if $first < 0: &first = i
+                &final_index = i
+        for i in 0..<(builtin::length body.items):
+            my p = body.items[i]
+            if p.kind == "paragraph":
+                my start = if i == $first: " first" else: " next"
+                my stop = if i == $final_index: " end" else: ""
+                my spec = tag + start + stop + " " + n.show
+                &parts[i] = span {font:p.font,kind:p.kind,content:p.content,target:cite "layout" spec}
+        rows {items:$parts,}
+pub quote = quoted_block "quote"
+pub quotation = quoted_block "quotation"
 
 // An AMS title or author is one declaration, also when the manuscript
 // gives each of its lines a separate paragraph. Keep the first marker

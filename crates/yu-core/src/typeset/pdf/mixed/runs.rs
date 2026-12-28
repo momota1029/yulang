@@ -1001,9 +1001,9 @@ pub(super) fn reflow<'a>(
             down,
             baseline,
             area: band.map(|b| (b.left, b.units)),
-            // The first line of a hanging entry follows the preceding
-            // entry on the same baseline grid, including a one-line work.
-            pitch: if line_no > 0 || p.composition.hanging {
+            // A list's local font selection also sets the distance
+            // from the preceding baseline to its first line.
+            pitch: if line_no > 0 || p.composition.local_first_pitch() {
                 p.line_pitch
             } else {
                 None

@@ -102,6 +102,25 @@ YUMARK_FONTS=/path/to/fonts YULANG=/path/to/yulang python3 -B tools/check-yumark
 ページ末に分綴が来る場合について、許可、禁止、段落先頭行のペナルティを
 加えると禁止になる境界の前後で、各行の所属ページとベースラインを比べる。
 
+## AMS の引用段落
+
+`quote` はその文書の番号付きリストから測った左右の余白を、
+`quotation` は左右に 36 TeX pt の余白をとる。2 段落目から本文の字下げを使う。
+先頭に置く大きさの指定は引用内の最初の行から行送りにも反映される。
+
+```text
+\quote(size="small"):
+    \code("projects/volume-one/notes/")\newline()\code("circle_study_2026-01-09.tex")
+
+\noindent()
+
+The same argument works for the second interval.
+```
+
+引用直後から同じ段落を続けるときは `\noindent()` を使う。
+LaTeX では `quote`、`quotation` の環境と、局所的な `\small`、`\texttt` に戻る。
+アンダースコアも等幅の字として組めるよう、その場合は T1 の Latin Modern を使う。
+
 ## 定理と定義で番号を共有する
 
 同じ節で「Definition 1.1」「Lemma 1.2」「Theorem 1.3」と通し番号を振り、

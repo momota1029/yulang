@@ -111,6 +111,37 @@ impl Member {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Quote {
+    fixed: bool,
+    first: bool,
+    last: bool,
+    size: u8,
+}
+
+impl Quote {
+    pub fn read(name: &str, text: &str) -> Result<Self, &'static str> {
+        let (range, size) = text.rsplit_once(' ').ok_or("missing quote size")?;
+        let (first, last) = match range {
+            "first" => (true, false),
+            "first end" => (true, true),
+            "next" => (false, false),
+            "next end" => (false, true),
+            _ => return Err("invalid quote range"),
+        };
+        Ok(Self {
+            fixed: name == "quotation",
+            first,
+            last,
+            size: size
+                .parse()
+                .ok()
+                .filter(|n| matches!(n, 6..=10 | 12 | 14 | 17 | 20 | 22))
+                .ok_or("invalid quote size")?,
+        })
+    }
+}
+
 /// In amsart the four left margins are measured in the upright text
 /// face once, using counter 13. Local enumitem overrides in em use
 /// the current font's quad (including the italic face of a theorem).
@@ -119,9 +150,10 @@ pub(super) fn article(
     roman: bool,
     fonts: SlideFonts,
     indent: u32,
-) -> impl FnMut(&mut Paragraph, Member) + use<> {
+) -> impl FnMut(&mut Paragraph) + use<> {
     let design = book.settings.size.round() as u8;
     let (size, pitch) = super::table::ams_dimensions(design, 10);
+    let spread = book.settings.leading / pitch;
     let face = match design {
         _ if !roman => 0,
         8 => 4,
@@ -138,7 +170,41 @@ pub(super) fn article(
         top: (u64, u64),
     }
     let mut levels = [Level::default(); 32];
-    move |p, seq| {
+    move |p| {
+        // Both AMS quotation environments are anonymous lists. Their
+        // margins are symmetric and only subsequent paragraphs indent.
+        if let Some(q) = p.composition.article_quote {
+            let outer = p
+                .composition
+                .sequence
+                .map_or(0., |member| levels[usize::from(member.depth)].left);
+            let left = if q.fixed {
+                36. * PT
+            } else {
+                margins[0] + indent as f32 * PT
+            };
+            let gap = (pitch * 175.).round() as u64;
+            p.composition.side = Some(left + outer);
+            p.composition.left_only = false;
+            p.block.indent = if q.first { 0 } else { indent };
+            p.block.align = Alignment::Justify;
+            if q.size != 10 {
+                let local = super::table::ams_dimensions(design, q.size).1;
+                p.line_pitch = std::num::NonZeroU32::new((local * spread * 1000.).round() as u32);
+            }
+            p.article_list = Some(Box::new(list::Article {
+                face,
+                size,
+                left,
+                before: if q.first { (gap, gap) } else { (0, 0) },
+                after: if q.last { (gap, gap) } else { (0, 0) },
+                last: q.last,
+            }));
+            return;
+        }
+        let Some(seq) = p.composition.sequence else {
+            return;
+        };
         let level = usize::from(seq.depth);
         if seq.first {
             let italic = p

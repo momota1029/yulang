@@ -264,6 +264,65 @@ def list_article(tex, yu, custom):
     return tex, yu
 
 
+def quotes(tex, yu):
+    # Match a standalone quote, both forms of multiparagraph indentation,
+    # and a local font size selected before the first line of the list.
+    tex = tex.replace(r"\begin{document}", r"""\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\begin{document}""")
+    yu = "use std::mark::print::*\n" + yu
+    first = ("The first value is positive and the second one is negative. "
+             "These inequalities are stable under taking limits whenever all of the maps are continuous.")
+    tex += r"""Every term in this sequence is positive.
+
+\begin{quote}
+FIRST
+
+Every function is bounded on this interval.
+\end{quote}
+
+Every interval has finite measure.
+
+\begin{quotation}
+The authors use these conditions throughout this proof.
+
+We now turn to the case of a larger family.
+\end{quotation}
+
+This completes the argument.
+
+\begin{quote}\small\ttfamily
+projects/volume-one/notes/\\
+circle\_study\_2026-01-09.tex
+\end{quote}
+Every interval has finite measure.
+""".replace("FIRST", first)
+    yu += r"""Every term in this sequence is positive.
+
+\quote:
+    FIRST
+
+    Every function is bounded on this interval.
+
+Every interval has finite measure.
+
+\quotation:
+    The authors use these conditions throughout this proof.
+
+    We now turn to the case of a larger family.
+
+This completes the argument.
+
+\quote(size="small"):
+    \code("projects/volume-one/notes/")\newline()\code("circle_study_2026-01-09.tex")
+
+\noindent()
+
+Every interval has finite measure.
+""".replace("FIRST", first)
+    return tex, yu
+
+
 def literal_conditions(tex, yu):
     # Reuse the exact words in upright and italic prose. Only \text
     # should change face. The operator and both axes stay in math style.
@@ -369,7 +428,7 @@ def proof_marks(root, file):
 
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
           inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
-          multiline=False):
+          multiline=False, quoted=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -390,6 +449,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         tex, yu = wide_alignments(tex, yu, optical, rich)
     if literals:
         tex, yu = literal_conditions(tex, yu)
+    if quoted:
+        tex, yu = quotes(tex, yu)
     if multiline:
         # Importers may retain blank lines in a scoped declaration. An
         # explicit line break in the same role should behave identically.
@@ -450,14 +511,19 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             expected = 480
         if literals:
             expected = 270
-        if multiline:
-            expected = 100
+        if multiline or quoted:
+            expected = 475 if quoted else 100
             run(root, yulang, "article.yu", "-o", "returned.tex")
+            if quoted:
+                source = (root / "returned.tex").read_text(encoding="utf8")
+                for marker in (r"\begin{quotation}", r"\begin{quote}", r"\small", r"\noindent"):
+                    if marker not in source:
+                        raise SystemExit(f"missing {marker} in the returned article")
             run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode",
                 "-halt-on-error", "returned.tex")
             exported = trace["compare"](rows(root / "ref.pdf"), rows(root / "returned.pdf"), .5)
             if exported["first"] or exported["compared"] < expected:
-                raise SystemExit(f"{optical} pt exported front matter differs: {exported}")
+                raise SystemExit(f"{optical} pt exported article differs: {exported}")
         if summary["first"] or summary["compared"] < expected:
             raise SystemExit(f"{optical} pt comparison failed: {summary}")
         print(f"{optical} pt, {summary['matching']} lines, {summary['compared']} letters "
@@ -507,6 +573,8 @@ if __name__ == "__main__":
         for size in range(8, 13):
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 1, multiline=True, optical=size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, quoted=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 173, sections=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
