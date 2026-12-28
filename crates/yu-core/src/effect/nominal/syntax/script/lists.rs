@@ -810,6 +810,7 @@ impl Driver<'_> {
         let e = self.scalar_input(v, site).scalar(site)?.1;
         let item = self.slot(e);
         let index = self.slot(key);
+        self.weak.replacements.push((item, source));
         self.steps.push(Step::List(Box::new(Instruction {
             to: source,
             cast: None,

@@ -65,8 +65,16 @@ fn neighbors(links: &[(usize, usize)], mut head: usize) -> impl Iterator<Item = 
 }
 
 impl Driver<'_> {
-    pub(super) fn resolve_centers(&mut self, site: &Node) -> Check<()> {
-        if self.list_roots.is_empty() || (self.list_links.is_empty() && self.weak.ties.is_empty()) {
+    pub(super) fn resolve_centers(
+        &mut self,
+        site: &Node,
+        flow: &mut Vec<(usize, usize)>,
+    ) -> Check<()> {
+        let replacements = std::mem::take(&mut self.weak.replacements);
+        if self.list_roots.is_empty()
+            || (self.list_links.is_empty() && self.weak.ties.is_empty() && replacements.is_empty())
+        {
+            flow.extend(replacements);
             return Ok(());
         }
         // A delayed builder may now be a scalar instruction.
@@ -86,6 +94,7 @@ impl Driver<'_> {
             assert_eq!(seeded, expected);
         }
         if todo.is_empty() {
+            flow.extend(replacements);
             return Ok(());
         }
         // Each use of the bare empty literal is fresh. Its aliases
@@ -136,6 +145,15 @@ impl Driver<'_> {
                 }
             }
         }
+        // §4b.1, §6.5. Unfixed elements admit each replacement as a
+        // new lower bound, including in flat columns. At a pinned
+        // destination the VM checks the item against the fixed mask
+        // and performs any numeric widening at the store.
+        flow.extend(
+            replacements
+                .into_iter()
+                .filter(|&(_, dst)| !matches!(heads.at(dst), Head::Seen(_))),
+        );
         Ok(())
     }
 }

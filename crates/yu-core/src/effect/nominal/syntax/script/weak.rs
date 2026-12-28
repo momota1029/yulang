@@ -10,6 +10,9 @@ pub(super) struct Groups {
     paths: HashMap<(usize, Projection), usize>,
     positions: Vec<Position>,
     pub ties: Vec<(usize, usize)>,
+    // A replacement contributes an element, not another list. Wait
+    // until invariant list transfers have revealed all fixed targets.
+    pub replacements: Vec<(usize, usize)>,
 }
 
 struct Position {

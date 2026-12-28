@@ -1530,10 +1530,10 @@ impl Prelude {
         if let Some((site, diagnostic)) = d.effects.unhandled() {
             return Err(d.locate(site, diagnostic));
         }
-        let flow = d.resolve_ports(&root)?;
+        let mut flow = d.resolve_ports(&root)?;
         d.resolve_layouts()?;
         d.arrays.validate(&d.steps)?;
-        d.resolve_centers(&root)?;
+        d.resolve_centers(&root, &mut flow)?;
         let checked = d
             .globals
             .names

@@ -1259,6 +1259,38 @@ relay &p (1,true)
 }
 
 #[test]
+fn indexed_writes_contribute_lower_bounds_to_open_elements() {
+    let src = r#"my $xs=[1,2]
+my before = $xs
+my put &p i x = &p[i]=x
+put &xs 1 false
+my &ys = &xs
+&ys[0]="k"
+(before,$xs)"#;
+    assert_eq!(run(src).0, ["()", "()", r#"([1, 2], ["k", false])"#]);
+
+    let pairs = "my $pairs=[(1,2)]
+for i in 0..<1: &pairs[i]=(true,3)
+case $pairs: [(x,y)] -> (x,y+1), _ -> (1,0)";
+    let rows = "my $xs=[{x:1,y:2}]
+&xs[0]={x:true,y:3}
+($xs[0].x,$xs[0].y+1)";
+    for src in [pairs, rows] {
+        assert_eq!(run(src).0, ["()", "(true, 4)"], "{src}");
+    }
+
+    for bad in [
+        "my $xs=[1]\n&xs[0]=true\n$xs[0]+1",
+        "my $xs=[1]\nmy ys:list int = $xs\n&xs[0]=true",
+        "my $xs=[1]\n&xs[0]=true\nmy ys:list int = $xs",
+        "my a:list int=[1]\nmy $xs=a\n&xs[0]=true",
+        "my $xs=[{x:1,y:2}]\n&xs[0]={x:true,y:3}\n$xs[0].x+1",
+    ] {
+        assert!(compile(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn inferred_numeric_cells_use_one_representation_across_writes() {
     let src = "my $xs=[1]
 my before = $xs
