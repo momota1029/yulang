@@ -8,10 +8,18 @@ version=${3:-after}
 source_root=${4:-$w/before}
 export YULANG_CACHE=off YUAMI_CACHE=off YUMARK_FONTS="${5:-$w/fonts}"
 source "$p/workers.sh"
+if [[ ${7:-} == metrics ]]; then
+    python3 -B "$p/../2026-12-28-print-fields/worker.py" "$h"
+fi
+worker_source() {
+    if [[ ${2:-} == metrics && $1 != before ]]; then echo "$h/metrics.rs"; else echo "$h/run.rs"; fi
+}
 echo 'task,version,input_bytes,allocs,reallocs,requested_bytes,peak_growth,retained_growth' > "$w/reload.csv"
 for v in before "$version"; do
     for file in "$h/run.rs" "$p/compile.rs" "$p/reload.rs"; do
-        rustc --edition 2024 -C opt-level=3 "$file" "${deps[@]}" --extern "yu_core=$w/lib$v.rlib" \
+        input=$file
+        if [[ $file == "$h/run.rs" ]]; then input=$(worker_source "$v" "${7:-}"); fi
+        rustc --edition 2024 -C opt-level=3 "$input" "${deps[@]}" --extern "yu_core=$w/lib$v.rlib" \
             -o "$h/$v-$(basename "$file" .rs)"
     done
     label=after
@@ -31,7 +39,7 @@ done
 # Optional allocation check, outside the time trials above.
 if [[ ${6:-} == heap ]]; then
     for v in before "$version"; do
-        rustc --edition 2024 -C opt-level=3 "$h/run.rs" "${deps[@]}" \
+        rustc --edition 2024 -C opt-level=3 "$(worker_source "$v" "${7:-}")" "${deps[@]}" \
             --extern "yu_core=$w/lib$v.rlib" --cfg count -o "$h/heap-$v"
     done
     /usr/bin/time -o "$w/meter.tsv" -a -f "heap\t%e\t%x" timeout 180 taskset -c 8 \

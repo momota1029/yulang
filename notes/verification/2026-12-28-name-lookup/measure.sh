@@ -57,7 +57,9 @@ if (( ${#undo[@]} )); then
         b=$(git rev-parse --verify --end-of-options "${range#*..}^{commit}")
         git merge-base --is-ancestor "$a" "$b"
         git merge-base --is-ancestor "$b" "$end"
-        git diff --binary "$a" "$b" -- crates/yu-core/src | git -C "$W/before" apply --no-index --reverse
+        # Include the private bundled-tree writer as well as the native compositor.
+        git diff --binary "$a" "$b" -- crates/yu-core/{src,build,examples/math_pdf} |
+            git -C "$W/before" apply --no-index --reverse
     done
 else
     git diff --binary "$start^" "$end" -- crates/yu-core/src > "$W/code.patch"
@@ -115,8 +117,11 @@ for v in before after; do
         fi
         python3 -B "$d/../2026-12-28-private-scalars/image.py"
         if [[ $mode != compare && $v == after ]]; then python3 -B "$d/guards.py"; fi
-        timeout 1200 cargo build --locked --offline -j2 -p yu-core --features syntax,pdf --example math_pdf
+        bins=()
+        if [[ -f examples/yumark_layout3/main.yu ]]; then bins+=(--bin yuami); fi
+        timeout 1200 cargo build --locked --offline -j2 -p yu-core --features syntax,pdf --example math_pdf "${bins[@]}"
         cp "$CARGO_TARGET_DIR/debug/examples/math_pdf" "$W/$v-debug"
+        if (( ${#bins[@]} )); then cp "$CARGO_TARGET_DIR/debug/yuami" "$W/$v-cli"; fi
         deps_for debug
         rustc --edition 2024 "$d/names.rs" "${deps[@]}" -o "$W/$v-check"
     )
@@ -147,6 +152,16 @@ for v in before after; do
         task=${src#examples/yumark_}
         task=${task%/main.yu}
         out="$W/$task-$v"
+        if [[ $task == layout3 ]]; then
+            # The model exporter writes JSON. Its companion manuscript draws the page.
+            YU_IMAGE="$out.models.image" timeout 150 "$W/$v-cli" "$src" >"$out.json" 2>"$out.json.log"
+            python3 -m json.tool "$out.json" >/dev/null
+            test -s "$out.models.image"
+            cmp "$W/$task-before.models.image" "$out.models.image"
+            cmp "$W/$task-before.json" "$out.json"
+            YU_IMAGE=/dev/null timeout 150 "$W/$v-cli" test "${src%/*}/tests.yu" >"$out.tests" 2>&1
+            src=${src%/*}/paper.yu
+        fi
         if ! YU_IMAGE="$out.image" timeout 150 "$W/$v-debug" --flow "$src" "$out.debug.pdf" 2>"$out.debug.log"; then
             [[ $task == book ]] && grep -q 'flow command 1: unknown drawing command' "$out.debug.log" || exit 1
         fi

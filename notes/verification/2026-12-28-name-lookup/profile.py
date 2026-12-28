@@ -82,7 +82,10 @@ def examples(root):
         out = csv.writer(f, lineterminator="\n")
         out.writerow(["task", "image_bytes", "image_sha256", "pdf_bytes", "pdf_sha256"])
         sources = sorted((root / "before/examples").glob("yumark_*/main.yu"))
-        assert len(sources) == 18
+        with Path(__file__).with_name("examples.csv").open() as recorded:
+            expected = {row["task"] for row in csv.DictReader(recorded)}
+        names = {src.parent.name.removeprefix("yumark_") for src in sources}
+        assert len(expected) == 18 and names in (expected, expected | {"layout3"}), names ^ expected
         for src in sources:
             name = src.parent.name.removeprefix("yumark_")
             row = [name]
