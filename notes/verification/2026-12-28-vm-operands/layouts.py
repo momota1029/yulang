@@ -11,22 +11,22 @@ VERSIONS = ("before", "slim", "live", "pair")
 TASKS = ("paths", "graphics")
 
 
-def order(seed):
+def order(seed, versions=VERSIONS):
     # One warm-up, then six balanced 4 x 4 squares. Each position and
     # ordered pair of neighbours occurs exactly once in each square.
     rng = random.Random(seed)
-    yield VERSIONS
+    yield versions
     for _ in range(6):
-        labels = rng.sample(VERSIONS, 4)
+        labels = rng.sample(versions, 4)
         for i in rng.sample(range(4), 4):
             yield tuple(labels[(i + j) % 4] for j in (0, 1, 3, 2))
 
 
-def run(root, task, font, mode, start):
+def run(root, task, font, mode, start, versions=VERSIONS):
     workers = {}
     expected = None
     with ExitStack() as stack:
-        for v in (VERSIONS if start == 0 else VERSIONS[::-1]):
+        for v in (versions if start == 0 else versions[::-1]):
             dest = root / (v + ".out")
             cmd = [root / (v + "-" + mode), f"examples/yumark_{task}/main.yu", dest, font]
             child = stack.enter_context(subprocess.Popen(
@@ -36,7 +36,7 @@ def run(root, task, font, mode, start):
             workers[v] = child, dest
         seed = 20261228 + start * 2 + TASKS.index(task)
         samples = []
-        for i, labels in enumerate(order(seed)):
+        for i, labels in enumerate(order(seed, versions)):
             row = {}
             for v in labels:
                 process, output = workers[v]

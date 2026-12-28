@@ -31,8 +31,11 @@ def cold(path):
             print(task, field, *(sum(row[field] for row in side) for side in both))
 
 
-def layouts(root):
+def layouts(root, versions=None):
     from layouts import VERSIONS, TASKS, order
+    if versions is None:
+        versions = VERSIONS
+    assert versions[0] == "before" and len(set(versions)) == 4
     digests = {}
     collected = {}
     for file in ("run-0", "run-1", "heap-0"):
@@ -43,27 +46,28 @@ def layouts(root):
             task, rows = entry["task"], entry["samples"]
             assert entry["bytes"] and entry["sha256"] == digests.setdefault(task, entry["sha256"])
             assert entry["mode"] == file.split("-")[0]
-            for row, expected in zip(rows, list(order(entry["seed"]))[:len(rows)], strict=True):
+            for row, expected in zip(rows, list(order(entry["seed"], versions))[:len(rows)], strict=True):
                 assert tuple(row) == expected
             if file == "heap-0":
                 [row] = rows
-                for v in VERSIONS:
+                for v in versions:
                     print(task, v, "allocs, reallocs, bytes, peak", *row[v])
                 continue
             assert len(rows) == 25
-            times = {v: [s[v][0] / 1e6 for s in rows[1:]] for v in VERSIONS}
-            for v in VERSIONS:
+            times = {v: [s[v][0] / 1e6 for s in rows[1:]] for v in versions}
+            for v in versions:
                 assert min(times[v]) > 0
                 collected.setdefault((task, v), []).extend(times[v])
                 if v != "before":
                     describe(task + " " + v, times["before"], times[v], 4)
     print("paired layout comparison, both series")
+    base, first, second, last = versions
     for task in TASKS:
-        for base, v in (("before", "slim"), ("before", "live"), ("before", "pair"),
-                        ("slim", "live"), ("slim", "pair")):
-            left, right = collected[task, base], collected[task, v]
+        for source, v in ((base, first), (base, second), (base, last),
+                          (first, second), (first, last)):
+            left, right = collected[task, source], collected[task, v]
             assert len(left) == len(right) == 48
-            describe(task + " " + base + " -> " + v, left, right, 4)
+            describe(task + " " + source + " -> " + v, left, right, 4)
 
 
 def report(root):
