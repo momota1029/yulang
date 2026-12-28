@@ -157,6 +157,29 @@ def runin_sections(tex, yu):
     return tex, yu
 
 
+def definition_signs(tex, yu, lmodern):
+    tex = tex.replace(r"\begin{document}", (r"\usepackage[T1]{fontenc}\usepackage{lmodern}" if lmodern else "") +
+                      r"\usepackage{mathtools}\newcommand{\norm}[1]{\lVert#1\rVert}\begin{document}")
+    if lmodern:
+        yu = yu.replace("amsart(", "amsart(lmodern=true, ")
+    for i in range(1, 7):
+        tex += (rf"Let $a_{i}\coloneqq b_{i}$ and $c_{i}\eqqcolon d_{i}$ be two given numbers. "
+                rf"Write $X_{{a\coloneqq b}}$ for the interval they determine." + "\n\n")
+        yu += (f"Let $ a_{i}:=b_{i} $ and $ c_{i}=:d_{i} $ be two given numbers. "
+               "Write $ X_(a:=b) $ for the interval they determine.\n\n")
+    # Short delimiter rows and an equivalent user function must expose
+    # the same elastic binary-operator spaces to the line breaker.
+    yu = yu.replace("amsart(", "my norm arg = '$lr(|| \\arg; ||)$\namsart(")
+    for term, value in [(r"\norm{X_i-Y_i}_2", "norm(X_i-Y_i)_2"),
+                        (r"\norm{X_i-Y_i}_2", "lr(|| X_i-Y_i ||)_2"),
+                        (r"\lvert X_i-Y_i\rvert_2", "abs(X_i-Y_i)_2")]:
+        prefix = "Suppose the map from the real line to this normed space is continuous. Then "
+        suffix = " is independent of the index and the triangle inequality gives an upper bound."
+        tex += prefix + r"$d_i\coloneqq " + term + "$" + suffix + "\n\n"
+        yu += prefix + "$ d_i:=" + value + " $" + suffix + "\n\n"
+    return tex, yu
+
+
 def extension_formulas(tex, yu, lmodern):
     # Omitting title matter isolates the size of the math boxes. At 12pt
     # these examples cross a page, so short display skips also stretch.
@@ -544,7 +567,7 @@ def proof_marks(root, file):
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
           inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
           multiline=False, quoted=False, authors=False, spacing=None, lmodern=False,
-          no_abstract=False, extensions=False, runin=False, manual=False):
+          no_abstract=False, extensions=False, runin=False, manual=False, relations=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -565,6 +588,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         yu = "use std::mark::ams::math::{*, align}\n" + yu
     if extensions:
         tex, yu = extension_formulas(tex, yu, lmodern)
+    if relations:
+        tex, yu = definition_signs(tex, yu, lmodern)
     if runin:
         tex, yu = runin_sections(tex, yu)
     if manual:
@@ -650,8 +675,10 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             expected = 3500
         if extensions:
             expected = 190
-        if multiline or quoted or authors or spacing or runin or manual:
-            if manual:
+        if multiline or quoted or authors or spacing or runin or manual or relations:
+            if relations:
+                expected = 820
+            elif manual:
                 expected = 600 if rich else 1500
             else:
                 expected = 750 if runin else 990 if spacing else 475 if quoted else 250 if authors else 100
@@ -752,6 +779,9 @@ if __name__ == "__main__":
             for lmodern in (False, True):
                 with tempfile.TemporaryDirectory() as tmp:
                     check(Path(tmp), Path(path).resolve(), 0, extensions=True,
+                          optical=size, lmodern=lmodern)
+                with tempfile.TemporaryDirectory() as tmp:
+                    check(Path(tmp), Path(path).resolve(), 0, relations=True,
                           optical=size, lmodern=lmodern)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 0, inline=True, optical=size)

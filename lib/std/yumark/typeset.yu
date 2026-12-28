@@ -929,7 +929,18 @@ my joined_arrow(f: metrics, level: int, a: str, b: str) =
     my pt = tex_points f.design: maximum 0: level-1
     my overlap = std::int::div(scaled (em_at f level) (tex_quad pt) + 3, 6)
     beside left (0-overlap) right
+// mathtools centers an ordinary colon on the math axis, then joins
+// it to the equals sign with a -1.2mu kern. Keep one relation atom.
+my definition_sign(f: metrics, level: int, reverse: bool) =
+    my size = em_at f level
+    my pt = tex_points f.design: maximum 0: level-1
+    my overlap = std::int::div(scaled size (tex_quad pt) + 7, 15)
+    my colon = recenter(metric f size 0, token f level "mo" ":")
+    my equal = token f level "mo" "="
+    if reverse: beside equal (0-overlap) colon else: beside colon (0-overlap) equal
 my tex_relation(f: metrics, level: int, tag: str, s: str) = case s:
+    "≔" -> if f.alphabet == "newtx": token f level tag s else: definition_sign f level false
+    "≕" -> if f.alphabet == "newtx": token f level tag s else: definition_sign f level true
     "⟶" -> joined_arrow f level "−" "→"
     "⟵" -> joined_arrow f level "←" "−"
     "⟷" -> joined_arrow f level "←" "→"
@@ -2017,18 +2028,26 @@ my flexible_pair(words: list str, i: int, count: int, inline: bool) =
         $right
 // In an ordinary TeX norm, the final script belongs to the closing
 // bar. The top-level binary operators in the body remain breakable.
-// Scan only short atoms and their scripts. A nested pair, fraction or
-// other potentially tall material needs the usual fence measurement.
+// A function adds a row around the pair, and a math argument can add
+// one around the body. Unwrap them only if they enclose exactly these
+// spans. A nested pair or tall material needs ordinary fence sizing.
 my flexible_norm(words: list str, i: int, count: int) =
     my $right = 0
-    if i+8 < count and words[i] == "mrow>" and words[i+1] == "mo>‖" and words[i+2] == "/mo>":
+    my outer = i+1 < count and words[i+1] == "mrow>"
+    my left = if outer: i+2 else: i+1
+    my inner = left+2 < count and words[left+2] == "mrow>"
+    if left+7 < count and words[i] == "mrow>" and (words[left] == "mo>‖" or words[left] == "mo>|") and words[left+1] == "/mo>":
+        my begin = if inner: left+3 else: left+2
         my $elastic = false
         my $script = false
-        for j in (i+3)..<count:
+        for j in begin..<count:
             my w = words[j]
-            if w == "mo>‖":
-                if not $script and $elastic and j+2 < count and words[j+1] == "/mo>" and words[j+2] == "/mrow>": &right = j
+            if not $script and w == (if inner: "/mrow>" else: words[left]):
+                my end = if inner: j+1 else: j
+                if $elastic and end+2 < count and words[end] == words[left] and words[end+1] == "/mo>" and words[end+2] == "/mrow>":
+                    if not outer or (end+3 < count and words[end+3] == "/mrow>"): &right = end
                 last
+            if w == "mo>‖" or w == "mo>|": last
             if w.starts_with "mi>" or w.starts_with "mn>" or w == "/mi>" or w == "/mn>" or w == "/mo>": next
             if w == "msub>" or w == "msup>" or w == "msubsup>":
                 if $script: last
@@ -2043,11 +2062,12 @@ my flexible_norm(words: list str, i: int, count: int) =
                 [_,text] -> tex_atom: operator_glyph text
                 _ -> ""
             if atom == "bin" or atom == "rel":
+                if j == begin: last
                 if not $script: &elastic = true
             else if not (atom == "ord" or atom == "punct"): last
-    $right
+    ($right,outer,inner)
 my row_delimiter(f: metrics, level, word: str) =
-    my text = if word == "mo>(": "(" else if word == "mo>)": ")" else if word == "mo>[": "[" else if word == "mo>‖": "‖" else: "]"
+    my text = if word == "mo>(": "(" else if word == "mo>)": ")" else if word == "mo>[": "[" else if word == "mo>‖": "‖" else if word == "mo>|": "|" else: "]"
     my size = em_at f level
     my b = fence_box f size text 0 (metric f size 0) false
     frame {tag:"mo",level:level,tight:false,a:b,b:empty,c:empty,atom:atom_class text,mark:"fixed",cols:0,rows:0}
@@ -2078,7 +2098,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my adjust = wrap and f.tex and (f.alphabet == "" or is_ams f.alphabet)
     my $left = 0
     my $right = 0
-    my $norm = false
+    my $outer_row = false
+    my $inner_row = false
     my $script = ""
     my words = m.mathml.split "<"
     my count = builtin::length words
@@ -2095,9 +2116,8 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         &skip = false
         if skip or word.len == 0: next
         if $right > 0:
-            if i == $right+2: next
-            if not $norm and (i == $left+2 or i+1 == $right): next
-            if $norm and i+1 == $left: next
+            if i < $left or i == $right+2 or ($outer_row and i == $right+3): next
+            if $inner_row and (i == $left+2 or i+1 == $right): next
             if i == $right and not ($script == ""):
                 my prior = $top
                 &parents = [surrounding {outer:prior,tall:$tall}] + $parents
@@ -2109,12 +2129,13 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             my scripted = word == "msub>" or word == "msup>" or word == "msubsup>"
             if row or (level == 1 and scripted):
                 my start = if row: i else: i+1
-                my bar_end = if level == 1: flexible_norm words start count else: 0
+                my (bar_end,extra,argument) = if level == 1: flexible_norm words start count else: (0,false,false)
                 my end = if bar_end > 0 or not row: bar_end else: flexible_pair words i count (level == 1)
                 if end > 0:
-                    &left = start+1
+                    &left = if bar_end > 0 and extra: start+2 else: start+1
                     &right = end
-                    &norm = bar_end > 0
+                    &outer_row = bar_end > 0 and extra
+                    &inner_row = bar_end == 0 or argument
                     &script = if row: "" else: word
                     next
         my units = case word:
