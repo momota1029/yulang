@@ -3,6 +3,8 @@
 //! prevdepth, hence the following line starts at its natural height.
 //! The first line of each sheet uses topskip. No painted page translations.
 use super::super::columns::Region;
+#[cfg(feature = "layout-trace")]
+use super::super::layout_trace;
 use super::super::tex_cost::page_cost;
 use super::super::{runs::Shaped, typeset};
 use super::PT;
@@ -1225,6 +1227,12 @@ impl PageStyle {
         if self.columns {
             return self.column_regions(rows, ps, capacity);
         }
+        #[cfg(feature = "layout-trace")]
+        if layout_trace::japanese() {
+            layout_trace::record_js(
+                serde_json::json!({"kind": "page-search", "method": "jsclasses"}),
+            );
+        }
         breaks.push(rows.len());
         let mut start = 0;
         let mut lines = Vec::new();
@@ -1482,6 +1490,20 @@ impl PageStyle {
                     // the final material to the page builder with its
                     // shrink intact for the paragraph or heading after it.
                     let in_table = rows[at].table.as_ref().is_some_and(|t| t.long);
+                    #[cfg(feature = "layout-trace")]
+                    if layout_trace::japanese() {
+                        let bp = |n: u64| n as f64 / 1000.;
+                        let r = &rows[at];
+                        layout_trace::record_js(serde_json::json!({
+                            "kind": "candidate", "page": lines.len() + 1, "first": start, "end": end,
+                            "paragraph": r.paragraph, "role": format!("{:?}", ps[r.paragraph].composition.role),
+                            "start": r.glyphs.start, "stop": r.glyphs.end,
+                            "up": bp(r.up), "down": bp(r.down), "baseline": bp(first + r.baseline - a.baseline),
+                            "total": bp(used(end)), "goal": bp(capacity), "stretch": bp(stretch),
+                            "shrink": bp(elastic), "minus": bp(skip),
+                            "locked": end < stop && rows[end].locked,
+                        }));
+                    }
                     if used(end) > capacity + if in_table { 0 } else { elastic } {
                         break;
                     }
@@ -1675,6 +1697,13 @@ impl PageStyle {
                         let after_label = used(end) + depth + mp(0.5 * self.cv);
                         cost = cost.min(page_cost(after_label, capacity, stretch, elastic, 0));
                     }
+                    #[cfg(feature = "layout-trace")]
+                    if layout_trace::japanese() {
+                        layout_trace::record_js(serde_json::json!({
+                            "kind": "cost", "page": lines.len() + 1, "end": end,
+                            "penalty": penalty, "cost": cost,
+                        }));
+                    }
                     if cost <= best {
                         last = end;
                         best = cost;
@@ -1686,6 +1715,16 @@ impl PageStyle {
                 }
                 let need = (used(last) + break_depth).saturating_sub(capacity);
                 let insertion_shrink = if has_notes(last) { foot_shrink } else { 0 };
+                #[cfg(feature = "layout-trace")]
+                if layout_trace::japanese() {
+                    let elastic = spare[..last - start].iter().sum::<u64>() + insertion_shrink;
+                    layout_trace::record_js(serde_json::json!({
+                        "kind": "chosen", "page": lines.len() + 1, "first": start, "end": last,
+                        "total": (used(last) + break_depth) as f64 / 1000.,
+                        "shrink": elastic as f64 / 1000., "need": need as f64 / 1000.,
+                        "ratio": if elastic == 0 { 0. } else { -(need as f64 / elastic as f64) },
+                    }));
+                }
                 let mut first_fill = 0;
                 let fills = (start..last)
                     .filter(|&i| {

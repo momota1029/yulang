@@ -14,6 +14,15 @@ pub(super) fn record(value: Value) {
     let _ = writeln!(std::io::stderr().lock(), "YUMARK_AMS {value}");
 }
 
+pub(super) fn japanese() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("YUMARK_TRACE_JS").is_some_and(|v| v == "1"))
+}
+
+pub(super) fn record_js(value: Value) {
+    let _ = writeln!(std::io::stderr().lock(), "YUMARK_JS {value}");
+}
+
 // Keep one page of diagnostics until its winner is known. A failed
 // search or a later pass for page references starts a fresh trace.
 pub(super) struct PageSearch {

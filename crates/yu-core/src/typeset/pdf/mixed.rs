@@ -1569,6 +1569,14 @@ pub fn layout_book_deferred<T: BookTarget>(
                 };
                 let edge = Point::from_xy(origin + row_width as f32 * geo.scale, y);
                 #[cfg(feature = "layout-trace")]
+                if book.composition.is_some() && layout_trace::japanese() {
+                    layout_trace::record_js(serde_json::json!({
+                        "kind": "row", "page": index + 1, "line": line + 1,
+                        "paragraph": row.paragraph, "start": row.glyphs.start, "end": end,
+                        "x": x(row.glyphs.start), "y": y, "right": x(end), "locked": row.locked,
+                    }));
+                }
+                #[cfg(feature = "layout-trace")]
                 if book.style == book::PageStyle::AmsArticle && layout_trace::enabled() {
                     layout_trace::record(serde_json::json!({
                         "kind": "row", "page": index + 1, "line": line + 1, "paragraph": row.paragraph,

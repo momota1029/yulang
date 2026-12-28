@@ -205,6 +205,20 @@ YUMARK_FONTS=/path/to/fonts YULANG=target/debug/yulang python3 -B tools/check-yu
 正規化では大文字小文字を区別せず、句読点、空白、数式記号等を除く。図や罫線の比較は含まない。
 行の対応が崩れたときはその行を位置の分母から外し、`matching` と `lines` の差に計上する。
 
+### 和文のページ内の伸縮を調べる
+
+同じ計測用ビルドで、一段組の `jsarticle` などの改ページ候補を調べられる。
+
+```sh
+YUMARK_TRACE_JS=1 target/debug/yulang paper.yu -o paper.pdf 2>layout.log
+```
+
+標準エラーの `YUMARK_JS ` に続く JSON を使う。ページ参照の解決などで複数回組み直した場合は、
+最後の `page-search` 以降を見る。`candidate` は各行までの高さ `total`、その直前の空きの縮み量の上限 `minus`、
+ページでの上限の累計 `shrink` を PDF ポイントで記録する。`cost` は通常の改ページ候補のペナルティと評価値、
+`chosen` は採用した範囲と必要な縮み `need`、縮める割合 `ratio`（負）を示す。
+実際に描いた行の位置は `row` の `x` と `y` で照合する。ログには本文を記録しない。
+
 ## 取り込みと編集
 
 `yumark_canvas --tex-document` は標準入力から JSON を 1 行受け取り、変換結果の `source` と元の範囲を記録した `map` を返す。使い方は [移行の検査](../check-yumark-migration.py) を参照。例えば次の式は、行列のセル、分数の引数、分子内のコンマを別々に保持する。
