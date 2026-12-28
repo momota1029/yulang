@@ -82,6 +82,29 @@ Yumark 式の一段組は最小ページ数を維持し、100 を一行分の余
 
 `amsart(leading=15, indent=0, ragged_bottom=true, manuscript::get())` のように、
 変更した項目だけを指定できる。1 TeX pt は 1/72.27 インチ、1 PDF ポイント（bp）は 1/72 インチ。
+
+### 欧文の行端と字幅を調整する
+
+`amsart(microtype=true, manuscript::get())` で、句読点などを行端から少し出す処理と
+欧文の字幅の微調整を有効にする。どちらも既定はオフ。TeX 式の行分割では
+各行の候補を比べる段階からこの余裕を考慮し、決まった行の字幅を千分の一刻みで
+最大 ±2% 調整する。数式の箱と等幅のコードは伸縮させない。
+
+| 有効にする処理 | 設定 | 再出力する LaTeX |
+| --- | --- | --- |
+| 両方 | `microtype=true` | `\usepackage{microtype}` |
+| 行端のみ | `protrusion=true` | `\usepackage[expansion=false]{microtype}` |
+| 字幅のみ | `expansion=true` | `\usepackage[protrusion=false]{microtype}` |
+
+各機能を個別に指定したときはその値が優先される。例えば
+`microtype=true, expansion=false` は行端だけを調整する。
+`line_breaks="yumark"` を選ぶと、ネイティブ出力には Yumark の行分割を使う。
+TeX への書き出しでは組版の設定を維持する。
+任意のフォント用に書かれた設定ファイルや文中での局所的な切り替えには対応しない。
+
+行端の表を再生成するには、pdfLaTeX、Latin Modern と microtype がある環境で
+`python3 -B tools/tex-layout/protrusion.py` を実行する。固定した測定用の原稿を使う。
+通常の組版には TeX を必要としない。
 LaTeX 出力では `\linespread`、`\parindent`、`\brokenpenalty`、`\raggedbottom`、
 `\emergencystretch` などで表現する。行とページの探索方法は Yumark 側の設定で、
 書き出したファイルでは TeX エンジンが改行と改ページを決める。

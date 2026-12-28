@@ -2,7 +2,7 @@
 //! by tabs so fixed titles and folio decorations preserve spaces.
 use yu_core::typeset::pdf::{
     Settings,
-    mixed::book::{Book, BreakAlgorithm, BreakPolicy, Folio, Head, TextFrame},
+    mixed::book::{Book, BreakAlgorithm, BreakPolicy, Folio, Head, Microtype, TextFrame},
 };
 
 pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
@@ -95,6 +95,7 @@ pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
                 .and_then(|s| s.parse().ok())
                 .filter(|n| (0.0..=14400.).contains(n))
                 .ok_or("invalid emergency stretch")?,
+            microtype: Microtype::parse(numbers.next())?,
         });
     } else if mode.is_some() {
         return Err("unknown paper measure");
@@ -137,6 +138,7 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
             broken_penalty: 0,
             ragged_bottom: true,
             emergency_stretch: 1.5,
+            microtype: Microtype::default(),
         })
     );
     assert_eq!(
@@ -147,7 +149,22 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
         let book = read(&format!(" breaks yumark tex {n} false 0")).unwrap();
         assert_eq!(book.breaks.unwrap().broken_penalty, n);
     }
+    for (mode, protrusion, expansion) in [
+        ("microtype", true, true),
+        ("protrusion", true, false),
+        ("expansion", false, true),
+    ] {
+        let book = read(&format!(" breaks tex tex 10000 false 0 {mode}")).unwrap();
+        assert_eq!(
+            book.breaks.unwrap().microtype,
+            Microtype {
+                protrusion,
+                expansion
+            }
+        );
+    }
     for invalid in [
+        " breaks tex tex 10000 false 0 microtype expansion",
         " breaks tex tex 10001 false 0",
         " breaks tex tex -10000 false 0",
         " breaks tex tex 99.1 false 0",

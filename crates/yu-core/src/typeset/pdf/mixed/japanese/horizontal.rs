@@ -5,6 +5,7 @@
 //! type 2 (comma) can shrink before a letter; type 4 (full stop) cannot.
 //! Keep the shared shaper's clusters and legal break points.
 mod identifiers;
+mod optical;
 pub(super) mod optimum;
 
 use super::super::{Glyphs, Hyphenation, KrillaGlyph, glue::english, spacing::western, typeset};
@@ -343,6 +344,7 @@ struct Pass {
 fn choose(
     points: &[Boundary],
     metrics: &[Metric],
+    optics: &optical::Optics,
     first: u32,
     width: u32,
     correction: f64,
@@ -394,6 +396,9 @@ fn choose(
             let mut total = metrics[b - 1].sum - start;
             total.width -= points[j].trim;
             let slack = available - total.width;
+            let slack = optics
+                .line(a, &points[j])
+                .map_or(slack, |m| m.shortfall(slack));
             let overflow = -slack - total.shrink;
             if overflow > 0.001 {
                 // TeX's artificial demerits when the last active break
@@ -545,6 +550,8 @@ pub(in super::super) fn layout(
     width: u32,
     scale: f32,
     emergency_stretch: f32,
+    microtype: super::super::book::Microtype,
+    adjustments: &mut Vec<(f32, i8)>,
 ) -> Option<typeset::Paragraph> {
     // The caller also selects this search for a plain article with
     // TeX line breaks. Keep its own body font and paragraph style.
@@ -707,6 +714,23 @@ pub(in super::super) fn layout(
                     return None;
                 }
                 after.width = f64::from(glue.width) * unit * 0.001;
+                // The abstract starts with a fixed label. microtype's
+                // list patch protrudes the first word into the label
+                // separator, leaving the label itself at its own origin.
+                if microtype.protrusion
+                    && p.article_skip == super::super::ArticleSkip::Abstract
+                    && k == 0
+                    && let Some(next) = g.items.get(i + 1)
+                    && let Some(run) = p.runs.get(owners[i + 1])
+                    && run.content == Content::Text
+                    && let Some(face) = super::super::latin::metric_face(p, run.face)
+                {
+                    let em = em(i + 1);
+                    let text = &p.text[next.text_range.clone()];
+                    let [left, ..] =
+                        super::super::latin::protrusion(face, text, em * f64::from(scale));
+                    after.width = (after.width - em * f64::from(left) / 10_000.).max(0.);
+                }
                 if let Some((end, sep)) = p.composition.term_end
                     && end == item.text_range.start
                     && let Some(item) = &p.composition.item
@@ -1072,6 +1096,15 @@ pub(in super::super) fn layout(
     // Both margins and the sheet's outer width were rounded down for
     // the integral placement grid. Use the original measure for breaks.
     let correction = p.slide_width_correction(width, scale);
+    // The byline begins with centring glue. The abstract's label is
+    // boxed. Neither exposes a character at the first left margin.
+    let inset = first < width
+        || p.article_title
+        || matches!(
+            p.article_skip,
+            super::super::ArticleSkip::Author | super::super::ArticleSkip::Abstract
+        );
+    let optics = optical::Optics::new(microtype, p, g, owners, &metrics, &em, scale, inset);
     // LaTeX first tries a paragraph at pretolerance, then at tolerance.
     // Paying a relation penalty can be necessary to stay in the first
     // pass. A loose line from a later pass must not beat that solution.
@@ -1134,6 +1167,7 @@ pub(in super::super) fn layout(
         choose(
             &points,
             &metrics,
+            &optics,
             first,
             width,
             correction,
@@ -1156,6 +1190,17 @@ pub(in super::super) fn layout(
         let part = &points[next];
         let start = points[i].byte;
         let room = if i == 0 { first } else { width };
+        let (ratio, columns, expansion) = if let Some(line) = optics.line(points[i].end, part) {
+            let a = points[i].end;
+            let mut total = metrics[part.visible - 1].sum - (metrics[a].sum - metrics[a].after);
+            total.width -= part.trim;
+            let fill = part.hard || next + 1 == points.len() || !justify;
+            let (left, amount, glue, used) = line.pack(total, f64::from(room) + correction, fill);
+            adjustments.push((left, amount));
+            (glue, used.round().clamp(0., f64::from(room)) as u32, amount)
+        } else {
+            (ratio, columns, 0)
+        };
         #[cfg(feature = "layout-trace")]
         if p.article_ink && super::super::layout_trace::enabled() {
             let a = points[i].end;
@@ -1181,6 +1226,7 @@ pub(in super::super) fn layout(
                 "natural": bp(total.width - part.trim), "target": bp(f64::from(room) + correction),
                 "stretch": bp(total.stretch), "shrink": bp(total.shrink),
                 "ratio": ratio, "hyphenated": part.hyphenated, "clusters": clusters,
+                "expansion": expansion, "protrusion": adjustments.last().map_or(0., |m| bp(f64::from(m.0))),
             }));
         }
         let first_fill = fills.partition_point(|&k| k < points[i].end);
@@ -1208,7 +1254,7 @@ pub(in super::super) fn layout(
         });
         for k in points[i].end..points[next].end {
             let m = &metrics[k];
-            let mut advance = m.after.at(ratio);
+            let mut advance = m.after.at(ratio) + optics.extra(k, expansion);
             if k + 1 < points[next].visible {
                 let gap = metrics[k + 1].before.at(ratio);
                 if gap > 0. && ends.peek().is_some() {

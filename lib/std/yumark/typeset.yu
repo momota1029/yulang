@@ -2748,11 +2748,12 @@ pub struct page_format {width:float,height:float,inner:float,outer:float,top:flo
 pub fixed_head text = "fixed " + text
 // Resolve the two algorithms at the document boundary. Neither
 // switches the document class, its fonts, or the export structure.
-pub struct break_policy {line_breaks:str,page_breaks:str,broken_penalty:int,ragged_bottom:bool,emergency_stretch:float}
+pub struct break_policy {line_breaks:str,page_breaks:str,broken_penalty:int,ragged_bottom:bool,emergency_stretch:float,optical:str}
 pub breaking({
     line_breaks = "auto", page_breaks = "auto", hyphen_pages = false,
     broken_penalty = if hyphen_pages: 0 else: 10000,
-    ragged_bottom = false, emergency_stretch = 0.0
+    ragged_bottom = false, emergency_stretch = 0.0,
+    protrusion = false, expansion = false
 }, layout: str) =
     if not (layout == "tex" or layout == "yumark"): builtin::abort "layout must be tex or yumark"
     if broken_penalty < -9999 or broken_penalty > 10000: builtin::abort "broken_penalty outside -9999..10000"
@@ -2761,10 +2762,13 @@ pub breaking({
         if name == "auto": layout
         else if name == "tex" or name == "yumark": name
         else: builtin::abort "line_breaks and page_breaks must be auto, tex or yumark"
-    break_policy {line_breaks:resolve line_breaks,page_breaks:resolve page_breaks,broken_penalty,ragged_bottom,emergency_stretch}
+    my optical = if protrusion: (if expansion: " microtype" else: " protrusion")
+        else if expansion: " expansion"
+        else: ""
+    break_policy {line_breaks:resolve line_breaks,page_breaks:resolve page_breaks,broken_penalty,ragged_bottom,emergency_stretch,optical}
 my breaking_text(policy: opt break_policy) = case policy:
     nil -> ""
-    just p -> " breaks " + p.line_breaks + " " + p.page_breaks + " " + p.broken_penalty.show + " " + p.ragged_bottom.show + " " + p.emergency_stretch.show
+    just p -> " breaks " + p.line_breaks + " " + p.page_breaks + " " + p.broken_penalty.show + " " + p.ragged_bottom.show + " " + p.emergency_stretch.show + p.optical
 my page_text(s: str) = {
     my (bad,_,_) = builtin::str_partition s "\t"
     if bad: builtin::abort "tab in page setting"

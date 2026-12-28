@@ -3,6 +3,7 @@
 //! A glyph's ink often extends a little below its TeX baseline. Using its
 //! bounding box as the line depth moves a vertically centred frame.
 use super::{Error, Glyphs, Paragraph};
+mod protrusion;
 mod widths;
 const EM: f64 = 1_048_576.;
 
@@ -93,7 +94,7 @@ pub(super) fn marker_width(face: usize, text: &str) -> Option<f32> {
 
 // Optional font families may be omitted independently. Translate only known
 // slots so IPA, Beamer and symbol fonts never pick up a cmti metric.
-fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {
+pub(super) fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {
     if p.article_ink {
         let [five, six, bold] = p.article_designs;
         if Some(slot) == five {
@@ -117,6 +118,37 @@ fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {
     }
     let index = slot.checked_sub(p.composition.italic?)?;
     (index < 5).then_some(17 + index)
+}
+
+pub(super) fn expandable(face: usize) -> bool {
+    !(MONO..SMALL_ROMAN).contains(&face)
+}
+
+/// In 1/10000 em. Keep the right margin for a discretionary hyphen
+/// separate from the original glyph at the same position.
+pub(super) fn protrusion(face: usize, text: &str, em_bp: f64) -> [i16; 3] {
+    let index = if (em_bp - 10.95 * 72. / 72.27).abs() < 0.002 {
+        match face {
+            2 => 30,
+            3 => 31,
+            5 => 32,
+            20 => 33,
+            24 => 34,
+            _ => face,
+        }
+    } else {
+        face
+    };
+    let margins = &protrusion::MARGINS[index - 2];
+    let [left, right] = code(face, text).map_or([0, 0], |c| margins[column(c)]);
+    [left, right, margins[column(b'-')][1]]
+}
+
+#[test]
+fn protrusion_uses_the_requested_size_of_a_shared_design() {
+    let pt = 72. / 72.27;
+    assert_eq!(protrusion(2, "A", 10. * pt)[1], 380);
+    assert_eq!(protrusion(2, "A", 10.95 * pt)[1], 370);
 }
 
 /// The folio and running title are shaped as labels, outside a paragraph.

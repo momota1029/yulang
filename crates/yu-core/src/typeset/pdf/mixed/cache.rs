@@ -79,6 +79,7 @@ struct Measure {
     // Page-only settings may change without changing a single line.
     lines: super::book::BreakAlgorithm,
     emergency_stretch: f32,
+    microtype: super::book::Microtype,
     columns: u32,
     list_inset: u32,
     size: f32,
@@ -109,6 +110,7 @@ impl Pass<'_> {
         let measure = Measure {
             lines: geo.breaks.lines,
             emergency_stretch: geo.breaks.emergency_stretch,
+            microtype: geo.breaks.microtype,
             columns: geo.width.get(),
             list_inset: marker.map_or(0, |m| m.inset),
             size: geo.settings.size,

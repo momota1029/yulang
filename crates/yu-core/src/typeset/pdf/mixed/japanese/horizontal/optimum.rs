@@ -143,6 +143,8 @@ mod tests {
             room,
             1.,
             0.,
+            Default::default(),
+            &mut Vec::new(),
         )
         .unwrap();
         (rows.lines.iter().map(|l| l.visible_end).collect(), g.ends)

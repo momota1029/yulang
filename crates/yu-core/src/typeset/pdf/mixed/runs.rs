@@ -691,6 +691,7 @@ pub(super) fn reflow<'a>(
             "first": first as f32 * geo.scale, "width": text_width as f32 * geo.scale,
         }));
     }
+    let mut adjustments = Vec::new();
     let horizontal = if (area.is_none() || p.slide_format.is_some())
         && (marker.is_none() || tex_lines && p.article_list.is_some())
         && !p.display_math
@@ -711,6 +712,8 @@ pub(super) fn reflow<'a>(
             geo.breaks.emergency_stretch
                 * geo.settings.size
                 * if p.article_ink { 72. / 72.27 } else { 1. },
+            geo.breaks.microtype,
+            &mut adjustments,
         )
     } else {
         None
@@ -962,6 +965,8 @@ pub(super) fn reflow<'a>(
                     Alignment::Right => slack,
                 }
             };
+        let (left, expansion) = adjustments.get(line_no).copied().unwrap_or_default();
+        let inset = inset - left;
         if line_no == 0 {
             shaped.edges[0] = inset / base as f32;
         }
@@ -1017,6 +1022,7 @@ pub(super) fn reflow<'a>(
                 0
             },
             inset,
+            expansion,
             right: false,
             // Bind only the two lines of the broken word. A manual
             // page break opens a paragraph and never reaches this case.

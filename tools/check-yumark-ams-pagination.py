@@ -264,6 +264,34 @@ def list_article(tex, yu, custom):
     return tex, yu
 
 
+def optical_spacing(tex, yu, mode):
+    # Long lines exercise expansion in both directions. A sentence
+    # boundary and the pair Tw distinguish Latin Modern from CM.
+    options = {"microtype": "", "protrusion": "[expansion=false]",
+               "expansion": "[protrusion=false]"}
+    package = r"\usepackage" + options[mode] + "{microtype}\n"
+    tex = tex.replace(r"\title", package + r"\title")
+    yu = yu.replace("amsart(", f"amsart({mode}=true, ")
+    paragraphs = ["""A sequence of continuous maps may retain a remarkable property. Under
+a sufficiently small change of the initial data, the associated family of
+distributions can become difficult to distinguish. We approximate each
+space by a finite collection of intervals and apply the construction
+again. This procedure gives an explicit estimate for the relative error.""",
+"""The following theorem gives a general framework for approximation
+and convergence of probability measures. The calculation of the second
+moment is elementary, but it requires some care at the boundary. In this
+example the measure is supported on a compact subset of the real line.
+For another application, consider a collection of smaller intervals on
+which the functions take their largest values.""",
+"""We first choose a partition and compare the images. All estimates are
+uniform, including the one at the right endpoint of the interval. Two
+consecutive terms differ by at most the length of the corresponding arc.
+A suitable value of the constant is independent of the endpoints, and the
+exceptional set can be chosen to have arbitrarily small measure."""]
+    body = "\n\n".join(" ".join(p.split()) for p in paragraphs) + "\n"
+    return tex + body, yu + body
+
+
 def coauthors(tex, yu):
     # The last 'and' stays with its name. A marked affiliation belongs
     # only to the title block. Short forms share a single running head.
@@ -449,7 +477,7 @@ def proof_marks(root, file):
 
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
           inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
-          multiline=False, quoted=False, authors=False):
+          multiline=False, quoted=False, authors=False, spacing=None):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -474,6 +502,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         tex, yu = quotes(tex, yu)
     if authors:
         tex, yu = coauthors(tex, yu)
+    if spacing:
+        tex, yu = optical_spacing(tex, yu, spacing)
     if multiline:
         # Importers may retain blank lines in a scoped declaration. An
         # explicit line break in the same role should behave identically.
@@ -534,8 +564,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             expected = 480
         if literals:
             expected = 270
-        if multiline or quoted or authors:
-            expected = 475 if quoted else 250 if authors else 100
+        if multiline or quoted or authors or spacing:
+            expected = 990 if spacing else 475 if quoted else 250 if authors else 100
             run(root, yulang, "article.yu", "-o", "returned.tex")
             if authors:
                 source = (root / "returned.tex").read_text(encoding="utf8")
@@ -598,6 +628,9 @@ if __name__ == "__main__":
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
         for size in range(8, 13):
+            for mode in ("microtype", "expansion", "protrusion"):
+                with tempfile.TemporaryDirectory() as tmp:
+                    check(Path(tmp), Path(path).resolve(), 0, spacing=mode, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 1, multiline=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:

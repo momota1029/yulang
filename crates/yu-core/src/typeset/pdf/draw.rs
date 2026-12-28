@@ -203,6 +203,7 @@ pub(super) fn margin_label(
     .paint(
         &mut super::mixed::output::PdfPage {
             surface,
+            unscaled: Vec::new(),
             fonts: std::slice::from_ref(font),
             annotations: &mut vec![],
             object: &mut |_, _, _, _, _, _| unreachable!(),

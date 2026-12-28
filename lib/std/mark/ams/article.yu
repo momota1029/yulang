@@ -133,7 +133,8 @@ pub amsart({
     size=10, paper = "letter", margin=0.0, equations = "document", tags = "left",
     layout = "tex", line_breaks = "auto", page_breaks = "auto", hyphen_pages=false,
     broken_penalty = if hyphen_pages: 0 else: 10000,
-    leading=0.0, indent=12, ragged_bottom=false, emergency_stretch=0.0
+    leading=0.0, indent=12, ragged_bottom=false, emergency_stretch=0.0,
+    microtype=false, protrusion = microtype, expansion = microtype
 }, manuscript) =
     if not (equations == "document" or equations == "section"): builtin::abort "amsart equations must be document or section"
     if not (tags == "left" or tags == "right"): builtin::abort "amsart tags must be left or right"
@@ -144,7 +145,8 @@ pub amsart({
     if margin < 0.0 or margin > 80.0: builtin::abort "amsart margin outside 0..80 mm"
     my policy = breaking(
         line_breaks=line_breaks, page_breaks=page_breaks, broken_penalty=broken_penalty,
-        ragged_bottom=ragged_bottom, emergency_stretch=emergency_stretch, layout
+        ragged_bottom=ragged_bottom, emergency_stretch=emergency_stretch,
+        protrusion=protrusion, expansion=expansion, layout
     )
     my pitch = if leading == 0.0: size+2.0 else: leading
     if pitch < size+2.0 or pitch > 96.0: builtin::abort "amsart leading must be 0 or size+2..96 pt"
@@ -172,7 +174,7 @@ pub amsart({
         if editor_latex:
             my class = size.show+" "+paper+" "+margin.show+" "+equations+" "+tags
             my spacing = pitch.show+" "+indent.show+" "+policy.broken_penalty.show+" "+ragged_bottom.show+" "+emergency_stretch.show
-            class+" "+spacing
+            class+" "+spacing+policy.optical
         else: ""
     grid_output("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,nearest pitch,continuous,left_tags,options,"",measure)
 pub write_article manuscript = amsart {} manuscript

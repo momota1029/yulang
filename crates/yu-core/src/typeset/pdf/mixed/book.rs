@@ -39,6 +39,35 @@ pub enum BreakAlgorithm {
     Tex,
 }
 
+/// Optical margin adjustment and text expansion are independent. Old
+/// print streams have neither. Math boxes keep their own dimensions.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Microtype {
+    pub protrusion: bool,
+    pub expansion: bool,
+}
+
+impl Microtype {
+    pub fn parse(field: Option<&str>) -> Result<Self, &'static str> {
+        match field {
+            None => Ok(Self::default()),
+            Some("microtype") => Ok(Self {
+                protrusion: true,
+                expansion: true,
+            }),
+            Some("protrusion") => Ok(Self {
+                protrusion: true,
+                expansion: false,
+            }),
+            Some("expansion") => Ok(Self {
+                protrusion: false,
+                expansion: true,
+            }),
+            _ => Err("invalid optical spacing mode"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BreakPolicy {
     pub lines: BreakAlgorithm,
@@ -49,6 +78,7 @@ pub struct BreakPolicy {
     pub ragged_bottom: bool,
     /// Extra stretch available on the emergency line-breaking pass, in em.
     pub emergency_stretch: f32,
+    pub microtype: Microtype,
 }
 
 impl Default for BreakPolicy {
@@ -68,6 +98,10 @@ impl BreakPolicy {
         broken_penalty: 10_000,
         ragged_bottom: false,
         emergency_stretch: 0.,
+        microtype: Microtype {
+            protrusion: false,
+            expansion: false,
+        },
     };
 
     /// The first version of the paper and LaTeX streams used booleans.

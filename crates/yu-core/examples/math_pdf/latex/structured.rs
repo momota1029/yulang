@@ -24,6 +24,7 @@ pub(super) struct Ams {
     broken_penalty: i32,
     ragged_bottom: bool,
     emergency_stretch: f64,
+    microtype: yu_core::typeset::pdf::mixed::book::Microtype,
     sections: bool,
     maketitle: bool,
     credits: String,
@@ -40,6 +41,11 @@ impl Ams {
             .ok()
             .filter(|n| (8..=12).contains(n))
             .ok_or("invalid AMS type size")?;
+        let (settings, field) = match settings {
+            [rest @ .., mode] if rest.len() == 5 => (rest, Some(*mode)),
+            _ => (settings, None),
+        };
+        let microtype = yu_core::typeset::pdf::mixed::book::Microtype::parse(field)?;
         let (leading, indent, broken_penalty, ragged_bottom, emergency_stretch) = match settings {
             [] => (f64::from(size + 2), 12, 10_000, false, 2.),
             [pitch, indent, permit, ragged, extra] => (
@@ -99,6 +105,7 @@ impl Ams {
             broken_penalty,
             ragged_bottom,
             emergency_stretch,
+            microtype,
             sections,
             maketitle: false,
             credits: String::new(),
@@ -153,6 +160,14 @@ impl Ams {
                 writeln!(out, "\\usepackage{{{package}}}").unwrap();
             }
         }
+        out.push_str(
+            match (self.microtype.protrusion, self.microtype.expansion) {
+                (true, true) => "\\usepackage{microtype}\n",
+                (true, false) => "\\usepackage[expansion=false]{microtype}\n",
+                (false, true) => "\\usepackage[protrusion=false]{microtype}\n",
+                (false, false) => "",
+            },
+        );
         out.push_str("\\usepackage[hidelinks]{hyperref}\n");
         // Only the last pass of the TeX paragraph breaker uses this glue.
         // A long inline expression can then move to the following line.

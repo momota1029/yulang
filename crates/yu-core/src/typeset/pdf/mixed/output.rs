@@ -143,6 +143,22 @@ pub trait Page {
         size: f32,
         ink: [u8; 3],
     );
+    /// The glyph advances and run origin already include the line's
+    /// expansion. Scale only the ink horizontally, in thousandths. A
+    /// consumer interested only in text positions can ignore this.
+    #[allow(clippy::too_many_arguments)]
+    fn expanded_text(
+        &mut self,
+        at: Point,
+        items: &[KrillaGlyph],
+        face: usize,
+        text: &str,
+        size: f32,
+        ink: [u8; 3],
+        _expansion: i8,
+    ) {
+        self.text(at, items, face, text, size, ink);
+    }
     fn rule(&mut self, x: f32, y: f32, width: f32, height: f32, ink: [u8; 3]) -> Result<(), Error>;
     fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: [u8; 3]);
     fn web_link(&mut self, _rect: Rect, _uri: &str) {}
@@ -183,6 +199,7 @@ impl<F: FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3])> BookTarget for P
         let mut surface = page.surface();
         paint(&mut PdfPage {
             surface: &mut surface,
+            unscaled: Vec::new(),
             fonts: &self.fonts,
             annotations: &mut annotations,
             object: &mut self.object,
@@ -202,6 +219,7 @@ impl<F: FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3])> BookTarget for P
 
 pub(in super::super) struct PdfPage<'a, 'p> {
     pub surface: &'a mut Surface<'p>,
+    pub unscaled: Vec<KrillaGlyph>,
     pub fonts: &'a [Font],
     pub annotations: &'a mut Vec<Annotation>,
     pub object: &'a mut dyn FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3]),
@@ -270,12 +288,46 @@ impl Page for PdfPage<'_, '_> {
         size: f32,
         ink: [u8; 3],
     ) {
+        self.expanded_text(at, items, face, text, size, ink, 0);
+    }
+    fn expanded_text(
+        &mut self,
+        at: Point,
+        items: &[KrillaGlyph],
+        face: usize,
+        text: &str,
+        size: f32,
+        ink: [u8; 3],
+        expansion: i8,
+    ) {
         self.surface.set_stroke(None);
         if ink == [0; 3] {
             self.surface.set_fill(Some(Fill::default()));
         } else {
             draw::color(self.surface, ink);
         }
+        let items = if expansion != 0 {
+            let scale = 1. + f32::from(expansion) / 1000.;
+            // The PDF transform also scales the current point. Undo that
+            // part for the advances, retaining the original text ranges.
+            self.surface
+                .push_transform(&krilla::geom::Transform::from_row(
+                    scale,
+                    0.,
+                    0.,
+                    1.,
+                    at.x * (1. - scale),
+                    0.,
+                ));
+            self.unscaled.clear();
+            self.unscaled.extend_from_slice(items);
+            for g in &mut self.unscaled {
+                g.x_advance /= scale;
+            }
+            &self.unscaled[..]
+        } else {
+            items
+        };
         self.surface.draw_glyphs(
             at,
             items,
@@ -284,6 +336,9 @@ impl Page for PdfPage<'_, '_> {
             size,
             text.is_empty(),
         );
+        if expansion != 0 {
+            self.surface.pop();
+        }
     }
     fn rule(&mut self, x: f32, y: f32, width: f32, height: f32, ink: [u8; 3]) -> Result<(), Error> {
         draw::rule(self.surface, x, y, width, height, ink)

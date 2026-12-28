@@ -531,6 +531,7 @@ amsart(margin=76.0, SETTINGmanuscript::get())
             for (i, setting) in [
                 "hyphen_pages=true, ", "", "emergency_stretch=2, ",
                 "line_breaks=\"yumark\", ", "", "page_breaks=\"yumark\", ",
+                "microtype=true, ", "expansion=true, ", "protrusion=true, ", "",
             ].iter().enumerate() {
                 let (view, pdf, hits) = render(&mut live, (i+1) as u64, setting);
                 let (fresh, expected, _) = render(&mut open(), 0, setting);
@@ -540,8 +541,8 @@ amsart(margin=76.0, SETTINGmanuscript::get())
                 if matches!(i, 0 | 1 | 5) {
                     assert!(hits > 0, "lost prepared lines for {setting}");
                 }
-                if i == 0 {
-                    assert!(view["view"] != original["view"]);
+                if i == 0 || i == 6 {
+                    assert!(view["view"] != original["view"], "unchanged layout {setting}");
                 }
             }
         })

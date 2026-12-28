@@ -672,6 +672,8 @@ struct Row {
     locked: bool,
     // Retain the actual break even when the current page penalty is zero.
     divided_word: bool,
+    // Horizontal expansion of eligible Latin text, in thousandths.
+    expansion: i8,
     // Charge this if the page starts here, after a divided word.
     broken_penalty: i32,
     extra: u64,
@@ -2000,6 +2002,14 @@ pub fn layout_book_deferred<T: BookTarget>(
                         while b < end && runs.owners[b] == k {
                             b += 1;
                         }
+                        let expansion = if row.expansion != 0
+                            && run.content == Content::Text
+                            && latin::metric_face(p, run.face).is_some_and(latin::expandable)
+                        {
+                            row.expansion
+                        } else {
+                            0
+                        };
                         if let Content::Grid = run.content {
                             runs.grid.as_ref().ok_or(Error::Geometry)?.paint(
                                 canvas,
@@ -2070,13 +2080,14 @@ pub fn layout_book_deferred<T: BookTarget>(
                                 color,
                             );
                         } else {
-                            canvas.text(
+                            canvas.expanded_text(
                                 Point::from_xy(x(a), y),
                                 &g.items[a..b],
                                 run.face,
                                 &p.text,
                                 size,
                                 color,
+                                expansion,
                             );
                         }
                         // The discretionary mark has no manuscript bytes.
@@ -2085,13 +2096,14 @@ pub fn layout_book_deferred<T: BookTarget>(
                         if b == row.glyphs.end
                             && let Ok(i) = runs.hyphens.binary_search_by_key(&b, |h| h.0)
                         {
-                            canvas.text(
+                            canvas.expanded_text(
                                 Point::from_xy(x(b), y),
                                 std::slice::from_ref(runs.hyphens[i].1.as_ref()),
                                 run.face,
                                 "",
                                 size,
                                 color,
+                                expansion,
                             );
                         }
                         a = b;
@@ -2151,6 +2163,7 @@ mod tests {
             area: None,
             locked: false,
             divided_word: false,
+            expansion: 0,
             broken_penalty: 0,
             extra: 0,
             note_rule: (0, 0),

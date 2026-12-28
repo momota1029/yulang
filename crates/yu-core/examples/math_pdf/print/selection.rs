@@ -80,7 +80,7 @@ impl Edition {
         let mut layer = Line::default();
         for cmd in self.pages.commands_on(page) {
             match cmd {
-                Draw::Text(at, glyphs, _, text, size, _) => layer.text(
+                Draw::Text(at, glyphs, _, text, size, ..) => layer.text(
                     at.x,
                     at.y,
                     *size,
