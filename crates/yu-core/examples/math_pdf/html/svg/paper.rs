@@ -23,7 +23,7 @@ pub(in super::super) fn prepare(cells: &[Formula<'_>]) -> Result<(Palette, Vec<S
     let renderer = Renderer::new(cells)?;
     let faces = super::Faces::new(&renderer);
     let mut needed = BTreeSet::new();
-    let commands = Renderer::commands(cells, &renderer.args, &renderer.bodies)?;
+    let commands = Renderer::commands(cells, &renderer.args, &renderer.metrics, &renderer.bodies)?;
     let measured = (std::slice::from_ref(&renderer.table), Some(&renderer.texts));
     let images = paint(
         cells,
@@ -61,9 +61,13 @@ pub(in super::super) fn prepare(cells: &[Formula<'_>]) -> Result<(Palette, Vec<S
                 .insert(id, (em, path.into_owned()));
         }
     }
+    // The serialized palette still carries a complete string list. Older
+    // readers and later edits use that exact sequence of arguments.
+    let mut args = renderer.args;
+    args.extend(renderer.metrics.iter().map(i32::to_string));
     Ok((
         Palette {
-            args: renderer.args,
+            args,
             slots,
             runs,
             outlines,
@@ -135,7 +139,7 @@ impl Last {
             changed.push(*cell);
         }
         if !changed.is_empty() {
-            let commands = Renderer::layout(&changed, &palette.args)?;
+            let commands = Renderer::layout(&changed, &palette.args, &[])?;
             let images = paint(
                 &changed,
                 &commands,

@@ -165,6 +165,19 @@ say (output_path())"#
     assert_eq!(out, expected);
     assert!(out.starts_with(b"[mock]\n[--flow, , "));
 
+    let mut preview = Vec::new();
+    script
+        .run_preview_with_metrics(
+            &mut preview,
+            65_536,
+            &header,
+            &metrics,
+            |_| unreachable!(),
+            |_, _, _| unreachable!(),
+        )
+        .unwrap();
+    assert_eq!(preview, expected);
+
     out.clear();
     script
         .run_with_print_job(

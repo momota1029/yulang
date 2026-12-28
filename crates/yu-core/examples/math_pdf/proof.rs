@@ -17,7 +17,7 @@ use wasm_bindgen::prelude::*;
 use yu_core::effect::nominal::syntax::SourceFile;
 use yu_core::effect::nominal::syntax::{
     Cause,
-    script::{Host, ManuscriptSession, RunError},
+    script::{ManuscriptSession, RunError},
 };
 use yu_core::typeset::deferred::Evaluate;
 use yu_core::typeset::pdf::{
@@ -97,7 +97,9 @@ pub struct Preview {
     pub(super) lines: LineCache,
     fonts: print::Faces,
     tables: Rc<[measure::Table; 1]>,
+    // Only the header changes when an edit needs new samples or runs.
     arguments: Vec<String>,
+    metrics: Rc<[i32]>,
     math_samples: String,
     editing: bool,
     #[cfg(not(target_arch = "wasm32"))]
@@ -366,9 +368,7 @@ impl Preview {
         if !tables[0].install_script(bytes) {
             return false;
         }
-        self.arguments.truncate(2);
-        self.arguments
-            .extend(tables[0].values().map(|n| n.to_string()));
+        self.metrics = tables[0].values().collect();
         true
     }
 
@@ -412,6 +412,7 @@ impl Preview {
             fonts: self.fonts.clone(),
             tables: self.tables.clone(),
             arguments: self.arguments.clone(),
+            metrics: self.metrics.clone(),
             math_samples: self.math_samples.clone(),
             editing: true,
             #[cfg(not(target_arch = "wasm32"))]
@@ -437,8 +438,8 @@ impl Preview {
             symbols
         };
         let table = measure::table(&math, symbols, true)?;
-        let mut arguments = vec!["--flow".into(), symbols.to_owned()];
-        arguments.extend(table.values().map(|n| n.to_string()));
+        let arguments = vec!["--flow".into(), symbols.to_owned()];
+        let metrics = table.values().collect();
         Ok(Self {
             entry: entry.into(),
             compiler,
@@ -450,6 +451,7 @@ impl Preview {
             },
             tables: Rc::new([table]),
             arguments,
+            metrics,
             math_samples: String::new(),
             editing: false,
             #[cfg(not(target_arch = "wasm32"))]
@@ -551,11 +553,11 @@ impl Preview {
         let mut out = Vec::new();
         let mut location = None;
         let (_, boxes) = script
-            .run_with_resource_diagnostics(
+            .run_preview_with_metrics(
                 &mut out,
                 65_536,
-                Host::Preview,
                 &args,
+                &self.metrics,
                 |name| {
                     files
                         .get(&entry.with_file_name(name))

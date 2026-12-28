@@ -374,6 +374,31 @@ fn a_catalogue_error_describes_only_the_resource_supplied_to_this_render() {
                     range.start,
                     input.find("TITLE").or_else(|| input.find('?')).unwrap()
                 );
+
+                // One valid MATH table, large enough to bypass the one-answer cache.
+                let mut metrics = vec![0; 4097];
+                metrics[18] = 34;
+                metrics[19] = metrics.len() as i32;
+                let mut preview_site = None;
+                let result = script.run_preview_with_metrics(
+                    &mut Vec::new(),
+                    65536,
+                    &["--flow".into(), String::new()],
+                    &metrics,
+                    |path| {
+                        assert_eq!(path, "refs.bib");
+                        reads += 1;
+                        Ok(supplied.clone())
+                    },
+                    |path, source, range| {
+                        assert_eq!(path, "refs.bib");
+                        assert!(Arc::ptr_eq(&supplied, source));
+                        preview_site = Some(range);
+                    },
+                );
+                assert!(matches!(result, Err(RunError::Abort(s)) if s.starts_with("refs.bib:")));
+                assert_eq!(reads, 2);
+                assert_eq!(preview_site, Some(range));
             }
             let result = script.run_with_resource_diagnostics(
                 &mut Vec::new(),

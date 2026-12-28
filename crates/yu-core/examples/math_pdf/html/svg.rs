@@ -16,10 +16,7 @@ use std::{
     fmt::Write,
     fs,
 };
-use yu_core::effect::nominal::syntax::{
-    Prelude,
-    script::{Host, Script},
-};
+use yu_core::effect::nominal::syntax::{Prelude, script::Script};
 
 #[derive(Clone, Copy)]
 pub(super) struct Formula<'a> {
@@ -48,6 +45,7 @@ struct Renderer {
     table: Table,
     texts: Texts,
     args: Vec<String>,
+    metrics: Vec<i32>,
 }
 
 impl Renderer {
@@ -79,7 +77,7 @@ impl Renderer {
             table.install_script(bytes);
         }
         let mut args = vec!["--flow".into(), symbols];
-        args.extend(table.values().map(|n| n.to_string()));
+        let metrics = table.values().collect();
         let bodies = if literals.is_empty() {
             Vec::new()
         } else {
@@ -97,12 +95,14 @@ impl Renderer {
             table,
             texts,
             args,
+            metrics,
         })
     }
 
     fn commands(
         cells: &[Formula<'_>],
         args: &[String],
+        metrics: &[i32],
         bodies: &[Result<Vec<u8>, String>],
     ) -> Result<Vec<u8>, String> {
         for cell in cells {
@@ -114,10 +114,10 @@ impl Renderer {
                     .map_err(Clone::clone)?;
             }
         }
-        Self::layout(cells, args)
+        Self::layout(cells, args, metrics)
     }
 
-    fn layout(cells: &[Formula<'_>], args: &[String]) -> Result<Vec<u8>, String> {
+    fn layout(cells: &[Formula<'_>], args: &[String], metrics: &[i32]) -> Result<Vec<u8>, String> {
         // Share the checked standard program between edits. Only a fixed
         // in-memory resource can be read, even for untrusted formula text.
         thread_local! {
@@ -146,13 +146,20 @@ impl Renderer {
         CELLS.with(|checked| {
             let script = checked.as_ref().map_err(Clone::clone)?;
             script
-                .run_with_resources(&mut commands, 65_536, Host::Preview, args, |key| {
-                    if key == "cells" {
-                        Ok(input.as_str().into())
-                    } else {
-                        Err(format!("unexpected resource {key}"))
-                    }
-                })
+                .run_preview_with_metrics(
+                    &mut commands,
+                    65_536,
+                    args,
+                    metrics,
+                    |key| {
+                        if key == "cells" {
+                            Ok(input.as_str().into())
+                        } else {
+                            Err(format!("unexpected resource {key}"))
+                        }
+                    },
+                    |_, _, _| {},
+                )
                 .map_err(|e| format!("{e:?}"))?;
             Ok::<_, String>(())
         })?;
@@ -160,7 +167,7 @@ impl Renderer {
     }
 
     fn compose(&self, start: usize, cells: &[Formula<'_>]) -> Result<Vec<String>, String> {
-        let commands = Self::commands(cells, &self.args, &self.bodies)?;
+        let commands = Self::commands(cells, &self.args, &self.metrics, &self.bodies)?;
         let tables = std::slice::from_ref(&self.table);
         paint(
             cells,
@@ -362,6 +369,7 @@ fn fixed_program_keeps_each_formula_face_and_point_size() {
             let commands = Renderer::commands(
                 &formulas.cells,
                 &["--html".into()],
+                &[],
                 &[Ok(vec![]), Ok(vec![])],
             )
             .unwrap();
@@ -404,7 +412,11 @@ fn math_spaces_scale_with_script_style_and_keep_their_advance_without_ink() {
                 face: 0,
                 points: 12,
             });
-            let commands = Renderer::commands(&cells, &args, &[]).unwrap();
+            let commands = Renderer::commands(&cells, &args, &[], &[]).unwrap();
+            assert_eq!(
+                commands,
+                Renderer::commands(&cells, &args[..2], &metrics, &[]).unwrap()
+            );
             let mut objects = vec![];
             let (scene, _, _) = Scene::flow_with_objects(
                 std::str::from_utf8(&commands).unwrap(),
@@ -465,7 +477,7 @@ fn nested_highlights_restore_the_outer_weight_then_the_surrounding_math() {
                 points: 10,
             };
             let lines =
-                String::from_utf8(Renderer::commands(&[cell], &args, &[]).unwrap()).unwrap();
+                String::from_utf8(Renderer::commands(&[cell], &args, &[], &[]).unwrap()).unwrap();
             let slots: Vec<_> = lines
                 .lines()
                 .filter_map(|s| s.strip_prefix("sized 0 "))

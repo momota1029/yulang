@@ -321,6 +321,29 @@ impl Script {
         )
     }
 
+    /// The compositor knows the signed words appended to both preview
+    /// argument lists. Keep the same read-only host and source report.
+    #[doc(hidden)]
+    pub fn run_preview_with_metrics(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        args: &[String],
+        metrics: &[i32],
+        resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+        report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
+    ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
+        self.execute(
+            out,
+            depth,
+            Host::Preview,
+            args,
+            resource,
+            report,
+            PrintInputs::Stream(args, metrics),
+        )
+    }
+
     /// Deliver expression results to the same sink as console writes, in
     /// execution order. The preview host keeps replay free of native I/O.
     pub fn run_preview_with_roots<W: io::Write>(
