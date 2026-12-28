@@ -100,7 +100,7 @@ impl Readers {
         for (pos, item) in link.items.all().iter().enumerate() {
             if !matches!(
                 item.kind(),
-                K::BindingStatement | K::OperatorChain | K::PostfixIfExpression
+                K::BindingStatement | K::OperatorChain | K::ForStatement | K::PostfixIfExpression
             ) {
                 continue;
             }

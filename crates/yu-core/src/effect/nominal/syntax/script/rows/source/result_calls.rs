@@ -336,7 +336,7 @@ impl Graph {
                         }
                     }
                 }
-                K::OperatorChain | K::PostfixIfExpression => {
+                K::OperatorChain | K::ForStatement | K::PostfixIfExpression => {
                     src.expr(node, now);
                 }
                 _ => (),

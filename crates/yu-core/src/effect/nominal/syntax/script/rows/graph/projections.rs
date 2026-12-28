@@ -405,10 +405,22 @@ impl Graph {
                 if matches!(
                     selected,
                     Ok(_) | Err(attached::Selection::Missing | attached::Selection::Ambiguous)
-                ) && let Some(b) = exact
-                {
-                    self.retain_input((source, selector.port, item), b);
-                    self.retain_role_key(item, selector, b);
+                ) {
+                    if let Some(inputs) = &mut self.cell_role_inputs
+                        && selector.declaration.is_some()
+                    {
+                        // A closed list instance is keyed on the element.
+                        if selector.unary().is_some() {
+                            inputs.insert(self.lists.get(&source).copied().unwrap_or(source));
+                        } else {
+                            inputs.insert(source);
+                            inputs.insert(selector.port);
+                        }
+                    }
+                    if let Some(b) = exact {
+                        self.retain_input((source, selector.port, item), b);
+                        self.retain_role_key(item, selector, b);
+                    }
                 }
                 match selected {
                     Ok((value, rows)) => {

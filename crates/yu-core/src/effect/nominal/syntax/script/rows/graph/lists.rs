@@ -4,6 +4,13 @@
 use super::*;
 
 impl ItemCenter {
+    pub(in super::super::super) fn scalar_target(&self) -> Option<Base> {
+        match self {
+            Self::Fixed(b) if !b.unit && !b.range => b.scalars.sole_atom(),
+            _ => None,
+        }
+    }
+
     // A missing optional field supplies no expression to allocate
     // registers from. Use its closed type only to choose the slots.
     // Nothing from this template is observable on the absent path.
@@ -408,7 +415,7 @@ impl Graph {
 
     // Empty lists can occur inside calls. A cell gives the result a
     // single instance, including the case of a named empty producer.
-    pub(super) fn construction_centers(&self, any: bool) -> PortSet {
+    pub(super) fn construction_centers(&self) -> PortSet {
         let Some(i) = self.inferred_cell else {
             return self.literal_centers();
         };
@@ -417,24 +424,47 @@ impl Graph {
             .iter()
             .filter_map(|(&id, &item)| {
                 let p = &self.ports[item];
-                let candidate = if p.literal_center {
-                    // A scalar literal cannot hide an absent key,
-                    // but an empty row of a nested list can.
-                    (any || !self.products.is_empty() || self.lists.len() > 1)
-                        && self.containers.get(&id) == Some(&Container::Literal)
-                } else {
-                    (value == id || self.ports[id].result == ResultKind::Empty)
-                        && !p.top
-                        && (any || p.lower == Bound::NEVER)
-                };
-                (candidate && self.free_leaf(item)).then_some(item)
+                let candidate = id == value
+                    || self.ports[id].result == ResultKind::Empty
+                    || p.literal_center && self.containers.get(&id) == Some(&Container::Literal);
+                (candidate && !p.top && self.free_leaf(item)).then_some(item)
             })
             .collect()
     }
 
-    // §4b.1, §6.5. A declared product decides the layout of a
-    // mutable literal even if the initial values omit a field. Only
-    // transfer a closed declaration, never the tags of later writes.
+    // Follow the same producers as scalar dictionary selection. A
+    // method on an unrelated value cannot fix this cell's weak element.
+    fn role_uses(&self, item: Id) -> bool {
+        let Some(inputs) = self.cell_role_inputs.as_ref().filter(|s| !s.is_empty()) else {
+            return false;
+        };
+        let mut seen = PortSet::default();
+        let mut todo: Vec<_> = inputs.iter().copied().collect();
+        while let Some(i) = todo.pop() {
+            if seen.insert(i) {
+                todo.extend_from_slice(&self.ports[i].before);
+            }
+        }
+        let mut checked = PortSet::default();
+        todo.push(item);
+        while let Some(i) = todo.pop() {
+            if seen.contains(&i) {
+                return true;
+            }
+            if !self.ports[i].top && checked.insert(i) {
+                todo.extend(self.lists.get(&i));
+                if let Some(fields) = self.products.get(&i) {
+                    todo.extend(fields.values());
+                }
+            }
+        }
+        false
+    }
+
+    // §4b.1, §6.5. Carry over a solved scalar representation only
+    // for a numeric conversion or dictionary use. A scalar ceiling
+    // supplies no evidence. A declared product also decides the layout
+    // when the first rows omit a field.
     pub(super) fn restore_cell_row(&mut self, centers: &mut PortSet, probe: &Self) {
         let Some(i) = self.inferred_cell else { return };
         let Some(&item) = probe.lists.get(&self.list_constructions[i].1) else {
@@ -444,8 +474,17 @@ impl Graph {
             return;
         }
         let (leaf, _) = probe.list_tail(item);
-        if (probe.declared_record_presence.contains_key(&leaf)
-            || item != leaf && probe.ports[leaf].top)
+        let role = probe.role_uses(item);
+        if probe.leaf(item)
+            && !probe.ports[item].top
+            && let Some(key) = probe.fixed_scalar_reader(std::iter::empty())(item)
+            && (matches!(key, Base::Float | Base::Rat) || role)
+        {
+            self.annotate(item, Bound::scalar(key));
+            centers.remove(&item);
+        } else if (probe.declared_record_presence.contains_key(&leaf)
+            || item != leaf && probe.ports[leaf].top
+            || role && !probe.leaf(item))
             && let Some(center) = probe.item_center(item)
         {
             center.bind_to(self, item, true);
@@ -610,7 +649,13 @@ impl Graph {
         (item, kinds)
     }
 
-    fn pinned_item(&self, id: Id, depth: usize, left: &mut usize) -> Option<()> {
+    fn pinned_item(
+        &self,
+        id: Id,
+        depth: usize,
+        left: &mut usize,
+        scalar: &impl Fn(Id) -> Option<Base>,
+    ) -> Option<()> {
         if depth > 128 {
             return None;
         }
@@ -618,14 +663,17 @@ impl Graph {
         let p = &self.ports[id];
         if p.top
             || (p.upper == Some(p.lower) && p.lower != Bound::NEVER)
+            // The invariant representative can be a sibling of the
+            // annotation. Require an actual producer at that bound.
+            || p.upper.is_some_and(|b| scalar(id).map(Bound::scalar) == Some(b))
             || self.declared_record_presence.contains_key(&id)
         {
             Some(())
         } else if let Some(&item) = self.lists.get(&id) {
-            self.pinned_item(item, depth + 1, left)
+            self.pinned_item(item, depth + 1, left, scalar)
         } else {
             for &field in self.products.get(&id)?.values() {
-                self.pinned_item(field, depth + 1, left)?;
+                self.pinned_item(field, depth + 1, left, scalar)?;
             }
             Some(())
         }
@@ -646,7 +694,14 @@ impl Graph {
             Rc::new(ItemCenter::Fixed(b))
         } else if self.products.contains_key(&item) || self.lists.contains_key(&item) {
             let mut left = TREE_LIMIT;
-            let pinned = self.pinned_item(item, 0, &mut left).is_some();
+            let pinned = self
+                .pinned_item(
+                    item,
+                    0,
+                    &mut left,
+                    &self.fixed_scalar_reader(std::iter::empty()),
+                )
+                .is_some();
             if !pinned && !self.has_top {
                 return None;
             }

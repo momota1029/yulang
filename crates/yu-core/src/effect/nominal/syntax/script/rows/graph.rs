@@ -309,6 +309,9 @@ pub(super) struct Graph {
     pub list_constructions: Vec<(Node, Id)>,
     // Index into list_constructions for an unannotated mutable binding.
     pub inferred_cell: Option<usize>,
+    // Only the disposable construction graph needs to know which
+    // element projections supply role inputs at later uses.
+    cell_role_inputs: Option<Box<PortSet>>,
     pub top_lists: Vec<(Node, AnyPosition)>,
     pub top_cells: Vec<(Node, Rc<ItemCenter>)>,
     pub binding_arrows: Vec<Node>,

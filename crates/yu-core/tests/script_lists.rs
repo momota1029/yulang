@@ -1259,6 +1259,22 @@ relay &p (1,true)
 }
 
 #[test]
+fn inferred_numeric_cells_use_one_representation_across_writes() {
+    let src = "my $xs=[1]
+my before = $xs
+&xs[0]=1.5
+&xs[0]=2
+(before,$xs)";
+    assert_eq!(run(src).0, ["()", "()", "([1.0], [2.0])"]);
+    let src = "my $xs=[]
+&xs=[1]
+for i in 0..<1: &xs[i]=1/2
+&xs[0]=2
+$xs";
+    assert_eq!(run(src).0, ["()", "()", "()", "[2/1]"]);
+}
+
+#[test]
 fn an_indexed_write_converts_only_the_incoming_numeric_element() {
     let src = "my $xs:list float=[1.5,2.5]
 my before = $xs

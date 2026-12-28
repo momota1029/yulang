@@ -72,6 +72,14 @@ impl Driver<'_> {
                         .map(Data::Choice)
                 }
             },
+            ItemCenter::List(_, item)
+                if matches!(mode, CopyCell::Allocate)
+                    && let Data::Sequence(xs) = value
+                    && let Some(base) = item.scalar_target() =>
+            {
+                let slot = self.copy_list(*xs);
+                self.pin_list(slot, base, site).map(Data::Sequence)
+            }
             ItemCenter::List(_, item) if let Some(top) = item.position() => {
                 self.copy_list_field(value, top, mode, site)
             }

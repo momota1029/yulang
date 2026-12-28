@@ -226,7 +226,16 @@ impl Graph {
         }
         link.without_test_reads(|| {
             let mut preview = |end| {
-                let mut graph = self.probe();
+                // A cell's initializer participates in its uses. Keep
+                // its operators so e.g. a division can supply an element.
+                let mut graph = if self.inferred_cell.is_some() {
+                    let mut graph = self.snapshot();
+                    graph.probing = true;
+                    graph.cell_role_inputs = Some(Box::default());
+                    graph
+                } else {
+                    self.probe()
+                };
                 let valid = graph.preview_uses(d, bindings, users[..end].iter().copied());
                 (valid == Some(true)).then_some(graph)
             };
@@ -259,7 +268,7 @@ impl Graph {
         if let Some((position, bindings)) = binding
             && (d.may_use_any || self.inferred_cell.is_some())
         {
-            let mut centers = self.construction_centers(d.may_use_any);
+            let mut centers = self.construction_centers();
             if !centers.is_empty()
                 && let Some(future) = self.later_constraints(d, position, bindings)
             {

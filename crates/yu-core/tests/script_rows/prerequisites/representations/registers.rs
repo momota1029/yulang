@@ -346,6 +346,91 @@ my xs=[{{a:\"k\",b:42}}]
 }
 
 #[test]
+fn mutable_list_items_keep_their_keys_through_aliases_and_patterns() {
+    let src = format!(
+        r#"{INPUT}
+my f x=x.src
+my id x=x
+my $names=id ["k"]
+my &alias = &names
+my $pairs = []
+&pairs=[{{a:["k"],b:1}}]
+my pick ys = case ys: [p,.._] -> f p.a[0], _ -> 0
+(f $alias[0], pick $pairs, ($alias.map f)[0])"#
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["()", "(7, 7, 7)"]
+    );
+}
+
+#[test]
+fn dispatch_on_a_mutable_element_sees_operators_and_loop_writes() {
+    let methods = "role Input 'a:
+    our a.src: int
+impl Input int {our x.src=8}
+impl Input bool {our x.src=9}
+impl Input rat {our x.src=10}
+impl Input float {our x.src=11}
+my f x=x.src";
+    let src = format!(
+        "{methods}
+my $xs = [1]
+my got = f $xs[0]
+for i in 0..<1: &xs[i]=1.5
+my $ys=[1,1/2]
+(got,f $xs[0],f $ys[0])"
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["()", "(11, 11, 10)"]
+    );
+
+    let prelude = Prelude::standard().unwrap();
+    for body in [
+        "my $xs:list any=[1]\nf $xs[0]",
+        "my $xs=[1]\nmy ys:list any = $xs\nf $xs[0]",
+        "my $xs=[1]\nmy got=f $xs[0]\n&xs[0]=false\ngot",
+    ] {
+        let bad = format!("{methods}\n{body}");
+        assert!(
+            prelude.compile_script(bad.as_str().into()).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn dispatch_on_a_mutable_list_uses_the_invariant_element() {
+    let methods = "role Read 'a:
+    our a.read: int
+impl Read (list str) {our xs.read=7}
+impl Read (list int) {our xs.read=8}
+impl Read (list rat) {our xs.read=10}
+my f x=x.read";
+    let src = format!(
+        r#"{methods}
+my $xs=[]
+&xs=["k"]
+my $ys=[1]
+my before=f $ys
+&ys[0]=1/2
+(f $xs,before,f $ys)"#
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["()", "()", "(7, 10, 10)"]
+    );
+    let bad = format!("{methods}\nmy $xs:list any=[1]\nf $xs");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}
+
+#[test]
 fn a_reopened_keyed_method_selects_on_its_argument() {
     let src = "role Pick 'a 'k:
     type v
