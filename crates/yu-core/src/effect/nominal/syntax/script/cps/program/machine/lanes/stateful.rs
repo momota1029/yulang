@@ -273,13 +273,16 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
             indices.push(i);
         }
-        let memory = memory::bind(&mut self.regs, &indices, &plan.vectors)?;
+        let mut memory = memory::bind(&mut self.regs, &indices, &plan.vectors)?;
         // All cells are now disjoint. Only a complete iteration can
         // publish a write, even if a later iteration has to resume.
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-        let done = runner.site.run::<TRACE>(plan, window, memory, self.report);
+        let done = runner
+            .site
+            .run::<TRACE>(plan, window, &mut memory, self.report);
         #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
-        let done = portable::run::<TRACE>(plan, window, memory);
+        let done = portable::run::<TRACE>(plan, window, &mut memory, 0..window.len);
+        drop(memory);
         if done != 0 {
             for (index, slot, kind) in cells {
                 self.regs[index] = kind.unpack(window.slots[slot as usize]).expand();

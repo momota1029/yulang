@@ -5,10 +5,12 @@ use super::*;
 pub(super) fn run<const TRACE: bool>(
     plan: &Plan,
     window: &mut Window,
-    mut memory: Memory<'_>,
+    memory: &mut Memory<'_>,
+    rows: std::ops::Range<usize>,
 ) -> usize {
     let bank = &mut window.slots;
-    for done in 0..window.len {
+    let end = rows.end;
+    for done in rows {
         bank[ITEM as usize] = window.first + done as i64;
         let mut pc = 0;
         loop {
@@ -92,5 +94,5 @@ pub(super) fn run<const TRACE: bool>(
             }
         }
     }
-    window.len
+    end
 }

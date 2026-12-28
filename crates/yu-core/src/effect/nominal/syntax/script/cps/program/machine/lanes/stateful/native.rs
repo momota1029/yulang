@@ -23,7 +23,7 @@ impl Site {
         &mut self,
         plan: &Plan,
         window: &mut Window,
-        mut memory: Memory<'_>,
+        memory: &mut Memory<'_>,
         report: &mut Report,
     ) -> usize {
         // An open interval often ends at the first item. Charge only
@@ -34,15 +34,29 @@ impl Site {
             self.attempted = true;
             self.compiled = Executable::new::<TRACE>(plan);
         }
-        if let Some(code) = &self.compiled
-            && let Some(n) = code.run(window, &mut memory)
-        {
-            if TRACE {
-                report.local_native_steps += n;
+        let mut start = 0;
+        if let Some(code) = &self.compiled {
+            // FirstColumn.tail: only a committed write may turn a
+            // deferred range into a slice. Never replay this item,
+            // even if the chosen arm did not write or a reader is lazy.
+            if window.len > 1
+                && memory
+                    .iter()
+                    .any(|c| matches!(c, memory::Column::Range { owner: Some(_), .. }))
+            {
+                if portable::run::<TRACE>(plan, window, memory, 0..1) == 0 {
+                    return 0;
+                }
+                start = 1;
             }
-            return n;
+            if let Some(n) = code.run(window, memory, start) {
+                if TRACE {
+                    report.local_native_steps += n;
+                }
+                return start + n;
+            }
         }
-        let n = portable::run::<TRACE>(plan, window, memory);
+        let n = portable::run::<TRACE>(plan, window, memory, start..window.len);
         self.seen = self.seen.saturating_add(n);
         n
     }
@@ -70,7 +84,7 @@ impl Executable {
         Some(Self { function, writes })
     }
 
-    fn run(&self, window: &mut Window, memory: &mut Memory<'_>) -> Option<usize> {
+    fn run(&self, window: &mut Window, memory: &mut Memory<'_>, start: usize) -> Option<usize> {
         if memory.len() != self.writes.len() {
             return None;
         }
@@ -84,6 +98,9 @@ impl Executable {
             };
             buffers.push(Buffer { data, len });
         }
+        // start is an existing item, bounded by Window::new.
+        let first = window.first.checked_add(i64::try_from(start).ok()?)?;
+        let len = window.len.checked_sub(start)?;
         let ptr = self.function.pointer()?;
         // SAFETY: compile emits four 64-bit arguments and a 64-bit
         // prefix length. It checks all bank and table offsets and emits
@@ -92,14 +109,7 @@ impl Executable {
         // binding excluded aliases and detached snapshots. The code
         // borrows the table only for this synchronous call.
         let entry = unsafe { std::mem::transmute::<*const u8, Entry>(ptr) };
-        Some(unsafe {
-            entry(
-                window.slots.as_mut_ptr(),
-                window.first,
-                window.len,
-                buffers.as_ptr(),
-            )
-        })
+        Some(unsafe { entry(window.slots.as_mut_ptr(), first, len, buffers.as_ptr()) })
     }
 }
 
@@ -158,7 +168,10 @@ fn compile<const TRACE: bool>(module: &mut JITModule, plan: &Plan) -> Option<Fun
     }
     if TRACE {
         carried.push(PRIMITIVES);
-        args.push(zero.into());
+        let calls = f
+            .ins()
+            .load(I64, MemFlagsData::new(), bank, 8 * i32::from(PRIMITIVES));
+        args.push(calls.into());
     }
     let pos = f.append_block_param(head, I64);
     for &slot in &carried {

@@ -3,6 +3,16 @@
 use super::*;
 
 fn run(src: &str, expected: &str, committed: usize, stopped: usize) -> Report {
+    with_native(src, expected, committed, stopped, committed)
+}
+
+fn with_native(
+    src: &str,
+    expected: &str,
+    committed: usize,
+    stopped: usize,
+    compiled: usize,
+) -> Report {
     let p = Prelude::standard()
         .unwrap()
         .compile_cps_program_at(src.into(), None)
@@ -16,7 +26,7 @@ fn run(src: &str, expected: &str, committed: usize, stopped: usize) -> Report {
         "{src}"
     );
     let native = cfg!(all(feature = "jit", target_pointer_width = "64"));
-    assert_eq!(stats.local_native_steps, if native { committed } else { 0 });
+    assert_eq!(stats.local_native_steps, if native { compiled } else { 0 });
     stats
 }
 
@@ -196,6 +206,42 @@ go 40000"#;
         32768 + 40000,
         0,
     );
+}
+
+#[test]
+fn first_range_store_keeps_the_snapshot_and_the_prefix_counters() {
+    let src = r#"my $out:array int = [..(3..<35003)]
+my saved = $out
+my $n = 0
+for i in 7..<35007:
+    &out[i-7] = builtin::int_mod i 4
+    &n = $n + 1
+say: ($n, $out[0], $out[34999], saved[0], saved[34999])"#;
+    let stats = with_native(src, "(35000, 3, 2, 3, 35002)\n", 35000, 0, 34999);
+    assert_eq!(stats.primitives, 35000);
+}
+
+#[test]
+fn first_iteration_can_skip_a_range_store_or_stop_before_it() {
+    for (cut, committed, native) in [(0, 0, 0), (1, 1, 0), (33001, 33001, 0)] {
+        let src = format!(
+            r#"my $out:array int = [..(3..<35003)]
+my $n = 0
+for i in 0..<35000:
+    if i == {cut}: last
+    &n = $n + 1
+    if i > 0: &out[i] = i-2
+say: ($n, $out[0], $out[33000], $out[33001])"#
+        );
+        let v = if cut > 33000 { 32998 } else { 33003 };
+        with_native(
+            &src,
+            &format!("({cut}, 3, {v}, 33004)\n"),
+            committed,
+            1,
+            native,
+        );
+    }
 }
 
 #[test]
