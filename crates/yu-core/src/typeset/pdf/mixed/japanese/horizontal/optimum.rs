@@ -25,6 +25,7 @@ struct Link {
     ratio: f64,
     start: usize,
     columns: u32,
+    divisions: u32,
     previous: u8,
 }
 
@@ -37,6 +38,7 @@ impl Paths {
             ratio: 0.,
             start: 0,
             columns: 0,
+            divisions: 0,
             previous: 0,
         };
         let mut paths = vec![[empty; CLASSES]; boundaries];
@@ -47,9 +49,35 @@ impl Paths {
     // The four predecessor costs depend only on the start. All possible
     // line endings from here can share them.
     pub(super) fn parents(&self, start: usize, adjacent: i32) -> [(f64, usize); CLASSES] {
+        self.eligible(start, adjacent, u32::MAX)
+    }
+
+    // At a discretionary cut only, a predecessor can be too long to
+    // keep adding split lines. A normal word boundary resets the count.
+    pub(super) fn divided_parents(
+        &self,
+        start: usize,
+        adjacent: i32,
+        limit: u32,
+    ) -> Option<[(f64, usize); CLASSES]> {
+        self.0[start]
+            .iter()
+            .any(|p| p.divisions >= limit)
+            .then(|| self.eligible(start, adjacent, limit))
+    }
+
+    pub(super) fn eligible(
+        &self,
+        start: usize,
+        adjacent: i32,
+        limit: u32,
+    ) -> [(f64, usize); CLASSES] {
         std::array::from_fn(|fit| {
             let mut best = (f64::INFINITY, NORMAL);
             for (k, link) in self.0[start].iter().enumerate() {
+                if link.divisions >= limit {
+                    continue;
+                }
                 let cost = link.cost
                     + if k.abs_diff(fit) > 1 {
                         f64::from(adjacent)
@@ -64,7 +92,24 @@ impl Paths {
         })
     }
 
-    pub(super) fn consider(&mut self, start: usize, fit: usize, previous: usize, line: Choice) {
+    #[cfg(test)]
+    fn consider(&mut self, start: usize, fit: usize, previous: usize, line: Choice) {
+        self.extend(start, fit, previous, false, line)
+    }
+
+    pub(super) fn extend(
+        &mut self,
+        start: usize,
+        fit: usize,
+        previous: usize,
+        split: bool,
+        line: Choice,
+    ) {
+        let divisions = if split {
+            self.0[start][previous].divisions + 1
+        } else {
+            0
+        };
         let link = &mut self.0[line.next][fit];
         // TeX retains the later predecessor on equal cumulative demerits.
         if line.cost <= link.cost {
@@ -73,6 +118,7 @@ impl Paths {
                 start,
                 ratio: line.ratio,
                 columns: line.columns,
+                divisions,
                 previous: previous as u8,
             };
         }
@@ -149,6 +195,7 @@ mod tests {
             0.,
             Default::default(),
             Default::default(),
+            u32::MAX,
             &mut Vec::new(),
         )
         .unwrap();
@@ -193,6 +240,31 @@ mod tests {
         let mut choices = [line(0., 0); 4];
         paths.finish(&mut choices).unwrap();
         assert_eq!((choices[0].next, choices[2].next), (2, 3));
+    }
+
+    #[test]
+    fn a_split_can_require_a_different_predecessor_of_the_same_line() {
+        let mut paths = Paths::new(5);
+        let line = |next, cost| Choice {
+            cost,
+            next,
+            columns: 40,
+            ratio: 0.,
+        };
+        paths.extend(0, NORMAL, NORMAL, true, line(1, 10.));
+        paths.extend(1, NORMAL, NORMAL, true, line(2, 20.));
+        paths.extend(0, 2, NORMAL, true, line(2, 30.));
+        assert_eq!(paths.parents(2, 0)[NORMAL], (20., NORMAL));
+        assert_eq!(paths.divided_parents(2, 0, 2).unwrap()[NORMAL], (30., 2));
+        assert_eq!(paths.divided_parents(2, 0, 3), None);
+        paths.extend(2, NORMAL, 2, true, line(3, 40.));
+        assert!(
+            !paths.divided_parents(3, 0, 2).unwrap()[NORMAL]
+                .0
+                .is_finite()
+        );
+        paths.extend(3, NORMAL, NORMAL, false, line(4, 50.));
+        assert_eq!(paths.divided_parents(4, 0, 1), None);
     }
 
     #[test]

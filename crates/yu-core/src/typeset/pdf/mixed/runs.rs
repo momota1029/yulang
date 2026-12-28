@@ -200,7 +200,7 @@ fn cell(size: f32, ascent: u16) -> (f64, f64) {
 // An author can also supply a hyphen in a compound. Require both
 // halves to be adjacent. A dash or an explicit newline is a different
 // break, even if the visible end of the line happens to be a hyphen.
-fn continues_word(text: &str, next: usize) -> bool {
+pub(super) fn continues_word(text: &str, next: usize) -> bool {
     let (head, tail) = text.split_at(next);
     head.strip_suffix(['-', '‐'])
         .and_then(|s| s.chars().next_back())
@@ -229,6 +229,26 @@ fn compound_hyphens_bind_the_word_across_pages_but_not_dashes_or_hard_breaks() {
     ] {
         assert!(!continues_word(&format!("{before}{after}"), before.len()));
     }
+}
+
+// When the page builder must keep a divided word on the same sheet,
+// n consecutive divisions bind n+1 lines. Even an empty sheet must be
+// able to hold that chain. A finite broken penalty imposes no such limit.
+pub(super) fn division_limit(p: &Paragraph, geo: &Geometry<'_>) -> u32 {
+    let limit = geo.breaks.line_settings.hyphen_limit.unwrap_or(u32::MAX);
+    if geo.breaks.broken_penalty < 10_000 || p.slide.is_some() || p.keep_whole {
+        return limit;
+    }
+    let rows = match p.line_pitch {
+        None => geo.rows.get(),
+        Some(pitch) => {
+            let height = (geo.height as f64 * f64::from(geo.settings.leading)) as u64;
+            1 + (height
+                .saturating_sub(u64::from(pitch.get()).min((geo.settings.size * 1000.) as u64))
+                / u64::from(pitch.get())) as u32
+        }
+    };
+    limit.min(rows.saturating_sub(1))
 }
 
 pub(super) fn prepare<'a>(
@@ -716,7 +736,8 @@ pub(super) fn reflow<'a>(
         }));
     }
     let mut adjustments = Vec::new();
-    if geo.breaks.line_settings.explicit_hyphen == 10_000 {
+    let division_limit = division_limit(p, geo);
+    if geo.breaks.line_settings.explicit_hyphen == 10_000 || division_limit == 0 {
         super::glue::join(&mut pieces, |end| continues_word(&p.text, end));
     }
     let horizontal = if (area.is_none() || p.slide_format.is_some())
@@ -741,6 +762,7 @@ pub(super) fn reflow<'a>(
                 * if p.article_ink { 72. / 72.27 } else { 1. },
             geo.breaks.line_settings,
             geo.breaks.microtype,
+            division_limit,
             &mut adjustments,
         )
     } else {
@@ -763,6 +785,7 @@ pub(super) fn reflow<'a>(
             em,
             base,
             geo.breaks,
+            division_limit,
             &mut pieces,
             &mut slots,
             budget,

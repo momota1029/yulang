@@ -2911,7 +2911,7 @@ pub breaking({
     pretolerance=100, tolerance=200, line_penalty=10,
     hyphen_penalty=50, explicit_hyphen_penalty=50, relation_penalty=500,
     binary_penalty=700, adjacent_demerits=10000, double_hyphen_demerits=10000,
-    final_hyphen_demerits=5000, overfull = "auto", balance=line_balance {},
+    final_hyphen_demerits=5000, overfull = "auto", balance=line_balance {}, hyphen_limit = -1,
     ragged_bottom = false, emergency_stretch = 0.0,
     lmodern = false, protrusion = false, expansion = false
 }, layout: str) =
@@ -2940,7 +2940,9 @@ pub breaking({
         else if overfull == "tex" or overfull == "reflow":
             if editor_latex: "" else: " overfull=" + overfull
         else: builtin::abort "overfull must be auto, tex or reflow"
-    my penalties = " penalties=" + club_penalty.show + "," + widow_penalty.show + "," + display_widow_penalty.show + costs + excess + balance_text(balance)
+    if hyphen_limit < -1 or hyphen_limit > 10000: builtin::abort "hyphen_limit outside -1..10000"
+    my limit = if editor_latex or hyphen_limit < 0: "" else: " hyphen-limit=" + hyphen_limit.show
+    my penalties = " penalties=" + club_penalty.show + "," + widow_penalty.show + "," + display_widow_penalty.show + costs + excess + balance_text(balance) + limit
     if emergency_stretch < 0.0 or emergency_stretch > 14400.0: builtin::abort "emergency_stretch outside 0..14400 em"
     my resolve(name: str) =
         if name == "auto": layout

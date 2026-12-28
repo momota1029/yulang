@@ -367,6 +367,7 @@ fn choose(
     p: &Paragraph,
     pass: Pass,
     settings: LineSettings,
+    division_limit: u32,
     checks: &mut usize,
 ) -> Option<Vec<Choice>> {
     let justify = p.block.align == Alignment::Justify;
@@ -399,6 +400,9 @@ fn choose(
         if parents.is_some_and(|p| !p[0].0.is_finite()) {
             continue;
         }
+        let divided = paths
+            .as_ref()
+            .and_then(|paths| paths.divided_parents(i, settings.adjacent, division_limit));
         let a = points[i].end;
         let room = f64::from(if i == 0 { first } else { width });
         let available = (room + correction).max(1.);
@@ -408,6 +412,13 @@ fn choose(
             *checks = checks.checked_sub(1)?;
             let b = points[j].visible;
             if a >= b {
+                continue;
+            }
+            let split = points[j].dash.is_some()
+                || points[j].hyphenated
+                    && super::super::runs::continues_word(&p.text, points[j].byte);
+            let prior = if split { divided.or(parents) } else { parents };
+            if prior.is_some_and(|p| !p[0].0.is_finite()) {
                 continue;
             }
             // TeX does not even try an infinite penalty. In particular
@@ -439,12 +450,17 @@ fn choose(
                         || p.composition.enabled
                         || pass.overhang.is_infinite())
                 {
-                    let (cost, previous) = paths.as_ref()?.parents(i, 0)[0];
+                    let (cost, previous) = paths.as_ref()?.eligible(
+                        i,
+                        0,
+                        if split { division_limit } else { u32::MAX },
+                    )[0];
                     if cost.is_finite() {
-                        paths.as_mut()?.consider(
+                        paths.as_mut()?.extend(
                             i,
                             0,
                             previous,
+                            split,
                             Choice {
                                 cost,
                                 next: j,
@@ -504,7 +520,7 @@ fn choose(
             // separate glyphs merely because single-glyph lines have no glue.
             let ratio = ratio.min(2.5);
             let fit = optimum::fitness(ratio, badness);
-            let (prior, previous) = parents.map_or((choices[j].cost, 0), |p| p[fit]);
+            let (prior, previous) = prior.map_or((choices[j].cost, 0), |p| p[fit]);
             // WEB section "Compute the demerits". Saturate the base
             // square before adding break and consecutive-line costs.
             let mut cost = (f64::from(settings.line) + badness).powi(2).min(1e8) + prior;
@@ -556,7 +572,7 @@ fn choose(
                 columns: total.at(ratio).round().clamp(0., room) as u32,
             };
             if let Some(paths) = &mut paths {
-                paths.consider(i, fit, previous, line());
+                paths.extend(i, fit, previous, split, line());
                 if cost.is_finite() {
                     reachable = reachable.max(j);
                 }
@@ -594,6 +610,7 @@ pub(in super::super) fn layout(
     emergency_stretch: f32,
     settings: LineSettings,
     microtype: super::super::book::Microtype,
+    division_limit: u32,
     adjustments: &mut Vec<(f32, i8)>,
 ) -> Option<typeset::Paragraph> {
     // The caller also selects this search for a plain article with
@@ -1193,7 +1210,7 @@ pub(in super::super) fn layout(
         // Only the last finite-tolerance pass may force a line.
         search.then_some(Pass {
             overhang: if extra == 0. { overhang } else { 0. },
-            add_hyphens: settings.hyphen < 10_000,
+            add_hyphens: division_limit > 0 && settings.hyphen < 10_000,
             ..ordinary(f64::from(settings.tolerance))
         }),
         (justify && (!any || japanese_text) && extra > 0.).then_some(Pass {
@@ -1250,6 +1267,7 @@ pub(in super::super) fn layout(
             p,
             pass,
             settings,
+            division_limit,
             &mut checks,
         )
     })?;

@@ -144,7 +144,7 @@ pub amsart({
     pretolerance=100, tolerance=200, line_penalty=10,
     hyphen_penalty=50, explicit_hyphen_penalty=50, relation_penalty=500,
     binary_penalty=700, adjacent_demerits=10000, double_hyphen_demerits=10000,
-    final_hyphen_demerits=5000, overfull = "auto", balance=line_balance {},
+    final_hyphen_demerits=5000, overfull = "auto", balance=line_balance {}, hyphen_limit = -1,
     leading=0.0, indent=12, ragged_bottom=false, emergency_stretch=0.0,
     lmodern=false, microtype=false, protrusion = microtype, expansion = microtype
 }, manuscript) =
@@ -163,7 +163,7 @@ pub amsart({
         explicit_hyphen_penalty=explicit_hyphen_penalty, relation_penalty=relation_penalty,
         binary_penalty=binary_penalty, adjacent_demerits=adjacent_demerits,
         double_hyphen_demerits=double_hyphen_demerits, final_hyphen_demerits=final_hyphen_demerits,
-        overfull=overfull, balance=balance,
+        overfull=overfull, balance=balance, hyphen_limit=hyphen_limit,
         ragged_bottom=ragged_bottom, emergency_stretch=emergency_stretch,
         lmodern=lmodern, protrusion=protrusion, expansion=expansion, layout
     )

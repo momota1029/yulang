@@ -522,7 +522,11 @@ amsart(margin=76.0, SETTINGmanuscript::get())
             let render = |s: &mut Session, rev, setting: &str| {
                 let text = HEAD.replace("SETTING", setting) + &body;
                 let files = [(PathBuf::from("main.yu"), Some(Arc::<str>::from(text)))];
-                let frame = s.build(rev, files, true, None).unwrap();
+                let frame = s.build(rev, files, true, None)
+                    .unwrap_or_else(|error| panic!("rev {rev} [{setting}] {error:?}"));
+                if setting.starts_with("hyphen_limit=1, double") {
+                    assert_eq!(frame.count, 2);
+                }
                 let (pages, hits) = (frame.count, frame.paragraphs);
                 let view = s.canvas(rev, 0..pages, None, &mut Default::default()).unwrap();
                 (view, s.pdf(rev).unwrap(), hits)
@@ -542,6 +546,9 @@ amsart(margin=76.0, SETTINGmanuscript::get())
                 "line_breaks=\"yumark\", balance=line_balance(hyphen=0, consecutive=0), ",
                 "line_breaks=\"yumark\", balance=line_balance(hyphen=4000, consecutive=15000), ",
                 "balance=line_balance(hyphen=4000, consecutive=15000), ", "",
+                "hyphen_limit=1, double_hyphen_demerits=0, ",
+                "hyphen_limit=0, ", "hyphen_limit=3, ", "",
+                "line_breaks=\"yumark\", hyphen_limit=1, ", "",
             ].iter().enumerate() {
                 let (view, pdf, hits) = render(&mut live, (i+1) as u64, setting);
                 let (fresh, expected, _) = render(&mut open(), 0, setting);

@@ -81,6 +81,7 @@ pub(in super::super) fn discretionary_points(
 
 pub(in super::super) struct EnglishLines {
     balance: LineBalance,
+    division_limit: u32,
     // One entry per possible line end, including the forced ones.
     ends: Vec<End>,
     justify: bool,
@@ -90,6 +91,7 @@ pub(in super::super) struct EnglishLines {
 
 struct End {
     dash: Option<Dash>,
+    compound: bool,
     after: Size,
     before: Size,
     keep: bool,
@@ -160,6 +162,7 @@ impl EnglishLines {
         em: impl Fn(usize) -> f64,
         base: f64,
         policy: BreakPolicy,
+        division_limit: u32,
         pieces: &mut Vec<Piece>,
         slots: &mut Vec<Slot>,
         budget: &mut usize,
@@ -171,7 +174,7 @@ impl EnglishLines {
         let points = p
             .english
             .as_ref()
-            .filter(|_| policy.line_settings.hyphen < 10_000)
+            .filter(|_| division_limit > 0 && policy.line_settings.hyphen < 10_000)
             .and_then(|s| s.hyphenation.as_ref())
             .map_or_else(Vec::new, |patterns| {
                 discretionary_points(patterns, p, &p.text, g, owners, shapers, &em, *budget)
@@ -204,6 +207,9 @@ impl EnglishLines {
             }
             ends.push(End {
                 dash,
+                compound: !part.hard
+                    && part.visible == part.end
+                    && super::super::runs::continues_word(&p.text, part.end),
                 before,
                 after: sum,
                 keep,
@@ -265,6 +271,7 @@ impl EnglishLines {
             *pieces = out;
         }
         Ok(Self {
+            division_limit,
             balance: if policy.lines == BreakAlgorithm::Yumark {
                 policy.line_settings.balance
             } else {

@@ -69,6 +69,7 @@ impl LineCache {
 struct Local {
     input: Paragraph,
     measure: Measure,
+    division_limit: u32,
     rows: Vec<Row>,
     pieces: usize,
     length: NonZeroU32,
@@ -121,6 +122,7 @@ impl Pass<'_> {
             descent: geo.descent,
             frame: geo.frame,
         };
+        let division_limit = super::runs::division_limit(p, geo);
         let old = self.old.as_mut_slice();
         let suffix = old
             .len()
@@ -132,10 +134,14 @@ impl Pass<'_> {
             };
             // An edit may have spent more of the global piece budget. On
             // a miss, let the ordinary pass choose the first diagnostic.
-            if !entry
-                .as_ref()
-                .is_some_and(|(e, _)| e.pieces <= *budget && e.measure == measure && e.input == *p)
-            {
+            if !entry.as_ref().is_some_and(|(e, _)| {
+                // Short paragraphs still reuse all their lines on a
+                // page-only change. A tall paragraph may have had a
+                // different feasible set of hyphenated lines.
+                let limits_match = e.division_limit == division_limit
+                    || e.length.get() <= e.division_limit.min(division_limit).saturating_add(1);
+                e.pieces <= *budget && limits_match && e.measure == measure && e.input == *p
+            }) {
                 continue;
             }
             let (local, shaped) = entry.take().unwrap();
@@ -161,6 +167,7 @@ impl Pass<'_> {
         self.next.push(Local {
             input: p.clone(),
             measure,
+            division_limit,
             rows: rows[start..].to_vec(),
             pieces: before - *budget,
             length,

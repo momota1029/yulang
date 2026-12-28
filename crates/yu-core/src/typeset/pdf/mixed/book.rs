@@ -176,6 +176,9 @@ pub struct LineSettings {
     pub final_hyphen: i32,
     pub overfull: Overfull,
     pub balance: LineBalance,
+    /// Maximum consecutive lines ending in a divided word. Independent
+    /// of the charge for a hyphen and the ban on breaking a page there.
+    pub hyphen_limit: Option<u32>,
 }
 
 impl Default for LineSettings {
@@ -199,6 +202,7 @@ impl LineSettings {
         final_hyphen: 5_000,
         overfull: Overfull::Auto,
         balance: LineBalance::YUMARK,
+        hyphen_limit: None,
     };
 
     pub fn parse(field: &str) -> Result<Self, &'static str> {
@@ -223,6 +227,7 @@ impl LineSettings {
             final_hyphen: read(-100_000_000..=100_000_000)?,
             overfull: Overfull::Auto,
             balance: LineBalance::YUMARK,
+            hyphen_limit: None,
         };
         if fields.next().is_some() {
             return Err("extra line break setting");
