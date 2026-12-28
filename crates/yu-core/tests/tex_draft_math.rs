@@ -1534,6 +1534,54 @@ jsarticle(manuscript::get())
 }
 
 #[test]
+fn a_counter_alias_keeps_the_reference_type_and_the_shared_number() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::ams::article::*
+use std::mark::print::*
+
+my theorem = newtheorem("Theorem", "thm", "section")
+my definition = newtheorem(style="definition", alias="definition", "Definition", "thm", "section")
+amsart(manuscript::get())
+...
+
+\ref_name("definition", "concept", plural="concepts")
+
+# Intervals
+
+By \Cref:interval; and \Cref:result;.
+
+\definition(ref="interval"):
+    \theorem_note[Bound $ x+y $]Choose an interval.
+
+\theorem(ref="result"):
+    The result follows.
+"#;
+    for yu in [
+        source.to_string(),
+        source
+            .replace("ams::article", "js")
+            .replace("amsart(", "jsarticle("),
+    ] {
+        let tex = render_latex(&yu);
+        for part in [
+            r"\usepackage{aliascnt}",
+            r"\crefname{definition}{concept}{concepts}",
+            r"\newtheorem{theorem}{Theorem}[section]",
+            r"\newaliascnt{definition}{theorem}",
+            r"\newtheorem{definition}[definition]{Definition}",
+            r"\aliascntresetthe{definition}",
+            r"\begin{definition}[Bound $",
+            r"\end{definition}",
+        ] {
+            assert!(tex.contains(part), "missing {part}\n{tex}");
+        }
+        assert!(!tex.contains("thm@"), "{tex}");
+    }
+}
+
+#[test]
 fn japanese_theorem_styles_share_a_counter_and_write_native_environments() {
     let tex = render_latex(
         r#"use std::mark::format::*

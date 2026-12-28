@@ -14,7 +14,9 @@ pub(crate) struct Names {
 
 pub(crate) fn counter(family: &str) -> &str {
     match family.split_once('-') {
-        Some(("texdoc" | "texsec" | "texchap" | "texalpha", owner)) => owner,
+        Some(("texdoc" | "texsec" | "texchap" | "texalpha", owner)) => {
+            owner.split_once('@').map_or(owner, |(_, alias)| alias)
+        }
         _ => family,
     }
 }

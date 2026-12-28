@@ -2491,6 +2491,9 @@ impl Paper {
         {
             out.push_str("\\usepackage{enumitem}\n");
         }
+        if self.structure.counter_aliases() {
+            out.push_str("\\usepackage{aliascnt}\n");
+        }
         if self.index.clever {
             self.structure.cleveref(&mut out, &self.index.names)?;
         }

@@ -2636,6 +2636,16 @@ our latex_proof = latex_named_proof ""
 our latex_named_proof name title mark (body: rows) =
     my head = span {font:standard,kind:"proof-start",content:title,target:cite (if mark: "auto" else: "manual") name}
     rows {items:[head] + body.items + [plain standard "proof-end" ""],}
+// A counter alias changes the name of a reference without starting a
+// second sequence. Keep the two identities together in the heading tag
+// until numbering or reference resolution asks for its own component.
+our statement_family(series: str, alias: str) =
+    if alias == "": series
+    else:
+        my (bad,_,_) = builtin::str_partition alias "@"
+        my (space,_,_) = builtin::str_partition alias " "
+        if bad or space: builtin::abort "invalid theorem counter alias"
+        series+"@"+field alias
 our latex_statement family caption ref style title (body: rows) =
     my head = span {font:standard,kind:"theorem-start",content:caption,target:cite family ref}
     my note = span {font:standard,kind:"theorem-info",content:title,target:cite style ""}
@@ -3569,7 +3579,9 @@ my counter_event(part: span) =
             if not (numbering::step family == ""): builtin::abort "invalid appendix prefix"
 
 my span_number(part: span) =
-    if part.kind == "heading" or part.kind == "step-heading": numbering::statement part.target.family
+    if part.kind == "heading" or part.kind == "step-heading":
+        my (aliased,series,_) = builtin::str_partition part.target.family "@"
+        numbering::statement (if aliased: series else: part.target.family)
     else if part.kind == "numbered-caption" and part.target.family == "algorithm": numbering::statement "texdoc-algorithm"
     else if (part.kind == "division" or part.kind == "plain-division") and part.target.level > 1: numbering::nested part.target.level
     else: numbering::step part.target.family

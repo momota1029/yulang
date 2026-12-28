@@ -248,19 +248,20 @@ my has_title parts =
             &found = p.target.family == "heading-option" and p.target.name == "title"
             &open = false
     $found
-pub newtheorem {style = "plain"} caption series within {ref = "",title = ""} (d: _ -> [typography] rows) =
+pub newtheorem {style = "plain", alias = ""} caption series within {ref = "",title = ""} (d: _ -> [typography] rows) =
     my prefix = if within == "section": "texsec-" else if within == "chapter": "texchap-" else if within == "unnumbered": "texstar-" else if within == "Alph": "texalpha-" else: "texdoc-"
     my name = if within == "unnumbered": caption else: caption+" "
     my ams = current().english
     my body = if ams and style == "plain": with_body(fragment d, 2) else: fragment d
     my face = if ams: change current() {fonts:single(if style == "remark": 2 else: 1),} else: current()
-    my head = span {font:face,kind:"heading",content:name,target:cite (prefix+series) ref}
+    my family = statement_family (prefix+series) alias
+    my head = span {font:face,kind:"heading",content:name,target:cite family ref}
     my suffix = if not ams: (words (if title == "": ". " else: " ("+title+"). ")).items
         else if title == "": [head_stop]
         else: [note_space] + (words: "("+title+")").items + [head_stop]
     my end = span {font:standard,kind:"statement-end",content:"",target:cite "" ""}
     my intro = span {font:current(),kind:"paragraph",content:"",target:cite "" ""}
-    if editor_latex: latex_statement (prefix+series) caption ref style title body
+    if editor_latex: latex_statement family caption ref style title body
     else: case body.items:
         [p,..rest] ->
             my after = if has_title rest: rest else: suffix + rest

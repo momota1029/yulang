@@ -816,13 +816,13 @@ my make_theorem style italic mark (gap: int) (above: int) (below: int) caption s
                 rows {items:start + [intro,heading] + extra + [stop] + body.items + end,}
         _ -> body
 
-pub newtheorem {style = "plain"} caption series within {ref = "", title = ""} (d: _ -> [typography] rows) =
-    make_theorem(style,style == "plain",".",-1,0,0,caption,series,within,ref,title,d)
+pub newtheorem {style = "plain", alias = ""} caption series within {ref = "", title = ""} (d: _ -> [typography] rows) =
+    make_theorem(style,style == "plain",".",-1,0,0,caption,statement_family series alias,within,ref,title,d)
 
 // A named amsthm style belongs to the declaration, not to its counter.
 // The same constructor can therefore be used for several titles, or the
 // same series can run through several styles. Lengths are in em.
-pub theorem_style {above = 0.6, below = 0.6, gap = 0.5, mark = "．", italic = false} name caption series within {ref = "", title = ""} (d: _ -> [typography] rows) =
+pub theorem_style {above = 0.6, below = 0.6, gap = 0.5, mark = "．", italic = false} name {alias = ""} caption series within {ref = "", title = ""} (d: _ -> [typography] rows) =
     my length x =
         if not (x < 0.0 or x > 12.0): nearest (1000.0*x)
         else: builtin::abort "theorem style spacing must be between 0 and 12 em"
@@ -832,7 +832,7 @@ pub theorem_style {above = 0.6, below = 0.6, gap = 0.5, mark = "．", italic = f
     my punct = if mark == "": "none" else: mark
     my shape = if italic: "italic" else: "upright"
     my spec = "style "+name+" "+before.show+" "+after.show+" "+space.show+" "+punct+" "+shape
-    make_theorem spec italic mark space before after caption series within ref title d
+    make_theorem spec italic mark space before after caption (statement_family series alias) within ref title d
 
 my proof_intro(text: phrase) =
     phrase {items:text.items + [head_gap "proof"],}

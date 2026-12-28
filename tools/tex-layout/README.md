@@ -73,6 +73,22 @@ LaTeX 出力では `\linespread`、`\parindent`、`\brokenpenalty`、`\raggedbot
 `\emergencystretch` などで表現する。行とページの探索方法は Yumark 側の設定で、
 書き出したファイルでは TeX エンジンが改行と改ページを決める。
 
+## 定理と定義で番号を共有する
+
+同じ節で「Definition 1.1」「Lemma 1.2」「Theorem 1.3」と通し番号を振り、
+参照でもそれぞれの呼び名を使うには、共通の系列名を指定し、別名を持つ側に
+`alias` を付ける。本文の `\Cref:interval;` は「Definition 1.1」を指す。
+
+```text
+my theorem = newtheorem("Theorem", "theorem", "section")
+my definition = newtheorem(style="definition", alias="definition", "Definition", "theorem", "section")
+my lemma = newtheorem(alias="lemma", "Lemma", "theorem", "section")
+```
+
+本文では `\definition(ref="interval"):` の下に字下げして定義を書く。
+`alias` を省くと参照でも系列名を共有する。LaTeX 出力では
+`\newaliascnt` と `\aliascntresetthe` で別名を宣言する。
+
 ## 引用の注記に数式を書く
 
 `std::mark::bibliography::*` を使う欧文原稿では、注記を引用の内側に置ける。

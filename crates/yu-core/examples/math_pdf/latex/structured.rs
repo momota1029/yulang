@@ -260,6 +260,10 @@ fn environment(title: &str) -> &'static str {
 }
 
 impl Structure {
+    pub(super) fn counter_aliases(&self) -> bool {
+        self.statements.iter().any(|s| s.family.contains('@'))
+    }
+
     pub(super) fn titles(&self) -> impl Iterator<Item = char> + '_ {
         self.statements
             .iter()
@@ -344,9 +348,10 @@ impl Structure {
     }
 
     fn ordered(&self) -> Vec<&Statement> {
-        // Prefer a theorem as the owner even if a lemma appears first.
+        // Declare a real counter before its aliases, even when the
+        // manuscript opens with a definition and only later a theorem.
         let mut ordered: Vec<_> = self.statements.iter().collect();
-        ordered.sort_by_key(|s| !s.name.starts_with("theorem"));
+        ordered.sort_by_key(|s| (s.family.contains('@'), !s.name.starts_with("theorem")));
         ordered
     }
 
@@ -355,7 +360,7 @@ impl Structure {
         let mut counters = std::collections::BTreeSet::new();
         for s in self.ordered() {
             if (s.family.starts_with("texsec-") || s.family.is_empty())
-                && counters.insert(&s.family)
+                && counters.insert(s.series())
             {
                 let name = &s.name;
                 writeln!(
@@ -434,7 +439,9 @@ impl Structure {
             let key = counter(&s.family);
             if let Some((one, many)) = names.entries.get(key) {
                 declare(&s.name, one, many)?;
-            } else if !key.is_empty() && s.name != environment(&s.title) {
+            } else if !key.is_empty()
+                && (s.name != environment(&s.title) || s.family.contains('@') && key != s.name)
+            {
                 // Theorem A and Theorem 1.1 can have different counters
                 // but the same caption. cleveref has no defaults for a
                 // renamed environment. Match the PDF writer's names.
@@ -462,11 +469,12 @@ impl Structure {
             writeln!(out, r"\renewcommand{{\proofname}}{{{name}}}").unwrap();
         }
         let mut counters = BTreeMap::new();
+        let mut aliases = BTreeMap::new();
         let mut style = "plain";
         for s in self.ordered() {
             let name = &s.name;
             let title = escape(&s.title)?;
-            let family = &s.family;
+            let family = s.series();
             if style != s.style {
                 style = &s.style;
                 writeln!(out, "\\theoremstyle{{{style}}}").unwrap();
@@ -474,9 +482,25 @@ impl Structure {
             if family.starts_with("texstar-") {
                 writeln!(out, "\\newtheorem*{{{name}}}{{{title}}}").unwrap();
             } else if let Some(owner) = counters.get(family) {
-                writeln!(out, "\\newtheorem{{{name}}}[{owner}]{{{title}}}").unwrap();
+                // Only generated, alphabetic environment names enter the
+                // declarations. The alias in the source is a lookup key.
+                if let Some(alias) = aliases.get(&s.family) {
+                    writeln!(out, "\\newtheorem{{{name}}}[{alias}]{{{title}}}").unwrap();
+                } else if s.family.contains('@') {
+                    aliases.insert(&s.family, name);
+                    writeln!(out, "\\newaliascnt{{{name}}}{{{owner}}}").unwrap();
+                    writeln!(out, "\\newtheorem{{{name}}}[{name}]{{{title}}}").unwrap();
+                    writeln!(out, "\\aliascntresetthe{{{name}}}").unwrap();
+                } else {
+                    writeln!(out, "\\newtheorem{{{name}}}[{owner}]{{{title}}}").unwrap();
+                }
             } else {
                 counters.insert(family, name);
+                // A fragment might use only aliases. Let its first
+                // environment own the counter instead of inventing one.
+                if s.family.contains('@') {
+                    aliases.insert(&s.family, name);
+                }
                 let within = if family.starts_with("texsec-")
                     || family.is_empty() && class == Class::Article
                 {
@@ -499,6 +523,57 @@ impl Structure {
         }
         Ok(())
     }
+}
+
+impl Statement {
+    fn series(&self) -> &str {
+        self.family
+            .split_once('@')
+            .map_or(self.family.as_str(), |p| p.0)
+    }
+}
+
+#[test]
+fn counter_aliases_keep_distinct_labels_and_share_one_section_reset() {
+    use super::super::scene::references::names::{Names, counter};
+    let mut manuscript = Structure::default();
+    let spans = super::parse(concat!(
+        "theorem-start 1 texsec-thm@defn\nd\n|Definition\n",
+        "theorem-start 1 texsec-thm@defn\na\n|Axiom\n",
+        "theorem-start 1 texsec-thm\nbody\n|Theorem\n",
+        "theorem-start 1 texsec-thm@weird-name\napp\n|Lemma\n"
+    ))
+    .unwrap();
+    for p in &spans {
+        manuscript.environment(p, "plain", false).unwrap();
+    }
+    assert_eq!(counter("texsec-thm@defn"), "defn");
+    assert!(manuscript.counter_aliases());
+    let mut names = Names::default();
+    names
+        .read("ref-name defn\tdefinition\tdefinitions")
+        .unwrap();
+    let mut tex = String::new();
+    manuscript.cleveref(&mut tex, &names).unwrap();
+    manuscript.declare(&mut tex, Class::Article).unwrap();
+    assert_eq!(tex.matches("[section]").count(), 1, "{tex}");
+    assert!(tex.contains(r"\newtheorem{theorem}{Theorem}[section]"));
+    assert!(tex.contains(
+        r"\newaliascnt{definition}{theorem}
+\newtheorem{definition}[definition]{Definition}
+\aliascntresetthe{definition}"
+    ));
+    assert!(tex.contains(r"\newtheorem{axiom}[definition]{Axiom}"));
+    assert!(tex.contains(r"\crefname{definition}{definition}{definitions}"));
+    assert!(tex.contains(r"\newaliascnt{lemma}{theorem}"));
+    assert!(!tex.contains(r"\newaliascnt{weird-name}"));
+    assert_eq!(
+        manuscript
+            .short_appendix()
+            .matches(r"\Alph{section}")
+            .count(),
+        2
+    );
 }
 
 #[test]
