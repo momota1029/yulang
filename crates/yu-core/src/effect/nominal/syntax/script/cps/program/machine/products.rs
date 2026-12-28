@@ -79,6 +79,34 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 if let &[(src, true)] = xs.as_slice() {
                     return self.read(src)?.sequence();
                 }
+                if let Some(i) = xs.iter().rposition(|&(_, spread)| spread)
+                    && let Some(mut list) = self.take_spread(xs[i].0, dst)
+                {
+                    // Keep the private owner as well as the deque.
+                    let V::List(skip, seq) = &mut list else {
+                        unreachable!()
+                    };
+                    let Some(value::Sequence::Flat(items, kind)) = Rc::get_mut(seq) else {
+                        unreachable!()
+                    };
+                    items.drain(..*skip as usize);
+                    *skip = 0;
+                    let suffix = &xs[i + 1..];
+                    // Expressions have already run. Read the singles
+                    // right to left, then restore their source order
+                    // in the private result (LastSpread.assemble).
+                    let start = items.len();
+                    for &(x, _) in suffix.iter().rev() {
+                        let v = self.read(x)?;
+                        kind.add(&v, items.is_empty());
+                        items.push_back(v);
+                    }
+                    for j in 0..suffix.len() / 2 {
+                        items.swap(start + j, items.len() - 1 - j);
+                    }
+                    self.prepend(&xs[..i], items, kind)?;
+                    return Ok(list);
+                }
                 let mut end = xs.len();
                 let (mut items, mut kind) = if let Some(&(src, true)) = xs.last() {
                     end -= 1;
@@ -95,22 +123,52 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 } else {
                     (VecDeque::with_capacity(end), value::Elements::Plain)
                 };
-                for &(src, spread) in xs[..end].iter().rev() {
-                    let x = self.read(src)?;
-                    if spread {
-                        let seq = x.sequence()?;
-                        for i in (0..seq.len()?).rev() {
-                            let v = seq.at(i)?;
-                            kind.add(&v, items.is_empty());
-                            items.push_front(v);
-                        }
-                    } else {
-                        kind.add(&x, items.is_empty());
-                        items.push_front(x)
-                    }
-                }
+                self.prepend(&xs[..end], &mut items, &mut kind)?;
                 Ok(V::list(items, kind))
             }
         }
+    }
+
+    // A spread in the middle can move only on its last use or
+    // from a fresh temporary. Keep the old path for shared lists,
+    // other representations and queues of resumptions.
+    fn take_spread(&mut self, src: Src, dst: u32) -> Option<V> {
+        let i = match src {
+            Src::Take(i) => i,
+            Src::Local(i) if i >= dst => i,
+            _ => return None,
+        };
+        let slot = &mut self.regs[self.base + i as usize];
+        if !slot.mobile()
+            && let V::List(_, xs) = slot
+            && let Some(value::Sequence::Flat(..)) = Rc::get_mut(xs)
+        {
+            Some(std::mem::replace(slot, V::Unit))
+        } else {
+            None
+        }
+    }
+
+    fn prepend(
+        &self,
+        xs: &[(Src, bool)],
+        items: &mut VecDeque<V>,
+        kind: &mut value::Elements,
+    ) -> Run<()> {
+        for &(src, spread) in xs.iter().rev() {
+            let x = self.read(src)?;
+            if spread {
+                let seq = x.sequence()?;
+                for i in (0..seq.len()?).rev() {
+                    let v = seq.at(i)?;
+                    kind.add(&v, items.is_empty());
+                    items.push_front(v);
+                }
+            } else {
+                kind.add(&x, items.is_empty());
+                items.push_front(x)
+            }
+        }
+        Ok(())
     }
 }

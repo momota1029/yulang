@@ -94,17 +94,21 @@ pub(super) fn mark(p: &mut Program) {
                 live.read(y);
             }
             Build(_, id) => match &mut p.products[id as usize] {
-                // Build takes the tail first, so the other operands
-                // must remain readable even when used more than once.
+                // Build can start with the last spread, even when
+                // followed by single values. Every other source must
+                // remain available, including aliases of this one.
                 Product::List(items) => {
-                    if let Some(((tail, spread), prefix)) = items.split_last_mut() {
-                        for &(x, _) in prefix.iter() {
+                    let spread = items.iter().rposition(|&(_, spread)| spread);
+                    for (i, &(x, _)) in items.iter().enumerate() {
+                        if Some(i) != spread {
                             live.read(x);
                         }
-                        if *spread && !prefix.is_empty() {
-                            live.take(tail)
+                    }
+                    if let Some(i) = spread {
+                        if items.len() > 1 {
+                            live.take(&mut items[i].0);
                         } else {
-                            live.read(*tail)
+                            live.read(items[i].0);
                         }
                     }
                 }
@@ -153,7 +157,7 @@ fn return_input(code: &[Instr]) -> Option<Src> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Instr::{Binary, Cast, Copy, Jump, Return, Unless};
+    use Instr::{Binary, Build, Cast, Copy, Jump, Return, Unless};
     use Src::{Bit, Local, Shot, Take};
 
     fn operands(end: &[Instr]) -> (Src, Src) {
@@ -219,6 +223,25 @@ mod tests {
         assert_eq!(cast(Local(2)), Take(1));
         assert_eq!(cast(Local(1)), Local(1));
         assert_eq!(cast(Take(1)), Local(1));
+    }
+
+    #[test]
+    fn taking_the_last_spread_preserves_all_other_sources() {
+        let take = |a, b, ret| {
+            let mut p = Program::default();
+            p.products
+                .push(Product::List(vec![(a, true), (Local(2), true), (b, false)]));
+            p.code.extend([Build(4, 0), Return(ret)]);
+            mark(&mut p);
+            let Product::List(xs) = &p.products[0] else {
+                unreachable!()
+            };
+            xs[1].0
+        };
+        assert_eq!(take(Local(1), Local(3), Local(4)), Take(2));
+        assert_eq!(take(Local(2), Local(3), Local(4)), Local(2));
+        assert_eq!(take(Local(1), Local(2), Local(4)), Local(2));
+        assert_eq!(take(Local(1), Local(3), Local(2)), Local(2));
     }
 
     #[test]
