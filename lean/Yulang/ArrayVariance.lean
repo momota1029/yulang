@@ -115,6 +115,24 @@ theorem lower_le (sources : List Kind) (k : Kind) :
     rw [join_le, ih]
     simp
 
+/-- §6.5. An outer construction may share one sequence type for
+established inner values exactly when their fixed element types
+are pairwise equivalent. The head may forget array to list. -/
+theorem shared_sequence_iff (xs : List (Kind × Common.Ty)) :
+    (∃ k : Kind, ∃ c : Common.Ty, ∀ x ∈ xs,
+      Transfer (allows x.1 k) sequence sequence
+        ⟨x.1.ctorIdx,[.value x.2]⟩ ⟨k.ctorIdx,[.value c]⟩) ↔
+      ∀ x ∈ xs, ∀ y ∈ xs, Common.Equivalent x.2 y.2 := by
+  simp only [sequence_iff]
+  constructor
+  · rintro ⟨k, c, h⟩ x hx y hy
+    exact Common.equivalent_trans (h x hx).2 (Common.equivalent_symm (h y hy).2)
+  · intro h
+    cases xs with
+    | nil => exact ⟨.array, .bottom, by simp⟩
+    | cons x xs =>
+      exact ⟨.list, x.2, fun y hy => ⟨.inr rfl, h y hy x (by simp)⟩⟩
+
 /-- A sequence head can reach another through hidden ports. The invariant
 element obligations are checked separately, as in `sequence_iff`. -/
 inductive HeadPath {ι : Type} (edge : ι → ι → Prop) : ι → ι → Prop where
