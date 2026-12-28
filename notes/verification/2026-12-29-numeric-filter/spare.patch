@@ -1,0 +1,115 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/compact.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/compact.rs
+index 98f6ac6e3c..38255628a6 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/compact.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/compact.rs
+@@ -70,17 +70,14 @@ pub(super) fn run(
+     if threshold.is_none() && inputs.is_empty() {
+         return None;
+     }
+-    let prefix = out.len();
+-    let end = prefix.checked_add(grid.width)?;
+     out.try_reserve_exact(grid.width).ok()?;
+-    out.resize(end, 0);
+     let rows = Rows {
+-        dst: &mut out[prefix..],
++        dst: out,
+         values,
+         first,
+         truth,
+     };
+-    let taken = match (threshold, inputs.as_slice()) {
++    match (threshold, inputs.as_slice()) {
+         (Some(test), []) => match test.kind {
+             Kind::Real => rows.compare(test, |x| f64::from_bits(x as u64)),
+             Kind::Int => rows.compare(test, |x| x),
+@@ -95,8 +92,7 @@ pub(super) fn run(
+                 .map(|((&x, &y), &z)| x | (y << 1) | (z << 2)),
+         ),
+         _ => unreachable!("one threshold or one to three bit inputs"),
+-    };
+-    out.truncate(prefix + taken);
++    }
+     Some(())
+ }
+
+@@ -145,14 +141,14 @@ impl<'a> Threshold<'a> {
+ }
+
+ struct Rows<'a> {
+-    dst: &'a mut [i64],
++    dst: &'a mut Vec<i64>,
+     values: Option<&'a [i64]>,
+     first: i64,
+     truth: u8,
+ }
+
+ impl Rows<'_> {
+-    fn compare<T: PartialOrd>(self, test: Threshold<'_>, read: impl Fn(i64) -> T) -> usize {
++    fn compare<T: PartialOrd>(self, test: Threshold<'_>, read: impl Fn(i64) -> T) {
+         let y = read(test.limit);
+         let xs = test.xs.iter().copied().map(read);
+         match test.op {
+@@ -164,18 +160,56 @@ impl Rows<'_> {
+     }
+
+     #[inline]
+-    fn write(self, keys: impl Iterator<Item = i64>) -> usize {
++    fn write(self, keys: impl Iterator<Item = i64>) {
++        let prefix = self.dst.len();
++        let dst = self.dst.spare_capacity_mut();
+         let mut count = 0;
+         for (i, key) in keys.enumerate() {
+-            // RegisterCalls.append_selected. The cursor advances by at
+-            // most one per row, so a rejected value is overwritten or
+-            // truncated and the existing prefix is never touched.
+-            self.dst[count] = match self.values {
++            dst[count].write(match self.values {
+                 Some(xs) => xs[i],
+                 None => self.first + i as i64,
+-            };
++            });
+             count += usize::from((self.truth >> key) & 1);
+         }
+-        count
++        // SAFETY: count advances only after the checked write at that
++        // index. The first count spare slots have all been initialized
++        // and the original prefix was never overwritten. See RowPrefix.
++        unsafe { self.dst.set_len(prefix + count) };
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn either_result_of_a_comparison_can_keep_or_discard_the_row() {
++        for n in [
++            0, 1, 2, 3, 4, 7, 8, 9, 15, 16, 31, 32, 33, 127, 128, 129, 1027,
++        ] {
++            let data: Vec<_> = (0..n).map(|i| i64::MIN + i as i64).collect();
++            for truth in 0..4 {
++                for values in [Some(data.as_slice()), None] {
++                    let mut out = vec![-27i64, 63];
++                    let mut expected = out.clone();
++                    out.reserve_exact(n);
++                    let first = -8819;
++                    let bits = (0..n).map(|i| i % 5 < 2);
++                    for (i, yes) in bits.clone().enumerate() {
++                        if (truth >> u8::from(yes)) & 1 != 0 {
++                            expected.push(values.map_or(first + i as i64, |xs| xs[i]));
++                        }
++                    }
++                    Rows {
++                        dst: &mut out,
++                        values,
++                        first,
++                        truth,
++                    }
++                    .write(bits.map(i64::from));
++                    assert_eq!(out, expected);
++                }
++            }
++        }
+     }
+ }
