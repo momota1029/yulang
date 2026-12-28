@@ -2069,6 +2069,8 @@ fn paragraph_search_options_round_trip_only_the_overrides_in_each_class() {
         };
         let custom = output(settings);
         let plain = output("");
+        assert_eq!(output("overfull=\"reflow\", "), plain);
+        assert_eq!(output(&format!("overfull=\"tex\", {settings}")), custom);
         assert!(!custom.contains("linecosts="));
         for cmd in [
             r"\pretolerance=-1",

@@ -114,6 +114,14 @@ impl ParagraphPenalties {
     }
 }
 
+/// Last resort when the final pass would lose every feasible line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Overfull {
+    Auto,
+    Tex,
+    Reflow,
+}
+
 /// Costs of the TeX paragraph search, independent of the page builder.
 /// The first pass excludes automatic hyphens. A negative pretolerance
 /// skips that pass. A break penalty of 10000 forbids its break.
@@ -129,6 +137,7 @@ pub struct LineSettings {
     pub adjacent: i32,
     pub double_hyphen: i32,
     pub final_hyphen: i32,
+    pub overfull: Overfull,
 }
 
 impl Default for LineSettings {
@@ -150,6 +159,7 @@ impl LineSettings {
         adjacent: 10_000,
         double_hyphen: 10_000,
         final_hyphen: 5_000,
+        overfull: Overfull::Auto,
     };
 
     pub fn parse(field: &str) -> Result<Self, &'static str> {
@@ -172,6 +182,7 @@ impl LineSettings {
             adjacent: read(-100_000_000..=100_000_000)?,
             double_hyphen: read(-100_000_000..=100_000_000)?,
             final_hyphen: read(-100_000_000..=100_000_000)?,
+            overfull: Overfull::Auto,
         };
         if fields.next().is_some() {
             return Err("extra line break setting");

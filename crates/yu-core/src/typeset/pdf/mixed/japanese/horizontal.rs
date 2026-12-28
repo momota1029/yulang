@@ -8,7 +8,7 @@ mod identifiers;
 mod optical;
 pub(super) mod optimum;
 
-use super::super::book::LineSettings;
+use super::super::book::{LineSettings, Overfull};
 use super::super::{Glyphs, Hyphenation, KrillaGlyph, glue::english, spacing::western, typeset};
 use super::{Alignment, Content, Paragraph};
 use std::ops::{Add, Sub};
@@ -298,7 +298,11 @@ struct Boundary {
 // Merge the dictionary's ordered byte offsets with the line ends
 // already supplied by the text and math shapers. A discretionary
 // hyphen has no source bytes. It is painted only at a selected cut.
-fn add_discretionaries(points: &mut Vec<Boundary>, cuts: Vec<(usize, usize, english::Dash)>) {
+fn add_discretionaries(
+    points: &mut Vec<Boundary>,
+    cuts: Vec<(usize, usize, english::Dash)>,
+    split_kern: impl Fn(usize) -> f64,
+) {
     if cuts.is_empty() {
         return;
     }
@@ -311,7 +315,7 @@ fn add_discretionaries(points: &mut Vec<Boundary>, cuts: Vec<(usize, usize, engl
                 out.push(Boundary {
                     end: at,
                     visible: at,
-                    trim: -f64::from(dash.width),
+                    trim: -f64::from(dash.width) - split_kern(at),
                     byte,
                     visible_byte: byte,
                     hard: false,
@@ -406,6 +410,17 @@ fn choose(
             if a >= b {
                 continue;
             }
+            // TeX does not even try an infinite penalty. In particular
+            // it cannot be selected as the last active break below.
+            if !points[j].hard
+                && j < n
+                && !points[j].hyphenated
+                && metrics
+                    .get(points[j].end)
+                    .is_some_and(|m| m.penalty.is_infinite())
+            {
+                continue;
+            }
             let mut total = metrics[b - 1].sum - start;
             total.width -= points[j].trim;
             let slack = available - total.width;
@@ -414,14 +429,17 @@ fn choose(
                 .map_or(slack, |m| m.shortfall(slack));
             let overflow = -slack - total.shrink;
             if overflow > 0.001 {
-                // TeX's artificial demerits when the last active break
-                // would disappear. Only allow a small overhang (half a
-                // fullwidth character). Large objects must still reflow.
-                if i == reachable
+                // WEB "Prepare to deactivate node r". The last possible
+                // start is lost if its first overfull end is discarded.
+                // Do not charge *any* additional cost (including fitness).
+                if justify
+                    && i == reachable
                     && overflow <= pass.overhang
-                    && (points[j].dash.is_none() || p.composition.enabled)
+                    && (points[j].dash.is_none()
+                        || p.composition.enabled
+                        || pass.overhang.is_infinite())
                 {
-                    let (cost, previous) = parents?[0];
+                    let (cost, previous) = paths.as_ref()?.parents(i, 0)[0];
                     if cost.is_finite() {
                         paths.as_mut()?.consider(
                             i,
@@ -435,6 +453,7 @@ fn choose(
                             },
                         );
                         reachable = j;
+                        break;
                     }
                 }
                 // When a word continues, the hyphen is absent. The
@@ -501,7 +520,9 @@ fn choose(
             } else if !hard && let Some(next) = metrics.get(points[j].end) {
                 cost += next.penalty;
             }
-            if j == n && points[i].hyphenated {
+            // LaTeX zeroes finalhyphendemerits in centering and both
+            // ragged declarations. Title and author are centered lists.
+            if j == n && points[i].hyphenated && !ragged {
                 cost += f64::from(settings.final_hyphen);
             }
             if !hard && b == a + 1 && slack > 0.5 * available {
@@ -539,7 +560,9 @@ fn choose(
                 if cost.is_finite() {
                     reachable = reachable.max(j);
                 }
-            } else if cost < choices[i].cost || ragged && cost == choices[i].cost {
+            } else if cost.is_finite()
+                && (cost < choices[i].cost || ragged && cost == choices[i].cost)
+            {
                 choices[i] = line();
             }
             if hard {
@@ -1154,18 +1177,22 @@ pub(in super::super) fn layout(
         p.composition.emergency_stretch
     };
     let extra = f64::from(stretch / scale);
+    let overhang = match settings.overfull {
+        Overfull::Reflow => 0.,
+        Overfull::Tex if tex_paragraph || japanese_text => f64::INFINITY,
+        Overfull::Auto if tex_paragraph => f64::INFINITY,
+        _ if japanese_text => quad * 0.5,
+        _ => extra / 6.,
+    };
+    // AMS front matter has stretchable side skips. It still uses
+    // discretionaries when the author disables the first pass.
+    let search = justify || p.article_title || p.article_skip == super::super::ArticleSkip::Author;
     let passes = [
-        (justify && settings.pretolerance >= 0)
+        (search && settings.pretolerance >= 0)
             .then_some(ordinary(f64::from(settings.pretolerance))),
-        // With an explicit zero allowance the second pass is already
-        // the final one. A small overfull word may be the last available
-        // break before the next glyph makes the line unviable.
-        justify.then_some(Pass {
-            overhang: if japanese_text && extra == 0. {
-                quad * 0.5
-            } else {
-                0.
-            },
+        // Only the last finite-tolerance pass may force a line.
+        search.then_some(Pass {
+            overhang: if extra == 0. { overhang } else { 0. },
             add_hyphens: settings.hyphen < 10_000,
             ..ordinary(f64::from(settings.tolerance))
         }),
@@ -1173,11 +1200,7 @@ pub(in super::super) fn layout(
             tolerance: f64::from(settings.tolerance),
             add_hyphens: false,
             extra,
-            overhang: if japanese_text {
-                quad * 0.5
-            } else {
-                extra / 6.
-            },
+            overhang,
         }),
         Some(ordinary(f64::INFINITY)),
     ];
@@ -1192,10 +1215,29 @@ pub(in super::super) fn layout(
                 None => Some(&default),
             };
             if let Some(patterns) = patterns {
-                let cuts =
-                    english::discretionary_points(patterns, p, g, owners, shapers, &em, checks);
+                // The class has already uppercased its title. Recover
+                // the pattern input without changing glyph byte offsets.
+                let folded;
+                let words =
+                    if p.article_title || p.article_skip == super::super::ArticleSkip::Author {
+                        folded = p.text.to_ascii_lowercase();
+                        &folded
+                    } else {
+                        &p.text
+                    };
+                let cuts = english::discretionary_points(
+                    patterns, p, words, g, owners, shapers, &em, checks,
+                );
                 checks = checks.saturating_sub(cuts.len());
-                add_discretionaries(&mut points, cuts);
+                add_discretionaries(&mut points, cuts, |at| {
+                    if owners[at - 1] != owners[at] {
+                        return 0.;
+                    }
+                    let cluster = |i: usize| &p.text[g.items[i].text_range.clone()];
+                    let slot = p.runs[owners[at]].face;
+                    em(at - 1)
+                        * super::super::latin::split_kern(p, slot, cluster(at - 1), cluster(at))
+                });
             }
         }
         choose(
@@ -1302,8 +1344,10 @@ pub(in super::super) fn layout(
                     }
                 }
                 advance += gap;
-            } else if k + 1 == points[next].visible && points[next].dash.is_none() {
-                advance -= points[next].trim;
+            } else if k + 1 == part.visible {
+                // The mark itself is drawn after this glyph. Retain
+                // only its pair adjustment in the advance to its origin.
+                advance -= part.trim + part.dash.as_ref().map_or(0., |d| f64::from(d.width));
             }
             pos += advance.max(0.);
             let x = pos.round() as u64;

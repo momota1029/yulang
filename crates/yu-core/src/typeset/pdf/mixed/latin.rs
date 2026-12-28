@@ -319,6 +319,20 @@ pub(super) fn dimensions(p: &Paragraph, slot: usize, size: f32, text: &str) -> O
     Some((scale(up), scale(down)))
 }
 
+/// A discretionary replaces the next letter by a printed dash. The
+/// original pair adjustment is part of the preceding glyph's advance.
+pub(super) fn split_kern(p: &Paragraph, slot: usize, before: &str, after: &str) -> f64 {
+    if let Some(face) = metric_face(p, slot)
+        && let Some(left) = code(face, before)
+        && let Some(right) = code(face, after)
+    {
+        let pair = |r| kern(p.lmodern, face, left, r);
+        f64::from(pair(b'-') - pair(right)) / EM
+    } else {
+        0.
+    }
+}
+
 pub(super) fn advances(
     p: &Paragraph,
     g: &mut Glyphs,

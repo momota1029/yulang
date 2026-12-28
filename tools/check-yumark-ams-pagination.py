@@ -783,7 +783,9 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
-        for mode in ("sloppy", "initial", "adjacent"):
+        # The negative penalty splits INTERVALS between R and V. The
+        # TeX width of that kern pair changes when the dash is selected.
+        for mode in ("sloppy", "initial", "adjacent", "negative", "hyphen", "literal"):
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 0, paragraph=mode, optical=10)
         for size in range(8, 13):

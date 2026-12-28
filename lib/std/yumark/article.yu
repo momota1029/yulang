@@ -185,7 +185,7 @@ pub article({
     pretolerance=100, tolerance=200, line_penalty=10,
     hyphen_penalty=50, explicit_hyphen_penalty=50, relation_penalty=500,
     binary_penalty=700, adjacent_demerits=10000, double_hyphen_demerits=10000,
-    final_hyphen_demerits=5000,
+    final_hyphen_demerits=5000, overfull = "auto",
     club_penalty=10000, widow_penalty=10000, display_widow_penalty=10000
 }, manuscript) =
     if not (equations == "document" or equations == "section"): builtin::abort "article equations must be document or section"
@@ -198,6 +198,7 @@ pub article({
         explicit_hyphen_penalty=explicit_hyphen_penalty, relation_penalty=relation_penalty,
         binary_penalty=binary_penalty, adjacent_demerits=adjacent_demerits,
         double_hyphen_demerits=double_hyphen_demerits, final_hyphen_demerits=final_hyphen_demerits,
+        overfull=overfull,
         club_penalty=club_penalty, widow_penalty=widow_penalty, display_widow_penalty=display_widow_penalty, layout
     )
     my pages() = page_setup(area=measure_grid grid,breaks=just policy,left=left,right=right,position=position,stock grid {})

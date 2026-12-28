@@ -40,6 +40,7 @@ impl Dash {
 pub(in super::super) fn discretionary_points(
     patterns: &super::super::Hyphenation,
     p: &Paragraph,
+    text: &str,
     g: &Glyphs,
     owners: &[usize],
     shapers: &[Shaper<'_, '_>],
@@ -48,7 +49,7 @@ pub(in super::super) fn discretionary_points(
 ) -> Vec<(usize, usize, Dash)> {
     let mut points = Vec::new();
     let mut last = None;
-    patterns.points(&p.text, |byte| {
+    patterns.points(text, |byte| {
         if points.len() > budget {
             return;
         }
@@ -171,7 +172,7 @@ impl EnglishLines {
             .filter(|_| allow_hyphens)
             .and_then(|s| s.hyphenation.as_ref())
             .map_or_else(Vec::new, |patterns| {
-                discretionary_points(patterns, p, g, owners, shapers, &em, *budget)
+                discretionary_points(patterns, p, &p.text, g, owners, shapers, &em, *budget)
             });
         *budget = budget
             .checked_sub(points.len())

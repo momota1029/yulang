@@ -3,7 +3,7 @@
 use yu_core::typeset::pdf::{
     Settings,
     mixed::book::{
-        Book, BreakAlgorithm, BreakPolicy, Folio, Head, LineSettings, Microtype,
+        Book, BreakAlgorithm, BreakPolicy, Folio, Head, LineSettings, Microtype, Overfull,
         ParagraphPenalties, TextFrame,
     },
 };
@@ -106,11 +106,20 @@ pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
                 .next_if(|s| s.starts_with("penalties="))
                 .map(|s| ParagraphPenalties::parse(&s["penalties=".len()..]))
                 .transpose()?,
-            line_settings: numbers
-                .next_if(|s| s.starts_with("linecosts="))
-                .map(|s| LineSettings::parse(&s["linecosts=".len()..]))
-                .transpose()?
-                .unwrap_or_default(),
+            line_settings: {
+                let mut settings = numbers
+                    .next_if(|s| s.starts_with("linecosts="))
+                    .map(|s| LineSettings::parse(&s["linecosts=".len()..]))
+                    .transpose()?
+                    .unwrap_or_default();
+                settings.overfull = match numbers.next_if(|s| s.starts_with("overfull=")) {
+                    None => Overfull::Auto,
+                    Some("overfull=tex") => Overfull::Tex,
+                    Some("overfull=reflow") => Overfull::Reflow,
+                    _ => return Err("invalid overfull setting"),
+                };
+                settings
+            },
             microtype: {
                 let token = numbers.next();
                 book.lmodern = token == Some("lmodern");
@@ -205,10 +214,15 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
     assert_eq!(policy.line_settings.hyphen, 10000);
     assert_eq!(policy.line_settings.explicit_hyphen, 0);
     assert_eq!(policy.line_settings.final_hyphen, -12);
+    for (name, value) in [("tex", Overfull::Tex), ("reflow", Overfull::Reflow)] {
+        let book = read(&format!(" breaks tex yumark 0 false 0 overfull={name}")).unwrap();
+        assert_eq!(book.breaks.unwrap().line_settings.overfull, value);
+    }
     assert_eq!(policy.paragraphs.unwrap().widow, 40);
     assert!(policy.microtype.expansion);
     for invalid in [
         " breaks tex tex 10000 false 0 linecosts=1,2,3",
+        " breaks tex tex 10000 false 0 overfull=unknown",
         " breaks tex tex 0 false 0 linecosts=-2,200,1,50,40,0,0,0,0,0",
         " breaks tex tex 0 false 0 linecosts=-1,-1,1,50,40,0,0,0,0,0",
         " breaks tex tex 0 false 0 linecosts=-1,0,1,10001,40,0,0,0,0,0",

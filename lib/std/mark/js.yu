@@ -146,7 +146,7 @@ my japanese family engine {
     pretolerance=100, tolerance=200, line_penalty=10,
     hyphen_penalty=50, explicit_hyphen_penalty=50, relation_penalty=500,
     binary_penalty=700, adjacent_demerits=10000, double_hyphen_demerits=10000,
-    final_hyphen_demerits=5000,
+    final_hyphen_demerits=5000, overfull = "auto",
     captions = "class",
     left_head = "", right_head = "", left_foot = "", foot_links = "", head_rule = 0.0,
     head_size = "small", left_head_size = head_size, right_head_size = head_size,
@@ -265,6 +265,7 @@ my japanese family engine {
         explicit_hyphen_penalty=explicit_hyphen_penalty, relation_penalty=relation_penalty,
         binary_penalty=binary_penalty, adjacent_demerits=adjacent_demerits,
         double_hyphen_demerits=double_hyphen_demerits, final_hyphen_demerits=final_hyphen_demerits,
+        overfull=overfull,
         display_widow_penalty=display_widow_penalty, "yumark"
     )
     my native = if editor_latex and (engine == "js" or engine == "lua") and scale == design size and sheet_width < 0.0 and sheet_height < 0.0:
