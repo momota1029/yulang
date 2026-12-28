@@ -2862,6 +2862,16 @@ run_cmd do
 #print axioms Yulang.CompoundAndMap.map_trace
 #print axioms Yulang.CompoundAndMap.fold_snapshot
 #print axioms Yulang.CompoundAndMap.fold_prefix_snapshot
+#print axioms Yulang.FoldChoice.lookup_tag
+#print axioms Yulang.FoldChoice.restore_capture
+#print axioms Yulang.FoldChoice.roundtrip_iff
+#print axioms Yulang.FoldChoice.capture_restore
+#print axioms Yulang.FoldChoice.restore_widen
+#print axioms Yulang.FoldChoice.fold_prefix
+#print axioms Yulang.FoldChoice.put_twice
+#print axioms Yulang.FoldChoice.fold_store
+#print axioms Yulang.FoldChoice.fold_private
+#print axioms Yulang.FoldChoice.tagged_private
 #print axioms Yulang.ColumnSum.pack_eq
 #print axioms Yulang.ColumnSum.replace_eq
 #print axioms Yulang.ColumnSum.add_eq
