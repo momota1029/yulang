@@ -17,40 +17,91 @@ pub(super) fn bootstrap() -> (rowan::GreenNode, rowan::GreenNode) {
 // lookup, platform-dependent layout or pointers from the build host.
 pub(super) fn restore(mut text: &str, image: &[u8]) -> rowan::GreenNode {
     use rowan::{GreenNode, GreenToken, NodeOrToken, SyntaxKind};
-    // A definition consumes its children and leaves one completed element.
-    // A reference leaves the same element at a new position and consumes
-    // its full span in the source. See build/mark.rs for the inverse.
-    let mut table: Vec<NodeOrToken<GreenNode, GreenToken>> = Vec::new();
-    let mut stack = Vec::new();
-    let mut words = image
+    // Only elements referenced again have an index. Every definition
+    // leaves its original element on the stack for the enclosing node.
+    let count = u32::from_le_bytes(image[..4].try_into().unwrap()) as usize;
+    let depth = u32::from_le_bytes(image[4..8].try_into().unwrap()) as usize;
+    let mut table: Vec<NodeOrToken<GreenNode, GreenToken>> = Vec::with_capacity(count);
+    let mut stack = Vec::with_capacity(depth);
+    let mut words = image[8..]
         .chunks_exact(2)
         .map(|w| u16::from_le_bytes([w[0], w[1]]));
     while let Some(tag) = words.next() {
-        let mask = if tag < 0x8000 { 0x7fff } else { 15 };
-        let n = if tag & mask == mask {
-            usize::from(words.next().unwrap()) | (usize::from(words.next().unwrap()) << 16)
-        } else {
-            usize::from(tag & mask)
-        };
+        let mask = if tag < 0x8000 { 0x7fff } else { 7 };
+        let mut n = usize::from(tag & mask);
+        if tag & mask == mask {
+            n = usize::from(words.next().unwrap());
+            if n == 0xffff {
+                n = usize::from(words.next().unwrap()) | (usize::from(words.next().unwrap()) << 16);
+            }
+        }
         if tag < 0x8000 {
             text = &text[usize::from(table[n].text_len())..];
-            stack.push(n);
+            stack.push(table[n].clone());
             continue;
         }
         let kind = SyntaxKind((tag >> 4) & 1023);
-        let element = if tag < 0xc000 {
+        let element: NodeOrToken<GreenNode, GreenToken> = if tag < 0xc000 {
             let (token, rest) = text.split_at(n);
             text = rest;
             GreenToken::new(kind, token).into()
         } else {
-            let children = stack.drain(stack.len() - n..).map(|id| table[id].clone());
-            GreenNode::new(kind, children).into()
+            GreenNode::new(kind, stack.drain(stack.len() - n..)).into()
         };
-        stack.push(table.len());
-        table.push(element);
+        if tag & 8 != 0 {
+            table.push(element.clone());
+        }
+        stack.push(element);
     }
-    assert!(text.is_empty() && stack.len() == 1);
-    table.pop().unwrap().into_node().unwrap()
+    assert!(text.is_empty() && stack.len() == 1 && table.len() == count);
+    stack.pop().unwrap().into_node().unwrap()
+}
+
+#[cfg(test)]
+mod encode;
+
+#[test]
+fn private_definitions_do_not_shift_shared_children_or_byte_boundaries() {
+    use encode::Step::{Node, Reference, Token};
+    for bytes in [6, 7, 65_534, 65_535, 65_536] {
+        let payload = "a".repeat(bytes);
+        let text = format!("あ{payload}！{payload}");
+        let image = encode::encode(
+            vec![
+                Token(0, 3),
+                Token(1, bytes as u32),
+                Node(1023, 1),
+                Token(2, 3),
+                Reference(2),
+                Node(3, 4),
+            ],
+            5,
+        );
+        assert_eq!(u32::from_le_bytes(image[..4].try_into().unwrap()), 1);
+        let root = restore(&text, &image);
+        assert_eq!(root.to_string(), text);
+        let mut nodes = root.children().filter_map(rowan::NodeOrToken::into_node);
+        let first = nodes.next().unwrap();
+        assert_eq!(first.kind(), rowan::SyntaxKind(1023));
+        assert!(std::ptr::eq(first, nodes.next().unwrap()));
+    }
+}
+
+#[test]
+fn wide_shared_indices_and_child_counts_are_lossless() {
+    use encode::Step::{Node, Reference, Token};
+    // The first reference and the root each cross both escape widths.
+    let count = 65_537;
+    let mut tape: Vec<_> = (0..count).map(|i| Token((i % 1024) as u16, 1)).collect();
+    tape.extend((0..count).rev().map(Reference));
+    tape.push(Node(0, count * 2));
+    let image = encode::encode(tape, count as usize + 1);
+    let text = "a".repeat(2 * count as usize);
+    let root = restore(&text, &image);
+    let children: Vec<_> = root.children().map(|v| v.into_token().unwrap()).collect();
+    for (i, child) in children.iter().take(count as usize).enumerate() {
+        assert!(std::ptr::eq(*child, children[children.len() - 1 - i]));
+    }
 }
 
 #[test]
