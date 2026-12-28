@@ -14,13 +14,14 @@ base=f1d672af8d
 common=(16c8d9e858^..b4c000effe)
 mode=layered
 stack=18c700528e
-case ${1:?stack, masks, lists, marks, prefix or combined} in
+case ${1:?stack, masks, lists, marks, prefix, combined or decimal} in
     stack) end=$stack ;;
     masks) end=3f000709d7 ;;
     marks) end=07e1b95249 ;;
     prefix) end=d7428a02ba ;;
     lists) end=6972d7771b mode=compare base=2136446280 common=() ;;
     combined) start=$stack end=d7428a02ba mode=compare base=98b8c068ee common=() ;;
+    decimal) end=3e3ea6f938 base=98b8c068ee common=("$stack^..d7428a02ba") ;;
     *) exit 2 ;;
 esac
 bash "$d/measure.sh" "$end" "$mode" "$base" "${start:-$end}" "${common[@]}" | tee "$log"
@@ -36,7 +37,7 @@ import sys
 from joint import pooled
 pooled(Path(sys.argv[1]))
 PY
-if [[ $1 == lists || $1 == marks || $1 == prefix || $1 == combined ]]; then
+if [[ $1 != stack && $1 != masks ]]; then
     (
         cd "$w/before"
         export YUMARK_FONTS="$w/fonts"
@@ -45,4 +46,7 @@ if [[ $1 == lists || $1 == marks || $1 == prefix || $1 == combined ]]; then
             "$w/fonts/latinmodern-math.otf" after > "$w/repeat.csv"
         python3 -B "$r/steady.py" "$w/repeat.csv"
     )
+fi
+if [[ $1 == decimal ]]; then
+    bash "$v/2026-12-29-curve-execution/worker.sh" "$w"
 fi

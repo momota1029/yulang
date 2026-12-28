@@ -1,0 +1,5 @@
+my short(x: float) =
+    say: x.show + " " + (x+0.5).show + " " + (x*0.125).show + " " + (x*0.0000019073486328125).show
+for i in 0..1024:
+    short(i-512)
+short(-0.0)
