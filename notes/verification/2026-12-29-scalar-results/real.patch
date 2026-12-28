@@ -1,0 +1,31 @@
+diff --git a/crates/yu-core/src/recursive/branch/numbers.rs b/crates/yu-core/src/recursive/branch/numbers.rs
+index 5133bd8df9..77a45cc0aa 100644
+--- a/crates/yu-core/src/recursive/branch/numbers.rs
++++ b/crates/yu-core/src/recursive/branch/numbers.rs
+@@ -225,7 +225,18 @@ fn may_widen_input(input: &Input<Box<super::action::Closed>>) -> bool {
+
+ impl Op {
+     #[cfg(feature = "syntax")]
++    #[inline]
+     pub(super) fn borrowed(self, left: &Value, right: &Value) -> Option<Exit<Value>> {
++        // An already resolved real operation only needs two numeric reads.
++        // Keep operand order and the same widening as the stack evaluator.
++        if let Self::Real(op) = self {
++            return Some(Exit::Return(op.real(left.real()?, right.real()?)));
++        }
++        self.borrowed_other(left, right)
++    }
++
++    #[cfg(feature = "syntax")]
++    fn borrowed_other(self, left: &Value, right: &Value) -> Option<Exit<Value>> {
+         // A direct initializer reads immutable register or literal values.
+         // Only division and exact rationals need owned numerators here.
+         use Value::Num;
+@@ -233,7 +244,6 @@ impl Op {
+             (Self::Add, Num(x), Num(y)) => Num(x + y),
+             (Self::Sub, Num(x), Num(y)) => Num(x - y),
+             (Self::Mul, Num(x), Num(y)) => Num(x * y),
+-            (Self::Real(op), x, y) => op.real(x.real()?, y.real()?),
+             (Self::Div | Self::Rational(_), _, _) => {
+                 return self.apply(left.clone(), right.clone());
+             }

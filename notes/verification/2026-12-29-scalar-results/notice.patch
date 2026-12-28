@@ -1,0 +1,36 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script.rs b/crates/yu-core/src/effect/nominal/syntax/script.rs
+index 1a37669f19..90d70ba05f 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script.rs
+@@ -433,11 +433,7 @@ impl Script {
+             shapes.filter(|_| documents.is_none() && depth == 65_536),
+             args,
+         ));
+-        let mut emit = |index: Option<usize>, value: &Value| {
+-            let event = match index {
+-                Some(i) => publish.get(i)?,
+-                None => &Emission::Write,
+-            };
++        let mut output = |event: Emission, value: &Value| {
+             match event {
+                 Emission::Pending => return None,
+                 Emission::Local | Emission::Opaque => (),
+@@ -482,6 +478,18 @@ impl Script {
+             }
+             Some(())
+         };
++        // A local calculation can notify the host thousands of times
++        // without emitting any output. Keep that check in the caller.
++        let mut emit = |index: Option<usize>, value: &Value| {
++            let event = match index {
++                Some(i) => *publish.get(i)?,
++                None => Emission::Write,
++            };
++            if matches!(event, Emission::Local | Emission::Opaque) {
++                return Some(());
++            }
++            output(event, value)
++        };
+         let result = if let Some(words) = &self.words {
+             words.run(
+                 &self.code,
