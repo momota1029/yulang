@@ -159,6 +159,40 @@ say: (rows[0],rows[1],rows[2])"#;
 }
 
 #[test]
+fn a_just_write_projects_once_and_does_not_move_other_payloads() {
+    let source = "my make n =
+    say: n
+    just {k:n,extra:0}
+my $xs:array (opt {k:int})=[nil,just {k:2,},nil]
+my old = $xs
+my i=1
+&xs[i] = make 4
+&xs[0] = $xs[i]
+&xs[1] = nil
+say: (old,$xs)
+case $xs[0]: just v -> v.k, nil -> 0";
+    assert_eq!(
+        output(source),
+        "4\n([nil, just {k: 2}, nil], [just {k: 4}, nil, nil])\n"
+    );
+    assert_eq!(run(source), ["()", "()", "()", "()", "4"]);
+
+    let source = "my $xs:list (opt (opt {k:int}))=[nil,nil]
+&xs[0] = just (just {k:4,x:8})
+$xs";
+    assert_eq!(
+        run(source),
+        ["()", "[opt::just(opt::just {k: 4}), opt::nil]"]
+    );
+
+    let lib = Prelude::standard().unwrap();
+    for wrong in ["{k:false,x:1}", "{x:4,}"] {
+        let src = format!("my $xs:list (opt {{k:int}})=[nil,nil]\n&xs[1] = just {wrong}");
+        assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn changing_tags_replaces_only_the_target_array_row() {
     let src = r#"my $xs:array (opt (list int)) = [nil,just [],just [1,2],nil]
 my old = $xs

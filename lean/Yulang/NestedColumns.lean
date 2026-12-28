@@ -202,6 +202,22 @@ theorem optional_replace (xs ys : List (Option α)) (x y : Option α) :
   rw [e]
   simp [optionalRows]
 
+/-- §4.3, §4.5. A replacement may have a wider payload than the
+declared option. Apply the same projection to its zero-or-one payloads
+as at construction. The selected tag and all other rows survive. -/
+theorem optional_view_replace {β : Type} (view : β → α)
+    (xs ys : List (Option α)) (old : Option α) (new : Option β) :
+    let rows := optionalRows xs ++ [old.toList] ++ optionalRows ys
+    let span := descend (sizes rows) xs.length 1
+    splice span.1 span.2 (new.toList.map view) rows.flatten =
+      (optionalRows (xs ++ [new.map view] ++ ys)).flatten ∧
+    (new.map view).toList.length = new.toList.length := by
+  have compatible : (new.map view).toList = new.toList.map view := by
+    cases new <;> rfl
+  dsimp only
+  rw [← compatible]
+  exact ⟨optional_replace xs ys old (new.map view), by rw [compatible, List.length_map]⟩
+
 -- §4.3, §3b.3. An optional record field uses the same zero-or-one
 -- storage internally. The key stays part of the record layout.
 -- Inserting or deleting it changes both the presence column and the

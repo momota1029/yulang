@@ -95,6 +95,14 @@ fn encode_arm(d: &mut Driver<'_>, child: &RowShape, arm: Data, site: &Node) -> C
             }
         }
         Data::Symbol(Tag::Enum(k), Some(v)) if k == just => {
+            // NestedColumns.optional_view_replace. Project an already
+            // evaluated payload against its stored record layout, just
+            // as for a present record field. nil owns no payload.
+            if has_record_view(child) {
+                return d
+                    .pack_as(child, &mut [Rc::unwrap_or_clone(v)], site)
+                    .map(Data::Columns);
+            }
             let mut row = d.literal_part(vec![Rc::unwrap_or_clone(v)], site)?;
             match &mut row {
                 Data::Sequence(_) if *child == RowShape::Leaf => (),
