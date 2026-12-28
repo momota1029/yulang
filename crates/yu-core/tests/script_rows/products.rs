@@ -726,3 +726,42 @@ fn fixed_product_alternatives_can_pass_through_an_ordinary_call() {
         ["((1,), (1, 2))"]
     );
 }
+
+#[test]
+fn branch_heads_from_a_pattern_or_call_remain_alternatives() {
+    for branches in [
+        "just v -> v, nil -> 0",
+        "nil -> 0, just v -> v",
+        "just v -> id v, nil -> 0",
+    ] {
+        let decl = format!("my id x=x\nour f(z:opt (list int))=case z: {branches}");
+        check(&decl, &[("f", "opt (list int) -> (int | list int)")]);
+        let source = format!("{decl}\n(f (just [1]), f nil)");
+        assert_eq!(
+            compile(&source).run(&mut vec![], 65536).unwrap(),
+            ["([1], 0)"]
+        );
+    }
+    check(
+        "my id x=x\nour f(b:bool)(x:(int,int))(y:int)=if b: id x else: id y",
+        &[("f", "bool -> (int, int) -> int -> (int | (int, int))")],
+    );
+    check(
+        "our f(b:bool)(x:list int)=if b: x else: (1,2)",
+        &[("f", "bool -> list int -> (list int | (int, int))")],
+    );
+}
+
+#[test]
+fn nested_branch_heads_reach_the_enclosing_join() {
+    let decl = "my id v=v\nour f(b:bool)(c:bool)(x:list int)(y:int)=if b: (if c: id x else: id x) else: (if c: id y else: id y)";
+    check(
+        decl,
+        &[("f", "bool -> bool -> list int -> int -> (int | list int)")],
+    );
+    let source = format!("{decl}\n(f true false [1] 2, f false true [3] 4)");
+    assert_eq!(
+        compile(&source).run(&mut vec![], 65536).unwrap(),
+        ["([1], 4)"]
+    );
+}

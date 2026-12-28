@@ -1734,6 +1734,14 @@ Rust の制約グラフからの下限の抽出や実行時の列の配置はこ
 上記の `append_bounds_iff` は二組の下限に対する条件を扱い、分岐や
 パターンからそれらの下限を取り出す Rust の処理は回帰テストで確かめる。
 
+[§6.5](../../spec/06-roles.md) の分岐では、枝の値の型は結果に対する下限である。
+`z:opt (list int)` に対する `case z: just v -> v, nil -> 0` の結果は
+`int | list int` になる。パターンや関数の呼び出しを解いてから初めて
+`v` などの型が分かる場合も、別の枝へその型を要求しない。
+[`CommonBoundCoalescing.joinTypes_le_iff`](../../lean/Yulang/CommonBoundCoalescing.lean)
+は合流結果が上限に収まることと、各下限がその上限に収まることの同値を与える。
+入れ子の分岐から下限を取り出す Rust の処理は対象に含まない。
+
 [§4.7b](../../spec/04-types.md) の同じ積の合流は位置ごとに扱う。
 `[((1,true),3),(false,4)]` を `[(q,n),..]` で受けると、
 `n` は `int`、`q` は `bool | (int,bool)` になる。先頭の行によらず、

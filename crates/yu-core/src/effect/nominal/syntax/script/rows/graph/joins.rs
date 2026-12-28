@@ -10,13 +10,23 @@ mod reads;
 const FIELD_DEPTH: usize = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Heads {
+enum Heads<T> {
     Empty,
-    One(Nominal),
+    One(T),
     Mixed,
 }
 
-impl Heads {
+// §6.5. A case payload or the result of a call can acquire its
+// constructor only after closing the links independent of the join.
+// Matching products and lists retain their ordinary decomposition.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Branch {
+    Scalar,
+    Product,
+    List,
+}
+
+impl<T: PartialEq> Heads<T> {
     fn include(&mut self, other: Self) -> bool {
         if *self == other || other == Self::Empty || *self == Self::Mixed {
             return false;
@@ -628,11 +638,18 @@ impl Graph {
         any.then_some((first, joins))
     }
 
+    pub(super) fn mixed_branch_heads(&self) -> bool {
+        !self.covariant_joins.is_empty() && (!self.products.is_empty() || !self.lists.is_empty())
+    }
+
     pub(super) fn split_join_bounds(&mut self) {
-        if self.pending.len() < 2 || !self.has_nominal_heads() {
+        let nominal_heads = self.has_nominal_heads();
+        if self.pending.len() < 2 || !nominal_heads && !self.mixed_branch_heads() {
             return;
         }
-        let Some((first, joins)) = self.join_targets(|id| !self.ports[id].joined_items) else {
+        let Some((first, joins)) = self.join_targets(|id| {
+            !self.ports[id].joined_items && (nominal_heads || self.covariant_joins.contains(&id))
+        }) else {
             return;
         };
         // Determine the shapes that hold independently of the join.
@@ -648,7 +665,7 @@ impl Graph {
         ) else {
             return;
         };
-        // A cut needs a product or nominal seed. It also needs a path
+        // A cut needs a structural seed. It also needs a path
         // from a structured class to an undemanded one. The first edge
         // entering an unknown class witnesses the latter, even if a
         // common enum head travels on through several aliases. The two
@@ -657,7 +674,9 @@ impl Graph {
         let mut open = false;
         for &(s, t) in &self.pending {
             if joins[t] && !shapes.unstructured(s) {
-                seed |= shapes.product(s).is_some() || shapes.variant(s).is_some();
+                seed |= shapes.product(s).is_some()
+                    || shapes.variant(s).is_some()
+                    || shapes.list(s).is_some();
                 open |= shapes.unstructured(t);
                 if seed && open {
                     break;
@@ -691,8 +710,8 @@ impl Graph {
                 }
             }
         }
-        // Width, invariant lists and function joins retain their own
-        // decomposition unless they participate in a nominal union.
+        // Nominal unions can also separate heads inside a common
+        // product. Branch joins below compare only the outer heads.
         let mut nominal = vec![false; self.ports.len()];
         work.extend(
             self.variants
@@ -718,6 +737,7 @@ impl Graph {
         // known[t] records exactly whether any alias supplied a lower.
         let slot = |t| edges.slots[t];
         let mut lower = vec![Heads::Empty; edges.rows.len()];
+        let mut branches = vec![Heads::Empty; edges.rows.len()];
         for (t, row) in edges.active() {
             if row.outgoing.is_empty() {
                 continue;
@@ -743,22 +763,37 @@ impl Graph {
                 None => Heads::Mixed,
             };
             lower[slot(t)] = head;
+            branches[slot(t)] = match shapes.head(t) {
+                shape::Shape::Unknown if known[t] => Heads::One(Branch::Scalar),
+                shape::Shape::Product(_) => Heads::One(Branch::Product),
+                shape::Shape::List(_) => Heads::One(Branch::List),
+                _ => Heads::Empty,
+            };
             work.push(t);
         }
         while let Some(s) = work.pop() {
             let head = lower[slot(s)];
+            let branch = branches[slot(s)];
             for &t in &edges[s].outgoing {
-                if lower[slot(t)].include(head) {
+                let changed = lower[slot(t)].include(head);
+                if branches[slot(t)].include(branch) || changed {
                     work.push(t);
                 }
             }
         }
         self.pending.retain(|&(s, t)| {
-            if joins[t]
-                && !demanded[root(t)]
-                && nominal[root(t)]
-                && !matches!(lower[slot(root(t))], Heads::One(_))
-                && (matches!(lower[slot(root(s))], Heads::One(_)) || !atomic(s))
+            if !joins[t] || demanded[root(t)] {
+                return true;
+            }
+            let from = slot(root(s));
+            let to = slot(root(t));
+            let separate = self.covariant_joins.contains(&t)
+                && branches[to] == Heads::Mixed
+                && matches!(branches[from], Heads::One(Branch::List | Branch::Product));
+            if separate
+                || nominal[root(t)]
+                    && !matches!(lower[to], Heads::One(_))
+                    && (matches!(lower[from], Heads::One(_)) || !atomic(s))
             {
                 self.product_bounds.entry(t).or_default().push(s);
                 return false;

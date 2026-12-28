@@ -1145,6 +1145,7 @@ impl Graph {
             || self.casts.is_some()
             || !self.operators.is_empty()
             || self.has_nominal_heads()
+            || self.mixed_branch_heads()
             || self.has_fixed_product_join_heads()
             || self.has_dense_operations()
         {
