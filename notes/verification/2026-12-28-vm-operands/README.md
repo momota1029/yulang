@@ -110,8 +110,8 @@ m=$(realpath notes/verification/2026-12-28-vm-operands)
 Rust 1.100.1、`--release --features syntax,pdf`、mimalloc、キャッシュ無効。
 比較元は `9028612904` に `ed6f692e37^..311f6d8568` の `crates/yu-core/src`
 の差分を適用したもの。全試作で同じライブラリ、フォント、入力を使った。
-採用した処理は `04c33f3c76^..389ebd4aaa`。公開用の検査は別作業の
-`ef6fbccdf2` も含む `01bd3e6fa1` の上で行う。
+採用した処理は `2a05f77567^..dde2ee43c1`。公開用の検査は別作業を含む
+`01bd3e6fa1`、`bcb231c8b9`、`233dbc5011` に順に載せて行った。
 
 Valgrind 3.26.0 の Callgrind Ir を各版各原稿 1 回取得した。下位関数を含む。
 左から VM の実行区間、PDF を出力し終了するまでのプロセス全体。単位は変更前に対する増減率。
@@ -231,3 +231,12 @@ python3 -B "$m/results.py" "$w"
   別に `cargo test -p yu-core --no-default-features --test union_image` の 10 件、
   `cargo fmt --check`、`cargo xtask check-graph`、`cargo check --workspace`、
   `cargo check -p yu-core --no-default-features` が通った。ワークスペースの全テストではない。
+- 同じコア実装の差分を上流に載せ直し、`bcb231c8b9` で計 3,639 件、
+  `233dbc5011` で計 3,644 件が通過。後者のスクリプトと CLI は 2,784 件。
+  どちらも無視指定は 15 件。各段階で 2 種類の生成記録は変化しなかった。
+  `233dbc5011` で全試作の復元も再検査した。
+- 追加された [3D レイアウト例](../../../examples/yumark_layout3/README.md)は
+  `yuami test examples/yumark_layout3/tests.yu` の 22 件を通過。
+  `main.yu` は 28,583 バイトの JSON として読めた。`paper.yu` を
+  `yuami -o` と計測に使った採用版の `math_pdf --flow` で組版した結果、
+  1 ページの PDF 39,514 バイトが一致した。Blender の検査は対象外。
