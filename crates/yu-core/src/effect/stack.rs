@@ -33,6 +33,18 @@ impl<T> Stack<T> {
         self.fresh.is_empty() && self.old.is_empty()
     }
 
+    // Old windows are nonempty. seal and inside exclude empty
+    // windows, pop removes the descriptor when it reaches lo.
+    #[cfg(feature = "syntax")]
+    #[inline]
+    pub fn top(&self) -> Option<&T> {
+        self.fresh.last().or_else(|| {
+            let w = self.old.last()?;
+            debug_assert!(w.lo < w.hi);
+            Some(&w.frames[w.hi - 1])
+        })
+    }
+
     #[cfg(feature = "syntax")]
     pub fn frames(&self) -> impl Iterator<Item = &T> {
         self.fresh.iter().rev().chain(
@@ -152,6 +164,31 @@ impl<T> Window<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "syntax")]
+    #[test]
+    fn top_matches_the_logical_stack_across_cuts_and_repeated_restores() {
+        let mut s = Stack::default();
+        assert_eq!(s.top(), None);
+        for i in 0..3 {
+            s.push(i);
+            assert_eq!(s.top(), Some(&i));
+        }
+        let saved = s.cut().unwrap().inside(&Saved::default());
+        assert_eq!(s.top(), None);
+        s.push(7);
+        s.restore(&saved);
+        s.delimiter(4);
+        s.push(5);
+        s.restore(&saved);
+        s.push(6);
+        for expected in [6, 2, 1, 5, 4, 2, 1, 7] {
+            assert_eq!(s.top(), s.frames().next());
+            assert_eq!(s.top(), Some(&expected));
+            assert_eq!(s.pop(), Some(expected));
+        }
+        assert_eq!(s.top(), None);
+    }
 
     #[test]
     fn resuming_twice_shares_the_allocation_and_separates_fresh_writes() {

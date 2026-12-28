@@ -159,7 +159,10 @@ impl Choices {
     #[inline]
     pub(super) fn before_write(&mut self, cells: &[Slot], i: usize) -> Option<()> {
         self.watch.before_write(cells, i);
-        self.save(i, cells.get(i)?);
+        let old = cells.get(i)?;
+        if !self.pending.is_empty() {
+            self.save(i, old);
+        }
         Some(())
     }
 
@@ -239,12 +242,13 @@ impl Choices {
     // The first instruction belongs to a fresh evaluation. In particular,
     // redo can jump to exactly that address. The final Resolve still
     // belongs to the current evaluation.
+    #[inline]
     pub fn jump(&mut self, target: usize) {
-        while self.pending.len() > self.floor()
-            && self
-                .pending
-                .last()
-                .is_some_and(|f| target <= f.start || target > f.end)
+        while self
+            .pending
+            .last()
+            .is_some_and(|f| target <= f.start || target > f.end)
+            && self.pending.len() > self.floor()
         {
             self.pending.pop();
         }
