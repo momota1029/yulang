@@ -203,3 +203,47 @@ sed -n 's/^ *lake env lean --trust=0 --run \(Run[A-Za-z0-9]*\.lean\)$/\1/p' ../.
         timeout 90 nice -n 8 taskset -c 15-19 lake env lean --trust=0 --run "$src" || exit 1
     done
 ```
+
+## 追試で見送った子ノード列の移動
+
+`5eeb3ae94e` の処理系（上表の `stages`）を基準に、式全体の子ノードを集めた列を
+`Chains::operand` に移す案を 2 通り試した。既存のキャッシュと `with` の末尾を除いた列は借用する。
+演算子を含む 3 要素の式を格納できるように、収集時はどちらも `SmallVec<[Node; 3]>` を使用した。
+
+- `nodes` は保存側も 3 要素に揃えて列を直接移す。この環境で保存側の列は 24 B から 32 B に大きくなった。
+- `transfer` は保存側を 2 要素のままにする。ヒープ上の列は `into_vec` と `from_vec` で領域を引き継ぎ、
+  それ以外は要素を順に移す。
+
+[各回の値](operands.jsonl)は前述の `measure_release` と同じ 2 原稿、同じ release 設定で各 1 回測った。
+下表は各試作から基準を引いた差。命令は Callgrind の Ir、バイト数は再確保を含む累計と生存量のピークである。
+
+| 原稿・案 | 式の命令 | コンパイル本体の命令 | 確保回数 | 再確保回数 | 累計要求量（B） | ピーク（B） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 格子路・`nodes` | −664,519 | −1,579,492 | −2,342 | 0 | +20,272 | +71,568 |
+| 格子路・`transfer` | +354,667 | +278,579 | −1,496 | +1 | −51,109 | 0 |
+| 花とグラフ・`nodes` | −517,870 | −491,143 | −2,375 | −1 | +27,636 | +73,784 |
+| 花とグラフ・`transfer` | +294,476 | +1,536 | −1,210 | −2 | −51,288 | 0 |
+
+最初の案は累計要求量とピークが増え、次の案は式とコンパイル本体の命令数が増えたため、
+どちらも採用しなかった。PDF、HTML と命令語数は一致した。試作の実装は残さず、
+実行イメージの直列化と実時間の計測は追試では行っていない。
+利用者の許可で拡張した枠から、追加で最大 24 起動・計時 4 分を確保し、16 起動を使用した。
+計時した 8 起動の合計は 49.36 秒。残り 8 起動の出力確認はファイル更新時刻から約 4 秒だった。
+
+[長い呼び出しの回帰テスト](../../../crates/yu-core/tests/script_apply.rs)では、同名の大域関数と
+`with` 内の関数を使い分け、外側の仮引数と内側で隠した値を区別して繰り返し呼び出した。
+旧版の release ライブラリだけを再リンクする試みは `yu_syntax` のビルドが切り替わって失敗した。
+テスト用の `yu-core` を各版でビルドし直し、この例を含む `script_apply` の 20 件が
+`2ea1032779` と `5eeb3ae94e` の両方で成功した。
+公開版では `script_lazy` の 6 件、`script_operation_callbacks` の 32 件も成功した。
+
+最初の検査は公開版で実行した。最後の検査は両版の一時作業ツリーで、
+このテストを含む `crates/yu-core/tests/script_apply.rs` を置いてから、それぞれ新しいビルド先で実行する。
+
+```bash
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 YULANG_CACHE=off
+CARGO_TARGET_DIR="$(mktemp -d)" cargo test --locked --offline -j 2 -p yu-core --features syntax,pdf --no-fail-fast \
+    --test script_apply --test script_lazy --test script_operation_callbacks -- --test-threads=2
+CARGO_TARGET_DIR="$(mktemp -d)" cargo test --locked --offline -j 3 -p yu-core --features syntax,pdf \
+    --test script_apply -- --test-threads=2
+```

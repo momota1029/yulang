@@ -374,3 +374,25 @@ drawing(24, 12, {
 })"#;
     assert_eq!(run(src).0, [r#"["12L3,L4", "L5"]"#]);
 }
+
+#[test]
+fn a_long_call_keeps_the_scope_of_its_with_tail_on_every_use() {
+    let src = r#"my pack a b c d = (d,c,b,a)
+my plain x = pack x 2 3 4
+my scoped x = pack x 2 3 4 with:
+    my x = 5
+    pub pack a b c d = (x,a,b,c,d)
+plain 1
+scoped 7
+scoped 9
+plain 8"#;
+    assert_eq!(
+        run(src).0,
+        [
+            "(4, 3, 2, 1)",
+            "(5, 7, 2, 3, 4)",
+            "(5, 9, 2, 3, 4)",
+            "(4, 3, 2, 8)"
+        ]
+    );
+}
