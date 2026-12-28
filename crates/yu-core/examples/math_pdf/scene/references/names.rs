@@ -124,14 +124,15 @@ fn consecutive(left: &str, right: &str) -> bool {
     matches!((split(left), split(right)), (Some((a,n)),Some((b,m))) if a == b && n.checked_add(1) == Some(m))
 }
 
-// Group conjunctions and numeric lists have different final separators.
+// English cleveref binds "and" and "to" to the following target.
+// Keep the break before the conjunction, outside the linked number.
 fn conjunction(index: usize, total: usize, groups: bool) -> &'static str {
     match (index, total) {
         (0, _) => "",
-        (_, 2) => " and ",
+        (_, 2) => " and\u{a0}",
         (i, n) if i + 1 < n => ", ",
-        _ if groups => ", and ",
-        _ => " and ",
+        _ if groups => ", and\u{a0}",
+        _ => " and\u{a0}",
     }
 }
 
@@ -255,7 +256,7 @@ impl Index<'_> {
                 let eq = kind == "equation";
                 append(&mut parts, &numbers[first], prefix, eq, self.names.linked);
                 if first != last {
-                    parts.push((" to ".into(), None));
+                    parts.push((" to\u{a0}".into(), None));
                     append(
                         &mut parts,
                         &numbers[last],
@@ -310,7 +311,7 @@ fn lists_are_sorted_by_destination_and_keep_independent_links() {
     let (text, targets) = render(&labels, list);
     assert_eq!(
         text,
-        "Claims\u{a0}2.9 to 2.11, section\u{a0}4, and eq.\u{a0}(5)"
+        "Claims\u{a0}2.9 to\u{a0}2.11, section\u{a0}4, and\u{a0}eq.\u{a0}(5)"
     );
     assert_eq!(
         targets,
@@ -322,10 +323,16 @@ fn lists_are_sorted_by_destination_and_keep_independent_links() {
         ]
     );
     assert_eq!(render(&labels, "a,a").0, "Claim\u{a0}2.9");
-    assert_eq!(render(&labels, "b,c,d").0, "Claims\u{a0}2.10, 2.11 and 3.1");
+    assert_eq!(
+        render(&labels, "b,c,d").0,
+        "Claims\u{a0}2.10, 2.11 and\u{a0}3.1"
+    );
     labels.names.read("ref-style linked full").unwrap();
     let (text, targets) = render(&labels, "e,c,a");
-    assert_eq!(text, "Equation\u{a0}(5) and claims\u{a0}2.9 and 2.11");
+    assert_eq!(
+        text,
+        "Equation\u{a0}(5) and\u{a0}claims\u{a0}2.9 and\u{a0}2.11"
+    );
     assert_eq!(
         targets,
         vec![
@@ -340,7 +347,7 @@ fn lists_are_sorted_by_destination_and_keep_independent_links() {
         .unwrap();
     assert_eq!(
         render(&labels, "c,s,a,b").0,
-        "Claim\u{a0}2.11, section\u{a0}4, and claims\u{a0}2.9 and 2.10"
+        "Claim\u{a0}2.11, section\u{a0}4, and\u{a0}claims\u{a0}2.9 and\u{a0}2.10"
     );
     assert!(labels.parts("Cref", "a, ,b").is_err());
     assert!(labels.parts("Cref", "a,missing").is_err());
