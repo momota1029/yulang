@@ -118,3 +118,115 @@
 入れ子、値を返す節、追加の送出を組み合わせた。756 件のうち受理 287 件、
 棄却 469 件。試作の各段階で、型、制御命令数、実行結果と出力、診断を記録した
 95,744 バイトが一致した。元の受理可否自体を外部の仕様と照合する検査ではない。
+
+## 結合後の比較
+
+`9028612904` と、そこへグラフの構築制限と探索の再利用を入れた版を測った。
+[計測値](integrated.jsonl)と[グラフ関係の呼び出し](integrated-graphs.jsonl)に
+6 入力分の結果がある。Callgrind の Ir は実行した命令数である。
+コンパイルの 3 区間は構文と環境の準備、リンク、リンク後の処理を合わせたもの。
+コンパイル本体はその一部であり、コンパイラの一部がインライン化されたため、
+コンパイル全体の単独の Ir は報告しない。
+
+| 指標 | 格子路 | 花とグラフ |
+| --- | ---: | ---: |
+| グラフ作成回数 | 268 → 81 | 262 → 65 |
+| グラフ作成 Ir | 35,863,098 → 22,171,534 | 35,249,626 → 21,243,069 |
+| 操作別の後続の計算 Ir | 14,684,480 → 7,932,099 | 14,485,517 → 7,587,933 |
+| コンパイル本体 Ir | −1.70% | −1.82% |
+| コンパイル 3 区間 Ir | −1.62% | −1.73% |
+| 原稿実行 Ir | +0.03% | −0.01% |
+| PDF 作成プロセス全体 Ir | −1.27% | −1.47% |
+| コンパイルの要求バイト数 | −1.36% | −1.49% |
+| コンパイル終了時に保持するバイト数 | 変化なし | 変化なし |
+
+`reach` の計測上の呼び出しは 1 回と 3 回になった。操作別の探索の多くが
+`Residuals` 内に移ったためであり、探索の回数や省略した頂点数には直接対応しない。
+訪問数は前述の全探索を対照にした検査で数えた。
+
+### 同じプロセスで繰り返したコンパイル時間
+
+[1 回目](times-0.jsonl)と[2 回目](times-1.jsonl)は開始順を逆にした。
+各版のプロセスを同じ論理 CPU 8 に固定し、各 1 回の予熱後に前後の順番を交代して
+各 24 回、コンパイル結果の破棄を分けて計時した。毎回、書き出したイメージの一致を調べた。
+以下はコンパイルの中央値と、隣り合う 2 組を単位に再標本化した中央値の変化率の中央 95% 範囲。
+
+| 原稿 | 回 | ms | 変更後が短い組 | 再標本化 |
+| --- | ---: | ---: | ---: | ---: |
+| 格子路 | 1 | 249.020 → 254.261 | 12/24 | −1.12% 〜 +11.71% |
+| 格子路 | 2 | 236.172 → 213.432 | 12/24 | −15.34% 〜 −1.34% |
+| 花とグラフ | 1 | 284.105 → 272.628 | 14/24 | −19.70% 〜 −0.42% |
+| 花とグラフ | 2 | 233.830 → 225.207 | 15/24 | −13.44% 〜 +0.48% |
+
+ホストは共有している。格子路の中央値は回によって方向が変わり、花とグラフでも
+2 回目は変化なしを含む。経過時間の短縮率はこの比較から確定できない。
+
+### 検証と再現
+
+- [18 原稿](integrated-examples.csv)の実行イメージ計 203,492,379 バイトと
+  PDF 計 693,885 バイトが一致した。`book` の `--flow` は両版で同じ描画命令の
+  エラーになるため、イメージをそこで比較し、専用経路で HTML、組版入力と PDF を照合した。
+- 先の 756 件に加え、[名前などの 6 組](../2026-12-28-name-lookup/README.md)も再検査した。
+  受理 1,531 件と棄却 2,458 件、計 459,378 バイトが一致した。
+- [直前と同じ範囲](../2026-12-28-body-storage/README.md#テストと証明の検査)で単体 596 件、
+  再帰など 143 件、スクリプトなど 2,768 件、組版 113 件、合計 3,620 件が通った。
+  15 件を除外し、ワークスペースの全テストは実行していない。
+  レジスタの検査とスクリプトの観測結果から生成した Lean ファイルは前の版と一致した。
+- `ef6fbccdf2` へ載せ直した後、今回の Rust の差分と到達性の補題に変更がないことを確認した。
+  単体 596 件と結合テスト 13 組 1,525 件、生成した両ファイルの照合、整形、依存関係、
+  ワークスペースと最小機能のビルド検査が通った。載せ直しに伴う計測の追加はない。
+- Lean のビルド、公理監査と CI の実行例 24 本も載せ直しの前後で通った。
+  `Reach.from_seeds` は公理なし、`closure_reuse` は `propext` と `Quot.sound`。
+  補題の対象は到達可能性と、見えている操作に関する仮定の下での後続などである。
+  Rust の命令列からのグラフの構成、走査手順や実装との対応全体の証明は含まない。
+
+[前回と同じ環境](../2026-12-28-body-storage/README.md)でリポジトリのルートから実行する。
+`measure.sh` は一時ディレクトリの二つのソースに同じ入力を使う。
+`Workspace` 行のディレクトリを以下の `w` に指定する。
+
+```bash
+set -euo pipefail
+ulimit -s 65536
+h=$(realpath notes/verification/2026-12-28-effect-paths)
+d=$h/../2026-12-28-name-lookup
+first=$(git log -1 --format=%H --fixed-strings --grep='Build a handler action graph only for visible intercepts')
+end=$(git log -1 --format=%H --fixed-strings --grep='Reuse a handler traversal after checking mutual reachability')
+test -n "$first" && test -n "$end"
+log=$(mktemp)
+bash "$d/measure.sh" "$end" compare 9028612904 "$first" plain forward resume mixedarms | tee "$log"
+w=$(awk '/^Workspace /{print $2}' "$log")
+bash "$h/bench.sh" "$w"
+python3 -B "$h/graphs.py" "$w"/{paths,graphics,plain,forward,resume,mixedarms}-{before,after}.cg
+python3 -B "$h/results.py" "$w"
+python3 -B "$h/results.py"
+(cd lean && lake build --wfail Fresh.ScriptReinstall &&
+    lake env lean --trust=0 -DwarningAsError=true "$h/NoIntercept.lean")
+```
+
+訪問数の検査では、比較用の全探索を行うので計時と分ける。試作時の構成を別に取り出し、
+書き換えはその中だけで行う。下の `w`、`h`、`first`、`end` は上と同じ値である。
+
+```bash
+src=$(mktemp -d)
+git archive 91d852a35d | tar -x -C "$src"
+for span in f705bc788f..9028612904 "$first^..$end"; do
+    git diff --binary "$span" -- crates/yu-core/src | git -C "$src" apply --no-index
+done
+(
+    cd "$src"
+    export CARGO_TARGET_DIR="$src/target" CARGO_PROFILE_DEV_DEBUG=0
+    export YUAMI_CACHE=off YULANG_CACHE=off YUMARK_FONTS="$w/fonts"
+    python3 -B "$h/visits.py"
+    cargo build --locked --offline -p yu-core --features syntax,pdf --example math_pdf
+    for task in paths graphics; do
+        target/debug/examples/math_pdf --flow "examples/yumark_$task/main.yu" "$task.pdf" 2>"$task-walks.txt"
+        cmp "$task.pdf" "$w/$task-before.pdf"
+        grep -E "^(FULL|REUSE) " "$task-walks.txt" | cmp - "$h/$task-walks.txt"
+    done
+    python3 -B "$h/results.py" "$src"
+)
+```
+
+この段階の計測は、試作での入力の構文エラー 1 回も含めて計 85 起動。
+親子を重ねずに測った時間の合計は 497.78 秒。上限は 100 起動、25 分。
+ビルド、出力の照合だけの実行、通常のテストと集計は除いた。
