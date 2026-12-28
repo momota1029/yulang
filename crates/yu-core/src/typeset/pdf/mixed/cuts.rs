@@ -123,9 +123,9 @@ pub(super) fn place(
             .map(|(i, _)| ranges[i].start)
             .collect();
         if book.style == PageStyle::AmsArticle {
-            display_skips(paragraphs, shaped, ranges, &mut rows[..n], body, leading);
+            let displays = display_skips(paragraphs, shaped, ranges, &mut rows[..n], body, leading);
             let class_pitch = super::tex_pitch((book.settings.size.round() as u64 + 2) * 1000);
-            glue = ams::Skips::measure(paragraphs, &mut rows[..n], leading, class_pitch);
+            glue = ams::Skips::measure(paragraphs, &mut rows[..n], leading, class_pitch, &displays);
         }
         let requests: Vec<_> = paragraphs[..body]
             .iter()
@@ -334,9 +334,13 @@ fn display_skips(
     rows: &mut [Row],
     body: usize,
     leading: NonZeroU32,
-) {
+) -> Vec<u8> {
     let medium = u64::from(leading.get()) * 7 / 20;
     let mut below = 0;
+    // Count the skips at each boundary. In amsart the short skips
+    // have different natural lengths but the same stretch as a full
+    // skip. A zero-length short skip and an omitted skip differ.
+    let mut skips = vec![0; body];
     for i in 0..body {
         let p = &paragraphs[i];
         if !p.display_math {
@@ -371,9 +375,11 @@ fn display_skips(
         if continued {
             rows[start].before = u64::from(leading.get()) / 4;
         } else {
-            rows[start].before = rows[start]
-                .before
-                .max(below + if short || offset < 0. { 0 } else { medium });
+            let natural = below + if short || offset < 0. { 0 } else { medium };
+            if rows[start].before <= natural {
+                rows[start].before = natural;
+                skips[i] = u8::from(below != 0) + u8::from(offset >= 0.);
+            }
         }
         // A multline is one tall object based on its last row. Set its
         // pitch from the first row. amsmath opens that row by jot too.
@@ -393,9 +399,13 @@ fn display_skips(
         };
         if i + 1 < body && !paragraphs[i + 1].display_math {
             let after = &mut rows[ranges[i + 1].start];
-            after.before = after.before.max(below);
+            if below != 0 && after.before <= below {
+                after.before = below;
+                skips[i + 1] = 1;
+            }
         }
     }
+    skips
 }
 
 // A rule and \skip\footins belong to the first marked note of a

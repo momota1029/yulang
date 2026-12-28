@@ -56,6 +56,7 @@ impl Skips {
         rows: &mut [Row],
         leading: NonZeroU32,
         class_pitch: u64,
+        displays: &[u8],
     ) -> Self {
         let lead = u64::from(leading.get());
         let medium = 7 * lead / 20;
@@ -80,8 +81,7 @@ impl Skips {
             let p = &paragraphs[row.paragraph];
             let before = row.before;
             if row.table.is_none() && previous != Some(row.paragraph) {
-                let display =
-                    p.display_math || previous.is_some_and(|i: usize| paragraphs[i].display_math);
+                let display = u64::from(displays[row.paragraph]);
                 // The document stream rounds paragraph gaps to points.
                 // An explicit larger skip or a front-matter gap wins and
                 // must not acquire the elasticity of a class default.
@@ -119,6 +119,7 @@ impl Skips {
                     }
                     ArticleSkip::Theorem if before == half.max(rounded) => theorem,
                     ArticleSkip::Proof if before == 6_000.max(rounded) => proof,
+                    _ if display != 0 => (before, display * medium, 0),
                     ArticleSkip::Fixed if before == rounded => outgoing,
                     ArticleSkip::Fixed
                         if before == half
@@ -128,17 +129,9 @@ impl Skips {
                     {
                         (class_pitch / 2, 0, 0)
                     }
-                    _ if display
-                        && (before == medium
-                            || before == medium / 2
-                            || before == 2 * medium
-                            || before == medium + medium / 2) =>
-                    {
-                        (before, before, 0)
-                    }
                     _ => (before, 0, 0),
                 };
-                let mut skip = if outgoing.0 >= incoming.0 {
+                let mut skip = if outgoing.0 > 0 && outgoing.0 >= incoming.0 {
                     outgoing
                 } else {
                     incoming

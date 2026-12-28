@@ -2349,7 +2349,7 @@ mod tests {
             rows[3].pitch = Some(notes);
             rows[4].before = ((7 * normal + 5) / 10) * 1000;
             rows[5].before = normal.div_ceil(2) * 1000;
-            Skips::measure(&ps, &mut rows, lead, u64::from(lead.get()));
+            Skips::measure(&ps, &mut rows, lead, u64::from(lead.get()), &[0; 5]);
             cuts::chain(&mut rows, n(500_000), lead, 0).unwrap();
             let [title, author, first, last, section, body] = rows.map(|r| r.baseline);
             let topsep = tex_pitch(175 * small);
@@ -2465,7 +2465,7 @@ mod tests {
             r.paragraph = i;
             r.before = [0, 7_000, 7_000, 6_000][i];
         }
-        let glue = Skips::measure(&ps, &mut rows, n(lead as u32), lead);
+        let glue = Skips::measure(&ps, &mut rows, n(lead as u32), lead, &[0; 4]);
         assert_eq!(
             rows.clone().map(|r| r.before),
             [0, lead.div_ceil(2), lead.div_ceil(2), tex_pitch(6000)]
@@ -2487,8 +2487,28 @@ mod tests {
             &mut rows,
             n(tex_pitch(12_500) as u32),
             tex_pitch(10_000),
+            &[0; 4],
         );
         assert_eq!(rows[1].before, tex_pitch(12_500).div_ceil(2));
+    }
+
+    #[test]
+    fn ams_short_display_skips_share_the_stretch_even_when_one_is_zero_length() {
+        let ps: [Paragraph; 4] = std::array::from_fn(|_| Paragraph::default());
+        let mut rows = [row(1, 2), row(1, 2), row(1, 2), row(1, 2)];
+        for (i, r) in rows.iter_mut().enumerate() {
+            r.paragraph = i;
+            r.before = [0, 0, 2_100, 0][i];
+        }
+        let glue = cuts::ams::Skips::measure(&ps, &mut rows, n(12_000), 12_000, &[0, 1, 1, 0]);
+        cuts::chain(&mut rows, n(60_000), n(12_000), 0).unwrap();
+        let before = rows.clone().map(|r| r.baseline);
+        let natural = before[3] + rows[3].down;
+        glue.fit(&mut rows, 0, natural + 4_000, false);
+        assert_eq!(
+            rows.map(|r| r.baseline),
+            [0, before[1] + 2_000, before[2] + 4_000, before[3] + 4_000]
+        );
     }
 
     #[test]
@@ -2509,7 +2529,7 @@ mod tests {
             r.paragraph = i;
             r.before = [8_000, 6_000, 6_000, 6_000][i];
         }
-        let glue = Skips::measure(&ps, &mut rows, n(12_000), 12_000);
+        let glue = Skips::measure(&ps, &mut rows, n(12_000), 12_000, &[0; 4]);
         cuts::chain(&mut rows, n(60_000), n(12_000), 0).unwrap();
         let natural = rows[3].baseline + rows[3].down;
         assert_eq!(natural, 54_002);
