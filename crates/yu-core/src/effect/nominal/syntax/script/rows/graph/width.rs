@@ -881,9 +881,21 @@ impl Graph {
                 .iter()
                 .filter_map(|(&i, &provided)| provided.then_some((i, i))),
         );
-        // No list can contribute a child edge without a list demand.
-        // Seed only the actual producers, without probing every port.
-        let has_list_demand = self.list_sites.values().any(|&provided| !provided);
+        // A failed alignment may precede resolve_elements, or interrupt
+        // it after it identified a sequence receiver. Propagate producers
+        // reaching that receiver through its built-in read in either case.
+        let mut reads = PortMap::<ProductLinks>::default();
+        for (source, key, item) in &self.elements {
+            if key.as_ref().is_none_or(|k| k.declaration.is_none()) {
+                if let Some(&center) = self.lists.get(source) {
+                    after[center].push(*item);
+                }
+                reads.entry(*source).or_default().push(*item);
+            }
+        }
+        let has_list_demand = !reads.is_empty()
+            || !self.sequence_consumers.is_empty()
+            || self.list_sites.values().any(|&provided| !provided);
         if has_list_demand {
             work.extend(
                 self.list_sites
@@ -919,17 +931,22 @@ impl Graph {
             // A list value reaching a list requirement also supplies
             // the elements. A common shape alone is insufficient, e.g.
             // two branches of an unrelated union may differ in owner.
-            if has_list_demand
-                && self.list_sites.get(&i) == Some(&false)
-                && self.list_sites.get(&origin) == Some(&true)
-            {
-                // An indexed write supplies a value in the other
-                // direction (§4b.1). An ordinary read demand alone
-                // contributes no such producer to the diagnostic walk.
-                let (a, b) = (self.lists[&origin], self.lists[&i]);
-                connect(a, b);
-                if self.indexed_inputs.contains_key(&i) {
-                    connect(b, a);
+            if has_list_demand && self.list_sites.get(&origin) == Some(&true) {
+                let source = self.lists[&origin];
+                if let Some(items) = reads.get(&i) {
+                    for &item in items {
+                        connect(source, item);
+                    }
+                }
+                if (self.list_sites.get(&i) == Some(&false) || self.sequence_consumers.contains(&i))
+                    && let Some(&target) = self.lists.get(&i)
+                {
+                    connect(source, target);
+                    // Only a write supplies an element in the reverse
+                    // direction (§4b.1).
+                    if self.indexed_inputs.contains_key(&i) {
+                        connect(target, source);
+                    }
                 }
             }
             // A projected struct carries an argument product, a reference
@@ -992,16 +1009,6 @@ impl Graph {
         let mut after = vec![vec![]; self.ports.len()];
         for (s, t) in edges {
             after[s].push(t);
-        }
-        // An option or product may fail to align before resolve_elements
-        // emits the read. Follow only a known sequence and the built-in
-        // Index or Fold, in the direction from its center to the result.
-        for (source, key, item) in &self.elements {
-            if key.as_ref().is_none_or(|k| k.declaration.is_none())
-                && let Some(&center) = self.lists.get(source)
-            {
-                after[center].push(*item);
-            }
         }
         self.propagate_structured_demands(&mut after);
         #[derive(Clone, Copy, Eq, PartialEq, Hash)]

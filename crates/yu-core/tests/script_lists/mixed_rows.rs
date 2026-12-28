@@ -165,3 +165,81 @@ fn joining_open_payloads_retains_both_widths_and_adjacent_list_bounds() {
         assert_eq!(error.cause, Cause::InconsistentTypes, "{source}");
     }
 }
+
+#[test]
+fn a_case_can_forward_a_payload_read_through_a_selected_row() {
+    let lib = Prelude::standard().unwrap();
+    for (field, ty, result) in [
+        (
+            "(1,2)",
+            "((int, int) | (int, int, int))",
+            "((1, 2), (3, 4, 5))",
+        ),
+        (
+            "{a:1,}",
+            "({a: int} | (int, int, int))",
+            "({a: 1}, (3, 4, 5))",
+        ),
+        ("[1]", "(array int | (int, int, int))", "([1], (3, 4, 5))"),
+    ] {
+        let source = format!(
+            "pub f(b:bool)=\n    my rows=if b: [(1,just {field})] else: [(2,nil)]\n    case rows[0].1: just v -> v, nil -> (3,4,5)"
+        );
+        let (_, types) = lib.inspect_script(format!("{source}\n0").into()).unwrap();
+        assert_eq!(
+            types,
+            [("f".into(), Some(format!("bool -> {ty}")))],
+            "{source}"
+        );
+        assert_eq!(
+            run(&format!("{source}\n(f true,f false)")).0,
+            [result],
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_fresh_array_of_case_results_keeps_each_alternative_for_its_readers() {
+    let lib = Prelude::standard().unwrap();
+    let prefix = "pub f(b:bool)=
+    my rows=case b: true -> [{z:just (1,2),}], false -> [{z:nil,}]
+    my v=case rows[0].z: just t -> t, nil -> (3,4,5)
+    ";
+    let src = format!("{prefix}[v].map (\\r -> r)");
+    let (_, types) = lib.inspect_script(format!("{src}\n0").into()).unwrap();
+    assert_eq!(
+        types,
+        [(
+            "f".into(),
+            Some("bool -> list ((int, int) | (int, int, int))".into())
+        )]
+    );
+    assert_eq!(
+        run(&format!("{src}\n(f true,f false)")).0,
+        ["([(1, 2)], [(3, 4, 5)])"]
+    );
+    for use_site in [
+        "v.0",
+        "[v][0].0",
+        "[v].map (\\r -> r.0)",
+        "my xs:list (int,int)=[v]\n    xs",
+        "my $xs:list (int,int)=[(1,2)]\n    &xs[0]=v\n    $xs",
+    ] {
+        let src = format!("{prefix}{use_site}\n0");
+        let err = lib.compile_script(src.clone().into()).err().expect(&src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn an_option_field_preserves_the_sequence_witness_at_a_position() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"pub f(b:bool)=
+    my v=case (if b: (1,just [1]) else: (2,nil)).1: just x -> x, nil -> (3,4)
+    [v].map (\t -> t.0)
+0"#;
+    let err = lib.compile_script(source.into()).err().expect(source);
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+    assert_eq!(&source[err.range], ".0");
+}

@@ -7,7 +7,10 @@ impl Graph {
     // When every arm constructs a sequence, its option payloads
     // meet at one invariant center, even across chained appends.
     // Probe that center rather than cutting the list edges.
-    pub(super) fn list_join_centers(&self, joins: &mut [bool]) {
+    pub(super) fn list_join_centers(&self, joins: &mut [bool], cut_options: bool) {
+        if self.lists.is_empty() || !cut_options && self.elements.is_empty() {
+            return;
+        }
         let mut counts: PortMap<_> = self
             .list_joins()
             .filter(|&id| joins[id])
@@ -26,7 +29,8 @@ impl Graph {
                 if self.lists.contains_key(&from) {
                     ready.push(from);
                 }
-            } else if self.ports[to].literal_center
+            } else if cut_options
+                && self.ports[to].literal_center
                 && !self.ports[to].joined_items
                 && self.option_payload(from).is_some()
                 && self.free_leaf(to)
@@ -48,6 +52,9 @@ impl Graph {
                 }
             }
         }
+        if items.is_empty() {
+            return;
+        }
         for &(from, to) in &self.pending {
             if counts.get(&to) == Some(&0)
                 && let Some(&center) = self.lists.get(&from)
@@ -65,7 +72,6 @@ impl Graph {
         shapes: &mut shape::JoinProbe<'_>,
         joins: &mut [bool],
     ) -> Option<()> {
-        self.option_reads(shapes, joins)?;
         #[derive(Clone, Copy, PartialEq, Eq)]
         enum Payload {
             List,
@@ -110,48 +116,6 @@ impl Graph {
                 joins[to] = false;
             }
             shapes.close_stream(kept.into_iter(), &self.spreads)?;
-        }
-        Some(())
-    }
-
-    fn option_reads(&self, shapes: &mut shape::JoinProbe<'_>, joins: &[bool]) -> Option<()> {
-        // A selection such as [just xs][0] also supplies an option.
-        if !self.elements.is_empty() {
-            let inputs: PortSet = self
-                .pending
-                .iter()
-                .filter(|&&(_, t)| joins[t])
-                .map(|&(s, _)| shapes.representative(s))
-                .collect();
-            let reads: Vec<_> = self
-                .elements
-                .iter()
-                .filter_map(|(source, key, read)| {
-                    if key.as_ref().is_some_and(|s| s.declaration.is_some()) {
-                        return None;
-                    }
-                    let item = shapes.list(*source)?;
-                    // A pattern on an indexed option demands its common
-                    // head before the individual payloads are separated.
-                    if joins[item]
-                        && shapes
-                            .variant(*read)
-                            .is_some_and(|(h, _)| self.option_head(h))
-                    {
-                        return Some((item, *read));
-                    }
-                    if !inputs.contains(&shapes.representative(*read))
-                        || !shapes.unstructured(*read)
-                    {
-                        return None;
-                    }
-                    let (head, _) = shapes.variant(item)?;
-                    self.option_head(head).then_some((item, *read))
-                })
-                .collect();
-            if !reads.is_empty() {
-                shapes.close_stream(reads.into_iter(), &self.spreads)?;
-            }
         }
         Some(())
     }

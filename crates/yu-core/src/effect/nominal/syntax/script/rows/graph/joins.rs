@@ -732,11 +732,7 @@ impl Graph {
                 .variants
                 .values()
                 .any(|(head, _)| self.option_head(head));
-        if option_lists {
-            self.list_join_centers(&mut joins);
-        }
-        // Determine the shapes that hold independently of the join.
-        // This includes connections through formal and actual arrows.
+        self.list_join_centers(&mut joins, option_lists);
         let Some(mut shapes) = shape::JoinProbe::for_joins(
             self.ports.iter().map(|p| p.arrow),
             &self.products,
@@ -748,7 +744,10 @@ impl Graph {
         ) else {
             return;
         };
-        if option_lists && self.option_sources(&mut shapes, &mut joins).is_none() {
+        if self
+            .restore_join_demands(&mut shapes, &mut joins, option_lists)
+            .is_none()
+        {
             return;
         }
         // A cut needs a structural seed. It also needs a path

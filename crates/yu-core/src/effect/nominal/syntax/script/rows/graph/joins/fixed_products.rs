@@ -125,14 +125,15 @@ impl Graph {
         if self.pending.len() < 2 || !self.has_fixed_product_join_heads() {
             return;
         }
-        let Some((first, joins)) = self.join_targets(|t| self.covariant_joins.contains(&t)) else {
+        let Some((first, mut joins)) = self.join_targets(|t| self.covariant_joins.contains(&t))
+        else {
             return;
         };
 
-        // Determine the independent shapes after cutting only actual
-        // covariant branch result joins. A collection center or a
-        // pattern alternative binder is not such a join.
-        let Some(shapes) = shape::JoinProbe::for_joins(
+        // Only covariant branch results can split here. Preserve
+        // ordinary collection centers and pattern binders.
+        self.list_join_centers(&mut joins, false);
+        let Some(mut shapes) = shape::JoinProbe::for_joins(
             self.ports.iter().map(|p| p.arrow),
             &self.products,
             &self.lists,
@@ -143,6 +144,12 @@ impl Graph {
         ) else {
             return;
         };
+        if self
+            .restore_join_demands(&mut shapes, &mut joins, false)
+            .is_none()
+        {
+            return;
+        }
         let root = |i| shapes.representative(i);
         let cuts = self
             .pending
@@ -283,7 +290,17 @@ impl Graph {
         // center in its input and output. Do not split that center, its
         // descendants, or a branch that supplies an invariant position.
         let mut invariant = vec![false; self.ports.len()];
-        let mut invariant_work: Vec<_> = self.lists.values().map(|&i| root(i)).collect();
+        // A new literal can still choose a common lower bound for
+        // the result of a case. Its stored inputs and any declared
+        // view of the same center keep their own invariant roots.
+        let mut invariant_work: Vec<_> = self
+            .lists
+            .values()
+            .filter(|&&i| {
+                !self.constructor_center(i) || self.ports[i].item_origin == ItemOrigin::Declaration
+            })
+            .map(|&i| root(i))
+            .collect();
         invariant_work.extend(self.variants.values().filter_map(|(head, item)| {
             (head.owner == Nominal::Reference || !casts::covariant(head)).then_some(root(*item))
         }));

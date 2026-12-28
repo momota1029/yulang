@@ -4,6 +4,77 @@
 use super::*;
 
 impl Graph {
+    // A demanded structural head cannot be split. Restore those
+    // edges in the probe before judging a downstream arm which
+    // forwards its payload. Keep every real obligation on the graph.
+    pub(super) fn restore_join_demands(
+        &self,
+        shapes: &mut shape::JoinProbe<'_>,
+        joins: &mut [bool],
+        cut_options: bool,
+    ) -> Option<()> {
+        if !self.lists.is_empty() && !self.elements.is_empty() {
+            self.join_reads(shapes, joins)?;
+        }
+        if cut_options {
+            self.option_sources(shapes, joins)?;
+        }
+        let kept: Vec<_> = self
+            .pending
+            .iter()
+            .copied()
+            .filter(|&(_, t)| joins[t] && !shapes.unstructured(t))
+            .collect();
+        if !kept.is_empty() {
+            for &(_, to) in &kept {
+                joins[to] = false;
+            }
+            shapes.close_stream(kept.into_iter(), &self.spreads)?;
+        }
+        Some(())
+    }
+
+    // In [(i, just xs)][0].1 the pattern on the field reveals the
+    // required head. Conversely a read that supplies a branch can
+    // inherit the element head. Keep unrelated reads out of this probe.
+    fn join_reads(&self, shapes: &mut shape::JoinProbe<'_>, joins: &[bool]) -> Option<()> {
+        let structural = |id| {
+            shapes.list(id).is_some()
+                || shapes.product(id).is_some()
+                || shapes
+                    .variant(id)
+                    .is_some_and(|(head, _)| self.option_head(head))
+        };
+        let mut inputs = None;
+        let mut reads = Vec::new();
+        for (source, key, read) in &self.elements {
+            if key.as_ref().is_some_and(|s| s.declaration.is_some()) {
+                continue;
+            }
+            let Some(item) = shapes.list(*source) else {
+                continue;
+            };
+            if structural(*read) {
+                reads.push((item, *read));
+            } else if shapes.unstructured(*read) && structural(item) {
+                let inputs = inputs.get_or_insert_with(|| {
+                    self.pending
+                        .iter()
+                        .filter(|&&(_, t)| joins[t])
+                        .map(|&(s, _)| shapes.representative(s))
+                        .collect::<PortSet>()
+                });
+                if inputs.contains(&shapes.representative(*read)) {
+                    reads.push((item, *read));
+                }
+            }
+        }
+        if !reads.is_empty() {
+            shapes.close_stream(reads.into_iter(), &self.spreads)?;
+        }
+        Some(())
+    }
+
     // A spread or index reads its original center. Inspect its layout
     // without imposing the enclosing construction on the source.
     pub(super) fn literal_reads(
