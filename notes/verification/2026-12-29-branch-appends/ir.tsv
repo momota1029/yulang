@@ -1,0 +1,5 @@
+task	version	instructions	calls	mark_ir	total_ir
+permuted_pairs	guard-ir	304	1	16891	100279672
+wvar	guard-ir	1076	1	58169	112747605
+permuted_pairs	jump-ir	304	1	17497	100274167
+wvar	jump-ir	1076	1	60639	112742057
