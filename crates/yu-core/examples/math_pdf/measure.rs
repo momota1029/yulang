@@ -542,6 +542,18 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
 }
 
 #[test]
+fn ams_symbols_and_euler_follow_the_latex_size_ranges() {
+    for symbol in ['□', '⊡', 'ℝ', '𝔞', '𝔙'] {
+        let [_, six, seven, eight, nine, ten, twelve] = tex_metrics::dimensions(symbol).unwrap();
+        assert_eq!(six, seven, "{symbol}");
+        assert_eq!([eight, nine, twelve], [ten; 3], "{symbol}");
+    }
+    assert_eq!(tex_metrics::dimensions('□').unwrap()[3][1], 675);
+    let digits = tex_metrics::dimensions('0').unwrap();
+    assert_ne!(digits[3], digits[5]);
+}
+
+#[test]
 fn normalize_font_units() {
     assert_eq!(thousandths(271, 1000), 271);
     assert_eq!(thousandths(1024, 2048), 500);
