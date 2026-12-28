@@ -454,7 +454,7 @@ impl Driver<'_> {
         choice: &mut impl FnMut(&mut Self, &Data, &Node) -> Check<Data>,
     ) -> Check<Data> {
         match v {
-            Data::Symbol(..) | Data::Variant(..) => choice(self, v, site),
+            Data::Symbol(..) | Data::Variant(..) | Data::Choice(_) => choice(self, v, site),
             Data::Packed(xs) => self.freeze_window(xs, site),
             // An unchanged function field is part of the static
             // environment. A different capture or protection is not
@@ -576,7 +576,7 @@ impl Driver<'_> {
                 self.exit_flow(from, i - 1);
                 self.steps.push(Step::Set { to: i - 1, from });
             }
-            (Data::Choice(to), v) if mode == Write::ProjectedCell => {
+            (Data::Choice(to), v) if matches!(mode, Write::ProjectedCell | Write::Join) => {
                 self.write_any_cell(*to, v, site)?
             }
             (Data::Segments(parts), v) if mode == Write::ProjectedCell => {

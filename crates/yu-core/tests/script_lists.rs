@@ -8,6 +8,8 @@ use yu_core::effect::nominal::syntax::{
 
 #[path = "script_lists/boxed_folds.rs"]
 mod boxed_folds;
+#[path = "script_lists/choice_folds.rs"]
+mod choice_folds;
 #[path = "script_lists/mixed_rows.rs"]
 mod mixed_rows;
 #[path = "script_lists/option_items.rs"]

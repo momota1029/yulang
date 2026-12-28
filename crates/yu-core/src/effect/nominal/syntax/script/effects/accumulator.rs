@@ -47,18 +47,26 @@ impl Driver<'_> {
         }
     }
 
-    // Each leaf needs a distinct input slot. The template supplies its
-    // layout; only the matching arm will supply its value.
-    fn payload_slots(&mut self, template: &Data, site: &Node) -> Check<Data> {
-        Ok(match template {
+    // Different recipes for one constructor can disagree on the
+    // representation of a payload, even at a single product field.
+    // Keep the product layout and give just that leaf its own packet.
+    fn payload_slots(&mut self, samples: &[&Data], site: &Node) -> Check<Data> {
+        let Some((&first, rest)) = samples.split_first() else {
+            return Ok(Data::Pending(self.pending(lists::center(&[]))));
+        };
+        if rest.iter().any(|v| first.needs_choice(v)) {
+            return Ok(self.vacant_any_cell());
+        }
+        Ok(match first {
             Data::Scalar(..) | Data::Inferred(..) => {
                 let i = self.transfer_cell(lists::center(&[]));
                 Data::Inferred(Expr::Read(i + 1), None)
             }
             Data::Pending(_) => Data::Pending(self.pending(lists::center(&[]))),
             Data::Symbol(Tag::Enum(_), _) | Data::Variant(..) => {
-                self.choice_slots(template, site)?
+                self.choice_slots(samples, site)?
             }
+            Data::Choice(_) => self.vacant_any_cell(),
             Data::Sequence(_) => Data::Sequence(self.list_slot(lists::center(&[]))),
             Data::Columns(xs) => Data::Columns(lists::Columns {
                 shape: xs.shape.clone(),
@@ -68,8 +76,17 @@ impl Driver<'_> {
                     .collect(),
             }),
             Data::Tuple(xs) => Data::Tuple(
-                xs.iter()
-                    .map(|x| self.payload_slots(x, site))
+                (0..xs.len())
+                    .map(|i| {
+                        let column = samples
+                            .iter()
+                            .map(|v| match v {
+                                Data::Tuple(row) => row.get(i).ok_or_else(|| mismatch(site)),
+                                _ => Err(mismatch(site)),
+                            })
+                            .collect::<Check<Vec<_>>>()?;
+                        self.payload_slots(&column, site)
+                    })
                     .collect::<Check<_>>()?,
             ),
             Data::Record(owner, fields) => {
@@ -77,7 +94,14 @@ impl Driver<'_> {
                 let mut keys: Vec<_> = fields.keys().collect();
                 keys.sort_unstable();
                 for k in keys {
-                    slots.insert(k.clone(), self.payload_slots(&fields[k], site)?);
+                    let column = samples
+                        .iter()
+                        .map(|v| match v {
+                            Data::Record(_, row) => row.get(k).ok_or_else(|| mismatch(site)),
+                            _ => Err(mismatch(site)),
+                        })
+                        .collect::<Check<Vec<_>>>()?;
+                    slots.insert(k.clone(), self.payload_slots(&column, site)?);
                 }
                 Data::Record(owner.clone(), Rc::new(slots))
             }
@@ -86,6 +110,11 @@ impl Driver<'_> {
     }
 
     pub(in super::super) fn declare_choice(&mut self, seed: &Data, site: &Node) -> Check<Data> {
+        // FoldChoice.tagged_private. A heterogeneous seed already owns
+        // a captured packet. Keep the fold's writes in a separate slot.
+        if matches!(seed, Data::Choice(_)) {
+            return self.any_cell(seed.clone(), site);
+        }
         if let Data::Variant(from, origin) = seed
             && self.data_tree(*from).is_some()
         {
@@ -93,7 +122,7 @@ impl Driver<'_> {
             self.steps.push(Step::Set { to, from: *from });
             return Ok(Data::Variant(to, origin.clone()));
         }
-        let slots = self.choice_slots(seed, site)?;
+        let slots = self.choice_slots(&[seed], site)?;
         self.write(&slots, seed.clone(), site)?;
         Ok(slots)
     }
@@ -121,24 +150,36 @@ impl Driver<'_> {
         }
     }
 
-    fn choice_slots(&mut self, seed: &Data, site: &Node) -> Check<Data> {
-        let Some(Data::Symbol(Tag::Enum(key), _)) = self.enum_cases(seed).next() else {
+    fn choice_slots(&mut self, seeds: &[&Data], site: &Node) -> Check<Data> {
+        let first = seeds.first().ok_or_else(|| unsupported(site))?;
+        let Some(Data::Symbol(Tag::Enum(key), _)) = self.enum_cases(first).next() else {
             return Err(unsupported(site));
         };
         let owner = key.owner;
-        if !self.all_tags(seed, |t| matches!(t, Tag::Enum(k) if k.owner == owner)) {
-            return Err(mismatch(site));
-        }
-        let samples = self.choice_samples(seed, site)?;
-        self.constructor_slots(owner, site, |d, key| {
-            let sample = samples.iter().find_map(|x| match x {
-                Data::Symbol(Tag::Enum(k), Some(arg)) if *k == key => Some(arg.clone()),
-                _ => None,
-            });
-            match sample {
-                Some(v) => d.payload_slots(&v, site),
-                None => Ok(Data::Pending(d.pending(lists::center(&[])))),
+        let mut samples = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for seed in seeds {
+            // Multiple parent recipes may capture the same nested
+            // table. Inspect its layout once, keeping all live arms.
+            if let Data::Variant(from, _) = seed
+                && !seen.insert(self.effects.origin(*from))
+            {
+                continue;
             }
+            if !self.all_tags(seed, |t| matches!(t, Tag::Enum(k) if k.owner == owner)) {
+                return Err(mismatch(site));
+            }
+            samples.extend(self.choice_samples(seed, site)?);
+        }
+        self.constructor_slots(owner, site, |d, key| {
+            let payloads = samples
+                .iter()
+                .filter_map(|x| match x {
+                    Data::Symbol(Tag::Enum(k), Some(arg)) if *k == key => Some(arg.as_ref()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            d.payload_slots(&payloads, site)
         })
     }
 
@@ -184,12 +225,17 @@ impl Driver<'_> {
     // A product update is simultaneous. Keep its old value even if
     // another field of that same product is about to be overwritten.
     pub(in super::super) fn freeze_choice(&mut self, value: &Data, site: &Node) -> Check<Data> {
-        let Port::Variant(from) = self.port(value.clone(), site)? else {
+        let port = self.port(value.clone(), site)?;
+        let (Port::Variant(from) | Port::Choice(from)) = port else {
             return Err(mismatch(site));
         };
         let to = self.copy_closure(from, site)?;
         self.steps.push(Step::Set { to, from });
-        Ok(Data::Variant(to, None))
+        Ok(if matches!(port, Port::Choice(_)) {
+            Data::Choice(to)
+        } else {
+            Data::Variant(to, None)
+        })
     }
 
     pub(in super::super) fn assign_choice(
@@ -242,10 +288,7 @@ impl Driver<'_> {
         };
         match (payload, arg) {
             (None, None) => (),
-            (Some(dst), Some(arg)) => match dst.as_ref() {
-                Data::Choice(slot) => self.write_any_cell(*slot, Rc::unwrap_or_clone(arg), site)?,
-                _ => self.write_joined(&dst, Rc::unwrap_or_clone(arg), site)?,
-            },
+            (Some(dst), Some(arg)) => self.write_joined(&dst, Rc::unwrap_or_clone(arg), site)?,
             _ => return Err(mismatch(site)),
         }
         self.emit_control(Control::Closing(Closing::Make { tag: recipe, to }));
