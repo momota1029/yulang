@@ -1,0 +1,68 @@
+// Local X, Y, Z axes are columns. Front is minus Y in the resting pose.
+pub struct point3 {x:float, y:float, z:float}
+pub struct basis3 {right:point3, back:point3, up:point3}
+pub struct frame3 {position:point3, axes:basis3}
+
+pub xyz(x:float, y:float, z:float) = point3 {x,y,z}
+pub plus3(a:point3, b:point3) = xyz(a.x+b.x, a.y+b.y, a.z+b.z)
+pub minus3(a:point3, b:point3) = xyz(a.x-b.x, a.y-b.y, a.z-b.z)
+pub times3(s:float, a:point3) = xyz(s*a.x,s*a.y,s*a.z)
+pub dot3(a:point3, b:point3) = a.x*b.x+a.y*b.y+a.z*b.z
+pub cross3(a:point3, b:point3) =
+    xyz(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+pub abs3(x:float) = if x < 0: -x else: x
+pub finite3(p:point3) = p.x-p.x == 0 and p.y-p.y == 0 and p.z-p.z == 0
+pub world3 = basis3 {right:xyz 1 0 0, back:xyz 0 1 0, up:xyz 0 0 1}
+pub at3 position = frame3 {position, axes:world3}
+pub same_axes3(a:basis3,b:basis3) =
+    my same(u:point3,v:point3) = u.x == v.x and u.y == v.y and u.z == v.z
+    same a.right b.right and same a.back b.back and same a.up b.up
+
+// Assembly operations assume proper rigid frames, even for hand-built records.
+pub orthonormal3(a:basis3) =
+    my unit_length v = abs3(dot3(v,v)-1) < 1.0e-9
+    my delta = minus3(cross3 a.right a.back,a.up)
+    unit_length a.right and unit_length a.back and unit_length a.up and
+        abs3(dot3 a.right a.back) < 1.0e-9 and dot3 delta delta < 1.0e-18
+
+// Scale first so both very long and very short reference vectors work.
+my unit(name:str, v:point3) =
+    my bigger(a:float,b:float) = if a > b: a else: b
+    my s = bigger(abs3 v.x,bigger(abs3 v.y,abs3 v.z))
+    if not (finite3 v and s > 0): fail layout_error::bad_direction name
+    my w = xyz(v.x/s,v.y/s,v.z/s)
+    times3(1.0/root(dot3 w w),w)
+
+// Preserve front. Only the component of the up hint normal to front matters.
+pub facing3(name:str, position:point3, front:point3, up:point3) =
+    if not finite3 position: fail layout_error::bad_position name
+    my f = unit name front
+    my side = cross3(unit name up,f)
+    if not (dot3 side side > 1.0e-18): fail layout_error::parallel name
+    my back = times3 (-1) f
+    my normal = unit name: cross3 side back
+    my axes = basis3 {right:cross3 back normal,back,up:normal}
+    frame3 {position,axes}
+
+pub vector3(a:basis3,p:point3) =
+    plus3(plus3(times3 p.x a.right,times3 p.y a.back), times3 p.z a.up)
+pub apply3(f:frame3,p:point3) = plus3 f.position: vector3 f.axes p
+pub combine3(a:basis3,b:basis3) =
+    basis3 {right:vector3 a b.right, back:vector3 a b.back, up:vector3 a b.up}
+
+// Apply the inner frame first, as in drawing::compose.
+pub compose3(outer:frame3,inner:frame3) =
+    frame3 {position:apply3 outer inner.position, axes:combine3 outer.axes inner.axes}
+
+pub inverse3(f:frame3) =
+    my a = f.axes
+    my axes = basis3 {
+        right:xyz a.right.x a.back.x a.up.x,
+        back:xyz a.right.y a.back.y a.up.y,
+        up:xyz a.right.z a.back.z a.up.z
+    }
+    frame3 {position:times3(-1,vector3 axes f.position),axes}
+
+pub align3(target:frame3,origin:frame3) =
+    if same_axes3 target.axes origin.axes: at3: minus3 target.position origin.position
+    else: compose3 target: inverse3 origin

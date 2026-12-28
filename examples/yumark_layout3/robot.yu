@@ -74,13 +74,34 @@ my body() =
         tile "pull" lemon 35 4 51 10 3 15,
         tile "neck" cream 18 18 72 44 40 6
     ]
-    pin3 "neck-top" xyz(40,38,78): pin3 "feet" xyz(40,38,0) torso
+    pin3 "feet" xyz(40,38,0) torso
 
-pub toy span =
+my join torso joint span =
     my ornament = named3 "bow": bow span
     my decorated = attach3 head() "crown" ornament "bow/tie"
-    my torso = named3 "body" body()
-    attach3 torso "body/neck-top" (named3 "head" decorated) "head/chin"
+    my base = named3 "body": socket3 "neck-top" joint torso
+    attach3 base "body/neck-top" (named3 "head" decorated) "head/chin"
+
+my neck = xyz 40 38 78
+pub toy span = join body() (at3 neck) span
+
+// A flat chin needs clearance when tilting. Lift its supporting plane
+// vertically until the highest point of the torso just touches it.
+pub pose({clearance=true,bearing=false},yaw:float,tilt:float,span:float) =
+    if not (yaw-yaw == 0 and tilt-tilt == 0):
+        fail layout_error::bad_direction "neck-top"
+    my right = xyz(cos_deg yaw,sin_deg yaw,0)
+    my front = xyz(right.y,-right.x,0)
+    my up = plus3(times3(sin_deg tilt,right),xyz(0,0,cos_deg tilt))
+    my joint = facing3 "neck-top" neck front up
+    my normal = joint.axes.up
+    if not (normal.z > 1.0e-9): fail layout_error::bad_direction "neck-top"
+    my torso = if bearing:
+        group3 [body(),tile "bearing" navy 32 30 neck.z 16 16 6]
+    else: body()
+    my lift = (support3(torso,normal) - dot3(neck,normal))/normal.z
+    my position = if clearance: plus3(neck,xyz 0 0 lift) else: xyz neck.x neck.y torso.hi.z
+    join torso (frame3 {position,axes:joint.axes}) span
 
 pub on_shelf shelf span =
     my child = named3 "toy": toy span

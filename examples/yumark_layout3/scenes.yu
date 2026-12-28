@@ -1,4 +1,4 @@
-// All consumers start with the same three assemblies.
+// The paper, part list and animation share the same assemblies.
 pub struct example3 {id:str, model:assembly}
 my sample id shelf span =
     my model = robot::on_shelf shelf span
@@ -11,3 +11,47 @@ pub examples() = [
     sample "C" (shelf::expanded 180) 96
 ]
 pub custom height span = sample "D" (shelf::expanded height) span
+
+// The small bearing keeps the chin on the neck through the whole turn.
+pub actor yaw tilt = named3 "toy": robot::pose(yaw,tilt,96,bearing=true)
+pub pose id yaw tilt =
+    my model = actor yaw tilt
+    check_names3 model
+    example3 {id,model}
+
+// First turn, then tilt. Start the return with the tilt.
+pub fps = 30
+pub count = 4*fps
+my smooth(t:float) =
+    if t < 0: 0.0
+    else if t > 1: 1.0
+    else: t*t*(3-2*t)
+
+// Sample directly from the index, without an accumulated angle or matrix.
+pub angles(n:int) =
+    if n < 0 or n > count: builtin::abort "expected a frame from 0 to 120"
+    my first = n < 2*fps
+    my k = if first: 1.0*n else: 1.0*(n-2*fps)
+    my sign = if first: -1.0 else: 1.0
+    my yaw = smooth((k-4)/18) - smooth((k-37)/19)
+    my tilt = smooth((k-16)/14) - smooth((k-34)/14)
+    (sign*30*yaw,sign*10*tilt)
+
+my shot id n =
+    my (yaw,tilt) = angles n
+    pose id yaw tilt
+pub still n = shot "P" n
+pub poses() = [shot "L" fps,shot "F" 0,shot "R" (3*fps)]
+
+// Name the moving frame and one point that should follow it.
+pub origin = "toy/head/chin"
+pub follower = "toy/head/bow/tie"
+pub struct sample3 {
+    index:int, yaw:float, tilt:float, chin:frame3, tie:point3, lo:point3, hi:point3
+}
+pub measure index =
+    my (yaw,tilt) = angles index
+    my u = actor yaw tilt
+    my chin = frame_at3 u origin
+    my tie = locate3 u follower
+    sample3 {index,yaw,tilt,chin,tie,lo:u.lo,hi:u.hi}

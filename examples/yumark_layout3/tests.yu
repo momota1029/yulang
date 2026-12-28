@@ -1,7 +1,11 @@
+use std::stats::numeric::root
+use std::mark::drawing::*
 mod layout3;
 use layout3::*
 mod shelf;
 mod robot;
+mod scenes;
+mod project;
 
 mod test layout:
     my success(body:[layout_error] _) = case (layout_error::wrap body):
@@ -132,3 +136,167 @@ mod test layout:
         anchored b "head/crown" "head/bow/tie"
         triple(success(locate3 a "head/bow/tie")) assert_eq triple(success(locate3 b "head/bow/tie"))
         [116.0,27.0,34.0] assert_eq triple(size3(success(robot::bow 116)))
+
+    my near(a:float,b:float) = assert (abs3(a-b) < 1.0e-8)
+    my point(a:point3,b:point3) =
+        near a.x b.x
+        near a.y b.y
+        near a.z b.z
+    my frame(a:frame3,b:frame3) =
+        point a.position b.position
+        point a.axes.right b.axes.right
+        point a.axes.back b.axes.back
+        point a.axes.up b.axes.up
+    my zero() = xyz 0 0 0
+    my diagonal p = success: facing3 "diagonal" p (xyz 1 (-1) 1) (xyz 1 0 1)
+
+    my preserve_front =
+        my f = success: facing3 "turn" (xyz 8 4 2) (xyz 3 0 0) (xyz 4 0 7)
+        point(xyz 8 5 2,apply3 f: xyz 1 0 0)
+        point(xyz 9 4 2,apply3 f: xyz 0 (-1) 0)
+        point(xyz 8 4 3,apply3 f: xyz 0 0 1)
+        assert (orthonormal3 f.axes)
+
+    my scale_directions =
+        my a = success: facing3 "small" zero() (xyz 0 (-1.0e-240) 0) (xyz 0 0 1.0e240)
+        frame(at3 zero(),a)
+
+    my zero_axis = case (layout_error::wrap: facing3 "chin" zero() zero() world3.up):
+        err (layout_error::bad_direction s) -> "chin" assert_eq s
+        _ -> assert false
+
+    my parallel_hint =
+        for up in [xyz 0 3 0,xyz 0 (-2) 0,xyz 1.0e-11 2 0]:
+            case (layout_error::wrap: facing3 "jaw" zero() world3.back up):
+                err (layout_error::parallel s) -> "jaw" assert_eq s
+                _ -> assert false
+
+    my mirrored_frame =
+        my a = basis3 {right:world3.back,back:world3.right,up:world3.up}
+        my f = frame3 {position:zero(),axes:a}
+        case (layout_error::wrap: socket3 "pole" f: brick "base"):
+            err (layout_error::bad_direction s) -> "pole" assert_eq s
+            _ -> assert false
+
+    my compose_and_invert =
+        my a = diagonal: xyz 3 8 13
+        my b = success: facing3 "b" (xyz 2 (-5) 4) (xyz 1 3 5) world3.up
+        my p = xyz 7 1 2
+        point(apply3 a (apply3 b p),apply3 (compose3 a b) p)
+        frame(at3 zero(),compose3 (inverse3 a) a)
+        frame(at3 zero(),compose3 a (inverse3 a))
+        frame(b,compose3 (align3 b a) a)
+
+    my two_oriented_pins =
+        my start = diagonal: xyz 2 1 4
+        my end = success: facing3 "end" (xyz 9 2 3) world3.right world3.up
+        my base = success: socket3 "end" end: brick "box"
+        my lamp = success: socket3 "start" start: brick "bulb"
+        my both = success: attach3 base "end" lamp "start"
+        frame(end,success(frame_at3 both "start"))
+        point(center3 base.parts[0], center3 both.parts[0])
+        point(apply3 (align3 end start) (center3 lamp.parts[0]), center3 both.parts[1])
+
+    my rotated_row =
+        my f = success: facing3 "side" zero() world3.right world3.up
+        my a = success: move3 f: brick "a"
+        point(xyz 5 3 7,size3 a)
+        point(xyz 3 5 7,a.parts[0].size)
+        my both = success: row3 2 [a,brick "b"]
+        point(xyz 10 5 7,size3 both)
+        point(xyz 7 0 0,both.parts[1].lo)
+
+    my no_growth_on_return =
+        my f = diagonal: xyz 20 4 3
+        my item = success: pin3 "hook" (xyz 8 0 2): brick "a"
+        my restored = success: move3 (inverse3 f): move3 f item
+        point item.lo restored.lo
+        point item.hi restored.hi
+        frame(at3(xyz 8 0 2),success(frame_at3 restored "hook"))
+
+    my tilted_contact =
+        my f = diagonal zero()
+        my hits offset =
+            my u = success: move3 f: group3 [brick "a", shift3 xyz(offset,0,0): brick "b"]
+            builtin::length: clashes3 u
+        0 assert_eq hits 3
+        0 assert_eq hits 3.01
+        1 assert_eq hits 2.99
+
+    // All six face normals give overlapping projections. Only an edge
+    // cross product separates these two 2 × 8 × 2 blocks at (4,0,4).
+    my skew_edges =
+        my bar id = shift3 xyz(-1,-4,-1): box3 id (20,40,60) 2 8 2
+        my hits x =
+            my b = move3 (diagonal: xyz x 0 x): bar "b"
+            builtin::length: clashes3: group3 [bar "a",b]
+        0 assert_eq success(hits 4)
+        1 assert_eq success(hits 3)
+
+    my neck_clearance =
+        my raw = success: robot::pose(30,10,96,clearance=false)
+        my names = (clashes3 raw).map: \c -> [c.a,c.b]
+        3 assert_eq builtin::length names
+        for pair in names: "head/shell" assert_eq pair[1]
+        my seated = success: robot::pose(30,10,96)
+        0 assert_eq builtin::length(clashes3 seated)
+        // Right shoulder at (104,66,72), projected onto the tilted plane.
+        my run = 64*cos_deg(30)+28*sin_deg(30)
+        near(72+run*sin_deg(10)/cos_deg(10), (success: locate3 seated "head/chin").z)
+
+    my follow_neck =
+        my original = success: robot::toy 96
+        my pin u id = success: frame_at3 u id
+        my relative u = compose3 (inverse3: pin u "head/chin") (pin u "head/bow/tie")
+        for (yaw,tilt) in [(0,0),(-30,0),(30,0),(0,10),(-30,-10),(30,10)]:
+            my u = success: robot::pose(1.0*yaw,1.0*tilt,96)
+            for j in u.links: frame(pin u j.target,pin u j.origin)
+            frame(relative original,relative u)
+            point(xyz(0,-24,99),(relative u).position)
+            for i in 0..<builtin::length u.parts:
+                my p = u.parts[i]
+                if p.name.starts_with "body/":
+                    point p.lo original.parts[i].lo
+                    point p.hi original.parts[i].hi
+                    assert (same_axes3 p.axes world3)
+
+    my sideways_plane = case (layout_error::wrap: robot::pose(0,90,96)):
+        err (layout_error::bad_direction s) -> "neck-top" assert_eq s
+        _ -> assert false
+
+    my on_bearing =
+        for n in [0,19,30,45,90]:
+            my u = (success: scenes::still n).model
+            my chin = success: frame_at3 u scenes::origin
+            my normal = chin.axes.up
+            // The top of the 16 × 16 bearing is centred at (40,38,84).
+            my dz = 8.0*(abs3(normal.x)+abs3(normal.y))/normal.z
+            point(xyz(40,38,84.0+dz),chin.position)
+            frame(chin,success(frame_at3 u "toy/body/neck-top"))
+            0 assert_eq builtin::length(clashes3 u)
+
+    my loop =
+        my first = success: scenes::measure 0
+        my last_key = success: scenes::measure scenes::count
+        frame first.chin last_key.chin
+        point first.tie last_key.tie
+        my left = success: scenes::measure scenes::fps
+        my right = success: scenes::measure (3*scenes::fps)
+        near(-30,left.yaw)
+        near(10,right.tilt)
+        near(2.0*first.tie.x,left.tie.x+right.tie.x)
+        near left.tie.y right.tie.y
+        near left.tie.z right.tie.z
+
+    // The rear box's centre is nearer the viewer. The overlapping
+    // silhouettes still have an unambiguous order at every shared pixel.
+    my oblique_depth =
+        my f = success: facing3 "view" zero() (xyz 1 (-1) 0) world3.up
+        my slat id = box3 id (20,40,60) 20 2 7
+        my front = success: move3 f: slat "front"
+        my rear = success: move3 f: shift3 xyz(-7,2.5,0): slat "rear"
+        my a = front.parts[0]
+        my b = rear.parts[0]
+        assert ((center3 b).y < (center3 a).y)
+        [1,0] assert_eq project::layers3 [a,b]
+        [0,1] assert_eq project::layers3 [b,a]

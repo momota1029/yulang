@@ -1,0 +1,74 @@
+// Orthographic vector drawing along +Y. Move the assembly to choose a view.
+// Projected edges supply the 2D separating axes of two convex silhouettes.
+my overlap(a:part3,b:part3) =
+    if not (a.lo.x < b.hi.x and b.lo.x < a.hi.x and a.lo.z < b.hi.z and b.lo.z < a.hi.z):
+        false
+    else:
+        my $shared = true
+        for e in axes3(a.axes)+axes3(b.axes):
+            if separates3 a b (xyz e.z 0 (-e.x)):
+                &shared = false
+                last
+        $shared
+
+// A separating plane orders every common camera ray. A cycle would
+// require splitting faces; report it instead of using a depth heuristic.
+pub layers3(parts:list part3) =
+    my n = builtin::length parts
+    my $behind:array (list int) = [..(0..<n).map: \_ -> []]
+    for i in 0..<n:
+        my a = parts[i]
+        for j in 0..<i:
+            my b = parts[j]
+            if not overlap a b: next
+            case separator3 a b:
+                nil -> builtin::abort: "intersecting boxes: "+a.name+" / "+b.name
+                just normal ->
+                    my delta = minus3(center3 b,center3 a)
+                    if normal.y*dot3(normal,delta) > 0:
+                        &behind[i] = $behind[i]+[j]
+                    else:
+                        &behind[j] = $behind[j]+[i]
+    my $done:array bool = [..(0..<n).map: \_ -> false]
+    my $out:list int = []
+    for _ in 0..<n:
+        my start = builtin::length $out
+        for i in 0..<n:
+            if $done[i]: next
+            my $visible = true
+            for j in $behind[i]:
+                if not $done[j]:
+                    &visible = false
+                    last
+            if $visible:
+                &out = $out+[i]
+                &done[i] = true
+        if builtin::length $out == n: last
+        if builtin::length $out == start: builtin::abort "cyclic depth order in front view"
+    $out
+
+my draw_box(p:part3,screen:point3 -> point) =
+    my (r,g,b) = p.color
+    my center = center3 p
+    my x = times3(p.size.x/2,p.axes.right)
+    my y = times3(p.size.y/2,p.axes.back)
+    my z = times3(p.size.z/2,p.axes.up)
+    my face(normal:point3,u:point3,v:point3,light:int) =
+        if abs3 normal.y > 1.0e-10:
+            my c = if normal.y > 0: minus3 center normal else: plus3 center normal
+            my s = plus3 c u
+            my t = minus3 c u
+            my channel k = builtin::int_div(k*light+50,100)
+            my ink3 = ink(channel r,channel g,channel b)
+            fill ink3: polygon [
+                screen(plus3 s v),screen(minus3 s v),
+                screen(minus3 t v),screen(plus3 t v)
+            ]
+    face x y z 74
+    face y z x 100
+    face z x y 84
+
+pub front3(u:assembly,origin:point,k:float) =
+    my screen(p:point3) = offset(origin,k*p.x,-k*p.z)
+    for i in layers3 u.parts:
+        draw_box u.parts[i] screen

@@ -132,6 +132,7 @@ pdfLaTeX で、[二段組みの和文例](../../examples/yumark_journal/README.m
 
 [立体組版の計画](2026-12-28-yumark-layout3.md)では、部品の寸法と取り付け点から配置を求める。
 [本棚とリボンの作例](../../examples/yumark_layout3/README.md)は、同じ関数の結果を正面図と Blender の立体に使う。
+[首をかしげる作例](../../examples/yumark_layout3/poses.yu)では、コマ番号から頭の向きを決め、結び目の動きを紙面のグラフと 4 秒のアニメーションで照合する。
 
 ## 数学論文を一編組んで比較する〔2026-12-19〕
 
