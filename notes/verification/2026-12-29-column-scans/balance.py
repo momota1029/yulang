@@ -16,8 +16,21 @@ CASES = ("variance", "covariance", "wvar", "weighted", "reciprocal")
 
 def compare_runs(folder, libs, cases):
     sys.path.insert(0, str(ROOT / "tools/script-time"))
-    import compare
     import summaries
+
+    def prepare(folder, case, mode):
+        if mode == "shuffle":
+            return extra.prepare(folder, case)
+        return summaries.prepare(folder, case, mode != "all")
+
+    tasks = [(mode, case) for mode in ("prepared", "all", "shuffle") for case in cases
+             if mode != "shuffle" or case in CASES[:3]]
+    measure(folder, libs, tasks, prepare)
+
+
+def measure(folder, libs, tasks, prepare):
+    sys.path.insert(0, str(ROOT / "tools/script-time"))
+    import compare
     from languages import worker
 
     builds = {}
@@ -32,12 +45,9 @@ def compare_runs(folder, libs, cases):
     os.sched_setaffinity(0, {8})
     out = csv.writer(sys.stdout, lineterminator="\n")
     out.writerow(("task", "block", "first", "before_0", "before_1", "after_0", "after_1"))
-    tasks = [(mode, case) for mode in ("prepared", "all", "shuffle") for case in cases
-             if mode != "shuffle" or case in CASES[:3]]
     for mode, case in tasks:
         prep = mode != "all"
-        src, expected = (extra.prepare(folder, case) if mode == "shuffle" else
-                         summaries.prepare(folder, case, prep))
+        src, expected = prepare(folder, case, mode)
         orders = [0, 1] * (COUNT // 2)
         random.Random(20261229).shuffle(orders)
         with ExitStack() as stack:
