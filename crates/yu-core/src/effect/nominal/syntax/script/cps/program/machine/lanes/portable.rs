@@ -103,6 +103,7 @@ impl Workspace {
                 }
             }
         }
+        let kind = code.result();
         let choice = choice::Choice::prepare(code, &self.state);
         let mut scalars = [0; 256];
         for i in (0..size).step_by(block) {
@@ -139,7 +140,7 @@ impl Workspace {
             // other it takes a precomputed bit. The absorbing state
             // therefore survives the rest of a successful block.
             if carried == 1
-                && code.result() == Kind::Bit
+                && kind == Kind::Bit
                 && let [(d, Expr::Choose(0, yes, no))] = self.state[..]
                 && d == output
                 && (yes == 0) != (no == 0)
@@ -161,14 +162,14 @@ impl Workspace {
             {
                 let reverse = y == 0;
                 let vals = &self.columns[if reverse { x } else { y } as usize][..len];
-                acc[0] = reduce(code.result(), op, reverse, acc[0], vals)?;
+                acc[0] = reduce(kind, op, reverse, acc[0], vals)?;
                 continue;
             }
             // The independent operand and bit are already available
             // for every row. Keep both the original checked operation
             // and the order of updates (MaskedUpdate.blocks).
             if carried == 1
-                && code.result() != Kind::Bit
+                && kind != Kind::Bit
                 && let [
                     (step, Expr::Binary(op, x, y)),
                     (d, Expr::Choose(test, a, b)),
@@ -179,13 +180,18 @@ impl Workspace {
             {
                 let values = &self.columns[x.max(y) as usize][..len];
                 let flags = &self.columns[test as usize][..len];
-                for (&v, &bit) in values.iter().zip(flags) {
-                    let (left, right) = if x == 0 { (acc[0], v) } else { (v, acc[0]) };
-                    let result = apply(code.result(), op, left, right)?;
-                    if (bit != 0) == (a == step) {
-                        acc[0] = result;
+                let reverse = y == 0;
+                let when = a == step;
+                acc[0] = if kind == Kind::Real {
+                    ordered::Real::Masked {
+                        values,
+                        flags,
+                        when,
                     }
-                }
+                    .run(op, reverse, acc[0])?
+                } else {
+                    masked_integer(op, reverse, acc[0], values, flags, when)?
+                };
                 continue;
             }
             // Compare and select in left-to-right order. The chosen
@@ -199,11 +205,11 @@ impl Workspace {
             {
                 let reverse = y == 0;
                 let vals = &self.columns[if reverse { x } else { y } as usize][..len];
-                acc[0] = select(code.result(), op, reverse, a == 0, acc[0], vals)?;
+                acc[0] = select(kind, op, reverse, a == 0, acc[0], vals)?;
                 continue;
             }
             if let Some(choice) = &choice {
-                acc[0] = choice.run(code.result(), &self.columns, acc[0], len);
+                acc[0] = choice.run(kind, &self.columns, acc[0], len);
                 continue;
             }
             for j in 0..len {
@@ -374,6 +380,31 @@ pub(super) fn apply(kind: Kind, op: Arithmetic, x: i64, y: i64) -> Option<i64> {
         Less => Some(i64::from(x < y)),
         Greater => Some(i64::from(x > y)),
         Eq => Some(i64::from(x == y)),
+    }
+}
+
+// Evaluate the checked candidate even when the row is skipped.
+// This preserves fallback on overflow in a speculative update.
+fn masked_integer(
+    op: Arithmetic,
+    reverse: bool,
+    start: i64,
+    values: &[i64],
+    flags: &[i64],
+    when: bool,
+) -> Option<i64> {
+    let mut rows = values.iter().zip(flags);
+    let update = |old, next: Option<i64>, flag: i64| {
+        let next = next?;
+        Some(if (flag != 0) == when { next } else { old })
+    };
+    use Arithmetic::*;
+    match (op, reverse) {
+        (Add, _) => rows.try_fold(start, |s, (&x, &b)| update(s, s.checked_add(x), b)),
+        (Mul, _) => rows.try_fold(start, |s, (&x, &b)| update(s, s.checked_mul(x), b)),
+        (Sub, false) => rows.try_fold(start, |s, (&x, &b)| update(s, s.checked_sub(x), b)),
+        (Sub, true) => rows.try_fold(start, |s, (&x, &b)| update(s, x.checked_sub(s), b)),
+        _ => None,
     }
 }
 

@@ -7,6 +7,11 @@ use crate::recursive::branch::dense::canonical;
 
 pub(super) enum Real<'a> {
     Total(&'a [i64]),
+    Masked {
+        values: &'a [i64],
+        flags: &'a [i64],
+        when: bool,
+    },
     Pairs {
         inner: Arithmetic,
         left: &'a [i64],
@@ -49,6 +54,24 @@ impl Real<'_> {
         match self {
             Self::Total([]) => seed,
             Self::Total(xs) => word(xs.iter().fold(a, |s, &x| op(s, real(x)))),
+            Self::Masked {
+                values,
+                flags,
+                when,
+            } => {
+                // MaskedResult.visible: normalize an arithmetic NaN,
+                // but preserve an untouched seed, including its payload.
+                let mut changed = false;
+                for (&value, &flag) in values.iter().zip(flags) {
+                    let selected = (flag != 0) == when;
+                    let next = op(a, real(value));
+                    if selected {
+                        a = next;
+                    }
+                    changed |= selected;
+                }
+                if changed { word(a) } else { seed }
+            }
             Self::Pairs { inner, left, right } => {
                 let pairs = left.iter().zip(right).map(|(&x, &y)| (real(x), real(y)));
                 use Arithmetic::*;

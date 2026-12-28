@@ -708,3 +708,46 @@ fn a_masked_update_preserves_the_operand_order_and_the_unselected_bits() {
         }
     }
 }
+
+#[test]
+fn masked_arithmetic_normalizes_only_an_updated_nan() {
+    let seed = 0xfff8_0000_1234_5678_u64 as i64;
+    for when in [false, true] {
+        for reverse in [false, true] {
+            for op in [
+                Arithmetic::Add,
+                Arithmetic::Sub,
+                Arithmetic::Mul,
+                Arithmetic::Div,
+            ] {
+                for active in [false, true] {
+                    let off = i64::from(!when);
+                    let flags = [off, off ^ i64::from(active), off];
+                    let values = [1.0f64.to_bits() as i64; 3];
+                    let result = ordered::Real::Masked {
+                        values: &values,
+                        flags: &flags,
+                        when,
+                    }
+                    .run(op, reverse, seed);
+                    assert_eq!(
+                        result,
+                        Some(if active {
+                            f64::NAN.to_bits() as i64
+                        } else {
+                            seed
+                        })
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(
+        masked_integer(Arithmetic::Add, false, i64::MAX, &[1], &[0], true),
+        None
+    );
+    assert_eq!(
+        masked_integer(Arithmetic::Sub, true, i64::MIN, &[0], &[0], true),
+        None
+    );
+}
