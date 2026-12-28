@@ -127,6 +127,39 @@ All the other terms agree.
     return tex.replace("ID", str(index)), yu.replace("ID", str(index))
 
 
+def extension_formulas(tex, yu, lmodern):
+    # Omitting title matter isolates the size of the math boxes. At 12pt
+    # these examples cross a page, so short display skips also stretch.
+    tex = tex[:tex.index(r"\title")]
+    yu = yu[:yu.index(r"\title:")]
+    if lmodern:
+        tex += "\\usepackage[T1]{fontenc}\n\\usepackage{lmodern}\n"
+        yu = yu.replace("amsart(size=", "amsart(lmodern=true, size=")
+    tex += "\\usepackage{amsmath,amssymb}\n\\begin{document}\n"
+    formulas = [
+        (r"\sum_{i=1}^n x_i", "sum_(i=1)^n x_i"),
+        (r"\bigcup_{m\geq 1}A_m", "union.big_(m >= 1) A_m"),
+        (r"\overline{\bigcup_{m\geq 1}\mathcal P(\Gamma^m)}^{\,\square}.",
+         "overline(union.big_(m >= 1)cal(P)(Gamma^m))^(thin square.stroked)."),
+        (r"\prod_{i=1}^n i", "product_(i=1)^n i"),
+        (r"\bigcap_{m=1}^n X_m", "inter.big_(m=1)^n X_m"),
+        (r"\int_0^1 f(t)\,dt", "integral_0^1 f(t) thin d t"),
+        (r"\frac{1}{2}", "frac(1,2)"),
+        (r"\overline{X}+\underline{Y}", "overline(X)+underline(Y)"),
+        (r"\left(\frac{a}{b}\right)", "lr((frac(a,b)))"),
+        (r"\sqrt{X^2+Y^2}", "sqrt(X^2+Y^2)"),
+        (r"\sqrt{x}+\sqrt{y}", "sqrt(x)+sqrt(y)"),
+        (r"\sqrt{a^2+b^2}", "sqrt(a^2+b^2)"),
+        (r"\sqrt{\frac{a+b}{c}}", "sqrt(frac(a+b,c))"),
+        (r"\frac{1+\frac{3}{4}}{2+\sqrt{x}}", "frac(1+frac(3,4),2+sqrt(x))"),
+        (r"\overline{a_i}^2+\mathbb R+\mathfrak a+\Gamma", "overline(a_i)^2+bb(R)+frak(a)+Gamma"),
+    ]
+    for i, (original, native) in enumerate(formulas, 1):
+        tex += f"Example {i}.\n\\[{original}\\]\n"
+        yu += f"Example {i}.\n\n$$ {native} $$\n\n"
+    return tex + "Last example.\n", yu + "Last example.\n"
+
+
 def inline_formulas(tex):
     # A nonbreaking space stretches with the line. The last expression
     # needs a break after an operator at some of the five optical sizes.
@@ -481,7 +514,7 @@ def proof_marks(root, file):
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
           inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
           multiline=False, quoted=False, authors=False, spacing=None, lmodern=False,
-          no_abstract=False):
+          no_abstract=False, extensions=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -500,6 +533,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             yu = yu.replace(r"\author: Temi Narita", r"\date: 10 October 2026.")
     if operators:
         yu = "use std::mark::ams::math::{*, align}\n" + yu
+    if extensions:
+        tex, yu = extension_formulas(tex, yu, lmodern)
     if inline:
         tex += inline_formulas(True)
         yu += inline_formulas(False)
@@ -579,6 +614,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             expected = 270
         if no_abstract:
             expected = 3500
+        if extensions:
+            expected = 190
         if multiline or quoted or authors or spacing:
             expected = 990 if spacing else 475 if quoted else 250 if authors else 100
             run(root, yulang, "article.yu", "-o", "returned.tex")
@@ -665,6 +702,10 @@ if __name__ == "__main__":
                       no_abstract=True, rich=size in (9, 11))
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 3, operators=True, optical=size)
+            for lmodern in (False, True):
+                with tempfile.TemporaryDirectory() as tmp:
+                    check(Path(tmp), Path(path).resolve(), 0, extensions=True,
+                          optical=size, lmodern=lmodern)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 0, inline=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:

@@ -499,9 +499,12 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
             };
             // Store one bank of optical designs per character. Each script
             // slot first points at its level, then back to the same bank.
-            // The word before the three level indices can point to
-            // companion glyphs using newtxmath's three optical designs.
-            directory.push(-1);
+            // The word immediately before the level indices is reserved
+            // for newtxmath. A negative word before that marks a second
+            // bank for Latin Modern. Older tables have a nonnegative
+            // advance, correction or directory entry at that position.
+            let latin = tex_metrics::lmodern(base.symbol);
+            directory.extend([-i32::from(latin.is_some()), -1]);
             let bank = tex + directory.len() as i32;
             directory.extend([0, 1, 2]);
             for level in 0..3 {
@@ -513,7 +516,7 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
                     directory[1 + slot] = bank + level as i32;
                 }
             }
-            for record in records {
+            for record in records.into_iter().chain(latin.into_iter().flatten()) {
                 directory.extend(record.map(|v| v.max(0)));
             }
         }

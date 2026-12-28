@@ -554,6 +554,47 @@ amsart(margin=76.0, SETTINGmanuscript::get())
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn changing_ams_math_fonts_reflows_a_live_formula_and_restores_the_original() {
+    const SOURCE: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(size=12, lmodern=LATIN, manuscript::get())
+
+...
+
+$$ sum_(i=1)^n frac(1,i^2) + sqrt(X^2+Y^2) $$
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let open = || Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let render = |session: &mut Session, revision, latin: bool| {
+                let source = SOURCE.replace("LATIN", if latin { "true" } else { "false" });
+                let files = [(PathBuf::from("main.yu"), Some(Arc::<str>::from(source)))];
+                session.build(revision, files, true, None).unwrap();
+                let canvas = session
+                    .canvas(revision, 0..1, None, &mut Default::default())
+                    .unwrap();
+                (canvas, session.pdf(revision).unwrap())
+            };
+            let mut live = open();
+            let (first, ordinary) = render(&mut live, 0, false);
+            let (edited, latin) = render(&mut live, 1, true);
+            let (fresh, expected) = render(&mut open(), 0, true);
+            assert!(edited["view"] != first["view"]);
+            assert!(edited["view"] == fresh["view"]);
+            assert!(latin != ordinary && latin == expected);
+            let (restored, pdf) = render(&mut live, 2, false);
+            assert!(restored["view"] == first["view"] && pdf == ordinary);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn ams_authors_share_the_byline_but_export_as_separate_fields() {
     use yu_core::typeset::pdf::mixed::measurement;
     const SOURCE: &str = r#"use std::mark::format::*

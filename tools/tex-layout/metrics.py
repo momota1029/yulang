@@ -233,6 +233,7 @@ def generate():
     yield "#[rustfmt::skip]"
     yield "pub(super) fn dimensions(c: char) -> Option<[[i32; 4]; 7]> {"
     yield "    Some(match c {"
+    latin = []
     for ch, (font, index) in sorted(lookup().items()):
         large = 12 if font in ("cmr", "cmmi", "cmbx") else 10
         # umsa.fd, umsb.fd and ueuf.fd use <-6>, <6-8> and <8-> even when
@@ -241,6 +242,24 @@ def generate():
             5, 6, 7, 8, 9, 10, large)
         records = [tfm(font+str(n))[index] for n in sizes]
         yield f"        '{ch}' => {records},"
+        # OT1 operators and bold OML use distinct shapes in lmodern.
+        # Normal OML and OMS metrics coincide at this precision.
+        name = {"cmr": "rm-lmr", "cmbx": "rm-lmbx", "cmmib": "lmmib",
+                "cmmi": "lmmi", "cmsy": "lmsy"}.get(font)
+        if name:
+            designs = (5, 7, 7, 10, 10, 10, 10) if font == "cmmib" else sizes
+            values = [tfm(name+str(n))[index] for n in designs]
+            if values != records:
+                latin.append(f"        '{ch}' => {values},")
+    yield "        _ => return None,"
+    yield "    })"
+    yield "}"
+    yield ""
+    yield "// Only the Latin Modern designs that differ from the default bank."
+    yield "#[rustfmt::skip]"
+    yield "pub(super) fn lmodern(c: char) -> Option<[[i32; 4]; 7]> {"
+    yield "    Some(match c {"
+    yield from latin
     yield "        _ => return None,"
     yield "    })"
     yield "}"
