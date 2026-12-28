@@ -4,7 +4,7 @@ v=$(realpath notes/verification)
 d=$v/2026-12-29-argument-casts
 w=$(bash "$v/2026-12-29-prefix-types/versions.sh" "${1:?new workspace}")
 cp -a "$w/scoped" "$w/finish"
-git diff --binary b441a53b1d^ b441a53b1d -- crates/yu-core/src crates/yu-core/tests/cps_runtime/columns.rs \
+git diff --binary 58890f31ee^ 58890f31ee -- crates/yu-core/src crates/yu-core/tests/cps_runtime/columns.rs \
     | git -C "$w/finish" apply --no-index
 cp -a "$w/finish" "$w/chain"
 git -C "$w/chain" apply --no-index "$d/chain.patch"
