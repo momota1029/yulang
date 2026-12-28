@@ -19,7 +19,7 @@ pub(super) fn link(
     signatures: &[Profile],
     layouts: Layouts,
     public: usize,
-    mut cache: Option<(&Cache, &mut Cache)>,
+    cache: Option<(&Cache, &mut Cache)>,
 ) -> Result<Executable, super::Diagnostic> {
     let mut check = Check::default();
     check.globals.reserve(signatures.len() - public);
@@ -34,77 +34,79 @@ pub(super) fn link(
     }
     let mut cuts = super::compact::Cuts::default();
     let mut recent = super::image::RecentCalls::default();
-    let bodies = code
-        .into_iter()
-        .zip(rows)
-        .enumerate()
-        .map(|(i, ((code, invocations), row))| {
-            let key = cache
-                .as_ref()
-                .and_then(|_| reuse::Key::read(i, public, signatures, &row, invocations, &code));
-            if let Some((old, next)) = &mut cache
-                && let Some(body) = key.as_ref().and_then(|k| old.get(i, k, &code))
-            {
-                next.reused += 1;
-                next.entries.push(key.map(|key| reuse::Saved {
-                    key,
-                    body: body.clone(),
-                }));
-                return body.clone();
-            }
-            check.has_stop = false;
-            let mut specialize = |a| {
-                let returns = signatures[i].apply(Union::atom(a))?;
-                let mut calls = recent.operands(invocations);
-                let ty = check
-                    .scan::<false>(&layouts, &code, a, |slot, arg| {
-                        let target = row.calls[slot].target;
-                        calls.push(super::STRIDE * target + arg.unique().unwrap_or(SWITCH));
-                        signatures[target].apply(arg)
-                    })
-                    .expect("resolved call and valid frame for each inferred input");
-                debug_assert!(ty.subset(&returns));
-                Some(returns.entry(calls))
-            };
-            let entries = if i < public {
-                KINDS.map(specialize).into()
-            } else if let Some(lower) = row.fixed {
-                // Fixed::lower has already checked the operand domains
-                // and selected every opcode. There are no calls or stops.
-                // Loading an external image still verifies every body.
-                debug_assert!(row.calls.is_empty() && invocations == 0);
-                debug_assert!(
-                    specialize(Base::Bool).is_some_and(|entry| entry.returns == lower
-                        && entry.nominal.is_none()
-                        && entry.calls.is_empty())
-                );
-                Entries::scalar(lower)
-            } else {
-                // Private initializers have exactly one input kind.
-                let entry = specialize(Base::Bool);
-                if check.has_stop {
-                    Entries::boolean(entry)
-                } else {
-                    recent.intern(entry)
-                }
-            };
-            let mut body = Body { code, entries };
+    let mut build = |i: usize, code: Vec<I>, invocations: usize, row: Function| {
+        check.has_stop = false;
+        let mut specialize = |a| {
+            let returns = signatures[i].apply(Union::atom(a))?;
+            let mut calls = recent.operands(invocations);
+            let ty = check
+                .scan::<false>(&layouts, &code, a, |slot, arg| {
+                    let target = row.calls[slot].target;
+                    calls.push(super::STRIDE * target + arg.unique().unwrap_or(SWITCH));
+                    signatures[target].apply(arg)
+                })
+                .expect("resolved call and valid frame for each inferred input");
+            debug_assert!(ty.subset(&returns));
+            Some(returns.entry(calls))
+        };
+        let entries = if i < public {
+            KINDS.map(specialize).into()
+        } else if let Some(lower) = row.fixed {
+            // Fixed::lower has already checked the operand domains
+            // and selected every opcode. There are no calls or stops.
+            // Loading an external image still verifies every body.
+            debug_assert!(row.calls.is_empty() && invocations == 0);
+            debug_assert!(
+                specialize(Base::Bool).is_some_and(|entry| entry.returns == lower
+                    && entry.nominal.is_none()
+                    && entry.calls.is_empty())
+            );
+            Entries::scalar(lower)
+        } else {
+            // Private initializers have exactly one input kind.
+            let entry = specialize(Base::Bool);
             if check.has_stop {
-                cuts.prune(&mut body);
+                Entries::boolean(entry)
+            } else {
+                recent.intern(entry)
             }
-            let body = std::sync::Arc::new(body);
-            if let Some((_, next)) = &mut cache {
-                next.generated += 1;
-                next.entries.push(key.map(|key| reuse::Saved {
-                    key,
-                    body: body.clone(),
-                }));
-            }
-            body
-        })
-        .collect();
+        };
+        let mut body = Body { code, entries };
+        if check.has_stop {
+            cuts.prune(&mut body);
+        }
+        body
+    };
+    let inputs = code.into_iter().zip(rows).enumerate();
+    // Only a cache can retain a body beyond the lifetime of its image.
+    let bodies = match cache {
+        None => BodyTable::Owned(
+            inputs
+                .map(|(i, ((code, n), row))| build(i, code, n, row))
+                .collect(),
+        ),
+        Some((old, next)) => BodyTable::Shared(
+            inputs
+                .map(|(i, ((code, n), row))| {
+                    let key = reuse::Key::read(i, public, signatures, &row, n, &code);
+                    let body = if let Some(body) = key.as_ref().and_then(|k| old.get(i, k, &code)) {
+                        next.reused += 1;
+                        body.clone()
+                    } else {
+                        next.generated += 1;
+                        std::sync::Arc::new(build(i, code, n, row))
+                    };
+                    next.entries.push(key.map(|key| reuse::Saved {
+                        key,
+                        body: body.clone(),
+                    }));
+                    body
+                })
+                .collect(),
+        ),
+    };
     let image = Image {
-        bodies: BodyTable::Shared(bodies),
+        bodies,
         layouts,
         initializers: signatures.len() - public,
     };

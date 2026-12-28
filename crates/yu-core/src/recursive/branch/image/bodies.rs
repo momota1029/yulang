@@ -1,4 +1,4 @@
-//! Direct scalar initializers belong to one image. Incremental compilation
+//! An ordinary compile or load owns its bodies. Incremental compilation
 //! can retain individual bodies across edits. Both layouts serialize as
 //! the same ordered sequence, with no storage tag in the portable image.
 use super::Body;
@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::{fmt, ops::Index, sync::Arc};
 
 #[derive(Serialize, Deserialize)]
-#[serde(untagged, from = "Vec<Arc<Body>>")]
+#[serde(untagged, from = "Vec<Body>")]
 pub(in super::super) enum BodyTable {
     Owned(Vec<Body>),
     Shared(Vec<Arc<Body>>),
@@ -40,6 +40,12 @@ impl BodyTable {
     }
 }
 
+impl From<Vec<Body>> for BodyTable {
+    fn from(bodies: Vec<Body>) -> Self {
+        Self::Owned(bodies)
+    }
+}
+
 impl From<Vec<Arc<Body>>> for BodyTable {
     fn from(bodies: Vec<Arc<Body>>) -> Self {
         Self::Shared(bodies)
@@ -67,10 +73,10 @@ impl fmt::Debug for BodyTable {
 mod tests {
     use super::*;
     use crate::recursive::branch::{
-        Base, Expr, Function, Image, Instruction, LinkError, Links, Program, Value,
+        Base, BodyCache, Expr, Function, Image, Instruction, LinkError, Links, Program, Value,
     };
 
-    fn script() -> Program {
+    fn script(cache: Option<(&BodyCache, &mut BodyCache)>) -> Program {
         let entry = Function {
             bindings: vec![
                 Expr::Literal(Value::Text("a".into())),
@@ -79,7 +85,7 @@ mod tests {
             ],
             body: Expr::Literal(Value::Bit(false)),
         };
-        Program::prepare_script(vec![entry], Links::default(), None)
+        Program::prepare_script(vec![entry], Links::default(), cache)
             .unwrap()
             .link()
             .unwrap()
@@ -87,7 +93,7 @@ mod tests {
 
     #[test]
     fn a_rejected_window_never_changes_the_earlier_inputs() {
-        let mut program = script();
+        let mut program = script(None);
         let original = serde_json::to_vec(program.image()).unwrap();
         let replacements: [Arc<str>; 2] = ["x".into(), "y".into()];
         assert!(!program.rebind_text(1, &replacements)); // Ends in a capture.
@@ -97,20 +103,25 @@ mod tests {
         assert_eq!(serde_json::to_vec(program.image()).unwrap(), original);
 
         let loaded: Image = serde_json::from_slice(&original).unwrap();
-        let mut shared = script();
-        shared.executable = loaded.link().unwrap();
+        assert!(matches!(loaded.bodies, BodyTable::Owned(_)));
+        let mut restored = script(None);
+        restored.executable = loaded.link().unwrap();
+        let mut shared = script(Some((&BodyCache::default(), &mut BodyCache::default())));
+        assert_eq!(serde_json::to_vec(shared.image()).unwrap(), original);
         let BodyTable::Shared(bodies) = &shared.image().bodies else {
-            panic!("external image did not use shared storage")
+            panic!("incremental build did not use shared storage")
         };
         let held = bodies[2].clone();
         assert!(!shared.rebind_text(0, &replacements));
         assert_eq!(serde_json::to_vec(shared.image()).unwrap(), original);
         drop(held);
         assert!(shared.rebind_text(0, &replacements));
+        assert!(restored.rebind_text(0, &replacements));
         assert!(program.rebind_text(0, &replacements));
         let updated = serde_json::to_vec(program.image()).unwrap();
         assert_ne!(updated, original);
         assert_eq!(serde_json::to_vec(shared.image()).unwrap(), updated);
+        assert_eq!(serde_json::to_vec(restored.image()).unwrap(), updated);
         for (i, text) in replacements.iter().enumerate() {
             assert!(matches!(&program.image().bodies[1 + i].code[0],
                 Instruction::Push(Value::Text(actual)) if actual == text));
@@ -119,7 +130,7 @@ mod tests {
 
     #[test]
     fn loading_keeps_the_public_boundary_and_rejects_corrupt_captures() {
-        let program = script();
+        let program = script(None);
         assert!(matches!(program.image().bodies, BodyTable::Owned(_)));
         let bytes = serde_json::to_vec(program.image()).unwrap();
         let mut image: Image = serde_json::from_slice(&bytes).unwrap();
