@@ -1229,12 +1229,28 @@ impl Graph {
             .is_some_and(|b| lower == Bound::scalar(b) && self.scalar_methods.has_receiver(b, role))
     }
 
+    // A resolved option head with no attached method layout cannot
+    // provide Index. Leave explicit roles to dictionary selection.
+    pub(super) fn unindexed_option(&self, id: Id) -> bool {
+        self.variants
+            .get(&id)
+            .is_some_and(|(head, _)| self.option_head(head) && head.layout.is_none())
+    }
+
     // §6.2, Qualified.unique_exact. A missing implementation on a
     // closed receiver is an error even if the function is never used.
     // Only a concrete producer can close the demand, never an upper bound.
     pub(super) fn resolve_scalar_elements(&mut self) -> Option<bool> {
         // A later instantiation cannot replace an Index dictionary with
         // an unrelated structural field of the same name (§6.4).
+        if !self.variants.is_empty()
+            && self.elements.iter().any(|(source, key, _)| {
+                key.as_ref().is_some_and(|k| k.declaration.is_none())
+                    && self.unindexed_option(*source)
+            })
+        {
+            return Some(false);
+        }
         for (source, key, _) in &mut self.elements {
             let Some(selector) = key else { continue };
             if self.products.contains_key(source) || self.ports[*source].arrow.is_some() {

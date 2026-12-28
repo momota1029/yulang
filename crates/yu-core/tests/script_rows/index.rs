@@ -122,6 +122,14 @@ fn check_closed_demands_even_in_unused_code_and_retain_weak_ones_until_module_en
 }
 
 #[test]
+fn a_closed_option_does_not_supply_the_builtin_index_role() {
+    for body in ["x[0]", "x.index 0", "my at xs=xs[0]\n    at x"] {
+        let src = format!("use std::list::*\npub f(x:opt int)=\n    {body}\n0");
+        assert_eq!(cause(&src), Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
 fn a_known_field_receives_the_key_computation_using_the_selected_permission() {
     for call in ["r[a::get()]", "r.index (a::get())"] {
         let src = format!(
