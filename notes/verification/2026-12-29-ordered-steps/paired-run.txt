@@ -1,0 +1,6 @@
+prepared-neighbors  2.879 (2.363–3.899) → 0.299 (0.250–0.469)  -89.62%  paired -2.565 ms  shorter 128/128  resampled [-89.87, -89.36]%
+prepared-local  2.876 (2.378–4.215) → 0.303 (0.251–0.467)  -89.45%  paired -2.562 ms  shorter 128/128  resampled [-89.81, -89.11]%
+prepared-reverse  2.951 (2.455–6.403) → 0.323 (0.264–0.578)  -89.06%  paired -2.626 ms  shorter 128/128  resampled [-89.34, -88.84]%
+prepared-product  3.315 (2.723–16.714) → 0.558 (0.463–0.924)  -83.16%  paired -2.761 ms  shorter 128/128  resampled [-83.56, -82.74]%
+prepared-pairs  0.226 (0.141–0.395) → 0.228 (0.136–0.639)  +1.10%  paired -0.003 ms  shorter 68/128  resampled [-5.31, +4.68]%
+prepared-single  0.140 (0.066–0.581) → 0.142 (0.070–0.291)  +0.94%  paired +0.000 ms  shorter 64/128  resampled [-4.49, +8.10]%

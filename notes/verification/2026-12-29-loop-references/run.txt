@@ -1,0 +1,6 @@
+prepared-global  58.444 (48.066–78.828) → 0.331 (0.253–0.513)  -99.43%  paired -58.118 ms  shorter 48/48  resampled [-99.45, -99.41]%
+prepared-captured  56.920 (49.517–69.691) → 0.315 (0.251–0.660)  -99.45%  paired -56.549 ms  shorter 48/48  resampled [-99.49, -99.41]%
+prepared-local  0.328 (0.263–0.552) → 0.347 (0.245–0.718)  +5.54%  paired +0.008 ms  shorter 20/48  resampled [-2.76, +12.57]%
+prepared-increment  0.150 (0.118–0.406) → 0.153 (0.119–0.221)  +2.20%  paired +0.002 ms  shorter 20/48  resampled [-5.61, +7.74]%
+prepared-two  1.808 (1.041–2.987) → 1.602 (1.043–3.647)  -11.39%  paired -0.033 ms  shorter 30/48  resampled [-20.66, +4.44]%
+prepared-mask  36.406 (31.444–41.318) → 1.995 (1.523–2.686)  -94.52%  paired -34.264 ms  shorter 48/48  resampled [-94.72, -94.19]%
