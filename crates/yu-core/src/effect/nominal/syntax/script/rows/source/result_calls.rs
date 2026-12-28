@@ -283,20 +283,27 @@ impl Graph {
         let locals = HashMap::new();
         let mut schedule = Schedule::default();
         let mut dots = Vec::new();
+        let mut outer = Source {
+            marker: None,
+            d,
+            position: None,
+            params: bindings,
+            locals: &locals,
+            g: self,
+            dots: &mut dots,
+            in_arm: false,
+            owner: 0,
+            schedule: &mut schedule,
+        };
+        if let Some(i) = outer.g.inferred_cell.take() {
+            let (head, value) = outer.g.list_constructions[i].clone();
+            let mut now = outer.g.row();
+            outer.reference_binding(&mut params, &head, value, &mut now)?;
+        }
         for (pos, node) in subsequent {
-            let now = self.row();
-            let mut src = Source {
-                marker: None,
-                d,
-                position: Some(pos),
-                params: &params,
-                locals: &locals,
-                g: self,
-                dots: &mut dots,
-                in_arm: false,
-                owner: 0,
-                schedule: &mut schedule,
-            };
+            let mut src = outer.scoped(&params);
+            src.position = Some(pos);
+            let now = src.g.row();
             match node.kind() {
                 K::BindingStatement if !super::super::super::super::modules::function(node) => {
                     let Some(pat) = node.first_child().and_then(|h| h.first_child()) else {
@@ -307,7 +314,17 @@ impl Graph {
                     };
                     if let Some(port) = src.initializer(Some(&pat), &body, now) {
                         let mut bound = HashMap::new();
-                        src.declaration_ports(&pat, port, now, &mut bound);
+                        if let Some(head) = pat.first_child()
+                            && head.kind() == K::IdentifierPattern
+                            && tokens(&head)
+                                .next()
+                                .is_some_and(|t| t.kind() == K::SigilIdentifier)
+                        {
+                            let mut action = now;
+                            src.reference_binding(&mut bound, &head, port, &mut action)?;
+                        } else {
+                            src.declaration_ports(&pat, port, now, &mut bound);
+                        }
                         params.extend(bound);
                     }
                 }

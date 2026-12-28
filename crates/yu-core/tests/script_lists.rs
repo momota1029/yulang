@@ -422,6 +422,41 @@ replace [..(1..3)]"#;
 }
 
 #[test]
+fn later_list_uses_choose_the_layout_before_a_write_through_an_alias() {
+    let src = "my $xs = [7]
+my &alias = &xs
+my before = $xs
+&alias[0] = (1,2)
+my q:list any = $xs
+(before,q)";
+    assert_eq!(run(src).0, ["()", "([7], [(1, 2)])"]);
+    let src = "our take (a:array any) = a
+my $xs = []
+&xs = [(1,2),false]
+take $xs";
+    assert_eq!(run(src).0, ["()", "[(1, 2), false]"]);
+}
+
+#[test]
+fn an_inferred_dynamic_list_keeps_declared_siblings_through_a_call() {
+    let src = "my id x = x
+my $xs = id [{x:3,k:1}]
+my v:list {x:any,k:float} = $xs
+&xs[0] = {x:false,k:1.5}
+(v,$xs)";
+    assert_eq!(
+        run(src).0,
+        ["()", "([{k: 1.0, x: 3}], [{k: 1.5, x: false}])"]
+    );
+    let src = "my id x = x
+my $xs = id []
+my v:list (list any) = $xs
+&xs = [[(1,2),false]]
+(v,$xs)";
+    assert_eq!(run(src).0, ["()", "([], [[(1, 2), false]])"]);
+}
+
+#[test]
 fn dynamic_any_loop_reads_new_shapes_without_replaying_effects() {
     let src = r#"my $p:list any=[1,2]
 for i in 0..1: {
@@ -790,6 +825,24 @@ my $q=pick true [7]",
             let src = format!("{prefix}\n{invalid}");
             let err = compile(&src).err().expect(&src);
             assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}
+
+#[test]
+fn a_reopened_list_field_still_requires_a_list_on_every_write() {
+    for init in [
+        "my ys:list {x:list any} = [{x:[7],}]\nmy $xs = ys",
+        "my ys:list {x?:list any} = [{}]\nmy $xs = ys",
+        "my $xs = [{}]\nmy v:list {x?:list any} = $xs",
+    ] {
+        for write in ["&xs[0] = {x:4,}", "&xs = [{x:4,}]"] {
+            let src = format!("{init}\n{write}");
+            assert_eq!(
+                compile(&src).err().expect(&src).cause,
+                Cause::InconsistentTypes,
+                "{src}"
+            );
         }
     }
 }

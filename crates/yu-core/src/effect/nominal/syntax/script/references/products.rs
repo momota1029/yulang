@@ -75,6 +75,16 @@ impl Driver<'_> {
             ItemCenter::List(_, item) if let Some(top) = item.position() => {
                 self.copy_list_field(value, top, mode, site)
             }
+            ItemCenter::List(_, item)
+                if matches!(mode, CopyCell::Allocate)
+                    && let Some(shape) = item.column_shape()
+                    && shape != lists::RowShape::Leaf
+                    && (lists::has_optional_field(&shape)
+                        || matches!(value, Data::Sequence(i) if self.known_empty(*i))) =>
+            {
+                let cols = self.column_view(value.clone(), &shape, site)?;
+                self.snapshot_for_update(&Data::Columns(cols), site)
+            }
             ItemCenter::Fixed(_) | ItemCenter::List(..) => match mode {
                 CopyCell::Allocate => self.snapshot_for_update(value, site),
                 CopyCell::Read => self.cell_snapshot(value, site),

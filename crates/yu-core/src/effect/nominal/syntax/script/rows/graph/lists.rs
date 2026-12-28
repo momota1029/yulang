@@ -209,12 +209,19 @@ impl ItemCenter {
 
     fn bind_at(&self, g: &mut Graph, invariant: bool) -> Id {
         let id = g.port();
+        self.bind_to(g, id, invariant);
+        id
+    }
+
+    fn bind_to(&self, g: &mut Graph, id: Id, invariant: bool) {
         match self {
             Self::Any => g.annotate_top(id),
             Self::Fixed(b) => g.annotate(id, *b),
             Self::List(kind, element) => {
                 let item = element.bind_at(g, true);
-                g.bind_list(id, item, true);
+                // This is the closed type of the location. A write
+                // must supply a list even under an optional field.
+                g.bind_list(id, item, false);
                 g.containers.insert(id, *kind);
             }
             Self::Product(fields, optional) => {
@@ -233,7 +240,6 @@ impl ItemCenter {
                 g.product(id, fields, false);
             }
         }
-        id
     }
 }
 
@@ -400,6 +406,53 @@ impl Graph {
         }
     }
 
+    // Empty lists can occur inside calls. A cell gives the result a
+    // single instance, including the case of a named empty producer.
+    pub(super) fn construction_centers(&self, any: bool) -> PortSet {
+        let Some(i) = self.inferred_cell else {
+            return self.literal_centers();
+        };
+        let value = self.list_constructions[i].1;
+        self.lists
+            .iter()
+            .filter_map(|(&id, &item)| {
+                let p = &self.ports[item];
+                let candidate = if p.literal_center {
+                    // A scalar literal cannot hide an absent key,
+                    // but an empty row of a nested list can.
+                    (any || !self.products.is_empty() || self.lists.len() > 1)
+                        && self.containers.get(&id) == Some(&Container::Literal)
+                } else {
+                    (value == id || self.ports[id].result == ResultKind::Empty)
+                        && !p.top
+                        && (any || p.lower == Bound::NEVER)
+                };
+                (candidate && self.free_leaf(item)).then_some(item)
+            })
+            .collect()
+    }
+
+    // §4b.1, §6.5. A declared product decides the layout of a
+    // mutable literal even if the initial values omit a field. Only
+    // transfer a closed declaration, never the tags of later writes.
+    pub(super) fn restore_cell_row(&mut self, centers: &mut PortSet, probe: &Self) {
+        let Some(i) = self.inferred_cell else { return };
+        let Some(&item) = probe.lists.get(&self.list_constructions[i].1) else {
+            return;
+        };
+        if !centers.contains(&item) {
+            return;
+        }
+        let (leaf, _) = probe.list_tail(item);
+        if (probe.declared_record_presence.contains_key(&leaf)
+            || item != leaf && probe.ports[leaf].top)
+            && let Some(center) = probe.item_center(item)
+        {
+            center.bind_to(self, item, true);
+            centers.remove(&item);
+        }
+    }
+
     pub(super) fn apply_literal_tops(&mut self, centers: &PortSet, probe: &Self) {
         let marked = probe.top_paths_from(centers.iter().copied(), false);
         for &id in centers {
@@ -433,6 +486,14 @@ impl Graph {
                 .collect();
             let target = slots[&id];
             self.ports[target].top_skeleton = true;
+            // A solved annotation also determines which dynamic
+            // fields can be absent, even when no initial row has one.
+            if let Some(row) = probe.declared_record_presence.get(&id) {
+                self.declared_record_presence.insert(target, row.clone());
+                if let Some(keys) = probe.optional.get(&id) {
+                    self.optional.insert(target, keys.clone());
+                }
+            }
             self.product(target, fields, false);
         }
         self.pending
@@ -555,7 +616,10 @@ impl Graph {
         }
         *left = left.checked_sub(1)?;
         let p = &self.ports[id];
-        if p.top || (p.upper == Some(p.lower) && p.lower != Bound::NEVER) {
+        if p.top
+            || (p.upper == Some(p.lower) && p.lower != Bound::NEVER)
+            || self.declared_record_presence.contains_key(&id)
+        {
             Some(())
         } else if let Some(&item) = self.lists.get(&id) {
             self.pinned_item(item, depth + 1, left)
@@ -582,8 +646,7 @@ impl Graph {
             Rc::new(ItemCenter::Fixed(b))
         } else if self.products.contains_key(&item) || self.lists.contains_key(&item) {
             let mut left = TREE_LIMIT;
-            let pinned = self.declared_record_presence.contains_key(&item)
-                || self.pinned_item(item, 0, &mut left).is_some();
+            let pinned = self.pinned_item(item, 0, &mut left).is_some();
             if !pinned && !self.has_top {
                 return None;
             }
@@ -625,7 +688,12 @@ impl Graph {
         if let Some(center) = self.copied_sequence(kind, item) {
             let (head, _) = self.list_constructions.swap_remove(i);
             self.top_cells.push((head, center));
-            return;
+            // Top can have been inferred from a later use of a weak
+            // construction. Choosing its packet layout must not sever
+            // the original element coordinate.
+            if !self.ports[item].top {
+                return;
+            }
         }
         self.bind_value(id);
         if let Some(slot) = self.share_list(id, groups) {

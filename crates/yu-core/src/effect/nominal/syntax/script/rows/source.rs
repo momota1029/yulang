@@ -214,7 +214,8 @@ impl Driver<'_> {
         if item.kind() == K::BindingStatement {
             g.initializer = output;
         }
-        if item.kind() == K::BindingStatement && !bindings.is_empty() {
+        if item.kind() == K::BindingStatement && (!bindings.is_empty() || g.inferred_cell.is_some())
+        {
             g.plan_constructions(self, position.map(|i| (i, &bindings)));
         }
         let valid = handler::resolve(self, &locals, &mut g, dots, &mut schedule);

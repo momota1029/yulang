@@ -29,6 +29,21 @@ fn optional_keys_can_be_missing_from_every_element_of_an_inner_list() {
 }
 
 #[test]
+fn a_later_annotation_can_supply_a_missing_column_through_a_call_or_an_empty_row() {
+    let src = "my id x = x
+my $xs = id [{}]
+my v:array {x?:int} = $xs
+&xs[0] = {x:7,}
+(v,$xs)";
+    assert_eq!(run(src), ["()", "([{}], [{x: 7}])"]);
+    let src = "my $xs = [[]]
+my v:list (list {x?:int}) = $xs
+&xs = [[{}, {x:9,}]]
+(v,$xs)";
+    assert_eq!(run(src), ["()", "([[]], [[{}, {x: 9}]])"]);
+}
+
+#[test]
 fn replacement_rows_can_all_have_a_field_or_all_omit_it() {
     let src = r#"my $xs:list {x?:int}=[{}]
 &xs=[{x:7,}]

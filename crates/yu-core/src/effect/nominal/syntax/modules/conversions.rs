@@ -108,8 +108,11 @@ impl Readers {
                 .descendants()
                 .filter(|n| n.kind() == K::IdentifierExpression)
             {
-                if let Ok(name) = identifier(&site)
-                    && let Ok(Some(key)) = link.value_key(Some(pos), &name, &site, || false)
+                // A read and a reference to the same cell can both
+                // determine the element of an earlier construction.
+                if let Ok(name) = super::super::binders::spelling(&site)
+                    && let Ok(Some(key)) =
+                        link.value_key(Some(pos), &Local::key_name(name), &site, || false)
                     && let Some(&source) = slots.get(key)
                     && source != pos
                     && link.owners[pos] == link.owners[source]

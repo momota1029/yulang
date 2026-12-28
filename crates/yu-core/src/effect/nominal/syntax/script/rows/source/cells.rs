@@ -175,6 +175,13 @@ impl Source<'_, '_> {
         // center, including the fixed siblings of any fields.
         if let Some(top) = projection {
             let center = top.bind(self.g);
+            if let Some(&(slot, _)) = self.d.stored.cell_items.get(origin)
+                && let Some(item) = self.g.list_center(center)
+            {
+                let shared = self.g.shared_value(slot);
+                self.g.flow(item, shared);
+                self.g.flow(shared, item);
+            }
             if matches!(top, ItemCenter::List(Container::Literal, _))
                 && let Data::Segments(parts) = slots
             {

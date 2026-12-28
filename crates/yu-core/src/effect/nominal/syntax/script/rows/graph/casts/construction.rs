@@ -254,15 +254,16 @@ impl Graph {
         binding: Option<(usize, &HashMap<String, Id>)>,
     ) {
         // A later use may pin the weak center before the binding is
-        // captured. The surface scan includes every spelling of `any`,
-        // including annotations inside transparent aliases.
+        // captured. A mutable product column also needs its presence
+        // flags up front, even if every field has a static type.
         if let Some((position, bindings)) = binding
-            && d.may_use_any
+            && (d.may_use_any || self.inferred_cell.is_some())
         {
-            let centers = self.literal_centers();
+            let mut centers = self.construction_centers(d.may_use_any);
             if !centers.is_empty()
                 && let Some(future) = self.later_constraints(d, position, bindings)
             {
+                self.restore_cell_row(&mut centers, &future);
                 self.apply_literal_tops(&centers, &future);
             }
         }

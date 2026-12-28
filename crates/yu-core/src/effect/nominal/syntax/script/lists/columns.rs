@@ -568,13 +568,12 @@ impl Driver<'_> {
         self.checked_columns(value, shape, fields, site)
     }
 
-    fn checked_columns(
+    pub(in super::super) fn column_view(
         &mut self,
         mut value: Data,
-        shape: RowShape,
-        fields: Vec<Option<Node>>,
+        shape: &RowShape,
         site: &Node,
-    ) -> Check<Data> {
+    ) -> Check<Columns> {
         let mode = empty::Completion::Annotated;
         if let Data::Sequence(i) = value
             && mode.accepts(self, i)
@@ -583,15 +582,26 @@ impl Driver<'_> {
         }
         if let Data::List(xs) = &value
             && xs.owner().is_none()
-            && has_optional_field(&shape)
+            && has_optional_field(shape)
         {
-            value = Data::Columns(self.pack_as(&shape, &mut xs.to_vec(), site)?);
+            value = Data::Columns(self.pack_as(shape, &mut xs.to_vec(), site)?);
         }
         let Data::Columns(mut cols) = value else {
             return Err(mismatch(site));
         };
-        cols.complete_with(self, &shape, mode)
+        cols.complete_with(self, shape, mode)
             .ok_or_else(|| mismatch(site))?;
+        Ok(cols)
+    }
+
+    fn checked_columns(
+        &mut self,
+        value: Data,
+        shape: RowShape,
+        fields: Vec<Option<Node>>,
+        site: &Node,
+    ) -> Check<Data> {
+        let cols = self.column_view(value, &shape, site)?;
         let mut result = Vec::with_capacity(cols.len());
         for (&i, ty) in cols.iter().zip(fields) {
             let Some(ty) = ty else {
