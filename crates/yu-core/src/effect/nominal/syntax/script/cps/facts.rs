@@ -102,7 +102,7 @@ pub(in super::super) struct Facts {
     pub(super) lifts: FxHashMap<Node, Vec<(String, String)>>,
     pub(super) floor_calls: Vec<precision::FloorUse>,
     floors: FxHashMap<(Node, u32), precision::Limits>,
-    pub(super) numeric: FxHashMap<Node, Vec<super::super::rows::arithmetic::Demand>>,
+    pub(super) numeric: FxHashMap<Node, super::super::rows::arithmetic::Plan>,
     pub(super) float_cells: FxHashMap<Node, bool>,
     pub(super) assignments: FxHashMap<Node, Result<Option<Base>, ()>>,
     // A body-backed Fold has no finite projection list for Step.
@@ -419,13 +419,13 @@ impl Capture {
 
     pub(in super::super) fn numeric(
         &mut self,
-        f: &bindings::Definition,
-        s: &super::super::rows::Scheme,
+        body: &Node,
+        plan: &super::super::rows::arithmetic::Plan,
     ) {
         self.facts
             .numeric
-            .entry(f.body.clone())
-            .or_insert_with(|| s.numeric_demands(f));
+            .entry(body.clone())
+            .or_insert_with(|| plan.clone());
     }
 
     pub(in super::super) fn assignment(&mut self, site: &Node, base: Option<Base>) {

@@ -165,6 +165,7 @@ impl Movement<'_> {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Closure {
     pub owners: Owners,
     pub captures: smallvec::SmallVec<[V; 2]>,

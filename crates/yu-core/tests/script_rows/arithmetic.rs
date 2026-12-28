@@ -472,6 +472,31 @@ f 1";
 }
 
 #[test]
+fn lifted_additions_use_the_shared_carrier_without_widening_the_capture() {
+    for source in [
+        "our f d =\n    my n=d\n    my g()=(n+1,n+1.0,n)\n    g()",
+        r"our f n =
+    my g=\x -> x+1
+    (g n,n+1.0,n)",
+        "our f n =\n    my g()=n+1\n    my k()=g()\n    (k(),n+1.0,n)",
+    ] {
+        check(
+            source,
+            &[(
+                "f",
+                "'a -> (('a | float), ('a | float), 'a) where ('a | float): Add",
+            )],
+        );
+        let src = format!("{source}\nf 1\nf (3/2)");
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 128).unwrap(),
+            ["(2.0, 2.0, 1)", "(2.5, 2.5, 3/2)"],
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn shared_numeric_carriers_widen_only_the_operands_before_each_operation() {
     let src = "our inc x = x+1
 our relay x = inc x

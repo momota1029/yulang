@@ -137,7 +137,7 @@ fn independent(expr: &Expr, available: usize) -> bool {
     match expr {
         Expr::Literal(_) | Expr::Action(_) => true,
         Expr::Read(slot) => (1..=available).contains(slot),
-        Expr::Binary(_, a, b) => closed(a) && closed(b),
+        Expr::Binary(_, a, b) | Expr::Numeric(_, _, a, b) => closed(a) && closed(b),
         Expr::Branch(c, a, b) => closed(c) && closed(a) && closed(b),
         Expr::Select(arms, rest) => {
             arms.iter().all(|(c, a)| closed(c) && closed(a)) && closed(rest)
@@ -315,7 +315,7 @@ fn initial_capacity(body: &Expr) -> usize {
         _ => (body, 0),
     };
     cast + match expr {
-        Expr::Binary(..) => 4,
+        Expr::Binary(..) | Expr::Numeric(..) => 4,
         Expr::Branch(..) => 6,
         // Each arm adds a test, two jumps and the branch value.
         Expr::Select(arms, _) => 4 * arms.len() + 2,
@@ -402,6 +402,22 @@ impl Frame<'_> {
         Ok(())
     }
 
+    fn numeric(&mut self, op: super::Op, minimum: Base, a: Expr, b: Expr) -> Result<Place, Error> {
+        let left = self.scalar(a)?;
+        let right = self.scalar(b)?;
+        let result = self.graph.fresh(Union::NEVER);
+        self.precision.as_mut().unwrap().push(Precision::new(
+            op,
+            minimum,
+            left,
+            right,
+            result,
+            self.code.len(),
+        )?);
+        self.code.push(I::Op(op));
+        Ok(Place::scalar(result))
+    }
+
     fn emit(&mut self, expr: Expr) -> Result<Place, Error> {
         Ok(match expr {
             Expr::Literal(v) => {
@@ -433,19 +449,9 @@ impl Frame<'_> {
                 out
             }
             Expr::Binary(op, a, b) if self.precision.is_some() && op.types().0 == Base::Int => {
-                let left = self.scalar(*a)?;
-                let right = self.scalar(*b)?;
-                let result = self.graph.fresh(Union::NEVER);
-                self.precision.as_mut().unwrap().push(Precision {
-                    left,
-                    right,
-                    result,
-                    pc: self.code.len(),
-                    op,
-                });
-                self.code.push(I::Op(op));
-                Place::scalar(result)
+                self.numeric(op, Base::Int, *a, *b)?
             }
+            Expr::Numeric(op, minimum, a, b) => self.numeric(op, minimum, *a, *b)?,
             Expr::Binary(op, a, b) => {
                 let (input, result) = op.types();
                 let ty = Union::atom(input).downward();

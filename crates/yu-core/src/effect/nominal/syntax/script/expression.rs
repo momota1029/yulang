@@ -240,7 +240,15 @@ impl Driver<'_> {
         match n.kind() {
             K::LambdaExpression => {
                 lambda::validate(n)?;
-                Ok(Data::Lambda(Rc::new(env.clone()), n.clone(), 0))
+                let mut closure = env.clone();
+                if closure.numeric.is_some()
+                    && n.last_child()
+                        .is_some_and(|body| self.decisions.numbers.contains_key(&body))
+                {
+                    // A generalized lambda has its own dictionary slots.
+                    closure.numeric = None;
+                }
+                Ok(Data::Lambda(Rc::new(closure), n.clone(), 0))
             }
             K::YmListMarker => render::list_info(n).ok_or_else(|| unsupported(n)),
             K::IntegerLiteral => Ok(Data::literal(Value::Num(number(n)?))),
@@ -690,9 +698,14 @@ impl Driver<'_> {
         (l, r): (Data, Data),
         op: Infix,
         site: &Node,
-        selected: Option<Base>,
+        selected: Option<rows::arithmetic::Choice>,
         origin: (&Node, u32),
     ) -> Check<Data> {
+        // Only direct evidence supplies a minimum before recursive
+        // inputs have been solved (RegisterCalls.use_width).
+        let selected = selected
+            .filter(|s| s.direct || matches!((&l, &r), (Data::Scalar(..), Data::Scalar(..))))
+            .map(|s| s.target);
         if let Some(c) = &mut self.cps {
             c.numeric_use(origin, &l, &r, selected);
         }
@@ -866,7 +879,12 @@ impl Driver<'_> {
             ),
             _ => return Err(unsupported(site)),
         };
-        let expr = Expr::Binary(op, Box::new(x), Box::new(y));
+        let expr = match (domain, selected) {
+            // RegisterCalls.width_raise. For a deferred operand this is a
+            // lower bound, not an ascription that could reject a float.
+            (None, Some(w)) => Expr::Numeric(op, w, Box::new(x), Box::new(y)),
+            _ => Expr::Binary(op, Box::new(x), Box::new(y)),
+        };
         Ok(match kind {
             Some(t) => self.store(t, expr),
             None => self.inferred(expr),

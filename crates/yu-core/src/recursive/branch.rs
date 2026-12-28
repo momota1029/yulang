@@ -97,6 +97,9 @@ pub enum Expr<A = Box<action::Closed>> {
     CapturedIndex(usize, Box<Expr<A>>),
     Call(usize, Box<Expr<A>>),
     Binary(Op, Box<Expr<A>>, Box<Expr<A>>),
+    /// A shared numeric demand puts a lower bound on the operation,
+    /// leaving the two inputs free to acquire a higher rank in a cycle.
+    Numeric(Op, Base, Box<Expr<A>>, Box<Expr<A>>),
     Branch(Box<Expr<A>>, Box<Expr<A>>, Box<Expr<A>>),
     /// Ordered (test, result) pairs followed by a fallback. Equivalent to
     /// right-nested Branch, with constant host stack use per flat block.

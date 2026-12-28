@@ -33,9 +33,20 @@ impl Compiler<'_> {
         let mut numbers = Numbers::default();
         for (slot, demand) in demands.iter().enumerate() {
             let mut sources = Vec::with_capacity(demand.inputs.len());
-            for &input in &demand.inputs {
-                sources.push(match input {
-                    Operand::Argument(mut i) => {
+            for input in &demand.inputs {
+                sources.push(match *input {
+                    Operand::Capture(ref name) => {
+                        let Some(&Binding::Bound {
+                            src,
+                            level,
+                            access: Access::Value,
+                        }) = self.names.get(name.as_ref()).and_then(|names| names.last())
+                        else {
+                            continue;
+                        };
+                        self.capture(src, level)
+                    }
+                    Operand::Argument(mut i, _) => {
                         // RegisterCalls.stage_input. The index belongs to
                         // the unsplit parameter list of the solved scheme.
                         let mut stage = first;
@@ -74,7 +85,7 @@ impl Compiler<'_> {
                     Site::Operation(pos) => {
                         numbers.operations.insert(pos, src);
                     }
-                    Site::Call(pos, i) => {
+                    Site::Call(pos, i) | Site::Lexical(pos, i) => {
                         let args = numbers.calls.entry(pos).or_default();
                         if i >= args.len() {
                             args.resize(i + 1, Src::Unit);
@@ -122,9 +133,9 @@ impl Compiler<'_> {
         Ok(self.produce(dst, Instr::Widen(dst, x, slot, comparison)))
     }
 
-    // Closed definitions have no lexical environment. A use site may
-    // supply one containing its own array of incoming numeric widths.
-    pub(super) fn specialize(&mut self, id: u32, site: &Node) -> Src {
+    // A closed definition can take the dictionary as its entire
+    // environment. A lexical value retains its captures and protections.
+    pub(super) fn specialize(&mut self, callee: Src, site: &Node) -> Src {
         let pos = u32::from(site.text_range().start());
         let Some((level, mut args)) = self
             .scopes
@@ -133,13 +144,17 @@ impl Compiler<'_> {
             .rev()
             .find_map(|(level, s)| Some((level, s.numbers.as_ref()?.calls.get(&pos)?.clone())))
         else {
-            return Src::Function(id);
+            return callee;
         };
         for x in &mut args {
             *x = self.capture(*x, level);
         }
         let dst = self.top;
         let up = self.args(&args);
-        self.produce(dst, Instr::Closure(dst, id, up))
+        let instruction = match callee {
+            Src::Function(id) => Instr::Closure(dst, id, up),
+            _ => Instr::SelectWidths(dst, callee, up),
+        };
+        self.produce(dst, instruction)
     }
 }

@@ -409,6 +409,7 @@ impl Driver<'_> {
             return Ok(Data::Lambda(Rc::new(local), lambda, index + 1));
         }
         let body = lambda.last_child().ok_or_else(|| unsupported(&lambda))?;
+        self.activate_numbers(&body, &mut local);
         // A lambda may come from another file (including a lazy operator).
         // Unhandled operations are diagnosed after this call has returned.
         let first = self.effects.pending();
@@ -718,18 +719,8 @@ impl Driver<'_> {
             scalar_calls::Action::Reuse(result) => return Ok(result),
             scalar_calls::Action::Compile(pending) => pending,
         };
-        if let Some(s) = f.inferred.get() {
-            s.specialize_operators(f, &mut local);
-            if let Some(capture) = &mut self.cps
-                && local
-                    .numeric
-                    .as_ref()
-                    .is_some_and(|n| !n.operations.is_empty() || !n.calls.is_empty())
-            {
-                capture.numeric(f, s);
-            }
-            s.specialize_dispatch(f, &mut local);
-        } else if let Some(s) = f.lifted.get() {
+        self.function_numbers(f, &mut local);
+        if let Some(s) = f.inferred.get().or_else(|| f.lifted.get()) {
             s.specialize_dispatch(f, &mut local);
         }
         let first = self.effects.pending();
@@ -894,6 +885,9 @@ impl Partial {
             Data::Function(f) => {
                 let mut part = Self::new(f.clone());
                 part.local.names.clone_from(&captured.names);
+                // Recursive peers share the component's incoming slots.
+                // They are created before activating any member's body.
+                part.local.numeric.clone_from(&captured.numeric);
                 part.local.visible.capture_scopes(captured);
                 part.group = group;
                 Data::Partial(Rc::new(part))
@@ -971,8 +965,13 @@ impl Env {
         if let Some(choices) = d.result_choices(self, site) {
             value.attach_results(choices);
         }
-        if let Some(roles) = d.role_choices(self, site) {
-            value.attach_selection(None, None, Some(roles));
+        let roles = d.role_choices(self, site);
+        let arithmetic = self
+            .numeric
+            .as_ref()
+            .and_then(|m| m.calls.get(&u32::from(site.text_range().start())));
+        if arithmetic.is_some() || roles.is_some() {
+            value.attach_selection(arithmetic.cloned(), None, roles);
         }
         value
     }
@@ -1013,7 +1012,13 @@ impl Data {
                 return;
             }
             Self::Lambda(env, ..) => {
-                Rc::make_mut(env).role_slots = roles;
+                let local = Rc::make_mut(env);
+                if roles.is_some() {
+                    local.role_slots = roles;
+                }
+                if arithmetic.is_some() {
+                    local.numeric = arithmetic;
+                }
                 return;
             }
             _ => return,

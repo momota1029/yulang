@@ -251,6 +251,39 @@ mod tests {
     }
 
     #[test]
+    fn numeric_floors_agree_in_the_full_and_direct_emitters() {
+        let shared = |op, a, b| Expr::Numeric(op, Base::Rat, Box::new(a), Box::new(b));
+        let at = |ty, v| Expr::Ascribe(Union::atom(ty), Box::new(v));
+        use Expr::Read;
+        compare(
+            vec![
+                num(7),
+                shared(Op::Add, Read(1), Read(1)),
+                at(Base::Int, Read(1)),
+                at(Base::Rat, Read(2)),
+                shared(Op::Less, Read(1), Read(2)),
+                at(Base::Bool, Read(5)),
+                shared(Op::Mul, Read(2), Expr::Literal(Value::float(1.0))),
+                at(Base::Float, Read(7)),
+            ],
+            Links::default,
+            true,
+        );
+        for (x, upper) in [
+            (num(2), Base::Int),
+            (Expr::Literal(Value::float(2.0)), Base::Rat),
+        ] {
+            compare(
+                vec![shared(Op::Add, x, num(1)), at(upper, Read(1))],
+                Links::default,
+                false,
+            );
+        }
+        let text = || Expr::Literal(Value::Text("a".into()));
+        compare(vec![shared(Op::Add, text(), text())], Links::default, false);
+    }
+
+    #[test]
     fn unary_initializers_preserve_domains_masks_and_conversions() {
         use crate::recursive::branch::format::{Format, Kind};
         let hex = |x| {

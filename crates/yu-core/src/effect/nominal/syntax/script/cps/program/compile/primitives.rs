@@ -141,6 +141,7 @@ fn scalar_entries(p: &mut Program) {
             | Instr::Binary(..)
             | Instr::Widen(..)
             | Instr::Width(..)
+            | Instr::SelectWidths(..)
             | Instr::Cast(..) => ok[pc + 1],
             Instr::Jump(to) => to > pc && ok[to],
             Instr::Unless(_, to) => to > pc && ok[to] && ok[pc + 1],

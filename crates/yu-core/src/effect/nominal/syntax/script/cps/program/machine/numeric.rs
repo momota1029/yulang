@@ -231,7 +231,14 @@ impl<'a> Body<'a> {
                         self.push::<TRACE>(words, stack, frame, dest, target, args, tail)?;
                     continue;
                 }
-                Instr::Closure(dst, id, up) => (dst, self.close(stack, &words[base..], id, up)?),
+                Instr::Closure(dst, id, up) => (
+                    dst,
+                    self.close(stack, &words[base..], Word::Function(id), up)?,
+                ),
+                Instr::SelectWidths(dst, f, up) => {
+                    let target = read(f)?;
+                    (dst, self.close(stack, &words[base..], target, up)?)
+                }
                 Instr::Project(dst, x, key) => {
                     let Projection::Named(name) = &p.projections[key as usize] else {
                         return None;
@@ -301,7 +308,12 @@ impl<'a> Body<'a> {
                     if rule.owner != Src::Local(0) {
                         return None;
                     }
-                    let incoming = match self.captured(words[base], stack, rule.slot) {
+                    let owner = words[base];
+                    let function = match owner {
+                        Word::Unit => &p.functions[self.id as usize],
+                        _ => self.entry(stack, owner)?,
+                    };
+                    let incoming = match self.captured(owner, stack, function.lexical + rule.slot) {
                         Some(Word::Width(_, tag)) => tag,
                         _ => None,
                     };

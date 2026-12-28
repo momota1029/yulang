@@ -255,6 +255,7 @@ pub(super) struct Graph {
     pub(super) inner_fixed_roles: Vec<(Node, Rc<HashMap<usize, Base>>)>,
     pub(super) inner_calls: Vec<(Node, representations::Arguments)>,
     pub(super) lambda_slots: Vec<(Node, Arc<representations::Bindings>)>,
+    pub(super) local_numbers: Vec<(Node, arithmetic::Plan)>,
     role_slots: Option<Box<representations::RoleSlots>>,
     #[cfg(test)]
     pub(super) openings: Vec<stored::replay::Opening>,
