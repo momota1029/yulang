@@ -174,6 +174,35 @@ fn cell(size: f32, ascent: u16) -> (f64, f64) {
     )
 }
 
+// An author can also supply a hyphen in a compound. Require both
+// halves to be adjacent. A dash or an explicit newline is a different
+// break, even if the visible end of the line happens to be a hyphen.
+fn continues_word(text: &str, next: usize) -> bool {
+    let (head, tail) = text.split_at(next);
+    head.strip_suffix(['-', '‐'])
+        .and_then(|s| s.chars().next_back())
+        .is_some_and(char::is_alphanumeric)
+        && tail.starts_with(char::is_alphanumeric)
+}
+
+#[test]
+fn compound_hyphens_bind_the_word_across_pages_but_not_dashes_or_hard_breaks() {
+    for (before, after) in [("finite-", "dimensional"), ("L2‐", "norm"), ("é-", "x")] {
+        assert!(continues_word(&format!("{before}{after}"), before.len()));
+    }
+    for (before, after) in [
+        ("-", "item"),
+        ("A--", "B"),
+        ("A–", "B"),
+        ("A—", "B"),
+        ("A-", " B"),
+        ("A-\n", "B"),
+        ("A-", ""),
+    ] {
+        assert!(!continues_word(&format!("{before}{after}"), before.len()));
+    }
+}
+
 pub(super) fn prepare<'a>(
     p: &'a Paragraph,
     index: usize,
@@ -940,7 +969,15 @@ pub(super) fn reflow<'a>(
             },
             inset,
             right: false,
-            locked: line_no > 0 && p.keep_whole,
+            // Bind only the two lines of the broken word. A manual
+            // page break opens a paragraph and never reaches this case.
+            // jsclasses and Beamer have their own break policies.
+            locked: line_no > 0
+                && (p.keep_whole
+                    || !p.composition.enabled
+                        && p.slide.is_none()
+                        && (shaped.hyphens.binary_search_by_key(&a, |h| h.0).is_ok()
+                            || continues_word(&p.text, line.source.start))),
             note_rule: (0, 0),
             // Only a skip after the last line remains to be added to
             // the frame cursor. Others are part of the baseline deltas.
