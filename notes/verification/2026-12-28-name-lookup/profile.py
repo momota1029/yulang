@@ -22,9 +22,15 @@ def counts(path):
             callee = symbols[line[5:].split(")")[0]]
         elif line.startswith("calls="):
             cost = int(next(lines).split()[1])
-            if caller.endswith(("math_pdf::layout", "count::main")) and "Prelude>::compile_with_math_literals::<" in callee:
+            from_main = caller.endswith(("math_pdf::layout", "count::main"))
+            wrapper = "Prelude>::compile_with_math_literals::<"
+            if from_main and wrapper in callee:
                 key = "compile"
-            elif "Prelude>::compile_with_math_literals::<" in caller and callee.endswith("Prelude>::link_script"):
+            elif from_main and callee.endswith("Prelude>::compile_linked"):
+                key = "direct_linked"
+            elif from_main and callee.endswith("Prelude>::surface_at"):
+                key = "direct_surface"
+            elif (from_main or wrapper in caller) and callee.endswith("Prelude>::link_script"):
                 key = "link"
             elif caller.endswith("Prelude>::compile_linked") and callee.endswith("Prelude>::compile_body"):
                 key = "body"
@@ -44,8 +50,16 @@ def counts(path):
                 continue
             totals[key + "_ir"] += cost
             totals[key + "_calls"] += int(line[6:].split()[0])
-    assert totals["compile_calls"] == totals["body_calls"] == 1, totals
-    assert totals["compile_ir"] >= totals["body_ir"] + totals["link_ir"] > 0
+    assert totals["body_calls"] == totals["link_calls"] == 1, totals
+    if totals["compile_calls"]:
+        assert totals["compile_calls"] == 1 and not totals["direct_linked_calls"], totals
+        assert totals["compile_ir"] >= totals["body_ir"] + totals["link_ir"] > 0
+    else:
+        # With an inlined wrapper, record only the three directly visible stages.
+        # The caller also does unrelated work, including drawing and output.
+        assert totals["direct_linked_calls"] == totals["direct_surface_calls"] == 1, totals
+        assert totals["direct_linked_ir"] >= totals["body_ir"] > 0
+        totals["stages_ir"] = sum(totals[k] for k in ("direct_surface_ir", "link_ir", "direct_linked_ir"))
     totals["total_ir"] = int(re.search(r"^totals: (\d+)", raw, re.M)[1])
     return totals
 
