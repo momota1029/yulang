@@ -6,9 +6,17 @@ use rows::{AnyPosition, Field, ItemCenter};
 
 #[derive(Clone)]
 pub(super) struct Projected {
-    pub children: usize,
+    pub children: Box<[usize]>,
     tag: usize,
     slots: Data,
+}
+
+// Opaque leaves can share their alternatives. Each nested projected
+// list needs a separate table whose recipes describe its own row type.
+#[derive(Default)]
+struct Tables {
+    any: Option<usize>,
+    all: Vec<usize>,
 }
 
 impl Driver<'_> {
@@ -18,33 +26,14 @@ impl Driver<'_> {
         top: &AnyPosition,
         site: &Node,
     ) -> Check<()> {
-        let children = self.opaque(Kind::Closure);
-        let outer = &self.effects.item_cells[&array];
-        self.effects.item_cells.insert(
-            children,
-            Lifetime {
-                loop_read: outer.loop_read,
-                read: true,
-                ..Lifetime::new(outer.first_region)
-            },
-        );
-        self.effects.closures.insert(children, Rc::new([]));
-        if let AnyPosition::ListElement { element, .. } = top
-            && **element != AnyPosition::Item
-        {
-            self.prepare_projected(children, element, site)?;
-        } else {
-            self.prepare_loop_items(children, site)?;
-        }
+        let mut children = Tables::default();
         let slots = match top {
             AnyPosition::ProductFields {
                 center: Some(center),
                 ..
-            } => self.projected_slots(center, children, site)?,
+            } => self.projected_slots(center, array, &mut children, site)?,
             AnyPosition::ListElement { element, .. } => {
-                let child = self.copy_closure(children, site)?;
-                let end = self.transfer_cell(Expr::Literal(Value::Num(0.into())));
-                list(child, end, element.as_ref().clone())
+                self.projected_list(array, element, &mut children, site)?
             }
             _ => return Err(unsupported(site)),
         };
@@ -61,27 +50,73 @@ impl Driver<'_> {
         self.effects.origins.remove(&array);
         self.effects.closures.insert(array, cases.into());
         self.effects.item_cells.get_mut(&array).unwrap().projected = Some(Projected {
-            children,
+            children: children.all.into_boxed_slice(),
             tag,
             slots,
         });
         Ok(())
     }
 
+    fn projected_child(
+        &mut self,
+        parent: usize,
+        top: &AnyPosition,
+        tables: &mut Tables,
+        site: &Node,
+    ) -> Check<usize> {
+        if *top == AnyPosition::Item
+            && let Some(table) = tables.any
+        {
+            return self.copy_closure(table, site);
+        }
+        let table = self.opaque(Kind::Closure);
+        let outer = &self.effects.item_cells[&parent];
+        self.effects.item_cells.insert(
+            table,
+            Lifetime {
+                loop_read: outer.loop_read,
+                read: true,
+                ..Lifetime::new(outer.first_region)
+            },
+        );
+        self.effects.closures.insert(table, Rc::new([]));
+        if *top == AnyPosition::Item {
+            tables.any = Some(table);
+            self.prepare_loop_items(table, site)?;
+        } else {
+            self.prepare_projected(table, top, site)?;
+        }
+        tables.all.push(table);
+        self.copy_closure(table, site)
+    }
+
+    fn projected_list(
+        &mut self,
+        parent: usize,
+        element: &AnyPosition,
+        tables: &mut Tables,
+        site: &Node,
+    ) -> Check<Data> {
+        let child = self.projected_child(parent, element, tables, site)?;
+        let end = self.transfer_cell(Expr::Literal(Value::Num(0.into())));
+        Ok(list(child, end, element.clone()))
+    }
+
     fn projected_slots(
         &mut self,
         center: &ItemCenter,
-        children: usize,
+        array: usize,
+        tables: &mut Tables,
         site: &Node,
     ) -> Check<Data> {
         Ok(match center {
-            ItemCenter::Any => Data::Choice(self.copy_closure(children, site)?),
-            ItemCenter::List(_, element) if **element == ItemCenter::Any => {
-                let child = self.copy_closure(children, site)?;
-                let end = self.transfer_cell(Expr::Literal(Value::Num(0.into())));
-                list(child, end, AnyPosition::Item)
+            ItemCenter::Any => {
+                Data::Choice(self.projected_child(array, &AnyPosition::Item, tables, site)?)
             }
-            ItemCenter::Fixed(_) | ItemCenter::List(..) | ItemCenter::ProductList(..) => center
+            ItemCenter::List(_, item) if let Some(top) = item.position() => {
+                self.projected_list(array, &top, tables, site)?
+            }
+            ItemCenter::Fixed(_) | ItemCenter::List(..) => center
                 .column_shape()
                 .and_then(|shape| self.item_slots(&shape))
                 .ok_or_else(|| unsupported(site))?,
@@ -91,7 +126,7 @@ impl Driver<'_> {
                 Data::Tuple(
                     fields
                         .values()
-                        .map(|field| self.projected_slots(field, children, site))
+                        .map(|field| self.projected_slots(field, array, tables, site))
                         .collect::<Check<_>>()?,
                 )
             }
@@ -104,7 +139,7 @@ impl Driver<'_> {
                             let Field::Name(k) = key else {
                                 return Err(mismatch(site));
                             };
-                            Ok((k.clone(), self.projected_slots(field, children, site)?))
+                            Ok((k.clone(), self.projected_slots(field, array, tables, site)?))
                         })
                         .collect::<Check<_>>()?,
                 ),
@@ -118,28 +153,26 @@ impl Driver<'_> {
         value: &Data,
         site: &Node,
     ) -> Check<usize> {
-        self.write_projected(&plan.slots, value, plan.children, site)?;
+        self.write_projected(&plan.slots, value, site)?;
         let to = self.opaque(Kind::Closure);
         self.emit_control(Control::Closing(Closing::Make { tag: plan.tag, to }));
         Ok(to)
     }
 
-    fn write_projected(
-        &mut self,
-        target: &Data,
-        value: &Data,
-        children: usize,
-        site: &Node,
-    ) -> Check<()> {
+    fn write_projected(&mut self, target: &Data, value: &Data, site: &Node) -> Check<()> {
         match (target, value) {
             (Data::Choice(to), _) => {
-                let from = self.item_source(children, value.clone(), site)?;
+                let from = self.item_source(self.effects.origin(*to), value.clone(), site)?;
                 self.steps.push(Step::Set { to: *to, from });
             }
             (Data::Segments(parts), _) => {
                 let (to, end) = location(parts, site)?;
-                let (from, size) =
-                    self.box_items(value, Some((children, &parts[0].top)), None, site)?;
+                let (from, size) = self.box_items(
+                    value,
+                    Some((self.effects.origin(to), &parts[0].top)),
+                    None,
+                    site,
+                )?;
                 self.steps.push(Step::Set { to, from });
                 self.steps.push(Step::Set {
                     to: end,
@@ -148,17 +181,12 @@ impl Driver<'_> {
             }
             (Data::Tuple(xs), Data::Tuple(ys)) if xs.len() == ys.len() => {
                 for (x, y) in xs.iter().zip(ys.iter()) {
-                    self.write_projected(x, y, children, site)?;
+                    self.write_projected(x, y, site)?;
                 }
             }
             (Data::Record(None, xs), Data::Record(None, ys)) => {
                 for (k, x) in xs.iter() {
-                    self.write_projected(
-                        x,
-                        ys.get(k).ok_or_else(|| mismatch(site))?,
-                        children,
-                        site,
-                    )?;
+                    self.write_projected(x, ys.get(k).ok_or_else(|| mismatch(site))?, site)?;
                 }
             }
             _ => self.write_packet(target, value.clone(), site)?,

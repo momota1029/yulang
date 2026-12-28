@@ -44,30 +44,12 @@ impl ItemCenter {
         Ok(())
     }
 
-    fn read(ty: &Ty, in_column: bool, cell: Option<(&Graph, &PortSet)>) -> Option<Self> {
+    fn read(ty: &Ty) -> Option<Self> {
         match ty {
-            Ty::Top if !in_column => Some(Self::Any),
-            // Only a closed sequence can be shared across graphs. Its
-            // constructor remains significant even inside another row.
-            Ty::List(id, item, _, ListHead::Known(kind @ (Container::List | Container::Array))) => {
-                // A list field in a mutable product owns its own storage.
-                // Reuse the projection of a standalone list of these rows.
-                if let Some((g, products)) = cell
-                    && products.contains(id)
-                {
-                    let paths = g.product_paths(*id, products)?;
-                    let row = Rc::new(Self::read(item, false, None)?);
-                    return Some(Self::ProductList(*kind, row, paths));
-                }
-                let element = if !in_column && matches!(item.as_ref(), Ty::Top) {
-                    Self::Any
-                } else {
-                    // A nested sequence in a cell is selected before
-                    // opening its item. Preserve the inner projection.
-                    let nested = cell.filter(|_| matches!(item.as_ref(), Ty::List(..)));
-                    Self::read(item, nested.is_none(), nested)?
-                };
-                Some(Self::List(*kind, Rc::new(element)))
+            Ty::Top => Some(Self::Any),
+            // Only closed sequence constructors can cross graphs.
+            Ty::List(_, item, _, ListHead::Known(kind @ (Container::List | Container::Array))) => {
+                Some(Self::List(*kind, Rc::new(Self::read(item)?)))
             }
             Ty::Output(vars, b) if vars.is_empty() && *b != Bound::NEVER => Some(Self::Fixed(*b)),
             Ty::Product(fields, layout)
@@ -76,7 +58,7 @@ impl ItemCenter {
                 Some(Self::Product(
                     fields
                         .iter()
-                        .map(|(k, v)| Some((k.clone(), Self::read(v, in_column, cell)?)))
+                        .map(|(k, v)| Some((k.clone(), Self::read(v)?)))
                         .collect::<Option<_>>()?,
                 ))
             }
@@ -84,9 +66,56 @@ impl ItemCenter {
         }
     }
 
+    // A solved center has already passed the depth and tree budget
+    // of selection_types. Keep an independent projection at every list
+    // boundary, including those reached through tuple or record fields.
+    pub(in super::super::super) fn position(self: &Rc<Self>) -> Option<AnyPosition> {
+        match self.as_ref() {
+            Self::Any => Some(AnyPosition::Item),
+            Self::Fixed(_) => None,
+            Self::List(kind, item) => Some(AnyPosition::ListElement {
+                kind: *kind,
+                element: Rc::new(item.position()?),
+            }),
+            Self::Product(_) => {
+                let mut paths = Vec::new();
+                self.collect_fields(&mut Vec::new(), &mut paths);
+                (!paths.is_empty()).then(|| AnyPosition::ProductFields {
+                    paths: paths.into(),
+                    center: Some(self.clone()),
+                })
+            }
+        }
+    }
+
+    fn collect_fields(&self, keys: &mut Vec<Field>, paths: &mut Vec<AnyPath>) {
+        let list = match self {
+            Self::Product(fields) => {
+                for (key, child) in fields {
+                    keys.push(key.clone());
+                    child.collect_fields(keys, paths);
+                    keys.pop();
+                }
+                return;
+            }
+            Self::Fixed(_) => return,
+            Self::Any => None,
+            Self::List(_, item) => {
+                let Some(position) = item.position() else {
+                    return;
+                };
+                Some(Rc::new(position))
+            }
+        };
+        paths.push(AnyPath {
+            keys: keys.clone(),
+            list,
+        });
+    }
+
     pub(in super::super::super) fn column_shape(&self) -> Option<RowShape> {
         Some(match self {
-            Self::Any | Self::ProductList(..) => return None,
+            Self::Any => return None,
             Self::Fixed(Bound::UNIT) => RowShape::Unit,
             Self::Fixed(b) if !b.unit && !b.range => RowShape::Leaf,
             Self::Fixed(_) => return None,
@@ -115,7 +144,7 @@ impl ItemCenter {
         match self {
             Self::Any => g.annotate_top(id),
             Self::Fixed(b) => g.annotate(id, *b),
-            Self::List(kind, element) | Self::ProductList(kind, element, _) => {
+            Self::List(kind, element) => {
                 let item = element.bind(g);
                 g.bind_list(id, item, true);
                 g.containers.insert(id, *kind);
@@ -234,8 +263,7 @@ impl Graph {
                 inputs.entry(to).or_default().push(from);
             }
         }
-        let marked =
-            probe.top_products(inputs.values().flatten().copied(), |id| probe.ports[id].top);
+        let marked = probe.top_paths_from(inputs.values().flatten().copied(), false);
         let mut work: Vec<_> = inputs.into_iter().collect();
         let mut remaining = TREE_LIMIT;
         while let Some((to, sources)) = work.pop() {
@@ -284,7 +312,7 @@ impl Graph {
     }
 
     pub(super) fn apply_literal_tops(&mut self, centers: &PortSet, probe: &Self) {
-        let marked = probe.top_products(centers.iter().copied(), |id| probe.ports[id].top);
+        let marked = probe.top_paths_from(centers.iter().copied(), false);
         for &id in centers {
             if probe.ports[id].top {
                 self.annotate_top(id);
@@ -320,18 +348,16 @@ impl Graph {
             .retain(|&(_, to)| !(centers.contains(&to) && self.ports[to].top));
     }
 
-    fn top_products(
-        &self,
-        roots: impl Iterator<Item = Id>,
-        marked_field: impl Fn(Id) -> bool,
-    ) -> PortSet {
-        // Find paths from a fresh center to a demanded top field. Limit
-        // this walk to products: it cannot cross a function input or an
-        // invariant container. Shared subgraphs need only one visit.
+    // Joining inputs follows positive product fields only. Once the
+    // centers are solved, storage can also descend into an invariant
+    // list to find independently projected child rows.
+    fn top_paths_from(&self, roots: impl Iterator<Item = Id>, storage: bool) -> PortSet {
+        let branch =
+            |id| self.products.contains_key(&id) || storage && self.lists.contains_key(&id);
         let mut parents = PortMap::<ProductLinks>::default();
         let mut visit = Vec::new();
         for id in roots {
-            if self.products.contains_key(&id) {
+            if branch(id) {
                 parents.entry(id).or_insert_with(|| {
                     visit.push(id);
                     ProductLinks::new()
@@ -340,10 +366,16 @@ impl Graph {
         }
         let mut tops = Vec::new();
         while let Some(id) = visit.pop() {
-            for &child in self.products[&id].values() {
-                if marked_field(child) {
+            let fields = self
+                .products
+                .get(&id)
+                .into_iter()
+                .flat_map(|xs| xs.values());
+            let items = self.lists.get(&id).filter(|_| storage);
+            for &child in fields.chain(items) {
+                if self.ports[child].top {
                     tops.push(id);
-                } else if self.products.contains_key(&child) {
+                } else if branch(child) {
                     parents
                         .entry(child)
                         .or_insert_with(|| {
@@ -364,65 +396,50 @@ impl Graph {
         marked
     }
 
-    // A solved list of any is a concrete field. Its payload can vary,
-    // but the field itself must still satisfy the list constraints.
-    fn list_of_top(&self, id: Id) -> bool {
-        self.lists
-            .get(&id)
-            .is_some_and(|&child| self.ports[child].top)
-    }
-
     pub(in super::super) fn solve_product_position(&mut self, id: Id) -> Option<AnyPosition> {
-        if !self.has_top || !self.solve()? {
+        if !self.has_top || !self.solve()? || !self.products.contains_key(&id) {
             return None;
         }
-        let products = self.top_products(std::iter::once(id), |i| {
-            self.ports[i].top || self.list_of_top(i)
-        });
-        if !products.contains(&id) {
-            return None;
-        }
-        self.top_paths(id, &products).filter(AnyPosition::closed)
+        self.item_center(id)?.position()
     }
 
-    // Carry field names and tuple positions, never this graph's ports,
-    // to the reader of a structural list. Bound shared path expansion.
-    fn product_paths(&self, root: Id, products: &PortSet) -> Option<Rc<[AnyPath]>> {
+    fn item_center(&self, root: Id) -> Option<Rc<ItemCenter>> {
+        let types = self.selection_types(&[root])?;
+        ItemCenter::read(types.first()?).map(Rc::new)
+    }
+
+    fn top_paths(&self, root: Id, dynamic: &PortSet) -> Option<AnyPosition> {
+        if let Some(center) = self.item_center(root) {
+            return center.position();
+        }
+        // For an open product, preserve just the known paths without
+        // exporting the unsolved sibling types to another graph.
         let mut remaining = TREE_LIMIT;
         let mut work = vec![(root, Vec::new())];
         let mut paths = Vec::new();
         while let Some((id, path)) = work.pop() {
-            for (key, &child) in &self.products[&id] {
-                let list_element = !self.ports[child].top && self.list_of_top(child);
-                if !self.ports[child].top && !list_element && !products.contains(&child) {
+            for (key, &child) in self.products.get(&id)? {
+                if !self.ports[child].top && !dynamic.contains(&child) {
                     continue;
                 }
                 remaining = remaining.checked_sub(1)?;
-                let mut next = path.clone();
-                next.push(key.clone());
-                if self.ports[child].top || list_element {
-                    paths.push(AnyPath {
-                        keys: next,
-                        list_element,
-                    });
+                let mut keys = path.clone();
+                keys.push(key.clone());
+                let list = if self.ports[child].top {
+                    None
+                } else if let Some(&item) = self.lists.get(&child) {
+                    Some(Rc::new(self.item_center(item)?.position()?))
                 } else {
-                    work.push((child, next));
-                }
+                    work.push((child, keys));
+                    continue;
+                };
+                paths.push(AnyPath { keys, list });
             }
         }
-        Some(paths.into())
-    }
-
-    fn top_paths(&self, root: Id, products: &PortSet) -> Option<AnyPosition> {
         Some(AnyPosition::ProductFields {
-            paths: self.product_paths(root, products)?,
-            center: self.item_center(root, None),
+            paths: paths.into(),
+            center: None,
         })
-    }
-
-    fn item_center(&self, root: Id, cell: Option<&PortSet>) -> Option<Rc<ItemCenter>> {
-        let types = self.selection_types(&[root])?;
-        ItemCenter::read(types.first()?, false, cell.map(|products| (self, products))).map(Rc::new)
     }
 
     fn list_tail(&self, mut item: Id) -> (Id, Vec<Container>) {
@@ -473,25 +490,16 @@ impl Graph {
             let (item, kinds) = self.list_tail(item);
             chains.push((node, item, kinds));
         }
-        let is_top = |id: Id| self.ports[id].top || self.list_of_top(id);
-        let products = if cells.is_empty() {
-            self.top_products(chains.iter().map(|(_, item, _)| *item), is_top)
-        } else {
-            self.top_products(self.lists.values().copied(), is_top)
-        };
-        // A product location can hold a projected list independently
-        // of its other fields. Do not propagate a field path through
-        // the list boundary into its elements.
-        let dynamic = self.top_products(cells.iter().map(|(_, id)| *id), |id| {
-            self.ports[id].top
-                || self.lists.get(&id).is_some_and(|&item| {
-                    let (leaf, _) = self.list_tail(item);
-                    self.ports[leaf].top || products.contains(&leaf)
-                })
-        });
+        let dynamic = self.top_paths_from(
+            cells
+                .iter()
+                .map(|(_, id)| *id)
+                .chain(chains.iter().map(|(_, item, _)| *item)),
+            true,
+        );
         for (node, id) in cells {
             if dynamic.contains(&id)
-                && let Some(fields) = self.item_center(id, Some(&products))
+                && let Some(fields) = self.item_center(id)
             {
                 self.top_cells.push((node, fields));
             }
@@ -499,8 +507,8 @@ impl Graph {
         for (node, item, kinds) in chains {
             let mut top = if self.ports[item].top {
                 AnyPosition::Item
-            } else if products.contains(&item)
-                && let Some(fields) = self.top_paths(item, &products)
+            } else if dynamic.contains(&item)
+                && let Some(fields) = self.top_paths(item, &dynamic)
             {
                 fields
             } else {

@@ -68,7 +68,9 @@ pub(super) enum AnyPosition {
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct AnyPath {
     pub keys: Vec<Field>,
-    pub list_element: bool,
+    // None is an opaque field. For a list field, select the list
+    // first and use this projection on each of its elements.
+    pub list: Option<Rc<AnyPosition>>,
 }
 
 impl AnyPosition {
@@ -89,7 +91,6 @@ pub(super) enum ItemCenter {
     Any,
     Fixed(Bound),
     List(Container, Rc<Self>),
-    ProductList(Container, Rc<Self>, Rc<[AnyPath]>),
     Product(Product<Self>),
 }
 

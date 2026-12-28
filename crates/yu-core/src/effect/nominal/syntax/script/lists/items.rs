@@ -246,6 +246,30 @@ impl Driver<'_> {
         self.project_item(value, top, site)
     }
 
+    // A captured field loses its writer just like a captured nested
+    // list. Freeze a known empty sequence before closing the entire row.
+    pub(in super::super) fn freeze_item(
+        &self,
+        mut value: Data,
+        top: &rows::AnyPosition,
+        site: &Node,
+    ) -> Check<Data> {
+        match top {
+            rows::AnyPosition::ListElement { element, .. } => {
+                return Ok(self.freeze_list(value, element));
+            }
+            rows::AnyPosition::ProductFields { paths, .. } => {
+                for path in paths.iter() {
+                    let Some(element) = &path.list else { continue };
+                    let field = value.item_field_mut(path, site)?;
+                    *field = self.freeze_list(field.clone(), element);
+                }
+            }
+            rows::AnyPosition::Item => {}
+        }
+        Ok(value)
+    }
+
     pub(super) fn project_item(
         &mut self,
         value: Data,
@@ -270,9 +294,10 @@ impl Driver<'_> {
                     }
                     Ok(value)
                 })?;
-                for path in paths.iter().filter(|p| p.list_element) {
+                for path in paths.iter() {
+                    let Some(element) = &path.list else { continue };
                     let field = row.item_field_mut(path, site)?;
-                    *field = self.selected_list(field.clone(), rows::AnyPosition::Item, site)?;
+                    *field = self.selected_list(field.clone(), element.as_ref().clone(), site)?;
                 }
                 Ok(row)
             }

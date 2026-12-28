@@ -183,12 +183,14 @@ impl Driver<'_> {
         lifetime.loop_read = (lifetime.first_region..self.labels.len())
             .find(|&id| self.labels[id].repeats && !self.labels[id].closed);
         if let Some(plan) = &lifetime.projected {
-            let (mut child, loop_read) = (plan.children, lifetime.loop_read);
-            loop {
+            let loop_read = lifetime.loop_read;
+            let mut children = plan.children.to_vec();
+            while let Some(child) = children.pop() {
                 let inner = self.effects.item_cells.get_mut(&child).unwrap();
                 inner.loop_read = loop_read;
-                let Some(next) = &inner.projected else { break };
-                child = next.children;
+                if let Some(next) = &inner.projected {
+                    children.extend_from_slice(&next.children);
+                }
             }
         } else if lifetime.recipes.is_empty()
             && (lifetime.loop_read.is_some()
@@ -274,10 +276,7 @@ impl Driver<'_> {
         {
             center.check_write(&mut value, site)?;
         }
-        let value = match top {
-            rows::AnyPosition::ListElement { element, .. } => self.freeze_list(value, element),
-            _ => value,
-        };
+        let value = self.freeze_item(value, top, site)?;
         let from = self.item_source(target, value, site)?;
         self.emit_control(Control::Closing(Closing::StoreItem { array, index, from }));
         Ok(())

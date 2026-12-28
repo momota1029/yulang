@@ -426,6 +426,30 @@ say $p[0].s"#,
 }
 
 #[test]
+fn nested_dynamic_columns_keep_independent_layouts_during_writes() {
+    check(
+        r#"my $p:list {x:list (any,int),y:list {n:any,w:int},z:any}=[{x:[(2,3)],y:[{n:1,w:5}],z:"abc"}]
+my old = $p
+for i in 0..<3:
+    &p[0].x[0]=(($p[0].x[0].0,i),4)
+    &p[0].y[0].n=[$p[0].y[0].n,i]
+    &p[0].z=($p[0].z,i)
+say old[0]
+say $p[0]"#,
+        "{x: [(2, 3)], y: [{n: 1, w: 5}], z: \"abc\"}\n{x: [((((2, 0), 1), 2), 4)], y: [{n: [[[1, 0], 1], 2], w: 5}], z: (((\"abc\", 0), 1), 2)}\n",
+    );
+    check(
+        r#"my $p:list {v:list {n:any,x:int}}=[{v:[{n:7,x:1}],}]
+my put &r x = &r[0].v=x
+put &p []
+say $p[0].v
+put &p [{n:(1,true),x:8}]
+case $p[0].v: [{n,x},..tail] -> say (n,x,tail), _ -> say "miss""#,
+        "[]\n((1, true), 8, [])\n",
+    );
+}
+
+#[test]
 fn nested_index_writes_preserve_dynamic_layouts_and_snapshots() {
     check(
         r#"my $p:{v:list (list any),n:int}={v:[[7,8]],n:1,}
