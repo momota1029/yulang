@@ -134,7 +134,7 @@ pub amsart({
     layout = "tex", line_breaks = "auto", page_breaks = "auto", hyphen_pages=false,
     broken_penalty = if hyphen_pages: 0 else: 10000,
     leading=0.0, indent=12, ragged_bottom=false, emergency_stretch=0.0,
-    microtype=false, protrusion = microtype, expansion = microtype
+    lmodern=false, microtype=false, protrusion = microtype, expansion = microtype
 }, manuscript) =
     if not (equations == "document" or equations == "section"): builtin::abort "amsart equations must be document or section"
     if not (tags == "left" or tags == "right"): builtin::abort "amsart tags must be left or right"
@@ -146,7 +146,7 @@ pub amsart({
     my policy = breaking(
         line_breaks=line_breaks, page_breaks=page_breaks, broken_penalty=broken_penalty,
         ragged_bottom=ragged_bottom, emergency_stretch=emergency_stretch,
-        protrusion=protrusion, expansion=expansion, layout
+        lmodern=lmodern, protrusion=protrusion, expansion=expansion, layout
     )
     my pitch = if leading == 0.0: size+2.0 else: leading
     if pitch < size+2.0 or pitch > 96.0: builtin::abort "amsart leading must be 0 or size+2..96 pt"

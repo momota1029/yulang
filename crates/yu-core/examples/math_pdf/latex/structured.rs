@@ -25,6 +25,7 @@ pub(super) struct Ams {
     ragged_bottom: bool,
     emergency_stretch: f64,
     microtype: yu_core::typeset::pdf::mixed::book::Microtype,
+    lmodern: bool,
     sections: bool,
     maketitle: bool,
     credits: String,
@@ -41,9 +42,13 @@ impl Ams {
             .ok()
             .filter(|n| (8..=12).contains(n))
             .ok_or("invalid AMS type size")?;
-        let (settings, field) = match settings {
-            [rest @ .., mode] if rest.len() == 5 => (rest, Some(*mode)),
-            _ => (settings, None),
+        let (settings, options) = settings.split_at(settings.len().min(5));
+        let (lmodern, field) = match options {
+            [] => (false, None),
+            ["lmodern"] => (true, None),
+            ["lmodern", mode] => (true, Some(*mode)),
+            [mode] => (false, Some(*mode)),
+            _ => return Err("invalid AMS text options".into()),
         };
         let microtype = yu_core::typeset::pdf::mixed::book::Microtype::parse(field)?;
         let (leading, indent, broken_penalty, ragged_bottom, emergency_stretch) = match settings {
@@ -106,6 +111,7 @@ impl Ams {
             ragged_bottom,
             emergency_stretch,
             microtype,
+            lmodern,
             sections,
             maketitle: false,
             credits: String::new(),
@@ -126,6 +132,8 @@ impl Ams {
         }
         if !fonts.is_empty() {
             writeln!(out, "{fonts}").unwrap();
+        } else if self.lmodern && engine == "pdflatex" {
+            out.push_str("\\usepackage{lmodern}\n");
         }
         if self.margin > 0. {
             writeln!(out, "\\usepackage[margin={}mm]{{geometry}}", self.margin).unwrap();

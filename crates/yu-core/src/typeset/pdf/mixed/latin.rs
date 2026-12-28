@@ -3,6 +3,7 @@
 //! A glyph's ink often extends a little below its TeX baseline. Using its
 //! bounding box as the line depth moves a vertically centred frame.
 use super::{Error, Glyphs, Paragraph};
+mod lmodern;
 mod protrusion;
 mod widths;
 const EM: f64 = 1_048_576.;
@@ -76,18 +77,27 @@ fn column(n: u8) -> usize {
     usize::from(if n < 16 { n - 11 } else { n - 32 + 5 })
 }
 
-fn metric(face: usize, n: u8) -> Option<[i32; 3]> {
-    let row = widths::LATIN.get(face.checked_sub(2)?)?;
+fn metric(lm: bool, face: usize, n: u8) -> Option<[i32; 3]> {
+    let table = if lm { lmodern::LATIN } else { widths::LATIN };
+    let row = table.get(face.checked_sub(2)?)?;
     let entry = row[column(n)];
     (entry[0] > 0).then_some(entry)
 }
 
+fn kern(lm: bool, face: usize, left: u8, right: u8) -> i32 {
+    if lm {
+        lmodern::kern(face, left, right)
+    } else {
+        widths::kern(face, left, right)
+    }
+}
+
 /// amsart measures the list indent once, at the start of the document.
 /// All markers used for that measurement consist of upright ASCII.
-pub(super) fn marker_width(face: usize, text: &str) -> Option<f32> {
+pub(super) fn marker_width(face: usize, text: &str, lm: bool) -> Option<f32> {
     let mut total = 0.;
     for c in text.bytes().filter(u8::is_ascii_graphic) {
-        total += f64::from(metric(face, c)?[0]) / EM;
+        total += f64::from(metric(lm, face, c)?[0]) / EM;
     }
     Some(total as f32)
 }
@@ -160,6 +170,7 @@ pub(super) fn running(
     slot: usize,
     design: u8,
     title: bool,
+    lm: bool,
 ) -> Option<f32> {
     let face = match (slot, design) {
         (6, _) | (4, _) | (13, _) => slot,
@@ -168,7 +179,7 @@ pub(super) fn running(
         (2 | 12, _) => slot,
         _ => return None,
     };
-    fixed(glyphs, text, face, title).map(|(width, _, _)| width)
+    fixed(glyphs, text, face, title, lm).map(|(width, _, _)| width)
 }
 
 // A running head and an \hbox in math both keep their natural width.
@@ -179,11 +190,12 @@ fn fixed(
     text: &str,
     face: usize,
     title: bool,
+    lm: bool,
 ) -> Option<(f32, i32, i32)> {
     let code_at = |g: &super::KrillaGlyph| code(face, text.get(g.text_range.clone())?);
     let (mut up, mut down) = (0, 0);
     for g in glyphs.iter() {
-        let [_, h, d] = metric(face, code_at(g)?)?;
+        let [_, h, d] = metric(lm, face, code_at(g)?)?;
         up = up.max(h);
         down = down.max(d);
     }
@@ -193,8 +205,8 @@ fn fixed(
         let kern = glyphs
             .get(i + 1)
             .and_then(code_at)
-            .map_or(0, |r| widths::kern(face, c, r));
-        let mut width = f64::from(metric(face, c)?[0] + kern) / EM;
+            .map_or(0, |r| kern(lm, face, c, r));
+        let mut width = f64::from(metric(lm, face, c)?[0] + kern) / EM;
         // amsart applies \uppercasenonmath (and hence \@upprep) to
         // \shorttitle. Author surnames use ordinary uppercase spaces.
         if title && c == b' ' {
@@ -231,7 +243,7 @@ impl super::super::FormulaShaper<'_> {
             (false, 12) => 12,
             _ => return Ok(run),
         };
-        if let Some((width, up, down)) = fixed(&mut run.glyphs, text, face, false) {
+        if let Some((width, up, down)) = fixed(&mut run.glyphs, text, face, false, false) {
             run.width = (width * 1000.).round() as u64;
             run.up = (f64::from(up) * 1000. / EM).round() as u64;
             run.down = (f64::from(down) * 1000. / EM).round() as u64;
@@ -275,7 +287,12 @@ pub(super) fn space(p: &Paragraph, slot: usize, before: &str) -> Option<[f64; 3]
         return None;
     }
     let face = metric_face(p, slot)?;
-    let [stretch, shrink, extra] = widths::SPACE[face - 2].map(|n| f64::from(n) / EM);
+    let spaces = if p.lmodern {
+        lmodern::SPACE
+    } else {
+        widths::SPACE
+    };
+    let [stretch, shrink, extra] = spaces[face - 2].map(|n| f64::from(n) / EM);
     // thebibliography resets the period's sfcode to 1000. Author
     // initials and the title do not acquire sentence-ending space.
     let factor = if p.composition.hanging
@@ -296,7 +313,7 @@ pub(super) fn space(p: &Paragraph, slot: usize, before: &str) -> Option<[f64; 3]
 
 pub(super) fn dimensions(p: &Paragraph, slot: usize, size: f32, text: &str) -> Option<(u64, u64)> {
     let face = metric_face(p, slot)?;
-    let [_, up, down] = metric(face, code(face, text)?)?;
+    let [_, up, down] = metric(p.lmodern, face, code(face, text)?)?;
     let scale = |n: i32| (f64::from(n) * f64::from(size) * 1000. / EM).round() as u64;
     Some((scale(up), scale(down)))
 }
@@ -339,20 +356,25 @@ pub(super) fn advances(
         } else if !adjacent
             && let Some(face) = face
             && let Some(c) = code(face, text)
-            && let Some([width, ..]) = metric(face, c)
+            && let Some([width, ..]) = metric(p.lmodern, face, c)
         {
             let kern = g
                 .items
                 .get(i + 1)
                 .and_then(|next| code(face, &p.text[next.text_range.clone()]))
-                .map_or(0, |right| widths::kern(face, c, right));
+                .map_or(0, |right| kern(p.lmodern, face, c, right));
             // LaTeX inserts \/ at the end of an italic span unless
             // immediately followed by a period or a comma.
             let italic = if (17..MONO).contains(&face)
                 && p.composition.italic_ends.binary_search(&range.end).is_ok()
                 && !p.text[range.end..].starts_with(['.', ','])
             {
-                widths::CORRECTION[face - 17][column(c)]
+                let corrections = if p.lmodern {
+                    lmodern::CORRECTION
+                } else {
+                    widths::CORRECTION
+                };
+                corrections[face - 17][column(c)]
             } else {
                 0
             };
@@ -390,11 +412,20 @@ fn ams_optical_metrics_follow_optional_slots() {
     );
     for (slot, face) in [(31, 26), (32, 27), (33, 17), (52, 28), (53, 29)] {
         assert_eq!(metric_face(&p, slot), Some(face));
-        assert!(metric(face, b'A').is_some());
+        assert!(metric(false, face, b'A').is_some());
+        assert!(metric(true, face, b'A').is_some());
     }
     assert_eq!(metric_face(&p, 54), None);
     assert!(code(26, "fi").is_some());
-    assert_ne!(metric(26, b'A'), metric(6, b'A'));
+    assert_ne!(metric(false, 26, b'A'), metric(false, 6, b'A'));
+}
+
+#[test]
+fn the_tw_pair_depends_on_the_text_metrics_but_spaces_never_kern() {
+    assert_eq!(kern(false, 2, b'T', b'w'), 0);
+    assert_eq!(kern(true, 2, b'T', b'w'), -87381);
+    assert_eq!(kern(true, 2, b' ', b'l'), 0);
+    assert_eq!(metric(true, 2, 32).unwrap()[0], 349525);
 }
 
 #[test]
@@ -415,7 +446,7 @@ fn roman_quotes_take_the_font_metrics_only_in_western_text() {
     ] {
         assert_eq!(code(2, text), Some(n));
         assert_eq!(code(MONO, text), None);
-        assert!(metric(2, n).is_some());
+        assert!(metric(false, 2, n).is_some());
     }
 }
 

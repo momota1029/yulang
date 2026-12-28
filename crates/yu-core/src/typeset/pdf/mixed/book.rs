@@ -119,6 +119,8 @@ pub struct Book {
     pub slide_guide: Option<String>,
     pub article_guide: Option<String>,
     pub style: PageStyle,
+    /// Use Latin Modern text metrics for the AMS article and running heads.
+    pub lmodern: bool,
     /// None uses the class default, also for older print streams.
     pub breaks: Option<BreakPolicy>,
     pub frame: Option<TextFrame>,
@@ -175,6 +177,7 @@ impl Book {
             article_guide: None,
             style: PageStyle::Standard,
             breaks: None,
+            lmodern: false,
             frame: None,
             columns: None,
             outside: settings.margin_x,

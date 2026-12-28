@@ -9,6 +9,8 @@ import argparse
 import subprocess
 import tempfile
 
+from metrics import EC
+
 # Same order and OT1 cluster slots as metrics.py::generate_text.
 # The EC font contains the quote and dash glyphs at different slots.
 FACES = {
@@ -25,7 +27,6 @@ FACES = {
     32: (10.95, "m", "sc"), 33: (10.95, "m", "it"), 34: (10.95, "m", "tt"),
 }
 SLOTS = (*range(11, 16), *range(32, 127))
-EC = {11: 27, 12: 28, 13: 29, 14: 30, 15: 31, 34: 17, 92: 16, 123: 21, 124: 22}
 PROBE = r"""\documentclass{amsart}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern,microtype}

@@ -85,6 +85,12 @@ Yumark 式の一段組は最小ページ数を維持し、100 を一行分の余
 
 ### 欧文の行端と字幅を調整する
 
+`amsart(lmodern=true, manuscript::get())` は本文の欧文に Latin Modern の
+字幅、文字の組み合わせごとの詰め、語間の値を使う。設定を省略すると Computer Modern
+の値を使う。数式の寸法は共通。TeX に戻すときは `\usepackage{lmodern}` を出力する。
+この選択は次の行端・字幅の調整と独立している。両方の書体の寸法表を生成するには
+TeX のフォントを用意して `python3 -B tools/tex-layout/metrics.py` を実行する。
+
 `amsart(microtype=true, manuscript::get())` で、句読点などを行端から少し出す処理と
 欧文の字幅の微調整を有効にする。どちらも既定はオフ。TeX 式の行分割では
 各行の候補を比べる段階からこの余裕を考慮し、決まった行の字幅を千分の一刻みで

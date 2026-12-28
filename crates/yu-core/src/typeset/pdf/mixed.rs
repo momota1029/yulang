@@ -240,6 +240,7 @@ pub struct Paragraph {
     /// Measure Latin lines by their glyphs, with the top skip supplied
     /// by the article at page breaks.
     pub article_ink: bool,
+    pub lmodern: bool,
     pub article_skip: ArticleSkip,
     /// Outgoing skip of a theorem or proof that may span several
     /// paragraphs. Its flexibility survives an equal incoming skip.
@@ -1444,8 +1445,15 @@ pub fn layout_book_deferred<T: BookTarget>(
                         let (mut glyphs, advance) = shapers[id].label(value)?;
                         let measured = advance as f32 / shapers[id].face.units_per_em() as f32;
                         let width = if ams && id != 0 {
-                            latin::running(&mut glyphs, value, id, design as u8, title)
-                                .unwrap_or(measured)
+                            latin::running(
+                                &mut glyphs,
+                                value,
+                                id,
+                                design as u8,
+                                title,
+                                book.lmodern,
+                            )
+                            .unwrap_or(measured)
                         } else {
                             measured
                         };

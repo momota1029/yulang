@@ -2753,7 +2753,7 @@ pub breaking({
     line_breaks = "auto", page_breaks = "auto", hyphen_pages = false,
     broken_penalty = if hyphen_pages: 0 else: 10000,
     ragged_bottom = false, emergency_stretch = 0.0,
-    protrusion = false, expansion = false
+    lmodern = false, protrusion = false, expansion = false
 }, layout: str) =
     if not (layout == "tex" or layout == "yumark"): builtin::abort "layout must be tex or yumark"
     if broken_penalty < -9999 or broken_penalty > 10000: builtin::abort "broken_penalty outside -9999..10000"
@@ -2762,9 +2762,10 @@ pub breaking({
         if name == "auto": layout
         else if name == "tex" or name == "yumark": name
         else: builtin::abort "line_breaks and page_breaks must be auto, tex or yumark"
-    my optical = if protrusion: (if expansion: " microtype" else: " protrusion")
+    my adjustment = if protrusion: (if expansion: " microtype" else: " protrusion")
         else if expansion: " expansion"
         else: ""
+    my optical = if lmodern: " lmodern" + adjustment else: adjustment
     break_policy {line_breaks:resolve line_breaks,page_breaks:resolve page_breaks,broken_penalty,ragged_bottom,emergency_stretch,optical}
 my breaking_text(policy: opt break_policy) = case policy:
     nil -> ""

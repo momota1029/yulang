@@ -264,12 +264,15 @@ def list_article(tex, yu, custom):
     return tex, yu
 
 
-def optical_spacing(tex, yu, mode):
+def optical_spacing(tex, yu, mode, lmodern):
     # Long lines exercise expansion in both directions. A sentence
     # boundary and the pair Tw distinguish Latin Modern from CM.
     options = {"microtype": "", "protrusion": "[expansion=false]",
                "expansion": "[protrusion=false]"}
     package = r"\usepackage" + options[mode] + "{microtype}\n"
+    if lmodern:
+        package = "\\usepackage[T1]{fontenc}\n\\usepackage{lmodern}\n" + package
+        yu = yu.replace("amsart(", "amsart(lmodern=true, ")
     tex = tex.replace(r"\title", package + r"\title")
     yu = yu.replace("amsart(", f"amsart({mode}=true, ")
     paragraphs = ["""A sequence of continuous maps may retain a remarkable property. Under
@@ -477,7 +480,7 @@ def proof_marks(root, file):
 
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
           inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
-          multiline=False, quoted=False, authors=False, spacing=None):
+          multiline=False, quoted=False, authors=False, spacing=None, lmodern=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -503,7 +506,7 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
     if authors:
         tex, yu = coauthors(tex, yu)
     if spacing:
-        tex, yu = optical_spacing(tex, yu, spacing)
+        tex, yu = optical_spacing(tex, yu, spacing, lmodern)
     if multiline:
         # Importers may retain blank lines in a scoped declaration. An
         # explicit line break in the same role should behave identically.
@@ -567,6 +570,10 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         if multiline or quoted or authors or spacing:
             expected = 990 if spacing else 475 if quoted else 250 if authors else 100
             run(root, yulang, "article.yu", "-o", "returned.tex")
+            if lmodern:
+                source = (root / "returned.tex").read_text(encoding="utf8")
+                if source.count(r"\usepackage{lmodern}") != 1:
+                    raise SystemExit("missing or duplicated Latin Modern in returned article")
             if authors:
                 source = (root / "returned.tex").read_text(encoding="utf8")
                 if source.count(r"\author[") != 4 or r"\text{}" in source:
@@ -629,8 +636,10 @@ if __name__ == "__main__":
     if args.optical:
         for size in range(8, 13):
             for mode in ("microtype", "expansion", "protrusion"):
-                with tempfile.TemporaryDirectory() as tmp:
-                    check(Path(tmp), Path(path).resolve(), 0, spacing=mode, optical=size)
+                for lmodern in (False, True):
+                    with tempfile.TemporaryDirectory() as tmp:
+                        check(Path(tmp), Path(path).resolve(), 0, spacing=mode,
+                              optical=size, lmodern=lmodern)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 1, multiline=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:

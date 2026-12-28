@@ -1653,6 +1653,11 @@ impl Scene {
             js.style_notes(&mut notes, fonts);
         }
         paragraphs.extend(notes);
+        if scene.book.as_ref().is_some_and(|b| b.lmodern) {
+            for p in &mut paragraphs {
+                p.lmodern = p.article_ink;
+            }
+        }
         if fonts.extra {
             article::complete_runs(bodies, &mut paragraphs);
         }

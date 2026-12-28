@@ -87,7 +87,7 @@ pub(super) fn measure<'a>(
             } else {
                 shaper.label(&item.text)?
             };
-            let em = super::latin::running(&mut glyphs, &item.text, face, 10, false)
+            let em = super::latin::running(&mut glyphs, &item.text, face, 10, false, p.lmodern)
                 .unwrap_or_else(|| advance as f32 / shaper.face.units_per_em() as f32);
             // A wide Roman numeral can extend slightly into the margin.
             let left = (list.left - 5. * (72. / 72.27) - em * list.size) / scale;

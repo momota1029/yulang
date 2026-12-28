@@ -532,6 +532,7 @@ amsart(margin=76.0, SETTINGmanuscript::get())
                 "hyphen_pages=true, ", "", "emergency_stretch=2, ",
                 "line_breaks=\"yumark\", ", "", "page_breaks=\"yumark\", ",
                 "microtype=true, ", "expansion=true, ", "protrusion=true, ", "",
+                "lmodern=true, microtype=true, ", "lmodern=true, ", "",
             ].iter().enumerate() {
                 let (view, pdf, hits) = render(&mut live, (i+1) as u64, setting);
                 let (fresh, expected, _) = render(&mut open(), 0, setting);

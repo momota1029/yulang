@@ -95,7 +95,11 @@ pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
                 .and_then(|s| s.parse().ok())
                 .filter(|n| (0.0..=14400.).contains(n))
                 .ok_or("invalid emergency stretch")?,
-            microtype: Microtype::parse(numbers.next())?,
+            microtype: {
+                let token = numbers.next();
+                book.lmodern = token == Some("lmodern");
+                Microtype::parse(if book.lmodern { numbers.next() } else { token })?
+            },
         });
     } else if mode.is_some() {
         return Err("unknown paper measure");
@@ -128,6 +132,15 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
         ))
     };
     assert_eq!(read("").unwrap().breaks, None);
+    assert!(!read("").unwrap().lmodern);
+    assert!(
+        read(" breaks tex tex 10000 false 0 lmodern")
+            .unwrap()
+            .lmodern
+    );
+    let text = read(" breaks tex tex 10000 false 0 lmodern expansion").unwrap();
+    assert!(text.lmodern && text.breaks.unwrap().microtype.expansion);
+    assert!(read(" breaks tex tex 10000 false 0 lmodern lmodern").is_err());
     let book = read(" grid 10 840 359 582 false breaks tex yumark true true 1.5").unwrap();
     assert_eq!(book.frame.unwrap().width, 359);
     assert_eq!(

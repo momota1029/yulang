@@ -162,7 +162,7 @@ pub(super) fn article(
         _ => 2,
     };
     let margins = ["(13)", "(m)", "(xiii)", "(M)"]
-        .map(|s| latin::marker_width(face, s).unwrap_or(1.78) * size + 5. * PT);
+        .map(|s| latin::marker_width(face, s, book.lmodern).unwrap_or(1.78) * size + 5. * PT);
     #[derive(Clone, Copy, Default)]
     struct Level {
         em: f32,
