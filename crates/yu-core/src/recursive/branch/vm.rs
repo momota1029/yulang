@@ -34,12 +34,21 @@ struct Atom {
     value: Value,
 }
 
+// Reuse large digit buffers without inlining the allocation path
+// into every scalar transfer.
+#[cfg(feature = "syntax")]
+#[inline(never)]
+fn copy_integer(to: &mut num_bigint::BigInt, from: &num_bigint::BigInt) {
+    to.clone_from(from);
+}
+
 impl Slot {
     fn scalar(value: Value) -> Self {
         Self::Atom(Atom { tag: None, value })
     }
 
     #[cfg(feature = "syntax")]
+    #[inline]
     fn copy_scalar(&mut self, value: &Value) {
         // The old scalar can stay in place only if it carries no tag.
         // Use the raw floating bits and preserve the source text allocation.
@@ -48,11 +57,10 @@ impl Slot {
             value: old,
         }) = self
         else {
-            *self = Self::scalar(value.clone());
-            return;
+            return self.replace_scalar(value);
         };
         match (old, value) {
-            (Value::Num(x), Value::Num(y)) => x.clone_from(y),
+            (Value::Num(x), Value::Num(y)) => copy_integer(x, y),
             (Value::Bit(x), Value::Bit(y)) => *x = *y,
             (Value::Float(x), Value::Float(y)) => *x = *y,
             (Value::Text(x), Value::Text(y)) => {
@@ -60,8 +68,14 @@ impl Slot {
                     x.clone_from(y);
                 }
             }
-            (x, y) => *x = y.clone(),
+            _ => self.replace_scalar(value),
         }
+    }
+
+    #[cfg(feature = "syntax")]
+    #[inline(never)]
+    fn replace_scalar(&mut self, value: &Value) {
+        *self = Self::scalar(value.clone());
     }
 
     fn atom(&self) -> Option<&Atom> {

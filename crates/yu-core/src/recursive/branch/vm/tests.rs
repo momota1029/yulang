@@ -411,6 +411,10 @@ fn transfers_preserve_tags_and_arbitrary_precision_values_across_slot_reuse() {
             value: Value::Text("原稿".into()),
         }),
         Slot::scalar(Value::Text("原稿".into())),
+        Slot::scalar(Value::Text("原稿".into())),
+        Slot::scalar(Value::Rat(
+            super::super::Rational::new(5.into(), 7.into()).unwrap(),
+        )),
         Slot::List(lists::List::one(Value::Num(big))),
     ];
     let mut choices = choices::Choices::default();
@@ -423,6 +427,9 @@ fn transfers_preserve_tags_and_arbitrary_precision_values_across_slot_reuse() {
                     (Slot::Atom(a), Slot::Atom(b)) => {
                         assert_eq!(a.tag, b.tag);
                         assert_eq!(a.value, b.value);
+                        if let (Value::Text(x), Value::Text(y)) = (&a.value, &b.value) {
+                            assert!(std::sync::Arc::ptr_eq(x, y));
+                        }
                     }
                     (Slot::List(a), Slot::List(b)) => assert_eq!(a.slice(), b.slice()),
                     _ => panic!("wrong slot variant"),
