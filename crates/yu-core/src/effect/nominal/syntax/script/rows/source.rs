@@ -261,6 +261,7 @@ impl Driver<'_> {
             g.close_uses();
             g.check_binding_arrow_rows(self)?;
             g.finish_result_initializer(self, position, &root, &bindings)?;
+            g.share_cell(&root, &mut self.stored, &mut self.weak);
             g.mark_weak_projections();
             // §6.3. A closed expression has no caller to supply an
             // unresolved Eq premise. Weak captures are reopened with

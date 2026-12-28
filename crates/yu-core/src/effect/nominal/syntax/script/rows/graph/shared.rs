@@ -373,15 +373,10 @@ impl Boundary {
                 })
             })
             .collect();
-        let centers: PortSet = g
-            .lists
-            .iter()
-            .filter_map(|(&id, &center)| {
-                (g.family(id) == Container::Literal
-                    || g.declared_record_presence.contains_key(&center))
-                .then_some(center)
-            })
-            .collect();
+        // §4b.1. The element is invariant for both sequence heads.
+        // A list view on a read can already have widened an array's
+        // head, without changing which argument has to be shared.
+        let centers: PortSet = g.lists.values().copied().collect();
         let captured_centers = g
             .shared
             .values

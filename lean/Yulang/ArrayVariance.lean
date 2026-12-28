@@ -173,4 +173,34 @@ theorem reopen (seen more uses : List Kind) (elem : Common.Ty → Prop) (k : Kin
     rw [List.forall_mem_append, List.forall_mem_cons, lower_le]
   exact and_congr_left' heads
 
+/-- §3c.6, §4b.1. Copying a sequence into a new location allows
+independent choices of the two heads. The element obligations of the
+source and of every later use of the location need one common solution.
+The destination predicate is assumed to respect type equivalence. -/
+theorem copy_iff (seen reads writes uses : List Kind) (src dst : Common.Ty → Prop)
+    (respect : ∀ {a b}, Common.Equivalent a b → dst b → dst a) :
+    (∃ k j a b, Solution seen reads src k a ∧ Solution writes uses dst j b ∧
+      Transfer (allows k j) sequence sequence ⟨k.ctorIdx,[.value a]⟩ ⟨j.ctorIdx,[.value b]⟩) ↔
+    (∀ r ∈ reads, allows (lower seen) r = true) ∧
+    (∀ u ∈ uses, allows (lower (lower seen :: writes)) u = true) ∧
+    ∃ a, src a ∧ dst a := by
+  constructor
+  · rintro ⟨k,j,a,b,first,second,copy⟩
+    obtain ⟨head,same⟩ := (sequence_iff k j a b).mp copy
+    have fromSource : allows (lower seen) j = true := by
+      rcases head with rfl | rfl
+      · exact (lower_le seen k).mpr first.1
+      · simp [allows]
+    have next : Solution (lower seen :: writes) uses dst j a :=
+      ⟨List.forall_mem_cons.mpr ⟨fromSource,second.1⟩,second.2.1,respect same second.2.2⟩
+    exact ⟨((literal_iff _ _ _ _).mp ⟨k,first⟩).1,
+      ((literal_iff _ _ _ _).mp ⟨j,next⟩).1,a,first.2.2,next.2.2⟩
+  · rintro ⟨read,write,a,first,second⟩
+    let j := lower (lower seen :: writes)
+    have inputs := (lower_le (lower seen :: writes) j).mp (by simp [j, allows])
+    obtain ⟨edge,rest⟩ := List.forall_mem_cons.mp inputs
+    exact ⟨lower seen,j,a,a,
+      ⟨(lower_le seen _).mp (by simp [allows]),read,first⟩, ⟨rest,write,second⟩,
+      (sequence_iff _ _ _ _).mpr ⟨by simpa [allows] using edge,Common.equivalent_refl _⟩⟩
+
 end Yulang.ArrayVariance

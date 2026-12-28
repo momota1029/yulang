@@ -183,6 +183,23 @@ impl Source<'_, '_> {
             let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
             return Some(reference);
         }
+        if let Some(&(slot, kind)) = self.d.stored.cell_items.get(origin) {
+            let item = self.g.shared_value(slot);
+            // The closed structure owner is part of a column layout.
+            // Retain it before resolving a field on an otherwise open
+            // element. Scalar lane tags are only construction bounds.
+            if let Data::Columns(cols) = slots
+                && let lists::RowShape::Record(Some(name), _) = &cols.shape
+                && let Some(layout) = self.d.attached.layouts.get(name)
+                && layout.arity == 0
+            {
+                let value = products::nominal(self.d, self.g, layout.id, true)?;
+                self.g.flow(value, item);
+            }
+            let center = self.g.sequence(item, true, kind);
+            let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
+            return Some(reference);
+        }
         // An array and a list use identical runtime slots, including
         // inside the rows of a column store. Restore their declared
         // heads even when no fields need dynamic storage.

@@ -41,6 +41,9 @@ pub(in super::super) struct Store {
     pub(in super::super) constant_hits: usize,
     bindings: HashMap<usize, Arc<Scheme>>,
     pub(in super::super) values: HashMap<String, Arc<Scheme>>,
+    // A top-level mutable sequence shares only its invariant argument
+    // with the initializer. Reads of that location reopen this slot.
+    pub(super) cell_items: rustc_hash::FxHashMap<Node, (Slot, Container)>,
     // The next unvisited root of the linked cell layout pass.
     pub(super) cells_until: usize,
     pending: Option<(Node, Vec<String>, Arc<Scheme>)>,
@@ -389,7 +392,7 @@ pub(super) fn inconsistent(site: &Node) -> Diagnostic {
 
 // IDs are local to a scheme. Pairing one with the runtime's binding key
 // distinguishes two evaluations of the same partial application.
-type Slot = (usize, Id);
+pub(super) type Slot = (usize, Id);
 
 #[derive(Debug, Default, Clone)]
 pub(super) struct Slots {

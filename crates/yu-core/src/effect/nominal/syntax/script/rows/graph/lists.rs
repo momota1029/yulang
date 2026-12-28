@@ -571,14 +571,7 @@ impl Graph {
     // an established element type across roots. The source constructor
     // remains only a lower bound. Never seal a literal's weak variable
     // just because the initializer has a concrete scalar tag.
-    fn copied_sequence(&self, id: Id) -> Option<Rc<ItemCenter>> {
-        let item = *self.lists.get(&id)?;
-        let kind = self.family(id);
-        let kind = match kind {
-            Container::List => kind,
-            Container::Literal | Container::Array => Container::Literal,
-            _ => return None,
-        };
+    fn copied_sequence(&self, kind: Container, item: Id) -> Option<Rc<ItemCenter>> {
         let p = &self.ports[item];
         let center = if p.top {
             Rc::new(ItemCenter::Any)
@@ -605,18 +598,45 @@ impl Graph {
         Some(Rc::new(ItemCenter::List(kind, center)))
     }
 
+    // §3c.6, §4b.1, ArrayVariance.copy_iff. A mutable location gets
+    // one instance even for []. Keep an open element coordinate across
+    // statement graphs, just as for an ordinary nonempty literal.
+    pub(in super::super) fn share_cell(
+        &mut self,
+        root: &Node,
+        store: &mut stored::Store,
+        groups: &mut weak::Groups,
+    ) {
+        let Some(i) = self.inferred_cell.take() else {
+            return;
+        };
+        let (_, id) = self.list_constructions[i];
+        let Some(&item) = self.lists.get(&id) else {
+            return;
+        };
+        if Some(id) != self.initializer {
+            return;
+        }
+        let kind = match self.family(id) {
+            Container::List => Container::List,
+            Container::Array | Container::Literal => Container::Literal,
+            _ => return,
+        };
+        if let Some(center) = self.copied_sequence(kind, item) {
+            let (head, _) = self.list_constructions.swap_remove(i);
+            self.top_cells.push((head, center));
+            return;
+        }
+        self.bind_value(id);
+        if let Some(slot) = self.share_list(id, groups) {
+            store.cell_items.insert(root.clone(), (slot, kind));
+        }
+    }
+
     // Only a solved invariant center licenses heterogeneous storage.
     // Seeing an unrelated any elsewhere in the file is insufficient.
     pub(in super::super) fn take_top_lists(&mut self) -> Vec<(Node, AnyPosition)> {
         let mut sites = std::mem::take(&mut self.top_lists);
-        if let Some(i) = self.inferred_cell.take()
-            && let Some(&(_, id)) = self.list_constructions.get(i)
-            && Some(id) == self.initializer
-            && let Some(center) = self.copied_sequence(id)
-        {
-            let (head, _) = self.list_constructions.swap_remove(i);
-            self.top_cells.push((head, center));
-        }
         if !self.has_top {
             self.list_constructions.clear();
             return sites;
@@ -699,16 +719,17 @@ impl Graph {
 
     // §4.7. Allocate one weak coordinate per unpinned invariant center.
     // A use of an alias reconnects to it through the captured constraints.
-    pub fn share_list(&mut self, id: Id, groups: &mut weak::Groups) {
-        if let Some(&center) = self.lists.get(&id)
-            && self.ports[id].result != ResultKind::Empty
-            && self.ports[center].upper.is_none()
-            && !self.shared.values.values().any(|&i| i == center)
-        {
-            self.shared
-                .values
-                .insert((groups.shared_center(), center), center);
+    pub(super) fn share_list(&mut self, id: Id, groups: &mut weak::Groups) -> Option<stored::Slot> {
+        let center = *self.lists.get(&id)?;
+        if self.ports[id].result == ResultKind::Empty || self.ports[center].upper.is_some() {
+            return None;
         }
+        if let Some((&slot, _)) = self.shared.values.iter().find(|&(_, &i)| i == center) {
+            return Some(slot);
+        }
+        let slot = (groups.shared_center(), center);
+        self.shared.values.insert(slot, center);
+        Some(slot)
     }
 
     pub fn bind_value(&mut self, id: Id) {

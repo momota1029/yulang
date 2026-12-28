@@ -503,6 +503,33 @@ fn inferred_aliases_keep_the_invariant_presence_of_a_list_item() {
 }
 
 #[test]
+fn a_mutable_sequence_has_one_weak_element_even_when_initially_empty() {
+    for init in ["[]", "[7,8]", "[7]+[8]"] {
+        let src = format!("my $a = {init}\nmy &alias = &a\nmy $p = $alias");
+        let fixed = "my q:list int = $a";
+        for read in ["$a", "$alias", "$p"] {
+            let opaque = format!("my v:list any = {read}");
+            conflict(&format!("{src}\n{fixed}\n{opaque}"));
+            conflict(&format!("{src}\n{opaque}\n{fixed}"));
+        }
+    }
+    let src =
+        "my empty=[]\nmy $a=empty\nmy $b=empty\nmy q:list int = $a\nmy v:list any = $b\n(q,v)";
+    assert_eq!(run(src), ["([], [])"]);
+}
+
+#[test]
+fn a_list_view_cannot_relax_the_invariant_head_of_a_weak_row() {
+    let src = "my $a = [[7]]";
+    let array = "my q:list (array int) = $a";
+    let list = "my v:list (list int) = $a";
+    conflict(&format!("{src}\n{array}\n{list}"));
+    conflict(&format!("{src}\n{list}\n{array}"));
+    assert_eq!(run(&format!("{src}\n{list}\nv")), ["[[7]]"]);
+    assert_eq!(run(&format!("{src}\n{array}\nq")), ["[[7]]"]);
+}
+
+#[test]
 fn nested_literal_keeps_one_open_element_across_bindings() {
     let src = "my r=[[3,6]]\nmy alias=r\nmy f (x:list (list float))=x\nf alias\nr";
     assert_eq!(run(src), ["[[3.0, 6.0]]", "[[3.0, 6.0]]"]);
