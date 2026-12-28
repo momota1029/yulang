@@ -1,0 +1,13 @@
+// All consumers start with the same three assemblies.
+pub struct example3 {id:str, model:assembly}
+my sample id shelf span =
+    my model = robot::on_shelf shelf span
+    check_names3 model
+    example3 {id,model}
+
+pub examples() = [
+    sample "A" shelf::original() 96,
+    sample "B" (shelf::expanded 248) 96,
+    sample "C" (shelf::expanded 180) 96
+]
+pub custom height span = sample "D" (shelf::expanded height) span

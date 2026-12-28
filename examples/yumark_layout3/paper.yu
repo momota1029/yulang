@@ -1,0 +1,94 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::drawing::*
+use std::stats::order
+mod layout3;
+use layout3::*
+mod shelf;
+mod robot;
+mod scenes;
+
+my read(body:[layout_error] _) = case (layout_error::wrap body):
+    ok value -> value
+    err e -> builtin::abort e.show
+my examples = read: scenes::examples()
+my at u key = read: locate3 u key
+my mm(n:float) = case n.show.split_once ".":
+    just (whole,"0") -> whole
+    _ -> n.show
+
+my navy = ink 31 45 73
+my teal = ink 3 115 117
+my rose = ink 186 53 77
+my guide = ink 119 159 162
+
+// A front elevation of disjoint, axis-aligned boxes, painted farthest first.
+my front(parts:list part3, left:float, base:float, k:float) =
+    my indices = order: parts.map: \p -> -p.lo.y
+    for i in indices:
+        my p = parts[i]
+        my (r,g,b) = p.color
+        my a = pt(left+k*p.lo.x,base-k*p.hi.z)
+        my z = pt(left+k*p.hi.x,base-k*p.lo.z)
+        fill ink(r,g,b): rect a z
+
+my comparison = drawing 40800 29200:
+    my base = 23100.0
+    my column(ex:scenes::example3, center:float, caption:str) =
+        my u = ex.model
+        my shelf = at u "roof"
+        my mid = at u "upper/base"
+        my size = size3 u
+        my dimensions = "%{mm size.x} × %{mm size.y} × %{mm shelf.z} mm"
+        fill ink(245,245,241): ellipse(pt(center,base),5700,460)
+        front(u.parts,center-31*shelf.x,base,31)
+        text_at(ink=navy,size=1020,pt(center,25400),ex.id+"    "+caption)
+        text_at(ink=navy,size=880,pt(center,26900),dimensions)
+        text_at(ink=teal,size=900,pt(center,28300),"棚板   %{mm mid.z} mm")
+    column(examples[0],6700,"追加前")
+    column(examples[1],20400,"背の高い図鑑")
+    column(examples[2],34100,"低い図鑑")
+
+my a = examples[0].model
+my b = examples[1].model
+my delta = minus3(at b "toy/head/bow/tie",at a "toy/head/bow/tie")
+my change = "右へ %{mm delta.x} mm、奥へ %{mm delta.y} mm、上へ %{mm delta.z} mm"
+
+// The target and child pins coincide. Label the three contacts on model B.
+my detail = drawing 40800 16800:
+    my center = 10000.0
+    my k = 67.0
+    my root = at b "roof"
+    my base = 15400.0
+    // Draw the toy in shelf coordinates. Only the top board is needed below it.
+    my parts = b.parts.fold []: \items p ->
+        if p.name.starts_with "toy/" or p.name == "cap": items+[p] else: items
+    front(parts,center-k*root.x,base+k*root.z,k)
+    my label key name color =
+        my pin = at b key
+        my y = base-k*(pin.z-root.z)
+        paint pen(width=54,guide): line(pt(center,y),pt(20600,y))
+        fill color: circle(pt(center,y),225)
+        fill color: circle(pt(20600,y),110)
+        text_at(ink=color,align="start",size=1060,pt(21600,y+290),name)
+        text_at(ink=navy,align="end",size=1020,pt(39300,y+290),"%{mm pin.z} mm")
+    label "toy/head/bow/tie" "頭頂とリボンの結び目" rose
+    label "toy/head/chin" "首と頭" teal
+    label "toy/body/feet" "天板と足の裏" teal
+
+write_japanese(running="立体を組む", manuscript::get())
+
+...
+
+\title: 図鑑を足すと、リボンはどこへ動く？
+
+下段に赤い図鑑を加え、次にその図鑑だけを低くした。棚板の上には本を出し入れするための余白を残す。
+
+\comparison;
+
+外寸は本棚の幅、奥行き、高さの順。棚板の下面は下段で一番高い本に合わせて決まる。Ｃでは本棚の幅と奥行きがＢのまま、高さがＡと同じになる。
+
+\detail;
+
+Ｂの三つの接続点を本棚の底から測った。ＡからＢに組み直すと、リボンの結び目は \change; 動く。ロボットの形とリボンの幅は変わらない。

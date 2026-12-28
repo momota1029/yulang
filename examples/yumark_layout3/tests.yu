@@ -1,0 +1,134 @@
+mod layout3;
+use layout3::*
+mod shelf;
+mod robot;
+
+mod test layout:
+    my success(body:[layout_error] _) = case (layout_error::wrap body):
+        ok value -> value
+        err e -> builtin::abort e.show
+    my triple(p:point3) = [p.x,p.y,p.z]
+    my brick name = box3 name (30,50,70) 3 5 7
+    my dimensions items =
+        my fit u = triple: size3 u
+        [fit(row3 2 items), fit(depth3 2 items), fit(stack3 2 items)]
+
+    my align_from_bounds =
+        my pair() = [shift3 xyz(-6,4,3) (brick "a"), brick "b"]
+        [[8.0,5.0,7.0],[3.0,12.0,7.0],[3.0,5.0,16.0]] assert_eq success(dimensions pair())
+
+    my one_item_has_no_gap =
+        [3.0,5.0,7.0] assert_eq triple(size3(success(row3 10 [brick "a"])))
+
+    my outside_pin =
+        my body = success: pin3 "a" xyz(-5,0,1): brick "wall"
+        my lamp = success: pin3 "b" xyz(1,2,3): brick "light"
+        my joined = success: attach3 body "a" lamp "b"
+        [-6.0,-2.0,-2.0] assert_eq triple joined.lo
+        [3.0,5.0,7.0] assert_eq triple joined.hi
+        triple(success(locate3 joined "a")) assert_eq triple(success(locate3 joined "b"))
+
+    my empty = case (layout_error::wrap: row3 1 []):
+        err layout_error::empty_group -> assert true
+        _ -> assert false
+
+    my bad_extent = case (layout_error::wrap: box3 "page" (30,40,50) 0 5 3):
+        err (layout_error::bad_size id) -> "page" assert_eq id
+        _ -> assert false
+
+    my gap = case (layout_error::wrap: stack3 (-2) [brick "a"]):
+        err (layout_error::bad_gap n) -> -2.0 assert_eq n
+        _ -> assert false
+
+    my unknown = case (layout_error::wrap: locate3(brick "x","roof")):
+        err (layout_error::missing id) -> "roof" assert_eq id
+        _ -> assert false
+
+    my repeated = case (layout_error::wrap: check_names3: row3 1 [brick "a",brick "a"]):
+        err (layout_error::duplicate id) -> "a" assert_eq id
+        _ -> assert false
+
+    my duplicate_pin =
+        my pin u = pin3 "joint" xyz(1,2,3) u
+        case (layout_error::wrap: locate3(pin(pin(brick "body")), "joint")):
+            err (layout_error::duplicate id) -> "joint" assert_eq id
+            _ -> assert false
+
+    my group_and_leaf =
+        my pair() = row3 0 [brick "left", named3 "left" (brick "lid")]
+        case (layout_error::wrap: check_names3 pair()):
+            err (layout_error::occupied_group id) -> "left" assert_eq id
+            _ -> assert false
+
+    my slash = case (layout_error::wrap: brick "a/b"):
+        err (layout_error::bad_name id) -> "a/b" assert_eq id
+        _ -> assert false
+
+    my color = case (layout_error::wrap: box3 "blue" (0,0,256) 1 2 3):
+        err (layout_error::bad_color id) -> "blue" assert_eq id
+        _ -> assert false
+
+    my too_low = case (layout_error::wrap: shelf::atlas 30):
+        err (layout_error::bad_size id) -> "atlas" assert_eq id
+        _ -> assert false
+
+    my too_narrow = case (layout_error::wrap: robot::bow 20):
+        err (layout_error::bad_size id) -> "bow" assert_eq id
+        _ -> assert false
+
+    my contact =
+        my pair = success: depth3 0 [brick "a", brick "b"]
+        0 assert_eq builtin::length(clashes3 pair)
+
+    my through_the_back =
+        my rear = success: shift3 xyz(0,151,0): box3 "back" (20,34,55) 223 6 375
+        my board = success: shift3 xyz(0,0,198): box3 "middle" (21,35,56) 223 157 14
+        my hits = clashes3: success: group3 [rear,board]
+        1 assert_eq builtin::length hits
+        ["back","middle"] assert_eq [hits[0].a,hits[0].b]
+        [223.0,6.0,14.0] assert_eq triple hits[0].overlap
+
+    my check_case u count dimensions z =
+        success: check_names3 u
+        count assert_eq builtin::length u.parts
+        dimensions assert_eq triple(size3 u)
+        z assert_eq (success: locate3 u "upper/base").z
+        z+14 assert_eq (success: locate3 u "upper/start").z
+        0 assert_eq builtin::length(clashes3 u)
+    my nine = check_case success(shelf::original()) 42 [251.0,157.0,403.0] 212.0
+    my tall = check_case success(shelf::expanded 248) 46 [317.0,195.0,465.0] 274.0
+    my short = check_case success(shelf::expanded 180) 46 [317.0,195.0,403.0] 212.0
+
+    my anchored u target origin =
+        triple(success(locate3 u target)) assert_eq triple(success(locate3 u origin))
+    my follow =
+        my before = success: robot::on_shelf shelf::original() 96
+        my after = success: robot::on_shelf (shelf::expanded 248) 96
+        for u in [before,after]:
+            success: check_names3 u
+            anchored u "roof" "toy/body/feet"
+            anchored u "toy/body/neck-top" "toy/head/chin"
+            anchored u "toy/head/crown" "toy/head/bow/tie"
+            0 assert_eq builtin::length(clashes3 u)
+        my knot u = success: locate3 u "toy/head/bow/tie"
+        [33.0,19.0,62.0] assert_eq triple(minus3(knot after,knot before))
+
+    my named_connections =
+        my u = success: shift3 xyz(-1,10,3): robot::on_shelf shelf::original() 96
+        3 assert_eq builtin::length u.links
+        for j in u.links: anchored u j.target j.origin
+        my parent name =
+            my $targets = []
+            for j in u.links:
+                if j.origin == name: &targets = $targets + [j.target]
+            $targets
+        ["roof"] assert_eq parent "toy/body/feet"
+        ["toy/body/neck-top"] assert_eq parent "toy/head/chin"
+        ["toy/head/crown"] assert_eq parent "toy/head/bow/tie"
+
+    my wider_bow =
+        my a = success: robot::toy 84
+        my b = success: robot::toy 116
+        anchored b "head/crown" "head/bow/tie"
+        triple(success(locate3 a "head/bow/tie")) assert_eq triple(success(locate3 b "head/bow/tie"))
+        [116.0,27.0,34.0] assert_eq triple(size3(success(robot::bow 116)))

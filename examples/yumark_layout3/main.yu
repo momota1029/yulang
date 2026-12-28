@@ -1,0 +1,53 @@
+mod layout3;
+use layout3::*
+mod shelf;
+mod robot;
+mod scenes;
+use std::data::json::value::*
+
+// The JSON is a snapshot for this example. The Yuami functions remain editable.
+my encode value = case std::data::json::stringify value:
+    ok text -> text
+    err msg -> builtin::abort msg
+
+// Join already encoded entries. Names always go through the JSON writer.
+my entries(values:list str) = "[" + values.join(",") + "]"
+my coords(p:point3) = array [number p.x.show, number p.y.show, number p.z.show]
+my part(p:part3) =
+    my (r,g,b) = p.color
+    encode: object [
+        ("name",string p.name), ("lo",coords p.lo), ("hi",coords p.hi),
+        ("rgb",array [number r.show,number g.show,number b.show])
+    ]
+my anchor(p:anchor3) = encode: object [("name",string p.name),("position",coords p.position)]
+my link(j:link3) = encode: object [("target",string j.target),("origin",string j.origin)]
+my hit(h:clash3) = encode: object [
+    ("a",string h.a), ("b",string h.b), ("overlap",coords h.overlap)
+]
+my snapshot(example:scenes::example3) =
+    my u = example.model
+    my label = encode: string example.id
+    my lo = encode: coords u.lo
+    my hi = encode: coords u.hi
+    my parts = entries: u.parts.map part
+    my anchors = entries: u.anchors.map anchor
+    my links = entries: u.links.map link
+    my hits = entries: (clashes3 u).map hit
+    """{"id":%{label},"lo":%{lo},"hi":%{hi},"parts":%{parts},"anchors":%{anchors},"links":%{links},"clashes":%{hits}}"""
+
+my mm(text:str) = case text.to_int:
+    just n -> 1.0*n
+    nil -> builtin::abort "expected a whole number of mm"
+
+my choose() = case args::get():
+    [] -> scenes::examples()
+    [height,span] -> [scenes::custom(mm height,mm span)]
+    _ -> builtin::abort "usage: yuami main.yu [-- atlas_height bow_width]"
+
+my document(items:list scenes::example3) =
+    my models = entries: items.map snapshot
+    """{"unit":"mm","axes":["right","back","up"],"models":%{models}}"""
+
+case (layout_error::wrap: document choose()):
+    err e -> builtin::abort e.show
+    ok text -> say text

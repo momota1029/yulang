@@ -1,0 +1,63 @@
+// All dimensions are in mm. The body and three bands form a single book.
+my oak = (213,147,98)
+my walnut = (100,59,51)
+my deep = (42,61,91)
+my sea = (19,133,135)
+my honey = (250,176,65)
+my ivory = (255,240,203)
+my scarlet = (230,73,63)
+
+pub book(name:str, w:float, d:float, h:float, color) =
+    // Leave room for the full spine. The lowest band ends at 19 mm.
+    if not (w > 8 and d > 1) or h-33 < 19: fail layout_error::bad_size name
+    my band id z height =
+        shift3 xyz(4,0,z): box3(id,ivory,w-8,1,height)
+    named3 name: group3 [
+        shift3 xyz(0,1,0): box3("body",color,w,d-1,h),
+        band("title",h-22,3), band("rule",h-33,2), band "foot" 13 6
+    ]
+
+pub bookcase(lower:assembly, upper:assembly) =
+    my board = 14.0
+    my margin = 12.0
+    my back = 6.0
+    my widest(a:float,b:float) = if a > b: a else: b
+    my a = size3 lower
+    my b = size3 upper
+    my width = widest(a.x,b.x) + 2*margin
+    my depth = widest(a.y,b.y) + 2*margin
+    my tier label length books =
+        my bottom = box3 "board" oak width length board
+        my start = xyz margin margin board
+        my placed = shift3(minus3 start books.lo, books)
+        named3 label: pin3 "base" xyz(0,0,0): pin3 "start" start: group3 [bottom,placed]
+
+    // Air above the tallest book is the gap between consecutive tiers.
+    my core = stack3 margin [
+        tier "lower" depth lower,
+        tier("upper",depth-back,upper),
+        box3 "cap" oak width depth board
+    ]
+    my height = (size3 core).z
+    my rear = shift3 xyz(0,depth-back,board): box3("back",walnut,width,back,height-2*board)
+    my side name = box3 name oak board depth height
+    my shelf = row3 0 [side "left", group3 [core,rear], side "right"]
+    pin3 "roof" xyz(shelf.hi.x/2,depth/2,height) shelf
+
+// Edit the books here. The case, its anchors and the object on top follow.
+pub volumes() = [
+    book "waves" 42 130 180 sea,
+    book "flora" 32 116 156 honey,
+    book "type" 37 133 186 deep,
+    book "light" 48 127 163 sea,
+    book "ink" 32 114 141 deep
+]
+pub atlas height = book "atlas" 64 171 height scarlet
+pub upper() = row3 2 [
+    book "sea" 51 116 134 deep,
+    book "sand" 28 120 148 honey,
+    book "sky" 35 132 151 sea,
+    book "wind" 32 118 133 deep
+]
+pub original() = bookcase(row3 2 volumes(),upper())
+pub expanded height = bookcase(row3 2 (volumes() + [atlas height]),upper())

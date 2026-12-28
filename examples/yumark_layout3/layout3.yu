@@ -1,0 +1,147 @@
+// Positions in mm. X goes right, Y goes back, Z goes up.
+// Keep the parent's coordinate system even when a child sticks out.
+pub struct point3 {x:float, y:float, z:float}
+pub struct part3 {name:str, lo:point3, hi:point3, color:(int,int,int)}
+pub struct anchor3 {name:str, position:point3}
+pub struct link3 {target:str, origin:str}
+pub struct assembly {
+    lo:point3, hi:point3, parts:list part3, anchors:list anchor3, links:list link3
+}
+
+pub error layout_error:
+    empty_group
+    bad_name str
+    bad_size str
+    bad_color str
+    bad_gap float
+    bad_position str
+    missing str
+    duplicate str
+    occupied_group str
+
+pub xyz(x:float, y:float, z:float) = point3 {x,y,z}
+my zero = xyz 0 0 0
+pub plus3(a:point3, b:point3) = xyz(a.x+b.x, a.y+b.y, a.z+b.z)
+pub minus3(a:point3, b:point3) = xyz(a.x-b.x, a.y-b.y, a.z-b.z)
+pub size3(u:assembly) = minus3 u.hi u.lo
+
+my smaller(a:float, b:float) = if a < b: a else: b
+my larger(a:float, b:float) = if a > b: a else: b
+my each_axis(f, a:point3, b:point3) = xyz(f a.x b.x, f a.y b.y, f a.z b.z)
+my finite(x:float) = x-x == 0
+my valid(p:point3) = finite p.x and finite p.y and finite p.z
+my positive(p:point3) = p.x > 0 and p.y > 0 and p.z > 0
+my segment(name:str) =
+    if name.trim == "" or name.contains "/": fail layout_error::bad_name name
+
+pub box3(name:str, color:(int,int,int), w:float, d:float, h:float) =
+    segment name
+    my hi = xyz w d h
+    if not (valid hi and positive hi): fail layout_error::bad_size name
+    my (r,g,b) = color
+    for value in [r,g,b]:
+        if value < 0 or value > 255: fail layout_error::bad_color name
+    my part = part3 {name, lo:zero, hi, color}
+    assembly {lo:zero, hi, parts:[part], anchors:[], links:[]}
+
+pub shift3(delta:point3, u:assembly) =
+    my parts = u.parts.map: \p ->
+        my lo = plus3 delta p.lo
+        my hi = plus3 delta p.hi
+        if not (valid lo and valid hi and positive(minus3 hi lo)):
+            fail layout_error::bad_position p.name
+        part3 {name:p.name, lo, hi, color:p.color}
+    my anchors = u.anchors.map: \pin ->
+        my position = plus3 delta pin.position
+        if not valid position: fail layout_error::bad_position pin.name
+        anchor3 {name:pin.name, position}
+    assembly {lo:plus3 delta u.lo, hi:plus3 delta u.hi, parts, anchors, links:u.links}
+
+// Prefix the paths of an entire instance, including its attachment points.
+pub named3(name:str, u:assembly) =
+    segment name
+    my path leaf = name + "/" + leaf
+    my parts = u.parts.map: \p -> part3 {name:path p.name, lo:p.lo, hi:p.hi, color:p.color}
+    my anchors = u.anchors.map: \a -> anchor3 {name:path a.name, position:a.position}
+    my links = u.links.map: \j -> link3 {target:path j.target, origin:path j.origin}
+    assembly {lo:u.lo, hi:u.hi, parts, anchors, links}
+
+pub group3(items:list assembly) =
+    if builtin::length items == 0: fail layout_error::empty_group
+    my $lo = items[0].lo
+    my $hi = items[0].hi
+    my $parts = []
+    my $anchors = []
+    my $links = []
+    for u in items:
+        &lo = each_axis smaller $lo u.lo
+        &hi = each_axis larger $hi u.hi
+        &parts = $parts + u.parts
+        &anchors = $anchors + u.anchors
+        &links = $links + u.links
+    if not valid(minus3 $hi $lo): fail layout_error::bad_size "group"
+    assembly {lo:$lo, hi:$hi, parts:$parts, anchors:$anchors, links:$links}
+
+// Align the minimum corner on all three axes before advancing the cursor.
+my flow3(gap:float, items:list assembly, advance) =
+    if gap < 0 or not finite gap: fail layout_error::bad_gap gap
+    my $placed = []
+    my $cursor = zero
+    for item in items:
+        my u = shift3(minus3 $cursor item.lo, item)
+        &placed = $placed + [u]
+        &cursor = advance u.hi
+    group3 $placed
+
+pub row3 gap items = flow3 gap items: \p -> xyz(p.x+gap,0,0)
+pub depth3 gap items = flow3 gap items: \p -> xyz(0,p.y+gap,0)
+pub stack3 gap items = flow3 gap items: \p -> xyz(0,0,p.z+gap)
+
+// Pins may sit outside the measured box. They never add empty space.
+pub pin3(name:str, position:point3, u:assembly) =
+    segment name
+    if not valid position: fail layout_error::bad_position name
+    my anchors = u.anchors + [anchor3 {name,position}]
+    assembly {lo:u.lo, hi:u.hi, parts:u.parts, anchors, links:u.links}
+
+pub locate3(u:assembly, name:str) =
+    my $matches = []
+    for a in u.anchors:
+        if a.name == name: &matches = $matches + [a.position]
+    if builtin::length $matches == 0: fail layout_error::missing name
+    if builtin::length $matches > 1: fail layout_error::duplicate name
+    $matches[0]
+
+pub attach3 parent target child origin =
+    my delta = minus3(locate3 parent target, locate3 child origin)
+    my u = group3 [parent, shift3 delta child]
+    // Keep the relation so that exporters need not guess a pivot from pin order.
+    my links = u.links + [link3 {target,origin}]
+    assembly {lo:u.lo, hi:u.hi, parts:u.parts, anchors:u.anchors, links}
+
+// Check paths once at the output boundary, after instances have been named.
+pub check_names3(u:assembly) =
+    my names = u.parts.map(\p -> p.name) + u.anchors.map(\a -> a.name)
+    my prefixes = names.map: \key -> key + "/"
+    for i in 0..<builtin::length(names):
+        for j in 0..<i:
+            if names[i] == names[j]: fail layout_error::duplicate names[i]
+            if names[i].starts_with prefixes[j]: fail layout_error::occupied_group names[j]
+            if names[j].starts_with prefixes[i]: fail layout_error::occupied_group names[i]
+
+pub struct clash3 {a:str, b:str, overlap:point3}
+
+// Measure the actual intersection. Shared faces, edges and corners are allowed.
+pub clashes3(u:assembly) =
+    my $hits = []
+    for i in 0..<builtin::length(u.parts):
+        my b = u.parts[i]
+        for j in 0..<i:
+            my a = u.parts[j]
+            my lo = each_axis larger a.lo b.lo
+            my hi = each_axis smaller a.hi b.hi
+            my overlap = minus3 hi lo
+            my eps = 0.0000001
+            if overlap.x > eps and overlap.y > eps and overlap.z > eps:
+                &hits = $hits + [clash3 {a:a.name, b:b.name, overlap}]
+    $hits
