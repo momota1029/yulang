@@ -1,0 +1,82 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -30,10 +30,41 @@ enum Slot {
+ }
+ #[derive(Clone)]
+ struct Atom {
+-    tag: Option<Key>,
++    tag: Option<LiveTag>,
+     value: Value,
+ }
+
++// A small tag and its owner fit beside a discriminant in two words
++// on a 64-bit target. Keep a wide tag intact if it cannot fit.
++// Test whether this layout also permits a single discriminant check.
++#[derive(Clone, Debug, PartialEq, Eq)]
++enum LiveTag {
++    Inline { owner: usize, tag: u32 },
++    Wide(std::rc::Rc<Key>),
++}
++
++impl LiveTag {
++    fn new(key: Key) -> Self {
++        match u32::try_from(key.tag) {
++            Ok(tag) => Self::Inline {
++                owner: key.owner,
++                tag,
++            },
++            Err(_) => Self::Wide(std::rc::Rc::new(key)),
++        }
++    }
++
++    fn key(&self) -> Key {
++        match self {
++            Self::Inline { owner, tag } => Key {
++                owner: *owner,
++                tag: *tag as usize,
++            },
++            Self::Wide(key) => **key,
++        }
++    }
++}
++
+ // Reuse large digit buffers without inlining the allocation path
+ // into every scalar transfer.
+ #[cfg(feature = "syntax")]
+@@ -163,7 +194,7 @@ impl Executable {
+             match machine.eval(self, first + slot, Value::Bit(false), depth)? {
+                 Exit::Return(Some(value)) => {
+                     let atom = value.atom()?;
+-                    emit(slot, atom.tag, &atom.value)?;
++                    emit(slot, atom.tag.as_ref().map(LiveTag::key), &atom.value)?;
+                     machine.stack.push(value);
+                 }
+                 Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
+@@ -176,7 +207,7 @@ impl Executable {
+             Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+         };
+         let value = value.take()?;
+-        let result = if let Some(key) = value.tag {
++        let result = if let Some(key) = value.tag.as_ref().map(LiveTag::key) {
+             let layout = self.0.layout(key.owner)?;
+             let (variant, port) = layout.variants.get(key.tag)?;
+             Outcome::Tagged {
+@@ -794,14 +825,14 @@ impl<'a> Machine<'a> {
+                 I::Load(i) => stack.push(stack[base + i].clone()),
+                 I::Capture(i) => stack.push(stack[i.checked_add_signed(bias)?].clone()),
+                 I::Make { owner, tag } => {
+-                    stack.last_mut()?.atom_mut()?.tag = Some(Key {
++                    stack.last_mut()?.atom_mut()?.tag = Some(LiveTag::new(Key {
+                         owner: *owner,
+                         tag: *tag,
+-                    });
++                    }));
+                 }
+                 I::Invoke(start) | I::Dispatch { start, .. } => {
+                     let slot = if let I::Dispatch { owner, count, .. } = instr {
+-                        let key = stack.last_mut()?.atom_mut()?.tag.take()?;
++                        let key = stack.last_mut()?.atom_mut()?.tag.take()?.key();
+                         if key.owner != *owner || key.tag >= *count {
+                             return None;
+                         }

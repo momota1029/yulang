@@ -1,0 +1,77 @@
+diff --git a/crates/yu-core/src/recursive/branch/vm.rs b/crates/yu-core/src/recursive/branch/vm.rs
+index e93d3b1ba4..51934226b8 100644
+--- a/crates/yu-core/src/recursive/branch/vm.rs
++++ b/crates/yu-core/src/recursive/branch/vm.rs
+@@ -30,10 +30,35 @@ enum Slot {
+ }
+ #[derive(Clone)]
+ struct Atom {
+-    tag: Option<Key>,
++    tag: Option<LiveTag>,
+     value: Value,
+ }
+
++// A checked Make indexes Layout::variants (Mask::make). Its index
++// plus one fits in a word, leaving zero for the common untagged case.
++// The owner has no such bound. Keep it unchanged, including usize::MAX.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++struct LiveTag {
++    owner: usize,
++    index: std::num::NonZeroUsize,
++}
++
++impl LiveTag {
++    fn new(key: Key) -> Option<Self> {
++        Some(Self {
++            owner: key.owner,
++            index: std::num::NonZeroUsize::new(key.tag.checked_add(1)?)?,
++        })
++    }
++
++    fn key(self) -> Key {
++        Key {
++            owner: self.owner,
++            tag: self.index.get() - 1,
++        }
++    }
++}
++
+ // Reuse large digit buffers without inlining the allocation path
+ // into every scalar transfer.
+ #[cfg(feature = "syntax")]
+@@ -163,7 +188,7 @@ impl Executable {
+             match machine.eval(self, first + slot, Value::Bit(false), depth)? {
+                 Exit::Return(Some(value)) => {
+                     let atom = value.atom()?;
+-                    emit(slot, atom.tag, &atom.value)?;
++                    emit(slot, atom.tag.map(LiveTag::key), &atom.value)?;
+                     machine.stack.push(value);
+                 }
+                 Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
+@@ -176,7 +201,7 @@ impl Executable {
+             Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+         };
+         let value = value.take()?;
+-        let result = if let Some(key) = value.tag {
++        let result = if let Some(key) = value.tag.map(LiveTag::key) {
+             let layout = self.0.layout(key.owner)?;
+             let (variant, port) = layout.variants.get(key.tag)?;
+             Outcome::Tagged {
+@@ -794,14 +819,14 @@ impl<'a> Machine<'a> {
+                 I::Load(i) => stack.push(stack[base + i].clone()),
+                 I::Capture(i) => stack.push(stack[i.checked_add_signed(bias)?].clone()),
+                 I::Make { owner, tag } => {
+-                    stack.last_mut()?.atom_mut()?.tag = Some(Key {
++                    stack.last_mut()?.atom_mut()?.tag = Some(LiveTag::new(Key {
+                         owner: *owner,
+                         tag: *tag,
+-                    });
++                    })?);
+                 }
+                 I::Invoke(start) | I::Dispatch { start, .. } => {
+                     let slot = if let I::Dispatch { owner, count, .. } = instr {
+-                        let key = stack.last_mut()?.atom_mut()?.tag.take()?;
++                        let key = stack.last_mut()?.atom_mut()?.tag.take()?.key();
+                         if key.owner != *owner || key.tag >= *count {
+                             return None;
+                         }

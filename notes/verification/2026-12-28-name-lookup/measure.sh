@@ -3,7 +3,9 @@ set -euo pipefail
 ulimit -s 65536
 d=$(realpath notes/verification/2026-12-28-name-lookup)
 n="$d/../2026-12-28-expression-collection"
+end=$(git rev-parse "${1:?pass the last Rust implementation commit}^{commit}")
 mode=${2:-full}
+undo=()
 tasks=(paths graphics)
 case "$mode" in
     full)
@@ -11,6 +13,14 @@ case "$mode" in
         tasks+=(flat linked mixed records many shadow idle crowded local7 prefix7)
         ;;
     integrated) base=53cffb001e0da15b11a82795b1169ecb9ef5d8b1 ;;
+    cumulative)
+        # Both copies have the same libraries and unrelated changes.
+        # Supply the implementation ranges in reverse chronological order.
+        base=$end
+        mode=compare
+        undo=("${@:3}")
+        (( ${#undo[@]} > 0 )) || exit 2
+        ;;
     compare)
         # Apply a contiguous set of implementation commits to the specified base.
         base=$(git rev-parse "${3:?base revision}^{commit}")
@@ -22,12 +32,13 @@ case "$mode" in
         ;;
     *) exit 2 ;;
 esac
-end=$(git rev-parse "${1:?pass the last Rust implementation commit}^{commit}")
-if [[ $mode != compare ]]; then
-    start=$(git log -1 --format=%H --fixed-strings --grep='Filter absent spellings before lexical and declaration lookups' "$end")
+if (( ${#undo[@]} == 0 )); then
+    if [[ $mode != compare ]]; then
+        start=$(git log -1 --format=%H --fixed-strings --grep='Filter absent spellings before lexical and declaration lookups' "$end")
+    fi
+    test -n "$start"
+    git merge-base --is-ancestor "$start" "$end"
 fi
-test -n "$start"
-git merge-base --is-ancestor "$start" "$end"
 W=$(realpath "$(mktemp -d)")
 echo "Workspace $W"
 export YUAMI_CACHE=off YULANG_CACHE=off YUMARK_FONTS="$W/fonts" CARGO_PROFILE_DEV_DEBUG=0
@@ -39,8 +50,19 @@ for f in latinmodern-math.otf HaranoAjiMincho-Regular.otf HaranoAjiGothic-Medium
     test -s "$W/fonts/$f"
 done
 for v in before after; do git archive "$base" | tar -x -C "$W/$v"; done
-git diff --binary "$start^" "$end" -- crates/yu-core/src > "$W/code.patch"
-git -C "$W/after" apply --no-index "$W/code.patch"
+if (( ${#undo[@]} )); then
+    for range in "${undo[@]}"; do
+        [[ $range == *..* ]] || exit 2
+        a=$(git rev-parse --verify --end-of-options "${range%%..*}^{commit}")
+        b=$(git rev-parse --verify --end-of-options "${range#*..}^{commit}")
+        git merge-base --is-ancestor "$a" "$b"
+        git merge-base --is-ancestor "$b" "$end"
+        git diff --binary "$a" "$b" -- crates/yu-core/src | git -C "$W/before" apply --no-index --reverse
+    done
+else
+    git diff --binary "$start^" "$end" -- crates/yu-core/src > "$W/code.patch"
+    git -C "$W/after" apply --no-index "$W/code.patch"
+fi
 python3 -B "$d/inputs.py" "$W"
 args=(--locked --offline -j5 -p yu-core --features syntax,pdf)
 deps_for() {

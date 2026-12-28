@@ -7,23 +7,7 @@ target=${2:-$w/target}
 version=${3:-after}
 source_root=${4:-$w/before}
 export YULANG_CACHE=off YUAMI_CACHE=off YUMARK_FONTS="${5:-$w/fonts}"
-unset MIMALLOC_ALLOW_THP MIMALLOC_PURGE_DELAY
-h=$(mktemp -d "$w/workers.XXXXXXXX")
-cp "$p/../2026-12-28-vm-slots/run.rs" "$h/run.rs"
-ln -s "$source_root/crates/yu-core/examples/math_pdf/measure.rs" "$h/measure.rs"
-ln -s "$source_root/crates/yu-core/examples/math_pdf/measure" "$h/measure"
-dir="$target/release/build"
-deps=()
-for path in "$dir"/*/*/out; do deps+=(-L "dependency=$path"); done
-for name in mimalloc krilla rustybuzz libc serde serde_json; do
-    lib=$(find "$dir" -name "lib$name-*.rlib" -print -quit)
-    test -f "$lib"
-    deps+=(--extern "$name=$lib")
-done
-export ALLOCATOR_RS="$h/allocator.rs"
-sed -n -e '/^use std::alloc/p' -e '/^use std::sync::atomic/p' \
-    -e '/^#\[global_allocator\]/,/^fn main()/ { /^fn main()/!p; }' \
-    "$p/../2026-12-27-inference-storage/count.rs" > "$ALLOCATOR_RS"
+source "$p/workers.sh"
 echo 'task,version,input_bytes,allocs,reallocs,requested_bytes,peak_growth,retained_growth' > "$w/reload.csv"
 for v in before "$version"; do
     for file in "$h/run.rs" "$p/compile.rs" "$p/reload.rs"; do
@@ -43,3 +27,26 @@ for start in 0 1; do
         python3 -B "$p/bench.py" "$h" "$version" "$YUMARK_FONTS/latinmodern-math.otf" "${flags[@]}" \
         > "$w/times-$start.jsonl"
 done
+
+# Optional allocation check, outside the time trials above.
+if [[ ${6:-} == heap ]]; then
+    for v in before "$version"; do
+        rustc --edition 2024 -C opt-level=3 "$h/run.rs" "${deps[@]}" \
+            --extern "yu_core=$w/lib$v.rlib" --cfg count -o "$h/heap-$v"
+    done
+    /usr/bin/time -o "$w/meter.tsv" -a -f "heap\t%e\t%x" timeout 180 taskset -c 8 \
+        python3 -B - "$p" "$h" "$version" "$YUMARK_FONTS/latinmodern-math.otf" > "$w/heap.jsonl" <<'PY'
+from pathlib import Path
+import sys
+
+p, workers, version, font = sys.argv[1:]
+sys.path.insert(0, str(Path(p).parent / "2026-12-28-vm-slots"))
+from bench import compare
+
+for task in ("paths", "graphics"):
+    compare(Path(workers), task, f"examples/yumark_{task}/main.yu", "heap", [font], False, version)
+    for v in ("before", version):
+        data = (Path(workers) / f"{task}-heap-{v}.commands").read_bytes()
+        assert data == (Path(workers) / f"{task}-run-{v}.out").read_bytes()
+PY
+fi
