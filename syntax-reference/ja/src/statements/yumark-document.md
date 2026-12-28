@@ -317,6 +317,17 @@ ltjsarticle(size=11, margin=23, manuscript::get())
 \proof{二乗は常に非負である。}
 ```
 
+本文の脚注には `\footnote[原論文の $ x_i $ を参照。]` を使う。
+`\footnote(number=7)[補足]` はこの注だけを 7 にし、次の自動番号は進めない。
+本文の番号がある行に合わせて、脚注をページまたは段の下に配置する。
+注の中に強調、数式、参照、リンクを書ける。注は一つの段落内に収め、入れ子にしない。
+TeX には `\footnote{…}` または `\footnote[7]{…}` を出力する。
+
+`\need_lines(4)` は次の段落や見出しの前で残り4行分を目安に改ページを調整する。
+`\need_lines(exact=true, 4)` は空きが足りなければ改ページする。
+TeX出力ではそれぞれ `\needspace` と `\Needspace` に対応し、`fill=true` で `\Needspace*` を選べる。
+行数は1から1024までの整数を指定する。片面の和文クラスでは `\titlepage:` の次のページを本文の1ページ目と数える。
+
 `\graphic(width=80, "chart.png")` は原稿と同じディレクトリの図を段幅の80%以内で配置する。
 ネイティブ版ではPNGとJPEGのほか、1ページのPDFも使える。
 `points` と `height` はPDFポイントで指定する。
@@ -359,11 +370,35 @@ ltjsarticle(size=11, margin=23, manuscript::get())
 `std::mark::js` で数式索引の書式を `my entry = formula_entry(limit=0.5)` と定義できる。
 本文に `\entry[加法][$ x+y $][第一]` と書くと、式の幅が行幅の半分を超えたときだけ次の行に送る。
 
+和文クラスの `\minipage:` は段幅いっぱいに、見出し、コードやその解説をひとまとまりにして置く。
+PDF で一段に収まらない場合は途中で改ページできる。TeX では `minipage` 環境になる。
+左右の幅を決めて並べる場合は `\minipages(widths=(0.45, 0.5), divider=true){左}{右}` と書く。
+`\description:` の項目に `- \term[$ F_i $] 写像の族` と書くと、用語と説明を分けて組む。
+用語を省いた項目の説明も同じ位置から始まる。
+
+`std::mark::print` の `\bookmarks(numbered=true, depth=3, open=2)` は PDF のしおりに
+節番号を付け、深さ 3 までを収録し、最初は 2 まで開く。
+`\subsection_title(bookmark=2, bookmark_title="概要")[研究計画の概要]` のように
+本文の見出しとしおりの題名を分けられる。番号のない見出しを繰り返すときは、本文の前で
+`my topichead = heading_style(above=1.6, below=0.5, keep=4, "topichead")` と定義して
+`\topichead(level=2, ref="topic:a")[対象]` と書く。上下の空きは ex 単位、
+`keep` は見出しの前に確保したい行数。TeX では共通の書式を一度だけ定義する。
+
 実行用文書では、情報文字列の先頭が `listing` のフェンスをコードとして組む。
 本文のドル記号やバックスラッシュはそのまま印字する。`first=12` を指定すると
-12 行目から行番号を付ける。
+12 行目から行番号を付ける。本文の前に `my codecaption = listing_caption("コード")`
+と定義すると、コードの題名と参照先を次のように書ける。題名が付いたコードだけに
+掲載順の番号が付く。本文中では `\number_ref:price;` からその番号を参照できる。
+フェンスの `first=12` に続けて `numbers=tiny` で小さな行番号、`sep=5pt` で番号との間隔、
+`indent=2em` でコードの左余白を指定できる。枠の `frame=single` は四辺を閉じる。
+前後に分けて掲載する場合、前半に `frame=tlr`、後半に `frame=blr` と書くと、
+つなぎ目の横線を省ける。ブロック内ではフェンスと一緒に字下げし、
+コード固有の空白とタブをその内側に置く。
 
 ````text
+\codecaption(ref="price"):
+    価格の表示
+
 ```listing python first=12
 price = "$7"
 ```

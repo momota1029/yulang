@@ -182,6 +182,11 @@ impl<'a> Index<'a> {
                             .ok_or("missing parent number")?,
                         count,
                     )
+                } else if let Some(text) = next.strip_prefix("end-tag ") {
+                    (
+                        text,
+                        count.checked_sub(1).ok_or("end anchor outside paragraph")?,
+                    )
                 } else if let Some(text) = next.strip_prefix("heading ") {
                     (
                         text,

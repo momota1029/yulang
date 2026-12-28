@@ -1,0 +1,190 @@
+//! Inline marks stay in their paragraph. A note is a separate paragraph
+//! anchored to that mark, so it follows line breaks and page/column cuts.
+use super::{NonZeroU32, Paragraph};
+use std::ops::Range;
+
+const PT: f32 = 72. / 72.27;
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Style {
+    body: f32,
+    pitch: f32,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Ams(f32),
+    Standard(u8),
+    Japanese { em: f32, zw: f32 },
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct Marks {
+    raised: Vec<(Range<usize>, f32)>,
+    pub(super) body: Option<Style>,
+}
+
+impl Marks {
+    pub(super) fn raise(&self, text: &str, byte: usize) -> f32 {
+        // A manuscript may have many notes in a single paragraph.
+        let i = self.raised.partition_point(|(r, _)| r.end <= byte);
+        if let Some((range, raise)) = self.raised.get(i)
+            && range.contains(&byte)
+        {
+            // jsclasses lowers the asterisk by half an ex.
+            if text.as_bytes()[byte] == b'*' {
+                raise - 0.2153
+            } else {
+                *raise
+            }
+        } else {
+            0.
+        }
+    }
+}
+
+impl Style {
+    pub fn ams(size: u32) -> Self {
+        let n = size.clamp(8, 12);
+        let pitch = if n < 10 { n - 1 } else { n };
+        Self {
+            body: (n - 2) as f32 * PT,
+            pitch: pitch as f32 * PT,
+            kind: Kind::Ams(if n == 11 { 10.95 * PT } else { n as f32 * PT }),
+        }
+    }
+
+    pub fn standard(size: u8) -> Self {
+        let size = size.clamp(10, 12);
+        let pitch = [9.5, 11., 12.][usize::from(size - 10)] * PT;
+        Self {
+            body: f32::from(size - 2) * PT,
+            pitch,
+            kind: Kind::Standard(size),
+        }
+    }
+
+    pub(super) fn japanese(em: f32, zw: f32, columns: bool) -> Self {
+        Self {
+            body: 0.8 * em,
+            pitch: if columns { 0.95 * em } else { 1.1 * em },
+            kind: Kind::Japanese { em, zw },
+        }
+    }
+
+    pub fn design(self) -> f32 {
+        match self.kind {
+            Kind::Ams(_) => (self.body / PT).round(),
+            _ => 8.,
+        }
+    }
+
+    /// Add an internal link to the owning paragraph, and a matching
+    /// raised label before the note's inline content.
+    pub fn mark(
+        self,
+        owner: &mut Paragraph,
+        note: &mut Paragraph,
+        number: NonZeroU32,
+        destination: usize,
+        roman: bool,
+    ) {
+        let mut mark = number.to_string();
+        let face = if roman { 6 } else { 0 };
+        let (outer, inner, outer_raise, inner_raise, indent) = match self.kind {
+            Kind::Japanese { em, zw } => {
+                mark.insert(0, '*');
+                let width = 0.8 * zw;
+                note.hanging_indent(3. * width);
+                (
+                    7.,
+                    5.6,
+                    0.387 / 0.7,
+                    0.387 / 0.7,
+                    (2.7 * width - (0.61 + 0.6 * number.ilog10() as f32 + 0.67) * 0.56 * em)
+                        .max(0.),
+                )
+            }
+            Kind::Standard(size) => {
+                let body = [10., 10.95, 12.][usize::from(size - 10)] * PT;
+                let inner = if size == 12 { 7. } else { 6. };
+                let outer = if size == 10 { 7. } else { 8. };
+                (
+                    7.,
+                    6.,
+                    0.363 * body / (outer * PT),
+                    0.42 * self.body / (inner * PT),
+                    (1.8 * self.body - 0.58 * (number.ilog10() + 1) as f32 * inner * PT).max(0.),
+                )
+            }
+            Kind::Ams(body) => {
+                let marker = if body >= 12. * PT { 7. * PT } else { 6. * PT };
+                (
+                    marker,
+                    marker,
+                    0.387 * body / marker,
+                    0.387 * self.body / marker,
+                    12. * PT,
+                )
+            }
+        };
+        let a = owner.byte_len();
+        owner.reference(&mark, face, Some(outer), destination);
+        owner
+            .marks
+            .get_or_insert_with(Default::default)
+            .raised
+            .push((a..a + mark.len(), outer_raise));
+        note.composition.indent = Some(indent);
+        note.styled_text(&mark, face, Some(inner));
+        note.marks = Some(Box::new(Marks {
+            raised: vec![(0..mark.len(), inner_raise)],
+            body: Some(self),
+        }));
+        self.pitch(note);
+    }
+
+    pub(super) fn pitch(self, note: &mut Paragraph) {
+        note.line_pitch = NonZeroU32::new((self.pitch * 1000.).round() as u32);
+    }
+
+    // Reserve the insertion skip once for each page/column with footnotes.
+    pub(super) fn skip(self) -> u32 {
+        let skip = match self.kind {
+            Kind::Ams(_) => 7. * PT + 11. * PT - 0.7 * self.pitch,
+            Kind::Japanese { em, .. } => 0.9 * em,
+            Kind::Standard(n) => [9., 10., 10.8][usize::from(n - 10)] * PT,
+        };
+        (skip * 1000.).round() as u32
+    }
+
+    pub(super) fn strut(self) -> (u64, u64) {
+        (
+            (0.7 * self.pitch * 1000.).round() as u64,
+            (0.3 * self.pitch * 1000.).round() as u64,
+        )
+    }
+
+    // LaTeX aligns the bottom of the *box* at the last baseline. Charge
+    // the strut's depth between notes, but let the last one descend into
+    // the bottom margin. In amsart, undo the offset from approximating the
+    // class's 10pt topskip with 0.7 of a normal line (see ams/article.yu).
+    pub(super) fn final_depth(self) -> u64 {
+        let offset = match self.kind {
+            Kind::Ams(body) => (10. - 0.7 * ((body / PT).round() + 2.)) * PT,
+            _ => 0.,
+        };
+        self.strut()
+            .1
+            .saturating_sub((offset * 1000.).round() as u64)
+    }
+
+    pub(super) fn rule(self, width: f32) -> (f32, f32, f32) {
+        match self.kind {
+            Kind::Ams(_) => (11.4 * PT, 60. * PT, 0.4 * PT),
+            Kind::Japanese { em, .. } => (0.7 * self.pitch + 0.30 * em, 0.4 * width, 0.04 * em),
+            Kind::Standard(_) => (0.7 * self.pitch + 3. * PT, 0.4 * width, 0.4 * PT),
+        }
+    }
+}

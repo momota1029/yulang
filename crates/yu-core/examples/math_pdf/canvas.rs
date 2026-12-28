@@ -85,6 +85,9 @@ impl BookTarget for Sheets<'_> {
     fn slide_pages(&mut self, pages: &[std::ops::Range<usize>]) {
         self.print.slide_pages = pages.to_vec();
     }
+    fn bookmarks(&mut self, outline: krilla::outline::Outline) {
+        self.print.outline = Some(outline);
+    }
     fn page(
         &mut self,
         _: usize,

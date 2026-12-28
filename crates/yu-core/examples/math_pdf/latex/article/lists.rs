@@ -28,13 +28,13 @@ impl<'a> Group<'a> {
             },
         ) = imported::Sequence::read(data)?;
         let label = Label::read(style)?;
-        let env = if label == Label::Bullet {
-            "itemize"
-        } else {
-            "enumerate"
+        let env = match label {
+            Label::Bullet => "itemize",
+            Label::Description => "description",
+            _ => "enumerate",
         };
         let mut opts = Vec::new();
-        if !matches!(style, "ams" | "decimal" | "bullet") {
+        if !matches!(style, "ams" | "decimal" | "bullet" | "description") {
             let value = match label {
                 Label::Parentheses => r"(\arabic*)",
                 Label::Right => r"\arabic*)",
@@ -57,11 +57,11 @@ impl<'a> Group<'a> {
                     upper: true,
                     dot: true,
                 } => r"\Alph*.",
-                Label::Bullet => return Err("invalid numbering style".into()),
+                Label::Bullet | Label::Description => return Err("invalid numbering style".into()),
             };
             opts.push(format!(r"label=\textup{{{value}}}"));
         }
-        if start != 1 && label != Label::Bullet {
+        if start != 1 && env == "enumerate" {
             opts.push(format!("start={start}"));
         }
         if margin > 0. {
@@ -91,7 +91,7 @@ impl<'a> Group<'a> {
     }
 
     pub(in super::super) fn item(&mut self, span: &Span) -> Result<(), String> {
-        let n = if self.env == "itemize" {
+        let n = if self.env != "enumerate" {
             "-".to_owned()
         } else {
             self.next.to_string()

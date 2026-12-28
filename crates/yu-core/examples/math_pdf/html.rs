@@ -156,6 +156,7 @@ fn with_images(
     let mut tag = String::new();
     let mut sites = Vec::<String>::new();
     let mut notes = Vec::new();
+    let mut note_start = None;
     let mut examples = Vec::new();
     let mut lines = commands.lines().enumerate();
     while let Some((line, cmd)) = lines.next() {
@@ -184,6 +185,9 @@ fn with_images(
                 | "graphic"
                 | "grid"
         );
+        if note_start.is_some() && (starts_block || matches!(op, "bottom" | "footnote-start")) {
+            return Err(fail());
+        }
         let breaks_inline = starts_block || matches!(op, "newline" | "glue");
         if fill && breaks_inline {
             out.push_str("</span>");
@@ -200,7 +204,7 @@ fn with_images(
                 continue;
             }
         }
-        if breaks_inline || op == "bottom" {
+        if breaks_inline || matches!(op, "bottom" | "footnote-start" | "footnote-end") {
             boundary = spacing::Boundary::default();
         }
         let size = formulas.points;
@@ -297,6 +301,26 @@ fn with_images(
                     write!(out, "<line x1='{x}' y1='{y}' x2='{u}' y2='{v}'/>").unwrap();
                 }
                 out.push_str("</svg>");
+            }
+            "footnote-start" if open.is_some() => {
+                let mark = value
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(fail)?;
+                let n = notes.len();
+                write!(out, "<sup id='r{n}'{site}><a href='#n{n}'>{mark}</a></sup>").unwrap();
+                note_start = Some(out.len());
+                write!(
+                    out,
+                    "<p id='n{n}'{site} style='font-size:8pt'><a href='#r{n}'>{mark}</a> "
+                )
+                .unwrap();
+            }
+            "footnote-end" if value.is_empty() => {
+                let start = note_start.take().ok_or_else(fail)?;
+                out.push_str("</p>");
+                notes.push(out.split_off(start));
             }
             "bottom" if open.is_some() => {
                 let (pt, marker, text) =
@@ -566,6 +590,9 @@ fn with_images(
     }
     if fill {
         out.push_str("</span>");
+    }
+    if note_start.is_some() {
+        return Err("unclosed footnote".into());
     }
     if let Some(tag) = open {
         writeln!(out, "</{tag}>").unwrap();
@@ -943,6 +970,32 @@ fn validate(fragment: &str) -> Result<(), String> {
         return Err("unclosed MathML".into());
     }
     Ok(())
+}
+
+#[test]
+fn footnote_links_are_reciprocal_and_keep_body_links_inside_the_note() {
+    let render = |s: &str| render_commands(s, "", std::path::Path::new("index.yu"), &[]);
+    let head = "paragraph\ntext Before\nfootnote-start 7\n";
+    let html = render(&format!(
+        "{head}web-url https://example.org/\ntext Text & link\nend-link\nfootnote-end\ntext After"
+    ))
+    .unwrap();
+    assert!(
+        html.contains("<a href='#n0'>7</a>") && html.contains("<a href='#r0'>7</a>"),
+        "{html}"
+    );
+    assert!(
+        html.find("After").unwrap() < html.find("https://example.org/").unwrap(),
+        "{html}"
+    );
+    assert!(html.contains("Text &amp; link"));
+    for invalid in [
+        "text no end",
+        "paragraph\nfootnote-end",
+        "footnote-start 4\nfootnote-end\nfootnote-end",
+    ] {
+        assert!(render(&format!("{head}{invalid}")).is_err());
+    }
 }
 
 #[test]

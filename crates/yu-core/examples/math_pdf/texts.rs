@@ -353,7 +353,8 @@ const TERMES: [(&str, &str); 2] = [
     ("texgyretermes-regular.otf", "TeXGyreTermes-Regular"),
     ("texgyretermes-italic.otf", "TeXGyreTermes-Italic"),
 ];
-pub(super) const OPTIONAL: [&[(&str, &str)]; 10] = [
+const TINY_ROMAN: [(&str, &str); 1] = [("lmroman5-regular.otf", "LMRoman5-Regular")];
+pub(super) const OPTIONAL: [&[(&str, &str)]; 11] = [
     &IPA,
     &SLIDES,
     &LIBERATION,
@@ -364,6 +365,7 @@ pub(super) const OPTIONAL: [&[(&str, &str)]; 10] = [
     &MONO,
     &SANS_OBLIQUE,
     &TERMES,
+    &TINY_ROMAN,
 ];
 use yu_core::typeset::pdf::mixed::SlideFonts;
 
@@ -383,6 +385,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         mono,
         sans_oblique,
         termes,
+        tiny_roman,
     ] = OPTIONAL.map(|family| {
         let fonts = faces.get(index..index + family.len())?;
         if !matches_family(fonts, family) {
@@ -402,6 +405,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         italic,
         sans_oblique,
         termes,
+        tiny_roman,
         mono: mono.map(yu_core::typeset::pdf::mixed::Typewriter),
     })
 }

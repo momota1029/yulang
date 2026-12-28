@@ -12,6 +12,7 @@ pub(super) struct Item {
 impl Paragraph {
     /// Start a sibling group at a new depth, after a separator, or when
     /// switching between bullets and numbers. Labels use the base body face.
+    /// An empty label reserves the margin for a description item.
     pub fn list_item(&mut self, depth: usize, new_group: bool, text: String) {
         self.item = Some(Box::new(Item {
             depth,
@@ -52,7 +53,7 @@ pub(super) fn measure<'a>(
             levels.clear();
             continue;
         };
-        if item.depth > levels.len() || item.text.is_empty() {
+        if item.depth > levels.len() {
             return Err(Error::Furniture(format!(
                 "paragraph {}: invalid list item",
                 i + 1
@@ -70,7 +71,11 @@ pub(super) fn measure<'a>(
         *budget = budget
             .checked_sub(item.text.chars().count())
             .ok_or(crate::typeset::Error::PieceLimit)?;
-        let (glyphs, advance) = face.label(&item.text)?;
+        let (glyphs, advance) = if item.text.is_empty() {
+            (Vec::new(), 0)
+        } else {
+            face.label(&item.text)?
+        };
         let width = u32::try_from(advance).map_err(|_| Error::Overflow)?;
         groups[group].width = groups[group].width.max(width);
         marks.push((i, group, item.text.as_str(), glyphs, width));

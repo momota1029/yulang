@@ -1,6 +1,8 @@
 //! Immutable binary boxes. Node numbers are dense and all edges point backwards.
 pub(super) mod array;
 mod article;
+pub(super) mod bookmarks;
+mod footnote;
 pub(super) mod graphic;
 pub(super) mod language;
 pub(super) mod list;
@@ -287,7 +289,9 @@ impl Scene {
         let labels = references::Index::read(commands)?;
         let mut tag = None;
         let mut notes = vec![];
+        let mut pending_note: Option<footnote::Pending> = None;
         let mut paragraphs = Vec::<Paragraph>::new();
+        let mut bookmarks = bookmarks::Bookmarks::default();
         let mut open = false;
         let mut link = None;
         let mut lists = list::Lists::default();
@@ -587,6 +591,13 @@ impl Scene {
                     .filter(|_| open)
                     .ok_or_else(|| fail("proof marker outside list item"))?;
                 layout.proof_item(p).map_err(fail)?;
+            } else if line == "layout description-title" {
+                let index = paragraphs
+                    .len()
+                    .checked_sub(1)
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("term outside paragraph"))?;
+                layout.description_term(index, paragraphs[index].byte_len());
             } else if matches!(line, "layout runin-title" | "layout noindent-title") {
                 // An inline title follows the paragraph start. The older
                 // standalone runin and noindent controls precede it.
@@ -606,7 +617,21 @@ impl Scene {
                 || line.starts_with("layout ref-style")
             {
                 continue;
+            } else if let Some(spec) = line.strip_prefix("layout bookmarks ") {
+                bookmarks.settings = bookmarks::Settings::read(spec).map_err(fail)?;
+            } else if let Some(spec) = line.strip_prefix("layout heading-bookmark ") {
+                let (level, title) = bookmarks::entry(spec).map_err(fail)?;
+                bookmarks.insert(paragraphs.len(), level, title);
+            } else if let Some(spec) = line.strip_prefix("layout inline-bookmark ") {
+                bookmarks.start(&paragraphs, spec).map_err(fail)?;
+            } else if line == "layout end-bookmark" {
+                bookmarks.end(&paragraphs).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("layout ") {
+                if let Some(value) = spec.strip_prefix("local-heading ") {
+                    use yu_core::typeset::pdf::mixed::japanese::imported::heading_style;
+                    let (_, level, _) = heading_style(value).map_err(fail)?;
+                    bookmarks.insert(paragraphs.len(), level as i8, "");
+                }
                 if spec.starts_with("toc ") {
                     toc_row = Some(paragraphs.len() + 1);
                 }
@@ -623,6 +648,15 @@ impl Scene {
                     book.style = PageStyle::Beamer;
                 }
                 scene.book = Some(book);
+            } else if let Some(value) = line.strip_prefix("bookmark-math ") {
+                bookmarks.formula(&paragraphs, value).map_err(fail)?;
+            } else if let Some(value) = line.strip_prefix("bookmark ") {
+                let index = paragraphs
+                    .len()
+                    .checked_sub(1)
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("bookmark outside paragraph"))?;
+                bookmarks.heading(index, value).map_err(fail)?;
             } else if let Some(title) = line.strip_prefix("running ") {
                 let p = paragraphs
                     .last_mut()
@@ -709,7 +743,14 @@ impl Scene {
                 if fields.next().is_some() {
                     return Err(fail("extra style arguments"));
                 }
-                let effective = point_fonts.current().map_or(pt, |s| s.size);
+                let design = if let Some(note) = pending_note.as_ref()
+                    && pt == 8.
+                {
+                    note.style.design()
+                } else {
+                    pt
+                };
+                let effective = point_fonts.current().map_or(design, |s| s.size);
                 size = Some(effective);
                 face = if name == "mono" {
                     // Older font bundles and custom body pairs still render
@@ -761,6 +802,7 @@ impl Scene {
             } else if line.starts_with("ref-text ")
                 || line.starts_with("slide-anchor ")
                 || line.starts_with("parent-tag ")
+                || line.starts_with("end-tag ")
                 || line.starts_with("parent-anchor ")
                 || line.starts_with("anchor ")
                 || line.starts_with("work-anchor ")
@@ -942,6 +984,9 @@ impl Scene {
                 paragraphs.push(p);
                 open = false;
             } else if line == "keep" || line == "whole" {
+                if line == "whole" {
+                    bookmarks.whole(&paragraphs)
+                }
                 let p = paragraphs
                     .last_mut()
                     .ok_or_else(|| fail("no block to keep"))?;
@@ -950,7 +995,42 @@ impl Scene {
                 } else {
                     p.keep_whole = true;
                 }
+            } else if let Some(mark) = line.strip_prefix("footnote-start ") {
+                if !open || pending_note.is_some() || link.is_some() {
+                    return Err(fail("footnote outside text, nested or in a link"));
+                }
+                let note = footnote::Pending::start(
+                    &mut paragraphs,
+                    mark,
+                    labels.paragraphs + notes.len(),
+                    spacing,
+                    ink,
+                    roman,
+                    article
+                        .as_ref()
+                        .map_or_else(|| layout.footnotes(), |a| a.footnotes()),
+                )
+                .map_err(fail)?;
+                if let (Some((source, origins)), Some((len, start))) = (&mut mapping, before) {
+                    origins
+                        .record(len - 1, start..note.end(), None, source)
+                        .map_err(|e| fail(&e))?;
+                }
+                pending_note = Some(note);
+                continue;
+            } else if line == "footnote-end" {
+                if !open || link.is_some() {
+                    return Err(fail("incomplete footnote body"));
+                }
+                let note = pending_note
+                    .take()
+                    .ok_or_else(|| fail("unmatched footnote end"))?;
+                notes.push(note.close(&mut paragraphs).map_err(fail)?);
+                continue;
             } else if let Some(spec) = line.strip_prefix("bottom ") {
+                if pending_note.is_some() {
+                    return Err(fail("nested footnote"));
+                }
                 let (pt, mark, text) = references::bottom(spec).map_err(fail)?;
                 let owner = paragraphs.len().saturating_sub(1);
                 let p = paragraphs
@@ -1357,15 +1437,24 @@ impl Scene {
                 (&mut mapping, before, paragraphs.last())
             {
                 let a = if len == paragraphs.len() { start } else { 0 };
+                let paragraph = if pending_note.is_some() {
+                    labels.paragraphs + notes.len()
+                } else {
+                    paragraphs.len() - 1
+                };
                 origins
-                    .record(paragraphs.len() - 1, a..p.byte_len(), literal, source)
+                    .record(paragraph, a..p.byte_len(), literal, source)
                     .map_err(|e| fail(&e))?;
             }
+        }
+        if pending_note.is_some() {
+            return Err("unclosed footnote".into());
         }
         if link.is_some() {
             return Err("unclosed link".into());
         }
         point_fonts.finish()?;
+        bookmarks.finish(&mut paragraphs)?;
         languages.finish()?;
         slides.finish(paragraphs.len())?;
         slides.number(&mut paragraphs, fonts);
@@ -1452,6 +1541,13 @@ impl Scene {
             && book.composition.is_some()
         {
             scene.columns = book.columns;
+        }
+        if let Some(js) = scene
+            .book
+            .as_ref()
+            .and_then(|book| book.composition.as_ref())
+        {
+            js.style_notes(&mut notes);
         }
         paragraphs.extend(notes);
         if fonts.extra {
@@ -1866,6 +1962,31 @@ mod tests {
         assert_eq!(points, [(2000., 0.)]);
         let (standalone, _) = Scene::flow("blank\nparagraph\ninline 0 1000 0 0", &[], 1).unwrap();
         standalone.visit_box(0, |_, _, _, _| panic!("a blank has no ink"));
+    }
+
+    #[test]
+    fn inline_marks_attach_to_utf8_offsets_without_splitting_the_sentence() {
+        let src = concat!(
+            "paragraph\ntext 話\nfootnote-start 2\ntext First.\nfootnote-end\n",
+            "text 題\nfootnote-start 7\nweb-url https://example.org/\ntext Second.\nend-link\nfootnote-end\ntext End."
+        );
+        let (_, p) = Scene::flow(src, &[], 8).unwrap();
+        assert_eq!(p.len(), 3);
+        assert_eq!(p[0].plain_text(), "話2題7End.");
+        assert_eq!(p[1].bottom_at, Some((0, "話".len())));
+        assert_eq!(p[2].bottom_at, Some((0, "話2題".len())));
+        assert_eq!(p[2].plain_text(), "7Second.");
+        for invalid in [
+            "footnote-start 1\nparagraph",
+            "paragraph\nfootnote-start 0\nfootnote-end",
+            "paragraph\nfootnote-start 1\ntext note",
+            "paragraph\nfootnote-end",
+            "paragraph\nfootnote-start 1\nparagraph\ntext body\nfootnote-end",
+            "paragraph\nfootnote-start 1\nfootnote-start 2\nfootnote-end\nfootnote-end",
+            "paragraph\nweb-url https://example.org/\nfootnote-start 1\ntext note\nfootnote-end\nend-link",
+        ] {
+            assert!(Scene::flow(invalid, &[], 8).is_err(), "{invalid}");
+        }
     }
 
     #[test]

@@ -598,6 +598,7 @@ impl PageStyle {
             let origin = origin + block.pane_left();
             let width = block.pane_width().unwrap_or(width);
             if let Some(item) = block.item.as_ref()
+                && !item.label.is_empty()
                 && first.glyphs.start == 0
             {
                 let face = if self.roman { 2 } else { 0 };

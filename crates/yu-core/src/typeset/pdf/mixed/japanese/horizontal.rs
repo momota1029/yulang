@@ -4,6 +4,7 @@
 //! glue, not the font's optional proportional kerning. In particular
 //! type 2 (comma) can shrink before a letter; type 4 (full stop) cannot.
 //! Keep the shared shaper's clusters and legal break points.
+mod identifiers;
 pub(super) mod optimum;
 
 use super::super::{Glyphs, Hyphenation, KrillaGlyph, glue::english, spacing::western, typeset};
@@ -576,7 +577,8 @@ pub(in super::super) fn layout(
     // A Latin-only bibliography item still has a hanging label. In a
     // ragged list, a full word can move to the next line without paying
     // justification or discretionary hyphenation costs.
-    let mut any = p.composition.hanging && p.block.align != Alignment::Justify;
+    let mut any = p.composition.term_end.is_some()
+        || p.composition.hanging && p.block.align != Alignment::Justify;
     let mut fills = vec![];
     let item_start = p
         .slide_format
@@ -651,6 +653,15 @@ pub(in super::super) fn layout(
                     return None;
                 }
                 after.width = f64::from(glue.width) * unit * 0.001;
+                if let Some((end, sep)) = p.composition.term_end
+                    && end == item.text_range.start
+                    && let Some(item) = &p.composition.item
+                {
+                    // jsclasses uses a left-aligned label box. Its natural
+                    // width wins when it is wider than the hanging margin.
+                    after.width =
+                        (f64::from(item.left / scale) - sum.width).max(f64::from(sep / scale));
+                }
                 Other
             }
             Content::Object(obj) => {
@@ -958,6 +969,9 @@ pub(in super::super) fn layout(
                 && p.text[..piece.end].ends_with('-'),
             dash: None,
         });
+    }
+    if article {
+        identifiers::extend(p, g, &mut points, &mut metrics);
     }
     // Both margins and the sheet's outer width were rounded down for
     // the integral placement grid. Use the original measure for breaks.

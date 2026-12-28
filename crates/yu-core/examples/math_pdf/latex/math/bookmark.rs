@@ -1,11 +1,10 @@
 //! A heading needs a text spelling in the PDF outline. Build it from the
 //! same validated atoms as the formula, before any TeX macros are emitted.
+use super::super::super::scene::bookmarks::math;
 use super::Element;
-use unicode_normalization::UnicodeNormalization;
 
 pub(super) fn text(node: Element<'_>) -> String {
-    let mut plain = String::new();
-    append(node, &mut plain);
+    let plain = math::plain(node);
     let mut out = String::new();
     for c in plain.trim().chars() {
         match c {
@@ -21,53 +20,6 @@ pub(super) fn text(node: Element<'_>) -> String {
         }
     }
     out
-}
-
-fn append(node: Element<'_>, out: &mut String) {
-    let kind = node.tag_name().name();
-    if matches!(kind, "mi" | "mn" | "mo" | "mtext") {
-        // The identity of a styled letter survives in the printed branch.
-        // Use base letters in the outline, including Greek capitals.
-        for c in node.text().unwrap_or_default().chars() {
-            match c {
-                '\u{1d400}'..='\u{1d7ff}' => out.extend(std::iter::once(c).nfkc()),
-                '\u{2061}'..='\u{2064}' => (),
-                '∗' => out.push('*'),
-                _ => out.push(c),
-            }
-        }
-        return;
-    }
-    match kind {
-        "mspace" => out.push(' '),
-        "msqrt" => out.push_str("√("),
-        "mroot" => out.push_str("root("),
-        _ => (),
-    }
-    for (i, child) in node.children().filter(|n| n.is_element()).enumerate() {
-        let separator = match (kind, i) {
-            ("msub" | "munder" | "msubsup" | "munderover", 1) => "_",
-            ("msup" | "mover", 1) | ("msubsup" | "munderover", 2) => "^",
-            ("mfrac", 1) => "/",
-            ("mroot", 1) => ",",
-            ("mtr", 1..) => ", ",
-            ("mtable", 1..) => "; ",
-            _ => "",
-        };
-        out.push_str(separator);
-        let group = (kind == "mfrac" || separator == "_" || separator == "^")
-            && child.children().filter(|n| n.is_element()).nth(1).is_some();
-        if group {
-            out.push('(')
-        }
-        append(child, out);
-        if group {
-            out.push(')')
-        }
-    }
-    if matches!(kind, "msqrt" | "mroot") {
-        out.push(')')
-    }
 }
 
 #[test]

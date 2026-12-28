@@ -192,6 +192,32 @@ impl PageStyle {
                 first + (self.height - occupied).max(0.) / 3.0001
             }
             Part if !p.composition.number.is_empty() => self.top_skip + self.part_number_gap(),
+            Section | Subsection | SmallSection
+                if self.xe == 0 && p.composition.heading_style.is_some() =>
+            {
+                // A preceding heading leaves \@nobreak set, even if the
+                // following \needspace caused the break. In that case
+                // \@startsection omits its null box and before-skip.
+                if r.paragraph > 0
+                    && !p.composition.new_page
+                    && matches!(
+                        ps[r.paragraph - 1].composition.role,
+                        Section | Subsection | SmallSection
+                    )
+                {
+                    self.top_skip
+                } else {
+                    let style = p.composition.heading_style.unwrap();
+                    let pitch = p
+                        .line_pitch
+                        .map_or(self.leading, |n| n.get() as f32 / 1000.);
+                    self.top_skip
+                        + f32::from(style.above) * 0.000430556 * em
+                        + p.composition.parskip
+                        + pitch
+                        - self.leading
+                }
+            }
             Section if self.columns => self.top_skip + 0.6 * self.cv,
             Subsection | SmallSection if self.columns => self.top_skip,
             Section | Subsection | SmallSection
@@ -313,6 +339,15 @@ impl PageStyle {
             if role == LongCaption && rest.last().is_none_or(|prev| prev.paragraph != r.paragraph) {
                 let strut = u64::from(p.line_pitch.map_or(1, NonZeroU32::get));
                 r.up = r.up.max(strut * 7 / 10);
+            }
+            if (p.composition.listing_line.is_some() || p.composition.listing_title == Some(false))
+                && !r.table.as_ref().is_some_and(|t| t.parallel.is_some())
+            {
+                // The listings line strut has the same 7:3 split as the
+                // caption package. The class's small caption uses ink.
+                let pitch = u64::from(p.line_pitch.map_or(1, NonZeroU32::get));
+                r.up = r.up.max(pitch * 7 / 10);
+                r.down = r.down.max(pitch * 3 / 10);
             }
             if r.up + r.down > capacity {
                 return Err(typeset::Error::NoPagination.into());
@@ -547,7 +582,9 @@ impl PageStyle {
                 }
                 if matches!(role, Section | Subsection | SmallSection) {
                     if !matches!(before, Part | Section | Subsection | SmallSection) {
-                        v += if !self.columns {
+                        v += if let Some(style) = p.composition.heading_style {
+                            f32::from(style.above) * 0.000430556 * em
+                        } else if !self.columns {
                             self.cv
                         } else if role == Section {
                             0.6 * self.cv
@@ -569,11 +606,17 @@ impl PageStyle {
                     }
                 }
                 if self.columns {
-                    if before == Section {
+                    if let Some(style) = ps[prev.paragraph].composition.heading_style {
+                        v += f32::from(style.below) * 0.000430556 * em;
+                    } else if before == Section {
                         v += 0.4 * self.cv;
                     }
                 } else {
-                    if matches!(before, Section | Subsection) && p.composition.contents.is_none() {
+                    if let Some(style) = ps[prev.paragraph].composition.heading_style {
+                        v += f32::from(style.below) * 0.000430556 * em;
+                    } else if matches!(before, Section | Subsection)
+                        && p.composition.contents.is_none()
+                    {
                         v += 0.5 * self.cv;
                     }
                     if p.composition.runin && !matches!(before, Section | Subsection | SmallSection)
@@ -767,28 +810,48 @@ impl PageStyle {
                     }
                 }
                 let prior = &ps[prev.paragraph].composition;
+                // jsclasses resets the first-level list skips in \small
+                // and \footnotesize. The enclosing paragraph contributes
+                // its parskip once at each end. Within the list, parsep
+                // replaces that parskip. Honor explicit enumitem lengths.
+                let list_top = |block: &super::BlockStyle| {
+                    if self.xe == 0
+                        && (matches!(block.size, 8 | 9)
+                            || block
+                                .sequence
+                                .is_some_and(|s| s.outer > 0. || s.outer_default != 0))
+                    {
+                        0.
+                    } else {
+                        topsep
+                    }
+                };
                 if let Some(seq) = p.composition.sequence {
                     if let Some(item) = p.composition.item.as_ref() {
                         if item.first {
-                            v = v.max(seq.group.top(item.em, topsep) + parskip);
+                            v = v.max(seq.group.top(item.em, list_top(&p.composition)) + parskip);
                         } else {
                             // The preceding display already contributed
                             // its below-display skip, even at an item end.
+                            if self.xe == 0 && before == Entry {
+                                v = (v - parskip).max(0.);
+                            }
                             v = v.max(item.sep + if seq.group.compact { 0. } else { parsep });
                         }
                     }
                 } else if let Some(seq) = prior.sequence {
                     if seq.last && !p.composition.qed_row {
-                        v = v.max(seq.group.top(self.em, topsep) + parskip);
+                        let em = prior.item.as_ref().map_or(self.em, |it| it.em);
+                        v = v.max(seq.group.top(em, list_top(prior)) + parskip);
                     }
                 } else if let Some(item) = p.composition.item.as_ref() {
                     v = if item.first && before != Statement {
-                        topsep + parskip
+                        list_top(&p.composition) + parskip
                     } else {
                         item.sep + parsep
                     };
                 } else if before == Entry && !p.composition.qed_row {
-                    v = v.max(topsep + parskip);
+                    v = v.max(list_top(prior) + parskip);
                 }
                 // amsthm ends a trivlist. The following ordinary
                 // paragraph contributes a new parskip. Consecutive
@@ -805,6 +868,11 @@ impl PageStyle {
                     } else {
                         step = if extent > pitch { clearance } else { pitch };
                         v = parskip;
+                        if ps[prev.paragraph].composition.listing_line.is_some()
+                            && prev.table.as_ref().is_none_or(|t| t.parallel.is_none())
+                        {
+                            v += 6. * PT;
+                        }
                     }
                 } else if role == Node && r.table.is_some() {
                     let heading = matches!(before, Section | Subsection | SmallSection);
@@ -918,12 +986,69 @@ impl PageStyle {
                     if after_float && before == Caption {
                         v += 0.5 * em;
                     }
+                } else if self.xe == 0
+                    && p.composition.float_end
+                    && !p.composition.centered
+                    && before == Center
+                    && role == Body
+                {
+                    // A plain explanatory paragraph inside the same
+                    // figure inherits \@parboxrestore's zero parskip.
+                    // \centering here is a declaration, not a center list.
+                    v = 0.;
                 } else if after_float {
                     step = prev.down + pitch.saturating_sub(pre_float_depth).max(r.up);
                     v = 1.2 * em + parskip + if before == Caption { 0.5 * em } else { 0. };
                     if matches!(role, Section | Subsection | SmallSection) {
                         v += self.cv;
+                    } else if self.xe == 0 && p.composition.runin {
+                        step = prev.down + pitch.max(r.up);
+                        v += self.cv * 0.5 + self.runin_parskip(p);
                     }
+                }
+                if r.table.as_ref().is_none_or(|t| t.parallel.is_none()) {
+                    if p.composition.listing_line == Some(false)
+                        && ps[prev.paragraph].composition.listing_line.is_some()
+                    {
+                        // Consecutive line struts fit exactly. TeX only
+                        // inserts lineskip when their sum exceeds the pitch.
+                        step = if extent > pitch { clearance } else { pitch };
+                    } else if p.composition.listing_line == Some(true)
+                        && ps[prev.paragraph].composition.listing_title.is_some()
+                    {
+                        step = if extent > pitch { clearance } else { pitch };
+                        v = 3. * PT;
+                    } else if p.composition.listing_title.is_some() {
+                        v = 9. * PT + parskip;
+                    }
+                }
+                // listings builds its top rule on a separate line and
+                // backs up by one pitch minus the rule box. The following
+                // strut is joined with zero interline glue. In a minipage
+                // there is no preceding baseline inside the box.
+                let margin = mp(3.4 * PT);
+                if p.composition.listing_line == Some(true)
+                    && super::super::callout::listing_rules(p).0
+                {
+                    if r.table.as_ref().is_some_and(|t| t.parallel.is_some()) {
+                        v += (2 * margin) as f32 / 1000. + table_line - pitch as f32 / 1000.;
+                    } else {
+                        step = r.up + margin + mp(table_line);
+                    }
+                }
+                // The bottom rule starts at the last strut's depth with
+                // \nointerlineskip. Its own depth replaces \prevdepth
+                // when measuring the paragraph that follows.
+                if ps[prev.paragraph].composition.listing_line.is_some()
+                    && prev.table.as_ref().is_none_or(|t| t.parallel.is_none())
+                    && super::super::callout::listing_rules(&ps[prev.paragraph]).1
+                {
+                    step = prev.down
+                        + if r.up + margin > pitch {
+                            r.up + margin + mp(table_line)
+                        } else {
+                            pitch
+                        };
                 }
                 let glue = p.composition.gap as f32 / 1000. + v;
                 // Explicit negative space may eat interline glue only.
@@ -942,6 +1067,17 @@ impl PageStyle {
         } else {
             self.table_skip
         }
+    }
+
+    pub(super) fn reservation(&self, prev: &Row, next: &Row, ps: &[Paragraph]) -> u64 {
+        if prev.paragraph == next.paragraph {
+            return 0;
+        }
+        let block = &ps[next.paragraph].composition;
+        if block.need_lines == 0 {
+            return 0;
+        }
+        mp(self.body_pitch(block.size) * f32::from(block.need_lines))
     }
 
     pub(in super::super) fn paginate(
@@ -977,7 +1113,7 @@ impl PageStyle {
                     first
                         + (r.baseline - a.baseline)
                         + (r.down - pending_depth(r))
-                        + (r.extra - super::super::cuts::prefix(rows, start))
+                        + super::super::cuts::insertion(rows, start, r)
                 };
                 // Prefer the author's explicit break. When it misses by a
                 // small amount, shrink inter-block glue before considering
@@ -1058,45 +1194,54 @@ impl PageStyle {
                                 u64::from(ps[r.paragraph].line_pitch.map_or(1, NonZeroU32::get));
                             let space = (r.baseline - prev.baseline)
                                 .saturating_sub(pitch.max(prev.down + r.up + mp(0.1 * em)));
-                            let (plus, minus) = if let Some(line) =
-                                ps[r.paragraph].composition.contents
-                            {
-                                // The primary entries use one jsc@mpt, the
-                                // dotted lines use a fifth of that amount.
-                                (if line.primary { 0.1 * em } else { 0.02 * em }, 0.)
-                            } else if (a == Display) != (b == Display) {
-                                self.display_flex.unwrap_or((0.3 * em, 0.4 * em))
-                            } else if matches!(a, Section | Subsection | SmallSection) {
-                                // The terminating proof skip is before
-                                // the heading's null box. Both can stretch.
-                                let proof = ps[r.paragraph].composition.after_proof.unwrap_or(0);
-                                (0.06 * self.zw + proof as f32 / 1000., 0.024 * self.zw)
-                            } else if matches!(b, Section | Subsection | SmallSection) {
-                                (0.036 * self.zw, 0.)
-                            } else if ps[r.paragraph].composition.runin
-                                && r.paragraph != prev.paragraph
-                                && !self.columns
-                            {
-                                // The run-in skip has +0.5 Cdp and -0.2 Cdp.
-                                (0.06 * self.zw, 0.024 * self.zw)
-                            } else if let Some(skip) = ps[r.paragraph]
-                                .composition
-                                .proof
-                                .or(ps[r.paragraph].composition.after_proof)
-                            {
-                                // addvspace cancels the smaller skip, including its
-                                // stretch. A theorem's fixed topsep usually wins.
-                                let c = &ps[r.paragraph].composition;
-                                if (c.after_statement || a == Statement && c.proof.is_none())
-                                    && skip as u64 <= mp(c.theorem_skip(self.em, self.cv * 0.5))
+                            let (plus, minus) =
+                                if let Some(line) = ps[r.paragraph].composition.contents {
+                                    // The primary entries use one jsc@mpt, the
+                                    // dotted lines use a fifth of that amount.
+                                    (if line.primary { 0.1 * em } else { 0.02 * em }, 0.)
+                                } else if (a == Display) != (b == Display) {
+                                    self.display_flex.unwrap_or((0.3 * em, 0.4 * em))
+                                } else if matches!(a, Section | Subsection | SmallSection) {
+                                    // The terminating proof skip is before
+                                    // the heading's null box. Both can stretch.
+                                    let proof = ps[r.paragraph].composition.after_proof.unwrap_or(0)
+                                        as f32
+                                        / 1000.;
+                                    if let Some(style) = ps[r.paragraph].composition.heading_style {
+                                        let ex = 0.000430556 * em;
+                                        (
+                                            f32::from(style.stretch) * ex + proof,
+                                            f32::from(style.shrink) * ex,
+                                        )
+                                    } else {
+                                        (0.06 * self.zw + proof, 0.024 * self.zw)
+                                    }
+                                } else if matches!(b, Section | Subsection | SmallSection) {
+                                    (0.036 * self.zw, 0.)
+                                } else if ps[r.paragraph].composition.runin
+                                    && r.paragraph != prev.paragraph
+                                    && !self.columns
                                 {
-                                    (0., 0.)
+                                    // The run-in skip has +0.5 Cdp and -0.2 Cdp.
+                                    (0.06 * self.zw, 0.024 * self.zw)
+                                } else if let Some(skip) = ps[r.paragraph]
+                                    .composition
+                                    .proof
+                                    .or(ps[r.paragraph].composition.after_proof)
+                                {
+                                    // addvspace cancels the smaller skip, including its
+                                    // stretch. A theorem's fixed topsep usually wins.
+                                    let c = &ps[r.paragraph].composition;
+                                    if (c.after_statement || a == Statement && c.proof.is_none())
+                                        && skip as u64 <= mp(c.theorem_skip(self.em, self.cv * 0.5))
+                                    {
+                                        (0., 0.)
+                                    } else {
+                                        (skip as f32 / 1000., 0.)
+                                    }
                                 } else {
-                                    (skip as f32 / 1000., 0.)
-                                }
-                            } else {
-                                (0., 0.)
-                            };
+                                    (0., 0.)
+                                };
                             // \LTpre and \LTpost are each 12pt plus 4pt
                             // minus 4pt. Count the boundary only once,
                             // regardless of the number of cells in a row.
@@ -1113,6 +1258,46 @@ impl PageStyle {
                             };
                             stretch += mp(plus + table);
                             skip = space.min(mp(minus + table));
+                        }
+                        if prev.paragraph != r.paragraph
+                            && !r.table.as_ref().is_some_and(|t| t.continuation)
+                            && ps[r.paragraph].composition.skip_flex != 0
+                        {
+                            let available = (r.baseline - prev.baseline).saturating_sub(extent);
+                            let extra = u64::from(ps[r.paragraph].composition.skip_flex);
+                            stretch += extra;
+                            skip = (skip + extra).min(available);
+                        }
+                        if self.xe == 0
+                            && !self.custom
+                            && prev.paragraph != r.paragraph
+                            && !r.table.as_ref().is_some_and(|t| t.continuation)
+                        {
+                            let before = &ps[prev.paragraph].composition;
+                            let after = &ps[r.paragraph].composition;
+                            // \intextsep is 12pt plus/minus 2pt. listings
+                            // uses \medskipamount outside the code itself.
+                            let float =
+                                usize::from(after.float_start) + usize::from(before.float_end);
+                            let listing = (after.listing_line == Some(true)
+                                && before.listing_title.is_none())
+                                || after.listing_title.is_some()
+                                || (before.listing_line.is_some()
+                                    && after.listing_line != Some(false));
+                            let extra = mp(float as f32 * self.table_skip / 6.
+                                + if listing
+                                    && r.table.as_ref().is_none_or(|t| t.parallel.is_none())
+                                    && prev.table.as_ref().is_none_or(|t| t.parallel.is_none())
+                                {
+                                    2. * PT
+                                } else {
+                                    0.
+                                });
+                            if extra != 0 {
+                                let available = (r.baseline - prev.baseline).saturating_sub(extent);
+                                stretch += extra;
+                                skip = (skip + extra).min(available);
+                            }
                         }
                     }
                     spare.push(skip);
@@ -1132,6 +1317,43 @@ impl PageStyle {
                         break_depth = 0;
                         break;
                     }
+                    // Test the remaining height before adding the next
+                    // heading or listing. A request on a fresh sheet never
+                    // creates an empty page, even if it exceeds the sheet.
+                    let request = self.reservation(&rows[at], &rows[end], ps);
+                    if request != 0 {
+                        let room = capacity.saturating_sub(used(end));
+                        let exact = ps[rows[end].paragraph].composition.exact_lines;
+                        // An exact reservation compares with the page goal.
+                        // An elastic reservation can also use the shrink
+                        // available in preceding inter-paragraph glue.
+                        if request > room + if exact { 0 } else { elastic } {
+                            last = end;
+                            break_depth = 0;
+                            break;
+                        }
+                        // \needspace temporarily adds the requested
+                        // stretch at its -100 penalty, then cancels it
+                        // immediately. Even when all the requested lines
+                        // fit, this break may beat an underfull page later
+                        // in the same paragraph. It is legal immediately
+                        // after another heading. \Needspace uses a direct
+                        // comparison and contributes no such stretch.
+                        if !exact && !(self.xe == 0 && self.custom) {
+                            let cost = page_cost(
+                                used(end),
+                                capacity,
+                                stretch.saturating_add(request),
+                                elastic,
+                                -100,
+                            );
+                            if cost < 100000 && cost <= best {
+                                last = end;
+                                best = cost;
+                                break_depth = 0;
+                            }
+                        }
+                    }
                     if self.xe == 0
                         && !self.custom
                         && let Some(t) = rows[end].table.as_ref().filter(|t| t.opening_height > 0)
@@ -1139,7 +1361,7 @@ impl PageStyle {
                     {
                         let top = (first
                             + (rows[end].baseline - a.baseline)
-                            + (rows[end].extra - super::super::cuts::prefix(rows, start)))
+                            + super::super::cuts::insertion(rows, start, &rows[end]))
                         .saturating_sub(rows[end].up);
                         if top + t.opening_height > capacity {
                             if top < capacity {
@@ -1287,7 +1509,7 @@ impl PageStyle {
                         + (end.baseline - a.baseline)
                         + end.down
                         + ps[end.paragraph].composition.bottom_gap
-                        + (end.extra - super::super::cuts::prefix(rows, start));
+                        + super::super::cuts::insertion(rows, start, end);
                     let rest = capacity.saturating_sub(occupied);
                     let mut n = 0u64;
                     if ps[rows[start].paragraph].composition.fill_before {

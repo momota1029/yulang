@@ -64,12 +64,22 @@ pub(super) fn place(
         }
         let prior = rows[r].extra;
         let part = &mut rows[ranges[i].clone()];
-        chain(part, height, leading, gap)?;
+        let marked = paragraphs[i].marks.as_ref().and_then(|m| m.body);
+        chain(
+            part,
+            height,
+            leading,
+            if marked.is_some() { 0 } else { gap },
+        )?;
         let first = &part[0];
         let last = part.last().ok_or(Error::Geometry)?;
         let mut space = first.before.max(u64::from(gap));
         let mut depth = last.down;
-        if let Some(initial) = paragraphs[i].article_note {
+        if let Some(style) = marked {
+            let (up, down) = style.strut();
+            space = up.saturating_sub(first.up);
+            depth = depth.max(down);
+        } else if let Some(initial) = paragraphs[i].article_note {
             // 7pt before the rule, 11pt below it, then one footnote
             // baseline per credit. A tall formula still clears its neighbour.
             let skip = if initial { 18_330u64 } else { 9_963 };
@@ -80,7 +90,22 @@ pub(super) fn place(
         let extent = space + first.up + last.baseline + depth;
         let shift = prior + space + first.up;
         rows[r].extra = rows[r].extra.checked_add(extent).ok_or(Error::Overflow)?;
+        if let Some(style) = marked {
+            rows[r].note_rule = (
+                u32::try_from(r + 1).map_err(|_| Error::Overflow)?,
+                style.skip(),
+            );
+        }
         attached[r].push((i, shift));
+    }
+    if !attached.is_empty() {
+        let mut last = (0, 0);
+        for row in &mut rows[..n] {
+            if row.note_rule.0 != 0 {
+                last = row.note_rule
+            }
+            row.note_rule = last;
+        }
     }
     let mut glue = ams::Skips::default();
     if paragraphs[..body].iter().any(|p| p.multicol.is_some()) {
@@ -108,7 +133,27 @@ pub(super) fn place(
             display_skips(paragraphs, shaped, ranges, &mut rows[..n], body, leading);
             glue = ams::Skips::measure(paragraphs, &mut rows[..n], leading);
         }
-        let layout = with_starts(&mut rows[..n], lengths, metrics, book.style, &starts, &glue)?;
+        let requests: Vec<_> = paragraphs[..body]
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|(i, p)| p.composition.need_lines != 0 && !rows[ranges[*i].start].locked)
+            .map(|(i, p)| {
+                (
+                    ranges[i].start,
+                    u64::from(p.composition.need_lines) * u64::from(leading.get()),
+                )
+            })
+            .collect();
+        let layout = with_starts(
+            &mut rows[..n],
+            lengths,
+            metrics,
+            book.style,
+            &starts,
+            &requests,
+            &glue,
+        )?;
         let mut end = 0;
         layout
             .lines
@@ -176,7 +221,7 @@ pub(super) fn place(
         }
         if !glue.is_empty() {
             let forced = b == n || paragraphs[rows[b].paragraph].composition.starts_page();
-            let bottom = region.bottom - (rows[b - 1].extra - prefix(rows, a));
+            let bottom = region.bottom - insertion(rows, a, &rows[b - 1]);
             glue.fit(&mut rows[a..b], a, bottom - y, forced);
         }
         for row in &mut rows[a..b] {
@@ -204,7 +249,18 @@ pub(super) fn place(
             out.extend_from_slice(&rows[a..b]);
         }
         if !attached.is_empty() {
-            let top = region.bottom - (rows[b - 1].extra - prefix(rows, a));
+            let depth = if region.bottom == u64::from(height.get()) {
+                attached[a..b]
+                    .iter()
+                    .rev()
+                    .find_map(|v| v.last())
+                    .and_then(|&(i, _)| paragraphs[i].marks.as_ref()?.body)
+                    .map_or(0, |style| style.final_depth())
+                    .min((book.bottom.max(0.) * 1000.) as u64)
+            } else {
+                0
+            };
+            let top = region.bottom + depth - (rows[b - 1].extra - prefix(rows, a));
             for (r, notes) in attached.iter().enumerate().take(b).skip(a) {
                 let offset = top + (prefix(rows, r) - prefix(rows, a));
                 for &(i, shift) in notes {
@@ -290,6 +346,14 @@ fn display_skips(
     }
 }
 
+// A rule and \skip\footins belong to the first marked note of a
+// column. Test the last mark's row to charge this only once, even
+// when the page builder considers a different starting line.
+pub(super) fn insertion(rows: &[Row], i: usize, last: &Row) -> u64 {
+    let (at, skip) = last.note_rule;
+    last.extra - prefix(rows, i) + if at as usize > i { u64::from(skip) } else { 0 }
+}
+
 pub(super) fn prefix(rows: &[Row], i: usize) -> u64 {
     if i == 0 { 0 } else { rows[i - 1].extra }
 }
@@ -356,6 +420,7 @@ pub(super) fn pages(
         },
         style,
         &[],
+        &[],
         &ams::Skips::default(),
     )
 }
@@ -368,6 +433,7 @@ fn with_starts(
     metrics: Metrics,
     style: PageStyle,
     starts: &[usize],
+    requests: &[(usize, u64)],
     glue: &ams::Skips,
 ) -> Result<pagination::Layout, Error> {
     let Metrics {
@@ -398,11 +464,32 @@ fn with_starts(
             .as_ref()
             .and_then(|cell| cell.repeat)
             .map_or(0, |h| h.height);
-        let used = top_skip(a, style, leading)
-            + (b.baseline - a.baseline)
-            + b.down
-            + (b.extra - prefix(rows, i))
-            + repeat;
+        let height_to = |b: &Row| {
+            top_skip(a, style, leading)
+                + (b.baseline - a.baseline)
+                + b.down
+                + insertion(rows, i, b)
+                + repeat
+        };
+        let used = height_to(b);
+        // Only a reservation strictly inside this candidate can rule it
+        // out. The requested block may always begin a fresh page. Honor a
+        // conditional cut at the end like an explicit one in the cost model.
+        let mut forced = next == Some(j);
+        if !requests.is_empty() {
+            let first = requests.partition_point(|&(at, _)| at <= i);
+            for &(at, room) in &requests[first..] {
+                if at > j {
+                    break;
+                }
+                if height_to(&rows[at - 1]).saturating_add(room) > u64::from(height.get()) {
+                    if at < j {
+                        return u64::MAX;
+                    }
+                    forced = true;
+                }
+            }
+        }
         // An AMS article ends with infinitely stretchable vertical space.
         // This absorbs the last page's slack only after the actual text
         // and its footnotes have been measured. Never hide an overflow.
@@ -412,9 +499,9 @@ fn with_starts(
                 j,
                 used,
                 u64::from(height.get()),
-                next == Some(j) || j == rows.len(),
+                forced || j == rows.len(),
             )
-        } else if next == Some(j) || style == PageStyle::AmsArticle && j == rows.len() {
+        } else if forced || style == PageStyle::AmsArticle && j == rows.len() {
             used.max(u64::from(height.get()))
         } else {
             used

@@ -42,6 +42,7 @@ enum Draw {
 
 #[derive(Default)]
 pub struct Pages {
+    pub outline: Option<krilla::outline::Outline>,
     pub slide_pages: Vec<Range<usize>>,
     pub display_sizes: std::collections::BTreeMap<usize, f32>,
     pub slide_lines: std::collections::BTreeMap<usize, Vec<mixed::SlideLine>>,
@@ -91,6 +92,9 @@ impl Pages {
         fonts: &[Data],
     ) -> Result<Vec<u8>, Error> {
         target.prepare(fonts)?;
+        if let Some(outline) = &self.outline {
+            target.bookmarks(outline.clone());
+        }
         for (i, (settings, start)) in self.starts.iter().enumerate() {
             let end = self.starts.get(i + 1).map_or(self.commands.len(), |p| p.1);
             target.page(i, settings, |page| {

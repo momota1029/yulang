@@ -2217,9 +2217,9 @@ price = "$7", "\example{}"
         r"\begin{proof}[Derivation]",
         r"\end{proof}",
         r"\xmapsto[{i}]{y}",
-        r"\includegraphics[width=0.600000\linewidth,keepaspectratio]{sample.png}",
+        r"\includegraphics[width=0.6\linewidth,keepaspectratio]{sample.png}",
         r"\captionof{figure}{A figure.}\label{fig}",
-        r"\begin{lstlisting}[language=Python,numbers=left,firstnumber=12,xleftmargin=3em]",
+        r"\begin{lstlisting}[language=Python,numbers=left,firstnumber=12]",
         r#"price = "$7", "\example{}""#,
         r"\end{lstlisting}",
     ] {

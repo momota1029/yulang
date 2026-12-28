@@ -77,7 +77,7 @@ pub list_item(info: {depth:int, kind:str, number:int, first:bool}, body: _ -> [t
 // A display or a second paragraph can interrupt a Markdown list. Keep
 // one editable sequence and count its own items, including after edits.
 our list_group(label: str, start: int, margin: float, spacing: float, compact: bool, around: float, d: _ -> [typography] rows) =
-    if not (label == any ["bullet","decimal","ams","(i)","(I)","(a)","(A)","(1)","1.","1)","a.","A."]):
+    if not (label == any ["bullet","description","decimal","ams","(i)","(I)","(a)","(A)","(1)","1.","1)","a.","A."]):
         builtin::abort "unsupported list label"
     if start < 1 or start > 100000 or margin < 0.0 or margin > 50.0 or spacing < (-1.0) or spacing > 50.0:
         builtin::abort "invalid list settings"
@@ -90,7 +90,7 @@ our list_group(label: str, start: int, margin: float, spacing: float, compact: b
     for p in body.items:
         if is_list_item p.kind and not (p.target.family == "sequence"):
             my kind = if $n == start: "list-start" else: "list-item"
-            my marker = if label == "bullet": "-" else: ($n).show
+            my marker = if label == "bullet" or label == "description": "-" else: ($n).show
             my target = cite "sequence" label
             &parts = $parts + [span {font:p.font,kind:kind,content:"0 "+marker,target:target}]
             &n = $n+1
@@ -101,6 +101,19 @@ pub numbered_list({label = "decimal", start=1, margin=0.0, spacing=(-1.0), compa
     list_group label start margin spacing compact around d
 pub bullet_list({margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =
     list_group "bullet" 1 margin spacing compact around d
+pub description_list({margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =
+    list_group "description" 1 margin spacing compact around d
+// A term belongs to the item and may contain a formula. An item without
+// a term has the same margin and vertical spacing, with no marker.
+pub term(d: _ -> [typography] phrase) =
+    my title = d(paper {site:"",})
+    if editor_latex:
+        my edge kind = span {font:standard,kind,content:"",target:cite "" ""}
+        phrase {items:[edge "term-start"] + title.items + [edge "term-end"],}
+    else:
+        my end = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "description-title"}
+        my gap = span {font:current(),kind:"glue",content:"1000 0 0 1 0 0 1",target:cite "runin-gap" ""}
+        phrase {items:(with_body(title,1)).items + [end,gap],}
 pub note text = bottom_text note_size "＊" text
 // An empty sample leaves the width to the print layout.
 pub contents {page_number_sample = "", depth = 0} () =

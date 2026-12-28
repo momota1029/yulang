@@ -27,6 +27,7 @@ pub struct Object {
 pub mod book;
 mod cache;
 pub mod callout;
+pub mod footnotes;
 pub mod japanese;
 pub mod measurement;
 pub mod multicol;
@@ -43,6 +44,7 @@ pub use glue::Leader;
 pub use glue::{Flex, Glue};
 pub(super) mod output;
 pub use output::{BookTarget, DiagramPath, Page, SlideCell, SlideLayer, SlideLine, SlideTable};
+mod bookmarks;
 mod deferred;
 mod outline;
 pub use deferred::{Deferred, Labels};
@@ -198,6 +200,7 @@ struct OutlineLinks {
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Paragraph {
+    bookmark: Option<Box<bookmarks::Bookmark>>,
     outline_links: Option<OutlineLinks>,
     callouts: Vec<callout::Layer>,
     multicol: Option<multicol::Column>,
@@ -209,6 +212,7 @@ pub struct Paragraph {
     article_title: bool,
     // None for body and ordinary marked footnotes, true at the first credit.
     article_note: Option<bool>,
+    marks: Option<Box<footnotes::Marks>>,
     text: String,
     item: Option<Box<list::Item>>,
     runs: Vec<Run>,
@@ -571,6 +575,8 @@ struct Row {
     area: Option<(f32, u32)>,
     locked: bool,
     extra: u64,
+    // Prefix through this line, (last footnote row + 1, insertion skip).
+    note_rule: (u32, u32),
 }
 
 mod columns;
@@ -1192,6 +1198,9 @@ pub fn layout_book_deferred<T: BookTarget>(
         Some(flow) => flow.pages[index].clone(),
         None => index..index + 1,
     };
+    if let Some(outline) = bookmarks::build(paragraphs, &destinations, physical) {
+        target.bookmarks(outline);
+    }
     for (index, count) in layout.into_iter().enumerate() {
         // Slide margins denote fixed left and right edges, even for furniture.
         let origin = if slides.is_some() {
@@ -1245,7 +1254,12 @@ pub fn layout_book_deferred<T: BookTarget>(
                             .pane_width()
                             .unwrap_or(units as f32 * geo.scale);
                         let top = if row.area.is_some() { 0. } else { s.margin_y };
-                        (left(index, row), top, width)
+                        (
+                            left(index, row),
+                            top,
+                            width,
+                            row.glyphs.end == shaped[row.paragraph].glyphs.items.len(),
+                        )
                     },
                 )?;
             }
@@ -1333,6 +1347,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                 }
                 .paint(canvas, em, &geo, text, &shapers[0].label(text)?)?;
             }
+            let mut ruled = [false; 2];
             for (line, row) in lines.iter().enumerate() {
                 let p = &paragraphs[row.paragraph];
                 if p.slide.as_ref().is_some_and(|slide| slide.step > step)
@@ -1486,10 +1501,15 @@ pub fn layout_book_deferred<T: BookTarget>(
                         },
                     );
                 }
-                if p.article_note == Some(true) && row.glyphs.start == 0 {
-                    // A 5pc separator precedes the first footnote by 11.5pt.
-                    let pt = 72. / 72.27;
-                    canvas.rule(left(index, row), y - 11.7 * pt, 60. * pt, 0.4 * pt, [0; 3])?;
+                if row.glyphs.start == 0
+                    && !ruled[usize::from(row.right)]
+                    && let Some(note) = p.marks.as_ref().and_then(|m| m.body).or_else(|| {
+                        (p.article_note == Some(true)).then(|| footnotes::Style::ams(10))
+                    })
+                {
+                    let (above, width, weight) = note.rule(geo.width.get() as f32 * geo.scale);
+                    canvas.rule(left(index, row), y - above, width, weight, [0; 3])?;
+                    ruled[usize::from(row.right)] = true;
                 }
                 p.composition
                     .draw_lines(canvas, row, runs, x, edge, s.size)?;
@@ -1670,6 +1690,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                 }
                 if row.glyphs.start == 0
                     && let Some(mark) = marker(row.paragraph)
+                    && !mark.glyphs.is_empty()
                 {
                     let x = origin + mark.left as f32 * geo.scale;
                     canvas.text(
@@ -1888,6 +1909,7 @@ mod tests {
             area: None,
             locked: false,
             extra: 0,
+            note_rule: (0, 0),
         }
     }
 
@@ -1971,6 +1993,24 @@ mod tests {
         rows[0].paragraph = 1;
         let plan = columns::plan(&mut rows, metrics, 1, 2).unwrap();
         assert!(plan[1].new_page && plan[1].end == 4);
+    }
+
+    #[test]
+    fn footnote_rule_belongs_to_the_column_containing_the_first_marker() {
+        let mut rows = vec![row(4, 2); 5];
+        for (r, (total, at)) in rows
+            .iter_mut()
+            .zip([(0, 0), (11, 2), (11, 2), (22, 4), (22, 4)])
+        {
+            r.extra = total;
+            r.note_rule = (at, 9);
+        }
+        assert_eq!(cuts::insertion(&rows, 0, &rows[0]), 0);
+        assert_eq!(cuts::insertion(&rows, 0, &rows[1]), 20);
+        assert_eq!(cuts::insertion(&rows, 0, &rows[4]), 31);
+        assert_eq!(cuts::insertion(&rows, 2, &rows[2]), 0);
+        assert_eq!(cuts::insertion(&rows, 2, &rows[4]), 20);
+        assert_eq!(cuts::insertion(&rows, 4, &rows[4]), 0);
     }
 
     #[test]

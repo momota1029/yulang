@@ -25,6 +25,7 @@ pub struct SlideFonts {
     pub italic: Option<usize>,
     pub sans_oblique: Option<usize>,
     pub termes: Option<usize>,
+    pub tiny_roman: Option<usize>,
     pub mono: Option<super::super::Typewriter>,
 }
 #[derive(Clone, Copy, PartialEq)]

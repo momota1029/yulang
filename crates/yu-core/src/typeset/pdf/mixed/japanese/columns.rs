@@ -2,7 +2,7 @@
 //! and each chapter opening. Both columns on the same page then start
 //! at the bottom of that box. Keep the natural baseline chain from
 //! vertical.rs and reset topskip independently in each column.
-use super::super::{columns::Region, cuts::prefix, typeset};
+use super::super::{columns::Region, cuts::insertion, typeset};
 use super::{Error, PageStyle, Paragraph, Role, Row};
 
 impl PageStyle {
@@ -58,17 +58,17 @@ impl PageStyle {
                 } else {
                     r.down.saturating_sub((self.top_skip * 500.) as u64)
                 };
-                let used = top
-                    + up
-                    + (r.baseline - first.baseline)
-                    + depth
-                    + (r.extra - prefix(rows, start));
+                let used =
+                    top + up + (r.baseline - first.baseline) + depth + insertion(rows, start, r);
                 if used > height {
                     break;
                 }
                 if idx + 1 == stop || !rows[idx + 1].locked {
                     end = idx + 1;
                     bottom = used;
+                    if end < stop && !span && self.reservation(r, &rows[end], ps) > height - used {
+                        break;
+                    }
                 }
             }
             if end == start {

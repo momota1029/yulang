@@ -136,6 +136,10 @@ impl<'a> Article<'a> {
         (self.normal - 2) as f32 * PT
     }
 
+    pub(super) fn footnotes(&self) -> yu_core::typeset::pdf::mixed::footnotes::Style {
+        yu_core::typeset::pdf::mixed::footnotes::Style::ams(self.normal)
+    }
+
     fn notes_pitch(&self) -> u32 {
         let pitch = match self.normal {
             8 => 7,

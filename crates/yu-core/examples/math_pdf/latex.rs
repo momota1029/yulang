@@ -21,7 +21,7 @@ mod panels;
 mod structured;
 mod text;
 use self::text::{escape, key};
-use super::scene::{graphic::Dimensions, language};
+use super::scene::{bookmarks, graphic::Dimensions, language};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
@@ -329,6 +329,7 @@ struct Index {
     heading: bool,
     external: external::Records,
     listings: Vec<String>,
+    listing_names: listing::Names,
     class_front: bool,
     labels: BTreeMap<String, (String, String)>,
     source_keys: Arc<labels::Keys>,
@@ -520,7 +521,20 @@ impl Index {
                     .ok()
                     .and_then(|i| self.listings.get(i))
                     .ok_or("invalid listing")?;
-                out.push_str(listing);
+                // A caption can include a forward reference. The literal
+                // program has already been checked to contain no NUL bytes.
+                for (i, s) in listing.split('\0').enumerate() {
+                    if i % 2 == 0 {
+                        out.push_str(s)
+                    } else {
+                        out.push_str(
+                            s.parse::<usize>()
+                                .ok()
+                                .and_then(|j| refs.get(j))
+                                .ok_or("invalid listing reference")?,
+                        )
+                    }
+                }
             } else {
                 out.push_str(
                     part.parse::<usize>()
@@ -654,12 +668,16 @@ fn inline_fragment(
             )
         }
         // \nolinkurl builds a math list. In a heading that changes
-        // the depth before the next paragraph or longtable. Keep
-        // explicitly sized identifiers in their own typewriter font too.
+        // the depth before the next paragraph or longtable. Short sized
+        // identifiers stay in typewriter text. Long paths and names
+        // containing underscores still need the normal code breakpoints.
         // A URL split at a measured line boundary still points to the
         // complete address. Only the label is a typewriter fragment.
         "text" if split_address => text::typewriter(data)?,
-        "text" if s.family == "literal" && (index.heading || s.article_size.is_some()) => {
+        "text"
+            if s.family == "literal"
+                && (index.heading || (s.article_size.is_some() && !data.contains(['/', '_']))) =>
+        {
             text::typewriter(data)?
         }
         "text" if s.family == "literal" => text::code(data)?,
@@ -819,6 +837,33 @@ fn inline_run(
     tail: &mut &[Span],
     index: &mut Index,
 ) -> Result<Option<String>, String> {
+    if first.kind == "footnote-start" {
+        let mark = if first.text.is_empty() {
+            String::new()
+        } else {
+            let n = first
+                .text
+                .parse::<u32>()
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or("invalid footnote number")?;
+            format!("[{n}]")
+        };
+        let end = tail
+            .iter()
+            .position(|s| matches!(s.kind, "footnote-start" | "footnote-end"))
+            .ok_or("unclosed footnote")?;
+        if tail[end].kind != "footnote-end" {
+            return Err("nested footnote".into());
+        }
+        let mut body = &tail[..end];
+        let text = take_text(&mut body, index)?;
+        if !body.is_empty() {
+            return Err("expected inline footnote text".into());
+        }
+        *tail = &tail[end + 1..];
+        return Ok(Some(format!(r"\footnote{mark}{{{text}}}")));
+    }
     if let Some(part) = manual::slide_citation(first, tail, index)? {
         return Ok(Some(part));
     }
@@ -913,6 +958,7 @@ struct Paper {
     front: String,
     body: String,
     statements: article::Statements,
+    headings: article::headings::Headings,
     catalogue: bool,
     outline: bool,
 }
@@ -928,6 +974,9 @@ impl Paper {
         let mut after_display = false;
         let mut after_run_in = false;
         let mut lesson_end: Option<usize> = None;
+        let mut local_heading = None;
+        let mut code_caption = None;
+        let mut heading_bookmark = None;
         let mut in_proof = false;
         let mut claim_number = None;
         let mut environments = Vec::new();
@@ -938,6 +987,16 @@ impl Paper {
         let mut groups = Vec::new();
         let mut callouts = Vec::new();
         let mut columns = None;
+        let mut minipages = article::minipage::Minipages::default();
+        // A named font size leaves the class's paragraph glue alone.
+        // A later reset is needed only after an explicit override.
+        let uses_class_gap = !spans.iter().any(|s| {
+            s.family == "layout"
+                && s.name
+                    .strip_prefix("body ")
+                    .and_then(|body| body.split_once(' '))
+                    .is_some_and(|(_, gap)| gap != "0")
+        });
         let mut in_algorithm = false;
         let Self {
             page,
@@ -950,6 +1009,7 @@ impl Paper {
             front,
             body,
             statements,
+            headings,
             catalogue,
             outline,
             media: _,
@@ -972,6 +1032,23 @@ impl Paper {
             // nonprinting marker. Only after-statement ends a theorem.
             if kind == "statement-end" && part.family == "layout" && part.name != "after-statement"
             {
+                if let Some(spec) = part.name.strip_prefix("bookmarks ") {
+                    headings.settings = Some(bookmarks::Settings::read(spec)?);
+                    continue;
+                }
+                if let Some(spec) = part.name.strip_prefix("heading-bookmark ") {
+                    if heading_bookmark.replace(bookmarks::entry(spec)?).is_some() {
+                        return Err("duplicate heading bookmark".into());
+                    }
+                    continue;
+                }
+                if let Some(spec) = part.name.strip_prefix("local-heading ") {
+                    if local_heading.is_some() || page.is_none() {
+                        return Err("expected a single heading style in a Japanese article".into());
+                    }
+                    local_heading = Some(headings.use_style(spec)?);
+                    continue;
+                }
                 if part.name.starts_with("ref-name ") || part.name.starts_with("ref-style") {
                     index.names.read(part.name)?;
                     continue;
@@ -1061,10 +1138,18 @@ impl Paper {
                 } else {
                     &mut *body
                 };
+                if minipages.marker(part.name, &mut lists, destination)? {
+                    noindent = false;
+                    heading = None;
+                    list_style = None;
+                    continue;
+                }
                 if article::layout_marker(
                     part.name,
                     &mut spans,
                     page.as_ref(),
+                    minipages.active()
+                        || uses_class_gap && page.as_ref().is_some_and(ArticlePage::is_native),
                     destination,
                     &mut noindent,
                 )? {
@@ -1183,6 +1268,29 @@ impl Paper {
                         .last_mut()
                         .ok_or("item outside a list")?
                         .item(part)?;
+                    if part.name == "description" {
+                        let mut title = String::new();
+                        if let Some((_, tail)) =
+                            spans.split_first().filter(|(s, _)| s.kind == "term-start")
+                        {
+                            spans = tail;
+                            let term = take_text(&mut spans, index)?;
+                            let (_, rest) = spans
+                                .split_first()
+                                .filter(|(s, _)| s.kind == "term-end")
+                                .ok_or("missing end of description label")?;
+                            spans = rest;
+                            title = if term.contains(']') {
+                                format!("{{{term}}}")
+                            } else {
+                                term
+                            };
+                        }
+                        let text = take_text(&mut spans, index)?;
+                        start_line(body);
+                        writeln!(body, r"\item[{title}] {}", text.trim_start()).unwrap();
+                        continue;
+                    }
                     let text = take_text(&mut spans, index)?;
                     start_line(body);
                     let guard = if text.trim_start().starts_with('[') {
@@ -1459,13 +1567,18 @@ impl Paper {
                         _ => writeln!(front, "{text}\\par").unwrap(),
                     }
                 }
+                "listing-caption" | "listing-caption-small" => {
+                    code_caption = listing::caption(part, &mut spans, index, body)?;
+                }
                 "code-block" => {
                     heading = None;
                     noindent = false;
                     // Keep literal lines out of preamble inference, bibliography
                     // expansion and reference substitution.
                     write!(body, "\n\n\0listing:{}\0\n\n", index.listings.len()).unwrap();
-                    index.listings.push(listing::environment(part)?);
+                    index
+                        .listings
+                        .push(listing::environment(part, code_caption.take())?);
                 }
                 "paragraph" => {
                     if part.family == "layout"
@@ -1480,7 +1593,10 @@ impl Paper {
                     if !continued || heading.is_some() || noindent {
                         body.push_str("\n\n");
                     }
-                    if std::mem::take(&mut noindent) {
+                    // A paragraph containing only destinations does not
+                    // enter horizontal mode. Prefixing it with \noindent
+                    // would add a blank line before the following block.
+                    if std::mem::take(&mut noindent) && !article::points_only(spans) {
                         body.push_str(r"\noindent ");
                     }
                 }
@@ -1533,6 +1649,28 @@ impl Paper {
                     let label = index.label(part.name, part.family, "")?;
                     let role = heading.take();
                     let (cmd, mut star) = article::heading(role, part, page.as_ref())?;
+                    if let Some((name, level)) = local_heading.take() {
+                        if star != "*"
+                            || !label.is_empty()
+                            || !data.is_empty()
+                            || kind == "listed-section"
+                        {
+                            return Err("expected an unnumbered local heading".into());
+                        }
+                        let anchor = if let Some((key, rest)) = spans.split_first()
+                            && key.kind == "caption"
+                            && key.family == "texpoint"
+                            && key.text.is_empty()
+                        {
+                            spans = rest;
+                            index.label(key.name, key.family, "")?
+                        } else {
+                            String::new()
+                        };
+                        let text = heading_text(&mut spans, index)?;
+                        writeln!(body, "\\{name}{{{level}}}{{{text}}}{anchor}").unwrap();
+                        continue;
+                    }
                     if cmd == "chapter" && std::mem::take(&mut interlude) {
                         body.push_str("\n\\endgroup\n");
                     }
@@ -1560,6 +1698,7 @@ impl Paper {
                     let lesson = page.as_mut().and_then(|p| p.lesson_heading(role, cmd));
                     let name = lesson.as_ref().map_or(cmd, |(name, _, _)| *name);
                     writeln!(body, "\\{name}{star}{{{text}}}{label}").unwrap();
+                    headings.bookmark(heading_bookmark.take(), &text, body)?;
                     if listed {
                         let entry = if data.is_empty() {
                             &text
@@ -1611,6 +1750,7 @@ impl Paper {
                         return Err("short title on a starred paragraph".into());
                     }
                     writeln!(body, "\\{cmd}{short}{{{title}}}").unwrap();
+                    headings.bookmark(heading_bookmark.take(), &title, body)?;
                     after_run_in = true;
                     if spans.is_empty() {
                         // A heading pending in LaTeX's \everypar would vanish at EOF.
@@ -1738,7 +1878,7 @@ impl Paper {
                         } else if g.percent == 100. {
                             r"\linewidth".to_owned()
                         } else {
-                            format!(r"{:.6}\linewidth", g.percent / 100.)
+                            format!(r"{}\linewidth", g.percent / 100.)
                         };
                         let height = match g.height {
                             Height::Points(0.) => String::new(),
@@ -1882,6 +2022,13 @@ impl Paper {
         }
         if columns.is_some() {
             return Err("unclosed columns".into());
+        }
+        minipages.finish()?;
+        if heading_bookmark.is_some() {
+            return Err("missing bookmarked heading".into());
+        }
+        if local_heading.is_some() {
+            return Err("missing local heading".into());
         }
         if !callouts.is_empty() {
             return Err("unclosed callout".into());
@@ -2123,6 +2270,13 @@ impl Paper {
         {
             out.push_str("\\usepackage{array}\n");
         }
+        if self.headings.needs_space()
+            || document.contains(r"\needspace{")
+            || document.contains(r"\Needspace")
+        {
+            out.push_str("\\usepackage{needspace}\n");
+        }
+        self.headings.declare(&mut out);
         if document.contains(r"\begin{longtable}") {
             out.push_str("\\usepackage{longtable}\n");
         }
@@ -2144,7 +2298,9 @@ impl Paper {
         }
         // The caption package supplies both starred forms and captionof.
         // Its caption renderer owns the separator on mixed numbered pages.
-        if self.index.starred_caption {
+        let caption_package = self.index.starred_caption
+            || self.index.listing_names.caption_package && self.page.is_some();
+        if caption_package {
             out.push_str("\\usepackage{caption}\n");
             if self.page.as_ref().is_some_and(|page| !page.is_native()) {
                 out.push_str("\\captionsetup{font=small,labelsep=quad}\n");
@@ -2152,7 +2308,7 @@ impl Paper {
         } else if document.contains("\\captionof{") {
             out.push_str("\\usepackage{capt-of}\n");
         }
-        if !self.index.starred_caption
+        if !caption_package
             && (document.contains("\\captionof{") || document.contains("\\caption{"))
         {
             if let Some(page) = self.page.as_ref().filter(|p| !p.is_native()) {
@@ -2191,8 +2347,9 @@ impl Paper {
         if document.contains("\\mathscr{") {
             out.push_str("\\usepackage{mathrsfs}\n");
         }
-        if !self.index.listings.is_empty() {
+        if !self.index.listings.is_empty() || document.contains(r"\refstepcounter{lstlisting}") {
             out.push_str(listing::PREAMBLE);
+            self.index.listing_names.declare(&mut out);
         }
         if let Some(links) = links {
             link_colors::setup(&mut out, links, slides.is_some(), self.outline);
@@ -2230,6 +2387,28 @@ mod tests {
         assert!(parse("article-ink 0 \n\n|0 256 0").is_err());
         assert!(parse("font-size 0 \n\n|9 0").is_err());
         assert!(parse("end-font-size 0 \n\n|").is_err());
+    }
+
+    #[test]
+    fn footnote_structure_is_preserved_and_marks_are_numeric() {
+        let first = "paragraph 1 \n\n|\ntext 1 \n\n|Text.\nfootnote-start 1 \n\n|";
+        let end = "text 1 \n\n|Note & comment\nfootnote-end 1 \n\n|\ntext 1 \n\n|After.\n";
+        for (mark, opt) in [("7", "[7]"), ("", "")] {
+            let out = export(&format!("{first}{mark}\n{end}")).unwrap();
+            assert!(
+                out.contains(&format!(r"Text.\footnote{opt}{{Note \& comment}}After.")),
+                "{out}"
+            );
+        }
+        for bad in [
+            "0\n",
+            "a]\n",
+            "1\nfootnote-start 1 \n\n|7\n",
+            "1\nparagraph 1 \n\n|\n",
+        ] {
+            assert!(export(&format!("{first}{bad}{end}")).is_err(), "{bad}");
+        }
+        assert!(export(&format!("{first}1\ntext 1 \n\n|Open\n")).is_err());
     }
 
     #[test]

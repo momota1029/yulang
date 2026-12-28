@@ -1,6 +1,8 @@
 //! Rebuild LaTeX page settings from checked, editable js-v1 spans.
 mod blocks;
+pub(super) mod headings;
 pub(super) mod lists;
+pub(super) mod minipage;
 mod native;
 pub(super) use native::size_command;
 mod running;
@@ -234,10 +236,31 @@ pub(super) fn gap(name: &str) -> Result<f32, String> {
     Ok(n as f32 / 1000.)
 }
 
+pub(super) fn points_only(mut spans: &[Span<'_>]) -> bool {
+    let mut found = false;
+    while let Some((p, tail)) = spans.split_first() {
+        match p.kind {
+            "caption" if p.family == "texpoint" => found = true,
+            "paragraph" | "display" => return found,
+            "statement-end" if p.family == "layout" => {
+                return found
+                    && (p.name == "noindent"
+                        || p.name.starts_with("pane ")
+                        || p.name.starts_with("body ")
+                        || p.name.starts_with("need-lines "));
+            }
+            _ => return false,
+        }
+        spans = tail;
+    }
+    found
+}
+
 pub(super) fn layout_marker(
     name: &str,
     spans: &mut &[Span],
     page: Option<&ArticlePage>,
+    preserve_gap: bool,
     out: &mut String,
     noindent: &mut bool,
 ) -> Result<bool, String> {
@@ -246,9 +269,21 @@ pub(super) fn layout_marker(
     match name {
         "next" => out.push_str("\n\\newpage\n"),
         "clear" => out.push_str("\n\\clearpage\n"),
+        "smallskip" | "medskip" | "bigskip" => writeln!(out, "\n\\par\\{name}").unwrap(),
+        _ if name.starts_with("need-lines ") => {
+            let (mode, n) = yu_core::typeset::pdf::mixed::japanese::imported::line_request(
+                &name["need-lines ".len()..],
+            )?;
+            let cmd = match mode {
+                "exact" => "Needspace",
+                "fill" => "Needspace*",
+                _ => "needspace",
+            };
+            writeln!(out, "\n\\{cmd}{{{n}\\baselineskip}}").unwrap();
+        }
         "thispage plain" => out.push_str("\\thispagestyle{plain}\n"),
         "thispage empty" => out.push_str("\\thispagestyle{empty}\n"),
-        _ => return class_marker(name, spans, page, out, noindent),
+        _ => return class_marker(name, spans, page, preserve_gap, out, noindent),
     }
     Ok(true)
 }
@@ -257,14 +292,21 @@ fn class_marker(
     name: &str,
     spans: &mut &[Span],
     page: Option<&ArticlePage>,
+    preserve_gap: bool,
     out: &mut String,
     noindent: &mut bool,
 ) -> Result<bool, String> {
     let Some(page) = page else { return Ok(false) };
     match name {
-        "begin-cover center" => out.push_str("\n\\begingroup\\centering\n"),
-        "begin-cover left" => out.push_str("\n\\begingroup\n"),
-        "end-cover" => out.push_str("\n\\par\\endgroup\n"),
+        "begin-cover center" | "begin-cover left" => {
+            // The class owns the initial page number and the transition
+            // back to two columns. Do not create a second page.1 target.
+            out.push_str("\n\\begin{titlepage}\n\\hypersetup{pageanchor=false}\n");
+            if name == "begin-cover center" {
+                out.push_str("\\centering\n");
+            }
+        }
+        "end-cover" => out.push_str("\n\\end{titlepage}\n"),
         "vfill" => out.push_str("\n\\par\\vfill\n"),
         _ if name.starts_with("page-titles ") => {
             let (even, odd) = name["page-titles ".len()..]
@@ -311,7 +353,7 @@ fn class_marker(
             out.push_str("\n\\par");
             page.font(out, size)?;
             out.push('\n');
-            page.set_parskip(out, gap)?;
+            page.set_parskip(out, gap, preserve_gap)?;
         }
         _ if name.starts_with("end-size ") => {
             let size = &name[9..];
@@ -328,7 +370,7 @@ fn class_marker(
                 && n == size
             {
                 out.push_str("\\par\n");
-                page.set_parskip(out, gap)?;
+                page.set_parskip(out, gap, preserve_gap)?;
                 *spans = tail;
             } else {
                 out.push(' ');
@@ -495,12 +537,17 @@ impl ArticlePage {
             xe: self.xe,
         }
     }
-    fn set_parskip(&self, out: &mut String, gap: &str) -> Result<(), String> {
+    fn set_parskip(&self, out: &mut String, gap: &str, preserve_gap: bool) -> Result<(), String> {
         let gap = gap
             .parse::<u32>()
             .ok()
             .filter(|&n| n <= 144001)
             .ok_or("invalid paragraph spacing")?;
+        // A minipage has a local zero parskip. A named size does not
+        // reinstall the outer document's paragraph glue in that box.
+        if preserve_gap && gap == 0 {
+            return Ok(());
+        }
         let skip = if gap == 0 {
             self.parskip
         } else {
@@ -782,6 +829,44 @@ mod tests {
     }
 
     #[test]
+    fn title_leaf_and_line_reservations_keep_their_document_structure() {
+        let body = concat!(
+            "statement-end 1 layout\nbegin-cover center\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Cover\n",
+            "statement-end 1 layout\nend-cover\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|First\n",
+            "statement-end 1 layout\nneed-lines auto 4\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Second\n",
+            "statement-end 1 layout\nneed-lines exact 5\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Third\n",
+            "statement-end 1 layout\nneed-lines fill 2\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Fourth\n"
+        );
+        let tex = export(&format!("{BOOK}{body}")).unwrap();
+        let mut rest = tex.as_str();
+        for word in [
+            r"\usepackage{needspace}",
+            r"\begin{titlepage}",
+            r"\centering",
+            "Cover",
+            r"\end{titlepage}",
+            "First",
+            r"\needspace{4\baselineskip}",
+            "Second",
+            r"\Needspace{5\baselineskip}",
+            "Third",
+            r"\Needspace*{2\baselineskip}",
+            "Fourth",
+        ] {
+            rest = rest
+                .split_once(word)
+                .unwrap_or_else(|| panic!("missing {word} in {tex}"))
+                .1;
+        }
+        assert!(!tex.contains(r"\setcounter{page}"));
+    }
+
+    #[test]
     fn page_controls_survive_without_jsclasses_metrics() {
         let body = concat!(
             "amsart 0 \n\n|11 letter 0 document left\n",
@@ -789,6 +874,7 @@ mod tests {
             "statement-end 1 layout\nnext\n|\n",
             "statement-end 1 layout\nthispage empty\n|\n",
             "paragraph 1 \n\n|\ntext 1 \n\n|Second\n",
+            "statement-end 1 layout\nneed-lines auto 3\n|\n",
             "statement-end 1 layout\nclear\n|\n",
             "paragraph 1 \n\n|\ntext 1 \n\n|Third\n"
         );
@@ -800,6 +886,7 @@ mod tests {
             r"\newpage",
             r"\thispagestyle{empty}",
             "Second",
+            r"\needspace{3\baselineskip}",
             r"\clearpage",
             "Third",
         ] {
@@ -946,6 +1033,39 @@ mod tests {
     }
 
     #[test]
+    fn named_size_changes_preserve_document_spacing_until_an_explicit_override() {
+        let head = BOOK.replace(
+            "zw=9.25",
+            "zw=9.247 cv=16 size=10 engine=lua mag=fixed stock=a4 sheetscale=1 parskip=5",
+        );
+        let body = concat!(
+            "statement-end 1 layout\nbody 9 0\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|First\n",
+            "statement-end 1 layout\nbody 10 0\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Next\n",
+        );
+        let ordinary = export(&format!("{head}{body}")).unwrap();
+        let (_, text) = ordinary.split_once(r"\begin{document}").unwrap();
+        assert!(
+            text.contains(r"\small")
+                && text.contains(r"\normalsize")
+                && !text.contains(r"\parskip"),
+            "{ordinary}"
+        );
+        let changed = export(&format!(
+            "{head}{}",
+            body.replace("body 9 0", "body 9 2501")
+        ))
+        .unwrap();
+        let (_, text) = changed.split_once(r"\begin{document}").unwrap();
+        assert!(
+            text.contains(r"\setlength{\parskip}{2.50000bp}")
+                && text.contains(r"\setlength{\parskip}{5.00000bp}"),
+            "{changed}"
+        );
+    }
+
+    #[test]
     fn sizes_and_paragraph_gaps_are_bounded_and_do_not_leak_into_the_next_word() {
         let body = concat!(
             "statement-end 1 layout\nbody 12 2501\n|\n",
@@ -963,6 +1083,9 @@ mod tests {
             "body 8 -1",
             "end-size 0",
             "gap 288001",
+            "need-lines auto 0",
+            "need-lines exact 1025",
+            r"need-lines \input 12",
         ] {
             assert!(export(&format!("{BOOK}{}", body.replace("body 12 2501", bad))).is_err());
         }

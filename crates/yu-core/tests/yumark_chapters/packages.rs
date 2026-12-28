@@ -306,6 +306,104 @@ fn code_tabs_align_from_the_source_column_instead_of_the_line_number() {
 }
 
 #[test]
+fn footnote_numbers_follow_the_text_and_explicit_marks_leave_the_counter_alone() {
+    with_book("mark-footnotes", |book| {
+        let source = concat!(
+            "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::*\n",
+            "use std::mark::js::*\nuse std::mark::print::*\n",
+            "ltjsarticle(manuscript::get())\n...\n\n",
+            "Text.\\footnote[First $ x $.] Then.\\footnote(number=7)[Manual.]\n\n",
+            "Next.\\footnote[See \\link(\"https://example.org/\")[the paper].]\n"
+        );
+        let out = output(&book.compile(source).unwrap(), &["--html".into()]);
+        let marks: Vec<_> = out
+            .lines()
+            .filter_map(|l| l.strip_prefix("footnote-start "))
+            .collect();
+        assert_eq!(marks, ["1", "7", "2"], "{out}");
+        assert_eq!(out.matches("footnote-end").count(), 3);
+        assert!(
+            out.contains("inline ") && out.contains("web-url https://example.org/"),
+            "{out}"
+        );
+    });
+}
+
+#[test]
+fn scoped_listing_strips_the_block_margin_and_keeps_program_tabs() {
+    with_book("mark-nested-code", |book| {
+        let source = concat!(
+            "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::*\n",
+            "use std::mark::js::*\nuse std::mark::print::*\n",
+            "ltjsarticle(manuscript::get())\n...\n\n",
+            "\\minipage:\n    \\minipage:\n",
+            "        ```listing C first=6 tabsize=4 indent=2em sep=5pt\n",
+            "        int main() {\n        \treturn 1;\n        }\n        ```\n\n",
+            "After.\n",
+        );
+        let mut args = vec!["--flow".to_owned(), String::new()];
+        args.extend(vec!["0".to_owned(); 34]);
+        args[2 + 18] = "34".into();
+        args[2 + 19] = "34".into();
+        let out = output(&book.compile(source).unwrap(), &args);
+        assert_eq!(out.matches("layout listing-line").count(), 3);
+        let crlf = source.replace('\n', "\r\n");
+        let windows = output(&book.compile(&crlf).unwrap(), &args);
+        assert_eq!(
+            windows.matches("layout listing-line").count(),
+            3,
+            "{windows}"
+        );
+        for result in [out, windows] {
+            let text: Vec<_> = result
+                .lines()
+                .filter_map(|line| line.strip_prefix("text "))
+                .collect();
+            assert_eq!(
+                text,
+                [
+                    "6",
+                    "int main() {",
+                    "7",
+                    "    return 1;",
+                    "8",
+                    "}",
+                    "After."
+                ],
+                "{result}"
+            );
+        }
+    });
+}
+
+#[test]
+fn labels_after_the_last_line_of_a_minipage_do_not_add_a_paragraph() {
+    with_book("mark-end-label", |book| {
+        let source = concat!(
+            "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::*\n",
+            "use std::mark::js::*\nuse std::mark::print::*\n",
+            "ltjsarticle(manuscript::get())\n...\n\n",
+            "\\minipage:\n    Last line.\n\n    \\body_font(10)\n\n    \\anchor(\"inside\")\n\n",
+            "\\newpage()\n\nSee \\jump(\"inside\")[previous].\n"
+        );
+        let mut args = vec!["--flow".to_owned(), String::new()];
+        args.extend(vec!["0".to_owned(); 34]);
+        args[2 + 18] = "34".into();
+        args[2 + 19] = "34".into();
+        let out = output(&book.compile(source).unwrap(), &args);
+        assert_eq!(
+            out.lines().filter(|l| *l == "paragraph").count(),
+            2,
+            "{out}"
+        );
+        assert!(
+            out.contains("anchor texpoint point-inside\nend-tag \n"),
+            "{out}"
+        );
+    });
+}
+
+#[test]
 fn width_on_an_editable_table_is_relative_to_the_line() {
     with_book("mark-relative-table", |book| {
         let source = r#"use std::mark::format::*

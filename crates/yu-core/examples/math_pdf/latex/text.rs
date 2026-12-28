@@ -86,14 +86,12 @@ pub(super) fn code(text: &str) -> Tex {
     // lem:second-case) can overflow even when each name is quite short.
     // A source citation often appends a line range after the path.
     // Keep that space out of \nolinkurl, which would eat it.
-    let first = text.split_ascii_whitespace().next().unwrap_or_default();
-    if ((first.len() >= 16 && first.contains(['/', '_', '.']))
-        || (first.len() >= 14 && first.contains(':') && !first.starts_with(':')))
-        && first
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"./_:-".contains(&c))
-        && let Some(tail) = text.strip_prefix(first)
-    {
+    use yu_core::typeset::pdf::mixed::Typewriter;
+    if Typewriter::private_identifier(text) {
+        return Ok(format!(r"\texttt{{{}}}", escape(text)?));
+    }
+    if let Some(first) = Typewriter::identifier(text) {
+        let tail = &text[first.len()..];
         let mut out = format!(r"\nolinkurl{{{first}}}");
         if !tail.is_empty() {
             out.push_str(&typewriter(tail)?);
@@ -132,6 +130,24 @@ pub(super) fn typewriter(text: &str) -> Tex {
 }
 
 #[test]
+fn private_names_remain_single_tokens_but_paths_can_wrap() {
+    assert_eq!(
+        code("_analyze_sample_covariance_matrix").unwrap(),
+        r"\texttt{\_analyze\_sample\_covariance\_matrix}"
+    );
+    assert!(
+        code("_suite/submodule/driver.rs")
+            .unwrap()
+            .starts_with(r"\nolinkurl{")
+    );
+    assert!(
+        code(&format!("_{}", "long_".repeat(16)))
+            .unwrap()
+            .starts_with(r"\nolinkurl{")
+    );
+}
+
+#[test]
 fn code_may_wrap_without_changing_the_text() {
     let path = "papers/a--b/section_12/results.tex";
     assert_eq!(code(path).unwrap(), format!(r"\nolinkurl{{{path}}}"));
@@ -153,7 +169,13 @@ fn code_may_wrap_without_changing_the_text() {
         r"\nolinkurl{lem:measurement-transfer}"
     );
     assert_eq!(code("thm:main").unwrap(), r"\texttt{thm:main}");
+    assert_eq!(
+        code("vectors[:,1:m+1]").unwrap(),
+        r"\nolinkurl{vectors[:,1:m+1]}"
+    );
+    assert_eq!(code("v[i,j]").unwrap(), r"\texttt{v[i,j]}");
     for unsafe_path in [
+        r"long_name[i,\bad]",
         r"papers/a--b/unsafe}.tex\oops",
         "papers/a--b/not%a-comment.tex",
     ] {

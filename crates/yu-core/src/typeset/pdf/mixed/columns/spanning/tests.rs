@@ -24,6 +24,7 @@ fn body(n: usize) -> Vec<Row> {
             area: None,
             locked: false,
             extra: 0,
+            note_rule: (0, 0),
             table: None,
         })
         .collect()

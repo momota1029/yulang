@@ -6,6 +6,8 @@ pub trait BookTarget {
     type Output;
     /// Physical ranges after the final line breaks, including overlays.
     fn slide_pages(&mut self, _pages: &[std::ops::Range<usize>]) {}
+    /// Hierarchy with destinations expressed in physical pages.
+    fn bookmarks(&mut self, _outline: krilla::outline::Outline) {}
     fn prepare(&mut self, _fonts: &[Data]) -> Result<(), Error> {
         Ok(())
     }
@@ -155,6 +157,10 @@ pub(super) struct Pdf<F> {
 
 impl<F: FnMut(&mut Surface<'_>, usize, f32, f32, f32, [u8; 3])> BookTarget for Pdf<F> {
     type Output = Vec<u8>;
+
+    fn bookmarks(&mut self, outline: krilla::outline::Outline) {
+        self.pdf.set_outline(outline);
+    }
 
     fn prepare(&mut self, data: &[Data]) -> Result<(), Error> {
         self.fonts = data

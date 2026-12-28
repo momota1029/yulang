@@ -3265,6 +3265,8 @@ my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part:
             my n = if part.target.level > 1: numbering::nested part.target.level
                 else: numbering::step part.target.family
             my major = part.target.family == "part"
+            my rank = if major: -1 else if part.target.family == "chapter": 0 else: part.target.level
+            print_command: "bookmark " + rank.show + " " + n
             if not major: print_command: "running " + part.target.family + " " + field part.content
             my unit = if major: "部" else if part.target.family == "chapter": "章" else: "節"
             if not (part.target.name == ""):
@@ -3401,6 +3403,17 @@ my point_paragraph_end(items: list span, start: int) =
         if p.kind == "caption" and p.target.family == "texpoint":
             &found = true
             next
+        // A box, change of paragraph size or indentation before the next
+        // paragraph stays in vertical mode. It does not consume a line.
+        if $found and p.kind == "statement-end" and p.target.family == "layout":
+            // A trailing label belongs to the pane that is closing,
+            // never to the first paragraph on the following sheet.
+            if p.target.name == "endpane" or p.target.name == "endpair" or p.target.name == "other":
+                &end = i
+                last
+            if p.target.name == "callout body" or builtin::str_starts_with p.target.name "callout begin listing ": next
+            my (split,tag,_) = builtin::str_partition p.target.name " "
+            if p.target.name == "noindent" or (split and tag == any ["pane","body","need-lines"]): next
         if $found and p.kind == "paragraph": &end = i
         last
     $end
@@ -3552,6 +3565,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     my $continuation = -1
     my $author_count = 0
     my $minor_heading = false
+    my $in_heading = false
     my $after_runin = false
     my $final_dot = false
     my $frame_number = 0
@@ -3561,11 +3575,20 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     my $table_em = 0
     my $work = false
     my $point_end = 0
+    my $footnote = 0
     // Negative indices visit the class defaults first. Keep document indices
     // unchanged for headings and first_item, and compile write_part only once.
     for i in (0-count)..<(builtin::length document.items):
         my initial = i < 0
         my original = if initial: setup.items[count+i] else: document.items[i]
+        if original.kind == "footnote-start":
+            if original.content == "": &footnote = $footnote+1
+            my mark = if original.content == "": $footnote.show else: original.content
+            print_job::line: "footnote-start " + mark
+            next
+        if original.kind == "footnote-end":
+            print_job::line "footnote-end"
+            next
         if not (web or beamer or initial):
             if independent_entry original:
                 my h = outline_entry original i
@@ -3578,8 +3601,13 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             if i < $point_end and original.kind == "caption":
                 if not (original.content == ""):
                     print_job::line: "ref-text " + field original.content
-                print_job::line: "parent-anchor " + key original.target
-                print_job::line "parent-tag "
+                my close = document.items[$point_end].kind == "statement-end"
+                if close:
+                    print_job::line: "anchor " + key original.target
+                    print_job::line "end-tag "
+                else:
+                    print_job::line: "parent-anchor " + key original.target
+                    print_job::line "parent-tag "
                 next
         if english and print_article and not initial:
             if original.kind == "paragraph":
@@ -3610,7 +3638,16 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             else: original
         // Only body spans participate in paragraph, outline and gap handling.
         my kind = if initial: "" else: part.kind
-        if not (kind == "enter" or kind == "leave"):
+        // Keep the spelling of inline mathematics only in navigation
+        // titles. The ordinary display list needs just the measured box.
+        if kind == "paragraph" or kind == "whole": &in_heading = false
+        else if is_heading kind: &in_heading = true
+        else if kind == "statement-end" and part.target.family == "layout":
+            if part.target.name == "end-bookmark": &in_heading = false
+            else if part.target.name.starts_with("inline-bookmark "): &in_heading = true
+        else if $in_heading and kind == "inline" and not web:
+            print_command: "bookmark-math " + field part.content
+        if not (kind == "enter" or kind == "leave" or (kind == "caption" and part.target.family == "texpoint") or ($after_runin and kind == "text" and part.content == "")):
             &after_runin = part.target.family == "runin-gap"
         my edge = boundary kind
         my item = is_list_item kind
@@ -3761,6 +3798,11 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 my scale = if effective.font.size == 11: 995 else: 1000
                 (scale,scale,"ams")
             else: $tex_metrics
+            // A table of contents replays the heading, but only the body
+            // owns the PDF destination (including multi-span headings).
+            if original.kind == "listed-section" or (english and kind == "section"):
+                my rank = if part.target.family == "part": -1 else if part.target.family == "chapter": 0 else: part.target.level
+                print_command: "bookmark " + rank.show
             write_part english size effective scales: write_block english left leading em $jot effective scales
     if $listing: print_job::line "list-end"
     else: ()

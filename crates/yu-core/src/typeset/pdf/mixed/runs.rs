@@ -214,14 +214,21 @@ pub(super) fn reflow<'a>(
     let mut dims = Vec::with_capacity(p.runs.len());
     let frames: Vec<_> = p.composition.frames().collect();
     for run in &p.runs {
-        // The two 0.3em glue nodes of a color box are 3 TeX points
-        // even inside a caption, a large title or a nested font change.
-        let size = if matches!(run.content, Content::Glue(_))
+        let size = if let Some(gap) = p.composition.number_gap
+            && matches!(run.content, Content::Glue(_))
+        {
+            // The glue between the label and the program is one em at
+            // this size. A zero gap still needs a finite shaping scale.
+            gap.max(0.001)
+        } else if matches!(run.content, Content::Glue(_))
             && frames.iter().any(|f| {
                 f.fill.is_some()
                     && (f.bytes.start == run.start
                         || f.bytes.end == run.start + '\u{fffc}'.len_utf8())
-            }) {
+            })
+        {
+            // The two 0.3em glue nodes of a color box are 3 TeX points
+            // even inside a caption, a large title or a nested font change.
             10. * 72. / 72.27
         } else {
             run.size.unwrap_or(geo.settings.size)
@@ -472,6 +479,11 @@ pub(super) fn reflow<'a>(
                 {
                     super::latin::advances(p, &mut shaped.glyphs, first_in_run, &run, dims[k].0)?;
                 }
+                if let Some(marks) = &p.marks {
+                    for glyph in &mut shaped.glyphs.items[first_in_run..] {
+                        glyph.y_offset += marks.raise(&p.text, glyph.text_range.start);
+                    }
+                }
                 shaped.owners.resize(shaped.glyphs.items.len(), k);
                 at = stop;
             }
@@ -502,6 +514,24 @@ pub(super) fn reflow<'a>(
             }))
         },
     )?;
+    // listings sets its line number in the left margin. Give that
+    // measured prefix more room only on the first physical line, and
+    // keep it on the sheet even for an unusually narrow margin.
+    let gutter = if let Some(gap) = p.composition.number_gap
+        && area.is_none()
+        && let Some(glue) = p
+            .runs
+            .iter()
+            .find(|run| matches!(run.content, Content::Glue(_)))
+        && let Some(end) = shaped.glyphs.boundary(glue.start)
+    {
+        let width = shaped.glyphs.position(end) as f32 + gap / geo.scale;
+        let margin = (geo.settings.margin_x / geo.scale).max(0.) + (side + indent) as f32;
+        width.min(margin).round() as u32
+    } else {
+        0
+    };
+    let first_room = first_room.checked_add(gutter).ok_or(Error::Geometry)?;
     if (p.composition.enabled || p.composition.column_width().is_some())
         && !p.display_math
         && p.slide.is_none()
@@ -731,7 +761,13 @@ pub(super) fn reflow<'a>(
     } else {
         (None, Vec::new())
     };
-    let available = |i: usize| bands.get(i).map_or(full, |b| b.units) - inset(i);
+    let available = |i: usize| {
+        if i == 0 && gutter > 0 {
+            first_room
+        } else {
+            bands.get(i).map_or(full, |b| b.units) - inset(i)
+        }
+    };
     let para = if let Some(para) = japanese {
         para
     } else if let Some(plan) = english {
@@ -780,7 +816,7 @@ pub(super) fn reflow<'a>(
         {
             slack = (slack + p.slide_width_correction(room, geo.scale) as f32).max(0.);
         }
-        let inset = (inset(line_no) - right) as f32
+        let inset = (inset(line_no) - right) as f32 - if line_no == 0 { gutter as f32 } else { 0. }
             + if shaped.wrapped.is_some() {
                 0.
             } else if let Some((last, _)) = p.multline.last() {
@@ -869,6 +905,7 @@ pub(super) fn reflow<'a>(
             inset,
             right: false,
             locked: line_no > 0 && p.keep_whole,
+            note_rule: (0, 0),
             // Only a skip after the last line remains to be added to
             // the frame cursor. Others are part of the baseline deltas.
             extra: if line_no + 1 == para.lines.len() {

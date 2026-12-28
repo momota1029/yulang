@@ -11,8 +11,10 @@ pub(super) mod formula_index;
 pub(super) use folios::Folios;
 pub(super) mod graph;
 pub(super) mod guide;
+mod headings;
 pub(super) mod horizontal;
 mod items;
+mod listing;
 mod marks;
 pub(super) mod parallel;
 mod settings;
@@ -62,8 +64,25 @@ impl PanelMetrics {
 pub mod imported {
     pub use super::formula_index::Columns as FormulaIndex;
     pub use super::graph::{Node, Path, Pen, Position, Tip, diagram};
+    pub use super::headings::{HeadingStyle, heading_style};
     pub use super::items::{ListSpec, Sequence};
+    pub use super::listing::Margins as ListingMargins;
+    pub use super::parallel::PaneSpec;
     pub use super::table::{Col, Rule, Spec, table};
+
+    pub fn line_request(value: &str) -> Result<(&str, u16), &'static str> {
+        let (mode, count) = value.split_once(' ').ok_or("missing line count")?;
+        if !matches!(mode, "auto" | "exact" | "fill") {
+            return Err("invalid line reservation");
+        }
+        let count = count
+            .parse::<u16>()
+            .ok()
+            .filter(|n| (1..=1024).contains(n))
+            .ok_or("invalid line count")?;
+        Ok((mode, count))
+    }
+
     // Standard classes' size10, size11 and size12 file tables. These
     // sizes change discretely, independently of the document's em.
     pub fn article_design(design: u8, n: u32) -> Option<f32> {
@@ -232,11 +251,22 @@ pub struct BlockStyle {
     ams_row: bool,
     // Some(true) starts a listing, Some(false) continues one.
     listing_line: Option<bool>,
+    listing_title: Option<bool>,
+    listing_margins: listing::Margins,
+    pub(super) number_gap: Option<f32>,
+    tiny_roman: Option<usize>,
     starred: bool,
     short_rule: bool,
     bare_rule: bool,
     first_unit: bool,
+    pub(super) need_lines: u16,
+    heading_style: Option<headings::HeadingStyle>,
+    // Byte offset of the separator following a description label, and
+    // the class's minimum space before its definition.
+    term_end: Option<(usize, f32)>,
+    exact_lines: bool,
     gap: i32,
+    skip_flex: u32,
     cover: bool,
     cover_center: bool,
     fill_before: bool,
@@ -385,6 +415,14 @@ impl Layout {
     pub fn active(&self) -> bool {
         self.style.is_some()
     }
+    pub fn footnotes(&self) -> super::footnotes::Style {
+        use super::footnotes::Style;
+        match self.style.as_ref() {
+            Some(js) if js.xe == 0 => Style::japanese(js.em, js.zw, js.columns),
+            Some(js) => Style::standard(js.xe),
+            None => Style::standard(10),
+        }
+    }
     /// The first item of a proof has the same real, editable label as
     /// its siblings. Right-align it after the title in the line box.
     pub fn proof_item(&self, p: &mut Paragraph) -> Result<(), &'static str> {
@@ -416,6 +454,13 @@ impl Layout {
         self.record(index, &format!("table measured {width} {PT} {spec}"))
     }
 
+    pub fn description_term(&mut self, index: usize, end: usize) {
+        if let Some(js) = &self.style {
+            let b = self.blocks.entry(index).or_default();
+            b.hanging = true;
+            b.term_end = Some((end, if js.xe == 0 { js.zw } else { js.em * 0.5 }));
+        }
+    }
     pub fn record(&mut self, index: usize, data: &str) -> Result<(), &'static str> {
         if let Some(s) = data.strip_prefix("js-v1 ") {
             if index != 0 || self.active() {
@@ -431,6 +476,10 @@ impl Layout {
             && !matches!(
                 name,
                 "gap"
+                    | "smallskip"
+                    | "medskip"
+                    | "bigskip"
+                    | "need-lines"
                     | "thispage"
                     | "next"
                     | "clear"
@@ -494,6 +543,10 @@ impl Layout {
                     return Err("invalid title page");
                 }
                 self.cover_start = Some((index, text == "center"));
+                let first = self.blocks.entry(index).or_default();
+                first.clear_page = true;
+                first.new_page = true;
+                first.page_style = Some(LocalStyle::Empty);
                 return Ok(());
             }
             "end-cover" => {
@@ -504,6 +557,14 @@ impl Layout {
                         .get_mut(&index)
                         .map_or(0, |b| std::mem::take(&mut b.gap));
                     self.blocks.entry(index - 1).or_default().bottom_gap = gap.max(0) as u64;
+                    let after = self.blocks.entry(index).or_default();
+                    after.clear_page = true;
+                    after.new_page = true;
+                    // titlepage resets the printed counter on single-sided
+                    // sheets. Keep physical PDF destinations untouched.
+                    if self.style.as_ref().is_some_and(|s| !s.twoside) {
+                        after.matter = Some(Matter::Main);
+                    }
                     for k in start..index {
                         let b = self.blocks.entry(k).or_default();
                         b.cover = true;
@@ -537,7 +598,7 @@ impl Layout {
                 self.blocks.entry(prev).or_default().qed = Some(marks::weight(text)?);
                 return Ok(());
             }
-            "pair" => {
+            "pair" | "pane" => {
                 if self.pairs.len() >= 16 {
                     return Err("too many nested minipages");
                 }
@@ -551,7 +612,8 @@ impl Layout {
                     .pairs
                     .last()
                     .map_or(parallel::Pane { x: 0., width }, parallel::Pair::current);
-                self.pairs.push(parallel::Pair::read(index, text, parent)?);
+                let spec = parallel::PaneSpec::read(text, name == "pane")?;
+                self.pairs.push(parallel::Pair::read(index, spec, parent)?);
                 return Ok(());
             }
             "other" => {
@@ -561,12 +623,12 @@ impl Layout {
                     .ok_or("not inside a pair")?
                     .other(index);
             }
-            "endpair" => {
-                return self
-                    .pairs
-                    .pop()
-                    .ok_or("endpair without pair")?
-                    .close(index, &mut self.blocks);
+            "endpair" | "endpane" => {
+                return self.pairs.pop().ok_or("endpair without pair")?.close(
+                    index,
+                    name == "endpane",
+                    &mut self.blocks,
+                );
             }
             "sequence" => {
                 if text == "end" {
@@ -695,8 +757,13 @@ impl Layout {
                 b.ams_row = true;
                 return Ok(());
             }
+            "listing-title" => {
+                b.listing_title = Some(text == "small");
+                Role::Center
+            }
             "listing-line" => {
-                b.listing_line = Some(text == "first");
+                b.listing_line = Some(text.split_ascii_whitespace().next() == Some("first"));
+                b.listing_margins = listing::Margins::read(text);
                 return Ok(());
             }
             "runin" => {
@@ -729,6 +796,31 @@ impl Layout {
             }
             "next" => {
                 b.new_page = true;
+                return Ok(());
+            }
+            "local-heading" => {
+                let (_, _, style) = headings::heading_style(text)?;
+                b.need_lines = b.need_lines.max(style.keep);
+                b.heading_style = Some(style);
+                return Ok(());
+            }
+            "need-lines" => {
+                let (mode, count) = imported::line_request(text)?;
+                b.exact_lines |= mode != "auto";
+                b.need_lines = b.need_lines.max(count);
+                return Ok(());
+            }
+            "smallskip" | "medskip" | "bigskip" => {
+                // LaTeX's named skips are 3, 6 and 12 TeX points, each
+                // with plus and minus one third of its natural size.
+                let big = self.style.as_ref().map_or(12. * PT, |s| s.table_skip);
+                let size = match name {
+                    "smallskip" => big * 0.25,
+                    "medskip" => big * 0.5,
+                    _ => big,
+                };
+                b.gap = (b.gap + (size * 1000.).round() as i32).min(288_000);
+                b.skip_flex = (b.skip_flex + (size * 1000. / 3.).round() as u32).min(96_000);
                 return Ok(());
             }
             "gap" => {
@@ -1106,7 +1198,7 @@ impl Layout {
                 b.role = Role::Statement;
             }
             b.size = current_size;
-            b.parskip = parskip;
+            b.parskip = if b.pane.is_some() { 0. } else { parskip };
             if let Some((widest, label)) = b.bib_width {
                 // \settowidth measures the sample in the current Roman
                 // face. The class set \labelsep to 0.5zw at document size.
@@ -1237,7 +1329,7 @@ impl Layout {
                     .and_then(|r| r.size)
                     .filter(|&n| n != js.unit)
                     .map_or(b.size, |n| n as u8);
-                b.indent = Some(if b.noindent || flush {
+                b.indent = Some(if b.noindent || flush || b.pane.is_some() {
                     0.
                 } else if js.xe == 0 && initial != 10 {
                     js.zw * relative_size(initial).0
@@ -1441,11 +1533,16 @@ impl Layout {
                 b.size = 8;
                 b.end_size = Some(8);
                 b.parskip = if first { 6. * PT } else { 0. };
-                b.indent = Some(if p.runs.first().is_some_and(|r| r.size == Some(6.)) {
-                    js.em
-                } else {
-                    0.
-                });
+                let em = js.em * js.article_size(8);
+                if let Some(length) = b.listing_margins.indent {
+                    b.side = Some(b.side.unwrap_or_default() + length.points(em));
+                    b.left_only = true;
+                }
+                if p.runs.iter().any(|r| matches!(r.content, Content::Glue(_))) {
+                    b.tiny_roman = fonts.tiny_roman;
+                    b.number_gap = Some(b.listing_margins.sep.map_or(10. * PT, |v| v.points(em)));
+                }
+                b.indent = Some(0.);
                 p.block.align = Alignment::Left;
             }
             p.composition = b;
@@ -1490,6 +1587,21 @@ fn relative_size(n: u8) -> (f32, f32) {
     }
 }
 impl PageStyle {
+    /// Bottom paragraphs do not take part in the body's heading, list
+    /// or minipage state. They still use the class's fonts and em.
+    pub fn style_notes(&self, notes: &mut [Paragraph]) {
+        for note in notes {
+            if let Some(style) = note.marks.as_ref().and_then(|m| m.body) {
+                note.composition.enabled = true;
+                note.composition.size = 8;
+                note.composition.xe = self.xe > 0;
+                note.composition.ink_metrics = self.bx_xe || self.xe > 0;
+                self.style(note, self.roman);
+                style.pitch(note);
+            }
+        }
+    }
+
     // With jsclasses' nomag, NFSS requests a scaled design size and
     // substitutes the nearest available Computer Modern size. Japanese
     // glyphs keep their own em. nomag* and magnification scale both faces.
@@ -1687,7 +1799,13 @@ impl PageStyle {
         for (i, r) in old.iter().enumerate() {
             index.push(p.runs.len());
             let n = r.size.unwrap_or(self.unit);
-            let ratio = if let Some(points) = r.points {
+            let ratio = if r.start == 0 && p.marks.as_ref().is_some_and(|m| m.body.is_some()) {
+                if self.xe > 0 {
+                    (if self.xe == 12 { 7. } else { 6. }) * PT / self.em
+                } else {
+                    0.56
+                }
+            } else if let Some(points) = r.points {
                 points.size * unit / self.em
             } else if role == Index || (role == Sub && p.composition.starred) {
                 factor
@@ -1796,6 +1914,10 @@ impl PageStyle {
             }
             let next = old.get(i + 1);
             let end = next.map_or(p.text.len(), |next| next.start);
+            // listings resets the typewriter family before printing its
+            // line number. The following one-em glue marks its right edge.
+            let line_number = p.composition.number_gap.is_some()
+                && next.is_some_and(|n| matches!(n.content, Content::Glue(_)));
             let mono = p.composition.mono.and_then(|m| m.resize(r.face, design));
             if r.face == 2 && next.is_none_or(|n| n.face != 2) {
                 // Japanese and Western letters may alternate within a single
@@ -1834,25 +1956,34 @@ impl PageStyle {
                         || mono.is_none() && super::latin::western_mark(&p.text, byte, c)
                         || super::spacing::western(c))
                     && (c != '\\' || mono.is_some());
-                let bold = matches!(
-                    role,
-                    Section
-                        | Subsection
-                        | SmallSection
-                        | SummaryTitle
-                        | Part
-                        | Chapter
-                        | Sub
-                        | Claim
-                        | Unit
-                        | Headline
-                ) || r.face == 1
-                    || p.composition.contents.is_some_and(|line| line.primary);
-                let id = if let Some(id) = mono.filter(|_| western) {
+                let term = p.composition.term_end.is_some_and(|(end, _)| byte < end);
+                let bold =
+                    term || matches!(
+                        role,
+                        Section
+                            | Subsection
+                            | SmallSection
+                            | SummaryTitle
+                            | Part
+                            | Chapter
+                            | Sub
+                            | Claim
+                            | Unit
+                            | Headline
+                    ) || r.face == 1
+                        || p.composition.contents.is_some_and(|line| line.primary);
+                let id = if line_number && self.extra && western {
+                    if design < 7.5 {
+                        p.composition.tiny_roman.unwrap_or(6)
+                    } else {
+                        4
+                    }
+                } else if let Some(id) = mono.filter(|_| western) {
                     id
                 } else if western {
                     if self.extra {
                         match role {
+                            _ if term && self.xe == 0 => 10,
                             _ if p.composition.contents.is_some_and(|line| line.primary) => {
                                 if self.xe > 0 {
                                     3

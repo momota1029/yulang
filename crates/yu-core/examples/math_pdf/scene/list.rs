@@ -16,6 +16,7 @@ pub(crate) struct Item<'a> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Label {
     Bullet,
+    Description,
     Decimal,
     Parentheses,
     Right,
@@ -27,6 +28,7 @@ impl Label {
     pub(crate) fn read(style: &str) -> Result<Self, &'static str> {
         Ok(match style {
             "bullet" => Self::Bullet,
+            "description" => Self::Description,
             "decimal" | "1." => Self::Decimal,
             "ams" | "(1)" => Self::Parentheses,
             "1)" => Self::Right,
@@ -43,6 +45,7 @@ impl Label {
         let ordinal = || number.parse::<usize>().ok().filter(|n| *n != 0);
         Ok(match self {
             Self::Bullet => "•".into(),
+            Self::Description => String::new(),
             Self::Decimal => format!("{number}."),
             Self::Parentheses => format!("({number})"),
             Self::Right => format!("{number})"),
@@ -113,7 +116,7 @@ impl Lists {
         let label = match style {
             Some(style) => {
                 let label = Label::read(style)?;
-                if (label == Label::Bullet) != number.is_none() {
+                if matches!(label, Label::Bullet | Label::Description) != number.is_none() {
                     return Err("list marker does not match list style");
                 }
                 if let Some(n) = number {
@@ -149,6 +152,7 @@ impl Item<'_> {
     pub fn label(&self) -> String {
         match self.number {
             Some(n) => self.label.marker(n).expect("validated list marker"),
+            None if self.label == Label::Description => String::new(),
             None => ["•", "◦", "■"][self.depth % 3].into(),
         }
     }
@@ -169,6 +173,7 @@ mod tests {
             ("0 6 ams", "(6)"),
             ("0 7", "7."),
             ("0 2 1)", "2)"),
+            ("0 - description", ""),
         ] {
             assert_eq!(lists.item(spec).unwrap().label(), wanted);
         }

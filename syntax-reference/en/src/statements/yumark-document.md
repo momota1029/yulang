@@ -302,6 +302,20 @@ In `[body]:f[key]` both arguments are suspended inline documents. The second
 may also be a block document in braces or ordinary arguments in parentheses.
 An unclosed second bracketed argument is diagnosed on its line.
 
+Use `\footnote[See $ x_i $ in the original paper.]` for a footnote in prose.
+`\footnote(number=7)[Note]` sets the number for this note only and leaves the
+automatic counter unchanged. Each note follows its mark to the bottom of
+the page or column. Its single paragraph can include emphasis, formulas,
+references and links. Footnotes cannot be nested. TeX export preserves
+`\footnote{…}` and `\footnote[7]{…}`.
+
+`\need_lines(4)` asks the page builder to leave room for about four lines
+at the start of the next block. With `\need_lines(exact=true, 4)` the block
+starts a new page if it would have less room. TeX export uses `\needspace`
+and `\Needspace` respectively. Use `fill=true` for `\Needspace*`. The count is
+an integer from 1 through 1024. In one-sided Japanese classes the first page
+after `\titlepage:` is numbered 1.
+
 `\graphic(width=80, "chart.png")` places a figure from the manuscript directory
 within 80% of the column width. The native renderer accepts PNG, JPEG and
 single-page PDF files. The `points` and `height` options take PDF points.
@@ -347,6 +361,44 @@ Place `\smallskip()`, `\medskip()` or `\bigskip()` between paragraphs to add spa
 With `std::mark::js`, define a formula index entry with `my entry = formula_entry(limit=0.5)`.
 In `\entry[Addition][$ x+y $][Part I]`, the expression moves to the next line
 only if it exceeds half the line width.
+
+In Japanese classes, use `\minipage:` to keep a full column-width block
+together, for example a program with its explanation. The native PDF
+can split a block taller than a page. TeX export retains a `minipage`
+environment. Place two boxes side by side with
+`\minipages(widths=(0.45, 0.5), divider=true){Left}{Right}`.
+Use `- \term[$ F_i $] Family of maps` in a `\description:` list.
+Items without a term still align with the other definitions.
+
+With `std::mark::print`, `\bookmarks(numbered=true, depth=3, open=2)`
+includes numbered headings through depth 3 in the PDF outline and opens
+the first two levels. Use a shorter outline title with
+`\subsection_title(bookmark=2, bookmark_title="Plan")[A research plan]`.
+For recurring unnumbered headings in Japanese classes, declare
+`my topichead = heading_style(above=1.6, below=0.5, keep=4, "topichead")`
+before the manuscript and use `\topichead(level=2, ref="topic:a")[Scope]`.
+The two skips are in ex. The requested space is in lines. TeX export
+defines the shared heading style once.
+
+Declare `my codecaption = listing_caption("Listing")` before the manuscript
+to attach a caption to a fenced listing. Only captioned programs advance
+the counter referenced by `\number_ref:price;`. Set the first line number
+independently. Dollar signs and backslashes in the program remain literal.
+After `first=12`, add `numbers=tiny` for smaller line numbers, `sep=5pt`
+for the gap after a number, or `indent=2em` for the left margin.
+Use `frame=single` for all four sides. For a program in two parts, use
+`frame=tlr` on the first part and `frame=blr` on the second to omit the
+horizontal rule between them. When nesting a fence, indent the code along
+with the fence. Program spaces and tabs start inside that indentation.
+
+````text
+\codecaption(ref="price"):
+    A price string
+
+```listing python first=12
+price = "$7"
+```
+````
 
 ### Formulas and comments
 
