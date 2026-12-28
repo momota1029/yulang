@@ -829,6 +829,10 @@ if __name__ == "__main__":
         for mode in ("sloppy", "initial", "adjacent", "negative", "hyphen", "literal"):
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 0, paragraph=mode, optical=10)
+        # The last baseline fits, but adding its depth at the final fill
+        # overflows the target height by 0.58pt. Stretch the section skip.
+        with tempfile.TemporaryDirectory() as tmp:
+            check(Path(tmp), Path(path).resolve(), 0, paragraph="hyphen", optical=11)
         for size in range(8, 13):
             for mode in ("microtype", "expansion", "protrusion"):
                 for lmodern in (False, True):

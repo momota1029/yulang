@@ -297,7 +297,17 @@ pub(super) fn place(
             }
             // Ragged pages absorb positive slack at the bottom after
             // selecting the same cut. They still shrink an overfull list.
-            glue.fit(&mut rows[a..b], a, room, forced || ragged);
+            // At the final \vfil TeX moves the previous depth into
+            // page_total. If that makes the eject overfull even after
+            // shrink, the chosen break is *before* the fill glue. The
+            // natural skips on this page must then share the remainder.
+            let before_fill = b == n
+                && book.style == PageStyle::AmsArticle
+                && policy.pages == BreakAlgorithm::Tex
+                && final_note.is_none()
+                && rows[b - 1].table.is_none()
+                && rows[b - 1].baseline - base + rows[b - 1].down > bottom - y + glue.flex(a, b).1;
+            glue.fit(&mut rows[a..b], a, room, (forced && !before_fill) || ragged);
         }
         for row in &mut rows[a..b] {
             row.baseline = y + (row.baseline - base);
