@@ -51,14 +51,18 @@ impl Data {
     }
 }
 
-pub(super) fn public_name(visible: bool, name: String, at: modules::At<'_>) -> Option<String> {
-    if name == "_" || !visible {
+pub(super) fn public_name(
+    visible: bool,
+    name: impl AsRef<str> + Into<String>,
+    at: modules::At<'_>,
+) -> Option<String> {
+    if !visible || name.as_ref() == "_" {
         return None;
     }
     if at.link.flat {
-        Some(name)
+        Some(name.into())
     } else {
-        at.public_name(&name)
+        at.public_name(name.as_ref())
     }
 }
 
