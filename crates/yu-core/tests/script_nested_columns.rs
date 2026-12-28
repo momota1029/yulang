@@ -25,6 +25,49 @@ fn run(source: &str) -> Vec<String> {
 }
 
 #[test]
+fn empty_records_keep_one_index_per_row_across_maps_patterns_and_writes() {
+    let src = r"my id x=x
+my xs=[{},{}].map id
+(xs,xs[0],builtin::length xs)
+case xs: [{},..rest] -> rest, [] -> []";
+    assert_eq!(run(src), ["([{}, {}], {}, 2)", "[{}]"]);
+    assert_eq!(run(r"[{},{}].fold []: \a x -> a+[x]"), ["[{}, {}]"]);
+    let src = "my $ys:array (list {})=[[{}],[],[{},{}]]\n&ys[0]=[{},{}]\n$ys";
+    assert_eq!(run(src), ["()", "[[{}, {}], [], [{}, {}]]"]);
+    let src = "my xs:list ({},float)=[({},7),({},8)]\nxs[1]";
+    assert_eq!(run(src), ["({}, 8.0)"]);
+    for src in [
+        "my id x=x\nmy xs=[{},{}].map id\nxs[2]",
+        "my $xs:list {}=[{},{}]\n&xs[2]={}",
+    ] {
+        let err = compile(src).run(&mut Vec::new(), 32).unwrap_err();
+        assert!(
+            matches!(err, RunError::Abort(msg)
+            if &*msg == "index 2 out of bounds for length 2"),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn a_missing_optional_field_can_be_added_to_initially_empty_records() {
+    let src = "my id x=x
+my $xs:list {x?:any}=[{},{}].map id
+my old = $xs
+&xs[1]={x:(3,4),}
+(old,$xs)";
+    assert_eq!(run(src), ["()", "([{}, {}], [{}, {x: (3, 4)}])"]);
+    let prelude = Prelude::standard().unwrap();
+    for src in [
+        "my xs=[{}]\nmy v:list {x:int}=xs",
+        "my xs:list {}=[{}]\nmy v:list {x?:any}=xs",
+        "my xs:list {x:int}=[{x:3,}]\nmy v:list {}=xs",
+    ] {
+        assert!(prelude.compile_script(src.into()).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn prefixes_are_in_units_of_each_child_including_empty_rows() {
     let src = r#"pub pick(i:int, xs:list (list (list int))) = xs[i]
 my xs = [[[1,2],[],[3]],[],[[4],[5,6]]]

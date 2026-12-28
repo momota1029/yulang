@@ -3377,6 +3377,7 @@ run_cmd do
 #print axioms Yulang.NestedColumns.width
 #print axioms Yulang.NestedColumns.boundaries
 #print axioms Yulang.NestedColumns.field_at
+#print axioms Yulang.NestedColumns.empty_record_markers
 #print axioms Yulang.NestedColumns.segment
 #print axioms Yulang.NestedColumns.nested
 #print axioms Yulang.NestedColumns.replace

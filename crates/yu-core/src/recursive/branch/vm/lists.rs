@@ -107,6 +107,9 @@ impl RowShape {
             Self::Leaf | Self::Unit | Self::Char => 1,
             Self::Bytes | Self::Path => 2,
             Self::Tuple(xs) => xs.iter().map(Self::width).sum(),
+            // NestedColumns.empty_record_markers. An empty record
+            // still owns one private zero per row for checked indexing.
+            Self::Record(_, xs) if xs.is_empty() => 1,
             Self::Record(_, xs) => xs.iter().map(|(_, x)| x.width()).sum(),
             Self::List(inner) | Self::Opt(inner) | Self::OptionalField(inner) => 1 + inner.width(),
         }
@@ -223,6 +226,9 @@ impl RowShape {
                 Some(false)
             }
             Self::Record(owner, fields) => {
+                if fields.is_empty() {
+                    row.first_mut()?.next()?;
+                }
                 if let Some(owner) = owner {
                     write!(out, "{} {{ ", owner.rsplit("::").next()?).ok()?;
                 } else {

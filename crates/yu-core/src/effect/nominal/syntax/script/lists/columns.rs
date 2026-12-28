@@ -60,7 +60,7 @@ pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data, site: &Node) ->
                 .collect::<Option<_>>()?;
             Some(RowShape::Record(Some(owner.clone()), columns))
         }
-        Data::Record(None, fields) if !fields.is_empty() => {
+        Data::Record(None, fields) => {
             // The written order is not part of a structural type. A
             // projected optional field keeps its zero-or-one layout.
             let mut keys: Vec<_> = fields.keys().collect();
@@ -131,6 +131,9 @@ fn visit(tree: &RowShape, value: &Data, f: &mut impl FnMut(Data)) -> Option<()> 
         (RowShape::Record(owner, fields), Data::Record(name, items))
             if name == owner && items.len() == fields.len() =>
         {
+            if fields.is_empty() {
+                f(Data::literal(Value::Num(0.into())));
+            }
             for (key, field) in fields.iter() {
                 visit(field, items.get(key)?, f)?;
             }
@@ -167,6 +170,9 @@ fn visit_slots(
             }
         }
         RowShape::Record(_, fields) => {
+            if fields.is_empty() {
+                f(path, slots.next().expect("one empty record marker"));
+            }
             for (_, field) in fields.iter() {
                 visit_slots(field, slots, path, f);
             }
@@ -298,15 +304,17 @@ impl Columns {
             fn slot(slots: &mut impl Iterator<Item = usize>) -> usize {
                 slots.next().expect("one register per leaf")
             }
+            let read = |driver: &mut Driver<'_>, src| {
+                let index = Expr::Read(key + 1);
+                if walk {
+                    driver.list_step(src, index)
+                } else {
+                    driver.list_index(src, index)
+                }
+            };
             Ok(match tree {
                 RowShape::Unit | RowShape::Leaf | RowShape::Char => {
-                    let src = slot(slots);
-                    let index = Expr::Read(key + 1);
-                    let item = if walk {
-                        driver.list_step(src, index)
-                    } else {
-                        driver.list_index(src, index)
-                    };
+                    let item = read(driver, slot(slots));
                     match tree {
                         RowShape::Unit => Data::unit(),
                         RowShape::Char => text::character(item),
@@ -318,6 +326,10 @@ impl Columns {
                         .map(|x| row(x, driver, slots, key, walk, site))
                         .collect::<Check<_>>()?,
                 ),
+                RowShape::Record(name, fields) if fields.is_empty() => {
+                    read(driver, slot(slots));
+                    Data::Record(name.clone(), Rc::default())
+                }
                 RowShape::Record(name, fields) => Data::Record(
                     name.clone(),
                     Rc::new(
@@ -822,7 +834,8 @@ fn anonymous_shape(
         }
     }
     if by_name.is_empty() {
-        return Err(unsupported(record));
+        // Keep the private row marker in step with the other leaves.
+        fields.push(None);
     }
     // Anonymous fields in the layout and annotation are both sorted.
     let items = by_name

@@ -64,6 +64,9 @@ fn expand(
     use RowShape::*;
     match (source, target) {
         (Leaf, Leaf) | (Unit, Unit) | (Char, Char) => out.push(slots.next()?),
+        (Record(a, xs), Record(b, ys)) if a == b && xs.is_empty() && ys.is_empty() => {
+            out.push(slots.next()?);
+        }
         (Bytes, Bytes) | (Path, Path) => out.extend([slots.next()?, slots.next()?]),
         (Leaf, _) if mode.accepts(d, slots.next()?) => {
             out.extend(
@@ -89,6 +92,18 @@ fn expand(
                     .any(|(_, field)| matches!(field, OptionalField(_))) =>
         {
             let parent = slots.clone().next()?;
+            if xs.is_empty() {
+                slots.next()?;
+            }
+            if ys.is_empty() {
+                out.push(d.emit_list(
+                    ListOp::FieldPresence {
+                        source: parent,
+                        present: false,
+                    },
+                    Expr::Literal(Value::Num(0.into())),
+                ));
+            }
             let mut source = xs.iter().peekable();
             for (name, y) in ys.iter() {
                 while source.peek().is_some_and(|(key, _)| key < name) {

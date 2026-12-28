@@ -657,9 +657,7 @@ fn projected_value(
                 .collect::<Option<_>>()?;
             RowShape::Tuple(rows)
         }
-        Ty::Product(fields, layout)
-            if !fields.is_empty() && !layout.open && layout.spread.is_none() =>
-        {
+        Ty::Product(fields, layout) if !layout.open && layout.spread.is_none() => {
             let rows = fields
                 .iter()
                 .map(|(key, ty)| {
@@ -746,10 +744,9 @@ impl Layout<'_, '_> {
         }
         if let Some(fields) = g.products.get(&id) {
             if !product::tuple(fields) {
-                if fields.is_empty()
-                    || !(g.closed_product(id)
-                        || matches!(self.target, Target::Cell | Target::Tree)
-                            && g.fixed_record_sources(id))
+                if !(g.closed_product(id)
+                    || matches!(self.target, Target::Cell | Target::Tree)
+                        && g.fixed_record_sources(id))
                 {
                     return None;
                 }

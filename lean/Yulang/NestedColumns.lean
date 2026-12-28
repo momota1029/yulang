@@ -115,6 +115,25 @@ theorem emptySeed (rows : List (List α)) :
 def optionalRows (xs : List (Option α)) : List (List α) :=
   xs.map Option.toList
 
+/-- §3.1, §4.3. With no fields, one private zero per row suffices
+for checked indexing. The very same column describes an optional
+field missing in every row, with no payloads to read. -/
+theorem empty_record_markers (rows : List (Empty → α)) (i : Nat) :
+    let markers := rows.map (fun _ => (0 : Nat))
+    let missing := optionalRows (rows.map (fun _ => (none : Option α)))
+    markers[i]?.map (fun _ e => Empty.elim e) = rows[i]? ∧
+      sizes missing = markers ∧ missing.flatten = [] := by
+  refine ⟨?_, ?_, ?_⟩
+  · simp only [List.getElem?_map]
+    cases rows[i]? with
+    | none => rfl
+    | some row =>
+      apply congrArg some
+      funext e
+      exact Empty.elim e
+  · simp [optionalRows, sizes, Function.comp_def]
+  · simp [optionalRows]
+
 theorem optional_fold (xs : List (Option α)) :
     (optionalRows xs).foldl push ([], []) =
       (xs.map (fun x => if x.isSome then 1 else 0), xs.filterMap id) := by
