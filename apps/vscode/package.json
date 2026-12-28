@@ -2,7 +2,7 @@
   "name": "yulang-yumark",
   "displayName": "Yulang and Yumark",
   "description": "Edit Yulang and typeset Yumark manuscripts with a live Canvas preview and PDF export.",
-  "version": "0.3.24",
+  "version": "0.3.25",
   "publisher": "momota1029",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/momota1029/yulang", "directory": "apps/vscode" },
@@ -40,6 +40,7 @@
       { "command": "yumark.reveal", "title": "Yumark: Show Cursor in Preview", "icon": "$(go-to-file)" },
       { "command": "yumark.export", "title": "Yumark: Export PDF" },
       { "command": "yumark.sync", "title": "TeX ↔ Yumark を同期", "icon": "$(sync)" },
+      { "command": "yumark.jumpToPair", "title": "TeX ↔ Yumark の対応箇所へ移動", "icon": "$(go-to-file)" },
       { "command": "yumark.syncPreview", "title": "TeX ↔ Yumark の同期差分を確認", "icon": "$(diff)" }
     ],
     "menus": {
@@ -49,7 +50,11 @@
         { "command": "yumark.sync", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i", "group": "navigation@1" },
         { "command": "yumark.syncPreview", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i", "group": "1_yumark" }
       ],
+      "editor/context": [
+        { "command": "yumark.jumpToPair", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i", "group": "navigation@5" }
+      ],
       "commandPalette": [
+        { "command": "yumark.jumpToPair", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i" },
         { "command": "yumark.sync", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i" },
         { "command": "yumark.syncPreview", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i" },
         { "command": "yumark.preview", "when": "resourceScheme == file && resourceExtname =~ /^\\.(tex|yu)$/i" },

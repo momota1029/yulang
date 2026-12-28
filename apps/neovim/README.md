@@ -58,6 +58,14 @@ For a chapter shared between editions, put a comment such as
 `% !TeX root = ../en/paper.tex` at the top. Its path is relative to that
 chapter. The chosen master must be in the same workspace and include the chapter.
 
+## Jump to the paired source
+
+With a Fuzukue build that supports `--tex-sync --positions`, place the cursor
+on a word or math command and run `:YumarkJump`. The command opens the other
+source at the corresponding character or command. In a combined manuscript
+it can take you back to the included chapter. Save and sync both sides
+first. No PDF is built, and the jump does not modify either file.
+
 ## Optional configuration
 
 ```lua
@@ -72,6 +80,7 @@ require("yumark").setup({
 vim.keymap.set("n", "<leader>yp", "<Plug>(YumarkPreview)")
 vim.keymap.set("n", "<leader>ys", "<Plug>(YumarkSync)")
 vim.keymap.set("n", "<leader>yd", "<Plug>(YumarkSyncPreview)")
+vim.keymap.set("n", "<leader>yj", "<Plug>(YumarkJump)")
 ```
 
 For a clickable status line, add this to an existing status line configuration.

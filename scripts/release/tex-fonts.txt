@@ -43,3 +43,5 @@ lmsans12-oblique.otf
 lmsans17-oblique.otf
 texgyretermes-regular.otf
 texgyretermes-italic.otf
+lmroman5-regular.otf
+lmroman6-regular.otf

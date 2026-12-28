@@ -70,6 +70,16 @@ cargo build --release --locked -p yu-core -p yulang-lsp --features yu-core/synta
 入力途中には構文木から得られた情報だけを表示できる場合がある。
 ワークスペース全体の索引とリネームは含まない。
 
+## TeX と Yumark の同じ箇所を開く
+
+Zed など `window/showDocument` を使えるクライアントでは、保存して同期した
+`.tex` や `.yu` の本文・数式にカーソルを置き、コードアクションから
+［対応箇所へ移動  TeX ↔ Yumark］を選ぶ。分割した章も親原稿と同じフォルダを
+作業ルートとして開いておく。移動には `--tex-sync --positions` に対応した
+Fuzukue の `fuzukue-v3-server` が必要。ファイル冒頭のレンズにはカーソル位置が
+渡らないため、この操作はコードアクションにだけ表示する。
+未保存の変更や外部更新を検出した場合は、再読込や同期を済ませてから再実行する。
+
 ## 参照と文献の検索
 
 `textDocument/references` は開いている原稿と解析済みの依存先にある、同じ宣言を指す

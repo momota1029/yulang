@@ -123,7 +123,10 @@ fn serve(mut out: impl Write) -> io::Result<()> {
                     sync.actions(&workspace, method, params)
                 }
                 "workspace/executeCommand"
-                    if params["command"] == sync::COMMAND || params["command"] == sync::PREVIEW =>
+                    if matches!(
+                        params["command"].as_str(),
+                        Some(sync::COMMAND | sync::PREVIEW | sync::JUMP)
+                    ) =>
                 {
                     if let Some(event) = sync.execute(&workspace, params) {
                         send(&mut out, event)?;

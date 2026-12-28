@@ -1,7 +1,8 @@
 // One explicit entry, one verified plan and one guarded write. The
 // helper owns conversion and merging, including for split manuscripts.
 import { execFile } from "node:child_process";
-import { access, lstat, realpath } from "node:fs/promises";
+import { access, lstat, readFile, realpath } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 
@@ -45,7 +46,7 @@ export function invoke(server, request) {
             try {
                 const result = JSON.parse(stdout);
                 if (result.error) throw Error(result.error);
-                if (!["ready", "clean", "applied", "conflict", "tracked", "unpaired","preview"].includes(result.status)) {
+                if (!["ready", "clean", "applied", "conflict", "tracked", "unpaired","preview","positions"].includes(result.status)) {
                     throw Error("同期結果を読み取れません。");
                 }
                 resolve(result);
@@ -226,6 +227,52 @@ export function subscriptions(vscode, context, check) {
     return { track, schedule, close, opened };
 }
 
+const outside = path => isAbsolute(path) || path === ".." || path.startsWith(".."+sep);
+const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+const normal = text => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+
+export async function jumpToPair(vscode) {
+    const {workspace,window}=vscode;
+    const editor=window.activeTextEditor;
+    const doc=editor?.document;
+    if (!workspace.isTrusted || !supported(doc?.uri)) return;
+    if (doc.isDirty) throw Error("移動元の原稿を先に保存してください。");
+    // A command jump selects the entire target. Repeating the command
+    // must return from the start of that range, not the next symbol.
+    const selectionBefore=editor.selection, pos=selectionBefore.start, version=doc.version;
+    const file=doc.uri.fsPath;
+    const root=workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath || dirname(file);
+    const path=relative(root,file);
+    if (outside(path)) throw Error("作業フォルダ外の原稿です。");
+    const server=await findServer(workspace.getConfiguration("yumark.sync",doc.uri).get("serverPath"));
+    const result=await invoke(server,{root,path:path.split(sep).join("/"), action:"positions",
+        position:{line:pos.line,character:pos.character}});
+    const current=()=>window.activeTextEditor===editor && doc.version===version &&
+        selectionBefore.isEqual(editor.selection);
+    if (!current()) return;
+    if (result.status!=="positions") throw Error("対応箇所への移動に対応した Fuzukue が必要です。");
+    const hit=result.target;
+    if (!hit) {
+        window.setStatusBarMessage("この文字に対応する箇所がありません。本文や数式を選んでください。",4000);
+        return;
+    }
+    if (!/\.(tex|yu)$/i.test(hit.path) || hit.path.split(/[\\/]/).some(p=>!p || p===".." || p===".") ||
+        !result.inputs.includes(hit.path)) throw Error("対応する原稿を確認できません。");
+    const dest=join(root,hit.path);
+    if (outside(relative(await realpath(root),await realpath(dest)))) throw Error("作業フォルダ外の原稿です。");
+    const target=await workspace.openTextDocument(dest);
+    const [a,b]=await Promise.all([readFile(file),readFile(dest)]);
+    if (!current()) return;
+    if (unsaved(workspace.textDocuments,{inputs:result.inputs,files:[]},root) ||
+        digest(a)!==result.opened_revision || digest(b)!==hit.revision ||
+        normal(doc.getText())!==normal(a.toString()) || normal(target.getText())!==normal(b.toString())) {
+        throw Error("原稿が変わりました。保存または再読み込みしてから移動してください。");
+    }
+    const selection=new vscode.Range(hit.start.line,hit.start.character,hit.end.line,hit.end.character);
+    const visible=window.visibleTextEditors.find(e=>e.document===target);
+    await window.showTextDocument(target,{viewColumn:visible?.viewColumn,selection,preview:false});
+}
+
 export function registerSync(vscode, context) {
     const {window, workspace} = vscode;
     const inspect = diffs(vscode, context);
@@ -359,6 +406,8 @@ export function registerSync(vscode, context) {
         button,
         vscode.commands.registerCommand("yumark.sync",command("manual")),
         vscode.commands.registerCommand("yumark.syncPreview",command("diff")),
+        vscode.commands.registerCommand("yumark.jumpToPair",()=>
+            jumpToPair(vscode).catch(e=>{ void window.showWarningMessage(e.message); })),
         workspace.onDidSaveTextDocument(doc => { void sync(doc.uri,"save"); }),
         window.onDidChangeActiveTextEditor(update),
     );

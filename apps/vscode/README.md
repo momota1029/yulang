@@ -7,7 +7,7 @@ on your **extension host**. A local Windows window uses the Windows package. A w
 to WSL uses the Linux package in WSL. The installed extension includes the
 native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setup is required.
 
-## Work with LaTeX in 0.3.24
+## Work with LaTeX in 0.3.25
 
 [Get the VSIX for your extension host](https://github.com/momota1029/yulang/releases/tag/v0.2.0-preview.23).
 For TeX input, install [Fuzukue 3 preview.14 or later](https://github.com/momota1029/fuzukue/releases/tag/v3.0.0-preview.14)
@@ -52,6 +52,21 @@ Replaced originals are kept under `Fuzukue-backups/`.
   save of an existing pair. It never creates a new pair on save.
 - Sync operates on local files. You decide which changes to commit or share.
   [Workflow and limits](https://github.com/momota1029/fuzukue/blob/main/docs/tex-sync.md)
+
+## New in 0.3.25
+
+### Find the corresponding passage
+
+With a development build of Fuzukue that supports `--tex-sync --positions`,
+save and sync the manuscript first. Right-click a word or formula in the
+editor and choose **TeX ↔ Yumark の対応箇所へ移動**. The same command is in the
+Command Palette. It returns to the actual chapter file, including sections
+read with `\input`. For a mapped macro it selects the corresponding command.
+The command reads the saved files without building a PDF or applying changes.
+If either side has changed, save and sync again before navigating.
+
+Portable builds also include the 5 pt and 6 pt Latin Modern Roman faces
+used for small type in the Fuzukue preview.
 
 ## New in 0.3.24
 

@@ -8109,6 +8109,7 @@ dependencies = [
  "base64 0.22.1",
  "lsp-types",
  "serde_json",
+ "sha2",
  "tempfile",
  "yu-core",
 ]

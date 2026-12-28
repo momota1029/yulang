@@ -17,5 +17,7 @@ vim.api.nvim_create_user_command("YumarkSync", function() sync.run("manual") end
 vim.api.nvim_create_user_command("YumarkSyncPreview", function() sync.run("preview") end,
   { desc = "TeX ↔ Yumark の差分を確認" })
 vim.keymap.set("n", "<Plug>(YumarkSync)", "<Cmd>YumarkSync<CR>")
+vim.api.nvim_create_user_command("YumarkJump", sync.jump, { desc = "TeX ↔ Yumark の対応箇所へ移動" })
+vim.keymap.set("n", "<Plug>(YumarkJump)", "<Cmd>YumarkJump<CR>")
 vim.keymap.set("n", "<Plug>(YumarkSyncPreview)", "<Cmd>YumarkSyncPreview<CR>")
 if not sync.configured then sync.setup() end
