@@ -265,7 +265,8 @@ impl Driver<'_> {
         let aliases = &self.types_at(&item).aliases;
         self.denotes_top(&item)
             // A nested list has a full element annotation, not a scalar tag.
-            || nested && (self.is_list_annotation(&item) || self.declared_list(&item).is_some())
+            || nested && (self.is_list_annotation(&item) || self.declared_list(&item).is_some()
+                || self.option_column_argument(&item).is_some())
             || aliases.record(&item, false).is_some()
             || aliases
                 .plain_at(&item)

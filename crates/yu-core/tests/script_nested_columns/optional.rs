@@ -8,6 +8,36 @@ fn output(src: &str) -> String {
 }
 
 #[test]
+fn an_option_in_a_product_keeps_its_constructor_and_payload_annotation() {
+    let src = "my row:{k:opt int,ys:list (opt int)}={k:nil,ys:[nil,just 4]}
+(row.k,row.ys[1])";
+    assert_eq!(run(src), ["(opt::nil, opt::just 4)"]);
+
+    let src = "my f(x:{k:opt (list int)})=case x.k: just xs -> xs[0], nil -> 0
+(f {k:just [4],},f {k:nil,})";
+    assert_eq!(run(src), ["(4, 0)"]);
+
+    let src = "my f(x:{k?:opt int})=case x: {k=just 4} -> k
+(f {},f {k:nil,},f {k:just 7,})";
+    assert_eq!(run(src), ["(opt::just 4, opt::nil, opt::just 7)"]);
+}
+
+#[test]
+fn unused_products_still_check_option_payloads() {
+    use yu_core::effect::nominal::syntax::Cause;
+    let lib = Prelude::standard().unwrap();
+    for (ty, value) in [
+        ("opt int", "just true"),
+        ("opt int", "4"),
+        ("list (opt int)", "[just true]"),
+    ] {
+        let src = format!("my wrong()=\n    my row:{{k:{ty}}}={{k:{value},}}\n    1\n0");
+        let issue = lib.compile_script(src.clone().into()).err().expect(&src);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{src}: {issue:?}");
+    }
+}
+
+#[test]
 fn optional_record_fields_survive_updates_without_shifting_other_rows() {
     let src = r#"my $xs:array {k:int,v?:list int}=[{k:1,}, {k:2,v:[]}, {k:3,v:[4,5]}]
 my old = $xs

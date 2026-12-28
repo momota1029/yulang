@@ -36,6 +36,7 @@ impl<'a, 'd> ProductContext<'a, 'd> {
 enum ColumnType {
     Top,
     StructuralList(Node),
+    Opt(Node),
     Open(Option<String>, Box<[product::Collection]>),
     Headers,
     Range,
@@ -85,6 +86,13 @@ impl Column {
             && let Some((path, name)) = d.open_collection(shape)
         {
             ColumnType::Open(name, path.into())
+        } else if let ProductContext::Value(d) | ProductContext::Header(d) = context
+            && shape.first_child().is_some()
+            && d.option_column_argument(shape).is_some()
+        {
+            // An option field has its own constructor and payload type,
+            // independently of the enclosing key's optional presence.
+            ColumnType::Opt(shape.clone())
         } else if shape.first_child().is_none() && identifier(shape).is_ok_and(|s| s == "range") {
             ColumnType::Range
         } else if ordinary
@@ -121,9 +129,9 @@ impl Column {
         matches!(self.ty, ColumnType::Top)
     }
 
-    pub(in super::super) fn structural_list(&self) -> Option<&Node> {
+    pub(in super::super) fn collection_annotation(&self) -> Option<&Node> {
         match &self.ty {
-            ColumnType::StructuralList(ty) => Some(ty),
+            ColumnType::StructuralList(ty) | ColumnType::Opt(ty) => Some(ty),
             _ => None,
         }
     }
@@ -177,7 +185,7 @@ impl Column {
     ) -> Check<Data> {
         match &self.ty {
             ColumnType::Top => Ok(value),
-            ColumnType::StructuralList(ty) => d.expect(value, ty, site),
+            ColumnType::StructuralList(ty) | ColumnType::Opt(ty) => d.expect(value, ty, site),
             ColumnType::Open(_, path) if path.is_empty() => Ok(value),
             ColumnType::Open(_, path) => d.checked_collection(value, path, site),
             ColumnType::Tags(tags) => d.symbol_argument(value, tags, site, caller),
@@ -228,6 +236,10 @@ impl Column {
             ColumnType::Headers => Ok(d.empty_columns(Driver::header_shape())),
             ColumnType::Range => Ok(d.range_template()),
             ColumnType::Nested(p) => p.filler(d, absent_arm, &self.node),
+            ColumnType::Opt(_) => {
+                let [_, nil] = d.lib.option_tags().ok_or_else(|| unsupported(&self.node))?;
+                Ok(Data::Symbol(Tag::Enum(nil), None))
+            }
             ColumnType::Array(_) | ColumnType::StructuralList(_) => {
                 // The missing field has an inert, correctly typed payload.
                 let empty = Data::Sequence(d.pack(Vec::new(), &self.node)?);
