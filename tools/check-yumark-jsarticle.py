@@ -199,6 +199,33 @@ def check_heading_list(root, tool, upright):
                 raise ValueError((pdf, (x, y, c), (u, v, d)))
 
 
+def check_display_page(root, tool, height, first):
+    # In jsclasses a section's initial null box preserves its flexible
+    # skip on a new page. The second display has zero short skip above
+    # it, but the first still contributes its flexible skip below.
+    tail = "\n\n".join(["第一の条件。", "第二の条件。", "第三の条件。", "最後の条件。", "別の頁。"])
+    tex = TEX.replace("@", "0").replace("bottom=25mm", f"height={height}mm")
+    tex = tex.replace("BODY", r"""\pagestyle{empty}
+\section{高さを調べる}
+同じ関係を用いる。
+\[x=y\]
+\[y=z\]
+""" + tail)
+    yu = YU.replace("@", "0").replace("width=83,", f'width=83, height={height}, folio="none",')
+    yu = yu.replace("BODY", """# 高さを調べる
+
+同じ関係を用いる。
+
+$$ x=y $$
+
+$$ y=z $$
+
+""" + tail)
+    a, b, _ = typeset(root, tool, yu, tex)
+    if sum(p == 0 for p, _, _ in a) != first or max(abs(y - z) for (_, y, _), (_, z, _) in zip(a, b)) > 0.03:
+        raise ValueError((height, a, b))
+
+
 def main():
     tool = shutil.which(os.environ.get("YULANG", "yulang"))
     if not tool:
@@ -217,7 +244,10 @@ def main():
     for upright in (False, True):
         with TemporaryDirectory() as folder:
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
-    print("jsarticle mixed lines, emergency stretch, page breaks and theorem lists OK")
+    for height, first in [(54, 7), (59, 8), (62, 8)]:
+        with TemporaryDirectory() as folder:
+            check_display_page(Path(folder), str(Path(tool).resolve()), height, first)
+    print("jsarticle mixed lines, page breaks, theorem lists and adjacent displays OK")
 
 
 if __name__ == "__main__":

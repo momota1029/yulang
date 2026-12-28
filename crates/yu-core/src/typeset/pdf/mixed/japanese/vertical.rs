@@ -1213,6 +1213,18 @@ impl PageStyle {
         mp(self.body_pitch(block.need_size) * f32::from(block.need_lines))
     }
 
+    // A non-discardable null box precedes the heading. Its before-skip
+    // therefore contributes to page building even as the first block.
+    fn heading_flex(&self, p: &Paragraph) -> (f32, f32) {
+        if let Some(style) = p.composition.heading_style {
+            let ex = 0.000430556 * self.em;
+            (f32::from(style.stretch) * ex, f32::from(style.shrink) * ex)
+        } else {
+            // The jsclasses Cdp strut has depth .12zw.
+            (0.06 * self.zw, 0.024 * self.zw)
+        }
+    }
+
     pub(in super::super) fn paginate(
         &self,
         rows: &mut [Row],
@@ -1282,6 +1294,23 @@ impl PageStyle {
                 for end in start + 1..=stop {
                     let at = end - 1;
                     let mut skip = 0;
+                    if at == start && a.glyphs.start == 0 && self.xe == 0 && !self.custom {
+                        let p = &ps[a.paragraph];
+                        let b = &p.composition;
+                        let heading = matches!(b.role, Section | Subsection | SmallSection);
+                        let follows_heading = b.heading_style.is_some()
+                            && !b.new_page
+                            && a.paragraph > 0
+                            && matches!(
+                                ps[a.paragraph - 1].composition.role,
+                                Section | Subsection | SmallSection
+                            );
+                        if (heading && !follows_heading) || b.role == Body && b.runin {
+                            let (plus, minus) = self.heading_flex(p);
+                            stretch += mp(plus);
+                            skip = mp(minus).min(first.saturating_sub(a.up));
+                        }
+                    }
                     if at > start {
                         let r = &rows[at];
                         let prev = &rows[at - 1];
@@ -1354,8 +1383,13 @@ impl PageStyle {
                                     // The primary entries use one jsc@mpt, the
                                     // dotted lines use a fifth of that amount.
                                     (if line.primary { 0.1 * em } else { 0.02 * em }, 0.)
-                                } else if (a == Display) != (b == Display) {
-                                    self.display_flex.unwrap_or((0.3 * em, 0.4 * em))
+                                } else if a == Display || b == Display {
+                                    // A second consecutive display starts
+                                    // with a short skip. Keep its stretch as
+                                    // well as the full below skip of the first.
+                                    let (plus, minus) =
+                                        self.display_flex.unwrap_or((0.3 * em, 0.4 * em));
+                                    (if a == b { plus * 2. } else { plus }, minus)
                                 } else if matches!(b, Section | Subsection | SmallSection) {
                                     // \@nobreak suppresses the before-skip of
                                     // an immediately following heading. The
@@ -1374,15 +1408,8 @@ impl PageStyle {
                                     let proof = ps[r.paragraph].composition.after_proof.unwrap_or(0)
                                         as f32
                                         / 1000.;
-                                    if let Some(style) = ps[r.paragraph].composition.heading_style {
-                                        let ex = 0.000430556 * em;
-                                        (
-                                            f32::from(style.stretch) * ex + proof,
-                                            f32::from(style.shrink) * ex,
-                                        )
-                                    } else {
-                                        (0.06 * self.zw + proof, 0.024 * self.zw)
-                                    }
+                                    let (plus, minus) = self.heading_flex(&ps[r.paragraph]);
+                                    (plus + proof, minus)
                                 } else if ps[r.paragraph].composition.runin
                                     && r.paragraph != prev.paragraph
                                     && !self.columns
@@ -1753,6 +1780,7 @@ impl PageStyle {
                         r.baseline += rest * n / fills as u64;
                     }
                 }
+                let mut top_shrink = 0;
                 if need > 0 {
                     // The note box stays at the bottom. Only the other
                     // gaps contribute to the shift of a body baseline.
@@ -1760,14 +1788,19 @@ impl PageStyle {
                     if need > elastic {
                         return Err(typeset::Error::NoPagination.into());
                     }
+                    // Row baselines are relative to the first one.
+                    // Move the origin by its share only once.
+                    let reduction = |sum: u64| {
+                        (u128::from(need) * u128::from(sum) / u128::from(elastic)) as u64
+                    };
+                    top_shrink = reduction(spare[0]);
                     let mut sum = 0;
                     for (r, gap) in rows[start..last].iter_mut().zip(spare) {
                         sum += gap;
-                        r.baseline -=
-                            (u128::from(need) * u128::from(sum) / u128::from(elastic)) as u64;
+                        r.baseline -= reduction(sum) - top_shrink;
                     }
                 }
-                rows[start].up = first + first_fill;
+                rows[start].up = first + first_fill - top_shrink;
                 lines.push(Region {
                     end: last,
                     top: 0,
