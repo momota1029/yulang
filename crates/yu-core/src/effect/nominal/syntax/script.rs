@@ -1440,7 +1440,7 @@ impl Prelude {
                 K::OperatorChain | K::ForStatement | K::PostfixIfExpression
             ) {
                 let value = d
-                    .expr(&mut Env::at(position), item)
+                    .with_annotations(|d| d.expr(&mut Env::at(position), item))
                     .map_err(|e| d.locate(item, e))?;
                 if let Data::Inferred(expr, _) = value {
                     d.push(expr, Event::ScalarRoot);
@@ -1457,7 +1457,7 @@ impl Prelude {
                 }
             } else if item.kind() == K::BindingStatement {
                 let mut env = Env::at(position);
-                d.statement(&mut env, item)
+                d.with_annotations(|d| d.statement(&mut env, item))
                     .map_err(|e| scope.locate(item, e))?;
                 let at = scope.at(i);
                 let mut bindings = env.names.into_iter().collect::<Vec<_>>();
@@ -1834,6 +1834,44 @@ impl From<&Event> for Emission {
     }
 }
 
+// Only store resolved syntax inside calls (depth > 0). Standalone
+// bindings rarely repeat a site. Values, pins and diagnostics stay local.
+#[derive(Default)]
+struct Annotations<'a> {
+    active: bool,
+    targets: rustc_hash::FxHashMap<Node, (Node, product::AnnotationTarget<'a>)>,
+    columns: std::cell::RefCell<HashMap<String, lists::RecordLayout>>,
+}
+
+impl<'a> Annotations<'a> {
+    // Equal green nodes at the same offset can belong to distinct source
+    // roots. A private layout or a lexical alias depends on that root.
+    fn target(&self, ty: &Node) -> Option<product::AnnotationTarget<'a>> {
+        let (root, target) = self.targets.get(ty)?;
+        (ty.ancestors().last().as_ref() == Some(root)).then_some(*target)
+    }
+
+    fn remember(&mut self, ty: &Node, target: product::AnnotationTarget<'a>) {
+        let root = ty.ancestors().last().unwrap();
+        self.targets.insert(ty.clone(), (root, target));
+    }
+
+    // Each table starts empty and grows only by insertion. Keeping the
+    // allocation for a singleton amortizes small calls across initializers.
+    // Release larger tables so later clears never scan a past peak.
+    fn suspend(&mut self) -> bool {
+        let active = std::mem::take(&mut self.active);
+        let columns = self.columns.get_mut();
+        if self.targets.len() > 1 || columns.len() > 1 {
+            *self = Self::default();
+        } else if !self.targets.is_empty() || !columns.is_empty() {
+            self.targets.clear();
+            columns.clear();
+        }
+        active
+    }
+}
+
 struct Driver<'a> {
     cps: Option<Box<cps::Capture>>,
     #[cfg(test)]
@@ -1863,6 +1901,7 @@ struct Driver<'a> {
     with_plans: std::cell::RefCell<rustc_hash::FxHashMap<Node, Rc<bindings::with_scope::Plan>>>,
     decisions: rows::Decisions,
     parameters: rustc_hash::FxHashMap<Node, effects::Parameter>,
+    annotations: Annotations<'a>,
     scalar_calls: scalar_calls::Cache,
     records: rustc_hash::FxHashMap<Node, Rc<[product::Entry]>>,
     record_arms: patterns::RecordArms,
@@ -1910,7 +1949,19 @@ impl Event {
         }
     }
 }
+
 impl Driver<'_> {
+    // Specializations in a single initializer share declarations. A lazy
+    // library load ends that interval, even if compilation later resumes.
+    #[inline]
+    fn with_annotations<T>(&mut self, f: impl FnOnce(&mut Self) -> Check<T>) -> Check<T> {
+        debug_assert!(!self.annotations.active);
+        self.annotations.active = true;
+        let result = f(self);
+        self.annotations.suspend();
+        result
+    }
+
     fn push(&mut self, expr: Expr, event: Event) -> Expr {
         self.steps.push(Step::Eval(self.cells.len()));
         self.cells.push(expr);

@@ -27,6 +27,7 @@ impl Prelude {
             with_plans: Default::default(),
             decisions: Default::default(),
             parameters: Default::default(),
+            annotations: Default::default(),
             scalar_calls: Default::default(),
             records: Default::default(),
             record_arms: Default::default(),

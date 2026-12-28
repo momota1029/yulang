@@ -126,6 +126,31 @@ fn an_alias_at_an_arrow_input_does_not_depend_on_linking() {
     }
 }
 
+#[test]
+fn repeated_formals_keep_their_declaring_module_and_current_argument() {
+    let src = r#"mod a:
+    pub struct item {n: int}
+    pub read(x: item) = x.n
+mod b:
+    pub struct item {s: str}
+    pub read(x: item) = x.s
+my both x y = (a::read x, b::read y, a::read x, b::read y)
+my one = a::item {n: 1}
+my two = b::item {s: "b"}
+both one two"#;
+    let script = compile(src, None).unwrap();
+    assert_eq!(
+        script.run(&mut Vec::new(), 64).unwrap(),
+        [r#"(1, "b", 1, "b")"#]
+    );
+
+    let bad = src.replace("a::read x, b::read y)", "a::read y, b::read x)");
+    let err = compile(&bad, None).err().unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+    let at = bad.find("y, b::read x").unwrap();
+    assert_eq!(err.range, at..at + 1);
+}
+
 // Each annotation is in `s`, and the entry declares another `b`.
 #[test]
 fn a_structure_of_the_same_name_in_another_module_is_a_different_type() {

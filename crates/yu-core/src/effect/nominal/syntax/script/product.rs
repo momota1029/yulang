@@ -13,6 +13,12 @@ enum BindingSite {
 }
 
 #[derive(Clone, Copy)]
+pub(super) enum AnnotationTarget<'a> {
+    Scalar(Base),
+    Structure(&'a str),
+}
+
+#[derive(Clone, Copy)]
 enum NameSource<'a> {
     // The early path has not yet checked transparent record aliases.
     Bare(&'a Node),
@@ -1274,6 +1280,19 @@ impl Driver<'_> {
         if matches!(arg, Data::Never(_)) {
             return Ok(arg);
         }
+        // Reuse only the resolved target. The current value and boundary
+        // still decide membership, conversions and diagnostics.
+        let simple = matches!(
+            arg,
+            Data::Scalar(..) | Data::Inferred(..) | Data::Record(Some(_), _)
+        );
+        if simple
+            && self.casts.is_empty()
+            && self.annotations.active
+            && let Some(target) = self.annotations.target(ty)
+        {
+            return self.expect_target(arg, target, ty, site);
+        }
         let green = ty.green();
         let bare = green.children().all(|c| c.into_node().is_none());
         let scope = self.types_at(ty);
@@ -1343,23 +1362,21 @@ impl Driver<'_> {
         if let Some(link) = self.link
             && let Some(owner) = link.structure_annotation(ty)
         {
-            return match arg.nominal() {
-                Some(name) if name == owner => {
-                    self.unconverted(site, annotation_component(ty));
-                    Ok(arg)
-                }
-                Some(_) => self.convert_named(arg, owner, annotation_component(ty), site),
-                None => Err(mismatch(site)),
-            };
+            let target = AnnotationTarget::Structure(owner);
+            if self.depth != 0
+                && simple
+                && bare
+                && self.casts.is_empty()
+                && self.annotations.active
+                && plain_identifier(ty).is_some()
+            {
+                self.annotations.remember(ty, target);
+            }
+            return self.expect_target(arg, target, ty, site);
         }
         // Scalars and nominal records need no layout or tag dispatch.
         // A bare name can still denote a transparent record alias.
-        if bare
-            && matches!(
-                arg,
-                Data::Scalar(..) | Data::Inferred(..) | Data::Record(Some(_), _)
-            )
-        {
+        if bare && simple {
             return self.expect_named(arg, NameSource::Bare(ty), site);
         }
         if self.standard_str_annotation(ty) {
@@ -1719,6 +1736,20 @@ impl Driver<'_> {
                 self.annotated_layout(ty, aliases.canonical_at(ty, name))
             }
         };
+        // A plain identifier cannot be a parameter binder. Record it
+        // only after alias, module and nominal resolution have succeeded.
+        if let NameSource::Bare(ty) = source
+            && self.casts.is_empty()
+            && let Some(base) = Base::from_name(to)
+            && base.name() == to
+            && plain_identifier(ty) == Some(to)
+        {
+            let target = AnnotationTarget::Scalar(base);
+            if self.depth != 0 && self.annotations.active {
+                self.annotations.remember(ty, target);
+            }
+            return self.expect_target(arg, target, ty, site);
+        }
         let (NameSource::StandardStr(ty) | NameSource::Bare(ty) | NameSource::Named(ty)) = source;
         if arg.nominal() == Some(to) {
             self.unconverted(site, annotation_component(ty));
@@ -1726,6 +1757,28 @@ impl Driver<'_> {
         }
         let to = to.to_owned();
         self.convert_named(arg, &to, annotation_component(ty), site)
+    }
+
+    fn expect_target(
+        &mut self,
+        arg: Data,
+        target: AnnotationTarget<'_>,
+        ty: &Node,
+        site: &Node,
+    ) -> Check<Data> {
+        let from = arg.nominal();
+        let to = match target {
+            AnnotationTarget::Scalar(base) => base.name(),
+            AnnotationTarget::Structure(_) if from.is_none() => return Err(mismatch(site)),
+            AnnotationTarget::Structure(name) => name,
+        };
+        if from == Some(to) {
+            if !self.casts.is_empty() {
+                self.unconverted(site, annotation_component(ty));
+            }
+            return Ok(arg);
+        }
+        self.convert_named(arg, to, annotation_component(ty), site)
     }
 
     /// §6.5. Enter a named type through a visible sequence of declarations.
@@ -1874,4 +1927,73 @@ impl Driver<'_> {
         }
         Ok(Named::Other(arg))
     }
+}
+
+#[test]
+fn repeated_annotation_uses_the_layout_of_its_source_root() {
+    let prelude = Prelude::standard().unwrap();
+    let mut driver = prelude.driver().unwrap();
+    driver.depth = 1;
+    let source = prelude.surface("my x: int = 0".into()).unwrap().root;
+    let ty = source
+        .descendants()
+        .find(|n| n.kind() == K::TypeExpression)
+        .unwrap();
+    // Two different source roots share the green annotation and its offset.
+    let wrap = || {
+        Node::new_root(rowan::GreenNode::new(
+            K::Root.into(),
+            [ty.green().into_owned().into()],
+        ))
+    };
+    let (left, right) = (wrap(), wrap());
+    assert_ne!(left, right);
+    let a = left.first_child().unwrap();
+    let b = right.first_child().unwrap();
+    assert_eq!(a, b);
+    driver.bundled.private_layout("m::int".into(), right);
+    let input = || Data::literal(Driver::filler(Base::Int));
+    let original = driver.expect(input(), &b, &b).err().unwrap();
+    let result = driver.with_annotations(|d| {
+        d.expect(input(), &a, &a)?;
+        d.expect(input(), &b, &b)
+    });
+    let issue = result.err().expect("the module has a private layout");
+    assert_eq!(issue.cause, original.cause);
+    assert_eq!(issue.range, original.range);
+    assert!(!driver.annotations.active);
+    assert!(driver.annotations.targets.is_empty());
+}
+
+#[test]
+fn loading_a_module_ends_reuse_without_disabling_the_initializer() {
+    let prelude = Prelude::standard().unwrap();
+    let mut driver = prelude.driver().unwrap();
+    let src = "struct packet {tag: int, data: list (int, int, int)}";
+    let root = prelude.surface(src.into()).unwrap().root;
+    let decl = one(&root, K::StructDeclaration).unwrap();
+    let ty = decl
+        .descendants()
+        .find(|n| n.kind() == K::TypeExpression)
+        .unwrap();
+    driver.declare(&decl).unwrap();
+    driver.depth = 1;
+    let fill = |d: &mut Driver<'_>| -> Check<()> {
+        d.expect(Data::literal(Driver::filler(Base::Int)), &ty, &ty)?;
+        d.empty_record_list("packet".into(), &decl)?;
+        assert!(d.annotations.target(&ty).is_some());
+        assert!(d.annotations.columns.borrow().contains_key("packet"));
+        Ok(())
+    };
+    driver
+        .with_annotations(|d| {
+            fill(d)?;
+            d.load_library("std::text::config")?;
+            assert!(d.annotations.targets.is_empty());
+            assert!(d.annotations.columns.borrow().is_empty());
+            fill(d)
+        })
+        .unwrap();
+    assert!(driver.annotations.targets.is_empty());
+    assert!(driver.annotations.columns.borrow().is_empty());
 }

@@ -23,6 +23,26 @@ fn check(src: &str, types: &[(&str, &str)], expected: &[&str]) {
 }
 
 #[test]
+fn repeated_scalar_annotations_still_check_and_widen_each_argument() {
+    let header = "pub twice(x: float) = x + x\nmy sample () =";
+    check(
+        &format!("{header} (twice 2.5, twice 3, twice 4.5)\nsample ()"),
+        &[("twice", "float -> float")],
+        &["(5.0, 6.0, 9.0)"],
+    );
+    let src = format!("{header} (twice 2.5, twice 3, twice true)\nsample ()");
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(src.clone().into())
+        .err()
+        .unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+    let origins = err.origins.unwrap();
+    assert_eq!(&src[origins.expected.range], "float");
+    assert_eq!(&src[origins.actual.range], "true");
+}
+
+#[test]
 fn repeated_variables_share_the_equality_demand_before_and_after_use() {
     let header = "pub check_same(left:'a,right:'a)=left.eq right";
     let types = [("check_same", "'a -> 'a -> bool where 'a: Eq")];

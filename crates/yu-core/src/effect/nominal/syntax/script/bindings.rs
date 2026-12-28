@@ -625,6 +625,8 @@ impl Driver<'_> {
         schemes: &rows::LibraryCache,
         open: bool,
     ) -> Check<()> {
+        // These libraries can install declarations as well as functions.
+        self.annotations.suspend();
         let mut functions = Vec::new();
         for item in items {
             if item.kind() == K::BindingStatement && super::super::modules::function(&item) {

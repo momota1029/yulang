@@ -109,6 +109,22 @@ five[2][0][0]"#;
 }
 
 #[test]
+fn repeated_named_columns_follow_the_actual_width_of_each_hole() {
+    let src = r#"struct reading {tag: str, samples: list int}
+my take(xs: list (bool, reading, _, reading)) =
+    my (flag, a, payload, b) = xs[0]
+    (flag, a.tag, payload, b.samples)
+my both a b = (take [(true, a, 2, b)], take [(false, b, (3, 4), a)])
+my a = reading {tag: "a", samples: [1, 2]}
+my b = reading {tag: "b", samples: [3]}
+both a b"#;
+    assert_eq!(
+        run(src),
+        [r#"((true, "a", 2, [3]), (false, "b", (3, 4), [1, 2]))"#]
+    );
+}
+
+#[test]
 fn anonymous_rows_use_keys_at_every_depth_in_lists_and_arrays() {
     let src = r#"my row = {values:[1.0],present:[true]}
 my out = [row,{present:[],values:[]}]

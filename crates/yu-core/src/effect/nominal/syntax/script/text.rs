@@ -456,6 +456,15 @@ impl Driver<'_> {
         if self.bundled.loaded.contains_key(path) {
             return Ok(());
         }
+        // Installation can itself load dependencies. Resume a running
+        // initializer with empty tables only after all declarations are in.
+        let active = self.annotations.suspend();
+        let result = self.install_module(path, module);
+        self.annotations.active = active;
+        result
+    }
+
+    fn install_module(&mut self, path: &'static str, module: Module) -> Check<()> {
         let files = matches!(module, Module::File);
         let net = matches!(module, Module::Net);
         let config = matches!(module, Module::Config);

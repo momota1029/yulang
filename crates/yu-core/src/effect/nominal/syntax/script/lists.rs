@@ -124,7 +124,9 @@ pub(super) use items::{Entry, Items};
 pub(super) use packed::Packed;
 pub(super) use segments::{Run, Segment, length as segments_length};
 pub(super) mod pattern;
-pub(super) use columns::{Columns, has_optional_field, opaque_shape, shape as row_shape};
+pub(super) use columns::{
+    Columns, RecordLayout, has_optional_field, opaque_shape, shape as row_shape,
+};
 
 // A monomorphic operation has already fixed the element representation.
 // A builder can instead select it once, before its first use (§6.5).

@@ -875,6 +875,11 @@ fn anonymous_shape(
     Ok(RowShape::Record(None, items))
 }
 
+pub(in super::super) struct RecordLayout {
+    items: Rc<[(String, RowShape)]>,
+    leaves: smallvec::SmallVec<[Option<Node>; 4]>,
+}
+
 fn record_shape(
     d: &Driver<'_>,
     ty: &Node,
@@ -886,8 +891,24 @@ fn record_shape(
     if seen.contains(&name) {
         return Err(unsupported(ty));
     }
+    // Below this resolved name every field starts with given = None and
+    // header = false. Only share complete expansions from an empty stack.
+    // Inferred columns must pay the expansion budget on every visit.
+    let save = if d.depth != 0
+        && d.annotations.active
+        && seen.is_empty()
+        && let Leaves::Typed { fields, .. } = &mut *fields
+    {
+        if let Some(layout) = d.annotations.columns.borrow().get(&name) {
+            fields.extend_from_slice(&layout.leaves);
+            return Ok(RowShape::Record(Some(name), layout.items.clone()));
+        }
+        Some(fields.len())
+    } else {
+        None
+    };
     seen.push(name.clone());
-    let items = decl
+    let items: Rc<[_]> = decl
         .ordered
         .iter()
         .map(|(key, field)| {
@@ -895,6 +916,15 @@ fn record_shape(
             Ok((key.clone(), annotation(d, ty, fields, seen, None)?))
         })
         .collect::<Check<_>>()?;
-    seen.pop();
+    let key = seen.pop().unwrap();
+    if let (Some(start), Leaves::Typed { fields, .. }) = (save, fields) {
+        d.annotations.columns.borrow_mut().insert(
+            key,
+            RecordLayout {
+                items: items.clone(),
+                leaves: fields[start..].iter().cloned().collect(),
+            },
+        );
+    }
     Ok(RowShape::Record(Some(name), items))
 }
