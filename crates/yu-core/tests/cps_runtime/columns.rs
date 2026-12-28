@@ -352,3 +352,51 @@ say: large: (0..<521).map: \i -> i"#,
     );
     assert_eq!(stats.reduced, 0);
 }
+
+#[test]
+fn a_branch_appending_in_reverse_order_can_keep_the_same_list_storage() {
+    let stats = check(
+        r#"my collect (xs:list float) =
+    my first a i = if i<5: a+[xs[520-i]] else: a
+    my last_ a i = if not (i<5): a else: a+[xs[520-i]]
+    say: (0..<521).fold [] first
+    say: (0..<521).fold [] last_
+collect: (0..<521).map: \i -> 0.5*i"#,
+        "[260.0, 259.5, 259.0, 258.5, 258.0]\n[260.0, 259.5, 259.0, 258.5, 258.0]\n",
+    );
+    assert_eq!(stats.reduced, 0);
+    assert_eq!(stats.copied_items, 0);
+    assert!(stats.reused_lists >= 8);
+}
+
+#[test]
+fn the_prefix_in_another_owner_is_unchanged_after_a_conditional_append() {
+    check(
+        r#"my build (prior:list float) =
+    my step a i =
+        if i<3:
+            my next = a+[i+0.5]
+            next+[0.25*(builtin::length a)]
+        else: a
+    say: (0..<521).fold prior step
+    say prior
+build [8.5,9.5]"#,
+        "[8.5, 9.5, 0.5, 0.5, 1.5, 1.0, 2.5, 1.5]\n[8.5, 9.5]\n",
+    );
+}
+
+#[test]
+fn a_typed_prefix_is_only_copied_while_it_is_still_shared() {
+    let stats = check(
+        r#"my pick (column:list float) =
+    my add a i = if i<7: a+[column[520-i]] else: a
+    my initial = (0..<1).map: \i -> column[520-i]
+    my result = (2..<521).fold initial add
+    say initial
+    say result
+pick: (0..<521).map: \i -> 0.5*i"#,
+        "[260.0]\n[260.0, 259.0, 258.5, 258.0, 257.5, 257.0]\n",
+    );
+    assert_eq!(stats.copied_items, 1);
+    assert!(stats.reused_lists >= 4);
+}

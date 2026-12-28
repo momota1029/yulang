@@ -1,5 +1,6 @@
-//! Find last uses on straight-line paths ending in a return. The
-//! transfer is conservative at every control and delimiter boundary.
+//! Find last uses on straight-line paths ending in a return.
+//! Only a direct forward jump to a known return suffix crosses a
+//! control boundary. Delimiters and loop edges always stop the scan.
 //! It affects ownership of list storage, never source evaluation.
 use super::*;
 use rustc_hash::FxHashSet;
@@ -9,7 +10,7 @@ struct Live(FxHashSet<u32>);
 
 impl Live {
     fn read(&mut self, x: Src) {
-        if let Src::Local(i) = x {
+        if let Src::Local(i) | Src::Take(i) | Src::Shot(i) = x {
             self.0.insert(i);
         }
     }
@@ -29,7 +30,18 @@ pub(super) fn mark(p: &mut Program) {
     let mut live = Live::default();
     let mut known = false;
     for pc in (0..p.code.len()).rev() {
-        let op = p.code[pc];
+        // The first arm can jump over the other arm to a common
+        // return. Read the actual operand of that suffix, even when
+        // it is also the list being grown. The cast and jump stay in
+        // the program and still run in order (TerminalRead.arm).
+        let op = match p.code[pc] {
+            jump @ Jump(to) if to > pc => match p.code.get(to..) {
+                Some([Return(x), ..]) => Return(*x),
+                Some([Cast(dst, x, _), Return(Src::Local(out)), ..]) if dst == out => Return(*x),
+                _ => jump,
+            },
+            op => op,
+        };
         if matches!(op, Return(_) | Call { tail: true, .. } | End) {
             known = true;
             live.0.clear();
@@ -103,5 +115,49 @@ pub(super) fn mark(p: &mut Program) {
             },
             _ => known = false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Instr::{Binary, Cast, Jump, Return, Unless};
+    use Src::{Bit, Local, Shot, Take};
+
+    fn operands(end: &[Instr]) -> (Src, Src) {
+        let mut p = Program::default();
+        p.code.extend([
+            Unless(Bit(true), 3),
+            Binary(3, Arithmetic::Add, Local(1), Local(2)),
+            Jump(4),
+            Return(Local(1)),
+        ]);
+        p.code.extend_from_slice(end);
+        mark(&mut p);
+        let Binary(_, _, x, y) = p.code[1] else {
+            unreachable!()
+        };
+        assert!(matches!(p.code[2], Jump(4)));
+        (x, y)
+    }
+
+    #[test]
+    fn only_the_taken_arm_and_its_return_operand_are_live() {
+        assert_eq!(operands(&[Return(Local(3))]), (Take(1), Take(2)));
+        assert_eq!(operands(&[Return(Local(1))]), (Local(1), Take(2)));
+        for input in [Local(2), Take(2), Shot(2)] {
+            assert_eq!(
+                operands(&[Cast(4, input, 0), Return(Local(4))]),
+                (Take(1), Local(2))
+            );
+        }
+    }
+
+    #[test]
+    fn indirect_or_mismatched_exits_are_barriers() {
+        let both = (Local(1), Local(2));
+        assert_eq!(operands(&[Cast(4, Local(1), 0), Return(Local(2))]), both);
+        assert_eq!(operands(&[Jump(0)]), both);
+        assert_eq!(operands(&[Unless(Bit(true), 0), Return(Local(3))]), both);
     }
 }
