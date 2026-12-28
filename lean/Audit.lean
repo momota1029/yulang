@@ -151,6 +151,16 @@ import Lean
 #print axioms Yulang.SequenceSources.fits_iff
 #print axioms Yulang.SequenceSources.interval_iff
 #print axioms Yulang.SequenceSources.conflict
+#print axioms Yulang.SequenceSlots.tuple_iff
+#print axioms Yulang.SequenceSlots.distinct_arities
+#print axioms Yulang.SequenceSlots.record_iff
+#print axioms Yulang.SequenceSlots.mem_row
+#print axioms Yulang.SequenceSlots.mem_rows
+#print axioms Yulang.SequenceSlots.check_iff
+#print axioms Yulang.SequenceSlots.covered
+#print axioms Yulang.SequenceSlots.reach
+#print axioms Yulang.SequenceSlots.intervals_iff
+#print axioms Yulang.SequenceSlots.conflict
 #print axioms Yulang.SequenceProbe.seen_iff
 #print axioms Yulang.SequenceProbe.ready_iff
 #print axioms Yulang.SequenceProbe.links_iff
