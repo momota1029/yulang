@@ -1240,6 +1240,7 @@ where
             let mut width = body - indent;
             if let Some(label) = p.end_label.as_deref()
                 && p.ams_fields().is_none()
+                && !p.ams_equation()
             {
                 let (_, advance) =
                     p.composition

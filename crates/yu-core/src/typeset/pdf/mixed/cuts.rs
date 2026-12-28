@@ -346,6 +346,20 @@ fn display_skips(
         let start = ranges[i].start;
         let after_display = i > 0 && paragraphs[i - 1].display_math;
         let continued = after_display && p.article_skip == super::ArticleSkip::AlignmentRow;
+        // TeX omits the display skip on the side occupied by a detached
+        // number. That extra baseline stays inside the indivisible row.
+        let offset = if p.ams_equation() {
+            shaped[i].tag_offset
+        } else {
+            0.
+        };
+        let extra = (offset.abs() * 1000.).round() as u32;
+        if offset != 0. {
+            let line = if offset < 0. { start } else { ranges[i].end };
+            if let Some(r) = rows.get_mut(line) {
+                r.pitch = NonZeroU32::new(r.pitch.unwrap_or(leading).get().saturating_add(extra));
+            }
+        }
         let short = !matches!(
             p.article_skip,
             super::ArticleSkip::Alignment | super::ArticleSkip::AlignmentRow
@@ -359,7 +373,7 @@ fn display_skips(
         } else {
             rows[start].before = rows[start]
                 .before
-                .max(below + if short { 0 } else { medium });
+                .max(below + if short || offset < 0. { 0 } else { medium });
         }
         // A multline is one tall object based on its last row. Set its
         // pitch from the first row. amsmath opens that row by jot too.
@@ -370,7 +384,13 @@ fn display_skips(
             rows[start].pitch = NonZeroU32::new(leading.get().saturating_add(offset));
             rows[start].before += u64::from(leading.get()) / 4;
         }
-        below = if short { medium / 2 } else { medium };
+        below = if offset > 0. {
+            0
+        } else if short {
+            medium / 2
+        } else {
+            medium
+        };
         if i + 1 < body && !paragraphs[i + 1].display_math {
             let after = &mut rows[ranges[i + 1].start];
             after.before = after.before.max(below);

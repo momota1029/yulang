@@ -449,7 +449,14 @@ pub(super) fn reflow<'a>(
         *budget = budget
             .checked_sub(eq.len() - 1)
             .ok_or(typeset::Error::PieceLimit)?;
-        let reserve = shaped.label.as_ref().map_or(0, |(_, w)| *w + base as u64);
+        let single = p.ams_equation();
+        let gap = if single {
+            let size = p.runs[0].size.unwrap_or(geo.settings.size);
+            (dims[0].0 * f64::from(super::ams_align::quad(size))).ceil() as u64
+        } else {
+            base as u64
+        };
+        let reserve = shaped.label.as_ref().map_or(0, |(_, w)| *w + gap);
         let Content::Object(whole) = p.runs[0].content else {
             return Err(Error::Geometry);
         };
@@ -460,14 +467,23 @@ pub(super) fn reflow<'a>(
             } else {
                 None
             };
+            // In an AMS equation the number may move away. Only split
+            // the formula itself if it still exceeds the entire column.
             let layout = match compact {
-                Some(row) => row,
-                None => eq.layout(first_room, reserve, dims[0].0, index)?,
+                Some(row) => Some(row),
+                None if single && advance <= u64::from(first_room) => None,
+                None if single => Some(match eq.fit_binary_glue(first_room, 0, dims[0].0) {
+                    Some(row) => row,
+                    None => eq.layout(first_room, 0, dims[0].0, index)?,
+                }),
+                None => Some(eq.layout(first_room, reserve, dims[0].0, index)?),
             };
-            let size = f64::from(p.runs[0].size.unwrap_or(geo.settings.size));
-            dims[0].1 = (f64::from(layout.envelope.up) * size).ceil() as u64;
-            dims[0].2 = (f64::from(layout.envelope.down) * size).ceil() as u64;
-            shaped.wrapped = Some(Box::new(layout));
+            if let Some(layout) = layout {
+                let size = f64::from(p.runs[0].size.unwrap_or(geo.settings.size));
+                dims[0].1 = (f64::from(layout.envelope.up) * size).ceil() as u64;
+                dims[0].2 = (f64::from(layout.envelope.down) * size).ceil() as u64;
+                shaped.wrapped = Some(Box::new(layout));
+            }
         }
     }
     let mut k = 0;
@@ -893,7 +909,9 @@ pub(super) fn reflow<'a>(
             slack = (slack + p.slide_width_correction(room, geo.scale) as f32).max(0.);
         }
         let inset = (inset(line_no) - right) as f32 - if line_no == 0 { gutter as f32 } else { 0. }
-            + if shaped.wrapped.is_some() {
+            + if p.ams_equation() {
+                slack / 2.
+            } else if shaped.wrapped.is_some() {
                 0.
             } else if let Some((last, _)) = p.multline.last() {
                 let tagged = if p.article_ink && p.left_label {

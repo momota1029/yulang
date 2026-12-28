@@ -299,6 +299,29 @@ All the terms agree.
 All the terms agree.
 
 """.replace("DIGITS", digits).replace("ID", str(i))
+    # Plain equations go through TeX's display rules. Shift a narrower
+    # row without wrapping it, then put a wider one's number above or
+    # below. Also try a sum whose binary spaces can shrink.
+    for i, n in enumerate((wide - 3, wide, wide - 5)):
+        digits = ("1234567890" * 8)[:n]
+        if i == 2:
+            digits = digits[:9] + " + " + digits[9:]
+        tex += r"""In particular,
+\begin{equation}
+  x = DIGITS\label{plainID}
+\end{equation}
+All the terms agree.
+
+""".replace("DIGITS", digits).replace("ID", str(i))
+        yu += r"""In particular,
+
+$$:plainID
+    x = DIGITS
+$$
+
+All the terms agree.
+
+""".replace("DIGITS", digits).replace("ID", str(i))
     return tex, yu
 
 
@@ -372,7 +395,7 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         if lists:
             expected = 700
         if wide:
-            expected = 240
+            expected = 480
         if summary["first"] or summary["compared"] < expected:
             raise SystemExit(f"{optical} pt comparison failed: {summary}")
         print(f"{optical} pt, {summary['matching']} lines, {summary['compared']} letters "

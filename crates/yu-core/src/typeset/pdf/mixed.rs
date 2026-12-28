@@ -1677,6 +1677,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                     let reserve = runs
                         .label
                         .as_ref()
+                        .filter(|_| runs.tag_offset == 0.)
                         .map_or(0., |(_, w)| *w as f32 * geo.scale + s.size);
                     lines.iter().enumerate().map(move |(i, (part, above))| {
                         let slack = width - part.width as f32 * size / 1000.;

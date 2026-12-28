@@ -65,6 +65,61 @@ impl Paragraph {
             None
         }
     }
+
+    pub(super) fn ams_equation(&self) -> bool {
+        self.article_ink
+            && self.display_math
+            && self.end_label.is_some()
+            && self.article_skip == ArticleSkip::Fixed
+            && self.multline.is_empty()
+            && self.side_inset == 0
+            && self.composition.side.is_none()
+            && self.composition.column_width().is_none()
+    }
+}
+
+// The math quad comes from cmsy8, cmsy9 or cmsy10. The quad is
+// slightly wider than an em at the two smallest class sizes.
+pub(super) fn quad(size: f32) -> f32 {
+    match (size / PT).round() as u32 {
+        8 => 1.063,
+        9 => 1.028,
+        _ => 1.,
+    }
+}
+
+// TeX first tries to center the display, then to center it in
+// the space left by the number. Only the tag moves to a new line
+// if even the shrinkable math spaces couldn't make enough room.
+fn single(p: &Paragraph, g: &mut Shaped, row: &mut Row, geo: &Geometry<'_>) {
+    let Some((_, advance)) = &g.label else { return };
+    let size = p.runs[0].size.unwrap_or(geo.settings.size);
+    let tag = *advance as f32;
+    let center = row.inset;
+    let high = geo.settings.size * 0.75;
+    let low = geo.settings.size * 0.25;
+    let pitch = geo.settings.leading;
+    if 2. * center < tag + size * quad(size) / geo.scale - 1. {
+        let occupied = if p.left_label {
+            row.up as f32 / 1000. + low
+        } else {
+            row.down as f32 / 1000. + high
+        };
+        let step = if occupied > pitch {
+            occupied + PT
+        } else {
+            pitch
+        };
+        g.tag_offset = if p.left_label { -step } else { step };
+    } else if center < 2. * tag {
+        let delta = if p.left_label { tag / 2. } else { -tag / 2. };
+        row.inset += delta;
+        for edge in &mut g.edges {
+            *edge += delta * geo.scale / geo.settings.size;
+        }
+    }
+    row.up = row.up.max(((high - g.tag_offset) * 1000.).round() as u64);
+    row.down = row.down.max(((low + g.tag_offset) * 1000.).round() as u64);
 }
 
 pub(super) fn place(
@@ -77,6 +132,14 @@ pub(super) fn place(
     let mut start = 0;
     while start < ps.len() {
         if ps[start].ams_fields().is_none() {
+            if ps[start].ams_equation() {
+                single(
+                    &ps[start],
+                    &mut shaped[start],
+                    &mut rows[ranges[start].start],
+                    geo,
+                );
+            }
             start += 1;
             continue;
         }
@@ -119,7 +182,7 @@ pub(super) fn place(
             let available = 2. * center + pad;
             // For an ordinary align, \calc@shift@align reserves two
             // \mintagsep gaps. Unused fields are part of the margin.
-            if available < tag + em {
+            if available < tag + em * quad(em) {
                 let extent = if i == start { peak } else { extent(i) };
                 let high = (0.7 * pitch - 1.5 * PT).max(0.75 * em);
                 let low = 0.3 * pitch + 0.5 * PT;

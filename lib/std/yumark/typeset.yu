@@ -3197,7 +3197,9 @@ my single_display(f: metrics, plain, grouped, tagged, spacing: math_spacing) = {
     // alignment strut belongs to multiline rows, not to a standalone box.
     my height = if f.tex or spacing.ams: 0 else: spacing.height
     my (raw,parts) = request_math f 0 plain true height
-    my b = if spacing.ams and tagged:
+    // A single article display and its number can occupy different
+    // baselines. The page builder includes the number on its final row.
+    my b = if spacing.ams and tagged and not flow:
         box {id:raw.id,width:raw.width,up:maximum raw.up 750,down:maximum raw.down 250,slot:(-1)}
     else: strut height raw
     // A TeX single-line equation has the same baseline with or without
