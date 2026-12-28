@@ -318,7 +318,14 @@ fn answer(
             revision,
             labels,
             label_aliases,
-        } => Ok(json!({"latex":session.latex_with_aliases(revision, &labels, &label_aliases)?})),
+        } => {
+            // Both fields refer to the accepted revision, even during a
+            // placement trial. Clients can collect the named buffers without
+            // interpreting TeX commands or scanning the project directory.
+            let latex = session.latex_with_aliases(revision, &labels, &label_aliases)?;
+            let figures = session.pdf_image_names(revision)?;
+            Ok(json!({"latex":latex, "figures":figures}))
+        }
         Request::Pdf { revision } => {
             let images = session.pdf_image_names(revision)?;
             if !images.is_empty() {
@@ -388,6 +395,62 @@ fn draft_reply(session: &Session, draft: &Draft, page: usize) -> Result<Value, P
 mod tests {
     use super::*;
     use yumark_editor::protocol::{Feature, VERSION};
+
+    #[test]
+    #[ignore = "needs YUMARK_FONTS containing the standard fonts"]
+    fn latex_reply_lists_only_the_figures_in_the_requested_edition() {
+        std::thread::Builder::new()
+            .stack_size(32 << 20)
+            .spawn(|| {
+                let folder = PathBuf::from(env::var_os("YUMARK_FONTS").unwrap());
+                let mut session = Session::from_font_directory("main.yu", &folder, "").unwrap();
+                let mut bytes = Vec::new();
+                let mut known = HashSet::new();
+                for (revision, figure) in [(1, "a.png"), (2, "two.pdf")] {
+                    let source = format!(
+                        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(manuscript::get())
+
+...
+
+\graphic(points=60, height=15, "{figure}")
+
+\graphic(points=70, height=14, "{figure}")
+"#
+                    );
+                    session
+                        .build(
+                            revision,
+                            [(PathBuf::from("main.yu"), Some(source.into()))],
+                            true,
+                            None,
+                        )
+                        .unwrap();
+                    let request = |revision| Request::Latex {
+                        revision,
+                        labels: vec![],
+                        label_aliases: vec![],
+                    };
+                    let result =
+                        answer(&mut session, request(revision), &mut known, &mut bytes).unwrap();
+                    assert_eq!(result["figures"], json!([figure]));
+                    assert_eq!(result["latex"].as_str().unwrap().matches(figure).count(), 2);
+                    assert!(
+                        answer(&mut session, request(revision - 1), &mut known, &mut bytes)
+                            .is_err()
+                    );
+                    assert!(bytes.is_empty());
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 
     #[test]
     fn latex_sync_compares_only_supplied_buffers() {

@@ -93,6 +93,8 @@ pub enum Request {
         x: u32,
         y: u32,
     },
+    /// Returns LaTeX source and the distinct figure buffer names for
+    /// the accepted revision. The worker never reads attachments by path.
     Latex {
         revision: u64,
         /// Optional (Yumark target, original TeX key) pairs from the source map.
