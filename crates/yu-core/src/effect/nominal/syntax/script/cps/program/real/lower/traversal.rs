@@ -5,6 +5,7 @@ use super::*;
 pub(in super::super::super) struct Bound<'a> {
     pub plan: Guarded,
     pub values: Vec<&'a V>,
+    pub prefix_base: Option<Base>,
 }
 
 pub(super) struct Context<'a> {
@@ -13,6 +14,7 @@ pub(super) struct Context<'a> {
     pub item: u8,
     pub second: Option<u32>,
     pub select: bool,
+    pub prefix_base: Option<Base>,
 }
 
 pub(in super::super::super) fn bind<'a, const TRACE: bool>(
@@ -38,6 +40,7 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
         item: seeds as u8,
         second: f.next,
         select,
+        prefix_base: None,
     });
     if select {
         if seeds != 0 {
@@ -67,6 +70,7 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
             inputs: b.inputs.into_boxed_slice(),
         },
         values: b.borrowed,
+        prefix_base: b.traversal.as_ref()?.prefix_base,
     })
 }
 
@@ -77,6 +81,25 @@ fn strict(f: &Function, id: u32) -> bool {
 impl Builder<'_> {
     pub(super) fn selecting(&self) -> bool {
         self.stack.is_empty() && self.traversal.as_ref().is_some_and(|t| t.select)
+    }
+
+    // The prefix must already have the requested representation.
+    // Engine::aligned checks the result and packs each original word
+    // against it. Only the newly appended value can need widening.
+    pub(super) fn cast_selection(&mut self, input: Name, to: Base) -> Option<Name> {
+        let expected = &mut self.traversal.as_mut()?.prefix_base;
+        if *expected.get_or_insert(to) != to {
+            return None;
+        }
+        match input {
+            Name::Prefix => Some(input),
+            Name::Appended(x) => {
+                let pos = self.slot()?;
+                self.ops.push(Op::Cast(pos, x, to));
+                Some(Name::Appended(pos))
+            }
+            _ => None,
+        }
     }
 
     // The incoming list is opaque. Only an unchanged prefix or one

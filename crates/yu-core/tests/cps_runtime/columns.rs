@@ -316,3 +316,39 @@ say: (0..<523).fold [] exact"#,
     );
     assert_eq!(stats.reduced, 0);
 }
+
+#[test]
+fn selected_columns_preserve_the_numeric_list_annotation_and_the_previous_result() {
+    let stats = check(
+        r#"my choose (bits:list bool) (xs:list float) (initial:list float) =
+    my take a i = if bits[i]: a+[xs[i]] else: a
+    (0..<521).fold initial take
+my bits = (0..<521).map: \i -> i<3 or i>519
+my xs = (0..<521).map: \i -> 0.5*i
+my prior = [10.25,-3.5]
+my first = choose bits xs prior
+say first
+say: choose bits xs first
+say prior
+say: choose bits xs []"#,
+        "[10.25, -3.5, 0.0, 0.5, 1.0, 260.0]\n[10.25, -3.5, 0.0, 0.5, 1.0, 260.0, 0.0, 0.5, 1.0, 260.0]\n[10.25, -3.5]\n[0.0, 0.5, 1.0, 260.0]\n",
+    );
+    assert_eq!(stats.reduced, 3 * 521);
+    assert_eq!(stats.copied_items, 0);
+}
+
+#[test]
+fn a_list_conversion_in_a_selection_never_elides_a_failed_guard() {
+    let stats = check(
+        r#"my choose (xs:list float) =
+    my take a i = if i<2: a+[xs[i]] else: a
+    (0..<521).fold [31.5] take
+say: choose [2,7]
+my large (xs:list int) =
+    my append a i = if i>518: a+[xs[i]+9223372036854775807] else: a
+    (0..<521).fold [20] append
+say: large: (0..<521).map: \i -> i"#,
+        "[31.5, 2.0, 7.0]\n[20, 9223372036854776326, 9223372036854776327]\n",
+    );
+    assert_eq!(stats.reduced, 0);
+}

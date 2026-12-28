@@ -135,6 +135,14 @@ impl Engine {
             seeds.push(kind);
         }
         let code = Kernel::lower_fields(&bound.plan, &words, &seeds, item, None)?;
+        // A list cast in the step must preserve every earlier item,
+        // including any already appended by another arm (PrefixCast).
+        if bound
+            .prefix_base
+            .is_some_and(|base| code.result().base() != base)
+        {
+            return None;
+        }
         let env = code.arguments(&words)?;
         // A projection is already materialized by the gather. Do not
         // elide a branch guard or checked arithmetic with an unused

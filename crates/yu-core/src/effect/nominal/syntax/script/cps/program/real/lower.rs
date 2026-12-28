@@ -307,6 +307,12 @@ impl<'a> Builder<'a> {
                 Instr::Cast(dst, x, id) => {
                     let input = self.read(x)?;
                     match &self.p.conversions[id as usize] {
+                        Shape::List(item) if self.selecting() => {
+                            let Shape::Number(base) = item.as_ref() else {
+                                return None;
+                            };
+                            (dst, self.cast_selection(input, *base)?)
+                        }
                         Shape::Number(base) if self.up.is_some() => {
                             let pos = self.slot()?;
                             self.ops.push(Op::Cast(pos, input.index()?, *base));

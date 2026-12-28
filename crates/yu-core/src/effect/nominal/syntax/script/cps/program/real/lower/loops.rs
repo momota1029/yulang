@@ -64,6 +64,7 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
         item: index,
         second: None,
         select: false,
+        prefix_base: None,
     });
     let code = b.lower(pc)?;
     if code.tuple || code.outputs.len() != 1 {
@@ -77,6 +78,7 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
                 inputs: b.inputs.into_boxed_slice(),
             },
             values: b.borrowed,
+            prefix_base: None,
         },
     ))
 }
