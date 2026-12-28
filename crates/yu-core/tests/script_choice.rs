@@ -16,6 +16,28 @@ fn run(src: &str) -> (Vec<String>, String) {
 }
 
 #[test]
+fn a_constructor_dispatch_can_join_an_opaque_payload_with_a_plain_fallback() {
+    let src = "my $x:any = (7,true)
+my f b =
+    my q = if b: just 7 else: nil
+    case q:
+        just n -> {say n; $x}
+        nil -> {say 0; 4}
+(f true,f false)";
+    let (roots, out) = run(src);
+    assert_eq!(roots, ["((7, true), 4)"]);
+    assert_eq!(out, "7\n0\n");
+    assert!(compile(&format!("{src}\nf true + 1")).is_err());
+
+    let src = "my xs:list any = [(7,true),false]
+my f b =
+    my q = if b: just 7 else: nil
+    case q: just _ -> xs[0], nil -> just 4
+(f true,f false)";
+    assert_eq!(run(src).0, ["((7, true), opt::just 4)"]);
+}
+
+#[test]
 fn annotated_list_rest_preserves_coverage_and_binding_paths() {
     for (source, cause) in [
         (

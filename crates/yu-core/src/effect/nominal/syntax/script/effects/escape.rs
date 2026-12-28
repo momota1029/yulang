@@ -505,8 +505,7 @@ impl Driver<'_> {
             .ok_or_else(|| unsupported(site))?
             .clone();
         let mut arms = Vec::new();
-        let mut outputs = Vec::new();
-        let mut transfers = Vec::new();
+        let mut packed = false;
         for (n, v) in variants.iter().enumerate() {
             let hit = (n + 1 < variants.len())
                 .then(|| self.transfer_cell(Expr::Literal(Value::Bit(false))));
@@ -562,28 +561,23 @@ impl Driver<'_> {
                 Rc::make_mut(cb).installed_at(*owner, from, grant.clone());
             }
             let value = apply(self, v.tag, body)?;
-            let value = if value.dispatchable()
+            // Determine the result family after seeing every live arm.
+            // A choice can absorb a plain value (e.g. the nil fallback
+            // of an option with an opaque payload).
+            if value.dispatchable()
                 || matches!(
                     value,
                     Data::Symbol(..) | Data::Variant(..) | Data::Choice(_)
-                ) {
-                let port = self.port(value, site)?;
-                outputs.push(port);
-                transfers.push(self.steps.len());
-                self.steps.push(Step::Set {
-                    to: usize::MAX,
-                    from: port.slot().ok_or_else(|| mismatch(site))?,
-                });
-                port.data(None)
-            } else {
-                value
-            };
+                )
+            {
+                packed = true;
+            }
             if let Some(test) = test {
                 let skip = self.steps.len();
                 self.steps.push(Step::Jump(usize::MAX));
                 self.patch(test);
                 arms.push((test, skip, value));
-            } else if outputs.is_empty() {
+            } else if !packed {
                 let mut result = value;
                 for (test, skip, value) in arms.into_iter().rev() {
                     self.patch(skip);
@@ -591,28 +585,21 @@ impl Driver<'_> {
                 }
                 return Ok(result);
             } else {
-                // Set within each producing arm. No unselected slot is
-                // read, and no saved payload is evaluated a second time.
-                let live = arms
-                    .iter()
-                    .map(|(_, _, v)| v)
-                    .chain([&value])
-                    .filter(|v| !matches!(v, Data::Never(_)))
-                    .count();
-                if live != outputs.len() {
-                    return Err(mismatch(site));
+                // Fall through from the last constructor. Jump from every
+                // other one to its own packing code without examining any
+                // unselected slot or evaluating the arm again.
+                let mut producers = Vec::with_capacity(arms.len() + 1);
+                if !matches!(value, Data::Never(_)) {
+                    producers.push((None, value));
                 }
-                let out = self.join_closures(&outputs, site)?;
-                for pc in transfers {
-                    let Step::Set { to, .. } = &mut self.steps[pc] else {
-                        unreachable!()
-                    };
-                    *to = out.slot().ok_or_else(|| mismatch(site))?;
+                for (_, skip, v) in arms {
+                    if matches!(v, Data::Never(_)) {
+                        self.patch(skip);
+                    } else {
+                        producers.push((Some(skip), v));
+                    }
                 }
-                for (_, skip, _) in arms {
-                    self.patch(skip);
-                }
-                return Ok(out.data(None));
+                return self.join_produced_closures(producers, site);
             }
         }
         Err(unsupported(site))
