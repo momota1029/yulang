@@ -52,6 +52,11 @@ pub(super) fn encode(
                 _ => encode_arm(d, child, value.clone(), site)?,
             };
         }
+        (RowShape::List(child), Data::List(items))
+            if items.owner().is_none() && has_optional_field(child) =>
+        {
+            *value = Data::Columns(d.pack_as(child, &mut items.to_vec(), site)?);
+        }
         (RowShape::Tuple(fields), Data::Tuple(items)) => {
             for (field, item) in fields.iter().zip(Rc::make_mut(items)) {
                 encode(d, field, item, site)?;

@@ -23,6 +23,12 @@ say ($xs[1],$xs[0],$xs[2])"#;
 }
 
 #[test]
+fn optional_keys_can_be_missing_from_every_element_of_an_inner_list() {
+    let src = "my v:list (list {x?:int}) = [[{}, {x:7,}],[],[{}]]\nv";
+    assert_eq!(run(src), ["[[{}, {x: 7}], [], [{}]]"]);
+}
+
+#[test]
 fn replacement_rows_can_all_have_a_field_or_all_omit_it() {
     let src = r#"my $xs:list {x?:int}=[{}]
 &xs=[{x:7,}]
