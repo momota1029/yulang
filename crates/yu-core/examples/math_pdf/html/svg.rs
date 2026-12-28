@@ -356,7 +356,7 @@ fn fixed_program_keeps_each_formula_face_and_point_size() {
                 formulas.face = face;
                 formulas.points = points;
                 formulas
-                    .insert(&mut page, content, display, String::new())
+                    .insert(&mut page, content, display, String::new(), false)
                     .unwrap();
             }
             let commands = Renderer::commands(

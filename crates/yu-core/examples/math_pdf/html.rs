@@ -151,6 +151,8 @@ fn with_images(
     let mut languages = language::Languages::default();
     let mut fill = false;
     let mut linked = false;
+    let mut local_target = None;
+    let mut previous_link = None;
     let mut aligned = false;
     let mut ink = [0u8; 3];
     let mut font = "serif";
@@ -412,11 +414,24 @@ fn with_images(
             }
             "text-link" if open.is_some() => {
                 let label = labels.named(value)?;
-                write!(out, "<a href='#p{}'>", label.command).unwrap();
+                // One caption can cross source sites, styles and inline math.
+                // Preserve those boundaries inside one keyboard stop. SVGs
+                // occupy a slot until finish() and have no bytes in out yet.
+                if previous_link == Some((label.command, out.len(), formulas.cells.len()))
+                    && out.ends_with("</a>")
+                {
+                    out.truncate(out.len() - "</a>".len());
+                } else {
+                    write!(out, "<a href='#p{}'>", label.command).unwrap();
+                }
+                local_target = Some(label.command);
                 linked = true;
             }
             "end-link" if linked => {
                 out.push_str("</a>");
+                previous_link = local_target
+                    .take()
+                    .map(|id| (id, out.len(), formulas.cells.len()));
                 linked = false;
             }
             "ref-text" => {}
@@ -486,10 +501,15 @@ fn with_images(
             }
             "newline" if open.is_some() => out.push_str("<br>"),
             "ref" | "named" | "citation" | "prefix-ref" | "auto-ref" | "number-ref"
-            | "plain-number" | "paren-ref" | "Cref" | "cref"
+            | "plain-number" | "plain-name" | "paren-ref" | "Cref" | "cref"
                 if open.is_some() =>
             {
-                for (text, target) in labels.parts(op, value)? {
+                let parts = if op == "plain-name" {
+                    vec![(labels.link("named", value)?.0, None)]
+                } else {
+                    labels.parts(op, value)?
+                };
+                for (text, target) in parts {
                     boundary.text(&mut out, &text, size);
                     if let Some(target) = target {
                         write!(
@@ -511,7 +531,13 @@ fn with_images(
             }
             "inline" if open.is_some() => {
                 boundary.formula(&mut out);
-                formulas.insert(&mut out, value, false, format!("{site} style='{style}'"))?;
+                formulas.insert(
+                    &mut out,
+                    value,
+                    false,
+                    format!("{site} style='{style}'"),
+                    linked,
+                )?;
             }
             "align" if !aligned => {
                 aligned = true;
@@ -700,6 +726,7 @@ impl<'a> Formulas<'a> {
         content: &'a str,
         display: bool,
         attrs: String,
+        inside_link: bool,
     ) -> Result<(), String> {
         // With substitutions the complete cells are validated just before
         // the same batch is sent to the compositor.
@@ -711,7 +738,7 @@ impl<'a> Formulas<'a> {
             // different destinations in one script. An SVG of the whole
             // expression would leave no independent keyboard stops.
             let labels = self.labels.ok_or("missing reference index")?;
-            let linked = linked_math(content, labels)?;
+            let linked = linked_math(content, labels, inside_link)?;
             let mode = if display { "block" } else { "inline" };
             write!(
                 out,
@@ -814,11 +841,12 @@ impl<'a> Formulas<'a> {
             content,
             true,
             format!("{marker}{site}{class} style='{style}'"),
+            false,
         )
     }
 }
 
-fn linked_math(mut content: &str, labels: &Index<'_>) -> Result<String, String> {
+fn linked_math(mut content: &str, labels: &Index<'_>, inside_link: bool) -> Result<String, String> {
     // Even a publishing cell has to pass validation before it enters
     // the HTML document. The link destination is a numeric command id.
     validate(content)?;
@@ -834,6 +862,11 @@ fn linked_math(mut content: &str, labels: &Index<'_>) -> Result<String, String> 
                 return Err("invalid math link caption".into());
             }
             let target = labels.named(key)?;
+            if inside_link {
+                write!(out, "{before}<mtext>{caption}</mtext>").unwrap();
+                content = tail;
+                continue;
+            }
             // The caption is already escaped MathML text. The browser has
             // no paper folios and only the caption carries the destination.
             write!(
@@ -851,7 +884,7 @@ fn linked_math(mut content: &str, labels: &Index<'_>) -> Result<String, String> 
             _ => return Err("unknown math reference".into()),
         };
         let (text, target) = labels.link(op, name)?;
-        if kind.ends_with('*') {
+        if inside_link || kind.ends_with('*') {
             write!(out, "{before}<mtext>{}</mtext>", escape(&text)).unwrap();
             content = tail;
             continue;
@@ -1085,29 +1118,67 @@ fn footnote_links_are_reciprocal_and_keep_body_links_inside_the_note() {
 }
 
 #[test]
+fn a_composite_caption_is_one_focus_stop_and_a_plain_folio_has_none() {
+    let commands = concat!(
+        "paragraph\nanchor section here\nheading 1. Here\n",
+        "paragraph\nanchor section there\nheading 2. There\n",
+        "paragraph\nplain-name there\ntext Before\n",
+        "text-link there\ntext 第\nend-link\n",
+        "text-link there\nplain-number here\nend-link\n",
+        "text-link there\ntext 節の補足\nend-link\n",
+        "text-link there\ninline <mtext data-ref='ref'>here</mtext>\nend-link\n",
+        "inline <mi>x</mi>\ntext-link there\ntext Again\nend-link\n",
+    );
+    let html = render_commands(commands, "", std::path::Path::new("index.yu"), &[]).unwrap();
+    assert_eq!(html.matches("<a href='#p5'>").count(), 2, "{html}");
+    assert!(!html.contains("<a href='#p2'>"), "{html}");
+    assert!(html.contains("2. There</span>") && html.contains("<mtext>1</mtext>"));
+    let (_, first) = html.split_once("<a href='#p5'>").unwrap();
+    let (caption, _) = first.split_once("</a>").unwrap();
+    for word in ["第", ">1</span>", "節の補足", "<math"] {
+        assert!(caption.contains(word), "{caption}");
+    }
+}
+
+#[test]
 fn formula_links_point_at_independent_forward_labels_without_copying_markup() {
     let labels=Index::read("paragraph\nanchor section sec\nheading 1. Proof\nanchor equation later\ntag (10)\ndisplay x\n").unwrap();
     let link = "<mtext data-ref='ref'>sec</mtext><mo>,</mo><mtext data-ref='eqref'>later</mtext>";
     assert_eq!(
-        linked_math(link, &labels).unwrap(),
+        linked_math(link, &labels, false).unwrap(),
         "<mtext><a href='#p2'>1</a></mtext><mo>,</mo><mtext><a href='#p4'>(10)</a></mtext>"
     );
-    assert!(linked_math("<mtext data-ref='ref'>missing</mtext>", &labels).is_err());
+    assert!(linked_math("<mtext data-ref='ref'>missing</mtext>", &labels, false).is_err());
     assert_eq!(
         linked_math(
             "<mtext data-ref='link-page'>later A &amp; B</mtext>",
-            &labels
+            &labels,
+            false
         )
         .unwrap(),
         "<mtext><a href='#p4'>A &amp; B</a></mtext>"
     );
-    assert!(linked_math("<mtext data-ref='link'>sec <mi>x</mi></mtext>", &labels).is_err());
+    assert!(
+        linked_math(
+            "<mtext data-ref='link'>sec <mi>x</mi></mtext>",
+            &labels,
+            false
+        )
+        .is_err()
+    );
     assert_eq!(
-        linked_math("<mtext data-ref='text-ref*'>sec</mtext>", &labels).unwrap(),
+        linked_math("<mtext data-ref='text-ref*'>sec</mtext>", &labels, false).unwrap(),
         "<mtext>1</mtext>"
     );
-    assert!(linked_math("<mtext data-ref='ref' href='bad'>sec</mtext>", &labels).is_err());
-    assert!(linked_math("<mtext data-ref='ref'>sec</mtext><script/>", &labels).is_err());
+    assert!(
+        linked_math(
+            "<mtext data-ref='ref' href='bad'>sec</mtext>",
+            &labels,
+            false
+        )
+        .is_err()
+    );
+    assert!(linked_math("<mtext data-ref='ref'>sec</mtext><script/>", &labels, false).is_err());
 }
 
 #[test]
@@ -1116,7 +1187,7 @@ fn only_fixed_empty_math_spaces_cross_into_html() {
     let mut cells = Formulas::default();
     let mut page = String::new();
     cells
-        .insert(&mut page, content, false, String::new())
+        .insert(&mut page, content, false, String::new(), false)
         .unwrap();
     let page = cells.finish(page, |_| vec![Some("<svg/>".into())]);
     assert!(page.contains(&format!("<math display='inline'>{content}</math>")));

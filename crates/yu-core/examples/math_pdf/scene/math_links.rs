@@ -208,13 +208,14 @@ fn malformed_and_nested_areas_cannot_enter_the_drawing() {
                 .is_err()
         );
     }
+    assert_eq!(nodes.len(), 2);
     links
         .linked_box(&mut nodes, "0 10 5 1 700 100 1500", 4, None, Some(6))
         .unwrap();
+    assert_eq!(nodes.len(), 3);
     let note = links.placed(2)[0].folio.unwrap();
     assert_eq!(
         (note.face, note.size, note.gap, note.baseline),
         (6, 700., 100., 5.)
     );
-    assert_eq!(nodes.len(), 2);
 }

@@ -3574,7 +3574,9 @@ my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part:
         "page-end" -> page_command "page-end" part
         "auto-page-end" -> page_command "auto-page-end" part
         "page" ->
-            if web: print_job::line: "named " + field part.target.name
+            if web and part.target.family == "page-number":
+                print_job::line: "plain-name " + field part.target.name
+            else if web: print_job::line: "named " + field part.target.name
             else if part.target.family == "page-number": page_command "page-number" part
             else: page_command "page" part
         "division" | "plain-division" ->

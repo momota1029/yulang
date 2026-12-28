@@ -109,7 +109,7 @@ fn compose(parts: &[&str]) -> String {
     for text in parts {
         match *text {
             "#" => formula
-                .insert(&mut page, "<mi>x</mi>", false, String::new())
+                .insert(&mut page, "<mi>x</mi>", false, String::new(), false)
                 .unwrap(),
             "|" => page.push_str("<br>"),
             value => formula
