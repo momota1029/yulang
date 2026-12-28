@@ -136,6 +136,37 @@ fn an_assignment_observes_only_the_live_arm_and_logs_after_acceptance() {
 }
 
 #[test]
+fn a_prefix_assignment_retains_the_old_value_only_after_publication() {
+    let code = program(true);
+    let mut steps = [Step::Eval(2)];
+    code.group_selections(&mut steps, |_| true);
+    let Step::Assign(copy) = steps[0] else {
+        panic!()
+    };
+    let number = |n: i64| Slot::scalar(Value::Num(n.into()));
+    let mut cells = [Slot::scalar(Value::Bit(true)), number(8), number(12)];
+    let mut choices = Choices::default();
+    choices.offer(0..4, 2, 3, true, 4, Default::default());
+    let denied = copy.execute(code.image(), &mut cells, &mut choices, &mut |i, x| {
+        assert_eq!(i, Some(2));
+        assert_eq!(*x, Value::Num(8.into()));
+        None
+    });
+    assert_eq!(denied, None);
+    assert_eq!(cells[2].atom().unwrap().value, Value::Num(12.into()));
+    cells[2] = number(16);
+    for n in [17, -8, i64::MAX] {
+        cells[1] = number(n);
+        copy.execute(code.image(), &mut cells, &mut choices, &mut |_, _| Some(()))
+            .unwrap();
+        assert_eq!(cells[2].atom().unwrap().value, Value::Num(n.into()));
+    }
+    choices.resolve(4, true, &mut cells);
+    assert_eq!(cells[2].atom().unwrap().value, Value::Num(16.into()));
+    assert_eq!(cells[1].atom().unwrap().value, Value::Num(i64::MAX.into()));
+}
+
+#[test]
 fn literal_rebinding_and_reads_within_a_batch_use_the_live_image_and_prefix() {
     use crate::recursive::branch::Links;
     let function = Function {

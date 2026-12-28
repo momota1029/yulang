@@ -214,12 +214,18 @@ impl Assignment {
         // assignment. A failed publication must neither save nor write.
         match self.sources[arm(self.test, cells)?] {
             Source::Cell(i) => {
-                let cell = cells.get(i as usize)?.atom()?;
+                // PrefixTransfer.earlier. decode checked i < to. Publish
+                // before saving the complete old register file, then
+                // borrow the input from the disjoint earlier prefix.
+                let i = i as usize;
+                let cell = cells.get(i)?.atom()?;
                 if cell.tag.is_some() {
                     return None;
                 }
                 publish(Some(to), &cell.value)?;
-                choices.transfer(cells, i as usize, to)?;
+                choices.before_write(cells, to)?;
+                let (prefix, out) = cells.split_at_mut(to);
+                out[0].copy_scalar(&prefix.get(i)?.atom()?.value);
             }
             Source::Literal(i) => {
                 let v = literal(image, to, i as usize)?;
