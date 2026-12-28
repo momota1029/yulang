@@ -8,11 +8,12 @@ import sys
 import tempfile
 from bisect import bisect_right
 from pathlib import Path
+from time import perf_counter
 
 import cairocffi as cairo
+import numpy as np
 from motion import Motion
 from performer import Performer
-from PIL import Image
 from PIL import __version__ as pillow_version
 from timeline import FPS
 
@@ -32,12 +33,42 @@ def video_effects(effects):
     return visible
 
 
+class _Page:
+    """One opaque RGB page, converted to a Cairo surface only on a cache miss."""
+
+    def __init__(self, stream, number):
+        # pdftoppm writes one binary PPM per page to stdout. Validate
+        # the fixed movie dimensions before reading the pixel payload.
+        if (
+            stream.readline(16).strip() != b"P6"
+            or stream.readline(64).split() != [b"1280", b"720"]
+            or stream.readline(16).strip() != b"255"
+        ):
+            raise ValueError(f"Scene {number} has inconsistent paper size")
+        self.pixels = stream.read(1280 * 720 * 3)
+        if len(self.pixels) != 1280 * 720 * 3:
+            raise ValueError(f"Scene {number} has incomplete pixels")
+        self.digest = hashlib.sha256(self.pixels).digest()
+        self.surface = None
+
+    def background(self):
+        if self.surface is None:
+            # The encoder expects the same BGRA bytes as the PNG path.
+            rgb = np.frombuffer(self.pixels, dtype=np.uint8).reshape(-1, 3)
+            raw = bytearray(1280 * 720 * 4)
+            bgra = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 4)
+            bgra[:, 0] = rgb[:, 2]
+            bgra[:, 1] = rgb[:, 1]
+            bgra[:, 2] = rgb[:, 0]
+            bgra[:, 3] = 255
+            self.surface = cairo.ImageSurface.create_for_data(
+                raw, cairo.FORMAT_ARGB32, 1280, 720
+            )
+            self.pixels = None
+        return self.surface
+
+
 def export(movie, work, cache, envelope, font, elapsed, folder):
-    subprocess.run(
-        ["pdftoppm", "-png", "-r", "144", work / "storyboard.pdf", work / "page"],
-        check=True,
-    )
-    elapsed("pages")
     cache.mkdir(parents=True, exist_ok=True)
 
     common = hashlib.sha256(subprocess.check_output(["ffmpeg", "-version"]))
@@ -59,68 +90,76 @@ def export(movie, work, cache, envelope, font, elapsed, folder):
             (movie["hosts"], movie["bpm"], FPS, pillow_version, cairo.cairo_version())
         ).encode()
     )
-    digits = len(str(movie["cues"][-1]["page"]))
     last_page, reused = 0, 0
     parts = []
-    for i, cue in enumerate(movie["cues"]):
-        if cue["page"] != last_page:
-            last_page = cue["page"]
-            page = work / f"page-{last_page:0{digits}d}.png"
-            image_hash = hashlib.sha256(page.read_bytes()).digest()
-            with Image.open(page) as image:
-                if image.size != (1280, 720):
-                    raise ValueError(f"Scene {last_page} has inconsistent paper size")
-                # pdftoppm normally emits opaque RGB. A PNG color key can
-                # still introduce alpha, and Cairo's ARGB32 is native-endian.
-                opaque = (
-                    image.mode == "RGB"
-                    and "transparency" not in image.info
-                    and sys.byteorder == "little"
-                )
-                raw = image.convert("RGBA").tobytes("raw", "BGRA")
-            background = cairo.ImageSurface.create_for_data(
-                bytearray(raw), cairo.FORMAT_ARGB32, 1280, 720
+    command = ["pdftoppm", "-r", "144", work / "storyboard.pdf"]
+    start = perf_counter()
+    # Keep one page across its cues. Backpressure on stdout bounds the
+    # next page while the current one is being encoded.
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as pages:
+        page_time = perf_counter() - start
+        for i, cue in enumerate(movie["cues"]):
+            if not last_page or cue["page"] != last_page:
+                last_page += 1
+                if cue["page"] != last_page:
+                    raise ValueError("Expected consecutive movie scenes")
+                start = perf_counter()
+                page = _Page(pages.stdout, last_page)
+                page_time += perf_counter() - start
+            mouth = envelope[cue["start"] : cue["end"]]
+            effects = video_effects(cue["effects"])
+            hits = cue.get("hits", [])
+            # Position in the movie, audio gain and chapter titles don't affect pixels.
+            key = common.copy()
+            key.update(page.digest)
+            key.update(
+                json.dumps(
+                    [
+                        effects,
+                        cue["caption"],
+                        cue["actor"],
+                        cue["offsets"],
+                        cue["beats"],
+                        hits,
+                    ]
+                ).encode()
             )
-        mouth = envelope[cue["start"] : cue["end"]]
-        effects = video_effects(cue["effects"])
-        hits = cue.get("hits", [])
-        # Position in the movie, audio gain and chapter titles don't affect pixels.
-        key = common.copy()
-        key.update(image_hash)
-        key.update(
-            json.dumps(
-                [
-                    effects,
-                    cue["caption"],
-                    cue["actor"],
-                    cue["offsets"],
-                    cue["beats"],
-                    hits,
-                ]
-            ).encode()
-        )
-        key.update(mouth.tobytes())
-        segment = cache / (key.hexdigest() + ".clip")
-        # One atomic file per entry. A short write or damaged file is a cache miss.
-        saved = segment.read_bytes() if segment.is_file() else b""
-        payload = saved[32:]
-        if payload and hashlib.sha256(payload).digest() == saved[:32]:
-            reused += 1
-        else:
-            actor.prepare(cue["caption"], cue["actor"])
-            with tempfile.TemporaryDirectory(dir=cache) as tmp:
-                part = Path(tmp) / "part.mp4"
-                motion = Motion(font, effects, hits, FPS)
-                encode(
-                    part, background, effects, cue, actor, mouth, motion, opaque=opaque
-                )
-                payload = part.read_bytes()
-                part.write_bytes(hashlib.sha256(payload).digest() + payload)
-                part.replace(segment)
-        # Feed only generated relative names to the concat demuxer.
-        name = f"cue-{i}.mp4"
-        (work / name).write_bytes(payload)
-        parts.append(f"file {name}\nduration {len(mouth) / FPS:.9f}\n")
+            key.update(mouth.tobytes())
+            segment = cache / (key.hexdigest() + ".clip")
+            # One atomic file per entry. A short write or damaged file is a cache miss.
+            saved = segment.read_bytes() if segment.is_file() else b""
+            payload = saved[32:]
+            if payload and hashlib.sha256(payload).digest() == saved[:32]:
+                reused += 1
+            else:
+                actor.prepare(cue["caption"], cue["actor"])
+                with tempfile.TemporaryDirectory(dir=cache) as tmp:
+                    part = Path(tmp) / "part.mp4"
+                    motion = Motion(font, effects, hits, FPS)
+                    encode(
+                        part,
+                        page.background(),
+                        effects,
+                        cue,
+                        actor,
+                        mouth,
+                        motion,
+                        opaque=sys.byteorder == "little",
+                    )
+                    payload = part.read_bytes()
+                    part.write_bytes(hashlib.sha256(payload).digest() + payload)
+                    part.replace(segment)
+            # Feed only generated relative names to the concat demuxer.
+            name = f"cue-{i}.mp4"
+            (work / name).write_bytes(payload)
+            parts.append(f"file {name}\nduration {len(mouth) / FPS:.9f}\n")
+        start = perf_counter()
+        if pages.stdout.read(1):
+            raise ValueError("Unexpected extra movie pages")
+        if pages.wait():
+            raise subprocess.CalledProcessError(pages.returncode, command)
+        page_time += perf_counter() - start
+    elapsed("pages", page_time)
     print(f"Reused {reused}/{len(parts)} video cues", flush=True)
     elapsed("video")
     chapters = chapter_metadata(movie)

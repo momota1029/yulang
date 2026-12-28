@@ -83,10 +83,12 @@ def main():
     cache = args.cache or folder / "cache"
     previous = perf_counter()
 
-    def elapsed(name):
+    def elapsed(name, duration=None):
         nonlocal previous
         if args.timings:
-            now = perf_counter()
+            # Streaming overlaps page generation with video encoding.
+            # Count only the time spent waiting for the requested pages.
+            now = perf_counter() if duration is None else previous + duration
             print(f"{name} {now - previous:.3f}s", flush=True)
             previous = now
 
