@@ -330,6 +330,7 @@ import Yulang.BiocManifold
 import Yulang.ClosedInitializers
 import Yulang.ShapeQueue
 import Yulang.ExpressionSites
+import Yulang.AnnotationReuse
 import Yulang.ShapeProducts
 import Yulang.FieldStack
 import Yulang.LexicalFrames

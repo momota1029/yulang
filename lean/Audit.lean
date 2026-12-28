@@ -3667,6 +3667,8 @@ run_cmd do
 #print axioms Yulang.ShapeQueue.oneDefault
 #print axioms Yulang.ExpressionSites.dispatch
 #print axioms Yulang.ExpressionSites.first
+#print axioms Yulang.AnnotationReuse.replay_fields
+#print axioms Yulang.AnnotationReuse.shared_eq_direct
 #print axioms Yulang.ShapeProducts.disjoint
 #print axioms Yulang.ShapeProducts.covered
 #print axioms Yulang.FieldStack.equivalent
