@@ -34,7 +34,7 @@ pub(in super::super) fn compile(
         bodies.push(body);
     }
     let executable = Image {
-        bodies,
+        bodies: bodies.into(),
         layouts: Default::default(),
         initializers: entry.bindings.len(),
     }
@@ -43,7 +43,10 @@ pub(in super::super) fn compile(
     next.reused = reused;
     next.generated = executable.0.bodies.len() - reused;
     let mut pages = Pages::default();
-    for body in &executable.0.bodies {
+    let super::BodyTable::Shared(bodies) = &executable.0.bodies else {
+        unreachable!("only shared bodies are installed in the cache")
+    };
+    for body in bodies {
         pages.push(body.clone());
     }
     next.straight = Arc::new(pages);
@@ -223,7 +226,7 @@ pub(in super::super) fn shared(
     Some(Program {
         executable: super::Executable(Image {
             initializers: 0,
-            bodies: vec![entry],
+            bodies: vec![entry].into(),
             layouts,
         }),
         relocation: Some(Map::new(next.straight.clone())),

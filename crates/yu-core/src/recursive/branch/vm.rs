@@ -127,7 +127,7 @@ impl Executable {
         mut emit: impl FnMut(usize, Option<Key>, &Value) -> Option<()>,
     ) -> Option<Exit<Outcome>> {
         let first = self.0.public();
-        self.0.bodies[..first].get(entry)?.entries[v.kind() as usize].as_ref()?;
+        self.0.public_body(entry)?.entries[v.kind() as usize].as_ref()?;
         if depth == 0 {
             return Some(Exit::Return(Outcome::Timeout));
         }
@@ -561,7 +561,7 @@ impl Program {
                     for i in range {
                         let (body, bias) = match &self.relocation {
                             Some(map) => map.lookup(first + i, &cursor)?,
-                            None => (exe.0.bodies.get(first + i)?.as_ref(), 0),
+                            None => (exe.0.bodies.get(first + i)?, 0),
                         };
                         let x = if let Some(result) = machine.direct(body, bias) {
                             match result {

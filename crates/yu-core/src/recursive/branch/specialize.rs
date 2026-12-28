@@ -3,7 +3,7 @@
 //! The same traversal checks serialized code, without copying the stack.
 use super::{
     Base, Executable, Image, Instruction as I, Union,
-    image::{Body, Entries, KINDS, Layouts, SWITCH},
+    image::{Body, BodyTable, Entries, KINDS, Layouts, SWITCH},
     infer::{Function, Profile},
     mask::Mask,
 };
@@ -98,7 +98,7 @@ pub(super) fn link(
         })
         .collect();
     let image = Image {
-        bodies,
+        bodies: BodyTable::Shared(bodies),
         layouts,
         initializers: signatures.len() - public,
     };
@@ -138,10 +138,10 @@ pub(super) fn scalars(
                 error: super::Error::Inconsistent,
             });
         }
-        bodies.push(std::sync::Arc::new(body));
+        bodies.push(body);
     }
     let image = Image {
-        bodies,
+        bodies: BodyTable::Owned(bodies),
         layouts: Layouts::new(),
         initializers: signatures.len() - 1,
     };

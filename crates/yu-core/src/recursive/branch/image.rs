@@ -1,10 +1,12 @@
 //! A concrete input selects one return mask and one vector of calls.
-//! Bodies and literals are shared. Loading checks the image without the
+//! Bodies may be shared across revisions. Loading checks the image without the
 //! inference graph, a declaration environment, or the source parser.
 use super::{Base, Instruction, Nominal, Union, cases::Layout, mask::Mask, specialize::Check};
 use std::{collections::BTreeMap, sync::Arc};
 
+mod bodies;
 mod entries;
+pub(super) use bodies::BodyTable;
 pub(super) use entries::Entries;
 
 pub(super) type Layouts = BTreeMap<usize, Arc<Layout>>;
@@ -16,7 +18,7 @@ pub const STRIDE: usize = SWITCH + 1;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Image {
-    pub(super) bodies: Vec<Arc<Body>>,
+    pub(super) bodies: BodyTable,
     /// The suffix of private bodies evaluated in order before an entry.
     #[serde(default, skip_serializing_if = "no_initializers")]
     pub(super) initializers: usize,
@@ -63,11 +65,12 @@ impl super::Program {
             return false;
         }
         let start = image.public() + first;
-        let Some(bodies) = image.bodies[start..].get_mut(..values.len()) else {
+        if values.len() > image.initializers - first {
             return false;
-        };
-        if !bodies.iter_mut().all(|body| {
-            Arc::get_mut(body).is_some_and(|b| {
+        }
+        let window = start..start + values.len();
+        if !window.clone().all(|i| {
+            image.bodies.get_mut(i).is_some_and(|b| {
                 matches!(
                     b.code.as_slice(),
                     [Instruction::Push(Value::Text(_)), Instruction::Return]
@@ -76,8 +79,8 @@ impl super::Program {
         }) {
             return false;
         }
-        for (body, value) in bodies.iter_mut().zip(values) {
-            let body = Arc::get_mut(body).expect("private initializer");
+        for (i, value) in window.zip(values) {
+            let body = image.bodies.get_mut(i).expect("private initializer");
             body.code[0] = Instruction::Push(Value::Text(value.clone()));
         }
         true
@@ -163,6 +166,10 @@ impl Image {
 
     pub(super) fn public(&self) -> usize {
         self.bodies.len() - self.initializers
+    }
+
+    pub(super) fn public_body(&self, i: usize) -> Option<&Body> {
+        (i < self.public()).then(|| &self.bodies[i])
     }
 
     pub fn entries(&self) -> impl Iterator<Item = (usize, &Entry)> {
@@ -280,7 +287,7 @@ impl Image {
         }
         self.ordered()?;
         let mut check = Check::default();
-        for body in &self.bodies[self.public()..] {
+        for body in self.bodies.iter().skip(self.public()) {
             check.globals.push(
                 body.entries[Base::Bool as usize]
                     .as_ref()
@@ -315,7 +322,7 @@ impl Image {
     }
 
     fn result(&self, op: usize, arg: Union) -> Option<Mask> {
-        let body = self.bodies[..self.public()].get(op / STRIDE)?;
+        let body = self.public_body(op / STRIDE)?;
         let tag = op % STRIDE;
         if tag != SWITCH {
             if !arg.subset(Union::atom(KINDS[tag])) {
