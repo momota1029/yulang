@@ -488,7 +488,7 @@ impl Driver<'_> {
             return Ok(cols);
         }
         for value in values.iter_mut() {
-            empty::complete_row(self, tree, value, empty::Completion::Annotated)
+            empty::complete_row(self, tree, value, empty::Completion::Annotated, site)
                 .ok_or_else(|| mismatch(site))?;
             optional::encode(self, tree, value, site)?;
         }

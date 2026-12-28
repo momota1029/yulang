@@ -96,13 +96,45 @@ fn record_union(
     Some(fields.into())
 }
 
+// A sampled constructor must pass the same per-column checks without
+// reading an inactive register or building its replacement columns.
+enum Expansion<'a> {
+    Check,
+    Build(&'a mut Vec<usize>),
+}
+
+impl Expansion<'_> {
+    fn push(&mut self, slot: usize) {
+        if let Self::Build(slots) = self {
+            slots.push(slot);
+        }
+    }
+
+    fn empty(&mut self, d: &mut Driver<'_>, tree: &RowShape) {
+        if let Self::Build(slots) = self {
+            slots.extend(
+                (0..tree.width()).map(|_| d.emit_list(ListOp::Pack(Vec::new()), center(&[]))),
+            );
+        }
+    }
+
+    fn presence(&mut self, d: &mut Driver<'_>, source: usize, present: bool) {
+        if let Self::Build(slots) = self {
+            slots.push(d.emit_list(
+                ListOp::FieldPresence { source, present },
+                Expr::Literal(Value::Num(0.into())),
+            ));
+        }
+    }
+}
+
 fn expand(
     d: &mut Driver<'_>,
     mode: Completion,
     source: &RowShape,
     target: &RowShape,
     slots: &mut (impl Iterator<Item = usize> + Clone),
-    out: &mut Vec<usize>,
+    out: &mut Expansion<'_>,
 ) -> Option<()> {
     use RowShape::*;
     match (source, target) {
@@ -110,12 +142,11 @@ fn expand(
         (Record(a, xs), Record(b, ys)) if a == b && xs.is_empty() && ys.is_empty() => {
             out.push(slots.next()?);
         }
-        (Bytes, Bytes) | (Path, Path) => out.extend([slots.next()?, slots.next()?]),
-        (Leaf, _) if mode.accepts(d, slots.next()?) => {
-            out.extend(
-                (0..target.width()).map(|_| d.emit_list(ListOp::Pack(Vec::new()), center(&[]))),
-            );
+        (Bytes, Bytes) | (Path, Path) => {
+            out.push(slots.next()?);
+            out.push(slots.next()?);
         }
+        (Leaf, _) if mode.accepts(d, slots.next()?) => out.empty(d, target),
         (List(x), List(y)) | (Opt(x), Opt(y)) | (OptionalField(x), OptionalField(y)) => {
             out.push(slots.next()?);
             expand(d, mode, x, y, slots, out)?;
@@ -139,13 +170,7 @@ fn expand(
                 slots.next()?;
             }
             if ys.is_empty() {
-                out.push(d.emit_list(
-                    ListOp::FieldPresence {
-                        source: parent,
-                        present: false,
-                    },
-                    Expr::Literal(Value::Num(0.into())),
-                ));
+                out.presence(d, parent, false);
             }
             let mut source = xs.iter().peekable();
             for (name, y) in ys.iter() {
@@ -160,21 +185,11 @@ fn expand(
                 if let OptionalField(payload) = y
                     && !matches!(x, Some(OptionalField(_)))
                 {
-                    let present = x.is_some();
-                    out.push(d.emit_list(
-                        ListOp::FieldPresence {
-                            source: parent,
-                            present,
-                        },
-                        Expr::Literal(Value::Num(0.into())),
-                    ));
+                    out.presence(d, parent, x.is_some());
                     if let Some(x) = x {
                         expand(d, mode, x, payload, slots, out)?;
                     } else {
-                        out.extend(
-                            (0..payload.width())
-                                .map(|_| d.emit_list(ListOp::Pack(Vec::new()), center(&[]))),
-                        );
+                        out.empty(d, payload);
                     }
                 } else {
                     expand(d, mode, x?, y, slots, out)?;
@@ -216,16 +231,16 @@ impl Columns {
         if self.shape == *target {
             return Some(());
         }
-        let mut out = Vec::with_capacity(target.width());
+        let mut slots = Vec::with_capacity(target.width());
         expand(
             d,
             mode,
             &self.shape,
             target,
             &mut self.iter().copied(),
-            &mut out,
+            &mut Expansion::Build(&mut slots),
         )?;
-        self.slots = out.into();
+        self.slots = slots.into();
         self.shape = target.clone();
         Some(())
     }
@@ -267,6 +282,21 @@ pub(super) fn complete_row(
     tree: &RowShape,
     value: &mut Data,
     mode: Completion,
+    site: &Node,
+) -> Option<()> {
+    complete_value(d, tree, value, mode, site, false)
+}
+
+// A stored constructor can have several possible payloads. Check all
+// sampled values without emitting any list operations. Only the live
+// arm can actually be packed when optional::encode dispatches it.
+fn complete_value(
+    d: &mut Driver<'_>,
+    tree: &RowShape,
+    value: &mut Data,
+    mode: Completion,
+    site: &Node,
+    sample: bool,
 ) -> Option<()> {
     match (tree, &mut *value) {
         // §6.5. Construction casts have already run. Only an empty
@@ -279,12 +309,42 @@ pub(super) fn complete_row(
         }
         (RowShape::List(child), Data::Sequence(i)) if **child != RowShape::Leaf => {
             d.general_empty(*i).then_some(())?;
-            *value = d.empty_columns((**child).clone());
+            if !sample {
+                *value = d.empty_columns((**child).clone());
+            }
         }
-        (RowShape::List(child), Data::Columns(cols)) => cols.complete_with(d, child, mode)?,
+        (RowShape::List(child), Data::Columns(cols)) if **child != cols.shape => {
+            if sample {
+                expand(
+                    d,
+                    mode,
+                    &cols.shape,
+                    child,
+                    &mut cols.iter().copied(),
+                    &mut Expansion::Check,
+                )?;
+            } else {
+                cols.complete_with(d, child, mode)?;
+            }
+        }
+        (RowShape::Opt(child), Data::Variant(..)) if **child != RowShape::Leaf => {
+            for mut arm in d.choice_samples(value, site).ok()? {
+                let Data::Symbol(..) = arm else {
+                    return None;
+                };
+                complete_value(d, tree, &mut arm, mode, site, true)?;
+            }
+        }
+        // A missing option can borrow any payload layout. A just
+        // contributes its own value, including a nonempty scalar.
+        (RowShape::Opt(child), Data::Symbol(Tag::Enum(k), Some(payload)))
+            if d.lib.option_tags().is_some_and(|[just, _]| just == *k) =>
+        {
+            complete_value(d, child, Rc::make_mut(payload), mode, site, sample)?;
+        }
         (RowShape::Tuple(fields), Data::Tuple(xs)) => {
             for (field, x) in fields.iter().zip(Rc::make_mut(xs)) {
-                complete_row(d, field, x, mode)?;
+                complete_value(d, field, x, mode, site, sample)?;
             }
         }
         (RowShape::Record(_, fields), Data::Record(_, xs)) => {
@@ -297,10 +357,10 @@ pub(super) fn complete_row(
                     if let Some(value) = xs.get_mut(name)
                         && !matches!(value, Data::Optional(_))
                     {
-                        complete_row(d, child, value, mode)?;
+                        complete_value(d, child, value, mode, site, sample)?;
                     }
                 } else {
-                    complete_row(d, field, xs.get_mut(name)?, mode)?;
+                    complete_value(d, field, xs.get_mut(name)?, mode, site, sample)?;
                 }
             }
         }
@@ -321,7 +381,7 @@ pub(super) fn complete_rows(
         tree = combine(&tree, &super::shape(d, row, site)?)?;
     }
     for row in values {
-        complete_row(d, &tree, row, Completion::Literal)?;
+        complete_row(d, &tree, row, Completion::Literal, site)?;
     }
     Some(tree)
 }

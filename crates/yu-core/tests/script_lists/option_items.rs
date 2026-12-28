@@ -249,3 +249,81 @@ fn neither_the_constructor_nor_a_concrete_field_becomes_any() {
         assert!(compile(src).is_err(), "{src}");
     }
 }
+
+#[test]
+fn copied_option_items_keep_alternatives_after_selection_or_map() {
+    let lib = Prelude::standard().unwrap();
+    let a = "(int, int)";
+    for (b, v, components, out) in [
+        (
+            "(int, int, int)",
+            "(3,4,5)",
+            "((int, int) | (int, int, int))",
+            "(3, 4, 5)",
+        ),
+        ("int", "3", "(int | (int, int))", "3"),
+    ] {
+        let ty = format!("list {a} -> list {b} -> ");
+        let start = format!("my id v=v\npub f(x:list {a})(y:list {b})=");
+        for (body, result, value) in [
+            (
+                "[just x[0],just y[0]][1]",
+                format!("opt {components}"),
+                format!("opt::just {out}"),
+            ),
+            (
+                "[id (just x[0]),id (just y[0])].map id",
+                format!("list (opt {components})"),
+                format!("[opt::just (1, 2), opt::just {out}]"),
+            ),
+        ] {
+            let src = format!("{start}{body}\nf [(1,2)] [{v}]");
+            let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+            assert_eq!(
+                types,
+                [("f".into(), Some(format!("{ty}{result}")))],
+                "{src}"
+            );
+            assert_eq!(script.run(&mut vec![], 128).unwrap(), [value], "{src}");
+        }
+    }
+}
+
+#[test]
+fn option_payloads_of_different_kinds_keep_their_values_across_branches() {
+    let lib = Prelude::standard().unwrap();
+    let src = "pub f(b:bool)(xs:list int)=if b: [just xs] else: [just 0]\n(f true [3],f false [3])";
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(
+        types,
+        [(
+            "f".into(),
+            Some("bool -> list int -> array (opt (int | list int))".into())
+        )]
+    );
+    assert_eq!(
+        script.run(&mut vec![], 128).unwrap(),
+        ["([opt::just [3]], [opt::just 0])"]
+    );
+}
+
+#[test]
+fn mapped_options_preserve_nonempty_leaves_inside_nested_columns() {
+    let lib = Prelude::standard().unwrap();
+    let src = "my id v=v\npub f(x:list (int,int))(y:list int)=[just [(x[0],0)],just [(y[0],1)]].map id\nf [(1,2)] [3]";
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(
+        types,
+        [(
+            "f".into(),
+            Some(
+                "list (int, int) -> list int -> list (opt (array ((int | (int, int)), int)))"
+                    .into()
+            )
+        )]
+    );
+    assert_eq!(
+        script.run(&mut vec![], 128).unwrap(),
+        ["[opt::just [((1, 2), 0)], opt::just [(3, 1)]]"]
+    );
+}
