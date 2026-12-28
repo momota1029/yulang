@@ -589,7 +589,7 @@ impl<'lib> Source<'_, 'lib> {
     fn list_arms(&mut self, value: Id, block: &Node, now: Id) -> Option<(Id, Option<Key>)> {
         use lists::pattern::{Coverage, Plan};
         let item = self.g.port();
-        let demand = self.g.list(item, false);
+        let demand = self.g.pattern_list(item);
         self.g.flow(value, demand);
         let mut coverage = Coverage::default();
         let mut open = Vec::new();

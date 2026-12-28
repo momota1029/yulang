@@ -71,6 +71,8 @@ struct Port {
     // A Div output is a producer even before its dictionary is known.
     dividing: bool,
     list_pin: bool,
+    // An item pattern constrains only its written subpatterns.
+    pattern_list: bool,
     // Only the original list expression owns construction lower bounds.
     // Reopened lists can have the same container kind.
     literal_center: bool,
@@ -479,7 +481,7 @@ impl Graph {
         !self.products.is_empty() || !self.lists.is_empty() || !self.variants.is_empty()
     }
 
-    pub(super) fn include_default(&mut self, open: &Graph, d: &Choice<Id>, reads: &[bool]) {
+    fn include_default(&mut self, open: &Graph, d: &Choice<Id>, reads: &[bool]) {
         let thunks = if d.thunk {
             self.ports[d.from].arrow.zip(self.ports[d.to].arrow)
         } else {

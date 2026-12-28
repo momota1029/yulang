@@ -109,7 +109,12 @@ impl Width {
         let mut todo: Vec<_> = g
             .list_sites
             .iter()
-            .filter_map(|(&list, &provided)| (!provided).then_some(list))
+            // A case may read one field while binding another to a
+            // name. Only a pattern or an actual use can demand that
+            // second field's nested arity.
+            .filter_map(|(&list, &provided)| {
+                (!provided && !g.ports[list].pattern_list).then_some(list)
+            })
             .collect();
         while let Some(id) = todo.pop() {
             if !seen.insert(id) {

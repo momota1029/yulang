@@ -60,7 +60,81 @@ impl Graph {
         self.finish_values()
     }
 
-    pub(in super::super) fn resume_defaults(&mut self, initial: usize, mut aligned: Self) -> bool {
+    pub(in super::super) fn solve_continuation(
+        &mut self,
+        open: Self,
+        prefix: Option<&mut shape::Prefix>,
+        aligned: Option<(usize, Self)>,
+    ) -> Option<bool> {
+        self.defaults.clear();
+        // {..r, child: s} has lower bound r.child | s. A product
+        // lower alone cannot turn the optional input into a product.
+        let initial = self.pending.len();
+        let reads = open.default_reads(&self.tuple_reads);
+        // A known tuple cannot implement a scalar demand such as n+1.
+        // Retain this evidence if adding the edges makes shape
+        // alignment inconclusive, even in an uncalled definition.
+        let conflict = open.defaults.iter().any(|link| open.tuple_to_scalar(link));
+        for link in &open.defaults {
+            self.include_default(&open, link, &reads);
+        }
+        if open.defaults.iter().any(|d| d.missing.is_some()) {
+            self.template = Some(Box::new(open));
+        }
+        let result = if let Some((count, aligned)) = aligned
+            && self.resume_defaults(count, aligned)
+        {
+            self.finish_values()
+        } else if self.pending.len() != initial {
+            self.solve_linked_bounds(prefix)
+        } else {
+            self.solve_inner(prefix)
+        };
+        result.or_else(|| conflict.then_some(false))
+    }
+
+    fn tuple_to_scalar(&self, d: &Choice<Id>) -> bool {
+        !d.thunk
+            && d.missing.is_none()
+            && self.ports[d.to].upper.is_some()
+            && self
+                .products
+                .get(&d.from)
+                .is_some_and(|fields| product::tuple(fields))
+            && self.known_record_sources(d.from)
+    }
+
+    // An enclosing default can expose a demand on a nested alternative
+    // after the cut. Replay the newly demanded edges from the original
+    // graph, before width erasure. Each retry removes at least one
+    // deferred target. Unrelated alternatives remain separate.
+    fn solve_linked_bounds(&mut self, mut prefix: Option<&mut shape::Prefix>) -> Option<bool> {
+        while !self.product_bounds.is_empty() {
+            let mut trial = self.snapshot();
+            let result = trial.solve_inner(prefix.take());
+            if result.is_none() {
+                let demanded = self
+                    .product_bounds
+                    .keys()
+                    .copied()
+                    .filter(|&to| !trial.free_leaf(to))
+                    .collect::<Vec<_>>();
+                if !demanded.is_empty() {
+                    for to in demanded {
+                        for from in self.product_bounds.remove(&to).unwrap() {
+                            self.flow(from, to);
+                        }
+                    }
+                    continue;
+                }
+            }
+            *self = trial;
+            return result;
+        }
+        self.solve_inner(prefix)
+    }
+
+    fn resume_defaults(&mut self, initial: usize, mut aligned: Self) -> bool {
         // The open solve can still discover heads during projection.
         // Check the actual suffix emitted by include_default.
         if !self.product_bounds.is_empty()

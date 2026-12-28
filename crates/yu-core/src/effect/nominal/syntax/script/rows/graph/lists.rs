@@ -1261,6 +1261,12 @@ impl Graph {
         self.lists.get(&id).copied()
     }
 
+    pub(in super::super) fn pattern_list(&mut self, center: Id) -> Id {
+        let id = self.list(center, false);
+        self.ports[id].pattern_list = true;
+        id
+    }
+
     pub fn list(&mut self, center: Id, provided: bool) -> Id {
         let id = self.port();
         self.bind_list(id, center, provided);

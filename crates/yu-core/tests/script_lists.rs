@@ -1150,6 +1150,51 @@ fn a_mixed_element_keeps_its_common_tuple_fields_in_patterns() {
 }
 
 #[test]
+fn binding_a_sibling_does_not_freeze_the_inner_tuple_of_an_open_list() {
+    let src = "my p=[((1,true),3)]
+my before=case p: [(x,y),..] -> y+1, _ -> 0
+my xs=p+[(false,4)]
+my after=case xs: [(x,y),..] -> y+1, _ -> 0
+(before,after,xs)";
+    assert_eq!(run(src).0, ["(4, 4, [((1, true), 3), (false, 4)])"]);
+    let more = "my p=[((1,true),3)]
+my xs=p+[((2,true,9),4)]
+case xs: [(q,n),..] -> n+1, _ -> 0";
+    assert_eq!(run(more).0, ["4"]);
+}
+
+#[test]
+fn a_nested_tuple_demand_reaches_appended_rows_in_either_order() {
+    let order = ["my k:list ((int,bool),int)=p", "my xs=p+[((2,true,9),4)]"];
+    for [a, b] in [order, [order[1], order[0]]] {
+        let src = format!("my p=[((1,true),3)]\n{a}\n{b}\nxs");
+        assert_eq!(
+            compile(&src).err().expect(&src).cause,
+            Cause::Branch(yu_core::recursive::branch::Error::Inconsistent),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn scalar_demands_check_all_alternatives_of_an_unused_tuple_binding() {
+    let prefix = "pub f()=\n    my xs=[((1,true),3),(false,(4,5))]\n    ";
+    let lib = Prelude::standard().unwrap();
+    for body in ["case xs: [(q,n),..] -> n+1, _ -> 0", "xs[0].1+1"] {
+        let src = format!("{prefix}{body}\n0");
+        let err = lib.compile_script(src.clone().into()).err().expect(&src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+    let src = format!("{prefix}case xs: [(q,n),..] -> n, _ -> 0\nf()");
+    assert_eq!(run(&src).0, ["3"]);
+    let (_, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(
+        types,
+        [("f".into(), Some("() -> (int | (int, int))".into()))]
+    );
+}
+
+#[test]
 fn reopening_a_tuple_position_at_a_list_argument_checks_every_row() {
     let src = "our first xs=case xs: [(x,n),..] -> x.0, _ -> 0
 my row=[((1,true),3)]

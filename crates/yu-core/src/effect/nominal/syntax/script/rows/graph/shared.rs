@@ -63,6 +63,25 @@ impl Ports {
         }
         ports.rows.extend(g.shared.tails.values().copied());
         let mut pending: Vec<_> = g.shared.values.values().copied().collect();
+        // In [((1, true), 3)] neither tuple has been demanded. Keep
+        // the inner witness as a lower bound too, so that an append
+        // can introduce (false, 4) before a pattern reads its sibling.
+        let mut literals = PortSet::default();
+        let mut open: Vec<_> = pending
+            .iter()
+            .copied()
+            .filter(|&i| g.ports[i].item_origin == ItemOrigin::Construction)
+            .collect();
+        while let Some(i) = open.pop() {
+            if let Some(fields) = g.products.get(&i)
+                && product::tuple(fields)
+                && g.ports[i].item_origin != ItemOrigin::Declaration
+                && !g.ports[i].annotated
+                && literals.insert(i)
+            {
+                open.extend(fields.values().copied());
+            }
+        }
         let mut seen = HashSet::new();
         while let Some(i) = pending.pop() {
             if !seen.insert(i) {
@@ -107,7 +126,8 @@ impl Ports {
                 Shape::Product {
                     fields: Product::clone(fields),
                     open_tuple: product::tuple(fields)
-                        && g.ports[i].item_origin == ItemOrigin::Construction
+                        && (g.ports[i].item_origin == ItemOrigin::Construction
+                            || literals.contains(&i))
                         && !g.required.contains_key(&i),
                     required,
                     optional: g.optional.get(&i).cloned().unwrap_or_default(),

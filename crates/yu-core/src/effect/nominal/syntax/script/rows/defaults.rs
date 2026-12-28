@@ -339,21 +339,6 @@ impl Graph {
             *self = open;
             return Some(true);
         }
-        self.defaults.clear();
-        // {..r, child: s} has lower bound r.child | s. A product
-        // lower alone cannot turn the optional input into a product.
-        let reads = open.default_reads(&self.tuple_reads);
-        for link in &open.defaults {
-            self.include_default(&open, link, &reads);
-        }
-        if open.defaults.iter().any(|d| d.missing.is_some()) {
-            self.template = Some(Box::new(open));
-        }
-        if let Some((initial, aligned)) = aligned
-            && self.resume_defaults(initial, aligned)
-        {
-            return self.finish_values();
-        }
-        self.solve_inner(prefix.as_mut())
+        self.solve_continuation(open, prefix.as_mut(), aligned)
     }
 }
