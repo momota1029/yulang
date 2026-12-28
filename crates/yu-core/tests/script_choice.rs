@@ -290,6 +290,37 @@ case ([2,3], 4): (([x] | [x,..]) as xs, y) -> (x,xs,y), _ -> (0,[],0)"#);
 }
 
 #[test]
+fn a_known_empty_projection_does_not_erase_other_widths_from_coverage() {
+    let (roots, output) = run(r#"our f p=case p:
+    (([] | [true,..]), true) -> 1
+    ([false,..], true) -> {say "false head"; 0}
+    (_, false) -> 2
+f ([],true)
+f ([],false)
+f ([false],true)
+case {xs:[],ok:true}:
+    {xs:[],ok:true} -> 3
+    {xs:[_,..],ok:true} -> 4
+    {xs:_,ok:false} -> 5
+case [[]]: [[],..] -> 6, [[_,..],..] -> 7, [] -> 8"#);
+    assert_eq!(roots, ["1", "2", "0", "3", "6"]);
+    assert_eq!(output, "false head\n");
+
+    for src in [
+        "case ([],true): ([],true) -> 1, ([true,..],true) -> 2, (_,false) -> 0",
+        "case ([],true): ([],_) -> 1, ([_,..],_) if true -> 2",
+        "case ([],true): ([],_) -> 1, ([{x},..],_) -> 2",
+        "case ([],{}): ([],_) -> 1, ([_,..],{x}) -> 2",
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::NonExhaustiveCase,
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn projected_list_coverage_keeps_lengths_fields_and_siblings_together() {
     let (roots, _) = run(
         r#"our f (r:{xs:list {w:int},n:int})=case r: {xs:([{w:_},..] | []),n} -> n

@@ -28,9 +28,15 @@ pub(super) struct Match {
     pub bindings: BTreeMap<String, Data>,
     pub total: bool,
     pub optional: Optional,
-    // A missing key has no value to bind on this producer. A literal
-    // test that happens to be false still participates in coverage.
-    missing: bool,
+    refuted: Option<Refuted>,
+}
+
+// Neither case supplies bindings for this specialization. A length
+// mismatch still contributes its tests to the general list matrix.
+#[derive(Clone, Copy)]
+enum Refuted {
+    Unavailable,
+    Length,
 }
 
 fn bit(b: bool) -> Data {
@@ -39,7 +45,7 @@ fn bit(b: bool) -> Data {
 
 impl Match {
     pub(super) fn impossible(&self) -> bool {
-        self.missing
+        self.refuted.is_some()
     }
 
     fn bind(&mut self, id: String, value: Data, site: &Node) -> Check<()> {
@@ -914,7 +920,7 @@ impl Driver<'_> {
                     bindings: BTreeMap::from([(p.binders.remove(0), value)]),
                     total: true,
                     optional: vec![],
-                    missing: false,
+                    refuted: None,
                 }
             } else if is_list || view.is_some() {
                 let plans = if view.is_some() {
@@ -944,7 +950,10 @@ impl Driver<'_> {
             } else {
                 self.match_pattern(env, &subject, &pat)?
             };
-            if found.impossible() {
+            if let Some(reason) = found.refuted {
+                if matches!(reason, Refuted::Length) && !covered && !is_list && guard.is_none() {
+                    candidates.skipped_length(&pat, &subject, found.optional);
+                }
                 continue;
             }
             if !covered && (!found.total || guard.is_some()) {
@@ -1169,7 +1178,7 @@ impl Driver<'_> {
                     bindings,
                     total,
                     optional,
-                    missing: false,
+                    refuted: None,
                 };
                 continue;
             }
@@ -1247,7 +1256,7 @@ impl Driver<'_> {
             bindings: BTreeMap::new(),
             total: true,
             optional: Vec::new(),
-            missing: false,
+            refuted: None,
         };
         let mut local = env.clone();
         let mut gates = Vec::new();
@@ -1260,7 +1269,7 @@ impl Driver<'_> {
                         bindings: BTreeMap::from([(pattern.binders.remove(0), value)]),
                         total: true,
                         optional: vec![],
-                        missing: false,
+                        refuted: None,
                     }
                 } else {
                     self.match_pattern(&local, &xs[i], &field)?
@@ -1279,7 +1288,7 @@ impl Driver<'_> {
                 let source = fields.get(&name);
                 let Some(item) = self.field_or(&mut local, source, rhs.as_ref(), &field)? else {
                     result.test = bit(false);
-                    result.missing = true;
+                    result.refuted = Some(Refuted::Unavailable);
                     result.total = false;
                     break;
                 };
@@ -1304,7 +1313,7 @@ impl Driver<'_> {
                             bindings: BTreeMap::from([(pattern.binders.remove(0), value)]),
                             total: true,
                             optional: vec![],
-                            missing: false,
+                            refuted: None,
                         }
                     } else {
                         self.match_pattern(&local, &item, &child)?
@@ -1319,7 +1328,8 @@ impl Driver<'_> {
             };
             if part.impossible() {
                 result.test = bit(false);
-                result.missing = true;
+                result.refuted = part.refuted;
+                result.optional.extend(part.optional);
                 result.total = false;
                 break;
             }
@@ -1373,7 +1383,7 @@ impl Driver<'_> {
             bindings: BTreeMap::new(),
             total: true,
             optional: Vec::new(),
-            missing: false,
+            refuted: None,
         };
         let mut gates = Vec::new();
         let whole = subject;
@@ -1391,7 +1401,7 @@ impl Driver<'_> {
         };
         if known.is_some_and(|n| !plan.fits(n)) {
             result.test = bit(false);
-            result.missing = true;
+            result.refuted = Some(Refuted::Length);
             result.total = false;
             return Ok(result);
         }
@@ -1421,13 +1431,14 @@ impl Driver<'_> {
                     bindings: BTreeMap::from([(name, value)]),
                     total: true,
                     optional: vec![],
-                    missing: false,
+                    refuted: None,
                 }
             } else {
                 self.match_pattern(&local, &value, node)?
             };
             if part.impossible() {
-                result.missing = true;
+                result.refuted = part.refuted;
+                result.optional.extend(part.optional);
                 result.total = false;
                 break;
             }
@@ -1455,7 +1466,7 @@ impl Driver<'_> {
             bindings: BTreeMap::new(),
             total: true,
             optional: Vec::new(),
-            missing: false,
+            refuted: None,
         };
         match head.kind() {
             K::ParenthesizedPattern | K::RecordPattern => {
@@ -1481,7 +1492,8 @@ impl Driver<'_> {
                 let (test, captures) = self.match_rule(env, input, rule, head)?;
                 // A parser that only raises parse::expected has no
                 // success payload to bind in this specialization.
-                result.missing = matches!(test, Data::Scalar(_, Expr::Literal(Value::Bit(false))));
+                result.refuted = matches!(test, Data::Scalar(_, Expr::Literal(Value::Bit(false))))
+                    .then_some(Refuted::Unavailable);
                 result.test = test;
                 result.total = false;
                 result.bindings.extend(captures);

@@ -54,6 +54,21 @@ pub(super) fn fields(row: &[Test], visit: &mut impl FnMut(&Test, u32)) {
 }
 
 impl Test {
+    // Read only the layout of the enclosing product. Length-refuted
+    // elements have no run-time field or tag evidence.
+    pub(super) fn present_in(&self, mut input: &Data) -> bool {
+        for part in &self.path {
+            let next = match (input, part) {
+                (Data::Tuple(items), Field::Index(i)) => items.get(*i),
+                (Data::Record(_, fields), Field::Name(name)) => fields.get(name),
+                _ => None,
+            };
+            let Some(value) = next else { return false };
+            input = value;
+        }
+        !matches!(input, Data::Optional(_) | Data::Never(_))
+    }
+
     pub(super) fn in_list(&self) -> bool {
         self.path
             .iter()

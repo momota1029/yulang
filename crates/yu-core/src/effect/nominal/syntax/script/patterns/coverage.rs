@@ -28,9 +28,15 @@ enum Field {
     Payload(usize),
 }
 
+enum Arm<'a> {
+    Unguarded,
+    Guarded,
+    SkippedLength(&'a Data),
+}
+
 #[derive(Default)]
-pub(in super::super) struct Candidates {
-    arms: Vec<(Node, bool)>,
+pub(in super::super) struct Candidates<'a> {
+    arms: Vec<(Node, Arm<'a>)>,
     known_tags: bool,
     case_payload_annotations: bool,
     scalar_tuple_choices: bool,
@@ -39,7 +45,7 @@ pub(in super::super) struct Candidates {
     optional: HashMap<u32, Missing>,
 }
 
-impl Candidates {
+impl<'a> Candidates<'a> {
     pub(in super::super) fn value_arms(case_payload_annotations: bool) -> Self {
         Self {
             case_payload_annotations,
@@ -70,7 +76,21 @@ impl Candidates {
         if guarded && optional.is_empty() {
             return;
         }
-        self.arms.push((pat.clone(), guarded));
+        self.arms.push((
+            pat.clone(),
+            if guarded {
+                Arm::Guarded
+            } else {
+                Arm::Unguarded
+            },
+        ));
+        self.optional.extend(optional);
+    }
+
+    // We cannot project an item out of a polymorphic empty list. Keep
+    // the syntax for coverage without emitting either a read or a body.
+    pub(super) fn skipped_length(&mut self, pat: &Node, input: &'a Data, optional: Optional) {
+        self.arms.push((pat.clone(), Arm::SkippedLength(input)));
         self.optional.extend(optional);
     }
 
@@ -89,7 +109,8 @@ impl Candidates {
     ) -> Check<(HashSet<u32>, Prepared)> {
         let mut proof = Prepared::default();
         let mut mentions = HashMap::new();
-        for (arm, guarded) in self.arms {
+        for (arm, kind) in self.arms {
+            let guarded = matches!(kind, Arm::Guarded);
             let mut row = Vec::new();
             if !collect::tests(
                 d,
@@ -108,7 +129,7 @@ impl Candidates {
                 }
                 continue;
             }
-            if self.known_tags {
+            if self.known_tags && !matches!(kind, Arm::SkippedLength(_)) {
                 row.retain(|test| {
                     !matches!(test.path.last(), Some(Field::Tag(_) | Field::Error(_)))
                 });
@@ -124,6 +145,15 @@ impl Candidates {
                     } else {
                         proof.note(test, site, kind);
                     }
+                } else if let Arm::SkippedLength(input) = kind
+                    && !test.present_in(input)
+                {
+                    // Specialization never inspected these fields. A
+                    // skipped projection cannot require them to exist.
+                    proof
+                        .missing
+                        .entry(test.path.clone())
+                        .or_insert(Missing::Possible);
                 }
             });
             if !guarded {
