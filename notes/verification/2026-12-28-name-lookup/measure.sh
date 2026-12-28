@@ -62,7 +62,9 @@ if (( ${#undo[@]} )); then
             git -C "$W/before" apply --no-index --reverse
     done
 else
-    git diff --binary "$start^" "$end" -- crates/yu-core/src > "$W/code.patch"
+    paths=(crates/yu-core/src)
+    if [[ $mode == compare ]]; then paths+=(crates/yu-core/{build,examples/math_pdf}); fi
+    git diff --binary "$start^" "$end" -- "${paths[@]}" > "$W/code.patch"
     git -C "$W/after" apply --no-index "$W/code.patch"
 fi
 python3 -B "$d/inputs.py" "$W"
