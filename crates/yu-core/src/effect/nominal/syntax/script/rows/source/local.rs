@@ -208,6 +208,10 @@ impl Source<'_, '_> {
             .map_err(|e| self.schedule.invalid = Some(e))
             .ok()?;
         let scheme = Arc::new(g.generalize_closure(root, node)?);
+        if !scheme.arithmetic.is_empty() {
+            let plan = scheme.lambda_numbers(node, &scope.numeric_captures());
+            self.g.local_numbers.push((node.last_child()?, plan));
+        }
         self.g.take_plans(self.d, g);
         self.settle_captures(&scope);
         let mut local = scope.template(scheme, prefix);
@@ -282,9 +286,15 @@ impl Source<'_, '_> {
             };
             self.g.take_plans(self.d, g);
             self.settle_captures(&scope);
+            let mut captures = None;
             for (&i, scheme) in component.iter().zip(schemes) {
                 let (name, value) = &group.functions[i];
                 let f = value.row_definition()?;
+                if !scheme.arithmetic.is_empty() && !scope.inputs.is_empty() {
+                    let names = captures.get_or_insert_with(|| scope.numeric_captures());
+                    let plan = scheme.function_numbers(f, names);
+                    self.g.local_numbers.push((f.body.clone(), plan));
+                }
                 let scheme = Arc::new(scheme);
                 if scope.inputs.is_empty() {
                     let _ = f.inferred.set(scheme.clone());
@@ -429,6 +439,29 @@ impl Scope {
         root
     }
 
+    fn numeric_captures(&self) -> Vec<Option<&str>> {
+        // Several names may denote one lifted input. Pick a stable direct
+        // alias. A reference through another closure has no local name.
+        let mut names = HashMap::<Id, &str>::new();
+        for (name, &port) in &self.params {
+            names
+                .entry(port)
+                .and_modify(|n| *n = (*n).min(name))
+                .or_insert(name);
+        }
+        self.inputs
+            .iter()
+            .zip(&self.arguments)
+            .map(|(input, (_, row))| {
+                if row.is_some() {
+                    None
+                } else {
+                    names.get(input).copied()
+                }
+            })
+            .collect()
+    }
+
     fn template(&self, scheme: Arc<Scheme>, prefix: ValuePrefix) -> stored::Local {
         stored::Local {
             scheme,
@@ -479,6 +512,7 @@ impl Graph {
         self.inner_calls.extend(source.inner_calls);
         self.inner_fixed_roles.extend(source.inner_fixed_roles);
         self.lambda_slots.extend(source.lambda_slots);
+        self.local_numbers.extend(source.local_numbers);
         self.field_checks.extend(source.field_checks);
         self.reference_checks.extend(source.reference_checks);
         self.enum_lists.extend(source.enum_lists);

@@ -10,7 +10,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             &owner
         };
         let up = match called {
-            V::Closure(_, f) => f.captures.as_slice(),
+            V::Closure(id, f) => f
+                .captures
+                .get(self.p.functions[*id as usize].lexical..)
+                .ok_or(Invalid)?,
             _ => &[],
         };
         let (bound, selected) = rule.choose::<RuntimeError>(self.p, rule.incoming(up), |x| {
@@ -25,6 +28,38 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             })
         })?;
         Ok(V::Width(bound, selected))
+    }
+}
+
+impl V {
+    // RegisterCalls.local_width_slots. Replace only the dictionary
+    // suffix in a private copy. Never unwrap a guard or reapply an arg.
+    pub(super) fn select_widths(&mut self, p: &Program, widths: SmallVec<[V; 2]>) -> Run<()> {
+        let mut target = self;
+        loop {
+            match target {
+                V::Crossed(pair, _) => target = &mut Rc::make_mut(pair).1,
+                V::Partial(part) => target = &mut Rc::make_mut(part).callee,
+                V::Function(id) => {
+                    *target = V::Closure(
+                        *id,
+                        Rc::new(value::Closure {
+                            owners: Box::default(),
+                            captures: widths,
+                            guard: None,
+                        }),
+                    );
+                    return Ok(());
+                }
+                V::Closure(id, closure) => {
+                    let cells = &mut Rc::make_mut(closure).captures;
+                    cells.truncate(p.functions[*id as usize].lexical);
+                    cells.extend(widths);
+                    return Ok(());
+                }
+                _ => return Err(Invalid),
+            }
+        }
     }
 }
 

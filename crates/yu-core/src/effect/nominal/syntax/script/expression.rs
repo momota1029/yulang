@@ -240,7 +240,15 @@ impl Driver<'_> {
         match n.kind() {
             K::LambdaExpression => {
                 lambda::validate(n)?;
-                Ok(Data::Lambda(Rc::new(env.clone()), n.clone(), 0))
+                let mut closure = env.clone();
+                if closure.numeric.is_some()
+                    && n.last_child()
+                        .is_some_and(|body| self.decisions.numbers.contains_key(&body))
+                {
+                    // A generalized lambda has its own dictionary slots.
+                    closure.numeric = None;
+                }
+                Ok(Data::Lambda(Rc::new(closure), n.clone(), 0))
             }
             K::YmListMarker => render::list_info(n).ok_or_else(|| unsupported(n)),
             K::IntegerLiteral => Ok(Data::literal(Value::Num(number(n)?))),

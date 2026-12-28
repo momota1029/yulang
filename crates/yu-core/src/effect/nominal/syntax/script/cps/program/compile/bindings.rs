@@ -320,7 +320,7 @@ impl<'a> Compiler<'a> {
     pub(super) fn reserve_read(&mut self, link: &Link, key: &str, site: &Node) -> Check<Src> {
         let id = self.reserve_entry(link, key, site)?;
         self.dependency(id);
-        Ok(self.specialize(id, site))
+        Ok(self.specialize(Src::Function(id), site))
     }
 
     fn reserve_entry(&mut self, link: &Link, key: &str, site: &Node) -> Check<u32> {
@@ -768,6 +768,7 @@ impl<'a> Compiler<'a> {
         self.p.functions.push(Function {
             pc: 0,
             arity: params.len(),
+            lexical: 0,
             delayed,
             records,
             grants,
@@ -896,6 +897,7 @@ impl<'a> Compiler<'a> {
                 .insert(id as usize, (parent, scope.up.clone()));
         }
         self.p.functions[id as usize].single_force = scope.forces == 1;
+        self.p.functions[id as usize].lexical = scope.up.len();
         self.top = dest;
         // Even a nested function with no free value slots may share
         // its enclosing parameters' protections with another closure.
@@ -1004,6 +1006,8 @@ impl<'a> Compiler<'a> {
             let captures = self.scopes.last_mut().unwrap().siblings.take().unwrap();
             let start = self.top;
             for (f, id) in members {
+                // All peers share the final environment of the group.
+                self.p.functions[id as usize].lexical = captures.len();
                 let dst = self.top;
                 let x = if captures.is_empty() && self.scopes.len() == 1 {
                     Src::Function(id)

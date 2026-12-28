@@ -633,6 +633,58 @@ say: f 1 1"#,
 }
 
 #[test]
+fn mutual_recursion_keeps_the_minimum_even_with_two_pending_operands() {
+    check(
+        r#"our f n =
+    my g i = if i < 1: n+n else: h (i-1)
+    my h i = if i < 1: n+n else: g (i-1)
+    (g 1,g 2,n+(1/2),n)
+say: f 1
+say: f (3/2)
+say: f 2.0"#,
+        "(2/1, 2/1, 3/2, 1)\n(3/1, 3/1, 2/1, 3/2)\n(4.0, 4.0, 2.5, 2.0)\n",
+    );
+}
+
+#[test]
+fn a_lexical_division_selects_its_width_before_evaluating_the_operator() {
+    check(
+        r#"our divide n =
+    my g x (y,z)=(n/0,x,y,z,n)
+    (g 3 (4,5),n/2.0)
+say: divide 1"#,
+        "((inf, 3, 4, 5, 1), 0.5)\n",
+    );
+}
+
+#[test]
+fn each_read_of_a_lexical_alias_has_its_own_widths_after_the_captures() {
+    check(
+        r#"our f n m =
+    my g x y = (x+1,y+1,n)
+    my h = g
+    (h m n,h m 1,n+1.0,m+(1/2),n,m)
+say: f 1 2
+say: f (1/2) 2"#,
+        "((3/1, 2.0, 1), (3/1, 2, 1), 2.0, 5/2, 1, 2)\n\
+         ((3/1, 1.5, 1/2), (3/1, 2, 1/2), 1.5, 5/2, 1/2, 2)\n",
+    );
+}
+
+#[test]
+fn a_local_lambda_joins_written_arguments_and_captured_numeric_values() {
+    check(
+        r#"our f n m =
+    my g = \x -> (n+x,n+1,x+1,n,x)
+    g m
+say: f 1 2.0
+say: f (1/2) 1
+say: f 1 2"#,
+        "(3.0, 2.0, 3.0, 1, 2.0)\n(3/2, 3/2, 2/1, 1/2, 1)\n(3, 2, 3, 1, 2)\n",
+    );
+}
+
+#[test]
 fn a_width_slot_is_local_to_the_application() {
     check(
         r##"my inc x=x+1

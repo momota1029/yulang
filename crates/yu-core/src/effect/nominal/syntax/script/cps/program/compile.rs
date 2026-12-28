@@ -400,7 +400,7 @@ impl Compiler<'_> {
         };
         src = self.capture(src, level);
         if let Src::Function(id) = src {
-            src = self.specialize(id, site);
+            src = self.specialize(src, site);
             if self.dictionaries.required.contains(&id) {
                 if src != Src::Function(id) {
                     return Err(unsupported(site));
@@ -410,6 +410,8 @@ impl Compiler<'_> {
                 // Width evidence leaves the parameter list intact.
                 known = Some(id);
             }
+        } else if !self.p.widths.is_empty() && !matches!(access, Access::Force(_)) {
+            src = self.specialize(src, site);
         }
         if let Access::Force(conversion) = access {
             self.scopes[level].forces += 1;

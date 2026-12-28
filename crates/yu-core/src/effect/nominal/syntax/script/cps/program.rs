@@ -334,6 +334,8 @@ enum Depth {
 struct Function {
     pc: usize,
     arity: usize,
+    // Captures precede the numeric slots supplied at a use site.
+    lexical: usize,
     delayed: u64,
     records: u64,
     charged: bool,
@@ -520,6 +522,7 @@ enum Instr {
     Binary(u32, Arithmetic, Src, Src),
     Not(u32, Src),
     Closure(u32, u32, Args),
+    SelectWidths(u32, Src, Args),
     Sibling(u32, Src, u32),
     Argument(u32, Src, Src, bool),
     Primitive(u32, Builtin, Args, u32),

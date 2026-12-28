@@ -1092,6 +1092,19 @@ theorem stage_input (here rest : List α) (i : Nat) :
   · exact List.getElem?_append_left (by omega)
   · exact List.getElem?_append_right (by omega)
 
+-- Each opening replaces just the dictionary suffix of a closure.
+-- A capture and a demand can have the same index in their own lists.
+theorem local_width_slots (captures old fresh : List α) (slot : Nat) :
+    let env := (captures ++ old).take captures.length ++ fresh
+    (∀ i, i < captures.length → env[i]? = captures[i]?) ∧
+      env[captures.length + slot]? = fresh[slot]? := by
+  dsimp only
+  rw [List.take_left]
+  constructor
+  · exact fun i h => List.getElem?_append_left h
+  · rw [List.getElem?_append_right (by omega)]
+    simp
+
 -- The chain int ≤ rat ≤ float can be indexed by natural numbers.
 -- Replacing a prefix of the demand with a single witness at the
 -- call boundary commutes with all remaining joins.

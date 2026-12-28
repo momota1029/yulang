@@ -89,6 +89,18 @@ mod tests {
     }
 
     #[test]
+    fn a_local_numeric_dictionary_follows_the_lexical_captures_on_disk() {
+        round_trip(
+            r"my f n =
+    my g x = (n + x, n)
+    (g 1, n + 1.0)
+say: f 3
+say: f (3/2)",
+            b"((4.0, 3), 4.0)\n((2.5, 3/2), 2.5)\n",
+        );
+    }
+
+    #[test]
     fn tagged_callback_grants_survive_image_loading() {
         round_trip(
             r"pub act ask:

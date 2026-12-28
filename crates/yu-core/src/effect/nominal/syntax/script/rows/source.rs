@@ -371,6 +371,7 @@ impl Driver<'_> {
             .fixed_roles
             .extend(g.inner_fixed_roles.drain(..));
         self.decisions.lambdas.extend(g.lambda_slots.drain(..));
+        self.decisions.numbers.extend(g.local_numbers.drain(..));
         #[cfg(test)]
         self.prerequisite_reports
             .extend(g.prerequisite_reports.drain(..));
@@ -2324,10 +2325,16 @@ impl<'a, 'lib> Source<'a, 'lib> {
         self.g.mention(name, p);
         self.g.read_local(site);
         if let Some(local) = self.g.locals.get(&p).cloned() {
+            let before = self.g.operators.len();
+            let opened = local.instantiate_at(self.g, Some(site));
+            // The slot numbering belongs to the complete closure. A
+            // stored partial already carries a supplied value prefix.
             if local.lambda_value && local.applied == 0 {
                 self.g.record_source_closure(site, site);
+                self.g
+                    .operator_call(before, site, arithmetic::Site::Lexical);
             }
-            return Some(local.instantiate_at(self.g, Some(site)));
+            return Some(opened);
         }
         if self.g.field_uses.contains_key(&p) {
             let use_site = self.g.port();
@@ -2939,15 +2946,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         // still places associated results before their uses.
         let opened = self.g.operators.len() - before;
         if opened != 0 && matches!(value, Data::Function(_)) {
-            let offset = head.text_range().start().into();
-            for (slot, &(carrier, _, _)) in self.g.operators[before..].iter().enumerate() {
-                self.g
-                    .operator_sites
-                    .edit()
-                    .entry(carrier)
-                    .or_default()
-                    .push(arithmetic::Site::Call(offset, slot));
-            }
+            self.g.operator_call(before, head, arithmetic::Site::Call);
         }
         let result = if self.g.source_closures_enabled()
             && self.d.casts.is_empty()

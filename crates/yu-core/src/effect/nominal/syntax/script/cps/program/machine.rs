@@ -386,6 +386,14 @@ impl<'a, const TRACE: bool> Machine<'a, TRACE> {
                         ),
                     );
                 }
+                SelectWidths(dst, source, slots) => {
+                    let mut callee = self.read(source)?;
+                    callee.select_widths(self.p, self.gather(slots)?)?;
+                    if TRACE {
+                        self.report.closures += 1;
+                    }
+                    self.write(dst, callee);
+                }
                 Sibling(dst, leader, id) => {
                     self.write(dst, self.read(leader)?.sibling(id)?);
                 }

@@ -1888,6 +1888,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.relay_nested_dictionary
 #print axioms Yulang.RegisterCalls.captured_dictionary
 #print axioms Yulang.RegisterCalls.stage_input
+#print axioms Yulang.RegisterCalls.local_width_slots
 #print axioms Yulang.RegisterCalls.width_raise
 #print axioms Yulang.RegisterCalls.pass_width
 #print axioms Yulang.RegisterCalls.share_width

@@ -362,6 +362,19 @@ impl<'a> Builder<'a> {
                     };
                     (dst, Name::Value(result))
                 }
+                // All operands in this plan are already floats. As with
+                // Widen, the dictionary is dead but the captures are live.
+                Instr::SelectWidths(dst, f, slots) if self.up.is_none() => {
+                    let env @ Name::Environment(..) = self.read(f)? else {
+                        return None;
+                    };
+                    for &src in slots.slice(self.p) {
+                        if !matches!(self.read(src)?, Name::Width | Name::Empty) {
+                            return None;
+                        }
+                    }
+                    (dst, env)
+                }
                 Instr::Closure(dst, id, inputs) if self.eligible(id) => {
                     if self.captures.len() + inputs.count as usize > LIMIT {
                         return None;

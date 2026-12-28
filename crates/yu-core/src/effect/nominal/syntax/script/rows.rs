@@ -123,6 +123,7 @@ pub(super) struct Decisions {
     // The type a receiver of several types enters at each method.
     pub(super) receiver_plans: rustc_hash::FxHashMap<Node, Arc<str>>,
     pub(super) reference_keys: std::cell::RefCell<HashMap<Node, u64>>,
+    pub(super) numbers: rustc_hash::FxHashMap<Node, arithmetic::Plan>,
     lambdas: HashMap<Node, Arc<graph::representations::Bindings>>,
 }
 
