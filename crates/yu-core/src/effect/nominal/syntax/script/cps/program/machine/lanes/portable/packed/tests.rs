@@ -19,11 +19,11 @@ fn kernel(inner: Arithmetic, outer: Option<(Arithmetic, bool)>) -> Kernel {
         inputs: Box::new([
             Binding {
                 path: Path::Global(0),
-                kind: Bound::Column(2),
+                kind: Bound::Column(2, None),
             },
             Binding {
                 path: Path::Global(1),
-                kind: Bound::Column(3),
+                kind: Bound::Column(3, None),
             },
         ]),
     };

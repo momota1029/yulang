@@ -357,8 +357,8 @@ say: large: (0..<521).map: \i -> i"#,
 fn a_branch_appending_in_reverse_order_can_keep_the_same_list_storage() {
     let stats = check(
         r#"my collect (xs:list float) =
-    my first a i = if i<5: a+[xs[520-i]] else: a
-    my last_ a i = if not (i<5): a else: a+[xs[520-i]]
+    my first a i = if i<5: a+[xs[std::int::mod(520-i,521)]] else: a
+    my last_ a i = if not (i<5): a else: a+[xs[std::int::mod(520-i,521)]]
     say: (0..<521).fold [] first
     say: (0..<521).fold [] last_
 collect: (0..<521).map: \i -> 0.5*i"#,
@@ -389,8 +389,8 @@ build [8.5,9.5]"#,
 fn a_typed_prefix_is_only_copied_while_it_is_still_shared() {
     let stats = check(
         r#"my pick (column:list float) =
-    my add a i = if i<7: a+[column[520-i]] else: a
-    my initial = (0..<1).map: \i -> column[520-i]
+    my add a i = if i<7: a+[column[std::int::mod(520-i,521)]] else: a
+    my initial = (0..<1).map: \i -> column[std::int::mod(520-i,521)]
     my result = (2..<521).fold initial add
     say initial
     say result
@@ -449,4 +449,86 @@ say: submit: run [2]"#,
         "5.5\n",
     );
     assert_eq!(stats.resumes, 2);
+}
+
+#[test]
+fn shifted_and_reversed_columns_can_share_an_input_without_sharing_positions() {
+    let t = check(
+        r#"my adjacent xs k =
+    (0..<521).fold 0: \s i -> s + xs[k+i] - xs[i]
+my xs = (0..<523).map: \i -> i*i
+say (adjacent xs 1, adjacent xs 2)
+my pair i = xs[522-i] - xs[i+1]
+my ys = (0..<521).map pair
+say (ys[0],ys[260],ys[520])"#,
+        "(271441, 543924)\n(272483, 523, -271437)\n",
+    );
+    assert_eq!(t.reduced, 2 * 521);
+    assert!(t.grouped_steps >= 3 * 521);
+}
+
+#[test]
+fn shifted_views_use_logical_offsets_and_preserve_permutations() {
+    let t = check(
+        r#"my xs = (0..<526).map: \i -> 0.25*i
+case xs:
+    [_,_,..rest] ->
+        my ids = (0..<521).map: \i -> std::int::mod(i*67,521)+1
+        my step s i = s + rest[i-1] - rest[522-i]
+        say: ids.fold 0.0 step
+    _ -> say 0.0"#,
+        "-130.25\n",
+    );
+    assert_eq!(t.reduced, 521);
+}
+
+#[test]
+fn failed_shifted_gathers_replay_the_original_branch_and_first_abort() {
+    let t = check(
+        r#"my xs = (0..<521).map: \i -> i
+my a s i = if i>519: s else: s+xs[i+1]
+my b s i = if i<2: s else: s+xs[i-2]
+my c s i = if i>518: s else: s+xs[518-i]
+say: (0..<521).fold 0 a
+say: (0..<521).fold 0 b
+say: (0..<521).fold 0 c"#,
+        "135460\n134421\n134421\n",
+    );
+    assert_eq!(t.reduced, 0);
+    let lib = Prelude::standard().unwrap();
+    for (index, message) in [
+        ("i+2", "index 521 out of bounds for length 521"),
+        ("519-i", "index -1 out of bounds for length 521"),
+        (
+            "i+9223372036854775807",
+            "index 9223372036854775807 out of bounds for length 521",
+        ),
+    ] {
+        let src =
+            format!("my xs = (0..<521).map: \\i -> i\nsay: (0..<521).map: \\i -> xs[{index}]");
+        let p = lib.compile_cps_program_at(src.into(), None).unwrap();
+        assert_eq!(p.run(64), Err(RuntimeError::Abort(message.into())));
+    }
+}
+
+#[test]
+fn an_index_calculated_from_a_branch_or_the_seed_keeps_per_row_values() {
+    let t = check(
+        r#"my xs = (0..<522).map: \i -> i
+my read s i =
+    my shift = if i>517: 1 else: 0
+    s+xs[i+shift]
+say: (0..<521).fold 0 read"#,
+        "135463\n",
+    );
+    // Lowering duplicates the read into both arms. Each arm has a
+    // checked, constant shift, but the row still chooses the arm.
+    assert_eq!(t.reduced, 521);
+    let t = check(
+        r#"my xs = (0..<522).map: \i -> i
+my step s i = xs[i+std::int::mod(s,2)]
+say: (0..<521).fold 0 step"#,
+        "520\n",
+    );
+    assert_eq!(t.reduced, 0);
 }

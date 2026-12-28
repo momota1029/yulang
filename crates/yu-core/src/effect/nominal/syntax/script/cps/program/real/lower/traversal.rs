@@ -142,16 +142,39 @@ impl Builder<'_> {
     }
 
     pub(super) fn column(&mut self, source: Src, index: Src) -> Option<Name> {
-        let item = self.traversal.as_ref()?.item;
-        if self.read(index)?.index()? != item {
-            return None;
-        }
+        use inputs::Kind::Column;
+        self.traversal.as_ref()?;
+        let pos = self.read(index)?.index()?;
         let Name::Borrowed(i) = self.read(source)? else {
             return None;
         };
-        let inputs::Kind::Column(slot) = self.inputs[i as usize].kind else {
+        let i = i as usize;
+        let Column(slot, index) = &mut self.inputs[i].kind else {
             return None;
         };
+        if *index.get_or_insert(pos) == pos {
+            return Some(Name::Value(*slot));
+        }
+        // Adjacent differences can use two positions of the same
+        // immutable list. Reuse the input only at the same position.
+        let path = self.inputs[i].path;
+        for input in &self.inputs[i + 1..] {
+            if input.path == path
+                && let Column(slot, Some(at)) = input.kind
+                && at == pos
+            {
+                return Some(Name::Value(slot));
+            }
+        }
+        if self.inputs.len() >= inputs::LIMIT {
+            return None;
+        }
+        let slot = self.slot()?;
+        self.inputs.push(inputs::Input {
+            path,
+            kind: Column(slot, Some(pos)),
+        });
+        self.borrowed.push(self.borrowed[i]);
         Some(Name::Value(slot))
     }
 

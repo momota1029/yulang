@@ -64,7 +64,7 @@ impl Builder<'_> {
             };
             let kind = match value {
                 V::Float(_) | V::Small(_) | V::Bit(_) => Kind::Value(self.slot()?),
-                V::List(..) if self.traversal.is_some() => Kind::Column(self.slot()?),
+                V::List(..) if self.traversal.is_some() => Kind::Column(self.slot()?, None),
                 V::Width(_, tag) => Kind::Width(*tag),
                 V::Struct(..) | V::Record(..) => Kind::Product,
                 V::Function(id) | V::Closure(id, _) => Kind::Callable(*id),

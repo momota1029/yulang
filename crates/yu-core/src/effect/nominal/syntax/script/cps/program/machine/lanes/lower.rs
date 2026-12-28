@@ -37,7 +37,7 @@ impl Kernel {
         b.names[seeds.len()] = Some(b.push(item, Expr::Item)?);
         let mut column = 0;
         for input in &plan.inputs {
-            if let inputs::Kind::Column(pos) = input.kind {
+            if let inputs::Kind::Column(pos, _) = input.kind {
                 if item != Kind::Int {
                     return None;
                 }

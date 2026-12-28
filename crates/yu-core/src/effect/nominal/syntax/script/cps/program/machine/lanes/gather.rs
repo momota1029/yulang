@@ -4,6 +4,9 @@
 use super::*;
 use real::{inputs, traversal};
 
+mod offset;
+use offset::Offset;
+
 impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(in super::super) fn carry_fields(
         &mut self,
@@ -111,7 +114,7 @@ impl Engine {
         for (input, &v) in bound.plan.inputs.iter().zip(&bound.values) {
             match input.kind {
                 inputs::Kind::Value(k) => words[k as usize] = Word::number(v)?,
-                inputs::Kind::Column(k) if item == Kind::Int => {
+                inputs::Kind::Column(k, index) if item == Kind::Int => {
                     // Prove the progression once for all aligned reads.
                     if grid.columns.is_empty()
                         && let Axis::Values(xs) = &grid.cols
@@ -119,11 +122,12 @@ impl Engine {
                     {
                         grid.cols = Axis::Range(first);
                     }
-                    let (first, xs) = align(v, &grid.cols, len, &mut budget)?;
+                    let offset = Offset::resolve(bound, initial.len() as u8, index)?;
+                    let (first, xs) = align(v, &grid.cols, offset, len, &mut budget)?;
                     words[k as usize] = first;
                     grid.columns.push(xs);
                 }
-                inputs::Kind::Column(_) => return None,
+                inputs::Kind::Column(..) => return None,
                 _ => (),
             }
         }
@@ -233,6 +237,7 @@ fn consecutive(xs: &[i64]) -> Option<i64> {
 fn align<'a>(
     column: &'a V,
     indices: &Axis,
+    offset: Offset,
     n: usize,
     budget: &mut usize,
 ) -> Option<(Word, Cow<'a, [i64]>)> {
@@ -244,15 +249,31 @@ fn align<'a>(
             Axis::Range(lo) => lo.checked_add(i as i64)?,
             Axis::Values(xs) => *xs.get(i)?,
         };
-        let k = usize::try_from(x).ok()?;
+        let k = offset.position(x)?;
         (k < len).then_some(k)
     };
     let start = index(0)?;
     let sample = source.word(start)?;
-    if matches!(indices, Axis::Range(_))
+    if let Axis::Range(lo) = indices
         && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = source
     {
-        return Some((sample, Cow::Borrowed(xs.get(start..start.checked_add(n)?)?)));
+        // ShiftedIndices.forward and backward. The checked slice
+        // contains every position, including on an offset view.
+        lo.checked_add(i64::try_from(n.checked_sub(1)?).ok()?)?;
+        return match offset {
+            Offset::Forward(_) => {
+                Some((sample, Cow::Borrowed(xs.get(start..start.checked_add(n)?)?)))
+            }
+            Offset::Backward(_) => {
+                let end = start.checked_add(1)?;
+                let slice = xs.get(end.checked_sub(n)?..end)?;
+                *budget = budget.checked_sub(n)?;
+                let mut data = Vec::new();
+                data.try_reserve_exact(n).ok()?;
+                data.extend(slice.iter().rev().copied());
+                Some((sample, Cow::Owned(data)))
+            }
+        };
     }
     *budget = budget.checked_sub(n)?;
     let kind = Kind::of(sample)?;
@@ -262,7 +283,7 @@ fn align<'a>(
         && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = source
     {
         for &i in ids.get(..n)? {
-            data.push(*xs.get(usize::try_from(i).ok()?)?);
+            data.push(*xs.get(offset.position(i)?)?);
         }
     } else {
         for i in 0..n {
