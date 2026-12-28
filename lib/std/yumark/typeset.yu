@@ -4182,8 +4182,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         else if $minor_heading and kind == "whole":
             if $final_dot: print_job::line "text ."
             if $continuation > i:
-                print_job::line "article-part body"
-                print_job::line "glue 500 0 0 1 0 0 1"
+                print_job::line "article-part run-in"
             else: print_job::line "whole"
             &minor_heading = false
         else if kind == "keep" and $continuation > i and not initial: ()
@@ -4205,6 +4204,8 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             write_outline part document.items $headings gap english leading $tex_metrics
             &after = if ams: 32 else if builtin::length $headings > 0: 0 else: $after
         else if kind == "statement-end": ()
+        else if english and print_article and part.target.family == "heading-option" and part.target.name == any ["space","stop"]:
+            print_job::line: "article-part label-" + part.target.name
         else:
             my size = if initial: 0 else: body_em
             // The host selects the body or cell size later. Use its

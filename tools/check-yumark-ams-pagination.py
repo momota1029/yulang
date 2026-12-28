@@ -142,8 +142,80 @@ def inline_formulas(tex):
     return text.replace("@", " arrow.r ").replace("~", "\u00a0")
 
 
+def theorem_article(tex, yu, size, rich):
+    # The same natural skip can have very different stretch and shrink.
+    # Repeat the sequence across sheets to exercise the chosen page break.
+    setup = "\\newtheorem{theorem}{Theorem}\n"
+    if rich:
+        setup += "\\linespread{1.25}\n"
+        yu = yu.replace("manuscript::get()", f"leading={(size + 2) * 1.25}, manuscript::get()")
+    tex = tex.replace("\\begin{document}", setup + "\\begin{document}")
+    yu = "use std::mark::ams::theorem::*\n" + yu.replace(
+        "amsart(size=", 'my theorem = newtheorem("Theorem", "theorem", "document")\namsart(size=')
+    source = r"""A statement below.
+
+\begin{theorem}
+The conclusion holds.
+\end{theorem}
+\subsection{Intervals}
+The bounds are sharp.
+
+\begin{theorem}
+The reverse inequality holds.
+\end{theorem}
+\begin{proof}
+This follows by taking limits.
+\end{proof}
+Both terms are positive.
+
+\begin{proof}
+The second proof is short.
+\end{proof}
+\subsection{Limits}
+Again the reasoning applies.
+
+"""
+    native = r"""A statement below.
+
+\theorem: The conclusion holds.
+
+## Intervals
+
+The bounds are sharp.
+
+\theorem: The reverse inequality holds.
+
+\proof: This follows by taking limits.
+
+Both terms are positive.
+
+\proof: The second proof is short.
+
+## Limits
+
+Again the reasoning applies.
+
+"""
+    if not rich:
+        return tex + source * 14, yu + native * 14
+    source = source.replace("\\begin{theorem}\nThe conclusion", "\\begin{theorem}[Main case]\nThe conclusion")
+    source = source.replace("\\begin{theorem}\nThe reverse", "\\begin{theorem}[Bound $ x+y $]\nThe reverse")
+    source = source.replace("\\begin{proof}", "\\begin{proof}[Proof of the bound.]", 1)
+    native = native.replace("\\theorem: The conclusion", '\\theorem(title="Main case"):\n    The conclusion')
+    native = native.replace("\\theorem: The reverse", "\\theorem:\n    \\theorem_note[Bound $ x+y $]The reverse")
+    native = native.replace("\\proof: This", "\\proof:\n    \\proof_heading[Proof of the bound.]This")
+    return tex + source, yu + native
+
+
+def proof_marks(root, file):
+    xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", file)
+    return [(i, float(ch.get("x")), float(ch.get("y")))
+            for i, page in enumerate(ET.fromstring(xml).findall("page"))
+            for ch in page.iter("char") if ch.get("c") == "□"]
+
+
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
-          inline=False):
+          inline=False, statements=False, rich=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -156,6 +228,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
     if inline:
         tex += inline_formulas(True)
         yu += inline_formulas(False)
+    if statements:
+        tex, yu = theorem_article(tex, yu, optical, rich)
     if custom:
         tex = tex.replace(r"\begin{document}", r"""\linespread{1.25}
 \setlength{\normalparindent}{0pt}
@@ -188,7 +262,15 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))
         rows = trace["pdf_rows"]
         summary = trace["compare"](rows(root / "ref.pdf"), rows(root / "article.pdf"), 0.5)
-        if summary["first"] or summary["compared"] < (350 if operators or inline else 6000):
+        if statements:
+            marks = proof_marks(root, "ref.pdf")
+            actual = proof_marks(root, "article.pdf")
+            if (len(marks) != (2 if rich else 28) or len(marks) != len(actual)
+                    or any(i != j or max(abs(x - u), abs(y - v)) > .5
+                           for (i, x, y), (j, u, v) in zip(marks, actual))):
+                raise SystemExit(f"{optical} pt proof end marks differ: {marks} vs {actual}")
+        expected = (310 if rich else 3000) if statements else (350 if operators or inline else 6000)
+        if summary["first"] or summary["compared"] < expected:
             raise SystemExit(f"{optical} pt comparison failed: {summary}")
         print(f"{optical} pt, {summary['matching']} lines, {summary['compared']} letters "
               f"and digits, max difference {summary['maximum']:.3f} bp")
@@ -241,3 +323,6 @@ if __name__ == "__main__":
                 check(Path(tmp), Path(path).resolve(), 3, operators=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 0, inline=True, optical=size)
+            for rich in (False, True):
+                with tempfile.TemporaryDirectory() as tmp:
+                    check(Path(tmp), Path(path).resolve(), 0, statements=True, rich=rich, optical=size)

@@ -228,12 +228,18 @@ pub tablecaption = float_caption "table" "Table "
 
 my words s = (paper {site:"",}).render_inline s
 my flag = span {font:standard,kind:"statement-end",content:"",target:cite "heading-option" "title"}
+// The space before a note and the full stop after it belong to the
+// heading's face. Web and plain text readers keep the same words.
+my note_space = span {font:standard,kind:"text",content:" ",target:cite "heading-option" "space"}
+my head_stop = span {font:standard,kind:"text",content:". ",target:cite "heading-option" "stop"}
 pub theorem_note(d: _ -> [typography] phrase) =
     my title = if current().english: with_body(d(paper {site:"",}), 0) else: d(paper {site:"",})
-    my opening = if current().english: with_body(words " (", 0) else: words " ("
-    my closing = if current().english: with_body(words "). ", 0) else: words "). "
     if editor_latex: latex_note title
-    else: phrase {items:[flag] + opening.items + title.items + closing.items,}
+    else if current().english:
+        my opening = with_body(words "(", 0)
+        my closing = with_body(words ")", 0)
+        phrase {items:[flag,note_space] + opening.items + title.items + closing.items + [head_stop],}
+    else: phrase {items:[flag] + (words " (").items + title.items + (words "). ").items,}
 my has_title parts =
     my $open = true
     my $found = false
@@ -249,7 +255,9 @@ pub newtheorem {style = "plain"} caption series within {ref = "",title = ""} (d:
     my body = if ams and style == "plain": with_body(fragment d, 2) else: fragment d
     my face = if ams: change current() {fonts:single(if style == "remark": 2 else: 1),} else: current()
     my head = span {font:face,kind:"heading",content:name,target:cite (prefix+series) ref}
-    my suffix = (words (if title == "": ". " else: " ("+title+"). ")).items
+    my suffix = if not ams: (words (if title == "": ". " else: " ("+title+"). ")).items
+        else if title == "": [head_stop]
+        else: [note_space] + (words: "("+title+")").items + [head_stop]
     my end = span {font:standard,kind:"statement-end",content:"",target:cite "" ""}
     my intro = span {font:current(),kind:"paragraph",content:"",target:cite "" ""}
     if editor_latex: latex_statement (prefix+series) caption ref style title body

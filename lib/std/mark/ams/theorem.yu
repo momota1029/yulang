@@ -32,14 +32,15 @@ pub lemma_ref name = cite "lemma" name
 pub definition_ref name = cite "definition" name
 
 // Optional titles may themselves contain math and references.
+my proof_space = span {font:standard,kind:"text",content:" ",target:cite "heading-option" "space"}
 pub proof_heading(d: _ -> [typography] phrase) =
     my p = paper {site:"",}
-    my title = d(p)
-    if editor_latex: latex_note title
+    if editor_latex: latex_note: d(p)
     else:
         my flag = span {font:standard,kind:"statement-end",content:"",target:cite "heading-option" "proof"}
-        my prefix = if current().english: with_body(title,2) else: title
-        phrase {items:[flag] + prefix.items + (p.render_inline " ").items,}
+        my prefix = if current().english: with_body(d(p),2) else: d(p)
+        my gap = if current().english: [proof_space] else: (p.render_inline " ").items
+        phrase {items:[flag] + prefix.items + gap,}
 
 // Attach the end mark to the preceding display.
 pub qed_here() =
@@ -54,8 +55,9 @@ pub proof({title = (if current().english: "Proof" else: "証明"), ink = current
     for part in body.items:
         if part.target.family == "heading-option" and part.target.name == "proof": &rich = true
         if part.target.family == "layout" and part.target.name == "qed-line 399": &automatic = false
-    my intro = if $rich: "" else if current().english: title+". " else: title+"　"
-    my start = color(with_family(p.render_inline intro, heading_font), ink)
+    my intro = if $rich: "" else if current().english: title+"." else: title+"　"
+    my label = color(with_family(p.render_inline intro, heading_font), ink)
+    my start = if current().english: phrase {items:label.items + [proof_space],} else: label
     my marked = case body.items:
         [first,..rest] -> if $rich: body.items
             else if first.kind == "paragraph": [first] + start.items + rest

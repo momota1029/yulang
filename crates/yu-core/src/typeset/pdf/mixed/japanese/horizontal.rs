@@ -654,7 +654,17 @@ pub(in super::super) fn layout(
                 // it does not take on the preceding sentence factor.
                 let tied = tex_paragraph && text == "\u{a0}";
                 if k == Space && (text == " " || tied) && !p.article_title {
-                    if i == 0 && !tied {
+                    if p.article_head_space == Some(item.text_range.start) {
+                        // amsthm's headsep is 5pt plus 1pt minus 1pt,
+                        // independent of the body size and sentence factor.
+                        let pt = (72. / 72.27) / f64::from(scale);
+                        after.width = 5. * pt;
+                        // The proof label uses a fixed \labelsep.
+                        if p.article_skip != super::super::ArticleSkip::Proof {
+                            after.stretch = pt;
+                            after.shrink = pt;
+                        }
+                    } else if i == 0 && !tied {
                         after.width = 0.;
                     } else if let Some([stretch, shrink, _]) = super::super::latin::space(
                         p,

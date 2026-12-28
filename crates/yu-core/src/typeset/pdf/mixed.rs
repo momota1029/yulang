@@ -243,6 +243,7 @@ pub struct Paragraph {
     /// Outgoing skip of a theorem or proof that may span several
     /// paragraphs. Its flexibility survives an equal incoming skip.
     pub article_after: ArticleSkip,
+    article_head_space: Option<usize>,
     // The optional families need not be installed in one fixed order.
     article_designs: [Option<usize>; 3],
     article_title: bool,
@@ -344,6 +345,18 @@ impl Paragraph {
     pub fn article_fonts(&mut self, fonts: SlideFonts, title: bool) {
         self.article_metrics(fonts.italic, title);
         self.article_designs = [fonts.tiny_roman, fonts.footnote_roman, fonts.small_bold];
+    }
+
+    /// An optional upright note interrupts the theorem heading. Resume
+    /// its initial font for punctuation, preserving plain-text offsets.
+    pub fn article_head_punctuation(&mut self, stop: bool) {
+        let (face, size) = self.runs.first().map_or((0, None), |r| (r.face, r.size));
+        if stop {
+            self.article_head_space = Some(self.text.len() + 1);
+        } else if self.article_skip == ArticleSkip::Proof {
+            self.article_head_space = Some(self.text.len());
+        }
+        self.styled_text(if stop { ". " } else { " " }, face, size);
     }
 
     /// The AMS abstract list has a 3pc margin on each side. Keep the

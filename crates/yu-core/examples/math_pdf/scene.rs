@@ -456,10 +456,28 @@ impl Scene {
                     return Err(fail("invalid hyperlink range or URI"));
                 }
             } else if let Some(role) = line.strip_prefix("article-part ") {
-                article
+                let class = article
                     .as_mut()
-                    .ok_or_else(|| fail("article role outside English article"))?
-                    .part(role);
+                    .ok_or_else(|| fail("article role outside English article"))?;
+                if role == "run-in" {
+                    class.run_in(
+                        paragraphs
+                            .last_mut()
+                            .filter(|_| open)
+                            .ok_or_else(|| fail("run-in heading outside paragraph"))?,
+                    );
+                } else if matches!(role, "label-space" | "label-stop") {
+                    let p = paragraphs
+                        .last_mut()
+                        .filter(|_| open)
+                        .ok_or_else(|| fail("theorem punctuation outside paragraph"))?;
+                    let stop = role == "label-stop";
+                    p.set_ink(ink);
+                    p.article_head_punctuation(stop);
+                    literal = Some(if stop { ". " } else { " " });
+                } else {
+                    class.part(role);
+                }
             } else if let Some(spec) = line.strip_prefix("enter ") {
                 if let Some((source, origins)) = &mut mapping {
                     origins.enter(spec, source).map_err(|e| fail(&e))?;

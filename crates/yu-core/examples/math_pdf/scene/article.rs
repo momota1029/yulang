@@ -194,6 +194,23 @@ impl<'a> Article<'a> {
         }
     }
 
+    // \enspace after an upright counter and the -.5em run-in skip
+    // both use the quad of the body Roman face, not the heading face.
+    fn body_quad(&self) -> f32 {
+        let quad = match self.normal {
+            8 => 1.062515,
+            9 => 1.027771,
+            12 => 0.9791565,
+            _ => 1.,
+        };
+        Self::physical_size(self.normal as f32) * quad
+    }
+
+    pub fn run_in(&mut self, p: &mut Paragraph) {
+        self.role = "";
+        fixed_space(p, 500, Some(self.body_quad()));
+    }
+
     // The bibliography list measures the printable label in the note
     // font, then adds half a quad. A second digit changes every inset.
     fn label_width(&self, label: &str) -> f32 {
@@ -419,14 +436,14 @@ impl<'a> Article<'a> {
         let mut roman = match self.role {
             _ if face == 10 => 10,
             _ if face == 2 || self.role == "subsubsection" => {
-                let pt = size.unwrap_or(10.).round() as i32;
+                let pt = (size.map_or(self.normal as f32, |s| s / PT)).round() as i32;
                 self.optical.italic.map_or(2, |start| {
                     start
                         + match pt {
                             ..=7 => 0,
                             8 => 1,
                             9 => 2,
-                            10 => 3,
+                            10 | 11 => 3,
                             _ => 4,
                         }
                 })
@@ -452,9 +469,17 @@ impl<'a> Article<'a> {
             emit(
                 p,
                 &text[..n.len() + 1],
-                if self.role == "toc" { roman } else { 2 },
+                if self.role == "toc" {
+                    roman
+                } else {
+                    self.roman(size.unwrap_or(self.normal as f32 * PT))
+                },
             );
-            fixed_space(p, if self.role == "toc" { 1000 } else { 500 }, size);
+            if self.role == "toc" {
+                fixed_space(p, 1000, size);
+            } else {
+                fixed_space(p, 500, Some(self.body_quad()));
+            }
             body = &text[n.len() + 2..];
         }
         let font = &self.fonts[roman - 2];
@@ -463,6 +488,14 @@ impl<'a> Article<'a> {
         for (index, ch) in body.char_indices() {
             let next = if ch == '\n' || font.glyph_index(ch).is_some() {
                 preferred
+            } else if ch == '□'
+                && let Some(slot) = self.optical.symbols
+                && self
+                    .fonts
+                    .get(slot - 2)
+                    .is_some_and(|f| f.glyph_index(ch).is_some())
+            {
+                slot
             } else {
                 fallback
             };
