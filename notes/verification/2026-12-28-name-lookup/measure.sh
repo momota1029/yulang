@@ -11,11 +11,23 @@ case "$mode" in
         tasks+=(flat linked mixed records many shadow idle crowded local7 prefix7)
         ;;
     integrated) base=53cffb001e0da15b11a82795b1169ecb9ef5d8b1 ;;
+    compare)
+        # Apply a contiguous set of implementation commits to the specified base.
+        base=$(git rev-parse "${3:?base revision}^{commit}")
+        start=$(git rev-parse "${4:?first implementation commit}^{commit}")
+        for task in "${@:5}"; do
+            [[ $task =~ ^[[:alnum:]_]+$ ]] || exit 2
+            tasks+=("$task")
+        done
+        ;;
     *) exit 2 ;;
 esac
 end=$(git rev-parse "${1:?pass the last Rust implementation commit}^{commit}")
-start=$(git log -1 --format=%H --fixed-strings --grep='Filter absent spellings before lexical and declaration lookups' "$end")
+if [[ $mode != compare ]]; then
+    start=$(git log -1 --format=%H --fixed-strings --grep='Filter absent spellings before lexical and declaration lookups' "$end")
+fi
 test -n "$start"
+git merge-base --is-ancestor "$start" "$end"
 W=$(realpath "$(mktemp -d)")
 echo "Workspace $W"
 export YUAMI_CACHE=off YULANG_CACHE=off YUMARK_FONTS="$W/fonts" CARGO_PROFILE_DEV_DEBUG=0
@@ -66,7 +78,10 @@ for v in before after; do
         done
         rustc --edition 2024 -C opt-level=3 --cfg 'feature="pdf"' --cfg 'feature="syntax"' \
             crates/yu-core/examples/typeset.rs "${deps[@]}" -o "$W/$v-typeset"
-        if [[ $mode == full ]]; then
+        if [[ $mode == compare ]]; then
+            lib=$(find "$CARGO_TARGET_DIR/release/build/yu-core" -name 'libyu_core-*.rlib' -print -quit)
+            cp "$lib" "$W/lib$v.rlib"
+        elif [[ $mode == full ]]; then
             timeout 1500 cargo rustc "${args[@]}" --release --lib -- "-Cmetadata=lookup_$version"
             cp "$CARGO_TARGET_DIR/release/libyu_core.rlib" "$W/lib$v.rlib"
         fi
@@ -77,7 +92,7 @@ for v in before after; do
             sha256sum --check "$W/deps.sha"
         fi
         python3 -B "$d/../2026-12-28-private-scalars/image.py"
-        if [[ $v == after ]]; then python3 -B "$d/guards.py"; fi
+        if [[ $mode != compare && $v == after ]]; then python3 -B "$d/guards.py"; fi
         timeout 1200 cargo build --locked --offline -j2 -p yu-core --features syntax,pdf --example math_pdf
         cp "$CARGO_TARGET_DIR/debug/examples/math_pdf" "$W/$v-debug"
         deps_for debug
@@ -126,7 +141,7 @@ for v in before after; do
     for ext in html paper pdf; do cmp "$W/book-before.$ext" "$W/book-$v.$ext"; done
 done
 python3 -B "$d/profile.py" "$W" "${tasks[@]}" > "$W/profile.jsonl"
-if [[ $mode == integrated ]]; then exit 0; fi
+if [[ $mode != full ]]; then exit 0; fi
 
 # Compare the two uninstrumented libraries in one executable.
 deps_for release
