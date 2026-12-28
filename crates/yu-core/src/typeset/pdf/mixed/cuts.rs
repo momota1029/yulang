@@ -1,6 +1,6 @@
 //! Optional bottom material belongs to one body line. Prefix sums keep
 //! the cost of testing a page independent of the number of attachments.
-use super::book::{Book, BreakAlgorithm, PageStyle};
+use super::book::{Book, BreakAlgorithm, PageStyle, ParagraphPenalties};
 use super::{Error, NonZeroU32, Paragraph, Row, pagination, runs::Shaped, typeset};
 use std::ops::Range;
 pub(super) mod ams;
@@ -11,6 +11,35 @@ pub(super) struct Metrics {
     pub height: NonZeroU32,
     pub leading: NonZeroU32,
     pub gap: u32,
+}
+
+// Each line pays at most one club and one widow cost. A displayed
+// equation substitutes its own widow cost. Keep prohibitions binding
+// even if another register favours this particular boundary.
+pub(super) fn paragraph_costs(
+    rows: &mut [Row],
+    costs: ParagraphPenalties,
+    display: impl Fn(usize) -> bool,
+) {
+    for at in 1..rows.len() {
+        let p = rows[at].paragraph;
+        if rows[at - 1].paragraph != p || rows[at].locked || rows[at].table.is_some() {
+            continue;
+        }
+        let club = if at == 1 || rows[at - 2].paragraph != p {
+            costs.club
+        } else {
+            0
+        };
+        let widow = match rows.get(at + 1) {
+            Some(next) if next.paragraph == p => 0,
+            Some(next) if display(next.paragraph) => costs.display_widow,
+            _ => costs.widow,
+        };
+        let row = &mut rows[at];
+        row.page_penalty += club + widow;
+        row.locked = club >= 10_000 || widow >= 10_000 || row.page_penalty >= 10_000;
+    }
 }
 
 pub(super) fn place(
@@ -104,8 +133,15 @@ pub(super) fn place(
     if paragraphs[..body].iter().any(|p| p.multicol.is_some()) {
         super::multicol::compose(&mut rows[..n], paragraphs, shaped, metrics, book)?;
     }
+    let policy = book.policy();
     let regions = if let Some(style) = &book.composition {
-        style.paginate(&mut rows[..n], paragraphs, shaped, height)?
+        style.paginate(
+            &mut rows[..n],
+            paragraphs,
+            shaped,
+            height,
+            policy.paragraphs.unwrap_or(ParagraphPenalties::LATEX),
+        )?
     } else if let Some(c) = columns {
         let front = ranges.get(c.start).map_or(n, |r| r.start);
         let space = u64::from(c.before) * 1000;
@@ -139,6 +175,16 @@ pub(super) fn place(
                 )
             })
             .collect();
+        let edges = policy.paragraphs.unwrap_or_else(|| {
+            if book.style == PageStyle::AmsArticle && policy.pages == BreakAlgorithm::Tex {
+                ParagraphPenalties::AMS
+            } else {
+                ParagraphPenalties::PAIRS
+            }
+        });
+        paragraph_costs(&mut rows[..n], edges, |i| {
+            paragraphs[i].display_math && !paragraphs[i].composition.starts_page()
+        });
         let layout = with_starts(
             &mut rows[..n],
             lengths,
@@ -147,7 +193,12 @@ pub(super) fn place(
             &starts,
             &requests,
             &glue,
-            (book.policy().pages == BreakAlgorithm::Tex).then_some(paragraphs),
+            (policy.pages == BreakAlgorithm::Tex).then_some(paragraphs),
+            if edges == ParagraphPenalties::PAIRS {
+                pagination::Fragments::Pairs
+            } else {
+                pagination::Fragments::Priced
+            },
         )?;
         let mut end = 0;
         layout
@@ -485,6 +536,7 @@ pub(super) fn pages(
         &[],
         &ams::Skips::default(),
         None,
+        pagination::Fragments::Pairs,
     )
 }
 
@@ -499,6 +551,7 @@ fn with_starts(
     requests: &[(usize, u64)],
     glue: &ams::Skips,
     tex_paragraphs: Option<&[Paragraph]>,
+    fragments: pagination::Fragments,
 ) -> Result<pagination::Layout, Error> {
     let Metrics {
         height,
@@ -602,12 +655,12 @@ fn with_starts(
     // negative rewards equally on every page of a candidate layout.
     let min_penalty = rows
         .iter()
-        .map(|r| r.broken_penalty)
+        .map(|r| r.page_penalty)
         .min()
         .unwrap_or(0)
         .min(0);
     let price = |j: usize| {
-        let p = rows.get(j).map_or(0, |r| r.broken_penalty);
+        let p = rows.get(j).map_or(0, |r| r.page_penalty);
         let weight = (i64::from(p) - i64::from(min_penalty)) as u128;
         (weight * u128::from(leading.get()).pow(2) / 100).min(u128::from(u64::MAX)) as u64
     };
@@ -643,6 +696,7 @@ fn with_starts(
             &groups,
             rows.len(),
             limit,
+            fragments,
             |i, j| used(boundaries[i], boundaries[j]),
             |j| price(boundaries[j]),
         )
@@ -662,7 +716,91 @@ fn with_starts(
         .filter_map(|row| row.pitch)
         .fold(leading, NonZeroU32::min);
     let max_rows = (height.get() / shortest).saturating_add(1);
-    pagination::paginate_by(height, lengths, rows.len(), max_rows, used, price)
-        .map_err(typeset::Error::Resource)?
-        .ok_or(typeset::Error::NoPagination.into())
+    pagination::paginate_by(
+        height,
+        lengths,
+        rows.len(),
+        max_rows,
+        fragments,
+        used,
+        price,
+    )
+    .map_err(typeset::Error::Resource)?
+    .ok_or(typeset::Error::NoPagination.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{n, row};
+    use super::*;
+
+    #[test]
+    fn paragraph_and_word_penalties_add_at_the_same_cut() {
+        let mut rows = vec![row(80, 20); 7];
+        for (line, p) in rows.iter_mut().zip([0, 0, 1, 1, 1, 2, 3]) {
+            line.paragraph = p;
+        }
+        rows[1].page_penalty = 9_700;
+        rows[3].page_penalty = 9_849;
+        paragraph_costs(&mut rows, ParagraphPenalties::LATEX, |p| p == 2);
+        // Two lines pay both costs plus the cost of a split word.
+        assert_eq!(rows[1].page_penalty, 10_000);
+        assert!(rows[1].locked);
+        assert_eq!(rows[3].page_penalty, 9_999);
+        assert!(!rows[3].locked);
+        assert_eq!(rows[4].page_penalty, 50);
+        assert_eq!(rows[5].page_penalty, 0);
+        assert_eq!(rows[6].page_penalty, 0);
+    }
+
+    #[test]
+    fn both_page_searches_can_release_a_single_widow_or_club_line() {
+        for use_tex in [false, true] {
+            for club in [false, true] {
+                let ps: [Paragraph; 4] = std::array::from_fn(|_| Paragraph::default());
+                let split = |costs| {
+                    let mut rows = vec![row(80, 20); 6];
+                    let ids = if club {
+                        [0, 1, 2, 2, 2, 3]
+                    } else {
+                        [0, 1, 1, 1, 2, 3]
+                    };
+                    let lengths = if club {
+                        [n(1), n(1), n(3), n(1)]
+                    } else {
+                        [n(1), n(3), n(1), n(1)]
+                    };
+                    for (line, id) in rows.iter_mut().zip(ids) {
+                        line.paragraph = id;
+                    }
+                    paragraph_costs(&mut rows, costs, |_| false);
+                    with_starts(
+                        &mut rows,
+                        &lengths,
+                        Metrics {
+                            height: n(300),
+                            leading: n(100),
+                            gap: 0,
+                        },
+                        PageStyle::Standard,
+                        &[],
+                        &[],
+                        &ams::Skips::default(),
+                        use_tex.then_some(ps.as_slice()),
+                        pagination::Fragments::Priced,
+                    )
+                    .unwrap()
+                    .lines
+                };
+                let mut costs = ParagraphPenalties::PAIRS;
+                assert_eq!(split(costs).len(), 3);
+                if club {
+                    costs.club = 150;
+                } else {
+                    costs.widow = 150;
+                }
+                assert_eq!(split(costs), [3, 3]);
+            }
+        }
+    }
 }

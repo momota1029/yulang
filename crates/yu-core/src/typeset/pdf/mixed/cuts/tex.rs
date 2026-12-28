@@ -28,27 +28,15 @@ fn penalty(rows: &[Row], ps: &[Paragraph], first: usize, end: usize, ams: bool) 
     }
     let p = &ps[next.paragraph];
     if next.paragraph == last.paragraph {
-        // Neither half of a paragraph should contain only a single
-        // line. A display following the last line has its own widow
-        // penalty in LaTeX. The abstract belongs to one vtop.
-        if end == first + 1
-            || rows[end - 2].paragraph != last.paragraph
+        // The first and last boundary already carry the author's
+        // penalties. Reject an isolated middle line and keep the AMS
+        // abstract together as a single vtop.
+        if end == first + 1 && first > 0 && rows[first - 1].paragraph == last.paragraph
             || ams && p.article_skip == ArticleSkip::Abstract
         {
             return None;
         }
-        if rows
-            .get(end + 1)
-            .is_none_or(|r| r.paragraph != next.paragraph)
-        {
-            return (ams
-                && rows
-                    .get(end + 1)
-                    .is_some_and(|r| ps[r.paragraph].display_math))
-            .then_some(50 + next.broken_penalty)
-            .filter(|&n| n < 10_000);
-        }
-        return Some(next.broken_penalty);
+        return Some(next.page_penalty);
     }
     if ams
         && (p.article_skip == ArticleSkip::AlignmentRow

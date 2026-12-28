@@ -30,9 +30,19 @@ pub fn paginate(
         paragraphs,
         max_lines,
         capacity.get(),
+        Fragments::Pairs,
         |i, j| (j - i) as u64,
         |_| 0,
     )
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Fragments {
+    /// The public unit-line algorithm keeps at least two lines together.
+    Pairs,
+    /// The printer has priced or locked the first and last boundary of
+    /// each paragraph. Still reject a one-line page in its middle.
+    Priced,
 }
 
 // A nonempty interval is measured in the same units as capacity. The
@@ -42,6 +52,7 @@ pub(crate) fn paginate_by(
     paragraphs: &[NonZeroU32],
     max_lines: usize,
     max_take: u32,
+    fragments: Fragments,
     height: impl Fn(usize, usize) -> u64,
     // Cost in squared height units. The public unit-line algorithm
     // supplies zero. The printer can prefer a complete last word.
@@ -93,7 +104,11 @@ pub(crate) fn paginate_by(
         for take in (1..=(max_take as usize).min(total - i)).rev() {
             let j = i + take;
             let Some(rest) = table[j] else { continue };
-            if !legal(&inside, i, j) {
+            let allowed = match fragments {
+                Fragments::Pairs => legal(&inside, i, j),
+                Fragments::Priced => take > 1 || !inside[i] || !inside[j],
+            };
+            if !allowed {
                 continue;
             }
             let used = height(i, j);

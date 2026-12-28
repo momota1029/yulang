@@ -27,9 +27,27 @@ use std::{
     fmt::Write,
     sync::Arc,
 };
-use yu_core::typeset::pdf::mixed::{English, SlideLine};
+use yu_core::typeset::pdf::mixed::{English, SlideLine, book::ParagraphPenalties};
 type Tex = Result<String, String>;
 pub(super) type Placed<'a> = (&'a str, &'a [SlideLine]);
+
+// The class sets these registers at load time. Leave its original
+// declarations in effect when the author chose the class defaults.
+fn paragraph_penalties(out: &mut String, p: ParagraphPenalties, default: ParagraphPenalties) {
+    for (name, value, initial) in [
+        ("clubpenalty", p.club, default.club),
+        ("widowpenalty", p.widow, default.widow),
+        (
+            "displaywidowpenalty",
+            p.display_widow,
+            default.display_widow,
+        ),
+    ] {
+        if value != initial {
+            writeln!(out, "\\{name}={value}").unwrap();
+        }
+    }
+}
 
 pub(super) fn export(input: &str) -> Tex {
     placed(input, &[])

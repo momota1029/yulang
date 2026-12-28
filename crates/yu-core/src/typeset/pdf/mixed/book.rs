@@ -68,6 +68,52 @@ impl Microtype {
     }
 }
 
+/// Costs at the first and last internal line boundaries of a paragraph.
+/// A two-line paragraph has just one boundary and pays both costs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParagraphPenalties {
+    pub club: i32,
+    pub widow: i32,
+    pub display_widow: i32,
+}
+
+impl ParagraphPenalties {
+    pub const LATEX: Self = Self {
+        club: 150,
+        widow: 150,
+        display_widow: 50,
+    };
+    pub const AMS: Self = Self {
+        club: 10_000,
+        widow: 10_000,
+        display_widow: 50,
+    };
+    pub const PAIRS: Self = Self {
+        display_widow: 10_000,
+        ..Self::AMS
+    };
+
+    pub fn parse(field: &str) -> Result<Self, &'static str> {
+        let mut fields = field.split(',');
+        let mut cost = || {
+            fields
+                .next()
+                .and_then(|n| n.parse::<i32>().ok())
+                .filter(|n| (-9_999..=10_000).contains(n))
+                .ok_or("invalid paragraph penalty")
+        };
+        let settings = Self {
+            club: cost()?,
+            widow: cost()?,
+            display_widow: cost()?,
+        };
+        if fields.next().is_some() {
+            return Err("extra paragraph penalty");
+        }
+        Ok(settings)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BreakPolicy {
     pub lines: BreakAlgorithm,
@@ -75,6 +121,8 @@ pub struct BreakPolicy {
     /// Page penalty after a line ending in a divided word. 10000 binds
     /// the next line. This is independent of the line hyphenation cost.
     pub broken_penalty: i32,
+    /// None retains the document class's policy for older print streams.
+    pub paragraphs: Option<ParagraphPenalties>,
     pub ragged_bottom: bool,
     /// Extra stretch available on the emergency line-breaking pass, in em.
     pub emergency_stretch: f32,
@@ -96,6 +144,7 @@ impl BreakPolicy {
         lines: BreakAlgorithm::Tex,
         pages: BreakAlgorithm::Tex,
         broken_penalty: 10_000,
+        paragraphs: None,
         ragged_bottom: false,
         emergency_stretch: 0.,
         microtype: Microtype {

@@ -460,6 +460,16 @@ pub(super) fn grid(fields: &str) -> Result<(u8, String), String> {
         if field != "true" {
             writeln!(paragraph, "\\brokenpenalty={penalty}").unwrap();
         }
+        if let Some(option) = values.next() {
+            let field = option
+                .strip_prefix("penalties=")
+                .ok_or("invalid article grid")?;
+            super::paragraph_penalties(
+                &mut paragraph,
+                super::ParagraphPenalties::parse(field)?,
+                super::ParagraphPenalties::LATEX,
+            );
+        }
     }
     if values.next().is_some() {
         return Err("invalid article grid".into());
@@ -489,6 +499,11 @@ fn article_grid_preserves_paragraph_defaults_and_validates_extensions() {
     );
     assert!(!read(" 20 true").unwrap().contains("brokenpenalty"));
     assert!(read(" 20 250").unwrap().contains(r"\brokenpenalty=250"));
+    let changed = read(" 20 10000 penalties=0,-250,10000").unwrap();
+    assert!(
+        changed.contains("\\clubpenalty=0\n\\widowpenalty=-250\n\\displaywidowpenalty=10000\n")
+    );
+    assert!(read(" 20 10000 penalties=0,-250,10001").is_err());
     for invalid in [
         " 10",
         " 10 unknown",

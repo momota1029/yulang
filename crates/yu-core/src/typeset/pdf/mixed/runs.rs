@@ -1028,7 +1028,7 @@ pub(super) fn reflow<'a>(
             // page break opens a paragraph and never reaches this case.
             locked: line_no > 0 && (p.keep_whole || broken_penalty >= 10_000),
             divided_word,
-            broken_penalty,
+            page_penalty: broken_penalty,
             note_rule: (0, 0),
             // Only a skip after the last line remains to be added to
             // the frame cursor. Others are part of the baseline deltas.

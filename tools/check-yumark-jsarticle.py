@@ -150,19 +150,28 @@ def compare(root, tool, em):
     return tex[0][2]
 
 
-def check_pages(root, tool, setting, penalty, first_page):
-    # The ninth line ends with a discretionary. Its club penalty of
-    # 150 makes 9850 the exact threshold at this page boundary.
-    body = "\n\n".join([f"第{i}段落。" for i in range(1, 9)] + [TEXT])
+def check_pages(root, tool, setting, penalty, first_page, lead=8, club=150, widow=150):
+    # The last paragraph begins with a divided word. With eight preceding
+    # lines, the club penalty of 150 makes 9850 the exact threshold. With
+    # seven, the widow penalty can move another line to the second page.
+    body = "\n\n".join([f"第{i}段落。" for i in range(1, lead + 1)] + [TEXT])
+    if club != 150:
+        setting += f" club_penalty={club},"
+    if widow != 150:
+        setting += f" widow_penalty={widow},"
     source = YU.replace("@", "2").replace("BODY", body)
     source = source.replace("width=83,", f'width=83, height=50.2, folio="none", {setting}')
     original = TEX.replace("@", "2").replace("BODY", body).replace("bottom=25mm", "height=50.2mm")
     original = original.replace(r"\begin{document}", rf"""\brokenpenalty={penalty}
+\clubpenalty={club}\widowpenalty={widow}
 \begin{{document}}
 \pagestyle{{empty}}""")
     tex, yu, exported = typeset(root, tool, source, original)
-    if (len(yu) != 11 or [p for p, _, _ in yu] != [0]*first_page + [1]*(11-first_page)
-            or not tex[8][2].endswith("homeomor-") or not tex[9][2].startswith("phism")
+    for cmd, value in (("clubpenalty", club), ("widowpenalty", widow)):
+        if (rf"\{cmd}={value}" in exported) != (value != 150):
+            raise ValueError((setting, cmd, exported))
+    if (len(yu) != lead + 3 or [p for p, _, _ in yu] != [0]*first_page + [1]*(lead + 3-first_page)
+            or not tex[lead][2].endswith("homeomor-") or not tex[lead+1][2].startswith("phism")
             or "".join(s for _, _, s in yu) != body.replace("\n", "")
             or rf"\brokenpenalty={penalty}" not in exported):
         raise ValueError((setting, tex, yu, exported))
@@ -265,6 +274,11 @@ def main():
                                  ("broken_penalty=9850,", 9850, 8)]:
         with TemporaryDirectory() as folder:
             check_pages(Path(folder), str(Path(tool).resolve()), setting, cost, count)
+    for lead, club, widow, penalty, count in [(8, 10000, 150, 0, 8), (8, 0, 150, 9850, 9),
+                                               (7, 150, 10000, 0, 8), (7, 0, 0, 0, 9)]:
+        with TemporaryDirectory() as folder:
+            check_pages(Path(folder), str(Path(tool).resolve()), f"broken_penalty={penalty},",
+                        penalty, count, lead, club, widow)
     for upright in (False, True):
         with TemporaryDirectory() as folder:
             check_heading_list(Path(folder), str(Path(tool).resolve()), upright)

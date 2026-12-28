@@ -22,6 +22,7 @@ pub(super) struct Ams {
     leading: f64,
     indent: u8,
     broken_penalty: i32,
+    penalties: super::ParagraphPenalties,
     ragged_bottom: bool,
     emergency_stretch: f64,
     microtype: yu_core::typeset::pdf::mixed::book::Microtype,
@@ -43,6 +44,13 @@ impl Ams {
             .filter(|n| (8..=12).contains(n))
             .ok_or("invalid AMS type size")?;
         let (settings, options) = settings.split_at(settings.len().min(5));
+        let (penalties, options) = match options.split_first() {
+            Some((field, rest)) if field.starts_with("penalties=") => (
+                super::ParagraphPenalties::parse(&field["penalties=".len()..])?,
+                rest,
+            ),
+            _ => (super::ParagraphPenalties::AMS, options),
+        };
         let (lmodern, field) = match options {
             [] => (false, None),
             ["lmodern"] => (true, None),
@@ -108,6 +116,7 @@ impl Ams {
             leading,
             indent,
             broken_penalty,
+            penalties,
             ragged_bottom,
             emergency_stretch,
             microtype,
@@ -209,6 +218,7 @@ impl Ams {
         if self.broken_penalty != 10_000 {
             writeln!(out, "\\brokenpenalty={}", self.broken_penalty).unwrap();
         }
+        super::paragraph_penalties(&mut out, self.penalties, super::ParagraphPenalties::AMS);
         if self.sections {
             out.push_str("\\numberwithin{equation}{section}\n");
         }

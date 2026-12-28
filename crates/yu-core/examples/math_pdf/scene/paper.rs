@@ -2,12 +2,18 @@
 //! by tabs so fixed titles and folio decorations preserve spaces.
 use yu_core::typeset::pdf::{
     Settings,
-    mixed::book::{Book, BreakAlgorithm, BreakPolicy, Folio, Head, Microtype, TextFrame},
+    mixed::book::{
+        Book, BreakAlgorithm, BreakPolicy, Folio, Head, Microtype, ParagraphPenalties, TextFrame,
+    },
 };
 
 pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
     let mut fields = spec.split('\t');
-    let mut numbers = fields.next().unwrap_or_default().split_whitespace();
+    let mut numbers = fields
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .peekable();
     let mut pt = || {
         numbers
             .next()
@@ -95,6 +101,10 @@ pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
                 .and_then(|s| s.parse().ok())
                 .filter(|n| (0.0..=14400.).contains(n))
                 .ok_or("invalid emergency stretch")?,
+            paragraphs: numbers
+                .next_if(|s| s.starts_with("penalties="))
+                .map(|s| ParagraphPenalties::parse(&s["penalties=".len()..]))
+                .transpose()?,
             microtype: {
                 let token = numbers.next();
                 book.lmodern = token == Some("lmodern");
@@ -149,6 +159,7 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
             lines: BreakAlgorithm::Tex,
             pages: BreakAlgorithm::Yumark,
             broken_penalty: 0,
+            paragraphs: None,
             ragged_bottom: true,
             emergency_stretch: 1.5,
             microtype: Microtype::default(),
@@ -177,6 +188,10 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
         );
     }
     for invalid in [
+        " breaks tex tex 10000 false 0 penalties=150,150",
+        " breaks tex tex 10000 false 0 penalties=0,10001,50",
+        " breaks tex tex 10000 false 0 penalties=100,0,-10000",
+        " breaks tex tex 10000 false 0 penalties=0,0,0,0",
         " breaks tex tex 10000 false 0 microtype expansion",
         " breaks tex tex 10001 false 0",
         " breaks tex tex -10000 false 0",

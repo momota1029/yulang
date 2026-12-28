@@ -533,13 +533,14 @@ amsart(margin=76.0, SETTINGmanuscript::get())
                 "line_breaks=\"yumark\", ", "", "page_breaks=\"yumark\", ",
                 "microtype=true, ", "expansion=true, ", "protrusion=true, ", "",
                 "lmodern=true, microtype=true, ", "lmodern=true, ", "",
+                "club_penalty=0, widow_penalty=150, display_widow_penalty=10000, ", "",
             ].iter().enumerate() {
                 let (view, pdf, hits) = render(&mut live, (i+1) as u64, setting);
                 let (fresh, expected, _) = render(&mut open(), 0, setting);
                 assert!(view["view"] == fresh["view"], "view {setting}");
                 assert!(view["selection"] == fresh["selection"], "selection {setting}");
                 assert!(pdf == expected, "pdf {setting}");
-                if matches!(i, 0 | 1 | 5) {
+                if matches!(i, 0 | 1 | 5 | 13 | 14) {
                     assert!(hits > 0, "lost prepared lines for {setting}");
                 }
                 if i == 0 || i == 6 {

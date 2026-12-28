@@ -143,8 +143,8 @@ impl Pass<'_> {
                 // Bind or release already-shaped word halves according to
                 // this revision. Preserve a paragraph's own keep constraint.
                 if r.divided_word {
-                    r.broken_penalty = geo.breaks.broken_penalty;
-                    r.locked = p.keep_whole || r.broken_penalty >= 10_000;
+                    r.page_penalty = geo.breaks.broken_penalty;
+                    r.locked = p.keep_whole || r.page_penalty >= 10_000;
                 }
                 r
             }));

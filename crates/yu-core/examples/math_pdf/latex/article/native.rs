@@ -318,6 +318,14 @@ impl Native {
                 yu_core::typeset::pdf::mixed::book::BreakPolicy::parse_broken_penalty(field)?;
             writeln!(preamble, "\\brokenpenalty={penalty}").unwrap();
         }
+        if let Some(field) = value("penalties") {
+            use super::super::ParagraphPenalties;
+            super::super::paragraph_penalties(
+                &mut preamble,
+                ParagraphPenalties::parse(field).ok()?,
+                ParagraphPenalties::LATEX,
+            );
+        }
         // A forced extra pass can make upLaTeX choose an overlong line
         // next to inline math. Keep jsclasses' normal setting unless the
         // author opted into an allowance.

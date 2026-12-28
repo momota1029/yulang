@@ -181,14 +181,19 @@ pub article({
     chars=42, lines=38, leading=17, left = "none", right = "none", position = "center",
     size=10, indent=10, english=false, equations = "section",
     layout = "yumark", line_breaks = "auto", page_breaks = "auto", hyphen_pages=false,
-    broken_penalty = if hyphen_pages: 0 else: 10000
+    broken_penalty = if hyphen_pages: 0 else: 10000,
+    club_penalty=10000, widow_penalty=10000, display_widow_penalty=10000
 }, manuscript) =
     if not (equations == "document" or equations == "section"): builtin::abort "article equations must be document or section"
     my grid = a4(leading=leading, lines=lines, chars, 1)
     my style = change base {size:size,paragraph:para {align:"auto",indent:indent,before:0},english:english}
-    my policy = breaking(line_breaks=line_breaks,page_breaks=page_breaks,broken_penalty=broken_penalty,layout)
+    my policy = breaking(
+        line_breaks=line_breaks, page_breaks=page_breaks, broken_penalty=broken_penalty,
+        club_penalty=club_penalty, widow_penalty=widow_penalty, display_widow_penalty=display_widow_penalty, layout
+    )
     my pages() = page_setup(area=measure_grid grid,breaks=just policy,left=left,right=right,position=position,stock grid {})
-    grid_output "pdf" output_path() manuscript style article_block (just:with_style pages() style) leading (equations == "document") false "" (grid_info grid style policy.broken_penalty) (1.0 * grid_width grid)
+    my info = if editor_latex: (grid_info grid style policy.broken_penalty) + policy.penalties else: ""
+    grid_output "pdf" output_path() manuscript style article_block (just:with_style pages() style) leading (equations == "document") false "" info (1.0 * grid_width grid)
 
 // A float and its caption share a scope. Keep the placement for the
 // document exporter. Print layouts still use their own page builder.

@@ -133,6 +133,7 @@ pub amsart({
     size=10, paper = "letter", margin=0.0, equations = "document", tags = "left",
     layout = "tex", line_breaks = "auto", page_breaks = "auto", hyphen_pages=false,
     broken_penalty = if hyphen_pages: 0 else: 10000,
+    club_penalty=10000, widow_penalty=10000, display_widow_penalty=50,
     leading=0.0, indent=12, ragged_bottom=false, emergency_stretch=0.0,
     lmodern=false, microtype=false, protrusion = microtype, expansion = microtype
 }, manuscript) =
@@ -145,6 +146,7 @@ pub amsart({
     if margin < 0.0 or margin > 80.0: builtin::abort "amsart margin outside 0..80 mm"
     my policy = breaking(
         line_breaks=line_breaks, page_breaks=page_breaks, broken_penalty=broken_penalty,
+        club_penalty=club_penalty, widow_penalty=widow_penalty, display_widow_penalty=display_widow_penalty,
         ragged_bottom=ragged_bottom, emergency_stretch=emergency_stretch,
         lmodern=lmodern, protrusion=protrusion, expansion=expansion, layout
     )
@@ -174,7 +176,7 @@ pub amsart({
         if editor_latex:
             my class = size.show+" "+paper+" "+margin.show+" "+equations+" "+tags
             my spacing = pitch.show+" "+indent.show+" "+policy.broken_penalty.show+" "+ragged_bottom.show+" "+emergency_stretch.show
-            class+" "+spacing+policy.optical
+            class+" "+spacing+policy.penalties+policy.optical
         else: ""
     grid_output("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,nearest pitch,continuous,left_tags,options,"",measure)
 pub write_article manuscript = amsart {} manuscript

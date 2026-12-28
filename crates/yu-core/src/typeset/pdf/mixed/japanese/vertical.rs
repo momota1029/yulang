@@ -1231,11 +1231,16 @@ impl PageStyle {
         ps: &[Paragraph],
         shaped: &[Shaped],
         height: NonZeroU32,
+        penalties: super::super::book::ParagraphPenalties,
     ) -> Result<Vec<Region>, Error> {
         let capacity = u64::from(height.get());
         let em = self.em;
         self.pairs(rows, ps, shaped, capacity)?;
         let mut breaks = self.chain(rows, ps, shaped, capacity, true)?;
+        super::super::cuts::paragraph_costs(rows, penalties, |i| {
+            let next = &ps[i].composition;
+            next.role == Display && !next.new_par && !next.starts_page()
+        });
         if self.columns {
             return self.column_regions(rows, ps, capacity);
         }
@@ -1655,21 +1660,7 @@ impl PageStyle {
                     let penalty = if next.runin && rows[at].paragraph != rows[end].paragraph {
                         -300
                     } else if rows[at].paragraph == rows[end].paragraph {
-                        // TeX uses \displaywidowpenalty on the penultimate
-                        // line of the paragraph that enters display math.
-                        let widow = match rows.get(end + 1).filter(|_| end + 1 < stop) {
-                            Some(r) if r.paragraph == rows[end].paragraph => 0,
-                            Some(r)
-                                if ps[r.paragraph].composition.role == Display
-                                    && !ps[r.paragraph].composition.new_par =>
-                            {
-                                50
-                            }
-                            _ => 150,
-                        };
-                        150 * i32::from(rows[at].glyphs.start == 0)
-                            + widow
-                            + rows[end].broken_penalty
+                        rows[end].page_penalty
                     } else if self.xe == 0 && next.contents.is_some_and(|line| line.primary) {
                         if self.part_page { -301 } else { -300 }
                     } else if self.xe == 0

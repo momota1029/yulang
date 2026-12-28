@@ -685,8 +685,9 @@ struct Row {
     divided_word: bool,
     // Horizontal expansion of eligible Latin text, in thousandths.
     expansion: i8,
-    // Charge this if the page starts here, after a divided word.
-    broken_penalty: i32,
+    // Cost of starting a page here. The line cache carries the cost of
+    // a split word. Add the paragraph edge costs after restoring it.
+    page_penalty: i32,
     extra: u64,
     // Prefix through this line, (last footnote row + 1, insertion skip).
     note_rule: (u32, u32),
@@ -2166,7 +2167,7 @@ pub fn layout_book_deferred<T: BookTarget>(
 mod tests {
     use super::*;
 
-    fn row(up: u64, down: u64) -> Row {
+    pub(super) fn row(up: u64, down: u64) -> Row {
         Row {
             table: None,
             paragraph: 0,
@@ -2182,13 +2183,13 @@ mod tests {
             locked: false,
             divided_word: false,
             expansion: 0,
-            broken_penalty: 0,
+            page_penalty: 0,
             extra: 0,
             note_rule: (0, 0),
         }
     }
 
-    fn n(value: u32) -> NonZeroU32 {
+    pub(super) fn n(value: u32) -> NonZeroU32 {
         NonZeroU32::new(value).unwrap()
     }
 
@@ -2196,7 +2197,7 @@ mod tests {
     fn a_soft_penalty_changes_the_native_cut_without_changing_the_slack_measure() {
         let choose = |at: usize, penalty: i32| {
             let mut rows = vec![row(80, 20); 6];
-            rows[at].broken_penalty = penalty;
+            rows[at].page_penalty = penalty;
             pages(&mut rows, &[n(6)], n(400), n(100), 0).unwrap()
         };
         let balanced = choose(3, 100);
