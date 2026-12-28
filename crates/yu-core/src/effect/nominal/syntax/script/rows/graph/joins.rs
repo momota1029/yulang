@@ -3,6 +3,7 @@
 use super::*;
 
 mod fixed_products;
+mod literal_sources;
 mod option_lists;
 mod reads;
 
@@ -151,6 +152,7 @@ impl std::ops::Index<Id> for JoinGraph {
 #[derive(Clone)]
 enum Mixed {
     Whole,
+    Branch(Rc<std::cell::OnceCell<Id>>),
     Fields(Rc<Product<Option<Mixed>>>),
 }
 
@@ -160,6 +162,28 @@ enum Mixed {
 struct ItemShapes {
     classes: shape::Classes,
     scalars: Vec<bool>,
+}
+
+impl ItemShapes {
+    fn scalar(&self, i: Id) -> bool {
+        self.scalars.get(self.classes.representative(i)) == Some(&true)
+    }
+}
+
+impl Mixed {
+    // A plan may be shared by different constructors at an append.
+    // Allocate the join in the real graph only after probing succeeds.
+    fn branch() -> Self {
+        Self::Branch(Rc::default())
+    }
+
+    fn branches(&self) -> bool {
+        match self {
+            Self::Branch(_) => true,
+            Self::Whole => false,
+            Self::Fields(parts) => parts.values().flatten().any(Mixed::branches),
+        }
+    }
 }
 
 impl Graph {
@@ -181,7 +205,7 @@ impl Graph {
         let option_fields = self.option_owner.is_some() && self.variants.len() >= 2;
         let product_branches = !self.covariant_joins.is_empty()
             && (option_fields || !self.declared_record_presence.is_empty());
-        if self.products.is_empty()
+        if self.products.is_empty() && self.lists.len() < 2
             || self.pending.len() < 2
             || self.lists.is_empty() && !product_branches
         {
@@ -197,12 +221,22 @@ impl Graph {
         }
         let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
         let mut mixed = PortMap::default();
-        let (shapes, origins) = self.literal_reads(&inputs).unzip();
+        let (storage, writes) = self.stored_items(&inputs).unzip();
+        let writes = writes.unwrap_or_default();
+        // The extra edges are only for the literal and read probes.
+        // Replacements are checked by resolve_writes after we choose
+        // which components contribute separate lower bounds.
+        let saved = self.pending.len();
+        for &reads::Replacement { rhs, slot, .. } in &writes {
+            self.pending.push_back((rhs, slot));
+            inputs.get_mut(&slot).unwrap().push(rhs);
+        }
+        let (shapes, origins) = self.literal_reads(&inputs, option_fields).unzip();
         for (to, mut sources) in inputs {
             if sources.len() < 2 {
                 continue;
             }
-            let mut aligned = None;
+            let mut aligned = storage.as_ref();
             if let Some(origins) = &origins {
                 for id in &mut sources {
                     if let Some(&center) = origins.get(id) {
@@ -211,13 +245,26 @@ impl Graph {
                     }
                 }
             }
-            if let Some(plan) = self.mixed_fields(&sources, FIELD_DEPTH, &mut budget, aligned) {
+            if let Some(plan) = self.mixed_fields(&sources, FIELD_DEPTH, &mut budget, aligned, None)
+            {
                 mixed.insert(to, plan);
             }
         }
-        self.joined_literals(&mut mixed, shapes.as_ref(), origins.as_ref(), option_fields);
+        self.joined_literals(
+            &mut mixed,
+            shapes.as_ref().or(storage.as_ref()),
+            origins.as_ref(),
+            option_fields,
+        );
+        self.pending.truncate(saved);
         if mixed.is_empty() {
             return;
+        }
+        for reads::Replacement { index, rhs, slot } in writes {
+            if let Some(plan) = mixed.get(&slot) {
+                let value = self.mixed_product(rhs, plan);
+                self.indexed_writes[index].2 = value;
+            }
         }
 
         // The ordinary alternative check restores the flow if the
@@ -226,6 +273,7 @@ impl Graph {
         self.pending.retain(|&(from, to)| {
             if mixed.contains_key(&to)
                 && (self.products.contains_key(&from)
+                    || mixed.get(&to).is_some_and(Mixed::branches)
                     || origins.as_ref().is_some_and(|map| map.contains_key(&from)))
             {
                 alternatives.push((from, to));
@@ -256,6 +304,15 @@ impl Graph {
     // DefaultTuple.both. Each mixed component retains a separate
     // lower bound even if a pattern fixes the parent product.
     fn mixed_product(&mut self, from: Id, plan: &Mixed) -> Id {
+        if let Mixed::Branch(shared) = plan {
+            let v = *shared.get_or_init(|| {
+                let v = self.port();
+                self.note_branch_join(v);
+                v
+            });
+            self.flow(from, v);
+            return v;
+        }
         let Mixed::Fields(parts) = plan else {
             // A reopened field can acquire a product through an alias.
             // Include the lower bound only after solving those links.
@@ -329,7 +386,7 @@ impl Graph {
                     .filter(|&&i| self.constructor_center(i))
                     .nth(1)
                     .is_some();
-        if !wrapped && joins.peek().is_none() && nested.peek().is_none() {
+        if self.lists.len() < 2 && !wrapped && joins.peek().is_none() && nested.peek().is_none() {
             return;
         }
         let options: PortSet = self
@@ -344,25 +401,49 @@ impl Graph {
                 || self.covariant_joins.contains(&to))
                 && (self.item_product(from).is_some() || origin(from).is_some())
         };
-        if !self.pending.iter().copied().any(bound) {
+        let candidate = |(from, to): (Id, Id)| self.ports[to].literal_center && !bound((from, to));
+        if !self
+            .pending
+            .iter()
+            .copied()
+            .any(|e| bound(e) || candidate(e))
+        {
             return;
         }
         // Decompose the invariant list links, leaving only supplied
         // product bounds out. A fixed consumer keeps its own head.
         let mut shapes = self.initial_shapes();
-        let edges = self.pending.iter().copied().filter(|&link| !bound(link));
+        let edges = self
+            .pending
+            .iter()
+            .copied()
+            .filter(|&link| !bound(link) && !candidate(link));
         if shapes.close_stream(edges, &self.spreads).is_none() {
-            return;
-        }
-        if self.connect_literal_views(&mut shapes).is_none() {
             return;
         }
         let mut slots = Vec::new();
         if wrapped
             && self
-                .link_field_centers(&mut shapes, bound, &mut slots)
+                .link_field_centers(&mut shapes, |e| bound(e) || candidate(e), &mut slots, reads)
                 .is_none()
         {
+            return;
+        }
+        let supplied = if self.pending.iter().copied().any(candidate)
+            || !self.defaults.is_empty()
+            || !self.covariant_joins.is_empty()
+            || !self.elements.is_empty()
+        {
+            let Some(supplied) =
+                self.group_mixed_items(&mut shapes, mixed, candidate, reads, origins)
+            else {
+                return;
+            };
+            supplied
+        } else {
+            PortSet::default()
+        };
+        if self.connect_literal_views(&mut shapes).is_none() {
             return;
         }
         let local = ItemShapes {
@@ -379,6 +460,9 @@ impl Graph {
             .chain(nested)
             .chain(slots)
             .chain(mixed.keys().copied())
+            .chain(self.lists.values().copied().filter(|&i| {
+                (option_fields || !supplied.is_empty()) && self.ports[i].literal_center
+            }))
         {
             while seen.insert(root(id)) {
                 if let Some(child) = self.joined_child(shapes, id) {
@@ -426,6 +510,7 @@ impl Graph {
                 FIELD_DEPTH,
                 &mut budget,
                 Some(reads.unwrap_or(&local)),
+                Some(&supplied),
             ) {
                 let plan = if reopened.contains(&id) {
                     Mixed::Whole
@@ -441,6 +526,7 @@ impl Graph {
         for &(from, to) in &self.pending {
             if let Some(plan) = plans.get(&root(to))
                 && bound((from, to))
+                && !matches!(mixed.get(&to), Some(Mixed::Branch(_)))
             {
                 mixed.insert(to, plan.clone());
             }
@@ -544,23 +630,62 @@ impl Graph {
         depth: usize,
         budget: &mut usize,
         aligned: Option<&ItemShapes>,
+        supplied: Option<&PortSet>,
     ) -> Option<Mixed> {
         if sources.len() < 2 || depth == 0 || *budget < sources.len() {
             return None;
         }
         *budget -= sources.len();
+        if supplied.is_some_and(|s| sources.iter().any(|x| s.contains(x))) {
+            return Some(Mixed::branch());
+        }
         let products = sources
             .iter()
             .filter_map(|&i| self.item_product(i).or_else(|| aligned?.classes.product(i)))
             .collect::<smallvec::SmallVec<[_; 2]>>();
+        let scalar = sources
+            .iter()
+            .any(|&i| self.ports[i].lower != Bound::NEVER || aligned.is_some_and(|a| a.scalar(i)));
+        if products.len() != sources.len() {
+            let list = sources.iter().any(|&i| {
+                self.lists.contains_key(&i) || aligned.is_some_and(|a| a.classes.list(i).is_some())
+            });
+            let option = sources.iter().any(|&i| {
+                self.option_payload(i).is_some()
+                    || aligned.is_some_and(|a| {
+                        a.classes
+                            .variant(i)
+                            .is_some_and(|(h, _)| self.option_head(h))
+                    })
+            });
+            if option && let Some(view) = aligned {
+                let children: ProductLinks = sources
+                    .iter()
+                    .filter_map(|&i| {
+                        let (head, item) = view.classes.variant(i)?;
+                        self.option_head(head).then_some(*item)
+                    })
+                    .collect();
+                if self
+                    .mixed_fields(&children, depth - 1, budget, aligned, supplied)
+                    .is_some_and(|p| {
+                        p.branches()
+                            || children
+                                .iter()
+                                .any(|&i| self.joined_child(&view.classes, i).is_some())
+                    })
+                {
+                    return Some(Mixed::branch());
+                }
+            }
+            if list && option || (list || option) && (scalar || !products.is_empty()) {
+                return Some(Mixed::branch());
+            }
+        }
         let Some((&first, others)) = products.split_first() else {
             return None;
         };
-        if sources.iter().any(|&i| {
-            self.ports[i].lower != Bound::NEVER
-                || aligned
-                    .is_some_and(|a| a.scalars.get(a.classes.representative(i)) == Some(&true))
-        }) {
+        if scalar {
             return Some(Mixed::Whole);
         }
         let tuple = product::tuple(first);
@@ -590,7 +715,7 @@ impl Graph {
             }
             let mut parts = Product::new();
             for (key, ids) in columns {
-                if let Some(plan) = self.mixed_fields(&ids, depth - 1, budget, aligned) {
+                if let Some(plan) = self.mixed_fields(&ids, depth - 1, budget, aligned, supplied) {
                     parts.insert(key, Some(plan));
                 }
             }
@@ -606,7 +731,7 @@ impl Graph {
                 .iter()
                 .map(|row| row[key])
                 .collect::<ProductLinks>();
-            if let Some(plan) = self.mixed_fields(&children, depth - 1, budget, aligned) {
+            if let Some(plan) = self.mixed_fields(&children, depth - 1, budget, aligned, supplied) {
                 if !componentwise {
                     return Some(Mixed::Whole);
                 }
@@ -698,6 +823,11 @@ impl Graph {
     // source warrants looking up the destination's shape and polarity.
     // The first-source buffer becomes the cut graph's dense slot table.
     fn join_targets(&self, eligible: impl Fn(Id) -> bool) -> Option<(Vec<Id>, Vec<bool>)> {
+        let (any, first, joins) = self.pending_joins(eligible);
+        any.then_some((first, joins))
+    }
+
+    fn pending_joins(&self, eligible: impl Fn(Id) -> bool) -> (bool, Vec<Id>, Vec<bool>) {
         let mut first = vec![Id::MAX; self.ports.len()];
         let mut joins = vec![false; self.ports.len()];
         let mut any = false;
@@ -709,23 +839,61 @@ impl Graph {
                 any = true;
             }
         }
-        any.then_some((first, joins))
+        (any, first, joins)
     }
 
     pub(super) fn mixed_branch_heads(&self) -> bool {
         !self.covariant_joins.is_empty() && (!self.products.is_empty() || !self.lists.is_empty())
     }
 
+    // A heterogeneous branch can be the first clash in ordinary
+    // shape closure. A different field of the same product can
+    // independently link two incompatible sequence declarations.
+    pub(super) fn sequence_join_conflict(&self, partial: &shape::Classes) -> bool {
+        if self.sequence_conflict(partial) {
+            return true;
+        }
+        if self.lists.len() < 2 || self.covariant_joins.is_empty() {
+            return false;
+        }
+        let Some((_, joins)) = self
+            .join_targets(|id| self.covariant_joins.contains(&id) && !self.ports[id].joined_items)
+        else {
+            return false;
+        };
+        let mut shapes = self.initial_shapes();
+        if shapes
+            .close_stream(
+                self.pending.iter().copied().filter(|&(_, t)| !joins[t]),
+                &self.spreads,
+            )
+            .is_some()
+        {
+            return false;
+        }
+        shapes.compress();
+        self.sequence_conflict(&shapes)
+    }
+
+    // include_default can separate two products into lower bounds with
+    // no ordinary join edges. Their corresponding sequence fields must
+    // still share a center, as in [(1,x), (2,y), 0].
+    pub(super) fn deferred_sequences(&self) -> bool {
+        self.lists.len() >= 2 && !self.product_bounds.is_empty()
+    }
+
     pub(super) fn split_join_bounds(&mut self) {
         let nominal_heads = self.has_nominal_heads();
-        if self.pending.len() < 2 || !nominal_heads && !self.mixed_branch_heads() {
+        let deferred = self.deferred_sequences();
+        if !deferred && (self.pending.len() < 2 || !nominal_heads && !self.mixed_branch_heads()) {
             return;
         }
-        let Some((first, mut joins)) = self.join_targets(|id| {
+        let (any, first, mut joins) = self.pending_joins(|id| {
             !self.ports[id].joined_items && (nominal_heads || self.covariant_joins.contains(&id))
-        }) else {
+        });
+        if !any && !deferred {
             return;
-        };
+        }
         let option_lists = !self.lists.is_empty()
             && self.option_owner.is_some()
             && self
@@ -757,8 +925,26 @@ impl Graph {
         // witnesses need not be the same edge.
         let mut seed = false;
         let mut open = false;
-        for &(s, t) in &self.pending {
-            if joins[t] && !shapes.unstructured(s) {
+        // Preserve the direction of a computed read. A demand on the
+        // read was restored above. Unstructured reads can still supply
+        // an alternative to a later slot, including through a map.
+        let reads = self.elements.iter().filter_map(|&(s, ref key, t)| {
+            if key.as_ref().is_some_and(|k| k.declaration.is_some()) {
+                return None;
+            }
+            let item = shapes.list(s)?;
+            (self.constructor_center(item) && shapes.unstructured(item) && shapes.unstructured(t))
+                .then_some((item, t))
+        });
+        let cut_edges = self
+            .pending
+            .iter()
+            .copied()
+            .filter(|&(_, t)| joins[t])
+            .chain(self.delayed_items())
+            .chain(reads);
+        for (s, t) in cut_edges.clone() {
+            if !shapes.unstructured(s) {
                 seed |= shapes.product(s).is_some()
                     || shapes.variant(s).is_some()
                     || shapes.list(s).is_some();
@@ -775,10 +961,7 @@ impl Graph {
         }
         let root = |id| shapes.representative(id);
 
-        let cuts = self
-            .pending
-            .iter()
-            .filter_map(|&(s, t)| joins[t].then(|| (root(s), root(t))));
+        let cuts = cut_edges.map(|(s, t)| (root(s), root(t)));
         let mut edges = JoinGraph::new(first, cuts);
         // A demand constrains every incoming branch, transitively. In
         // contrast, a producer cannot require anything of its siblings.
@@ -867,15 +1050,22 @@ impl Graph {
             }
         }
         let mut shared = Vec::new();
-        if nominal_heads && !self.lists.is_empty() {
+        if !self.lists.is_empty() {
             let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
             for (t, row) in edges.active() {
-                if nominal[t]
+                if (nominal[t]
+                    || branches[slot(t)] == Heads::Mixed
+                    || deferred && branches[slot(t)] == Heads::One(Branch::Product))
                     && !demanded[t]
                     && row.incoming.len() > 1
-                    && !matches!(lower[slot(t)], Heads::One(_))
                     && self
-                        .shared_sequence_slots(&shapes, &row.incoming, &mut budget, &mut shared)
+                        .shared_sequence_slots(
+                            &shapes,
+                            &edges,
+                            &row.incoming,
+                            &mut budget,
+                            &mut shared,
+                        )
                         .is_none()
                 {
                     // Leave every equation in place on an incomplete probe.
@@ -914,13 +1104,17 @@ impl Graph {
 // Project the join of covariant constructors slot by slot. Reuse
 // the actual parameter identities, including shared effect variables.
 impl Ty {
-    pub(super) fn join(parts: Vec<Self>) -> Self {
+    pub(super) fn join(mut parts: Vec<Self>) -> Self {
         let mut out = Vec::new();
         let mut index = HashMap::<Nominal, usize>::new();
         let mut vars = Vec::new();
         let mut bound = Bound::NEVER;
-        for part in parts {
+        // A forwarded alternative can itself be the result of a
+        // join. Decompose it in source order at this same slot.
+        parts.reverse();
+        while let Some(part) = parts.pop() {
             match part {
+                Ty::Union(more) => parts.extend(more.into_iter().rev()),
                 Ty::Top => return Ty::Top,
                 Ty::Output(ids, b) => {
                     vars.extend(ids);
@@ -992,15 +1186,8 @@ impl Ty {
     }
 
     fn join_with(&mut self, rhs: Ty) {
-        let mut parts = match std::mem::replace(self, Ty::Output(vec![], Bound::NEVER)) {
-            Ty::Union(parts) => parts,
-            left => vec![left],
-        };
-        match rhs {
-            Ty::Union(more) => parts.extend(more),
-            right => parts.push(right),
-        }
-        *self = Self::join(parts);
+        let left = std::mem::replace(self, Ty::Output(vec![], Bound::NEVER));
+        *self = Self::join(vec![left, rhs]);
     }
 }
 

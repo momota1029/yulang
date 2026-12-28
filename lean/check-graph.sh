@@ -4,13 +4,14 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-lake build --wfail Yulang.MethodReplay Yulang.SequenceProbe
+lake build --wfail Yulang.MethodReplay Yulang.SequenceProbe Yulang.SequenceSlots
 lake env lean --trust=0 --run RunRustGraph.lean
 file="$out/Graph.lean"
 sequences="$out/Sequences.lean"
-YULANG_SEQUENCE_REPORT="$sequences" YULANG_GRAPH_REPORT="$file" \
+sources="$out/Sources.lean"
+YULANG_SEQUENCE_SOURCES="$sources" YULANG_SEQUENCE_REPORT="$sequences" YULANG_GRAPH_REPORT="$file" \
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
-    --features syntax --lib -- recursive::graph check_sequence_views
+    --features syntax --lib -- recursive::graph check_sequence_views check_sequence_sources
 test "$(grep -c '^example : Partition.Replay.check .* = true := by decide +kernel' "$file")" -eq 7
 test "$(grep -c '^example : MethodWave.Replay.check .* = true := by decide +kernel' "$file")" -eq 2
 test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 10
@@ -20,3 +21,9 @@ test "$(grep -c '^example : check .* = true := by decide +kernel' "$sequences")"
 test "$(grep -c '^example : check .* = false := by decide +kernel' "$sequences")" -eq 3
 LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$sequences"
 echo "PASS $(grep -c ' = true := by decide +kernel' "$sequences") sequence reports and 3 altered reports"
+test "$(grep -c '^example : check .* = true := by decide +kernel' "$sources")" -gt 0
+test "$(grep -c '^example : check .* = false := by decide +kernel' "$sources")" -eq 2
+test "$(grep -c '^example : Yulang.SequenceSlots.check .* = true := by decide +kernel' "$sources")" -gt 0
+test "$(grep -c '^example : Yulang.SequenceSlots.check .* = false := by decide +kernel' "$sources")" -eq 3
+LEAN_NUM_THREADS=2 lake env lean --trust=0 -DwarningAsError=true "$sources"
+echo "PASS $(grep -c ' = true := by decide +kernel' "$sources") source and slot reports and 5 altered reports"

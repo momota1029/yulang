@@ -5,13 +5,17 @@ use super::*;
 
 #[cfg(test)]
 mod report;
+#[cfg(test)]
+mod sources;
 
 impl Graph {
     // When every arm constructs a sequence, its option payloads
     // meet at one invariant center, even across chained appends.
     // Probe that center rather than cutting the list edges.
     pub(super) fn list_join_centers(&self, joins: &mut [bool], cut_options: bool) {
-        if self.lists.is_empty() || !cut_options && self.elements.is_empty() {
+        if self.lists.is_empty()
+            || !cut_options && self.elements.is_empty() && !self.deferred_sequences()
+        {
             return;
         }
         let mut counts: PortMap<_> = self
@@ -86,7 +90,7 @@ impl Graph {
                 uses.entry(root(from)).or_default().push(root(to));
             }
         }
-        if need.is_empty() {
+        if need.is_empty() && !self.deferred_sequences() {
             return Some(());
         }
         let mut reads = PortMap::<ProductLinks>::default();
@@ -165,8 +169,9 @@ impl Graph {
         shapes.close_stream(kept.into_iter(), &self.spreads)
     }
 
-    // A nil supplies no item. Preserve a single structured payload,
-    // and matching list payloads, for the next join or append.
+    // A nil supplies no item. Preserve a single supplied payload even
+    // if its structure is still unknown. Matching lists also share a
+    // center across payloads.
     pub(super) fn option_sources<V: std::borrow::Borrow<(Head, Id)>>(
         &self,
         shapes: &mut shape::Classes<V>,
@@ -196,13 +201,12 @@ impl Graph {
             let id = shapes.representative(*item);
             if shapes.list(id).is_some() {
                 values.include(Heads::One(Payload::List));
-            } else if !shapes.unstructured(id) {
-                values.include(Heads::One(Payload::Structured(id)));
-            } else if supplied[id]
+            } else if !shapes.unstructured(id)
+                || supplied[id]
                 || self.ports[*item].lower != Bound::NEVER
                 || self.ports[*item].top
             {
-                *values = Heads::Mixed;
+                values.include(Heads::One(Payload::Structured(id)));
             }
         }
         let mut kept = Vec::new();
@@ -229,24 +233,36 @@ impl Graph {
         shapes: &mut shape::Classes,
         bound: impl Fn((Id, Id)) -> bool,
         slots: &mut Vec<Id>,
+        reads: Option<&ItemShapes>,
     ) -> Option<()> {
+        let mut forwarded = PortMap::<ProductLinks>::default();
+        if !self.covariant_joins.is_empty() {
+            for (from, to) in self.pending.iter().copied().chain(self.delayed_items()) {
+                if self.covariant_joins.contains(&to)
+                    && let Some(item) = shapes.list(from).or_else(|| reads?.classes.list(from))
+                    && self.constructor_center(item)
+                {
+                    forwarded
+                        .entry(shapes.representative(to))
+                        .or_default()
+                        .push(item);
+                }
+            }
+        }
         let mut rows = PortMap::<ProductLinks>::default();
         for &(from, to) in &self.pending {
-            if bound((from, to)) && shapes.product(from).is_some() {
+            if bound((from, to))
+                && (shapes.product(from).is_some()
+                    || self.joined_child(shapes, from).is_some()
+                    || forwarded.contains_key(&shapes.representative(from)))
+            {
                 rows.entry(shapes.representative(to))
                     .or_default()
                     .push(from);
             }
         }
         let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
-        let mut work = Vec::new();
-        for ids in rows.values().filter(|row| row.len() > 1) {
-            product_fields(
-                ids.iter().filter_map(|&id| shapes.product(id)),
-                &mut budget,
-                &mut work,
-            )?;
-        }
+        let mut work: Vec<_> = rows.values().filter(|row| row.len() > 1).cloned().collect();
         let mut links = Vec::new();
         while let Some(ids) = work.pop() {
             budget = budget.checked_sub(ids.len())?;
@@ -262,6 +278,9 @@ impl Graph {
                     && self.constructor_center(item)
                 {
                     lists.push(item);
+                } else if let Some(items) = forwarded.get(&shapes.representative(id)) {
+                    budget = budget.checked_sub(items.len())?;
+                    lists.extend_from_slice(items);
                 } else if let Some((head, item)) = shapes.variant(id)
                     && self.option_head(head)
                 {
@@ -312,6 +331,7 @@ impl Graph {
     pub(super) fn shared_sequence_slots(
         &self,
         shapes: &shape::JoinProbe<'_>,
+        edges: &JoinGraph,
         sources: &[Id],
         budget: &mut usize,
         shared: &mut Vec<ProductLinks>,
@@ -321,13 +341,34 @@ impl Graph {
             self.option_head(head).then_some(*item)
         };
         let mut work = vec![ProductLinks::from_slice(sources)];
-        while let Some(ids) = work.pop() {
-            *budget = budget.checked_sub(ids.len())?;
+        let mut visited = PortSet::default();
+        while let Some(mut ids) = work.pop() {
+            #[cfg(test)]
+            let start = ids.len();
+            // SequenceSources.complete. Only expand unstructured
+            // sources, once per position. A structural head terminates
+            // this walk and can supply children to a separate position.
+            visited.clear();
+            let mut i = 0;
+            while i < ids.len() {
+                *budget = budget.checked_sub(1)?;
+                let id = shapes.representative(ids[i]);
+                i += 1;
+                if shapes.unstructured(id) && visited.insert(id) {
+                    let sources = &edges[id].incoming;
+                    if sources.len() > budget.saturating_sub(ids.len() - i) {
+                        return None;
+                    }
+                    ids.extend_from_slice(sources);
+                }
+            }
             let lists: ProductLinks = ids
                 .iter()
                 .copied()
                 .filter(|&i| shapes.list(i).is_some())
                 .collect();
+            #[cfg(test)]
+            sources::record(shapes, edges, &ids[..start], &lists);
             if lists.len() > 1
                 && lists
                     .iter()
@@ -336,6 +377,8 @@ impl Graph {
             {
                 shared.push(lists);
             }
+            #[cfg(test)]
+            let before = work.len();
             let options: ProductLinks = ids.iter().filter_map(payload).collect();
             if options.len() > 1 {
                 work.push(options);
@@ -345,13 +388,15 @@ impl Graph {
                 budget,
                 &mut work,
             )?;
+            #[cfg(test)]
+            sources::record_rows(self, shapes, &ids, &work[before..]);
         }
         Some(())
     }
 }
 
-// §4.7b. A name aligns across record widths. Positional fields have
-// a shared identity only at the same tuple arity.
+// §4.7b, SequenceSlots.check_iff. A name aligns across record widths.
+// Positional fields share an identity only at the same tuple arity.
 fn product_fields<'a>(
     products: impl Iterator<Item = &'a Product<Id>> + Clone,
     budget: &mut usize,

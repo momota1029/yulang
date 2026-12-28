@@ -214,9 +214,16 @@ impl Graph {
                 }
             }
             shapes.compress();
+            if self.sequence_join_conflict(&shapes) {
+                return Some(OperatorShapes::Conflict);
+            }
+            // An append may be the only path from a supplied element
+            // to an invalid field read. Follow the full pending stream.
+            self.product_error = self.product_conflict(self.pending.iter().copied());
             return self
-                .sequence_conflict(&shapes)
-                .then_some(OperatorShapes::Conflict);
+                .product_error
+                .as_ref()
+                .map(|_| OperatorShapes::Conflict);
         }
         let initial = self.pending.len();
         if self.operators.iter().any(|d| d.2 == Arithmetic::Eq) {

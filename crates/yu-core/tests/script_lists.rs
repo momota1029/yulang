@@ -12,6 +12,8 @@ mod boxed_folds;
 mod mixed_rows;
 #[path = "script_lists/option_items.rs"]
 mod option_items;
+#[path = "script_lists/sequence_updates.rs"]
+mod sequence_updates;
 
 const FLIP: &str = r#"act flip:
     our coin: () -> bool

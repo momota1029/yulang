@@ -3,7 +3,81 @@
 //! individual reads and copies with a known layout can reopen them.
 use super::*;
 
+// One ordinary replacement contributes a lower bound. The caller
+// keeps the real write on the indexed-write path for its demands.
+pub(super) struct Replacement {
+    pub index: usize,
+    pub rhs: Id,
+    pub slot: Id,
+}
+
 impl Graph {
+    // SequenceUpdates.visible_iff. Every replacement of a fresh
+    // element can be observed, even if a later write supersedes it.
+    // Identify the target without imposing the initial element shape.
+    pub(super) fn stored_items(
+        &self,
+        inputs: &PortMap<ProductLinks>,
+    ) -> Option<(ItemShapes, Vec<Replacement>)> {
+        if self.indexed_writes.is_empty() || inputs.is_empty() || self.lists.is_empty() {
+            return None;
+        }
+        let mut classes = self.initial_shapes();
+        classes.close_stream(
+            self.pending
+                .iter()
+                .copied()
+                .filter(|&(_, to)| !inputs.contains_key(&to)),
+            &self.spreads,
+        )?;
+        let fixed: PortSet = self
+            .lists
+            .values()
+            .filter_map(|&i| {
+                let p = &self.ports[i];
+                (p.item_origin == ItemOrigin::Declaration || p.list_pin || p.annotated)
+                    .then(|| classes.representative(i))
+            })
+            .collect();
+        let slots: PortMap<Id> = inputs
+            .keys()
+            .filter_map(|&i| {
+                self.ports[i]
+                    .literal_center
+                    .then(|| (classes.representative(i), i))
+            })
+            .collect();
+        let mut writes = Vec::new();
+        for (i, &(center, _, rhs, old, _)) in self.indexed_writes.iter().enumerate() {
+            if old.is_none()
+                && let Some(slot) = classes.list(center)
+                && classes.unstructured(slot)
+                && !fixed.contains(&classes.representative(slot))
+                && let Some(&slot) = slots.get(&classes.representative(slot))
+            {
+                writes.push(Replacement {
+                    index: i,
+                    rhs,
+                    slot,
+                });
+            }
+        }
+        if writes.is_empty() {
+            return None;
+        }
+        Some((self.item_shapes(classes), writes))
+    }
+
+    fn item_shapes(&self, classes: shape::Classes) -> ItemShapes {
+        let mut scalars = vec![false; classes.len()];
+        for (i, p) in self.ports.iter().enumerate() {
+            if p.lower != Bound::NEVER && classes.unstructured(i) {
+                scalars[classes.representative(i)] = true;
+            }
+        }
+        ItemShapes { classes, scalars }
+    }
+
     // A demanded structural head cannot be split. Restore those
     // edges in the probe before judging a downstream arm which
     // forwards its payload. Keep every real obligation on the graph.
@@ -31,7 +105,10 @@ impl Graph {
             }
             shapes.close_stream(kept.into_iter(), &self.spreads)?;
         }
-        if cut_options {
+        if cut_options
+            || !self.elements.is_empty() && !self.lists.is_empty()
+            || self.deferred_sequences()
+        {
             self.restore_list_sources(shapes, joins)?;
         }
         Some(())
@@ -83,6 +160,7 @@ impl Graph {
     pub(super) fn literal_reads(
         &self,
         inputs: &PortMap<ProductLinks>,
+        option_fields: bool,
     ) -> Option<(ItemShapes, PortMap<Id>)> {
         if inputs.is_empty()
             || (self.elements.is_empty()
@@ -101,11 +179,16 @@ impl Graph {
             .iter()
             .filter(|(_, values)| grouped || values.len() > 1);
         let mut left = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
-        if !candidates.clone().any(|(_, values)| {
-            values
-                .iter()
-                .any(|&v| self.pending_item(v, FIELD_DEPTH, &mut left))
-        }) {
+        // A just payload in a product can receive a product bound
+        // from a separate port. Inspect this edge before cutting the
+        // product out of its parent in joined_literals.
+        if !(option_fields && !self.products.is_empty())
+            && !candidates.clone().any(|(_, values)| {
+                values
+                    .iter()
+                    .any(|&v| self.pending_item(v, FIELD_DEPTH, &mut left))
+            })
+        {
             return None;
         }
         // Cut all the constructors being compared. Keeping one direct
@@ -160,7 +243,7 @@ impl Graph {
                     .any(|&v| self.pending_item(v, FIELD_DEPTH, &mut left))
                     || left < edges.len()
                     || self
-                        .mixed_fields(edges, FIELD_DEPTH, &mut left, None)
+                        .mixed_fields(edges, FIELD_DEPTH, &mut left, None, None)
                         .is_some())
             {
                 continue;
@@ -187,19 +270,15 @@ impl Graph {
             .filter(|&&id| self.item_product(id).is_some())
             .map(|&id| shapes.representative(id))
             .collect();
-        let mut scalars = vec![false; shapes.len()];
-        for (i, p) in self.ports.iter().enumerate() {
-            if p.lower != Bound::NEVER && shapes.unstructured(i) {
-                scalars[shapes.representative(i)] = true;
-            }
-        }
+        let items = self.item_shapes(shapes);
+        let shapes = &items.classes;
         // A later read may consume the joined value, but is not one of
         // the supplied elements. Leave it on its ordinary outgoing edge.
         let mut origins = PortMap::default();
         for (_, edges) in candidates {
             for &input in edges {
                 if let Some(&center) = reads.get(&input) {
-                    if !shapes.unstructured(center) || scalars[shapes.representative(center)] {
+                    if !shapes.unstructured(center) || items.scalar(center) {
                         origins.insert(input, center);
                     }
                 } else if supplied.contains(&shapes.representative(input)) {
@@ -222,20 +301,12 @@ impl Graph {
                 }
                 if let Some(&item) = reads.get(&from) {
                     origins.insert(from, item);
-                } else if supplied.contains(&shapes.representative(from))
-                    || scalars[shapes.representative(from)]
-                {
+                } else if supplied.contains(&shapes.representative(from)) || items.scalar(from) {
                     origins.insert(from, from);
                 }
             }
         }
-        Some((
-            ItemShapes {
-                classes: shapes,
-                scalars,
-            },
-            origins,
-        ))
+        Some((items, origins))
     }
 
     // A case on a selected option can forward its payload to

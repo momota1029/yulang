@@ -1569,7 +1569,7 @@ impl Graph {
     fn shape_conflict(&mut self, partial: &mut shape::Classes) -> Option<bool> {
         partial.compress();
         if self.collection_conflict(partial, None)
-            || self.sequence_conflict(partial)
+            || self.sequence_join_conflict(partial)
             || self.tuple_join_conflict(partial)
             || self.local_conflict()
         {
@@ -1585,6 +1585,10 @@ impl Graph {
         prefix: Option<&mut shape::Prefix>,
         cut: Option<&mut default_shapes::Cut>,
     ) -> Option<bool> {
+        // include_default can introduce new structural bounds between
+        // the cut and the continuation. Sharing their sequence fields
+        // may add ports beyond the cached shape table.
+        let prefix = prefix.filter(|_| !self.deferred_sequences());
         if prefix.is_none() && self.only_scalar_edges() {
             let mut incoming = Incoming::new(self.ports.len());
             for (s, t) in self.pending.drain(..) {
