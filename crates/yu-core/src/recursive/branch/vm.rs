@@ -214,6 +214,7 @@ pub(crate) enum Step {
     Eval(usize),
     // Prepared only after validating the original steps.
     Select(Box<select::Selection>),
+    Assign(select::Assignment),
     Sum(Box<sum::Sum>),
     // Adjacent initializers of a render chunk or a closed scalar call.
     // No intermediate cell is a control target.
@@ -353,7 +354,7 @@ impl Program {
                         || (mask(result + 1 + width) == Some(super::Union::atom(super::Base::Int))
                             && mask(result + 2 + width) == text))
             }
-            Step::Select(_) | Step::Sum(_) => false,
+            Step::Select(_) | Step::Assign(_) | Step::Sum(_) => false,
             Step::Eval(i) => kind(i) == handlers::Kind::Scalar && mask(i).is_some(),
             Step::EvalRange { start, end } => {
                 start < end
@@ -544,6 +545,9 @@ impl Program {
                                 Slot::scalar(Value::Text(s.into()));
                         }
                     }
+                }
+                Step::Assign(ref assignment) => {
+                    assignment.execute(&exe.0, &mut machine.stack, &mut choices, &mut publish)?;
                 }
                 Step::Select(ref run) => {
                     pc += run.execute(&exe.0, &mut machine.stack, &mut choices)? - 1;

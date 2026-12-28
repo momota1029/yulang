@@ -1,20 +1,29 @@
-//! Product fields often select between two branches with one shared bit.
-//! Only the first PC is changed. A jump or resumption into the middle
-//! still executes the original suffix. See ScriptBatches.select_exact.
+//! Predecode private copies and selections on the checked general VM path.
+//! A batch changes only its first PC. Jumps and resumptions into the
+//! middle still execute the original suffix. See ScriptBatches.select_exact.
 use super::{I, Program, Slot, Step, Value, choices::Choices, lists};
 use crate::recursive::branch::{Base, Image};
 
+/// A single assignment fits in the existing control word. An index that
+/// cannot be represented here simply keeps its original instruction.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Assignment {
+    to: u32,
+    test: Option<u32>,
+    sources: [Source; 2],
+}
+
 #[derive(Clone)]
 pub(crate) struct Selection {
-    test: usize,
+    test: Option<u32>,
     first: usize,
     lists: bool,
     fields: Box<[[Source; 2]]>,
 }
 
 impl Program {
-    /// Called only after step validation, on the general VM path. A
-    /// relocated script and a public scalar keep their ordinary dispatch.
+    /// Called only after step validation. A relocated script and a
+    /// public scalar keep their ordinary dispatch and publication.
     pub(crate) fn group_selections(&self, steps: &mut [Step], private: impl Fn(usize) -> bool) {
         if self.relocation.is_some() {
             return;
@@ -23,93 +32,155 @@ impl Program {
         let mut fields = Vec::new();
         let mut pc = 0;
         while pc < steps.len() {
-            let Some(head) = lane(image, &steps[pc], &private) else {
+            let Some((head, lists)) = lane(image, &steps[pc], &private) else {
                 pc += 1;
                 continue;
             };
             fields.clear();
-            fields.push([head.no, head.yes]);
+            fields.push(head.sources);
             let mut end = pc + 1;
-            while let Some(next) = steps.get(end).and_then(|s| lane(image, s, &private))
+            while let Some((next, list)) = steps.get(end).and_then(|s| lane(image, s, &private))
                 && next.test == head.test
-                && next.lists == head.lists
-                && next.to == head.to + (end - pc)
+                && list == lists
+                && next.to.checked_sub(head.to).map(|n| n as usize) == Some(end - pc)
             {
-                fields.push([next.no, next.yes]);
+                fields.push(next.sources);
                 end += 1;
             }
-            // Avoid a heap object for individual branches and small pairs.
-            if end - pc >= 4 {
+            if fields.len() >= 4 {
                 steps[pc] = Step::Select(Box::new(Selection {
                     test: head.test,
-                    first: head.to,
-                    lists: head.lists,
+                    first: head.to as usize,
+                    lists,
                     fields: fields.as_slice().into(),
                 }));
+            } else if !lists {
+                // Small groups need no allocation. Retain every entry point.
+                for (i, step) in steps[pc..end].iter_mut().enumerate() {
+                    *step = Step::Assign(Assignment {
+                        to: head.to + i as u32,
+                        test: head.test,
+                        sources: fields[i],
+                    });
+                }
             }
             pc = end;
         }
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
-    Cell(usize),
-    // Index within this destination's body. Never copy an image literal
-    // into the plan, even when it appears constant across executions.
-    Literal(usize),
+    Cell(u32),
+    // Index within this destination's body. Rebinding a literal must
+    // be visible without rebuilding the control tape.
+    Literal(u32),
 }
 
-struct Lane {
-    test: usize,
-    to: usize,
-    lists: bool,
-    yes: Source,
-    no: Source,
-}
-
-fn lane(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Option<Lane> {
+fn lane(
+    image: &Image,
+    step: &Step,
+    private: &impl Fn(usize) -> bool,
+) -> Option<(Assignment, bool)> {
     match *step {
         Step::Eval(to) if private(to) => {
             let body = image.bodies.get(image.public() + to)?;
             body.entries[Base::Bool as usize].as_ref()?;
-            let [
-                I::Capture(test),
-                I::JumpUnless(4),
-                yes,
-                I::Jump(5),
-                no,
-                I::Return,
-            ] = body.code.as_slice()
-            else {
-                return None;
-            };
+            let to = u32::try_from(to).ok()?;
             let source = |op: &I, offset| match op {
-                I::Capture(i) if *i < to => Some(Source::Cell(*i)),
+                I::Capture(i) if *i < to as usize => Some(Source::Cell(*i as u32)),
                 I::Push(_) => Some(Source::Literal(offset)),
                 _ => None,
             };
-            (*test < to).then_some(Lane {
-                test: *test,
-                to,
-                lists: false,
-                yes: source(yes, 2)?,
-                no: source(no, 4)?,
-            })
+            let (test, sources) = match body.code.as_slice() {
+                [x, I::Return] => (None, [source(x, 0)?; 2]),
+                [
+                    I::Capture(test),
+                    I::JumpUnless(4),
+                    yes,
+                    I::Jump(5),
+                    no,
+                    I::Return,
+                ] if *test < to as usize => (Some(*test as u32), [source(no, 4)?, source(yes, 2)?]),
+                _ => return None,
+            };
+            Some((Assignment { to, test, sources }, false))
         }
         Step::List(ref inst) if inst.cast.is_none() => {
             let lists::Op::Select { test, yes, no } = inst.op else {
                 return None;
             };
-            (test < inst.to && yes < inst.to && no < inst.to).then_some(Lane {
-                test,
-                to: inst.to,
-                lists: true,
-                yes: Source::Cell(yes),
-                no: Source::Cell(no),
-            })
+            let to = u32::try_from(inst.to).ok()?;
+            let sources = [Source::Cell(no as u32), Source::Cell(yes as u32)];
+            (test < inst.to && yes < inst.to && no < inst.to).then_some((
+                Assignment {
+                    to,
+                    test: Some(test as u32),
+                    sources,
+                },
+                true,
+            ))
         }
         _ => None,
+    }
+}
+
+fn arm(test: Option<u32>, cells: &[Slot]) -> Option<usize> {
+    let Some(i) = test else { return Some(1) };
+    let Value::Bit(b) = cells.get(i as usize)?.atom()?.value else {
+        return None;
+    };
+    Some(b as usize)
+}
+
+impl Source {
+    #[inline]
+    fn scalar<'a>(self, image: &'a Image, inputs: &'a [Slot]) -> Option<&'a Value> {
+        match self {
+            Self::Cell(i) => {
+                let cell = inputs.get(i as usize)?.atom()?;
+                cell.tag.is_none().then_some(&cell.value)
+            }
+            Self::Literal(i) => literal(image, inputs.len(), i as usize),
+        }
+    }
+}
+
+#[inline(never)]
+fn literal(image: &Image, to: usize, offset: usize) -> Option<&Value> {
+    match image.bodies.get(image.public() + to)?.code.get(offset)? {
+        I::Push(v) => Some(v),
+        _ => None,
+    }
+}
+
+impl Assignment {
+    pub(super) fn execute(
+        &self,
+        image: &Image,
+        cells: &mut [Slot],
+        choices: &mut Choices,
+        publish: &mut impl FnMut(Option<usize>, &Value) -> Option<()>,
+    ) -> Option<()> {
+        let to = self.to as usize;
+        // Preserve the ordinary Eval notification, even for a one-step
+        // assignment. A failed publication must neither save nor write.
+        match self.sources[arm(self.test, cells)?] {
+            Source::Cell(i) => {
+                let cell = cells.get(i as usize)?.atom()?;
+                if cell.tag.is_some() {
+                    return None;
+                }
+                publish(Some(to), &cell.value)?;
+                choices.transfer(cells, i as usize, to)?;
+            }
+            Source::Literal(i) => {
+                let v = literal(image, to, i as usize)?;
+                publish(Some(to), v)?;
+                choices.destination(cells, to)?.copy_scalar(v);
+            }
+        }
+        Some(())
     }
 }
 
@@ -128,11 +199,11 @@ impl Selection {
             .fields
             .iter()
             .map(|pair| match *pair {
-                [Source::Cell(no), Source::Cell(yes)] => Some((no, yes)),
+                [Source::Cell(no), Source::Cell(yes)] => Some((no as usize, yes as usize)),
                 _ => None,
             })
             .collect::<Option<_>>()?;
-        Some((self.test, self.first, fields))
+        Some((self.test? as usize, self.first, fields))
     }
 
     pub(super) fn execute(
@@ -141,9 +212,7 @@ impl Selection {
         cells: &mut [Slot],
         choices: &mut Choices,
     ) -> Option<usize> {
-        let Value::Bit(b) = cells.get(self.test)?.atom()?.value else {
-            return None;
-        };
+        let b = arm(self.test, cells)?;
         let end = self.first + self.fields.len();
         let cells = cells.get_mut(..end)?;
         // No observations inside a group. Save each old destination once,
@@ -152,126 +221,65 @@ impl Selection {
         for (to, pair) in (self.first..end).zip(&self.fields) {
             let (inputs, outputs) = cells.split_at_mut(to);
             let dst = &mut outputs[0];
-            let value = match pair[b as usize] {
-                Source::Cell(i) => match inputs.get(i)? {
-                    Slot::List(xs) if self.lists => {
-                        *dst = Slot::List(xs.clone());
-                        continue;
-                    }
-                    Slot::Atom(x) if !self.lists && x.tag.is_none() => &x.value,
-                    _ => return None,
-                },
-                Source::Literal(i) => {
-                    let I::Push(v) = &image.bodies[image.public() + to].code[i] else {
-                        return None;
-                    };
-                    v
-                }
-            };
-            dst.copy_scalar(value);
+            if self.lists {
+                let Source::Cell(i) = pair[b] else {
+                    return None;
+                };
+                let Slot::List(xs) = inputs.get(i as usize)? else {
+                    return None;
+                };
+                *dst = Slot::List(xs.clone());
+            } else {
+                dst.copy_scalar(pair[b].scalar(image, inputs)?);
+            }
         }
         Some(self.fields.len())
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::recursive::branch::{Binding, Expr, Function};
-
-    fn program(bit: bool) -> Program {
-        let num = |i: i64| Expr::Literal(Value::Num(i.into()));
-        let mut bindings = vec![Expr::Literal(Value::Bit(bit)), num(12)];
-        for i in 2..8 {
-            bindings.push(Expr::Branch(
-                Box::new(Expr::Read(1)),
-                Box::new(Expr::Read(i)),
-                Box::new(num(-(i as i64))),
-            ));
-        }
-        let slots = (0..bindings.len()).map(Binding::Value).collect::<Vec<_>>();
-        Program::module(
-            vec![Function {
-                bindings,
-                body: num(0),
-            }],
-            &slots,
-        )
-        .unwrap()
-    }
-
-    #[test]
-    fn private_copies_keep_live_reads_publications_and_interior_entries() {
-        for b in [false, true] {
-            let code = program(b);
-            for enter_middle in [false, true] {
-                let mut steps = (0..8).map(Step::Eval).collect::<Vec<_>>();
-                if enter_middle {
-                    steps.insert(2, Step::Jump(4));
+impl Program {
+    /// The collector certificates consume scalar instructions at their
+    /// original PCs. Check the actual tape against the image, including
+    /// both arms and every untouched interior PC, before projecting it.
+    pub(crate) fn replay_assignments(
+        &self,
+        steps: &[Step],
+        private: impl Fn(usize) -> bool,
+    ) -> Option<Vec<Step>> {
+        let mut original = steps.to_vec();
+        for (pc, step) in steps.iter().enumerate() {
+            let assignment = match step {
+                Step::Assign(a) => *a,
+                Step::Select(run) if !run.lists => {
+                    for (j, sources) in run.fields.iter().enumerate().skip(1) {
+                        let next = steps.get(pc + j)?;
+                        let (a, lists) = lane(self.image(), next, &private)?;
+                        if lists
+                            || a.test != run.test
+                            || a.to as usize != run.first + j
+                            || a.sources != *sources
+                        {
+                            return None;
+                        }
+                    }
+                    Assignment {
+                        to: run.first.try_into().ok()?,
+                        test: run.test,
+                        sources: *run.fields.first()?,
+                    }
                 }
-                let mut grouped = steps.clone();
-                code.group_selections(&mut grouped, |i| i != 6);
-                let first = 2 + usize::from(enter_middle);
-                assert!(matches!(grouped[first], Step::Select(_)));
-                assert!(matches!(grouped[first + 1], Step::Eval(3)));
-                let run = |ops: &[Step], depth| {
-                    let mut events = vec![];
-                    let end = code.run_script(
-                        ops,
-                        depth,
-                        None,
-                        None,
-                        |_, _| None,
-                        |i, v| {
-                            if i? >= 6 {
-                                events.push((i, v.clone()));
-                            }
-                            Some(())
-                        },
-                    );
-                    (end, events)
-                };
-                for depth in [0, 1, 17] {
-                    assert_eq!(run(&steps, depth), run(&grouped, depth));
-                }
-                assert_eq!(run(&grouped, 1).1.len(), 2);
+                _ => continue,
+            };
+            let eval = Step::Eval(assignment.to as usize);
+            if lane(self.image(), &eval, &private)? != (assignment, false) {
+                return None;
             }
+            original[pc] = eval;
         }
-    }
-
-    #[test]
-    fn list_fields_skip_the_dead_arm_and_keep_casts_separate() {
-        let code = program(true);
-        let mut steps = (3..8)
-            .map(|to| {
-                Step::List(Box::new(lists::Instruction {
-                    to,
-                    cast: (to == 7).then_some(Base::Rat),
-                    op: lists::Op::Select {
-                        test: 0,
-                        yes: 1,
-                        no: 2,
-                    },
-                }))
-            })
-            .collect::<Vec<_>>();
-        code.group_selections(&mut steps, |_| false);
-        let Step::Select(ref run) = steps[0] else {
-            panic!()
-        };
-        assert!(matches!(steps[4], Step::List(_)));
-        for b in [false, true] {
-            let mut cells = vec![Slot::scalar(Value::Bit(b)); 8];
-            cells[if b { 1 } else { 2 }] = Slot::List(lists::List::leaf(vec![Value::Bit(b)]));
-            let mut choices = Choices::default();
-            choices.offer(0..8, 3, 7, true, 8, Default::default());
-            assert_eq!(run.execute(code.image(), &mut cells, &mut choices), Some(4));
-            for field in &cells[3..7] {
-                let Slot::List(xs) = field else { panic!() };
-                assert_eq!(xs.slice(), &[Value::Bit(b)]);
-            }
-            choices.resolve(8, true, &mut cells);
-            assert!(cells[3..7].iter().all(|x| x.atom().is_some()));
-        }
+        Some(original)
     }
 }
+
+#[cfg(test)]
+mod tests;
