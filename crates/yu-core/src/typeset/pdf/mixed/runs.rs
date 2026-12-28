@@ -692,6 +692,9 @@ pub(super) fn reflow<'a>(
         }));
     }
     let mut adjustments = Vec::new();
+    if geo.breaks.line_settings.explicit_hyphen == 10_000 {
+        super::glue::join(&mut pieces, |end| continues_word(&p.text, end));
+    }
     let horizontal = if (area.is_none() || p.slide_format.is_some())
         && (marker.is_none() || tex_lines && p.article_list.is_some())
         && !p.display_math
@@ -712,6 +715,7 @@ pub(super) fn reflow<'a>(
             geo.breaks.emergency_stretch
                 * geo.settings.size
                 * if p.article_ink { 72. / 72.27 } else { 1. },
+            geo.breaks.line_settings,
             geo.breaks.microtype,
             &mut adjustments,
         )
@@ -734,6 +738,7 @@ pub(super) fn reflow<'a>(
             shapers,
             em,
             base,
+            geo.breaks.line_settings.hyphen < 10_000,
             &mut pieces,
             &mut slots,
             budget,

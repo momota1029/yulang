@@ -23,6 +23,7 @@ pub(super) struct Ams {
     indent: u8,
     broken_penalty: i32,
     penalties: super::ParagraphPenalties,
+    lines: super::LineSettings,
     ragged_bottom: bool,
     emergency_stretch: f64,
     microtype: yu_core::typeset::pdf::mixed::book::Microtype,
@@ -50,6 +51,13 @@ impl Ams {
                 rest,
             ),
             _ => (super::ParagraphPenalties::AMS, options),
+        };
+        let (lines, options) = match options.split_first() {
+            Some((field, rest)) if field.starts_with("linecosts=") => (
+                super::LineSettings::parse(&field["linecosts=".len()..])?,
+                rest,
+            ),
+            _ => (super::LineSettings::default(), options),
         };
         let (lmodern, field) = match options {
             [] => (false, None),
@@ -117,6 +125,7 @@ impl Ams {
             indent,
             broken_penalty,
             penalties,
+            lines,
             ragged_bottom,
             emergency_stretch,
             microtype,
@@ -219,6 +228,7 @@ impl Ams {
             writeln!(out, "\\brokenpenalty={}", self.broken_penalty).unwrap();
         }
         super::paragraph_penalties(&mut out, self.penalties, super::ParagraphPenalties::AMS);
+        super::line_settings(&mut out, self.lines);
         if self.sections {
             out.push_str("\\numberwithin{equation}{section}\n");
         }

@@ -182,6 +182,10 @@ pub article({
     size=10, indent=10, english=false, equations = "section",
     layout = "yumark", line_breaks = "auto", page_breaks = "auto", hyphen_pages=false,
     broken_penalty = if hyphen_pages: 0 else: 10000,
+    pretolerance=100, tolerance=200, line_penalty=10,
+    hyphen_penalty=50, explicit_hyphen_penalty=50, relation_penalty=500,
+    binary_penalty=700, adjacent_demerits=10000, double_hyphen_demerits=10000,
+    final_hyphen_demerits=5000,
     club_penalty=10000, widow_penalty=10000, display_widow_penalty=10000
 }, manuscript) =
     if not (equations == "document" or equations == "section"): builtin::abort "article equations must be document or section"
@@ -189,6 +193,11 @@ pub article({
     my style = change base {size:size,paragraph:para {align:"auto",indent:indent,before:0},english:english}
     my policy = breaking(
         line_breaks=line_breaks, page_breaks=page_breaks, broken_penalty=broken_penalty,
+        pretolerance=pretolerance, tolerance=tolerance,
+        line_penalty=line_penalty, hyphen_penalty=hyphen_penalty,
+        explicit_hyphen_penalty=explicit_hyphen_penalty, relation_penalty=relation_penalty,
+        binary_penalty=binary_penalty, adjacent_demerits=adjacent_demerits,
+        double_hyphen_demerits=double_hyphen_demerits, final_hyphen_demerits=final_hyphen_demerits,
         club_penalty=club_penalty, widow_penalty=widow_penalty, display_widow_penalty=display_widow_penalty, layout
     )
     my pages() = page_setup(area=measure_grid grid,breaks=just policy,left=left,right=right,position=position,stock grid {})

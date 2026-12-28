@@ -144,6 +144,32 @@ def manual_list(tex, yu, explicit):
     return tex + "\\end{thebibliography}\n", yu
 
 
+def line_costs(tex, yu, option):
+    tex_option, yu_option = {
+        "off": ("", ""),
+        "hyphen": (r"\hyphenpenalty=10000", "hyphen_penalty=10000"),
+        "literal": (r"\exhyphenpenalty=10000", "explicit_hyphen_penalty=10000"),
+        "sloppy": (r"\sloppy", "tolerance=9999, emergency_stretch=3"),
+        "initial": (r"\pretolerance=5000", "pretolerance=5000"),
+        "negative": (r"\pretolerance=-1\tolerance=1500\hyphenpenalty=-40", "pretolerance=-1, tolerance=1500, hyphen_penalty=-40"),
+        "adjacent": (r"\pretolerance=-1\tolerance=500\adjdemerits=0\doublehyphendemerits=100000\finalhyphendemerits=100000", "pretolerance=-1, tolerance=500, adjacent_demerits=0, double_hyphen_demerits=100000, final_hyphen_demerits=100000"),
+    }[option]
+    if tex_option:
+        tex = tex.replace(r"\begin{document}", tex_option + "\n" + r"\begin{document}")
+        yu = yu.replace("amsart(", "amsart(" + yu_option + ", ")
+    for para in [
+        "The continuous representation of this sequence of approximations gives a compactification of a family of distributions. ",
+        "If finite-dimensional approximations converge, then the self-adjoint operators on the finite-dimensional subspace admit a unique continuous extension. ",
+        "Many characterizations of convergence depend on the neighborhood of a compact set and on the concentration of the distribution near its boundary. ",
+        "A measure-preserving self-map takes a well-defined kernel to a non-negative kernel and induces a one-to-one correspondence between the fixed points. ",
+        "Consider a complete metric space with a finite measure and a sequence of continuous functions with disjoint supports. ",
+        "The following consequence of the representation theorem will be useful for the classification of all these examples. ",
+    ]:
+        tex += para * 3 + "\n\n"
+        yu += para * 3 + "\n\n"
+    return tex, yu
+
+
 def runin_sections(tex, yu):
     # A subheading with a continuation is the start of a justified
     # paragraph. A ragged setting changes both the spacing and the breaks.
@@ -567,7 +593,8 @@ def proof_marks(root, file):
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
           inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
           multiline=False, quoted=False, authors=False, spacing=None, lmodern=False,
-          no_abstract=False, extensions=False, runin=False, manual=False, relations=False):
+          no_abstract=False, extensions=False, runin=False, manual=False, relations=False,
+          paragraph=None):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -590,6 +617,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         tex, yu = extension_formulas(tex, yu, lmodern)
     if relations:
         tex, yu = definition_signs(tex, yu, lmodern)
+    if paragraph:
+        tex, yu = line_costs(tex, yu, paragraph)
     if runin:
         tex, yu = runin_sections(tex, yu)
     if manual:
@@ -675,8 +704,10 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             expected = 3500
         if extensions:
             expected = 190
-        if multiline or quoted or authors or spacing or runin or manual or relations:
-            if relations:
+        if multiline or quoted or authors or spacing or runin or manual or relations or paragraph:
+            if paragraph:
+                expected = 2050
+            elif relations:
                 expected = 820
             elif manual:
                 expected = 600 if rich else 1500
@@ -752,6 +783,9 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
+        for mode in ("sloppy", "initial", "adjacent"):
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, paragraph=mode, optical=10)
         for size in range(8, 13):
             for mode in ("microtype", "expansion", "protrusion"):
                 for lmodern in (False, True):

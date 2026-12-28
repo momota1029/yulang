@@ -326,6 +326,12 @@ impl Native {
                 ParagraphPenalties::LATEX,
             );
         }
+        if let Some(field) = value("linecosts") {
+            super::super::line_settings(
+                &mut preamble,
+                super::super::LineSettings::parse(field).ok()?,
+            );
+        }
         // A forced extra pass can make upLaTeX choose an overlong line
         // next to inline math. Keep jsclasses' normal setting unless the
         // author opted into an allowance.

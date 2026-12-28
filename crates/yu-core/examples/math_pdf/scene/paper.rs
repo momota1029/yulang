@@ -3,7 +3,8 @@
 use yu_core::typeset::pdf::{
     Settings,
     mixed::book::{
-        Book, BreakAlgorithm, BreakPolicy, Folio, Head, Microtype, ParagraphPenalties, TextFrame,
+        Book, BreakAlgorithm, BreakPolicy, Folio, Head, LineSettings, Microtype,
+        ParagraphPenalties, TextFrame,
     },
 };
 
@@ -105,6 +106,11 @@ pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
                 .next_if(|s| s.starts_with("penalties="))
                 .map(|s| ParagraphPenalties::parse(&s["penalties=".len()..]))
                 .transpose()?,
+            line_settings: numbers
+                .next_if(|s| s.starts_with("linecosts="))
+                .map(|s| LineSettings::parse(&s["linecosts=".len()..]))
+                .transpose()?
+                .unwrap_or_default(),
             microtype: {
                 let token = numbers.next();
                 book.lmodern = token == Some("lmodern");
@@ -160,6 +166,7 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
             pages: BreakAlgorithm::Yumark,
             broken_penalty: 0,
             paragraphs: None,
+            line_settings: LineSettings::default(),
             ragged_bottom: true,
             emergency_stretch: 1.5,
             microtype: Microtype::default(),
@@ -187,7 +194,26 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
             }
         );
     }
+    let line = "-1,300,3,10000,0,650,22,12000,25000,-12";
+    let mixed = read(&format!(
+        " breaks tex yumark 0 false 2 penalties=150,40,0 linecosts={line} lmodern expansion"
+    ))
+    .unwrap();
+    assert!(mixed.lmodern);
+    let policy = mixed.breaks.unwrap();
+    assert_eq!(policy.line_settings, LineSettings::parse(line).unwrap());
+    assert_eq!(policy.line_settings.hyphen, 10000);
+    assert_eq!(policy.line_settings.explicit_hyphen, 0);
+    assert_eq!(policy.line_settings.final_hyphen, -12);
+    assert_eq!(policy.paragraphs.unwrap().widow, 40);
+    assert!(policy.microtype.expansion);
     for invalid in [
+        " breaks tex tex 10000 false 0 linecosts=1,2,3",
+        " breaks tex tex 0 false 0 linecosts=-2,200,1,50,40,0,0,0,0,0",
+        " breaks tex tex 0 false 0 linecosts=-1,-1,1,50,40,0,0,0,0,0",
+        " breaks tex tex 0 false 0 linecosts=-1,0,1,10001,40,0,0,0,0,0",
+        " breaks tex tex 0 false 0 linecosts=100,200,1,50,1,0,0,0,0,0,0",
+        " breaks tex tex 0 false 0 linecosts=100,200,1,50,1,0,0,-100000001,0,0",
         " breaks tex tex 10000 false 0 penalties=150,150",
         " breaks tex tex 10000 false 0 penalties=0,10001,50",
         " breaks tex tex 10000 false 0 penalties=100,0,-10000",

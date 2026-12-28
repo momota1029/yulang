@@ -156,6 +156,7 @@ impl EnglishLines {
         shapers: &[Shaper<'_, '_>],
         em: impl Fn(usize) -> f64,
         base: f64,
+        allow_hyphens: bool,
         pieces: &mut Vec<Piece>,
         slots: &mut Vec<Slot>,
         budget: &mut usize,
@@ -167,6 +168,7 @@ impl EnglishLines {
         let points = p
             .english
             .as_ref()
+            .filter(|_| allow_hyphens)
             .and_then(|s| s.hyphenation.as_ref())
             .map_or_else(Vec::new, |patterns| {
                 discretionary_points(patterns, p, g, owners, shapers, &em, *budget)

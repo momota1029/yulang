@@ -8,6 +8,7 @@ mod identifiers;
 mod optical;
 pub(super) mod optimum;
 
+use super::super::book::LineSettings;
 use super::super::{Glyphs, Hyphenation, KrillaGlyph, glue::english, spacing::western, typeset};
 use super::{Alignment, Content, Paragraph};
 use std::ops::{Add, Sub};
@@ -338,6 +339,17 @@ struct Pass {
     tolerance: f64,
     extra: f64,
     overhang: f64,
+    add_hyphens: bool,
+}
+
+// TeX subtracts the square of a negative penalty. A forbidden cut
+// must never win by trading against a still larger demerit elsewhere.
+fn break_cost(penalty: i32) -> f64 {
+    if penalty >= 10_000 {
+        f64::INFINITY
+    } else {
+        f64::from(penalty) * f64::from(penalty.abs())
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -350,6 +362,7 @@ fn choose(
     correction: f64,
     p: &Paragraph,
     pass: Pass,
+    settings: LineSettings,
     checks: &mut usize,
 ) -> Option<Vec<Choice>> {
     let justify = p.block.align == Alignment::Justify;
@@ -378,7 +391,7 @@ fn choose(
     let mut reachable = 0;
     for index in 0..n {
         let i = if justify { index } else { n - index - 1 };
-        let parents = paths.as_ref().map(|p| p.parents(i));
+        let parents = paths.as_ref().map(|p| p.parents(i, settings.adjacent));
         if parents.is_some_and(|p| !p[0].0.is_finite()) {
             continue;
         }
@@ -473,17 +486,23 @@ fn choose(
             let ratio = ratio.min(2.5);
             let fit = optimum::fitness(ratio, badness);
             let (prior, previous) = parents.map_or((choices[j].cost, 0), |p| p[fit]);
-            let mut cost = (10. + badness).powi(2) + prior;
+            // WEB section "Compute the demerits". Saturate the base
+            // square before adding break and consecutive-line costs.
+            let mut cost = (f64::from(settings.line) + badness).powi(2).min(1e8) + prior;
             if points[j].hyphenated {
-                cost += 50. * 50.;
+                cost += break_cost(if points[j].dash.is_some() {
+                    settings.hyphen
+                } else {
+                    settings.explicit_hyphen
+                });
                 if points[i].hyphenated {
-                    cost += 10_000.;
+                    cost += f64::from(settings.double_hyphen);
                 }
             } else if !hard && let Some(next) = metrics.get(points[j].end) {
                 cost += next.penalty;
             }
             if j == n && points[i].hyphenated {
-                cost += 5_000.;
+                cost += f64::from(settings.final_hyphen);
             }
             if !hard && b == a + 1 && slack > 0.5 * available {
                 cost += 1e8;
@@ -550,6 +569,7 @@ pub(in super::super) fn layout(
     width: u32,
     scale: f32,
     emergency_stretch: f32,
+    settings: LineSettings,
     microtype: super::super::book::Microtype,
     adjustments: &mut Vec<(f32, i8)>,
 ) -> Option<typeset::Paragraph> {
@@ -812,11 +832,11 @@ pub(in super::super) fn layout(
             use super::super::MathBreak::*;
             let w = f64::from(cut.space()) * unit / 1000.;
             let (stretch, shrink, cost) = match cut {
-                Relation(_) => (w, 0., 500.),
-                Binary(_) => (w * 0.5, w, 700.),
-                Wide(_) => (0., 0., 0.),
+                Relation(_) => (w, 0., settings.relation),
+                Binary(_) => (w * 0.5, w, settings.binary),
+                Wide(_) => (0., 0., 0),
             };
-            penalty = cost * cost;
+            penalty = break_cost(cost);
             SpaceBox {
                 width: w,
                 stretch,
@@ -1091,13 +1111,13 @@ pub(in super::super) fn layout(
             byte: piece.end,
             visible_byte: piece.visible,
             hard: piece.hard,
-            // An explicit hyphen already has ink, but a break there pays
-            // the same hyphen penalty as a word split by the dictionary.
+            // The printed mark is already present. An automatic split
+            // instead has a Dash carrying the width of the inserted ink.
             hyphenated: article
                 && (!any || japanese_text)
                 && !piece.hard
                 && piece.visible == piece.end
-                && p.text[..piece.end].ends_with('-'),
+                && p.text[..piece.end].ends_with(['-', '‐']),
             dash: None,
         });
     }
@@ -1125,6 +1145,7 @@ pub(in super::super) fn layout(
         tolerance,
         extra: 0.,
         overhang: 0.,
+        add_hyphens: false,
     };
     let justify = article && p.block.align == Alignment::Justify;
     let stretch = if tex_paragraph {
@@ -1134,7 +1155,8 @@ pub(in super::super) fn layout(
     };
     let extra = f64::from(stretch / scale);
     let passes = [
-        justify.then_some(ordinary(100.)),
+        (justify && settings.pretolerance >= 0)
+            .then_some(ordinary(f64::from(settings.pretolerance))),
         // With an explicit zero allowance the second pass is already
         // the final one. A small overfull word may be the last available
         // break before the next glyph makes the line unviable.
@@ -1144,10 +1166,12 @@ pub(in super::super) fn layout(
             } else {
                 0.
             },
-            ..ordinary(200.)
+            add_hyphens: settings.hyphen < 10_000,
+            ..ordinary(f64::from(settings.tolerance))
         }),
         (justify && (!any || japanese_text) && extra > 0.).then_some(Pass {
-            tolerance: 200.,
+            tolerance: f64::from(settings.tolerance),
+            add_hyphens: false,
             extra,
             overhang: if japanese_text {
                 quad * 0.5
@@ -1158,8 +1182,7 @@ pub(in super::super) fn layout(
         Some(ordinary(f64::INFINITY)),
     ];
     let choices = passes.into_iter().flatten().find_map(|pass| {
-        if pass.tolerance == 200.
-            && pass.extra == 0.
+        if pass.add_hyphens
             && (!any && (extra > 0. || tex_paragraph) || japanese_text)
             && checks > 0
         {
@@ -1184,6 +1207,7 @@ pub(in super::super) fn layout(
             correction,
             p,
             pass,
+            settings,
             &mut checks,
         )
     })?;

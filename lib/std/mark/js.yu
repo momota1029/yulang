@@ -143,6 +143,10 @@ my japanese family engine {
     parskip = 0.0, parindent = -1.0, stretch = 1.0, emergency_stretch = -1.0,
     hyphen_pages=false, broken_penalty = if hyphen_pages: 0 else: 10000,
     club_penalty=150, widow_penalty=150, display_widow_penalty=50,
+    pretolerance=100, tolerance=200, line_penalty=10,
+    hyphen_penalty=50, explicit_hyphen_penalty=50, relation_penalty=500,
+    binary_penalty=700, adjacent_demerits=10000, double_hyphen_demerits=10000,
+    final_hyphen_demerits=5000,
     captions = "class",
     left_head = "", right_head = "", left_foot = "", foot_links = "", head_rule = 0.0,
     head_size = "small", left_head_size = head_size, right_head_size = head_size,
@@ -256,6 +260,11 @@ my japanese family engine {
     my emergency = if emergency_stretch < 0.0: "" else if emergency_stretch > 14400.0: builtin::abort "invalid emergency stretch" else: " emergency="+emergency_stretch.show
     my policy = breaking(
         broken_penalty=broken_penalty, club_penalty=club_penalty, widow_penalty=widow_penalty,
+        pretolerance=pretolerance, tolerance=tolerance,
+        line_penalty=line_penalty, hyphen_penalty=hyphen_penalty,
+        explicit_hyphen_penalty=explicit_hyphen_penalty, relation_penalty=relation_penalty,
+        binary_penalty=binary_penalty, adjacent_demerits=adjacent_demerits,
+        double_hyphen_demerits=double_hyphen_demerits, final_hyphen_demerits=final_hyphen_demerits,
         display_widow_penalty=display_widow_penalty, "yumark"
     )
     my native = if editor_latex and (engine == "js" or engine == "lua") and scale == design size and sheet_width < 0.0 and sheet_height < 0.0:

@@ -534,6 +534,8 @@ amsart(margin=76.0, SETTINGmanuscript::get())
                 "microtype=true, ", "expansion=true, ", "protrusion=true, ", "",
                 "lmodern=true, microtype=true, ", "lmodern=true, ", "",
                 "club_penalty=0, widow_penalty=150, display_widow_penalty=10000, ", "",
+                "hyphen_penalty=10000, ", "", "pretolerance=-1, tolerance=600, ",
+                "double_hyphen_demerits=0, adjacent_demerits=0, ", "",
             ].iter().enumerate() {
                 let (view, pdf, hits) = render(&mut live, (i+1) as u64, setting);
                 let (fresh, expected, _) = render(&mut open(), 0, setting);
@@ -543,7 +545,7 @@ amsart(margin=76.0, SETTINGmanuscript::get())
                 if matches!(i, 0 | 1 | 5 | 13 | 14) {
                     assert!(hits > 0, "lost prepared lines for {setting}");
                 }
-                if i == 0 || i == 6 {
+                if i == 0 || i == 6 || i == 15 {
                     assert!(view["view"] != original["view"], "unchanged layout {setting}");
                 }
             }

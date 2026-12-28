@@ -469,6 +469,12 @@ pub(super) fn grid(fields: &str) -> Result<(u8, String), String> {
                 super::ParagraphPenalties::parse(field)?,
                 super::ParagraphPenalties::LATEX,
             );
+            if let Some(option) = values.next() {
+                let field = option
+                    .strip_prefix("linecosts=")
+                    .ok_or("invalid article grid")?;
+                super::line_settings(&mut paragraph, super::LineSettings::parse(field)?);
+            }
         }
     }
     if values.next().is_some() {

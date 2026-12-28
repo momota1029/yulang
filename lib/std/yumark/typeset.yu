@@ -2852,6 +2852,10 @@ pub breaking({
     line_breaks = "auto", page_breaks = "auto", hyphen_pages = false,
     broken_penalty = if hyphen_pages: 0 else: 10000,
     club_penalty=10000, widow_penalty=10000, display_widow_penalty=10000,
+    pretolerance=100, tolerance=200, line_penalty=10,
+    hyphen_penalty=50, explicit_hyphen_penalty=50, relation_penalty=500,
+    binary_penalty=700, adjacent_demerits=10000, double_hyphen_demerits=10000,
+    final_hyphen_demerits=5000,
     ragged_bottom = false, emergency_stretch = 0.0,
     lmodern = false, protrusion = false, expansion = false
 }, layout: str) =
@@ -2860,7 +2864,23 @@ pub breaking({
     if club_penalty < -9999 or club_penalty > 10000: builtin::abort "club_penalty outside -9999..10000"
     if widow_penalty < -9999 or widow_penalty > 10000: builtin::abort "widow_penalty outside -9999..10000"
     if display_widow_penalty < -9999 or display_widow_penalty > 10000: builtin::abort "display_widow_penalty outside -9999..10000"
-    my penalties = " penalties=" + club_penalty.show + "," + widow_penalty.show + "," + display_widow_penalty.show
+    // Only an internal print stream needs the complete tuple. Keep the
+    // ordinary stream unchanged for the class defaults.
+    if pretolerance < -1 or pretolerance > 10000: builtin::abort "pretolerance outside -1..10000"
+    if tolerance < 0 or tolerance > 10000: builtin::abort "tolerance outside 0..10000"
+    if line_penalty < -9999 or line_penalty > 10000: builtin::abort "line_penalty outside -9999..10000"
+    if hyphen_penalty < -9999 or hyphen_penalty > 10000: builtin::abort "hyphen_penalty outside -9999..10000"
+    if explicit_hyphen_penalty < -9999 or explicit_hyphen_penalty > 10000: builtin::abort "explicit_hyphen_penalty outside -9999..10000"
+    if relation_penalty < -9999 or relation_penalty > 10000: builtin::abort "relation_penalty outside -9999..10000"
+    if binary_penalty < -9999 or binary_penalty > 10000: builtin::abort "binary_penalty outside -9999..10000"
+    if adjacent_demerits < -100000000 or adjacent_demerits > 100000000: builtin::abort "adjacent_demerits outside -100000000..100000000"
+    if double_hyphen_demerits < -100000000 or double_hyphen_demerits > 100000000: builtin::abort "double_hyphen_demerits outside -100000000..100000000"
+    if final_hyphen_demerits < -100000000 or final_hyphen_demerits > 100000000: builtin::abort "final_hyphen_demerits outside -100000000..100000000"
+    my limits = pretolerance.show + "," + tolerance.show + "," + line_penalty.show + "," + hyphen_penalty.show
+    my cuts = explicit_hyphen_penalty.show + "," + relation_penalty.show + "," + binary_penalty.show + "," + adjacent_demerits.show
+    my consecutive = double_hyphen_demerits.show + "," + final_hyphen_demerits.show
+    my costs = if limits == "100,200,10,50" and cuts == "50,500,700,10000" and consecutive == "10000,5000": "" else: " linecosts=" + limits + "," + cuts + "," + consecutive
+    my penalties = " penalties=" + club_penalty.show + "," + widow_penalty.show + "," + display_widow_penalty.show + costs
     if emergency_stretch < 0.0 or emergency_stretch > 14400.0: builtin::abort "emergency_stretch outside 0..14400 em"
     my resolve(name: str) =
         if name == "auto": layout

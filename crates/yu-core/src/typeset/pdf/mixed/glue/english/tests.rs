@@ -177,6 +177,7 @@ fn discretionary_lines_keep_leading_stretch_after_a_glyphless_break() {
         &[],
         em,
         1000.,
+        true,
         &mut pieces,
         &mut slots,
         &mut 10,

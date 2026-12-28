@@ -114,6 +114,72 @@ impl ParagraphPenalties {
     }
 }
 
+/// Costs of the TeX paragraph search, independent of the page builder.
+/// The first pass excludes automatic hyphens. A negative pretolerance
+/// skips that pass. A break penalty of 10000 forbids its break.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineSettings {
+    pub pretolerance: i32,
+    pub tolerance: i32,
+    pub line: i32,
+    pub hyphen: i32,
+    pub explicit_hyphen: i32,
+    pub relation: i32,
+    pub binary: i32,
+    pub adjacent: i32,
+    pub double_hyphen: i32,
+    pub final_hyphen: i32,
+}
+
+impl Default for LineSettings {
+    fn default() -> Self {
+        Self::LATEX
+    }
+}
+
+impl LineSettings {
+    // latex.ltx, "parameters".
+    pub const LATEX: Self = Self {
+        pretolerance: 100,
+        tolerance: 200,
+        line: 10,
+        hyphen: 50,
+        explicit_hyphen: 50,
+        relation: 500,
+        binary: 700,
+        adjacent: 10_000,
+        double_hyphen: 10_000,
+        final_hyphen: 5_000,
+    };
+
+    pub fn parse(field: &str) -> Result<Self, &'static str> {
+        let mut fields = field.split(',');
+        let mut read = |range: std::ops::RangeInclusive<i32>| {
+            fields
+                .next()
+                .and_then(|n| n.parse().ok())
+                .filter(|n| range.contains(n))
+                .ok_or("invalid line break setting")
+        };
+        let settings = Self {
+            pretolerance: read(-1..=10_000)?,
+            tolerance: read(0..=10_000)?,
+            line: read(-9_999..=10_000)?,
+            hyphen: read(-9_999..=10_000)?,
+            explicit_hyphen: read(-9_999..=10_000)?,
+            relation: read(-9_999..=10_000)?,
+            binary: read(-9_999..=10_000)?,
+            adjacent: read(-100_000_000..=100_000_000)?,
+            double_hyphen: read(-100_000_000..=100_000_000)?,
+            final_hyphen: read(-100_000_000..=100_000_000)?,
+        };
+        if fields.next().is_some() {
+            return Err("extra line break setting");
+        }
+        Ok(settings)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BreakPolicy {
     pub lines: BreakAlgorithm,
@@ -123,6 +189,7 @@ pub struct BreakPolicy {
     pub broken_penalty: i32,
     /// None retains the document class's policy for older print streams.
     pub paragraphs: Option<ParagraphPenalties>,
+    pub line_settings: LineSettings,
     pub ragged_bottom: bool,
     /// Extra stretch available on the emergency line-breaking pass, in em.
     pub emergency_stretch: f32,
@@ -145,6 +212,7 @@ impl BreakPolicy {
         pages: BreakAlgorithm::Tex,
         broken_penalty: 10_000,
         paragraphs: None,
+        line_settings: LineSettings::LATEX,
         ragged_bottom: false,
         emergency_stretch: 0.,
         microtype: Microtype {

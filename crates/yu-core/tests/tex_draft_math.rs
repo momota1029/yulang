@@ -2042,6 +2042,62 @@ $$ x = y $$
 }
 
 #[test]
+fn paragraph_search_options_round_trip_only_the_overrides_in_each_class() {
+    let settings = "pretolerance=-1, tolerance=900, line_penalty=20, hyphen_penalty=10000,
+        explicit_hyphen_penalty=-5, relation_penalty=0, binary_penalty=1000,
+        adjacent_demerits=4000, double_hyphen_demerits=20000, final_hyphen_demerits=-10, ";
+    let prefix = "use std::mark::format::*\nuse std::mark::typeset::*\n";
+    for (imports, writer) in [
+        (
+            "use std::mark::ams::article::*",
+            "amsart(lmodern=true, microtype=true, ",
+        ),
+        ("use std::mark::article::*", "article(layout=\"tex\", "),
+        (
+            "use std::mark::*\nuse std::mark::js::*\nuse std::mark::print::*",
+            "jsarticle(",
+        ),
+        (
+            "use std::mark::*\nuse std::mark::js::*\nuse std::mark::print::*",
+            "ltjsarticle(",
+        ),
+    ] {
+        let output = |opts: &str| {
+            render_latex(&format!(
+                "{prefix}{imports}\n{writer}{opts}manuscript::get())\n...\n\nOne paragraph.\n"
+            ))
+        };
+        let custom = output(settings);
+        let plain = output("");
+        assert!(!custom.contains("linecosts="));
+        for cmd in [
+            r"\pretolerance=-1",
+            r"\tolerance=900",
+            r"\linepenalty=20",
+            r"\hyphenpenalty=10000",
+            r"\exhyphenpenalty=-5",
+            r"\relpenalty=0",
+            r"\binoppenalty=1000",
+            r"\adjdemerits=4000",
+            r"\doublehyphendemerits=20000",
+            r"\finalhyphendemerits=-10",
+        ] {
+            assert_eq!(
+                custom.lines().filter(|&line| line == cmd).count(),
+                1,
+                "{writer}: {cmd} in {custom}"
+            );
+            assert!(
+                !plain
+                    .lines()
+                    .any(|l| l.starts_with(cmd.split_once('=').unwrap().0)),
+                "{plain}"
+            );
+        }
+    }
+}
+
+#[test]
 fn document_break_settings_export_as_ordinary_class_parameters() {
     let ams = r#"use std::mark::format::*
 use std::mark::typeset::*

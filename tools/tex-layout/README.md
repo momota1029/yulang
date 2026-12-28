@@ -107,6 +107,42 @@ LaTeX への書き出しでは、出力先のクラスの初期値と異なる�
 `amsart(leading=15, indent=0, ragged_bottom=true, manuscript::get())` のように、
 変更した項目だけを指定できる。1 TeX pt は 1/72.27 インチ、1 PDF ポイント（bp）は 1/72 インチ。
 
+### 段落の改行を選ぶ
+
+文書設定には変更した値だけを書く。たとえば、英単語の自動分綴を止め、
+もともと書かれたハイフンでの改行を許す場合は次のように書く。
+
+```text
+amsart(hyphen_penalty=10000, emergency_stretch=2, manuscript::get())
+```
+
+TeX 式で両端をそろえるときは、まず自動分綴なしで段落全体を試す。
+収まらないときは辞書による分綴を加え、必要に応じて `emergency_stretch` を使う。
+最初の試行を省くには `pretolerance=-1`、分綴を使う前に広い語間を許すには
+`pretolerance=5000` と指定する。和文では禁則に従って候補を絞る。
+
+| Yumark | TeX | 初期値 | 範囲 | 役割 |
+| --- | --- | ---: | ---: | --- |
+| `pretolerance` | `\pretolerance` | 100 | -1〜10000 | 分綴なしの許容値。−1 で最初の試行を省略 |
+| `tolerance` | `\tolerance` | 200 | 0〜10000 | 分綴を含む試行での許容値 |
+| `line_penalty` | `\linepenalty` | 10 | -9999〜10000 | 各行で一定の加点 |
+| `hyphen_penalty` | `\hyphenpenalty` | 50 | -9999〜10000 | 辞書による自動分綴 |
+| `explicit_hyphen_penalty` | `\exhyphenpenalty` | 50 | -9999〜10000 | 複合語に書かれたハイフン直後の改行 |
+| `relation_penalty` | `\relpenalty` | 500 | -9999〜10000 | 文中数式の関係記号の直後 |
+| `binary_penalty` | `\binoppenalty` | 700 | -9999〜10000 | 文中数式の二項演算子の直後 |
+| `adjacent_demerits` | `\adjdemerits` | 10000 | -100000000〜100000000 | 隣り合う行の詰まり具合の大きな差 |
+| `double_hyphen_demerits` | `\doublehyphendemerits` | 10000 | -100000000〜100000000 | 連続する分綴 |
+| `final_hyphen_demerits` | `\finalhyphendemerits` | 5000 | -100000000〜100000000 | 段落の最終行にまたがる分綴 |
+
+各行では、語間の過不足を表す badness と `line_penalty` の和を二乗する。
+改行位置のペナルティは正ならその二乗を足し、負なら二乗を引く。10000 でその位置を禁止する。
+連続する行の評価に使う末尾3項目は、値をそのまま加える。
+Yumark 式の欧文にも、自動分綴と明示したハイフンでの改行を禁止する指定が効く。
+単語の途中でページだけを分けたくないときは、`broken_penalty` を使う。
+
+`amsart`、`article`、和文のクラス関数と `breaking` は同じ引数名を使う。
+LaTeX には上の初期値と異なる代入だけが出力される。
+
 ### 欧文の行端と字幅を調整する
 
 `amsart(lmodern=true, manuscript::get())` は本文の欧文に Latin Modern の

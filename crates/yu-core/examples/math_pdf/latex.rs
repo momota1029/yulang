@@ -27,7 +27,10 @@ use std::{
     fmt::Write,
     sync::Arc,
 };
-use yu_core::typeset::pdf::mixed::{English, SlideLine, book::ParagraphPenalties};
+use yu_core::typeset::pdf::mixed::{
+    English, SlideLine,
+    book::{LineSettings, ParagraphPenalties},
+};
 type Tex = Result<String, String>;
 pub(super) type Placed<'a> = (&'a str, &'a [SlideLine]);
 
@@ -44,6 +47,26 @@ fn paragraph_penalties(out: &mut String, p: ParagraphPenalties, default: Paragra
         ),
     ] {
         if value != initial {
+            writeln!(out, "\\{name}={value}").unwrap();
+        }
+    }
+}
+
+fn line_settings(out: &mut String, p: LineSettings) {
+    let d = LineSettings::LATEX;
+    for (name, value, default) in [
+        ("pretolerance", p.pretolerance, d.pretolerance),
+        ("tolerance", p.tolerance, d.tolerance),
+        ("linepenalty", p.line, d.line),
+        ("hyphenpenalty", p.hyphen, d.hyphen),
+        ("exhyphenpenalty", p.explicit_hyphen, d.explicit_hyphen),
+        ("relpenalty", p.relation, d.relation),
+        ("binoppenalty", p.binary, d.binary),
+        ("adjdemerits", p.adjacent, d.adjacent),
+        ("doublehyphendemerits", p.double_hyphen, d.double_hyphen),
+        ("finalhyphendemerits", p.final_hyphen, d.final_hyphen),
+    ] {
+        if value != default {
             writeln!(out, "\\{name}={value}").unwrap();
         }
     }

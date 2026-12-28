@@ -4,7 +4,6 @@ use super::Choice;
 
 const NORMAL: usize = 1;
 const CLASSES: usize = 4;
-const ADJACENT: f64 = 10_000.;
 
 pub(super) use super::super::super::tex_cost::badness;
 
@@ -47,11 +46,16 @@ impl Paths {
 
     // The four predecessor costs depend only on the start. All possible
     // line endings from here can share them.
-    pub(super) fn parents(&self, start: usize) -> [(f64, usize); CLASSES] {
+    pub(super) fn parents(&self, start: usize, adjacent: i32) -> [(f64, usize); CLASSES] {
         std::array::from_fn(|fit| {
             let mut best = (f64::INFINITY, NORMAL);
             for (k, link) in self.0[start].iter().enumerate() {
-                let cost = link.cost + if k.abs_diff(fit) > 1 { ADJACENT } else { 0. };
+                let cost = link.cost
+                    + if k.abs_diff(fit) > 1 {
+                        f64::from(adjacent)
+                    } else {
+                        0.
+                    };
                 if cost <= best.0 {
                     best = (cost, k);
                 }
@@ -144,6 +148,7 @@ mod tests {
             1.,
             0.,
             Default::default(),
+            Default::default(),
             &mut Vec::new(),
         )
         .unwrap();
@@ -207,7 +212,10 @@ mod tests {
                 },
             );
         }
-        assert_eq!(paths.parents(1)[NORMAL], (200., 0));
-        assert_eq!(paths.parents(1)[fitness(0.6, badness(0.6))], (300., NORMAL));
+        let loose = fitness(0.6, badness(0.6));
+        assert_eq!(paths.parents(1, 10_000)[NORMAL], (200., 0));
+        assert_eq!(paths.parents(1, 10_000)[loose], (300., NORMAL));
+        assert_eq!(paths.parents(1, 0)[loose], (200., 0));
+        assert_eq!(paths.parents(1, -100)[loose], (100., 0));
     }
 }
