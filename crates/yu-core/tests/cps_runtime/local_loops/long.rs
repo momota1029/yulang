@@ -197,3 +197,23 @@ go 40000"#;
         0,
     );
 }
+
+#[test]
+fn adjacent_branches_keep_the_comparison_and_its_negation_on_both_arms() {
+    let src = r#"my $a = false
+my $b = true
+my $count = 0
+for i in -17000..<18000:
+    my neg = i < 0
+    my nonneg = not neg
+    if nonneg:
+        &a = neg
+        &b = nonneg
+        &count = $count + 1
+    else:
+        &a = nonneg
+        &b = neg
+    if $a == $b: &count = $count - 3
+say: ($a, $b, $count)"#;
+    run(src, "(false, true, 18000)\n", 35000, 0);
+}

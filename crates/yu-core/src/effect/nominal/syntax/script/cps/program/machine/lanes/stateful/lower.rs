@@ -202,8 +202,16 @@ impl Builder<'_> {
             _ => return None,
         };
         let dst = self.slot()?;
-        self.plan.code.push(if t == Kind::Real {
-            Op::CompareReal(dst, op, a, b)
+        self.plan.code.push(if kind == Kind::Bit {
+            Op::Compare(Comparison {
+                dst,
+                kind: t,
+                op,
+                x: a,
+                y: b,
+                inverse: None,
+                skip: 0,
+            })
         } else {
             Op::Binary(dst, op, a, b)
         });
@@ -285,7 +293,15 @@ impl Builder<'_> {
                     if let Some(x) = self.known(&path, a) {
                         path.facts[(!x) as usize] |= 1 << out;
                     }
-                    self.plan.code.push(Op::Not(out, a));
+                    if let Some(Op::Compare(c)) = self.plan.code.last_mut()
+                        && c.skip == 0
+                        && c.inverse.is_none()
+                        && c.dst == a
+                    {
+                        c.inverse = Some(out);
+                    } else {
+                        self.plan.code.push(Op::Not(out, a));
+                    }
                     (dst, Name::Number(out, Kind::Bit))
                 }
                 // A conditional statement with no else builds an empty
@@ -299,13 +315,26 @@ impl Builder<'_> {
                         }
                         continue;
                     }
-                    let branch = self.plan.code.len();
-                    self.plan.code.push(Op::Stop);
+                    // Reserve a forward edge before lowering the first
+                    // child. It cannot absorb the child's first test.
+                    if let Some(Op::Compare(c)) = self.plan.code.last_mut()
+                        && c.skip == 0
+                        && c.inverse.unwrap_or(c.dst) == flag
+                    {
+                        c.skip = u16::MAX;
+                    } else {
+                        self.plan.code.push(Op::Stop);
+                    }
+                    let branch = self.plan.code.len() - 1;
                     let mut yes = path.clone();
                     yes.facts[1] |= 1 << flag;
                     self.path(pc, yes, depth + 1)?;
                     path.facts[0] |= 1 << flag;
-                    self.plan.code[branch] = Op::Unless(flag, self.plan.code.len() as u16);
+                    let skip = self.plan.code.len() as u16;
+                    match &mut self.plan.code[branch] {
+                        Op::Compare(c) => c.skip = skip,
+                        op => *op = Op::Unless(flag, skip),
+                    }
                     pc = target;
                     continue;
                 }

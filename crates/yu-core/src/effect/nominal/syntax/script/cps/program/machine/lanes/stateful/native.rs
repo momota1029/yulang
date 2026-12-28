@@ -198,6 +198,21 @@ fn compile<const TRACE: bool>(module: &mut JITModule, plan: &Plan) -> Option<Fun
 
 type Registers = [Option<Reg>; real::SLOTS];
 
+fn split(
+    f: &mut FunctionBuilder,
+    pending: &mut Vec<(usize, Block, Registers)>,
+    target: u16,
+    bit: Reg,
+    slots: Registers,
+) {
+    let yes = f.create_block();
+    let no = f.create_block();
+    let take = f.ins().icmp_imm_s(IntCC::NotEqual, bit, 0);
+    f.ins().brif(take, yes, &[], no, &[]);
+    pending.push((target as usize, no, slots));
+    f.switch_to_block(yes);
+}
+
 struct ColumnRegs {
     data: Reg,
     len: Reg,
@@ -241,26 +256,35 @@ impl Body<'_> {
                     slots[dst as usize] = Some(emit::divide(f, self.done, op, reg(x)?, reg(y)?));
                 }
                 Op::Not(dst, x) => slots[dst as usize] = Some(f.ins().bxor_imm_u(reg(x)?, 1)),
-                Op::CompareReal(dst, op, x, y) => {
-                    if !matches!(op, Arithmetic::Eq | Arithmetic::Less | Arithmetic::Greater) {
-                        return None;
+                Op::Compare(c) => {
+                    let (x, y) = (reg(c.x)?, reg(c.y)?);
+                    let mut bit = if c.kind == Kind::Real {
+                        if !matches!(
+                            c.op,
+                            Arithmetic::Eq | Arithmetic::Less | Arithmetic::Greater
+                        ) {
+                            return None;
+                        }
+                        let a = f.ins().bitcast(F64, MemFlagsData::new(), x);
+                        let b = f.ins().bitcast(F64, MemFlagsData::new(), y);
+                        emit::float(f, c.op, a, b, false)
+                    } else {
+                        emit::integer(f, self.done, c.op, x, y)?
+                    };
+                    slots[c.dst as usize] = Some(bit);
+                    if let Some(dst) = c.inverse {
+                        bit = f.ins().bxor_imm_u(bit, 1);
+                        slots[dst as usize] = Some(bit);
                     }
-                    let a = f.ins().bitcast(F64, MemFlagsData::new(), reg(x)?);
-                    let b = f.ins().bitcast(F64, MemFlagsData::new(), reg(y)?);
-                    slots[dst as usize] = Some(emit::float(f, op, a, b, false));
+                    if c.skip != 0 {
+                        split(f, &mut pending, c.skip, bit, slots);
+                    }
                 }
                 Op::Lookup(dst, id, i) => {
                     let at = self.checked(f, id, reg(i)?, false)?;
                     slots[dst as usize] = Some(f.ins().load(I64, MemFlagsData::new(), at, 0));
                 }
-                Op::Unless(c, target) => {
-                    let yes = f.create_block();
-                    let no = f.create_block();
-                    let take = f.ins().icmp_imm_s(IntCC::NotEqual, reg(c)?, 0);
-                    f.ins().brif(take, yes, &[], no, &[]);
-                    pending.push((target as usize, no, slots));
-                    f.switch_to_block(yes);
-                }
+                Op::Unless(c, target) => split(f, &mut pending, target, reg(c)?, slots),
                 Op::Commit(_) | Op::Stop => {
                     if let Op::Commit(i) = op {
                         self.commit(f, &slots, plan.exits.get(i as usize)?)?;

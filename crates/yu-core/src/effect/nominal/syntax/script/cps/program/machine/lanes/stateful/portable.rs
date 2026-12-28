@@ -17,16 +17,7 @@ pub(super) fn run<const TRACE: bool>(
             match op {
                 Op::Binary(dst, op, x, y) => {
                     let (a, b) = (bank[x as usize], bank[y as usize]);
-                    let value = match op {
-                        Arithmetic::Add => a.checked_add(b),
-                        Arithmetic::Sub => a.checked_sub(b),
-                        Arithmetic::Mul => a.checked_mul(b),
-                        Arithmetic::Eq => Some(i64::from(a == b)),
-                        Arithmetic::Less => Some(i64::from(a < b)),
-                        Arithmetic::Greater => Some(i64::from(a > b)),
-                        _ => None,
-                    };
-                    let Some(value) = value else {
+                    let Some(value) = super::super::portable::apply(Kind::Int, op, a, b) else {
                         return done;
                     };
                     bank[dst as usize] = value;
@@ -37,12 +28,21 @@ pub(super) fn run<const TRACE: bool>(
                     };
                     bank[dst as usize] = v;
                 }
-                Op::CompareReal(dst, op, x, y) => {
-                    let (a, b) = (bank[x as usize], bank[y as usize]);
-                    let Some(v) = super::super::portable::apply(Kind::Real, op, a, b) else {
+                Op::Compare(c) => {
+                    let (a, b) = (bank[c.x as usize], bank[c.y as usize]);
+                    let Some(mut bit) = super::super::portable::apply(c.kind, c.op, a, b) else {
                         return done;
                     };
-                    bank[dst as usize] = v;
+                    // ComparedBranch.branch: materialize both values
+                    // before branching, even if one is used only later.
+                    bank[c.dst as usize] = bit;
+                    if let Some(dst) = c.inverse {
+                        bit ^= 1;
+                        bank[dst as usize] = bit;
+                    }
+                    if c.skip != 0 && bit == 0 {
+                        pc = c.skip as usize;
+                    }
                 }
                 Op::Lookup(dst, which, i) => {
                     let Some(word) = memory[which as usize].get(bank[i as usize]) else {
