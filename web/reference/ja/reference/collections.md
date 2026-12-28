@@ -11,7 +11,7 @@
 `first`と`last`は先頭と末尾の要素を[`opt`](./errors.md)で返す。
 空のリストではどちらも`nil`になる。
 
-```yulang
+```yuami
 my xs = [10, 20, 30]
 my empty: list int = []
 say xs[1]
@@ -35,7 +35,7 @@ nil
 `a..b`は末尾の`b`を含み、`a..<b`は含まない。
 リストの中の`..xs`は、`xs`の要素を走査順にその位置へ挿入する。
 
-```yulang
+```yuami
 my days = 1..3
 my indices = 0..<3
 say [..days]
@@ -59,7 +59,7 @@ say [0, ..days, 4]
 空のときは`f`を呼ばずに`[]`を返す。
 範囲からも直接呼び出せる。
 
-```yulang
+```yuami
 my square x = x * x
 say: [3, 1, 3].map square
 say: (1..4).map square
@@ -78,7 +78,7 @@ say: (0..<0).map square
 `step`の第1引数はそれまでの結果、第2引数は今回の要素である。
 空のときは初期値をそのまま返す。
 
-```yulang
+```yuami
 my scores = [80, 45, 90]
 say: scores.fold 0: \total n -> total + n
 say: scores.fold []: \out n ->
@@ -100,7 +100,7 @@ say: scores.fold []: \out n ->
 比較関数は一貫した順序を与え、`a`が`b`に先行するときに`less a b`が真になるように書く。
 `get m key`は値があれば`just`で包み、なければ`nil`を返す。
 
-```yulang
+```yuami
 use std::data::map::*
 
 my less a b = a < b
@@ -129,7 +129,7 @@ nil
 `less a b`と`less b a`がともに偽なら同じと判定し、後から渡した要素を残す。
 `contains`は要素の有無、`size`は要素数を返す。
 
-```yulang
+```yuami
 use std::data::set::*
 
 my less a b = a < b
@@ -150,4 +150,4 @@ true
 集合から要素を取り除く`remove`は新しい集合を返し、元の集合を変えない。
 存在しない要素を指定した場合、返る集合の内容は元の集合と同じになる。
 
-[マップと集合の仕様](https://github.com/momota1029/yulang/blob/main/spec/08-errors-std.md)には、比較関数を呼ぶ順序も定められている。
+[マップと集合の仕様](https://github.com/momota1029/yuami/blob/main/spec/08-errors-std.md)には、比較関数を呼ぶ順序も定められている。

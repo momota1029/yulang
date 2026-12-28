@@ -7,7 +7,7 @@
 
 **Yumark の文書値**（2026-12-16、`07169ca90` で確認）。
 [文書の引用](yumark.md)は、`my doc = '[hello world]` と `my doc = '{hello world}` のどちらも
-`yulang check --types-full` で引用符の位置が `Syntax` になる。型の行引数や doc コメントとは入口が異なる。
+`yuami check --types-full` で引用符の位置が `Syntax` になる。型の行引数や doc コメントとは入口が異なる。
 実装時は本文の途中で一度改行し、次の行を `\eq;` だけにした例も検査する。
 現行の doc コメントを `syntax_guide_check --tree` で見ると `前` とその直後の行の `\eq;` が
 別々の `YmParagraph` になる。引用式では空行を一つ入れたときに初めて独立した数式になる。
@@ -42,8 +42,8 @@
 
 ## 意図的に残している未完了
 
-- `yulang` として選ばれた Yumark のコード fence の**本文**: 開き・info・境界だけを出し、本文のイベントは convergence gate まで延期（設計メモ §6）。
-- Yumark の埋め込み Yulang について、AST と direct CST の等価性の証明と gate 3・4 の完了認定は O6 まで延期（`2026-09-07-successor-t2a-yumark-evidence-timing-correction.md`）。
+- `yuami` または `yulang` として選ばれた Yumark のコード fence の**本文**: 開き・info・境界だけを出し、本文のイベントは convergence gate まで延期（設計メモ §6）。
+- Yumark の埋め込み Yuami について、AST と direct CST の等価性の証明と gate 3・4 の完了認定は O6 まで延期（`2026-09-07-successor-t2a-yumark-evidence-timing-correction.md`）。
 - 出力先を trait object（`SyntaxOutput`）にした影響の速度測定（gate 7）。
 
 ## 読めると確かめた形

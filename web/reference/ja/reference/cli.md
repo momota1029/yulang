@@ -1,16 +1,16 @@
 # コマンドライン
 
-`yulang run`でプログラムを実行し、`yulang check`で型を調べ、`yulang test`でテストを実行する。
-コマンド例は`yulang`をインストールした環境で、ファイルを保存したディレクトリから実行する。
+`yuami run`でプログラムを実行し、`yuami check`で型を調べ、`yuami test`でテストを実行する。
+コマンド例は`yuami`をインストールした環境で、ファイルを保存したディレクトリから実行する。
 引用符や`printf`の使い方は`sh`に従う。
 
 ## `run`でファイルや短い式を実行する
 
-`yulang run main.yu`は`main.yu`を実行する。
-`run`を省いた`yulang main.yu`も同じ動作をする。
+`yuami run main.yu`は`main.yu`を実行する。
+`run`を省いた`yuami main.yu`も同じ動作をする。
 次の例を`main.yu`に保存して実行すると、`say`が計算結果を1行出力する。
 
-```yulang
+```yuami
 my base = 3
 our label = "hello"
 pub twice(n: int) = n + n
@@ -26,8 +26,8 @@ say: twice base
 次の二つのコマンドはどちらも`42`を出力する。
 
 ```sh
-yulang run -e 'say: 40 + 2'
-printf '%s\n' 'say: 40 + 2' | yulang run -
+yuami run -e 'say: 40 + 2'
+printf '%s\n' 'say: 40 + 2' | yuami run -
 ```
 
 ## PDFの組版、ゲームの起動、WAVとMP4の出力
@@ -37,15 +37,15 @@ printf '%s\n' 'say: 40 + 2' | yulang run -
 
 | 目的 | コマンドの例 | 関数と実行環境 |
 | --- | --- | --- |
-| 論文を組版する | `yulang run -o paper.pdf paper.yu` | [`write_article`とフォント](./documents.md) |
-| 窓を開く | `yulang run game.yu` | [`game`と`window`機能](./games.md) |
-| 演奏を書き出す | `yulang wav song.yu -o song.wav` | [`write_audio`と`conduct`](./music.md) |
-| 編集しながら聴く | `yulang play song.yu --watch` | [`playback`機能](./music.md) |
-| 動画にする | `yulang movie film.yu -o film.mp4` | [`write_movie`と動画用ツール](./video.md) |
+| 論文を組版する | `yuami run -o paper.pdf paper.yu` | [`write_article`とフォント](./documents.md) |
+| 窓を開く | `yuami run game.yu` | [`game`と`window`機能](./games.md) |
+| 演奏を書き出す | `yuami wav song.yu -o song.wav` | [`write_audio`と`conduct`](./music.md) |
+| 編集しながら聴く | `yuami play song.yu --watch` | [`playback`機能](./music.md) |
+| 動画にする | `yuami movie film.yu -o film.mp4` | [`write_movie`と動画用ツール](./video.md) |
 
 ## `repl`で式を試し、`:type`で型を調べる
 
-端末で`yulang repl`を実行すると、対話モード（REPL）が始まる。
+端末で`yuami repl`を実行すると、対話モード（REPL）が始まる。
 `yu>`は入力を待つ印なので、その後ろだけを入力する。
 
 ```text
@@ -69,7 +69,7 @@ yu> :quit
 
 このプレビュー版では、入力のたびに前の定義も含めて先頭から実行し直し、新しい出力だけを表示する。
 エラーになった入力は残らない。
-実行環境はPlaygroundと同じなので、[ファイルを読む例](./library.md)は`yulang run`で試す。
+実行環境はPlaygroundと同じなので、[ファイルを読む例](./library.md)は`yuami run`で試す。
 
 ## `--print-roots`で式の値を見る
 
@@ -77,7 +77,7 @@ yu> :quit
 `--print-roots`を付けると、プログラムが出力した内容に続けて、最上位の式の結果を表示する。
 
 ```sh
-yulang run --print-roots -e '40 + 2'
+yuami run --print-roots -e '40 + 2'
 ```
 
 ```text
@@ -89,12 +89,12 @@ run roots [42]
 
 ## `check --types`と`--types-full`で公開型を調べる
 
-`yulang check main.yu`はプログラムを実行せずに検査する。
+`yuami check main.yu`はプログラムを実行せずに検査する。
 型を表示するには、ファイル名の前に`--types`を置く。
 `main.yu`に`our label = "hello"`と`pub twice(n: int) = n + n`を書いた場合、次の2行が出力される。
 
 ```sh
-yulang check --types main.yu
+yuami check --types main.yu
 ```
 
 ```text
@@ -107,16 +107,16 @@ twice: int -> int
 長い型の途中に`...`が入ったら、次のコマンドで省略前の型を読める。
 
 ```sh
-yulang check --types-full main.yu
+yuami check --types-full main.yu
 ```
 
 ## `--`の後にスクリプトの引数を渡す
 
-`yulang run ファイル名 -- 引数`の形で渡した引数を、`args::get()`は書いた順に`list str`として返す。
+`yuami run ファイル名 -- 引数`の形で渡した引数を、`args::get()`は書いた順に`list str`として返す。
 次の例を`args.yu`に保存する。
 引数なしで実行すると空の`list`を返す。
 
-```yulang
+```yuami
 say: args::get()
 ```
 
@@ -128,7 +128,7 @@ say: args::get()
 `--`より後の`--verbose`も、そのままスクリプトに届く。
 
 ```sh
-yulang run args.yu -- "red apple" --verbose
+yuami run args.yu -- "red apple" --verbose
 ```
 
 ```text
@@ -142,9 +142,9 @@ yulang run args.yu -- "red apple" --verbose
 `期待値 assert_eq 式`は式の結果と期待値を比較する。
 
 次の例を`prices.yu`に保存する。
-`yulang run prices.yu`はテストを飛ばし、`price 3`の結果を出力する。
+`yuami run prices.yu`はテストを飛ばし、`price 3`の結果を出力する。
 
-```yulang
+```yuami
 my price count = count * 120
 say: price 3
 
@@ -158,10 +158,10 @@ mod test prices:
 360
 ```
 
-`yulang test prices.yu`が実行するのは`empty`と`pair`の2件である。
+`yuami test prices.yu`が実行するのは`empty`と`pair`の2件である。
 
 ```sh
-yulang test prices.yu
+yuami test prices.yu
 ```
 
 ```text
@@ -174,12 +174,12 @@ test result: 2 passed; 0 failed
 
 ## 診断から原因を絞る
 
-実行時に型エラーが出たら、まず同じファイルに`yulang check`を使う。
+実行時に型エラーが出たら、まず同じファイルに`yuami check`を使う。
 出力やファイルの書き込みを繰り返さずに、診断が指す場所を調べられる。
 
 | 表示や症状 | 調べる箇所 |
 | --- | --- |
-| `usage: yulang` | `run`の入力をファイル、標準入力、`-e`のいずれか一つに絞る。スクリプトの引数の前に`--`を置く。 |
+| `usage: yuami` | `run`の入力をファイル、標準入力、`-e`のいずれか一つに絞る。スクリプトの引数の前に`--`を置く。 |
 | `Unknown("twice")` | `twice`の綴りと、[`use`で取り込んだ名前](./modules.md)を確認する。 |
 | `NonExhaustiveCase` | [`case`の分岐](./types.md)のうち、`if`のないものだけで入力のすべての形を覆えるか調べる。 |
 | `ModuleLoad(Conflict(...))` | [子モジュールの探索先](./modules.md)に同じ名前の候補が複数ないか調べる。 |

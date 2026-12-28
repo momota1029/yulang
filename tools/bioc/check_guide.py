@@ -29,14 +29,14 @@ def programs(guide, expected_by_name):
     probe += ["say: exported_row_means [[2.0,4.0],[5.0,7.0]]"]
     yield "public_api", "\n".join(probe) + "\n", "[3.0, 6.0]\n"
     print(f"{len(values)} functions and {len(types)} types/roles from {len(MODULES)} modules")
-    examples = r"```yulang\n(.*?)```(?:\s*```text\n(.*?)```)?"
+    examples = r"```(?:yuami|yulang)\n(.*?)```(?:\s*```text\n(.*?)```)?"
     for i, (src, expected) in enumerate(re.findall(examples, guide, re.DOTALL)):
         yield f"guide_{i:02}", src, expected or None
     for path in sorted(GUIDE.glob("*.yu")):
         source = path.read_text(encoding="utf-8")
         yield "example_" + path.stem, source, expected_by_name.pop(path.name, None)
 
-    # Playground runs the same Yulang drawing code as the CLI. The host
+    # Playground runs the same Yuami drawing code as the CLI. The host
     # PDF and HTML writers are exercised separately by check_figures.py.
     for label, article, figures, extra in [
         ("figures", MARK, ["scree", "scatter", "loading", "pairs", "tiles", "outline"],

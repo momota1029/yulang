@@ -5,7 +5,7 @@
 `find_knn` は同じ表の自分の行を除いて探す。
 `query_knn` は別の表の各点から元の表の全行を探す。
 
-```yulang
+```yuami
 use std::bioc::neighbors::*
 
 my sites = [[0.0],[1.0],[-1.0],[1.0],[4.0]]
@@ -39,7 +39,7 @@ say other.neighbor_hits.subject_counts
 `Neighbors` のメソッド `x.find_knn 2` と関数 `find_knn 2 x` は同じ計算をする。
 次の `x` は行列または `neighbor_index`、`q` は問い合わせ用行列である。
 
-| R の入口 | Yulang での呼び出し | 結果 |
+| R の入口 | Yuami での呼び出し | 結果 |
 | --- | --- | --- |
 | `buildIndex` | `sites.build_index` | 複数回使えるユークリッド距離の索引 |
 | `findKNN` | `x.find_knn k`、`x.find_knn_at k ids` | 全行または `ids` の各行に近い順に最大 k 件 |
@@ -60,7 +60,7 @@ say other.neighbor_hits.subject_counts
 `query_neighbors_each`、`count_query_neighbors_each` に、問い合わせ行と同じ長さの列を渡す。
 半径と距離関数の戻り値は有限の非負値で、半径 0 でも座標が同じ点を拾える。
 
-```yulang
+```yuami
 use std::bioc::neighbors::*
 use std::stats::distance::*
 
@@ -88,7 +88,7 @@ say: city.count_query_neighbors 2.0 [[3.0,2.0]]
 同じ正規化を行ってから木を作る。どちらも元の行番号を返し、同じ索引で
 上位 k 件、半径内の点、件数、相互近傍、近傍グラフを求められる。
 
-```yulang
+```yuami
 use std::bioc::neighbors::*
 
 my sites = [[-4.0],[-3.0],[-2.0],[-1.0],[0.0],[1.0],[2.0],[3.0],[4.0]]
@@ -129,7 +129,7 @@ say: idx.count_query_neighbors 0.5 q
 の近傍グラフを[圧縮列の隣接行列](sparse.md)で表す。行が出発点、列が到着点である。
 全地点の近傍を一度求めておくと、同じ順位表から重みだけを変えてグラフを作れる。
 
-```yulang
+```yuami
 use std::bioc::neighbors::*
 use std::bioc::graphs::*
 use std::bioc::sparse::*

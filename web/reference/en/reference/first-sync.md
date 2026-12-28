@@ -8,12 +8,12 @@ Move the first note to hear and see the difference.
 
 ## Name a performance with `mark`
 
-Start with the performance from [the bell example](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/echo.yu).
+Start with the performance from [the bell example](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/echo.yu).
 The English edition uses `"bell"` as the label and translates the two titles.
 Name the part with `mark` and play it twice with `sequence`.
-Save this example as `timing.yu` and run [`yulang run timing.yu`](./cli.md).
+Save this example as `timing.yu` and run [`yuami run timing.yu`](./cli.md).
 
-```yulang
+```yuami
 use std::mark::score::*
 use std::mark::performance::*
 
@@ -48,7 +48,7 @@ Both `\on("bell")` and `\hits("bell")` refer to the same label.
 The `\pop` inside `\on` displays “First” and “Second” at the start of the two sections.
 Inside `\hits`, `\ripple` and `\burst` start together at each attack.
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::score::*
 use std::mark::performance::*
 use std::mark::movie::*
@@ -83,7 +83,7 @@ A chord counts as one attack. Attacks with the same label in the same frame also
 Set up the [video export tools](./video.md) and run this command in the directory containing the manuscript.
 
 ```sh
-yulang movie echo.yu --score -o echo.mp4
+yuami movie echo.yu --score -o echo.mp4
 ```
 
 Play `echo.mp4`. The title changes to “Second” at two seconds.
@@ -106,12 +106,12 @@ This moves the first attack one cell earlier and sustains the note through its o
 Check the timing before rendering the new video.
 
 ```sh
-yulang movie echo.yu --plan -o moved.mp4
+yuami movie echo.yu --plan -o moved.mp4
 ```
 
 In `moved.movie/timing.json` only the first attack of each pass moves, to frames 0 and 60.
 The title and the first ripple now appear together.
 The other attacks stay in place and the clip still lasts 120 frames.
 
-In [the moving sound example](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/labels.yu), `\orb` uses the same curves as `pan` and `gain` to control a circle’s position and radius.
+In [the moving sound example](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/labels.yu), `\orb` uses the same curves as `pan` and `gain` to control a circle’s position and radius.
 Explore more examples in the [gallery](./gallery.md).

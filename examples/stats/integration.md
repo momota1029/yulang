@@ -6,7 +6,7 @@
 関数を直接積分した結果と比較する。`std::stats::methods` の `NumericalIntegration` によって、
 観測値の列、積分する関数、分布をそれぞれメソッドの受け手にできる。
 
-```yulang
+```yuami
 use std::stats::integration::*
 use std::stats::methods::*
 
@@ -28,7 +28,7 @@ say: square.integrate 0 8
 
 ### 関数の積分
 
-```yulang
+```yuami
 use std::stats::integration::*
 
 my f x = 1.0/(1.0+x*x)
@@ -59,7 +59,7 @@ say: integrate_breaks step [-1,1,4]
 
 ### 関数の期待値
 
-```yulang
+```yuami
 use std::stats::laws::*
 use std::stats::methods::*
 

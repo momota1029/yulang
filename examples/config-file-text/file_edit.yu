@@ -1,6 +1,6 @@
 -- Edit a todo file through the durable text-ref line-edit idiom.
 -- This writes a fresh scratch copy first, so reruns do not dirty the tracked sample.
--- Run: target/debug/yulang run examples/config-file-text/file_edit.yu
+-- Run: target/debug/yuami run examples/config-file-text/file_edit.yu
 
 use std::control::nondet::*
 use std::control::var::*

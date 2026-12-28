@@ -22,7 +22,7 @@
 - `any` は TypeScript の `unknown` と同じで、`any` 型の値は何にも使えない。TypeScript の `any`(型検査を抜ける穴)とは別物。
 - `never` は、`if` の片側が返らないときに効く。
 
-```yulang
+```yuami
 my x: int = if cond: 1 else: fail "oops"    // else 側は never なので int と合う
 ```
 
@@ -36,7 +36,7 @@ my x: int = if cond: 1 else: fail "oops"    // else 側は never なので int �
 
 型変数は `'a` と書き、注釈の中に直接出す。**型変数を先に宣言する引数リストは無い**。
 
-```yulang
+```yuami
 my id(x: 'a): 'a = x
 ```
 
@@ -44,7 +44,7 @@ my id(x: 'a): 'a = x
 
 ### 注釈を付ける 3 つの位置
 
-```yulang
+```yuami
 my x: int = 1                  // binding の注釈
 my f(x: int): int = x          // 引数と返り値の注釈
 ([] as list int)               // 式の途中は as
@@ -53,7 +53,7 @@ my f(x: int): int = x          // 引数と返り値の注釈
 - 式の途中の注釈には `as` を使う。`(e : T)` は colon application(`f: x`)と衝突するので使えない。
 - 型の注釈は pattern のどこにでも付けられる。lambda の引数、分割代入の各要素、`case` の arm の pattern も含む。
 
-```yulang
+```yuami
 \(x: int) -> x
 my (a: int, b: str) = p
 ```
@@ -62,7 +62,7 @@ my (a: int, b: str) = p
 
 値の型の注釈は、**公開される型**を決める。推論された型が注釈に収まることを検査して、公開型は注釈の型になる。戻り値の注釈で本体より狭くすれば、公開型から情報が減る。
 
-```yulang
+```yuami
 my f(): {x: int} = {x: 1, y: 2}     // 本体は {x: int, y: int}。公開型は () -> {x: int}
 my g(n: int) = n + 1                // 公開型は int -> int
 ```
@@ -72,7 +72,7 @@ effect の行は例外で、注釈は検査だけを行い、行の変数を束�
 
 ## record
 
-```yulang
+```yuami
 { x: 3, y: 4 }
 { ..base, x: 3 }          // spread
 ```
@@ -80,7 +80,7 @@ effect の行は例外で、注釈は検査だけを行い、行の変数を束�
 - field は `.field` で読む。
 - spread で field が重複したら、**前に書いたほうが勝つ**(JS とは逆)。デフォルト値を後ろに置く形で書ける。
 
-```yulang
+```yuami
 my base = { x: 1, y: 2 }
 { x: 3, ..base }          // { x: 3, y: 2 }
 { ..base, x: 3 }          // { x: 1, y: 2 }
@@ -88,7 +88,7 @@ my base = { x: 1, y: 2 }
 
 - **record は幅の部分型付けを持つ**。余分な field を持つ record は、少ない field の型として使える。
 
-```yulang
+```yuami
 my get_x(r: {x: int}) = r.x
 get_x { x: 1, y: 2 }       // OK: y が余分でも渡せる
 ```
@@ -100,7 +100,7 @@ get_x { x: 1, y: 2 }       // OK: y が余分でも渡せる
 
 ## `struct`
 
-```yulang
+```yuami
 struct point { x: int, y: int }
 point { x: 3, y: 4 }
 
@@ -116,7 +116,7 @@ struct pair 'a 'b { fst: 'a, snd: 'b }    // 型引数
 - 位置の field(tuple struct)と名前の field(record struct)は、混在させない。
 - tuple と tuple struct の中身は、`.0`、`.1` で取り出せる。
 
-```yulang
+```yuami
 struct user_id(int)
 my id = user_id(7)
 id.0               // 7
@@ -125,7 +125,7 @@ id.0               // 7
 
 ### `with:` で method を足す
 
-```yulang
+```yuami
 struct point { x: int, y: int } with:
     our p.norm2 = p.x * p.x + p.y * p.y
 ```
@@ -134,7 +134,7 @@ struct point { x: int, y: int } with:
 
 同じ値から複数の field を取り出す略記。
 
-```yulang
+```yuami
 value.(x, y(4))          // (value.x, value.y(4)) という tuple
 value.{ first: x }       // {first: value.x} という record
 ```
@@ -143,7 +143,7 @@ value.{ first: x }       // {first: value.x} という record
 
 ## `enum`
 
-```yulang
+```yuami
 enum opt 'a = nil | just 'a
 
 enum event:
@@ -155,7 +155,7 @@ enum event:
 - variant の payload には、位置の型と record の両方が書ける。
 - **複数の payload を持つ variant の constructor は、カリー化された関数**。部分適用ができ、値としても取り出せる。
 
-```yulang
+```yuami
 enum tree 'a:
     leaf
     node 'a (tree 'a) (tree 'a)
@@ -170,7 +170,7 @@ my f = tree::node 1            // 部分適用。残りの 2 つを取る関数
 
 `:name payload` の pattern に対応する型で、閉じた tag の集合を表す。綴りは 2 つあり、同じ意味。
 
-```yulang
+```yuami
 my f(x: :{ready, some int}) = ...         // { } に tag を並べる形
 my g(x: :ready | :some int) = ...         // tag ごとに : を付けて | でつなぐ形
 ```
@@ -182,11 +182,11 @@ variant の「残り」は推論される。行の変数 `'r` は、利用者が
 
 `type` の宣言には 2 つの形がある。
 
-```yulang
+```yuami
 type meters = int                        // alias: meters は int の別名
 ```
 
-```yulang
+```yuami
 type list 'a                             // 名前だけの nominal 型
 type ref 'e 'a with:                     // companion を伴う nominal 型
     struct self:
@@ -203,7 +203,7 @@ type ref 'e 'a with:                     // companion を伴う nominal 型
 
 binding の右辺が**構文上の値**であるときだけ、型を一般化する。関数値には多相の型が付く。
 
-```yulang
+```yuami
 my id = \x -> x
 (id 1, id "text")           // OK: id は多相
 
@@ -214,7 +214,7 @@ my id2 = (\f -> f) (\x -> x)   // 右辺が計算: 一般化しない(単相)
 
 再帰する binding の集まり(SCC)の中では、型は単相で連立して解く。**全ての引数と戻り値の型が書かれた** binding だけは、注釈のスキームを仮定でき、再帰呼び出しのたびに型変数を別の型で使える(多相再帰)。
 
-```yulang
+```yuami
 my depth(x: 'a, n: int): int =
     if n == 0: 1
     else: depth((x, x), n - 1) + 1        // 注釈があるので 'a を変えて呼べる
@@ -224,7 +224,7 @@ my depth(x: 'a, n: int): int =
 
 ### 値の cycle
 
-```yulang
+```yuami
 my make x = x
 my a = make b
 my b = make a              // エラー: 再帰する component の中で、計算を取得している

@@ -1,7 +1,7 @@
 # 音楽の譜面と演奏
 
 `std::mark::score`で音の高さや長さを決め、`std::mark::performance`で各声部を組み合わせる。
-譜面の検査には`yulang run`、WAVへの書き出しには`yulang wav`、直接再生には`yulang play`を使う。
+譜面の検査には`yuami run`、WAVへの書き出しには`yuami wav`、直接再生には`yuami play`を使う。
 譜面を調べるだけなら、スピーカーや動画用のツールは要らない。
 
 [入門「一つの和音で音色を聴き比べる」](./first-music.md)では、同じ譜面を二つの音色で鳴らす。
@@ -13,7 +13,7 @@
 
 `read_score("…")`の[丸括弧](./functions.md)を付けると、調律や基準音には既定値を使える。
 
-```yulang
+```yuami
 use std::mark::score::*
 
 my part = read_score("0,4,7 - | . .")
@@ -49,7 +49,7 @@ nil
 `pause 1`で1マス休み、`phrase`で手持ちの譜面を和音や調律ごと差し込む。
 `note`と`pause`の長さには正の整数を指定する。
 
-```yulang
+```yuami
 use std::mark::music::*
 use std::mark::score::*
 
@@ -76,7 +76,7 @@ say: fold_music 0 count: exercise()
 `fold_music`は休符を含む3回の呼び出しごとに`count`へそれまでの合計と今回の譜面を渡す。
 この例では`exercise()`を2回実行する。一度の演奏を使い回すには`part`を保存しておこう。
 
-[`garden.yu`](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/garden.yu)は同じ演奏を譜面と花の絵に変える。
+[`garden.yu`](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/garden.yu)は同じ演奏を譜面と花の絵に変える。
 音の出る瞬間に絵を動かす例は[ベルと波紋の入門](./first-sync.md)にある。
 
 ## `track`、`parallel`、`sequence`で演奏を組む
@@ -85,7 +85,7 @@ say: fold_music 0 count: exercise()
 `parallel`は同時に始めて最長の声部が終わるまで待つ。
 `sequence`は前の演奏が終わったところで次の演奏を始める。
 
-```yulang
+```yuami
 use std::mark::score::*
 use std::mark::performance::*
 
@@ -110,12 +110,12 @@ true
 したがって同時なら4拍で8マス、順番なら6拍で12マスになる。
 `parts together`では短い声部の末尾も休符でそろう。
 
-## `yulang wav`でWAVに書き出す
+## `yuami wav`でWAVに書き出す
 
 次の原稿を`song.yu`に保存する。`write_audio`で毎分の拍数を指定し、`conduct`で演奏を出力する。
 `gain`は音量、`pan`は左右の定位で、`0`は中央になる。
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::score::*
 use std::mark::performance::*
 use std::mark::movie::*
@@ -127,7 +127,7 @@ conduct song
 ```
 
 ```sh
-yulang wav song.yu -o song.wav
+yuami wav song.yu -o song.wav
 ```
 
 毎分120拍で2拍なので、末尾の休符を含めて1秒になる。
@@ -137,7 +137,7 @@ yulang wav song.yu -o song.wav
 
 ## `gain`、`pan`、`tempo`を拍に合わせて変える
 
-[「Breeze」の作例](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/breeze.yu)では、音量が上がって下がる間に音の位置が左から右へ移る。
+[「Breeze」の作例](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/breeze.yu)では、音量が上がって下がる間に音の位置が左から右へ移る。
 音量には`gain`（0～200）、定位には`pan`（−100～100）、毎分の拍数には`tempo`（1～600）を使う。
 
 `ramp 8 80 140`は8拍かけて80から140まで直線的に変化する。
@@ -148,16 +148,16 @@ yulang wav song.yu -o song.wav
 `parallel`の入力のうち、テンポを指定できるのは一つだけである。
 別々の音量で重ねるには、各声部に`gain`をかけてから`parallel`に渡す。
 
-## `yulang play --watch`で編集しながら聴く
+## `yuami play --watch`で編集しながら聴く
 
 直接再生には`playback`機能が必要になる。[ゲーム](./games.md)用の`window`機能にも含まれる。
 Linuxではビルド時にALSAの開発ファイルと`pkg-config`、再生時に既定の音声出力が必要になる。
-リポジトリのルートで次のコマンドを実行すると、[演奏の作例](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/band.yu)を検査してから繰り返し再生できる。
+リポジトリのルートで次のコマンドを実行すると、[演奏の作例](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/band.yu)を検査してから繰り返し再生できる。
 
 ```sh
-cargo build --locked -p yu-core --features playback --bin yulang
-target/debug/yulang test examples/yumark_movie/band.yu
-target/debug/yulang play examples/yumark_movie/band.yu --watch
+cargo build --locked -p yu-core --features playback --bin yuami
+target/debug/yuami test examples/yumark_movie/band.yu
+target/debug/yuami play examples/yumark_movie/band.yu --watch
 ```
 
 `--watch`を省くと1回だけ再生する。
@@ -170,10 +170,10 @@ target/debug/yulang play examples/yumark_movie/band.yu --watch
 
 | 目的 | 関数と作例 |
 | --- | --- |
-| 伸ばした音の音色を変える | [`morph`](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/morph.yu)は二つの音色の混合比を指定した拍数で変える。 |
-| 調律を変えて聴き比べる | [`retune`と`adaptive`](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/retune.yu)には、それぞれ元の12平均律の譜面を渡す。 |
-| 鳴っている音を図に示す | [`piano_roll`と`perform`](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/score_view.yu)に同じ譜面を渡す。 |
+| 伸ばした音の音色を変える | [`morph`](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/morph.yu)は二つの音色の混合比を指定した拍数で変える。 |
+| 調律を変えて聴き比べる | [`retune`と`adaptive`](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/retune.yu)には、それぞれ元の12平均律の譜面を渡す。 |
+| 鳴っている音を図に示す | [`piano_roll`と`perform`](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/score_view.yu)に同じ譜面を渡す。 |
 
-台詞や外部音源を含む原稿は[動画](./video.md)の手順で`yulang movie --score`を使う。
+台詞や外部音源を含む原稿は[動画](./video.md)の手順で`yuami movie --score`を使う。
 `score.wav`には合成した演奏が入り、`mix.wav`には台詞や効果音も入る。
-[譜面と音色の詳しい作例](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/score.md)で分割数や音色の設定を調べられる。
+[譜面と音色の詳しい作例](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/score.md)で分割数や音色の設定を調べられる。

@@ -5,7 +5,7 @@
 `m.row_diffs 2` と `row_diffs 2 m` は同じ結果を返す。
 独自の `MatrixSource` は `as_delayed` で遅延行列にして渡す。
 
-```yulang
+```yuami
 use std::bioc::series::*
 my x = [[1.0,3.0,2.0,0.0],[2.0,1.0,2.0,4.0]]
 say: x.row_cumsums
@@ -49,7 +49,7 @@ say: x.row_set_means [[0,1],[1,3],[0,0,1,1]]
 平方数の列で、2 つ先の値との差は 4、8、12 と増える。
 隣接差分を 2 回取ると 2、2、2 なので、2 階差分の標準偏差は 0 になる。
 
-```yulang
+```yuami
 use std::bioc::series::*
 use std::bioc::sparse::*
 my x = [[0.0,1.0,4.0,9.0,16.0]]
@@ -95,7 +95,7 @@ say: (m.sparse_row_diffs 2).col_ptr
 
 ## 値ごとの個数と指定した位置の平均
 
-```yulang
+```yuami
 use std::bioc::series::*
 use std::bioc::delayed::*
 my m = delayed 3 4: \i j -> 10.0*i+j

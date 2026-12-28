@@ -1,6 +1,6 @@
 # Yumarkで文書を組む
 
-Yumarkは、Yulangの計算結果を本文や数式、図と一緒に組むための記法である。
+Yumarkは、Yuamiの計算結果を本文や数式、図と一緒に組むための記法である。
 一つの`.yu`ファイルに出力の手順と原稿を書き、HTMLやPDFを作れる。
 
 [入門「灯台までの自転車旅」](./first-document.md)では、距離の合計と棒グラフを1枚のPDFにまとめる。
@@ -10,10 +10,10 @@ Yumarkは、Yulangの計算結果を本文や数式、図と一緒に組むた�
 
 字下げせずに`...`だけを書いた行の後から、ファイルの末尾までが原稿になる。
 `manuscript::get()`で原稿を取り出し、`.render`で選んだ形式に描画する。
-次の例は`main.yu`に保存し、[`yulang run main.yu`](./cli.md)で実行できる。
+次の例は`main.yu`に保存し、[`yuami run main.yu`](./cli.md)で実行できる。
 HTMLを標準出力に書くので、組版用のフォントは要らない。
 
-```yulang
+```yuami
 use std::mark::format::*
 use std::mark::html::*
 
@@ -33,7 +33,7 @@ say: (html {tag:0,}).render manuscript::get()
 
 本文の`\count(3)`が関数`count`を呼ぶ。
 空行で分けた二つの段落はそれぞれ`<p>`で囲まれ、本文の`<`は`&lt;`になる。
-`yulang run main.yu > note.html`と書けば、このHTMLをファイルに保存できる。
+`yuami run main.yu > note.html`と書けば、このHTMLをファイルに保存できる。
 
 出力の手順は`...`より前に置く。
 原稿を取得しただけでは何も出力されず、本文で再び`...`と書いてもコードには戻らない。
@@ -45,7 +45,7 @@ say: (html {tag:0,}).render manuscript::get()
 どちらも**文書値**であり、描画先を引数に取る関数として使える。
 埋め込んだ式は、文書値を作った後、描画するたびに評価する。
 
-```yulang
+```yuami
 use std::mark::format::*
 use std::mark::html::*
 
@@ -72,9 +72,9 @@ say: label web
 計算を一度で済ませるには、文書を作る前に`my result = answer()`で値を求め、本文に`\result;`と書く。
 `;`は後ろの文字を名前から切り離す。
 
-`\f(x)`はYulangの引数、`\f[題]`は行内文書、`\f{本文}`はブロック文書を`f`に渡す。
+`\f(x)`はYuamiの引数、`\f[題]`は行内文書、`\f{本文}`はブロック文書を`f`に渡す。
 `\f (x)`と空白を挟むと`(x)`が本文に残る。
-引数の組み合わせは[Yumarkの仕様](https://github.com/momota1029/yulang/blob/main/spec/yumark.md)を参照。
+引数の組み合わせは[Yumarkの仕様](https://github.com/momota1029/yuami/blob/main/spec/yumark.md)を参照。
 
 ## `write_article`で数式と`drawing`の図を組む
 
@@ -82,7 +82,7 @@ say: label web
 手元でPDFを作る場合は、同じ内容を`dots.yu`に保存する。
 `n`を3から4に変えると、本文の点の数が9から16に変わり、図も縦横4個ずつになる。
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::format::*
 use std::mark::article::*
 use std::mark::drawing::*
@@ -117,26 +117,26 @@ $$ N = n^2 $$
 1000が本文の文字の大きさを表す1 emに相当するので、この図は縦横8 emである。
 `\dots;`は空行で区切った段落に一つだけ置く。
 同じ段落に句点を足すと行内に描く処理が必要になる。
-曲線や矢印の描き方は[作図の例](https://github.com/momota1029/yulang/tree/main/examples/yumark_graphics)にある。
+曲線や矢印の描き方は[作図の例](https://github.com/momota1029/yuami/tree/main/examples/yumark_graphics)にある。
 
-## プレビューと`yulang run -o`でPDFを作る
+## プレビューと`yuami run -o`でPDFを作る
 
 ブラウザーでは「紙面編集」をオンにすると、組み上がった紙面に直接書き込める。
 「PDF」を選ぶと現在の原稿を書き出せる。
 
-手元ではPDF出力に対応した`yulang`と組版用のフォントを使う。
-ソースからビルドする場合は、リポジトリのルートで`cargo build --locked -p yu-core --features syntax,pdf --bin yulang`を実行し、`target/debug/yulang`を使う。
+手元ではPDF出力に対応した`yuami`と組版用のフォントを使う。
+ソースからビルドする場合は、リポジトリのルートで`cargo build --locked -p yu-core --features syntax,pdf --bin yuami`を実行し、`target/debug/yuami`を使う。
 `dots.yu`を保存したディレクトリで、次のどちらかを実行する。
 
 ```sh
-yulang run dots.yu
-yulang run dots.yu -o paper.pdf
+yuami run dots.yu
+yuami run dots.yu -o paper.pdf
 ```
 
 `write_article`は、1行目なら原稿の隣に`dots.pdf`を、2行目なら作業ディレクトリに`paper.pdf`を作る。
 `--`の後に書いた`-o`はスクリプトの引数になる。
 
-フォント同梱版の`yulang-with-fonts`では、`bin`と`share`を一緒に展開する。
+フォント同梱版の`yuami-with-fonts`では、`bin`と`share`を一緒に展開する。
 自分で指定する場合は、次の3ファイルを置いたディレクトリを環境変数`YUMARK_FONTS`に設定する。
 
 - `latinmodern-math.otf`
@@ -153,9 +153,9 @@ yulang run dots.yu -o paper.pdf
 
 | 目的 | `std::mark::format::*`と一緒に読み込むモジュール | 出力の呼び出し |
 | --- | --- | --- |
-| [研究ノート](https://github.com/momota1029/yulang/blob/main/examples/yumark_notes/quickstart.yu) | `std::mark::notes::*` | `write_notes {} manuscript::get()` |
-| [編集できるLaTeX](https://github.com/momota1029/yulang/blob/main/examples/yumark_latex/main.yu) | `std::mark::latex::*` | `write_latex manuscript::get()` |
-| [発表スライド](https://github.com/momota1029/yulang/blob/main/examples/yumark_slides/main.yu) | `std::mark::slides::*` | `write_presentation manuscript::get()` |
+| [研究ノート](https://github.com/momota1029/yuami/blob/main/examples/yumark_notes/quickstart.yu) | `std::mark::notes::*` | `write_notes {} manuscript::get()` |
+| [編集できるLaTeX](https://github.com/momota1029/yuami/blob/main/examples/yumark_latex/main.yu) | `std::mark::latex::*` | `write_latex manuscript::get()` |
+| [発表スライド](https://github.com/momota1029/yuami/blob/main/examples/yumark_slides/main.yu) | `std::mark::slides::*` | `write_presentation manuscript::get()` |
 
 スライドでは`\slide[題]{本文}`一つが1枚に対応する。
 `write_presentation`は出力先の拡張子で形式を選ぶ。

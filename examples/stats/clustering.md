@@ -2,7 +2,7 @@
 
 [実行例](clustering.yu) ・ [統計ガイド](README.md)
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my rows = [[0,1],[1,2],[8,7],[2,3],[5,8],[0,7]]
@@ -40,7 +40,7 @@ say: labels.adjusted_rand_score fit.labels
 両方の成分が 0 ならその項は 0。数値行列には有限の値を使い、列数を揃える。
 `with_metric`、`indexed_distances` と `precomputed` は `distance_space` を返す。
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::distance::*
 
@@ -64,7 +64,7 @@ say: rows.distances_to euclidean [[1,1],[5,4]]
 `distance` で問い合わせるときに 0 ≤ i < j < n の順で呼び、距離が有限で非負かを調べる。
 対角は f を呼ばずに 0 を返す。各組では同じ距離を返す関数を使う。
 
-```yulang
+```yuami
 use std::stats::distance::*
 use std::stats::methods::*
 use std::stats::ordination::*
@@ -90,7 +90,7 @@ say: euclidean xy[0] xy[1]
 `pair` は添字を 2 個並べた `list int` で、ライブラリからは 0 ≤ i < j < point_count
 のときに `[i,j]` を渡す。対称で有限かつ非負の距離を仮定する。
 
-```yulang
+```yuami
 use std::stats::distance::*
 use std::stats::methods::*
 
@@ -144,7 +144,7 @@ Ward 法にはユークリッド距離を使う。自作の距離や距離表が
 新しい群の方が近い点があれば、二つの平均距離の差が大きい順に 1 点ずつ移し、そのたびに平均を更新する。
 各点の計算で自分までの距離は除く。同点なら元の行番号が小さい点を優先する。
 
-```yulang
+```yuami
 use std::stats::cluster::*
 use std::stats::methods::*
 

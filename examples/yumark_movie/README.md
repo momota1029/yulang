@@ -4,15 +4,15 @@
 
 同じ数列が、画面では点の列になり、耳には旋律として届く。動画の 4 秒目から、音が鳴るたびに次の点へ移る黄色い丸を追ってみよう。原稿の冒頭で `motif` の数字を一つ変えると、点の高さと音の高さが一緒に変わる。
 
-[曲だけを書く](score.md#曲だけを書く)ときは、ネイティブ版の Yulang があればよい。
-`yulang wav examples/yumark_movie/audio.yu -o audio.wav` で[コード進行と自作の音色](audio.yu)を 8 秒の WAV にできる。
+[曲だけを書く](score.md#曲だけを書く)ときは、ネイティブ版の Yuami があればよい。
+`yuami wav examples/yumark_movie/audio.yu -o audio.wav` で[コード進行と自作の音色](audio.yu)を 8 秒の WAV にできる。
 
 [演奏を組み立てて聴く](score.md#演奏を組み立てて聴く)では、[4 パートの曲](band.yu)を
-`yulang play examples/yumark_movie/band.yu --watch` で繰り返し、保存しながら作曲する。
+`yuami play examples/yumark_movie/band.yu --watch` で繰り返し、保存しながら作曲する。
 
 | 見る・聴く | 長さ | 原稿 |
 |---|---:|---|
-| [Yulang と Yumark の解説動画](previews/paperbeat.mp4?raw=true) | 44 秒 | [paperbeat.yu](paperbeat.yu) |
+| [Yuami と Yumark の解説動画](previews/paperbeat.mp4?raw=true) | 44 秒 | [paperbeat.yu](paperbeat.yu) |
 | [音のかがみ](previews/mirror.mp4?raw=true) | 13 秒 | [mirror.yu](mirror.yu) |
 | [8音のからくり](previews/clockwork.mp4?raw=true) | 32 秒 | [clockwork.yu](clockwork.yu) |
 | [3 声の輪唱](previews/canon.mp4?raw=true) | 6 秒 | [canon.yu](canon.yu) |
@@ -81,16 +81,16 @@ write_movie(bpm=120, manuscript::get())
 [音のかがみ](mirror.yu)では、8 音の旋律を上下反転し、元の旋律と重ねて聴く。
 [8音のからくり](clockwork.yu)では、同じ旋律を逆から弾き、音の長さを変え、最後に 3 声の輪唱を作る。
 [輪唱だけの短い原稿](canon.yu)で `canon 3 2 theme` の 2 を 1 にすると、各声部が 1 拍ずつ遅れて入る。
-[音符を並べ、絵を動かす](score.md)では、Yulang で譜面を作り、調律した音を図にも使う。曲だけの WAV 出力、話者の立ち絵の差し替えも扱う。
+[音符を並べ、絵を動かす](score.md)では、Yuami で譜面を作り、調律した音を図にも使う。曲だけの WAV 出力、話者の立ち絵の差し替えも扱う。
 
 ## 最初の書き出し
 
-リポジトリのルートで実行する。原稿は通常の Yulang プログラムとして実行される。信頼できるファイルを使う。
+リポジトリのルートで実行する。原稿は通常の Yuami プログラムとして実行される。信頼できるファイルを使う。
 
 ~~~sh
-cargo build --locked -p yu-core --features syntax,pdf --bin yulang
+cargo build --locked -p yu-core --features syntax,pdf --bin yuami
 export YUMARK_FONTS="$HOME/.yulang/share/yulang/fonts"
-target/debug/yulang -o board.pdf examples/yumark_movie/first.yu
+target/debug/yuami -o board.pdf examples/yumark_movie/first.yu
 ~~~
 
 書体は [PDF の出力に使うもの](../../README.ja.md#yumark-原稿を-pdf-に組む)を指定する。通常の実行では紙面を PDF に、編集指示を標準出力に書く。ここまでは Python も音声モデルも不要。
@@ -100,8 +100,8 @@ target/debug/yulang -o board.pdf examples/yumark_movie/first.yu
 ~~~sh
 export YUMARK_MOVIE_HOME="$HOME/.local/share/yumark-movie"
 bash tools/yumark_movie/setup-voicevox.sh "$YUMARK_MOVIE_HOME"
-target/debug/yulang movie examples/yumark_movie/paperbeat.yu --score -o paperbeat.mp4
-target/debug/yulang movie examples/yumark_movie/portraits.yu -o portraits.mp4
+target/debug/yuami movie examples/yumark_movie/paperbeat.yu --score -o paperbeat.mp4
+target/debug/yuami movie examples/yumark_movie/portraits.yu -o portraits.mp4
 ~~~
 
 台詞のない作例には VOICEVOX が不要。上記の専用環境を使わない場合は、次のように動画用の Python だけを用意できる。Cairo、Poppler、FFmpeg と書体は別途用意する。
@@ -110,17 +110,17 @@ target/debug/yulang movie examples/yumark_movie/portraits.yu -o portraits.mp4
 python3 -m venv "$HOME/.local/share/yumark-instrumental"
 export YUMARK_MOVIE_PYTHON="$HOME/.local/share/yumark-instrumental/bin/python"
 "$YUMARK_MOVIE_PYTHON" -m pip install 'numpy>=2,<3' 'pillow>=11,<14' 'cairocffi==1.7.1'
-target/debug/yulang movie examples/yumark_movie/third.yu -o third.mp4
-target/debug/yulang movie examples/yumark_movie/score_view.yu --score -o score_view.mp4
-target/debug/yulang movie examples/yumark_movie/retune.yu --score -o retune.mp4
-target/debug/yulang movie examples/yumark_movie/compose.yu --score -o compose.mp4
-target/debug/yulang movie examples/yumark_movie/timbre.yu --score -o timbre.mp4
-target/debug/yulang movie examples/yumark_movie/palette.yu --score -o palette.mp4
-target/debug/yulang movie examples/yumark_movie/harmony.yu --score -o harmony.mp4
-target/debug/yulang movie examples/yumark_movie/mirror.yu --score -o mirror.mp4
-target/debug/yulang movie examples/yumark_movie/canon.yu --score -o canon.mp4
-target/debug/yulang movie examples/yumark_movie/clockwork.yu --score -o clockwork.mp4
-target/debug/yulang movie examples/yumark_movie/single.yu --plan --score -o single.mp4
+target/debug/yuami movie examples/yumark_movie/third.yu -o third.mp4
+target/debug/yuami movie examples/yumark_movie/score_view.yu --score -o score_view.mp4
+target/debug/yuami movie examples/yumark_movie/retune.yu --score -o retune.mp4
+target/debug/yuami movie examples/yumark_movie/compose.yu --score -o compose.mp4
+target/debug/yuami movie examples/yumark_movie/timbre.yu --score -o timbre.mp4
+target/debug/yuami movie examples/yumark_movie/palette.yu --score -o palette.mp4
+target/debug/yuami movie examples/yumark_movie/harmony.yu --score -o harmony.mp4
+target/debug/yuami movie examples/yumark_movie/mirror.yu --score -o mirror.mp4
+target/debug/yuami movie examples/yumark_movie/canon.yu --score -o canon.mp4
+target/debug/yuami movie examples/yumark_movie/clockwork.yu --score -o clockwork.mp4
+target/debug/yuami movie examples/yumark_movie/single.yu --plan --score -o single.mp4
 ~~~
 
 最後のコマンドでは single.movie/score.wav ができる。音楽だけを試すときは --plan で映像の圧縮を省ける。Python は環境変数 YUMARK_MOVIE_PYTHON、上記の専用環境、python3 の順に選ぶ。専用環境の場所を指定した場合はそこにある .runtime/bin/python を使う。音声モデルのディレクトリは --voicevox でも指定できる。
@@ -153,9 +153,9 @@ target/debug/yulang movie examples/yumark_movie/single.yu --plan --score -o sing
 ## 音と映像を確かめる
 
 ~~~sh
-target/debug/yulang movie examples/yumark_movie/stars.yu -o stars.mp4 --plan
-target/debug/yulang movie examples/yumark_movie/single.yu --plan --score -o single.mp4
-target/debug/yulang movie examples/yumark_movie/stars.yu -o stars.mp4 --music single.movie/score.wav --timings
+target/debug/yuami movie examples/yumark_movie/stars.yu -o stars.mp4 --plan
+target/debug/yuami movie examples/yumark_movie/single.yu --plan --score -o single.mp4
+target/debug/yuami movie examples/yumark_movie/stars.yu -o stars.mp4 --music single.movie/score.wav --timings
 ~~~
 
 --plan で紙面、時刻表、字幕と音だけを作れる。既存の MP4 はそのまま残る。--music で曲を指定すると原稿の音楽ファイルより優先する。原稿の BPM に合う手元の WAV も使える。--timings で処理ごとの秒数を表示する。

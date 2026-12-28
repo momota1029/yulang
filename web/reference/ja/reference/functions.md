@@ -9,7 +9,7 @@
 `my f x = 式`は`x`を受け取る関数`f`を定義する。
 引数のある定義では、右辺からその関数自身を呼べる。
 
-```yulang
+```yuami
 my price = 120
 my cost count = price * count
 say: cost 3
@@ -29,7 +29,7 @@ say: cost 3
 通常の位置引数なら`f(x, y)`とも書ける。
 `(`の前に空白を置いた`f (x, y)`は、組`(x, y)`を一つ渡す。
 
-```yulang
+```yuami
 my add x y = x + y
 my total (x, y) = x + y
 say: add 2 3
@@ -53,7 +53,7 @@ say: total (2, 3)
 `:`の直後で改行して一段深く字下げすると、複数の文をまとめられる。
 最後の式がそのまとまりの値になる。
 
-```yulang
+```yuami
 my double n = n * 2
 say: double 3 + 4
 say: double: 3 + 4
@@ -74,7 +74,7 @@ say: double:
 複数の引数を取る関数に先頭の引数だけを渡すと、残りを受け取る関数が得られる。
 これを**部分適用**という。
 
-```yulang
+```yuami
 my twice f x = f:f x
 my add x y = x + y
 my add3 = add 3
@@ -96,7 +96,7 @@ say: twice (\n -> n * 2) 10
 右辺に引数があれば、左辺を最後の引数として渡す。
 `20 | subtract 3`は`subtract 3 20`になる。
 
-```yulang
+```yuami
 my subtract amount x = x - amount
 my double x = x * 2
 20 | subtract 3 | double | say
@@ -115,7 +115,7 @@ my double x = x * 2
 `f(...)`で指定した名前付き引数は、一つの[`record`](./types.md)にまとめて位置引数の前に渡す。
 関数側で`{rate = 2}`と書くと、`rate`がない場合に2を使う。
 
-```yulang
+```yuami
 my scale {rate = 2} x = rate * x
 my triple = scale(rate = 3)
 say: scale(5)

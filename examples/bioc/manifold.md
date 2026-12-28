@@ -11,7 +11,7 @@
 4 番は元の 4 位から入ってきたため、`intrusions` に `4 - 2 = 2` を加える。
 2 番は地図で 5 位に退いたため、`omissions` に `5 - 2 = 3` を加える。
 
-```yulang
+```yuami
 use std::bioc::manifold::*
 
 my original = [[0.0],[1.0],[2.0],[4.0],[9.0],[10.0],[11.0]]
@@ -55,7 +55,7 @@ true
 `gained` は新しく入った点。それぞれに行番号と前後の順位、距離を持つ
 `neighbor_shift` が並ぶ。行番号は 0 始まり、順位は 1 始まり。
 
-```yulang
+```yuami
 use std::bioc::manifold::*
 use std::stats::distance::*
 my original = [[0.0],[1.0],[2.0],[4.0],[9.0],[10.0],[11.0]]
@@ -94,7 +94,7 @@ say: (d.neighborhood_changes_distances 6 2 e).kept.map: \p -> p.id
 `_at` の付く関数では、順位の母集団を全行に保ったまま、指定行だけを順に集計する。
 行や k を重ねて指定でき、同じ行を 2 回入れれば平均にも 2 回寄与する。
 
-```yulang
+```yuami
 use std::bioc::manifold::*
 use std::stats::distance::*
 
@@ -122,7 +122,7 @@ q 行について s 通りの k を指定しても、距離を読む回数は各
 2 番と 5 番が同じ距離にある。両方で小さい行番号を優先すると 1 番と 2 番が残る。
 元の表で 3 番と 4 番を選ぶと、一致は 0 点になる。
 
-```yulang
+```yuami
 use std::bioc::manifold::*
 
 my original = [[0.0],[1.0],[1.0],[1.0],[1.0],[2.0]]
@@ -184,7 +184,7 @@ min(d,c) ≥ (1−relative) max(d,c) を満たす点を候補とする。
 [近傍検索](neighbors.md)の結果が二つあれば `neighbor_overlap` を使える。
 同じ順序の問い合わせ行、同じ番号の参照点を使う。近傍の大きさは異なってもよい。
 
-```yulang
+```yuami
 use std::bioc::neighbors::*
 use std::bioc::manifold::*
 my x = [[0.0],[1.0],[2.0],[4.0],[9.0]]

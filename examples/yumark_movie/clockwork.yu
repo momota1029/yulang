@@ -170,7 +170,7 @@ my label() = drawing 62000 34000:
         paint pen(width=150,rule): circle(pt(31000,17000),rim i)
     fill disk: circle(pt(31000,17000),9230)
     text_at(ink=paper,size=2400,pt(31000,15600),"8音のからくり")
-    text_at(ink=mint,size=1500,pt(31000,19300),"Yulang × Yumark")
+    text_at(ink=mint,size=1500,pt(31000,19300),"Yuami × Yumark")
 my finish() =
     for i in 0..<3:
         my points = (0..96).map: \j ->

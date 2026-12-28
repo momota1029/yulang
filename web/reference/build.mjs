@@ -39,7 +39,7 @@ for (const [lang, dir] of Object.entries(editions)) {
   mkdirSync(examples, { recursive: true });
   for (const [name, file] of Object.entries(projects)) {
     const source = new URL("./" + lang + "/reference/" + name + ".md", import.meta.url);
-    const listings = [...readFileSync(source, "utf8").matchAll(/^```yulang-fragment\n([\s\S]*?\n)```$/gm)];
+    const listings = [...readFileSync(source, "utf8").matchAll(/^```yuami-fragment\n([\s\S]*?\n)```$/gm)];
     if (listings.length !== 1) throw new Error("Expected one complete program in " + source.pathname);
     writeFileSync(new URL(file, examples), listings[0][1]);
   }

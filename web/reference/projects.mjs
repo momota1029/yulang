@@ -1,4 +1,4 @@
-// Each tutorial supplies its own complete program in a single yulang-fragment.
+// Each tutorial supplies its own complete program in a single yuami-fragment.
 export const tutorials = {
   "first-chart": "rooms.yu",
   "first-sync": "echo.yu",

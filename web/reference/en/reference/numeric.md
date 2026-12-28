@@ -1,7 +1,7 @@
 # Arrays, matrices, and statistics
 
 Use `array` for frequent access by index, and `vec` and `mat` for dot products and matrix multiplication.
-In Yulang 0.2.0-preview, `std::stats` summarizes sequences of numbers and `std::bioc::matrix` summarizes rows and columns.
+In Yuami 0.2.0-preview, `std::stats` summarizes sequences of numbers and `std::bioc::matrix` summarizes rows and columns.
 Use [data frames](./dataframes.md) to give CSV columns types and [matrices with IDs](./matrices.md) to line up columns in different orders.
 
 ## Choose between `array` and `list`
@@ -10,7 +10,7 @@ An `array int` stores integers for fast access by index.
 A function that accepts a [`list`](./collections.md) of the same element type also accepts an array.
 Concatenating with `+` returns a `list` even when both operands are arrays.
 
-```yulang
+```yuami
 my samples: array int = [6, 8]
 my joined: list int = samples + [10]
 my copied: array int = [..joined]
@@ -34,7 +34,7 @@ Spread the elements with `[..joined]` and use a [type annotation](./types.md) to
 For vectors of equal length, `x + y` adds corresponding components and `dot x y` sums their products.
 Use the same element type for both vectors.
 
-```yulang
+```yuami
 my x = vec [1, 2, 3]
 my y = vec [4, 5, 6]
 say: x + y
@@ -58,7 +58,7 @@ If the vectors have different lengths, both addition and the dot product abort t
 If `x` is a vector, `a * x` takes the dot product of each row of `a` with `x` and returns the results as a vector.
 If `b` is a matrix, each entry in `a * b` is the dot product of a row of `a` and a column of `b`.
 
-```yulang
+```yuami
 my a = mat [[1, 2, 3], [4, 5, 6]]
 my x = vec [1, 0, 1]
 my b = mat [[1, 0], [0, 1], [1, 1]]
@@ -78,7 +78,7 @@ Rows of unequal length cause the program to abort when it builds the matrix.
 
 `mat []` has zero rows and zero columns.
 `mat [[], []]` has two rows and zero columns.
-The [array and matrix specification (in Japanese)](https://github.com/momota1029/yulang/blob/main/spec/04b-arrays.md) lists the requirements for each operation.
+The [array and matrix specification (in Japanese)](https://github.com/momota1029/yuami/blob/main/spec/04b-arrays.md) lists the requirements for each operation.
 
 ## Compute means, quantiles, and variance with `std::stats`
 
@@ -87,7 +87,7 @@ In `quantile p xs`, `p` is a probability from 0 to 1 inclusive.
 Use 0.75 for the third quartile.
 For a summary that includes the count, minimum, and maximum, call `describe`.
 
-```yulang
+```yuami
 use std::stats::{mean, median, quantile, describe}
 
 my xs = [2, 3, 4, 11]
@@ -123,7 +123,7 @@ For variance, choose the function by its denominator.
 `variance` divides the sum of squared deviations by `n - 1`, so it needs at least two values.
 `pvariance` divides by `n`.
 
-```yulang
+```yuami
 use std::stats::{variance, pvariance}
 
 my xs = [2, 4]
@@ -141,7 +141,7 @@ say (variance xs, pvariance xs)
 It returns the numbers in `values` and a flag for each row in `present`.
 Blank fields and `NA` count as missing.
 
-```yulang
+```yuami
 use std::stats::{mean, select}
 use std::stats::table::{delimited, numeric_column}
 
@@ -166,7 +166,7 @@ Selecting rows where `present` is true keeps the 0 from Monday and the 6 from We
 If every value is missing, the `[]` branch of `case` handles the empty list without calling `mean`.
 
 Use `required_column` for columns that must have a value in every row.
-The [statistics guide (in Japanese)](https://github.com/momota1029/yulang/blob/main/examples/stats/README.md) shows how to select the same rows across columns, run statistical tests, and fit regression models.
+The [statistics guide (in Japanese)](https://github.com/momota1029/yuami/blob/main/examples/stats/README.md) shows how to select the same rows across columns, run statistical tests, and fit regression models.
 
 ## Find row and column means with `std::bioc::matrix`
 
@@ -174,7 +174,7 @@ The [statistics guide (in Japanese)](https://github.com/momota1029/yulang/blob/m
 For arrays, pass the table as an `array (array float)`.
 The table must have at least one row and one column, equal row lengths, and only finite numbers.
 
-```yulang
+```yuami
 use std::bioc::matrix::*
 
 my readings: array (array float) = [[2, 6, 7], [4, 8, 9]]
@@ -188,4 +188,4 @@ say readings.col_means
 ```
 
 A table with two rows and three columns gives two row means and three column means.
-The [guide to annotated matrices (in Japanese)](https://github.com/momota1029/yulang/blob/main/examples/bioc/README.md) shows how to select measurements along with their row or column names.
+The [guide to annotated matrices (in Japanese)](https://github.com/momota1029/yuami/blob/main/examples/bioc/README.md) shows how to select measurements along with their row or column names.

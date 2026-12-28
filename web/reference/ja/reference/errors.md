@@ -9,7 +9,7 @@
 `str`の`to_int`は10進整数を読み取れたときに`just`を返す。
 `case`で分ければ、入力が`"0"`のときと、数を読めなかったときとで処理を変えられる。
 
-```yulang
+```yuami
 my label(s: str) = case s.to_int:
     just n -> "%{n} 件"
     nil -> "不明"
@@ -30,7 +30,7 @@ say: label "?"
 `result int str`なら、成功時の`ok`は整数を、失敗時の`err`は文字列を持つ。
 どちらも通常の戻り値なので、`case`で取り出せる。
 
-```yulang
+```yuami
 my count(s: str): result int str = case s.to_int:
     just n -> ok n
     nil -> err "整数が必要"
@@ -52,7 +52,7 @@ case count "two":
 `f`自身が`result`を返す場合は、`r.and_then f`でその結果を直接受け取る。
 どちらも`r`が`err`なら`f`を呼ばずに失敗を引き継ぐ。
 
-```yulang
+```yuami
 my positive n = if n > 0: ok n else: err "正の数が必要"
 my twice n = n * 2
 my good = ok 3
@@ -81,7 +81,7 @@ err "正の数が必要"
 たとえば`my e = input_err::invalid "four"`はエラー値を作って束縛する。
 そのエラーを[エフェクト](./effects.md)として送り出すには、`fail e`か`e.throw`と書く。
 
-```yulang
+```yuami
 error input_err:
     invalid str
 
@@ -111,7 +111,7 @@ say: describe "four"
 `error`を宣言すると、エラーを`result`に変換する`wrap`も使える。
 `input_err::wrap: 式`は、式が正常に返れば`ok`に戻り値を入れ、`input_err`が起きれば`err`にそのエラーを入れる。
 
-```yulang
+```yuami
 error input_err:
     negative int
 
@@ -135,7 +135,7 @@ err(negative -2)
 `app_err`に`input from input_err`を宣言すると、`app_err::up`で`input_err`を`app_err`として投げ直せる。
 `app_err::input`は元のエラー値を持つため、呼び出し元で原因を取り出せる。
 
-```yulang
+```yuami
 error input_err:
     invalid str
 
@@ -164,4 +164,4 @@ err input(invalid "bad")
 最後の呼び出しでは`up`を省略できる。
 `app_err::wrap`が`from`で結んだ`input_err`も捕らえ、`app_err`に包んで`err`に入れるためである。
 
-[`error`宣言の仕様](https://github.com/momota1029/yulang/blob/main/spec/05-effects.md)も参照できる。
+[`error`宣言の仕様](https://github.com/momota1029/yuami/blob/main/spec/05-effects.md)も参照できる。

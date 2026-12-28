@@ -10,7 +10,7 @@
 例では、8 地点で数えた 3 種類の来訪者数から配置を求める。
 元の表から近さの確率を一度計算しておくと、初期値や更新幅を替えて利用できる。
 
-```yulang
+```yuami
 use std::bioc::tsne::*
 use std::bioc::manifold::*
 my x = [[1,0,0],[2,0,1],[1,1,1],[2,1,0],[8,4,6],[9,5,7],[8,5,7],[9,4,6]]
@@ -47,7 +47,7 @@ true
 その全員に同じ確率を置き、実際のパープレキシティを `effective` に返す。
 `bandwidth` はその極限で `just 0.0`、全候補を等確率にする上端では `nil`。
 
-```yulang
+```yuami
 use std::bioc::tsne::*
 
 my a = [0.0,0.0,2.0].perplexity_weights 1
@@ -75,7 +75,7 @@ just 0.0
 `tsne_from` は指定した地図から始める。`student_probabilities` は地図での同時確率、
 `tsne_objective` は地図の KL ダイバージェンスと勾配を返す。
 
-```yulang
+```yuami
 use std::bioc::tsne::*
 use std::stats::distance::*
 
@@ -128,7 +128,7 @@ nil
   その区画の点を重心にまとめる。自分が入る区画は分けてたどり、重なる点は個数を数えて自分の分だけを除く。
   0 では重なる点を除いてまとめない。全点版と比較するときは **k を n−1、`theta` を 0** にする。
 
-```yulang
+```yuami
 use std::bioc::barnes_hut::*
 use std::bioc::neighbors::*
 use std::bioc::tsne::*

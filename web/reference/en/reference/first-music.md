@@ -12,10 +12,10 @@ In `read_score`, `root=60` sets middle C as the starting pitch.
 The numbers `0,4,7` give the distances in semitones from that C.
 Commas put the notes in the same cell so they start together.
 
-Save each short example as `main.yu` and run [`yulang run main.yu`](./cli.md).
+Save each short example as `main.yu` and run [`yuami run main.yu`](./cli.md).
 These first two steps print the timing without playing audio.
 
-```yulang
+```yuami
 use std::mark::score::*
 
 my chord = read_score(root=60, "0,4,7 - - .")
@@ -36,7 +36,7 @@ The period adds a rest in cell 3, so the chord stops at the start of that cell.
 Pass the same score to two calls to `track`.
 Keep both gain settings at 35 so you can compare the sounds without adjusting the volume between them.
 
-```yulang
+```yuami
 use std::mark::score::*
 use std::mark::performance::*
 
@@ -64,7 +64,7 @@ Save the complete program as `chord.yu`.
 The native CLI can write the WAV file without an audio device.
 The call to `write_audio` sets the tempo to 80 beats per minute and `conduct` sends the combined performance to the renderer.
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::score::*
 use std::mark::performance::*
 use std::mark::movie::*
@@ -79,7 +79,7 @@ conduct pair
 ```
 
 ```sh
-yulang wav chord.yu -o chord.wav
+yuami wav chord.yu -o chord.wav
 ```
 
 Open `chord.wav` and start at low volume.
@@ -91,7 +91,7 @@ The file ends at 3 seconds.
 Change `sequence [a, b]` to `parallel [a, b]` and keep the first recording for comparison.
 
 ```sh
-yulang wav chord.yu -o together.wav
+yuami wav chord.yu -o together.wav
 ```
 
 In `together.wav` the two sounds start together and the file lasts 1.5 seconds.

@@ -5,7 +5,7 @@ effect は、「計算が外に頼むこと」を、型に載せて扱う仕組�
 
 ## `act` と operation
 
-```yulang
+```yuami
 act flip:
     our coin: () -> bool
 
@@ -17,7 +17,7 @@ my bit = flip::coin()
 - **operation の呼び出しは、普通の関数呼び出しに見える**。呼んだ計算の型には、その effect が残る。
 - effect は型引数を持てる(`act ref_update 'a:`)。
 
-```yulang
+```yuami
 act ref_update 'a:
     our get: () -> 'a
     our map: ('b -> 'b) -> ()      // 'b はこの operation だけの多相
@@ -29,7 +29,7 @@ act ref_update 'a:
 
 ## `catch`(handler)
 
-```yulang
+```yuami
 our all_paths(action: [flip] _) = catch action:
     flip::coin(), k -> all_paths(k true) + all_paths(k false)
     v -> [v]
@@ -45,7 +45,7 @@ our all_paths(action: [flip] _) = catch action:
 
 operation の arm の pattern が、payload の一部にしか合わなくてもよい。合わない要求は、元の継続と一緒に外側へ渡される。
 
-```yulang
+```yuami
 catch action:
     ask::choose true, k -> k 1     // payload が true の要求だけ処理する
     v -> v
@@ -56,7 +56,7 @@ catch action:
 
 ### 対象なしの `catch:`
 
-```yulang
+```yuami
 my h = catch:
     flip::coin(), k -> k true
     v -> v
@@ -70,7 +70,7 @@ my h = catch:
 `k` で再開した計算は、**同じ handler に自動では包まれない**。再開後に同じ effect が起きても、handler は二度目には発火せず、effect は外側へ伝わる。
 続けて受けたいときは、arm の中で、継続を handler で包み直す。
 
-```yulang
+```yuami
 our run_console(action: [console] 'a): 'a = catch action:
     console::read(), k -> run_console (k "42")       // 巻き直す
     console::println _, k -> run_console (k ())
@@ -84,7 +84,7 @@ our run_console(action: [console] 'a): 'a = catch action:
 handler は、自分から見える effect は処理してよいが、**外側の呼び出し元が持ち込んだ effect を奪ってはいけない**。
 呼び出し元が持ち込んだ計算(関数、thunk、data の中の effect を持つ関数)の effect は、既定では内側の handler から見えない。見せたいときは、注釈でそう宣言する。
 
-```yulang
+```yuami
 our compose(f, g: _ -> [_] _, x: [_] _) = f g(x)     // g(x) の表層の effect を f に見せる
 ```
 
@@ -120,7 +120,7 @@ effect の注釈は、次の一つの規則で読める。
 - 列挙した注釈は、列挙した effect だけを見せる。`[_]` は glob で、すべての effect を列挙したのと同じ意味。effect 行の中の `_` は、型の穴ではなく glob として働く。
 - 反変の注釈が無いと、`catch` はその effect を引けない(`catch` が `io` を引くには、`f(a: [io] _)` が要る)。
 
-```yulang
+```yuami
 my f(a: [console] _) =
     catch a:
         console::print s, k -> ...        // 見せた effect なので、引ける
@@ -133,7 +133,7 @@ my f(a: [console] _) =
 
 ## effect family の copy
 
-```yulang
+```yuami
 act original:
     our tick: () -> never
 
@@ -150,7 +150,7 @@ act local = original with:
 
 ## `error` 宣言
 
-```yulang
+```yuami
 error path_err:
     not_found path
     denied path
@@ -167,7 +167,7 @@ error path_err:
 
 ## effect 行の method
 
-```yulang
+```yuami
 use std::control::nondet::*
 (each [1, 2, 3]).list
 ```
@@ -180,7 +180,7 @@ use std::control::nondet::*
 
 `any` / `all` は、要素を非決定的に選ぶ値になり、`if` の条件が「どれか」「すべて」を表せる。Raku の junction を、effect で再現したもの。
 
-```yulang
+```yuami
 if all [1, 2, 3] < any [2, 3, 4]:
     1
 else:

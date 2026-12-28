@@ -219,19 +219,20 @@ fn candidates() -> Vec<corpus::Case> {
                         })
                         .collect::<Vec<_>>()
                         .join("\n");
-                    let code = if info == "yulang" || (reference && info == "text") {
-                        Some(format!("{block}\n"))
-                    } else if reference && info == "xml" {
-                        let mut code = String::new();
-                        for chunk in block.split("text=\"").skip(1) {
-                            if let Some((value, _)) = chunk.split_once('"') {
-                                code.push_str(&xml_text(value));
+                    let code =
+                        if matches!(info, "yuami" | "yulang") || (reference && info == "text") {
+                            Some(format!("{block}\n"))
+                        } else if reference && info == "xml" {
+                            let mut code = String::new();
+                            for chunk in block.split("text=\"").skip(1) {
+                                if let Some((value, _)) = chunk.split_once('"') {
+                                    code.push_str(&xml_text(value));
+                                }
                             }
-                        }
-                        (!code.is_empty()).then_some(code)
-                    } else {
-                        None
-                    };
+                            (!code.is_empty()).then_some(code)
+                        } else {
+                            None
+                        };
                     if let Some(code) = code {
                         out.push(corpus::Case {
                             name: format!("{name}:{}:{info}", start + 1),

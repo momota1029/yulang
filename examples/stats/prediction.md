@@ -8,7 +8,7 @@
 `std::stats::methods` の `Prediction` と `ModelTraining` を開くと、モデルや行列から
 次のように呼べる。
 
-```yulang
+```yuami
 use std::stats::prediction::*
 use std::stats::methods::*
 use std::stats::features::*
@@ -37,7 +37,7 @@ say: final.predict_rows [[2,5],[3,5]]
 - `knn_regressor 2` の戻り値 `neighbor_regressor` も直接 `Predictor` として使える。
   `.neighbors` で近傍の添字を調べるときはこの型を保つ。次の例は `methods` だけで動く。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [[1],[2],[3],[4]]
@@ -67,7 +67,7 @@ say: cal.conformal_interval [[3.1]]
 線形補間は行わない。例えば 90% の有限な区間には校正用データが最低 9 件必要となる。
 該当する順位がなければ停止する。
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::prediction::*
 

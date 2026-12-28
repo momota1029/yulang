@@ -1,14 +1,14 @@
 # bluster を使っていた人のための索引
 
 [R の bluster](https://bioconductor.org/packages/release/bioc/manuals/bluster/man/bluster.pdf)
-で行っていた操作から、Yulang の関数を引く。最初に読むなら、[座標表から群を作る](walktrap.md)、
+で行っていた操作から、Yuami の関数を引く。最初に読むなら、[座標表から群を作る](walktrap.md)、
 [群の境目を調べる](clusters.md)、[再抽出して比較する](stability.md)の順に進むとよい。
 
-Yulang の表では **行が観測、列が項目**。各関数の返り値から所属を取り出して
+Yuami の表では **行が観測、列が項目**。各関数の返り値から所属を取り出して
 次の関数に渡す。通常の群番号と頂点番号は 0 から始まる。
 次は同じ 6 地点について、近傍から作った分割と階層的な分割を比較する例である。
 
-```yulang
+```yuami
 use std::bioc::walktrap::*
 use std::bioc::bluster::*
 use std::stats::cluster::*
@@ -34,7 +34,7 @@ say: [a,b].compare_clusterings
 R で `clusterRows` に渡す設定ごとに代表的な入口を一つ示す。
 同じ目的の計算でも初期値、停止条件、乱数、同点の処理は異なることがある。
 
-| R の設定 | Yulang の関数 | 使い分け |
+| R の設定 | Yuami の関数 | 使い分け |
 | --- | --- | --- |
 | `KNNGraphParam` | `std::bioc::walktrap::knn_clusters` | [無向の近傍グラフ](walktrap.md)で 4 歩進む |
 | `SNNGraphParam` | `std::bioc::walktrap::snn_clusters` | 共有近傍を順位で重み付け。`snn_clusters_by` で件数・Jaccard 係数も使える |
@@ -54,7 +54,7 @@ R で `clusterRows` に渡す設定ごとに代表的な入口を一つ示す。
 
 ## グラフ、診断、分割の比較
 
-| R の関数 | Yulang の関数 | 使い分け |
+| R の関数 | Yuami の関数 | 使い分け |
 | --- | --- | --- |
 | `makeKNNGraph` | `std::bioc::graphs::make_knn_graph` | 無向。向きを残すには `make_directed_knn_graph` |
 | `makeSNNGraph` | `std::bioc::graphs::make_snn_graph` | 順位を使う。`make_snn_graph_by` で重みを指定 |
@@ -75,7 +75,7 @@ R で `clusterRows` に渡す設定ごとに代表的な入口を一つ示す。
 
 ## R のオブジェクト操作
 
-| R の公開名 | 同名の仕組み | Yulang での扱い |
+| R の公開名 | 同名の仕組み | Yuami での扱い |
 | --- | --- | --- |
 | `clusterRows` | — | 各手法の関数やメソッドを直接呼ぶ。条件の比較には分割関数を渡す |
 | `centers` | — | 設定に保存された群数は通常の引数として扱う |

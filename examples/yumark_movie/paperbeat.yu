@@ -46,7 +46,7 @@ my red = ink 255 98 69
 my mid y size color s = text_at(size=size,ink=color,pt(31000,y),s)
 my base bg fg tag =
     fill bg:rect(pt(0,0),pt(62000,34000))
-    text_at(size=1480,ink=fg,align = "start",pt(3400,2850),"Yulang × Yumark")
+    text_at(size=1480,ink=fg,align = "start",pt(3400,2850),"Yuami × Yumark")
     text_at(size=1330,ink=fg,align = "end",pt(58600,2850),tag)
     paint pen(width=70,fg): line(pt(3400,4610),pt(58600,4610))
 my bands color =
@@ -106,8 +106,8 @@ my ending() =
     drawing 62000 34000:
         base night mint "PAPER BEAT    /    120 BPM"
         mid 8510 3760 paper "一つの原稿から。"
-        mid 15500 3580 sun "Yulang × Yumark"
-        mid 20800 1590 mint "yulang movie paperbeat.yu"
+        mid 15500 3580 sun "Yuami × Yumark"
+        mid 20800 1590 mint "yuami movie paperbeat.yu"
         mid 24500 1330 paper "VOICEVOX:四国めたん　 VOICEVOX:ずんだもん"
 
 write_movie(bpm=120, manuscript::get())
@@ -133,7 +133,7 @@ write_movie(bpm=120, manuscript::get())
 \zunda(beats=8)[ねえ、この曲、どこに書いてあると思う？]
 
 \scene{
-    \staff(blue,sun,"02    /    CODE","Yulang で数を並べる","my motif = [" + motif.map(\n -> n.show).join(", ") + "]")
+    \staff(blue,sun,"02    /    CODE","Yuami で数を並べる","my motif = [" + motif.map(\n -> n.show).join(", ") + "]")
 }
 
 \cover()
@@ -144,7 +144,7 @@ write_movie(bpm=120, manuscript::get())
 
 \hop(ink=sun,radius=9,dots)
 
-\metan(beats=8,read = "ユーラングで、音の高さを数字で並べるの。")[Yulang で、音の高さを数字で並べるの。]
+\metan(beats=8,read = "ユアミで、音の高さを数字で並べるの。")[Yuami で、音の高さを数字で並べるの。]
 
 \scene{
     \staff(night,mint,"02    /    SCORE","Yumark で図と音に","")

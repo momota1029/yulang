@@ -1,4 +1,4 @@
-//! Check the `yulang` code blocks of the syntax guide against the real parser.
+//! Check the `yuami` and `yulang` code blocks of the syntax guide against the real parser.
 //!
 //! Run (from the repository root):
 //!
@@ -12,7 +12,7 @@
 //! the full CST of every block. `--quiet` prints only the summary table.
 //!
 //! What it does:
-//! - Extracts every fenced block whose info string is exactly `yulang`.
+//! - Extracts every fenced block whose info string is exactly `yuami` or `yulang`.
 //!   Blocks inside a longer fence (e.g. a four-backtick `text` block that
 //!   documents the directive format) are content of that fence and skipped.
 //! - Reads an optional directive on the last non-blank line before the fence:
@@ -196,7 +196,7 @@ fn markdown_files(paths: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
-/// Extracts `yulang` fences. A fence opened with N backticks closes only on a
+/// Extracts `yuami` and `yulang` fences. A fence opened with N backticks closes only on a
 /// line of at least N backticks, so nested fences inside a longer one are
 /// treated as plain content.
 fn extract_blocks(file: &Path, text: &str) -> Vec<Block> {
@@ -220,7 +220,7 @@ fn extract_blocks(file: &Path, text: &str) -> Vec<Block> {
             }
             end += 1;
         }
-        if info == "yulang" {
+        if matches!(info, "yuami" | "yulang") {
             let directive = lines[..i]
                 .iter()
                 .rev()

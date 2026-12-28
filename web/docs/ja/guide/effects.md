@@ -1,12 +1,12 @@
 # エフェクト
 
-Yulang の制御の仕組みは、algebraic effect の上に組み立てられています。
+Yuami の制御の仕組みは、algebraic effect の上に組み立てられています。
 `act` で**操作**を宣言し、操作を呼ぶ側はそれを普通の関数のように呼びます。
 その操作が何をするかは、外側の `catch` が決めます。
 
 ## 操作を宣言して受け取る
 
-```yulang
+```yuami
 act console:
     our read: () -> int
 
@@ -40,7 +40,7 @@ handler は継続 `k` を好きな回数だけ呼べます。一回も呼ばな�
 
 次の例では、`coin` が呼ばれるたびに `true` と `false` の両方で続きを実行し、結果を全部集めます。
 
-```yulang
+```yuami
 act flip:
     our coin: () -> bool
 
@@ -64,7 +64,7 @@ say: all_paths:
 handler は、継続を呼ぶときに自分の状態を引き継ぐこともできます。
 次の `listen` は、`out::say` で送られた文字列をためていき、最後に計算の結果と一緒に返します。
 
-```yulang
+```yuami
 pub act out:
     pub say: str -> ()
 
@@ -92,9 +92,9 @@ say log
 ## 型に現れるエフェクト
 
 関数がどの操作を起こしうるかは、その型に現れます。
-`yulang check --types` で、`pub` にした束縛の型を確かめられます。
+`yuami check --types` で、`pub` にした束縛の型を確かめられます。
 
-```yulang
+```yuami
 act console:
     our read: () -> int
 
@@ -128,7 +128,7 @@ answer: int
 
 `_` の代わりに名前付きの型変数を書くと、受け取る計算の値と返す値が同じ型であることを注釈で示せます。
 
-```yulang
+```yuami
 act console:
     our read: () -> int
 
@@ -152,7 +152,7 @@ say answer
 `each` は list や範囲から値を一つ選び、`guard` は条件に合わない選び方を捨てます。
 `.list` はすべての選び方の結果を集め、`.once` は最初の一件だけを `opt` で返します。
 
-```yulang
+```yuami
 say: (each [1, 2, 3] + each [10, 20]).list
 
 say: {
@@ -173,7 +173,7 @@ just 8
 
 `error` はエラーの種類を宣言します。エラーもエフェクトとして流れ、`catch` で名前を指定して捕まえます。
 
-```yulang
+```yuami
 error fs_err:
     not_found str
     denied str
@@ -207,7 +207,7 @@ contents of /notes
 
 `E::wrap` を使うと、エラーのエフェクトを `result` の値に閉じ込められます。
 
-```yulang
+```yuami
 error fs_err:
     not_found str
 

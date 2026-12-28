@@ -9,7 +9,7 @@ Write a type after `:` to annotate a name, a parameter, or a return value.
 Use `as` to specify a type within an expression.
 In an expression, `:` serves as part of a [function call](./functions.md).
 
-```yulang
+```yuami
 my count: int = 3
 my double(n: int): int = 2 * n
 my empty = [] as list int
@@ -40,7 +40,7 @@ A **type variable** such as `'a` can appear directly in an annotation.
 The type `'a -> 'a` describes a function whose input and output have the same type.
 Use `_` to let the compiler infer the type at that position.
 
-```yulang
+```yuami
 my keep(x: 'a): 'a = x
 say: keep 7
 say: keep "blue"
@@ -62,7 +62,7 @@ Access tuple elements by position and record fields by name.
 Tuple positions start at `.0`.
 The pattern on the left of a `my` binding must match every possible input.
 
-```yulang
+```yuami
 my pair = (3, 4)
 my (x, y) = pair
 my point = { x, y }
@@ -85,7 +85,7 @@ Without the trailing comma, `(3)` evaluates to the integer 3 and `{x: 3}` is a b
 If `base` also contains `x`, the earlier value takes precedence.
 A function that requires `{x: int}` also accepts a record with additional fields.
 
-```yulang
+```yuami
 my base = { x: 1, y: 2 }
 my get_x(p: {x: int}) = p.x
 say: get_x { x: 3, ..base }
@@ -97,7 +97,7 @@ say: get_x { ..base, x: 3 }
 1
 ```
 
-When `..base` comes first, Yulang uses `x: 3` only if `base` has no `x` field.
+When `..base` comes first, Yuami uses `x: 3` only if `base` has no `x` field.
 A record expression can contain at most one `..` at its own level.
 
 ## Define a named type with `struct`
@@ -106,7 +106,7 @@ A `struct` declaration creates a distinct type identified by its name.
 To construct a value, write the type name followed by the fields, supplying every field that has no default.
 Use `type name = existing_type` to give an existing type an alias.
 
-```yulang
+```yuami
 type pixels = int
 struct size { width: pixels, height: pixels }
 my area(s: size) = s.width * s.height
@@ -127,7 +127,7 @@ An `enum` declaration defines a type with several variants.
 A `case` expression tries branches in order and returns the value of the first branch whose pattern matches and whose condition holds.
 The compiler reports a type error if the branches leave any possible input uncovered.
 
-```yulang
+```yuami
 enum stock = sold_out | left int
 
 my describe s = case s:
@@ -154,7 +154,7 @@ Write `stock::sold_out` to match that specific variant.
 A `case` expression can also match a [list](./collections.md) by length.
 The pattern `[x, ..rest]` binds `x` to the first element and `rest` to the remaining elements.
 
-```yulang
+```yuami
 my tail xs = case xs:
     [] -> []
     [_, ..rest] -> rest

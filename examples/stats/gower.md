@@ -7,7 +7,7 @@
 
 ## 比べる列を選ぶ　`std::stats::gower`
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 use std::stats::gower::*
 use std::stats::methods::*
@@ -57,7 +57,7 @@ PAM は「森」と「橋」を選ぶ。
 
 ## 水準を指定し、列の重みを変える
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 use std::stats::gower::*
 

@@ -3,7 +3,7 @@
 [paper.yu](project/paper.yu) と [trial.yu](project/trial.yu) は
 [shared.yu](project/shared.yu) の公開名を使う。補助ファイルには次の一行がある。
 
-```yulang
+```yuami
 pub use local/theme/colors::palette v1.9
 ```
 
@@ -14,18 +14,18 @@ pub use local/theme/colors::palette v1.9
 ## 試し方
 
 リポジトリのルートで CLI をビルドする。以下の例ではサブシェルの中だけで
-`YULANG_LIB_DIR` を設定し、実行用キャッシュを無効にする。原稿のコピーとライブラリの
+`YUAMI_LIB_DIR` を設定し、実行用キャッシュを無効にする。原稿のコピーとライブラリの
 登録先は一時ディレクトリに置き、最後に削除する。
 
 ```sh
-cargo build --locked -p yu-core --features syntax --bin yulang
+cargo build --locked -p yu-core --features syntax --bin yuami
 (
 set -eu
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cp -R examples/realm-band-cache/. "$work/"
-export YULANG_LIB_DIR="$work/lib" YULANG_CACHE=off
-yu=${CARGO_TARGET_DIR:-target}/debug/yulang
+export YUAMI_LIB_DIR="$work/lib" YUAMI_CACHE=off
+yu=${CARGO_TARGET_DIR:-target}/debug/yuami
 "$yu" realm install "$work/blue"
 "$yu" lock "$work/project/paper.yu"
 "$yu" realm install "$work/red"

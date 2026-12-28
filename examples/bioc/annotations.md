@@ -22,7 +22,7 @@
 同名の列の上書き、足りない ID、余分な ID、重複した ID はエラーになる。
 右の表が ID 列だけでも照合する。
 
-```yulang
+```yuami
 use std::bioc::*
 my x = summarized ["rate"] ["01","1","3"] [[4,6,8]]
 my zones = [["site","zone"],["3","east"],["01","east"],["1","west"]]
@@ -50,7 +50,7 @@ ID 以外の列では空文字も一つの値として扱う。
 `std::bioc::views` では、群を区別する列の位置を指定する。次の例では、測定の列順が
 `x, y, z, k`、地域の順が `B, A, A, B` なので、結果の列は `B, A` の順になる。
 
-```yulang
+```yuami
 use std::bioc::*
 use std::bioc::views::*
 use std::stats::*

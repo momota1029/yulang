@@ -9,7 +9,7 @@ A call can supply several arguments in sequence or pass a whole expression as on
 `my f x = expression` defines a function `f` that takes `x` as its argument.
 A function with parameters can call itself recursively on the right of `=`.
 
-```yulang
+```yuami
 my price = 120
 my cost count = price * count
 say: cost 3
@@ -29,7 +29,7 @@ Use a [mutable reference](./control.md) to update a value or [`our` and `pub`](.
 For ordinary positional arguments, `f(x, y)` works too.
 With a space before `(`, the call `f (x, y)` passes a single tuple, `(x, y)`.
 
-```yulang
+```yuami
 my add x y = x + y
 my total (x, y) = x + y
 say: add 2 3
@@ -50,11 +50,11 @@ The name `f` alone refers to the function itself.
 ## Group the last argument with `:`
 
 `f: x + y` passes the sum to `f`.
-In `f x + y`, Yulang evaluates `f x` first and then adds `y`.
+In `f x + y`, Yuami evaluates `f x` first and then adds `y`.
 To group several statements into a block, start a new line after `:` and indent the statements.
 The last expression gives the block its value.
 
-```yulang
+```yuami
 my double n = n * 2
 say: double 3 + 4
 say: double: 3 + 4
@@ -75,7 +75,7 @@ A **lambda** is an unnamed function written as `\x -> expression`.
 Supplying only the first argument to a function that takes several arguments returns a function that accepts the rest.
 This is **partial application**.
 
-```yulang
+```yuami
 my twice f x = f:f x
 my add x y = x + y
 my add3 = add 3
@@ -98,7 +98,7 @@ The lambda doubles 10 to 20 and then doubles 20 to 40.
 If the right side already supplies arguments, the value on the left becomes the last argument.
 For example, `20 | subtract 3` means `subtract 3 20`.
 
-```yulang
+```yuami
 my subtract amount x = x - amount
 my double x = x * 2
 20 | subtract 3 | double | say
@@ -117,7 +117,7 @@ See [Operators](./operators.md) for other precedence rules.
 A call written as `f(...)` groups the named arguments into one [record](./types.md) and passes it before the positional arguments.
 In a function definition, `{rate = 2}` sets the default value of `rate` to 2 if the field is absent.
 
-```yulang
+```yuami
 my scale {rate = 2} x = rate * x
 my triple = scale(rate = 3)
 say: scale(5)
@@ -132,6 +132,6 @@ say: triple 5
 ```
 
 The first parameter of `scale` is a record whose fields are all optional.
-Since the first positional argument in `scale(5)` is an integer, Yulang inserts `{}` before it.
+Since the first positional argument in `scale(5)` is an integer, Yuami inserts `{}` before it.
 Space-separated calls and pipelines do not insert this record.
 To use the default in those forms, write `scale {} 5` or `5 | scale {}`.

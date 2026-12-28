@@ -8,7 +8,7 @@
 
 ### 二元配置
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my a = ["u","u","u","u","u","v","v","v","v","v","v"]
@@ -34,7 +34,7 @@ say m.type_iii.p_value
 
 ### 回帰係数の同時検定と共分散分析
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [[0],[1],[2],[3],[0],[1],[2],[3]]
@@ -61,7 +61,7 @@ say: (z.lm y).linear_hypothesis [[0,0,1,0],[0,0,0,1]] [0,0]
 
 ### 同じ対象を複数条件で測る
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my scores = [[6,8,10,8],[5,7,8,11],[6,6,8,8],[9,12,10,9],[7,13,14,13],[4,6,6,11]]

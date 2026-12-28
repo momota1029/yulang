@@ -9,7 +9,7 @@
 `summarized`に行のID、列のID、数値を並べた行のリストを順に渡す。
 ここでは各行が測定項目、各列が1回の測定に対応する。測定値は0番の行列に入る。
 
-```yulang
+```yuami
 use std::bioc::*
 
 my log = summarized ["level","echo"] ["01","1","3"] [[60,72,64],[7,9,5]]
@@ -31,13 +31,13 @@ IDは文字列なので`"01"`と`"1"`は別の測定を指す。
 行に単位などの注釈を付けるには`annotate_features`を使う。
 どちらの操作でも、二つの表でIDの集合が一致する必要がある。IDの不足、余分なID、重複はエラーになる。
 注釈の表を丸ごと置き換えるには`with_row_data`か`with_col_data`を使う。
-複数の行列を扱う例は[別表の注釈をIDで結ぶ](https://github.com/momota1029/yulang/blob/main/examples/bioc/annotations.md)にある。
+複数の行列を扱う例は[別表の注釈をIDで結ぶ](https://github.com/momota1029/yuami/blob/main/examples/bioc/annotations.md)にある。
 
 ## 列をグループ分けし、`subset_ids`で順序を指定する
 
 注釈の表の第0列はIDである。第1列の部屋名でグループ分けし、Hallの2回分を逆順に取り出す。
 
-```yulang
+```yuami
 use std::bioc::*
 
 my log = summarized ["level","echo"] ["01","1","3"] [[60,72,64],[7,9,5]]
@@ -69,7 +69,7 @@ say: chosen.assay_at 0
 行数、列数、行位置のリスト、列位置のリスト、値のリストを順に渡す。
 位置`(2, 0)`には2件の記録があり、足すと3になる。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 
 my m = sparse_matrix 3 2 [0,2,2,1] [0,0,0,1] [3.0,1.0,2.0,6.0]
@@ -97,7 +97,7 @@ say: m.block [2,1] [1,0]
 
 2か所の回数を訂正する。位置`(0, 0)`の3を取り消し、`(2, 1)`に4を加える。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 
 my m = sparse_matrix 3 2 [0,2,2,1] [0,0,0,1] [3.0,1.0,2.0,6.0]
@@ -116,7 +116,7 @@ say: sum.block [2,0,2] [1,0]
 `block`は指定した行と列の組み合わせだけを密な行列にする。位置は繰り返し指定できる。
 `[2,0,2]`で先頭と末尾に同じカウンターを置き、`[1,0]`で時間帯の順を逆にした。
 `realize`は全体を密な行列にするだけのメモリがあるときに使う。
-圧縮列からの構築や行列積は[疎行列の読み方と演算](https://github.com/momota1029/yulang/blob/main/examples/bioc/sparse.md)を参照。
+圧縮列からの構築や行列積は[疎行列の読み方と演算](https://github.com/momota1029/yuami/blob/main/examples/bioc/sparse.md)を参照。
 
 ## `loading_profile`で主成分を比較する
 
@@ -124,7 +124,7 @@ say: sum.block [2,0,2] [1,0]
 各項目が一つの軸に持つ符号付きの重みを負荷量という。
 `assay_pca`で主成分を二つ求め、`loading_profile`で両方の軸を比較するための項目を二つ選ぶ。
 
-```yulang
+```yuami
 use std::bioc::*
 use std::bioc::pcatools::*
 
@@ -156,7 +156,7 @@ say table.covered
 ## Yumarkに得点図と負荷量の図を置く
 
 `std::mark::pcatools::*`を読み込むと、[Yumarkの文書](./documents.md)に図を置ける。
-[部屋の響きを比べる入門記事](./first-chart.md)から試すか、[2ページのレポートの原稿](https://github.com/momota1029/yulang/blob/main/examples/yumark_statistics/pcatools_profile.yu)を開いてみよう。
+[部屋の響きを比べる入門記事](./first-chart.md)から試すか、[2ページのレポートの原稿](https://github.com/momota1029/yuami/blob/main/examples/yumark_statistics/pcatools_profile.yu)を開いてみよう。
 
 | レポートで使う式 | 図の読み方 |
 | --- | --- |

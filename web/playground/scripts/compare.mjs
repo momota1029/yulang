@@ -19,10 +19,10 @@ function load(glue) {
 
 const builds = {legacy: load(legacy), candidate: load(candidate)};
 const standard = [
-    ["console", "../../../examples/playground/console.yu", "1 + 2", "hello from Yulang\n3\n"],
+    ["console", "../../../examples/playground/console.yu", "1 + 2", "hello from Yuami\n3\n"],
     ["list", "../../../examples/playground/list-update.yu", "= 6", "[2, 6, 4]\n"],
     ["effect", "../examples/yulang2-effects.yu", "k 42", "42\n"],
-    ["types", "../../../examples/playground/types.yu", "id 42", "(42, Yulang)\n"],
+    ["types", "../../../examples/playground/types.yu", "id 42", "(42, Yuami)\n"],
 ].map(([label, path, initial, expected]) => {
     const source = readFileSync(new URL(path, import.meta.url), "utf8");
     assert.ok(source.includes(initial));

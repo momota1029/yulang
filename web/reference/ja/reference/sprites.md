@@ -12,7 +12,7 @@
 `palette`には文字と色の組を並べる。
 `ink`の引数は赤、緑、青の順で、それぞれ0から255までの整数である。
 
-```yulang
+```yuami
 use std::game::*
 
 my palette = [("g",ink 255 197 69), ("w",ink 255 248 198)]
@@ -25,7 +25,7 @@ say: builtin::length gem.layers
 ```
 
 `g`は金色、`w`は白に近い色、`.`は透明な部分を表す。
-[`pixels`の実装](https://github.com/momota1029/yulang/blob/main/lib/std/game/sprites.yu)は、実際に使った記号ごとに描画用の層を一つ作る。
+[`pixels`の実装](https://github.com/momota1029/yuami/blob/main/lib/std/game/sprites.yu)は、実際に使った記号ごとに描画用の層を一つ作る。
 この絵では`g`が4か所にあっても、`w`と合わせて2層になる。
 
 少なくとも1行を用意し、各行は空にせず文字数をそろえる。
@@ -38,7 +38,7 @@ say: builtin::length gem.layers
 次の例では、金色の絵と中心だけが白く光る絵を200ミリ秒ごとに切り替える。
 経過時間と層の数を組にして出力すると、端末でも切り替わりが分かる。
 
-```yulang
+```yuami
 use std::game::*
 
 my palette = [("g",ink 255 197 69), ("w",ink 255 248 198)]
@@ -71,7 +71,7 @@ for ms in [0,199,200,399,400]:
 `on_screen cam p`はゲーム内の点を画面の点に変換し、`in_world cam p`はその逆を計算する。
 次の例では、倍率2のカメラを右へ10動かす。
 
-```yulang
+```yuami
 use std::game::*
 
 my cam = camera {center:pt 150 90, anchor:pt 300 180, zoom:2}
@@ -107,9 +107,9 @@ say (c.x,c.y)
 ここでは0点から始め、得点を5で割った余りで宝石を置くタイルを選ぶ。
 
 [デスクトップ版の準備](./games.md)を済ませ、次のプログラムをリポジトリのルートに`gems.yu`として保存する。
-`target/debug/yulang gems.yu`で起動し、左端の宝石の中心をクリックする。
+`target/debug/yuami gems.yu`で起動し、左端の宝石の中心をクリックする。
 
-```yulang-fragment
+```yuami-fragment
 use std::game::*
 
 my palette = [("b",ink 59 91 155), ("g",ink 255 197 69), ("w",ink 255 248 198)]
@@ -151,7 +151,7 @@ scenes 600 360 0: \(f,score) ->
 `steps`は0以上、`percent`は0～100、`carry`は0～99の整数を渡す。
 初回の端数は0にする。
 
-```yulang
+```yuami
 use std::game::*
 
 my $carry = 0
@@ -173,10 +173,10 @@ for speed in [50,0,50,100]:
 `f.steps`の1回は10ミリ秒である。
 一時停止中も`f.time_ms`は進むので、絵も止めるには実際に進めた回数から`animation_frame`に渡す時間を求める。
 
-[履歴](https://github.com/momota1029/yulang/blob/main/lib/std/game/timeline.yu)に時刻を残すと、巻き戻した時点のコマを選べる。
+[履歴](https://github.com/momota1029/yuami/blob/main/lib/std/game/timeline.yu)に時刻を残すと、巻き戻した時点のコマを選べる。
 次の例では現在を含めて3件まで記録する。
 
-```yulang
+```yuami
 use std::game::*
 
 my $log = timeline 3 0
@@ -196,6 +196,6 @@ say $log.current
 
 30を追加すると最初の0が押し出されるので、`replay_start`で戻れるのは10までである。
 `replay_step`で20に進めても、元の`$log.current`は30のまま残る。
-[『NIGHT POST』](https://github.com/momota1029/yulang/blob/main/examples/window/night_post.yu)は時刻の計算に使う更新回数を、機体の高さや傾きと一緒に保存する。
+[『NIGHT POST』](https://github.com/momota1029/yuami/blob/main/examples/window/night_post.yu)は時刻の計算に使う更新回数を、機体の高さや傾きと一緒に保存する。
 
 ほかのゲームや動画は[作品集](./gallery.md)から試せる。

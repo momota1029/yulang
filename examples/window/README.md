@@ -1,12 +1,12 @@
-# Yulang の絵を動かして音を鳴らす
+# Yuami の絵を動かして音を鳴らす
 
 ## 最初のゲームを書く
 
 [`std::game`](../../lib/std/game.yu) は窓を開き、フレームごとに入力を読んで一枚の絵を表示する。
 次の例を `dot.yu` に保存し、[起動する](#起動する)の手順でビルドした CLI から
-`target/debug/yulang dot.yu` を実行する。クリックした場所に丸が移り、短い音が鳴る。
+`target/debug/yuami dot.yu` を実行する。クリックした場所に丸が移り、短い音が鳴る。
 
-```yulang
+```yuami
 use std::game::*
 
 my $dot = pt 320 180
@@ -80,7 +80,7 @@ Esc は終了用。ウィンドウが非アクティブになると押してい�
 `pixels` は同じ長さの文字列を行として読み、パレットにある一文字を一画素にする。
 `.` は透明である。例えば、次の二枚を `game` の外で作っておく。
 
-```yulang
+```yuami
 my palette = [("x",ink 99 236 210)]
 my wings = [pixels palette ["x.x",".x."], pixels palette [".x.","x.x"]]
 ```
@@ -134,7 +134,7 @@ my wings = [pixels palette ["x.x",".x."], pixels palette [".x.","x.x"]]
 置いた星とカーソルの星は、同じ
 [21 × 21 画素の画像](star.png)を倍率と角度を変えて描いている。
 
-```yulang
+```yuami
 use std::game::*
 
 my star = load_png "examples/window/star.png"
@@ -168,7 +168,7 @@ R で[通り過ぎたマスまで巻き戻せる](#戦闘の前まで巻き戻�
 
 次の例では同じシートを使って小さな島を描く。リポジトリのルートから実行する。
 
-```yulang
+```yuami
 use std::game::*
 
 my art = sprite_sheet 16 16: load_png "examples/window/isles.png"
@@ -214,7 +214,7 @@ game 400 240: \f ->
 もう一度 **E** を押すと、塗った地図と編集履歴を保ったまま編集に戻る。
 
 ```sh
-target/debug/yulang run examples/window/lantern_isles.yu -- edit
+target/debug/yuami run examples/window/lantern_isles.yu -- edit
 ```
 
 | 操作 | 編集画面での動き |
@@ -236,8 +236,8 @@ target/debug/yulang run examples/window/lantern_isles.yu -- edit
 別の島を作るときは、保存先を指定して編集し、保存後に同じファイルを開く。
 
 ```sh
-target/debug/yulang run examples/window/lantern_isles.yu -- edit my_island.map
-target/debug/yulang run examples/window/lantern_isles.yu -- play my_island.map
+target/debug/yuami run examples/window/lantern_isles.yu -- edit my_island.map
+target/debug/yuami run examples/window/lantern_isles.yu -- play my_island.map
 ```
 
 地図の先頭 13 行は横 23 マスの地形で、1～8 を順に
@@ -262,7 +262,7 @@ target/debug/yulang run examples/window/lantern_isles.yu -- play my_island.map
 二歩目にスライムが向きを変えて主人公のマスに入ると、宝石を一つ使って倒せる。
 
 ```sh
-target/debug/yulang run examples/window/lantern_isles.yu -- play examples/window/slime_trail.map
+target/debug/yuami run examples/window/lantern_isles.yu -- play examples/window/slime_trail.map
 ```
 
 宝石なしで捕まったら R で[一歩戻る](#戦闘の前まで巻き戻す)か、Space でやり直す。宝箱が開くのは一度だけである。
@@ -280,7 +280,7 @@ Space での再開時と E での試遊開始時には、置いたときの配�
 たとえば `open_chest` の定義を次の一行に置き換えて、同じコマンドでもう一度起動する。
 今度はスライムを倒した後にも宝石が一つ残る。
 
-```yulang
+```yuami
 pub open_chest gems = gems+2
 ```
 
@@ -294,7 +294,7 @@ pub open_chest gems = gems+2
 リポジトリのルートで、末尾に `--watch` を付けて見本の島を開く。
 
 ```sh
-target/debug/yulang run examples/window/lantern_isles.yu -- play examples/window/slime_trail.map --watch
+target/debug/yuami run examples/window/lantern_isles.yu -- play examples/window/slime_trail.map --watch
 ```
 
 1. 上の欄に `Live 1` が出たら、右へ一歩進んで宝箱を開ける。
@@ -339,7 +339,7 @@ target/debug/yulang run examples/window/lantern_isles.yu -- play examples/window
 自分のゲームでは、表示したい値を文字列にして `inspection` に並べる。
 次の例は、選んだマスの座標と宝石数を左上に表示する。
 
-```yulang
+```yuami
 use std::game::*
 
 my report x y gems = inspection {title:"Player",fields:[
@@ -382,7 +382,7 @@ Z で元に戻るのは試遊中の値だけで、ルールは新しい版のま
 ボタンを作れる。高さは `inspector_button_height` で、最後の引数が `nil` なら無効になる。
 次の例では値として増減量を渡す。[島の作例](lantern_isles/inspector.yu)では列挙型を使っている。
 
-```yulang
+```yuami
 use std::game::*
 
 my $gems = 0
@@ -411,7 +411,7 @@ game 320 180: \f ->
 [見本の島](slime_trail.map)で、スライムを倒した後に戦い方を変えてみよう。
 
 ```sh
-target/debug/yulang run examples/window/lantern_isles.yu -- play examples/window/slime_trail.map --watch
+target/debug/yuami run examples/window/lantern_isles.yu -- play examples/window/slime_trail.map --watch
 ```
 
 1. 右へ二歩進み、スライムを倒して宝石がゼロになったら R を押す。宝箱を開けた直後に戻り、
@@ -441,7 +441,7 @@ Space でのやり直しや E での切り替えで、試遊の履歴は新し�
 自分のゲームでは、分岐前の履歴を変数に残しておくこともできる。次の例では古い道の
 宝石数 `0` と、分岐して歩いた道の宝石数 `1` を順に出力する。
 
-```yulang
+```yuami
 use std::game::*
 
 my start = timeline 33 0
@@ -485,13 +485,13 @@ say new_walk.current
 リポジトリのルートで実行する。デスクトップ版の CLI は `window` 機能に GPUI と構文処理を含む。
 
 ```sh
-cargo build --locked -p yu-core --features window --bin yulang
-target/debug/yulang examples/window/tap.yu
-target/debug/yulang examples/window/night_post.yu
-target/debug/yulang examples/window/starfield.yu
-target/debug/yulang examples/window/lantern_isles.yu
-target/debug/yulang examples/window/chimes.yu
-target/debug/yulang examples/window/paperbeat.yu
+cargo build --locked -p yu-core --features window --bin yuami
+target/debug/yuami examples/window/tap.yu
+target/debug/yuami examples/window/night_post.yu
+target/debug/yuami examples/window/starfield.yu
+target/debug/yuami examples/window/lantern_isles.yu
+target/debug/yuami examples/window/chimes.yu
+target/debug/yuami examples/window/paperbeat.yu
 ```
 
 Linux では X11 または Wayland の画面、描画用ドライバーと開発用ライブラリが必要になる。
@@ -502,7 +502,7 @@ libxkbcommon-x11-dev、libasound2-dev がある。初回のビルドでは GPUI 
 
 ## 球を一歩進める
 
-```yulang
+```yuami
 use std::physics::*
 use std::mark::drawing::*
 
@@ -529,7 +529,7 @@ for hit in step.impacts:
 
 ## 窓で音を鳴らす
 
-```yulang
+```yuami
 use std::window::*
 
 window 320 200:
@@ -546,7 +546,7 @@ window 320 200:
 16 ビット整数 PCM の WAV、モノラルまたはステレオ、8～96 kHz、最大 10 秒、
 Base64 にした後で改行も含めて 3 MiB までを扱う。
 
-```yulang
+```yuami
 use std::window::*
 
 my data = std::io::file::read_text:
@@ -564,7 +564,7 @@ window 320 200:
 
 [follow.yu](follow.yu) を実行すると、最初に中央に丸が現れる。左ボタンを押すと丸がその場所に移る。
 
-```yulang
+```yuami
 use std::window::*
 use std::mark::drawing::*
 
@@ -607,7 +607,7 @@ GPUI にはパスの線、塗り、破線、三次ベジェ曲線、一行の文
 左と右の二か所で再開する。表示は `[left, right]` となる。
 
 ```sh
-target/debug/yulang examples/window/replay.yu
+target/debug/yuami examples/window/replay.yu
 ```
 
 ## 同じ盤面から投げ分ける
@@ -617,7 +617,7 @@ target/debug/yulang examples/window/replay.yu
 窓や音声出力がなくても実行できる。
 
 ```sh
-target/debug/yulang examples/window/futures.yu
+target/debug/yuami examples/window/futures.yu
 ```
 
 ```text
@@ -629,7 +629,7 @@ pin 1   x 35.0   Hz [200.0, 440.0]
 どの投球にも天井の音が一つある。左のピンに当たると 440 Hz、右なら 660 Hz の音が続く。
 三投目は一投目と同じ位置に戻り、二投目の音は残らない。
 
-```yulang
+```yuami
 my futures = try_shots: record_sounds: simulate room 0.125 start: shot()
 ```
 

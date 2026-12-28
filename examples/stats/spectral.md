@@ -4,7 +4,7 @@
 
 ## 実対称行列を分解する　`std::stats::spectral`
 
-```yulang
+```yuami
 use std::stats::spectral::*
 use std::stats::methods::*
 

@@ -4,7 +4,7 @@
 
 ## 生存曲線とその不確かさ　`std::stats::survival`
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my times = [1,2,2,3,5]
@@ -37,7 +37,7 @@ tau には最終観測時点までの値を指定する。例の tau = 4 では�
 
 ### 自作の曲線と共通の計算
 
-```yulang
+```yuami
 use std::stats::survival::*
 use std::stats::methods::*
 
@@ -62,7 +62,7 @@ S(stop)/S(start) を返す。
 
 ### 競合するイベントと順位の予測
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my times = [1,1,1,2,3]

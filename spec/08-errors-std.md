@@ -5,7 +5,7 @@
 
 ## 8.1 エラーは名指しで捕まえる　〔仮採用〕
 
-```yulang
+```yuami
 my read_text_or_label path = catch read_text path:
     io_err::not_found _, _ -> "(missing)"
     io_err::denied _, _ -> "(denied)"
@@ -26,7 +26,7 @@ my read_text_or_label path = catch read_text path:
 
 ## 8.2 `fail`　〔仮採用〕
 
-```yulang
+```yuami
 my missing path = fail (io_err::not_found path)
 ```
 
@@ -35,7 +35,7 @@ my missing path = fail (io_err::not_found path)
 
 ## 8.3 `wrap`: エラー effect を値に閉じる　〔仮採用〕
 
-```yulang
+```yuami
 my wrapped = io_err::wrap: read_text path
 case wrapped:
     result::ok text -> text
@@ -46,7 +46,7 @@ case wrapped:
 
 ## 8.4 `from` と `up`: エラーを集約する　〔仮採用〕
 
-```yulang
+```yuami
 pub error app_err:
     file from io_err
     parse from parse_err
@@ -114,7 +114,7 @@ my read_and_parse path =
 一つの仕事が本体の末尾に達すると、その仕事が終わる。待つ仕事があれば先頭から再開する。
 `run` の入れ子はそれぞれ別の待ち行列を持つ。処理系による途中の割込みはない。
 
-```yulang
+```yuami
 use std::control::task::*
 
 run:
@@ -323,7 +323,7 @@ Native Socket Startup Slice。[実行境界と核の範囲](../notes/design/2026
 
 [JSON](../lib/std/data/json.yu) は再帰する公開列挙型 `value` を使う。
 
-```yulang
+```yuami
 pub enum value = null | boolean bool | number str | string str
     | array (list value) | object (list (str,value))
 ```

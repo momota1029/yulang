@@ -9,7 +9,7 @@ In `role Label 'a`, the type variable `'a` stands for the type that implements t
 The `a` in `a.label` represents a value of that type.
 `impl Label bool` defines how the method behaves when it receives a `bool`.
 
-```yulang
+```yuami
 role Label 'a:
     our a.label: str
 
@@ -34,7 +34,7 @@ When a method declaration has no body and omits the [effect row](./effects.md) o
 `where 'a: Add` requires `'a` to implement `Add`.
 The same `+` operator adds integers and concatenates strings.
 
-```yulang
+```yuami
 pub double(x: 'a) =
     where 'a: Add
     x + x
@@ -49,7 +49,7 @@ haha
 ```
 
 Passing a value whose type lacks an `Add` implementation causes a type error at the call site.
-[`check --types`](./cli.md) also shows constraints that Yulang infers.
+[`check --types`](./cli.md) also shows constraints that Yuami infers.
 
 ## Format values with `Display` and `Debug`
 
@@ -57,7 +57,7 @@ Passing a value whose type lacks an `Add` implementation causes a type error at 
 `Debug` provides `.debug` for inspecting the structure of a value.
 The `quote` function accepts any value whose type implements `Display` and puts quotation marks around its display text.
 
-```yulang
+```yuami
 use std::core::fmt::Display
 
 pub quote(x: 'a) =
@@ -82,10 +82,10 @@ For a `str`, `.show` returns the original string and `.debug` adds double quotes
 ## Select fields and methods with `.name`
 
 In `x.name`, `x` is the **receiver**.
-Yulang first looks for a field or a method defined with `with:` on the receiver's type.
+Yuami first looks for a field or a method defined with `with:` on the receiver's type.
 It then considers methods from roles and effect rows.
 
-```yulang
+```yuami
 my title item = item.title
 my labels(xs: list 'a) = xs.map (\x -> x.show)
 
@@ -107,7 +107,7 @@ To call a method on the value inside a reference, [read the value with `$x`](./c
 An **associated type** is a type that depends on the chosen implementation.
 Declare its name with `type item` and specify the type with `type item = ...` inside each `impl`.
 
-```yulang
+```yuami
 role Unbox 'a:
     type item
     our a.unpack: item
@@ -128,14 +128,14 @@ sunrise
 ```
 
 Unpacking a `box int` gives an integer, and unpacking a `box str` gives a string.
-Yulang cannot select an implementation from the expected return type alone.
+Yuami cannot select an implementation from the expected return type alone.
 
 ## Generate equality and debug output with `derives`
 
 Add `derives Eq, Debug` to a `struct` to generate implementations of both roles.
 They use the fields of the struct to compare values and produce debug output.
 
-```yulang
+```yuami
 struct point { x: int, y: int } derives Eq, Debug
 my p = point { x: 1, y: 2 }
 say: p == point { x: 1, y: 3 }
@@ -150,4 +150,4 @@ point { x: 1, y: 2 }
 `p.debug` returns a string, so `say` can print it.
 Writing `say p` requires a `Display` implementation for `point`.
 
-See [Types and pattern matching](./types.md) and the [specification for roles and method selection (in Japanese)](https://github.com/momota1029/yulang/blob/main/spec/06-roles.md).
+See [Types and pattern matching](./types.md) and the [specification for roles and method selection (in Japanese)](https://github.com/momota1029/yuami/blob/main/spec/06-roles.md).

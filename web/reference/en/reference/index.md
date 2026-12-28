@@ -1,6 +1,6 @@
-# Yulang reference
+# Yuami reference
 
-Look up Yulang 0.2.0-preview by task, symbol, or function name.
+Look up Yuami 0.2.0-preview by task, symbol, or function name.
 Combine search terms with spaces, as in `map list`.
 
 <ReferenceLookup />
@@ -57,7 +57,7 @@ The same symbol can have different meanings depending on where it appears.
 
 ## Run the examples
 
-For examples with standard output, save one program at a time as `main.yu` and run `yulang run main.yu`.
+For examples with standard output, save one program at a time as `main.yu` and run `yuami run main.yu`.
 The block below each example shows the expected output in order.
 Follow the instructions in each section for programs that open a window or produce files such as PDFs and WAVs.
 For examples that read files, use the input files listed with the example.
@@ -65,4 +65,4 @@ For examples that read files, use the input files listed with the example.
 For a first program, start with the [guide](https://yulang.momota.pw/guide/).
 To look up a public declaration, see [how to read the library index](./library.md).
 Syntax and the way the compiler prints types can change during the preview.
-The [language specification (in Japanese)](https://github.com/momota1029/yulang/tree/main/spec) tracks which rules are settled.
+The [language specification (in Japanese)](https://github.com/momota1029/yuami/tree/main/spec) tracks which rules are settled.

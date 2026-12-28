@@ -28,7 +28,7 @@ ExactArrow := "->"
 record patternは波括弧のまま書ける。
 ほかのpatternは丸括弧で囲む。
 
-```yulang
+```yuami
 \x -> x + 1
 \x y -> x + y
 \(a, b) -> a
@@ -66,7 +66,7 @@ lambdaはexpression NUD位置と、triviaの後にML argumentを開始できる�
 次の例では、`my y`と`y * 2`が本体に入る。
 字下げを戻した行の`step 3`はブロックの外にある。
 
-```yulang
+```yuami
 my step = \x ->
     my y = x + 1
     y * 2

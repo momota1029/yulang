@@ -6,7 +6,7 @@
 
 ## ID を付けた CSV と TSV
 
-```yulang
+```yuami
 use std::bioc::delayed::*
 use std::bioc::exchange::*
 
@@ -38,7 +38,7 @@ print_csv(block_size=2,rows,places,delayed_array a)
 `summarized_experiment` で行や列を選んだあとは、出力する表と ID を同じ値から取り出す。
 この例では行の順を変え、サンプル C と A をこの順で残す。
 
-```yulang
+```yuami
 use std::bioc::*
 use std::bioc::delayed::*
 use std::bioc::exchange::*
@@ -61,7 +61,7 @@ CSV の先頭列は行 ID、先頭行は列 ID になる。ほかの注釈列、
 ### ネイティブ版で保存先を指定する
 
 小さい表なら、上の例の最後の `print_csv` を次の処理に替えると、保存先を引数で渡せる。
-`yulang run write_csv.yu -- result.csv` のように実行する。例では既存のパスを断る。
+`yuami run write_csv.yu -- result.csv` のように実行する。例では既存のパスを断る。
 
 ```yu
 my target = case args::get():
@@ -85,7 +85,7 @@ std::io::file::write_text target (parts.join "")
 `send 状態 文字列` を見出しに 1 回、その後は最大 `size` 行ごとに 1 回適用する。
 次は 3 行を 2 行ずつ処理し、見出しを含めて呼び出し回数を数える例。
 
-```yulang
+```yuami
 use std::bioc::delayed::*
 use std::bioc::exchange::*
 
@@ -112,7 +112,7 @@ say: fold_tsv_chunks 1 0 count ids ["level"] m
 列の途中で区切ることもある。`MatrixMarket` の `m.fold_mtx_chunks size z send`、
 関数形の `fold_mtx_chunks size z send m` でも断片を受け取れる。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::matrix_market::*
 
@@ -145,7 +145,7 @@ true
 予測する列が出力の行、選んだ主成分が出力の列になる。
 
 ```sh
-cli=${CARGO_TARGET_DIR:-target}/release/yulang
+cli=${CARGO_TARGET_DIR:-target}/release/yuami
 dir=$(mktemp -d)
 "$cli" run examples/bioc/exchange.yu > "$dir/places.csv"
 "$cli" run examples/bioc/files/score_csv.yu -- \
@@ -165,7 +165,7 @@ dir=$(mktemp -d)
 
 ```sh
 dir=$(mktemp -d)
-yulang run examples/bioc/files/map_csv.yu -- examples/bioc/files/channels.csv > "$dir/map.csv"
+yuami run examples/bioc/files/map_csv.yu -- examples/bioc/files/channels.csv > "$dir/map.csv"
 ```
 
 出力の先頭は `,"PC1","PC2","UMAP1","UMAP2"`。行 ID は入力の列名を順に使い、
@@ -180,7 +180,7 @@ yulang run examples/bioc/files/map_csv.yu -- examples/bioc/files/channels.csv > 
 未観測の位置は空欄にする。欠損位置では元の値を読まない。
 次の例は 2 行目が丸ごと欠損した表を出力する。
 
-```yulang
+```yuami
 use std::bioc::masked_files::*
 use std::bioc::missing::*
 use std::bioc::delayed::*

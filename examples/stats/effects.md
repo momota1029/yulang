@@ -2,7 +2,7 @@
 
 ## 群の組合せ　`std::stats::posthoc`
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::infer::*
 
@@ -40,7 +40,7 @@ say: groups.dunn_test.p_value.benjamini_hochberg
 
 ## 効果量と信頼区間　`std::stats::effects`
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [4,5,4,7,8]
@@ -70,7 +70,7 @@ say: x.variance_ratio_interval 0.95 y
 
 ## 成功数と試行数　`std::stats::methods`
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my a = [true,false,false,true,false,true,true,false]

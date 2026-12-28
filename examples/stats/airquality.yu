@@ -1,5 +1,5 @@
 // Export datasets::airquality with row.names=FALSE. Hold September out.
-// Usage: yulang run examples/stats/airquality.yu -- /path/to/airquality.csv
+// Usage: yuami run examples/stats/airquality.yu -- /path/to/airquality.csv
 use std::stats::*
 use std::stats::table::*
 use std::stats::multivariate::*

@@ -40,32 +40,32 @@ YumarkInline := Text | Group | Link | Image | Apply | Reference
 `[...]` is an inline group, `[label](destination)` is a link, and
 `![label](destination)` is an image. `*...*` and `**...**` are emphasis and
 strong, selected longest-first. Inline apply and reference forms may own
-document or Yulang arguments. Line-doc mode disables block starters and ends
+document or Yuami arguments. Line-doc mode disables block starters and ends
 at the first physical newline.
 
 ## 4. Raw fences
 
 A triple-backtick opener produces `YmCodeFence` with marker, info, opening
 newline, raw text, and a recovered close. Neither Yumark inline grammar nor
-Yulang grammar runs in a raw body. Only an exact triple backtick at the opener
+Yuami grammar runs in a raw body. Only an exact triple backtick at the opener
 column closes the fence.
 
-A fence whose first info atom is exact `yulang` is the special form selected
-by the later parsed-Yulang amendment. Convergence of that body into the
-canonical Yulang adapter is deferred to gate O6; Gate 6 does not fabricate
+A fence whose first info atom is exactly `yuami` or the legacy name `yulang`
+selects the same language. Convergence of that body into the
+canonical Yuami adapter is deferred to gate O6; Gate 6 does not fabricate
 body facts.
 
 ## 5. Commands, `do`, `\if`, `\my`, and `\use`
 
-A general command begins with backslash and a name, then may own Yulang and
+A general command begins with backslash and a name, then may own Yuami and
 document arguments in source order. An immediate document argument, `do`, a
-local body, or a document/body after Yulang arguments determines its promotion
+local body, or a document/body after Yuami arguments determines its promotion
 form. A local body is a braced or strictly indented document. A `do` capture is
 an `YmDoCapture` child of its initiating command and owns later sibling blocks
 in source order.
 
 `\if` produces an `YmIfChain` containing `YmIf`, zero or more `YmElsif`, and
-an optional `YmElse`. A condition is canonical Yulang inside
+an optional `YmElse`. A condition is canonical Yuami inside
 `YmIfCondition` or `YmElsifCondition`. Each branch body is a local Yumark
 document; an inner body does not consume the branch boundary.
 
@@ -74,11 +74,11 @@ inside `YmMyBindingHead`. Its one body is an inline expression, indented
 expression, braced document, or indented document. `\use` has a parenthesized
 form or a semicolon-terminated bare form and owns a canonical `UseTree`.
 
-## 6. Embedded Yulang ownership
+## 6. Embedded Yuami ownership
 
-Yumark places canonical Yulang only in these closed adapter homes.
+Yumark places canonical Yuami only in these closed adapter homes.
 
-| Yumark owner | canonical Yulang child |
+| Yumark owner | canonical Yuami child |
 | --- | --- |
 | `YmYulangArgs` | command/reference call arguments |
 | `YmInlineApplyArgs` | inline-apply arguments |
@@ -87,7 +87,7 @@ Yumark places canonical Yulang only in these closed adapter homes.
 | `YmUse` | `UseTree` |
 | `YmIfCondition`, `YmElsifCondition` | condition `OperatorChain` |
 
-Embedded Yulang never opens a new public `Root`, `Statement`, or declaration
+Embedded Yuami never opens a new public `Root`, `Statement`, or declaration
 dispatch. It is not active in a raw fence, `YmDocArg`, or plain text. The
 Yumark wrapper owns each delimiter exactly once, and a canonical child does
 not duplicate a missing close owned by its wrapper.
@@ -137,7 +137,7 @@ record produces one generic recovery node at the same range.
 
 ## 9. Example and composition
 
-````yulang
+````yuami
 ---
 # Section
 - first
@@ -165,7 +165,7 @@ of a [doc-comment declaration](doc-comment-declaration.md). See also the
 In expression position, `'[` opens an inline document and `'{` opens a
 block document. The corresponding closer is `]` or `}`. A quote can
 span lines. A missing closer is diagnosed at EOF. Delimiters inside a
-command's Yulang arguments belong to the argument grammar. An unsupported
+command's Yuami arguments belong to the argument grammar. An unsupported
 fenced block is diagnosed inside the document and its contents cannot
 close the quotation. Type positions retain the row syntax `'[ask]`.
 
@@ -226,7 +226,7 @@ inline document that can contain math and inline commands. The record
 
 In this excerpt, the continuation and the child item have the same indentation.
 
-```yulang
+```yuami
 3. Measure $x$.
   Record the unit.
   - Use metres for lengths.
@@ -265,7 +265,7 @@ quotation. Both definitions also accept an indented document starting on
 the line after `\my d:` or `\my compare h:`. This excerpt draws the
 document returned by `compare` twice.
 
-```yulang
+```yuami
 \my compare h:
     \my data = sample h;
     \summary(data).

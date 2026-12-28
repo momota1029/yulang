@@ -7,7 +7,7 @@ effect 注釈が位置によって意味を変える点は、先に確定した 
 
 ## 5.1 `act` と operation　〔補完は確定、他は仮採用〕
 
-```yulang
+```yuami
 act flip:
     our coin: () -> bool
 
@@ -32,7 +32,7 @@ my bit = flip::coin()
   例えば `observe '[query, log]` の腕で `f()` を呼ぶと `[query, log]` が生じる。
   受け取るだけならどちらも生じない。
 
-```yulang
+```yuami
 act ref_update 'a:
     our get: () -> 'a
     our map: ('b -> 'b) -> ()      // 'b はこの operation だけの多相
@@ -109,7 +109,7 @@ union を取り、複数の読み出しは上側で intersection を取る。中
 
 ## 5.2 `catch`（handler）　〔仮採用〕
 
-```yulang
+```yuami
 our all_paths(action: [flip] _) = catch action:
     flip::coin(), k -> all_paths(k true) + all_paths(k false)
     v -> [v]
@@ -129,7 +129,7 @@ all_paths : 'a [flip, 'b] -> ['b] list 'a
 - **operation の payload pattern が非網羅でもよい**（確定, 2026-11-06。「引けるけど引かない」）。arm の payload pattern に合わない要求は、元の継続と一緒に外側へ渡される。その operation は**行から引かれない**（残余に残る）。operation の payload 全体を覆う arm（反駁不能な pattern。guard 付き arm は数えない）があるときに限り、その operation key を行から引く。
   `case` が網羅性をエラーにするのとは違い、`catch` の arm は「引ける範囲のうち、引くものだけ書く」形である。引けない effect の arm を書くのはエラーのまま（5.5）。
 
-```yulang
+```yuami
 catch action:
     ask::choose true, k -> k 1     // payload が true の要求だけ処理する
     v -> v
@@ -144,7 +144,7 @@ catch action:
 `k` で再開した計算は、**同じ handler に自動では包まれない**（言語として約束する, 確定, 2026-11-04）。再開後に同じ effect が起きても、handler は二度目には発火せず、effect は外側へ伝わる。
 続けて受けたいときは、arm の中で継続を handler で包み直す。
 
-```yulang
+```yuami
 our run_console(action: [console] 'a): 'a = catch action:
     console::read(), k -> run_console (k "42")       // 巻き直す
     console::println _, k -> run_console (k ())
@@ -157,7 +157,7 @@ our run_console(action: [console] 'a): 'a = catch action:
 
 handler は、**自分から見える effect は処理してよいが、外側の呼び出し元が持ち込んだ effect を奪ってはいけない**。
 
-```yulang
+```yuami
 pub act sub 'a:
     pub return: 'a -> never
     pub sub(x: [_] 'a): 'a = catch x:
@@ -187,7 +187,7 @@ sub::sub:
   `apply f (x: _ -> [_] _) = f x` と書けば、`apply` では保護を加えない。
   `id x = x` のとき、`(id expose) cb` は `id` が返ってから `cb` を渡すので、`cb` は `id` の境界を通らない。
 
-```yulang
+```yuami
 our compose(f, g: _ -> [_] _, x: [_] _) = f g(x)     // g(x) の表層の effect を f に見せる
 ```
 
@@ -224,7 +224,7 @@ callback の effect が既定で handler から守られる（衛生性。5.4）
   腕を書ける。腕を置くこと自体には保護を解除する効果がない。保護された要求はその腕を
   通過して外側へ伝わり、戻り行に残る（確定, 2026-12-14）。
 
-```yulang
+```yuami
 my inner f = catch f(): ask::get(), k -> k 1
 my exposed (f: () -> [ask] int) = catch f(): ask::get(), k -> k 1
 my invalid (a: [log] _) = catch a: ask::get(), k -> k 1
@@ -296,7 +296,7 @@ my invalid (a: [log] _) = catch a: ask::get(), k -> k 1
 
 ## 5.6 effect family の copy　〔可視性の規則は確定、細部は仮採用〕
 
-```yulang
+```yuami
 act original:
     our tick: () -> never
 
@@ -309,7 +309,7 @@ act local = original with:
 - source の `our` member が source の `my` の helper に依存している場合、**helper も copy の private として一緒に持っていく**（確定, 2026-11-04）。
   copy 先でも member は動き、helper は外から見えないまま。source の実装詳細を変えても copy が壊れない。
 
-```yulang
+```yuami
 act source:
     my helper = 10
     our tick: () -> never
@@ -322,7 +322,7 @@ act copy = source          // twice は copy でも動く。helper は copy の 
 - private の helper が source の operation を呼んでいるときは、copy 先では **copy の operation** を呼ぶように付け替える（確定, 2026-11-04）。
   copy は新しい family なので、source の operation を呼び続けると、copy を handle しても helper が起こす effect が handler に届かない。
 
-```yulang
+```yuami
 act source:
     my helper () = tick ()
     our tick: () -> never
@@ -335,7 +335,7 @@ act copy = source          // copy::twice の中の tick は copy::tick
 
 ## 5.7 `error` 宣言　〔固定する仕様〕
 
-```yulang
+```yuami
 error path_err:
     not_found path
     denied path
@@ -352,7 +352,7 @@ error path_err:
 
 ## 5.8 effect 行の method　〔曖昧時の扱いは確定、他は仮採用〕
 
-```yulang
+```yuami
 use std::control::nondet::*
 (each [1, 2, 3]).list
 ```
@@ -400,7 +400,7 @@ use std::control::nondet::*
 
 Raku の junction を effect で再現したもの。`any` / `all` は、要素を非決定的に選ぶ値になり、条件が「どれか」「すべて」を表せる。実装は標準ライブラリ（`std::control::junction`）にあり、`if` の条件、`case` / `catch` の guard、prefix の `not` のオペランド、中置の `and` / `or` の各オペランドで使う。
 
-```yulang
+```yuami
 if all [1, 2, 3] < any [2, 3, 4]:
     1
 else:
@@ -418,7 +418,7 @@ else:
   - `and()`: 継続に `true` を渡して全体が真なら、`false` も試す。そうでなければ偽。
   - `ret b`: 全体の真偽を `b` に決めて抜ける。
 
-```yulang
+```yuami
 if all [1, 2, 3] < any [2, 3, 4]: 1 else: 0
 // 左の全要素について、右のどれかより小さい → 1
 ```

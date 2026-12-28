@@ -8,7 +8,7 @@
 範囲内外の点数。`mass` と `density` は範囲内の点に対して正規化する。
 幅が異なるときは、幅と `density` の積が `mass` に等しい。
 
-```yulang
+```yuami
 use std::stats::plot_data::*
 use std::stats::methods::*
 
@@ -30,7 +30,7 @@ say: x.ecdf_points
   四分位数から四分位範囲の指定倍だけ外側に境界を置き、ひげを境界内の観測まで延ばす。
   境界外の値は `outliers` に入力順で残す。
 
-```yulang
+```yuami
 use std::stats::plot_data::*
 use std::stats::laws::*
 

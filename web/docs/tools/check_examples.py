@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Run every ```yulang block in the guide pages with the 0.2.0-preview CLI.
+"""Run every ```yuami or legacy ```yulang block in the guide pages with the 0.2.0-preview CLI.
 
-A ```yulang block followed (after optional blank lines) by a ```text block is
+A ```yuami block followed (after optional blank lines) by a ```text block is
 checked against the program's standard output.  With --fill the text block is
-rewritten with the actual output.  A ```yulang block with no following text
-block must still run successfully.  Blocks fenced as ```yulang-fragment are
+rewritten with the actual output.  A ```yuami block with no following text
+block must still run successfully.  Blocks fenced as ```yuami-fragment are
 not run.
 
 usage: check_examples.py --bin PATH [--fill] FILE...
 """
 import argparse, re, subprocess, sys, tempfile, os
 
-BLOCK = re.compile(r"```yulang\n(.*?)```(\n\n?```text\n(.*?)```)?", re.S)
+BLOCK = re.compile(r"```(?:yuami|yulang)\n(.*?)```(\n\n?```text\n(.*?)```)?", re.S)
 
 def run(bin_, code):
     with tempfile.NamedTemporaryFile("w", suffix=".yu", delete=False) as f:
@@ -47,7 +47,7 @@ def main():
                 failures += 1
                 print(f"{name}:{line}: output differs\n--- expected\n{expected}--- actual\n{stdout}")
             out.append(src[pos:m.start()])
-            block = "```yulang\n" + code + "```"
+            block = src[m.start():m.start(1)] + code + "```"
             if has_text:
                 block += "\n\n```text\n" + (stdout if a.fill else expected) + "```"
             out.append(block)

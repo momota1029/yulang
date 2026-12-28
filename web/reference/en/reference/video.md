@@ -1,7 +1,7 @@
 # Video with Yumark
 
-`yulang movie` turns pages and directions in a [Yumark manuscript](./documents.md) into an MP4 video.
-Yulang 0.2.0-preview exports 1280 × 720 pixels at 30 frames per second (fps).
+`yuami movie` turns pages and directions in a [Yumark manuscript](./documents.md) into an MP4 video.
+Yuami 0.2.0-preview exports 1280 × 720 pixels at 30 frames per second (fps).
 This example shows a title for one second, then draws a line through three points in the next second.
 
 Tutorial · [Animate a firefly over a lake in three seconds](./first-video.md).
@@ -10,9 +10,9 @@ Tutorial · [Animate a firefly over a lake in three seconds](./first-video.md).
 ## Set up the export tools
 
 Use a native [CLI](./cli.md) with PDF support and the fonts for typesetting.
-If you install `yulang-with-fonts` from the [releases](https://github.com/momota1029/yulang/releases), keep `bin` and `share` together under the same directory.
+If you install `yuami-with-fonts` from the [releases](https://github.com/momota1029/yuami/releases), keep `bin` and `share` together under the same directory.
 If you supply the fonts separately, set `YUMARK_FONTS` to their directory.
-Use trusted manuscripts because Yulang runs each one as a program.
+Use trusted manuscripts because Yuami runs each one as a program.
 
 | Task | Additional requirements for this example |
 | --- | --- |
@@ -36,7 +36,7 @@ Pass the tempo in beats per minute (`bpm`) and the manuscript to `write_movie`.
 Set `hosts=false` to hide the speaker icons.
 Save this manuscript as `path.yu`.
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::movie::*
 use std::mark::drawing::*
 
@@ -87,7 +87,7 @@ Coordinates increase to the right and down, with 100 units per point.
 
 In the example, `board` draws the yellow dots and `\trace` draws the line over them.
 Reserve the bottom 77 points for captions or speakers when they appear.
-The [star drawing example (in Japanese)](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/stars.yu) computes the points with a function.
+The [star drawing example (in Japanese)](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/stars.yu) computes the points with a function.
 
 ## Convert beats to timestamps and frame numbers with `bpm`
 
@@ -96,7 +96,7 @@ At a constant tempo, each beat lasts `60 / bpm` seconds.
 At 120 beats per minute, each beat lasts half a second, or 15 frames at 30 fps.
 The following calculation gives the timestamps in seconds and the frame numbers for beats 0, 2, and 4.
 
-```yulang
+```yuami
 my beats = [0, 2, 4]
 say: beats.map: \b -> b * 0.5
 say: beats.map: \b -> b * 15
@@ -120,8 +120,8 @@ The first writes the static pages to `board.pdf` and prints the editing instruct
 The second skips video encoding and creates preview files in `path.movie/`.
 
 ```sh
-yulang run -o board.pdf path.yu
-yulang movie path.yu --plan -o path.mp4
+yuami run -o board.pdf path.yu
+yuami movie path.yu --plan -o path.mp4
 ```
 
 | File | What to check |
@@ -131,12 +131,12 @@ yulang movie path.yu --plan -o path.mp4
 | `subtitles.srt` | The caption runs from 1 to 2 seconds. |
 | `mix.wav` | The audio track lasts as long as the video. This example is silent. |
 
-## Export an MP4 with `yulang movie`
+## Export an MP4 with `yuami movie`
 
 Omit `--plan` to produce `path.mp4` and the preview files from the same manuscript.
 
 ```sh
-yulang movie path.yu -o path.mp4
+yuami movie path.yu -o path.mp4
 ```
 
 Without `-o`, the exporter saves the video next to the manuscript under the same name with the extension `.mp4`.
@@ -144,4 +144,4 @@ Running the command again replaces files with the same output names.
 A run with `--plan` leaves an existing MP4 untouched.
 
 To add [music](./music.md), use `--music` with a local WAV file in mono or stereo integer PCM format.
-The [video examples and voice credits (in Japanese)](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/README.md) cover dialogue and speech synthesis.
+The [video examples and voice credits (in Japanese)](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/README.md) cover dialogue and speech synthesis.

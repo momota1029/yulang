@@ -1,6 +1,6 @@
 -- Summarize GET access-log lines for /api paths.
 -- Parser-pattern capture gets the GET payload; method APIs split and parse ms.
--- Run: target/debug/yulang run examples/config-file-text/log_stats.yu
+-- Run: target/debug/yuami run examples/config-file-text/log_stats.yu
 
 use std::text::parse::*
 

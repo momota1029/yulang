@@ -11,7 +11,7 @@
 `fit_dmm` の引数は乱数の種と群数。`dmm_fit` の `model` を保存しておけば、
 `predict_dmm` で別の行を繰り返し分類できる。交通手段の列順は学習時とそろえる。
 
-```yulang
+```yuami
 use std::bioc::dmm::*
 my x:array (array int) = [
     [32,5,3],[19,7,1],[26,2,5],[20,7,8],[36,4,6],[17,2,4],
@@ -52,7 +52,7 @@ say (p.log_prob[4],p.posterior[4][0] == fit.model.weights[0])
 全体の合計が 1 になるように正規化する。次の例では、上限 1 回で学習を止め、
 更新後の母数と重みを使って続きを計算する。
 
-```yulang
+```yuami
 use std::bioc::dmm::*
 my x = [[28,1],[25,2],[18,4],[2,20],[1,25],[3,18]]
 my initial = count_mixture [1.0,1.0] [[3.0,1.0],[1.0,3.0]]

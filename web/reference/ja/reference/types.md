@@ -8,7 +8,7 @@
 式の途中で型を指定するときは`as`を使う。
 式の中の`:`には[関数を呼び出す](./functions.md)役割がある。
 
-```yulang
+```yuami
 my count: int = 3
 my double(n: int): int = 2 * n
 my empty = [] as list int
@@ -39,7 +39,7 @@ say empty
 `'a -> 'a`は入力と出力に同じ型を使う関数の型である。
 `_`はその位置の型を推論に任せる。
 
-```yulang
+```yuami
 my keep(x: 'a): 'a = x
 say: keep 7
 say: keep "青"
@@ -61,7 +61,7 @@ say: keep "青"
 組の位置は`.0`から始まる。
 `my`の左辺には、入力に必ず合う形だけを書ける。
 
-```yulang
+```yuami
 my pair = (3, 4)
 my (x, y) = pair
 my point = { x, y }
@@ -83,7 +83,7 @@ say: left + top
 `{x: 3, ..base}`は`base`の項目を取り込み、同名の項目には先に書いた値を使う。
 `{x: int}`を要求する関数には、`x`以外の項目があっても渡せる。
 
-```yulang
+```yuami
 my base = { x: 1, y: 2 }
 my get_x(p: {x: int}) = p.x
 say: get_x { x: 3, ..base }
@@ -104,7 +104,7 @@ say: get_x { ..base, x: 3 }
 値を作るときは型名の後に項目を並べ、既定値のない項目をすべて指定する。
 `type 名前 = 型`は既存の型に別名を付ける。
 
-```yulang
+```yuami
 type pixels = int
 struct size { width: pixels, height: pixels }
 my area(s: size) = s.width * s.height
@@ -125,7 +125,7 @@ say: area icon
 `case`は上から順に照合し、最初に形と条件が合った分岐の値を返す。
 入力のすべての形を覆わないと型検査でエラーになる。
 
-```yulang
+```yuami
 enum stock = sold_out | left int
 
 my describe s = case s:
@@ -152,7 +152,7 @@ say: describe: stock::left 8
 `case`では[`list`](./collections.md)の長さでも分岐できる。
 `[x, ..rest]`は先頭を`x`、残りの要素を`rest`として取り出す。
 
-```yulang
+```yuami
 my tail xs = case xs:
     [] -> []
     [_, ..rest] -> rest

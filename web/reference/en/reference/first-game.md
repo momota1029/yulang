@@ -13,10 +13,10 @@ Let `x` be the horizontal position of the moon's center.
 A shot within 10 units of the sun's center earns 3 points.
 A shot more than 10 units away but within 30 earns 1 point. Farther out, it earns nothing.
 
-Save the scoring code as `points.yu` and try it with the [CLI](./cli.md) using `yulang run points.yu`.
+Save the scoring code as `points.yu` and try it with the [CLI](./cli.md) using `yuami run points.yu`.
 You can test the boundaries without opening a window.
 
-```yulang
+```yuami
 my points x =
     if x < 370 or x > 430: 0
     elsif x < 390 or x > 410: 1
@@ -47,7 +47,7 @@ Use a [reference](./control.md) to keep track of the position.
 Try three frames of motion starting near the right edge.
 Replace the contents of `points.yu` with this example and run the same command.
 
-```yulang
+```yuami
 my $x = 716
 for steps in [1, 1, 2]:
     &x += 2*steps
@@ -93,18 +93,18 @@ Even when the centers align, a bright rim remains. Use `paint` to trace the moon
 ## Run `target.yu` and adjust the difficulty
 
 Download `target.yu` or save the complete program below under that name.
-Put the file in the Yulang repository root, install the [desktop prerequisites](./games.md), and run these commands from that directory.
+Put the file in the Yuami repository root, install the [desktop prerequisites](./games.md), and run these commands from that directory.
 
 ```sh
-cargo build --locked -p yu-core --features window --bin yulang
-target/debug/yulang target.yu
+cargo build --locked -p yu-core --features window --bin yuami
+target/debug/yuami target.yu
 ```
 
 When `SPACE    Take a photo` appears at the bottom, watch the moon and press Space to take your shot.
 The `SCORE` in the top right carries over to the next pass.
 Press Esc to quit.
 
-```yulang-fragment
+```yuami-fragment
 use std::game::*
 
 my points x =
@@ -162,7 +162,7 @@ game 800 450: \f ->
     text_at(size=21,ink=cream,pt 400 413,$message)
 ```
 
-If the moon moves too fast, change `&x += 2*f.steps` to `&x += f.steps` and run `target/debug/yulang target.yu` again.
+If the moon moves too fast, change `&x += 2*f.steps` to `&x += f.steps` and run `target/debug/yuami target.yu` again.
 The moon moves at half speed, giving you about twice as long to land a 3-point shot.
 
 [Back to the project gallery](./gallery.md).

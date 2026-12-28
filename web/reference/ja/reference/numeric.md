@@ -10,7 +10,7 @@
 同じ要素型の[`list`](./collections.md)を受け取る関数にも渡せる。
 一方、`+`で連結した結果は両辺が配列でも`list`になる。
 
-```yulang
+```yuami
 my samples: array int = [6, 8]
 my joined: list int = samples + [10]
 my copied: array int = [..joined]
@@ -34,7 +34,7 @@ say copied[2]
 同じ長さのベクトルに対し、`x + y`は成分ごとの和、`dot x y`は対応する成分の積の和を返す。
 両辺の要素型はそろえる。
 
-```yulang
+```yuami
 my x = vec [1, 2, 3]
 my y = vec [4, 5, 6]
 say: x + y
@@ -58,7 +58,7 @@ vec [5, 7, 9]
 `a * x`の右辺がベクトルなら、`a`の各行と`x`の内積を並べたベクトルを返す。
 右辺が行列なら、左の各行と右の各列の内積を並べた行列を返す。
 
-```yulang
+```yuami
 my a = mat [[1, 2, 3], [4, 5, 6]]
 my x = vec [1, 0, 1]
 my b = mat [[1, 0], [0, 1], [1, 1]]
@@ -77,7 +77,7 @@ mat [[4, 5], [10, 11]]
 各行の長さがそろわない場合も、行列を作る時点で異常終了する。
 
 `mat []`は0行0列、`mat [[], []]`は2行0列になる。
-[配列と行列の仕様](https://github.com/momota1029/yulang/blob/main/spec/04b-arrays.md)に演算ごとの条件がある。
+[配列と行列の仕様](https://github.com/momota1029/yuami/blob/main/spec/04b-arrays.md)に演算ごとの条件がある。
 
 ## `std::stats`で平均、分位点、分散を求める
 
@@ -85,7 +85,7 @@ mat [[4, 5], [10, 11]]
 `quantile p xs`の`p`は0から1までの確率で、0.75を指定すると第3四分位数になる。
 `describe`は件数や最小値、最大値などを一度に返す。
 
-```yulang
+```yuami
 use std::stats::{mean, median, quantile, describe}
 
 my xs = [2, 3, 4, 11]
@@ -119,7 +119,7 @@ nil
 `variance`は偏差の二乗和を`n - 1`で割るので、2件以上の値が必要になる。
 `pvariance`は`n`で割る。
 
-```yulang
+```yuami
 use std::stats::{variance, pvariance}
 
 my xs = [2, 4]
@@ -136,7 +136,7 @@ say (variance xs, pvariance xs)
 `numeric_column`は列名と表を受け取り、数値の列`values`と、値の有無を示す列`present`を返す。
 空欄と`NA`は欠損になる。
 
-```yulang
+```yuami
 use std::stats::{mean, select}
 use std::stats::table::{delimited, numeric_column}
 
@@ -161,7 +161,7 @@ case measured:
 すべて欠損なら、`case`の`[]`の分岐で`mean`を呼ばずに済む。
 
 欠損を許さない列には`required_column`を使う。
-[統計解析の手引き](https://github.com/momota1029/yulang/blob/main/examples/stats/README.md)には、複数列から同じ行を選ぶ例や検定、回帰の例がある。
+[統計解析の手引き](https://github.com/momota1029/yuami/blob/main/examples/stats/README.md)には、複数列から同じ行を選ぶ例や検定、回帰の例がある。
 
 ## `std::bioc::matrix`で行と列の平均を求める
 
@@ -169,7 +169,7 @@ case measured:
 配列を使う場合は`array (array float)`で表を渡す。
 各行の長さをそろえた1行1列以上の表に、有限の数だけを並べる。
 
-```yulang
+```yuami
 use std::bioc::matrix::*
 
 my readings: array (array float) = [[2, 6, 7], [4, 8, 9]]
@@ -183,4 +183,4 @@ say readings.col_means
 ```
 
 2行3列の表なので、行ごとの平均は2個、列ごとの平均は3個になる。
-測定値と行名や列名を一緒に選ぶには、[注釈のある行列の手引き](https://github.com/momota1029/yulang/blob/main/examples/bioc/README.md)を参照。
+測定値と行名や列名を一緒に選ぶには、[注釈のある行列の手引き](https://github.com/momota1029/yuami/blob/main/examples/bioc/README.md)を参照。

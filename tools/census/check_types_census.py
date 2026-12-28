@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Run `yulang check --types-full` over every example we have and tally the outcomes.
+"""Run `yuami check --types-full` over every example we have and tally the outcomes.
 
 Corpora:
-  spec        every ```yulang block in spec/*.md (many are fragments with free names)
+  spec        every ```yuami or ```yulang block in spec/*.md (many are fragments with free names)
   playground  web/playground/examples/*.yu
   main__*     .yu programs that ran under yulang2, read from the pinned Y2 commit with git show
               (examples/, tests/yulang/regressions/{runtime,effect,diagnostics},
@@ -13,7 +13,7 @@ Corpora:
   migrated__* with --migrated, check Y3 ports at matching tests/yulang paths separately.
               Never replace the main or stripped source with a port.
 
-Usage: python3 tools/census/check_types_census.py OUTDIR [--bin target/debug/yulang] [--migrated] [--source-root TREE]
+Usage: python3 tools/census/check_types_census.py OUTDIR [--bin target/debug/yuami] [--migrated] [--source-root TREE]
 Writes OUTDIR/corpus/, OUTDIR/results.json and OUTDIR/summary.md.
 Only the first diagnostic of each file is visible, because the CLI stops there.
 """
@@ -52,10 +52,10 @@ def extract(out, *, migrated=False, source_root=REPO):
             f.write(text)
         files.append(path)
 
-    # This historical series counts only the original yulang label and
+    # This series counts the language label under both names and
     # preserves indentation. The executable specification also includes yu.
     for block in blocks(os.path.join(source_root, "spec")):
-        if block.language == "yulang":
+        if block.language in ("yuami", "yulang"):
             put("spec", f"{block.file[:-3]}__L{block.line}.yu", block.raw)
     for f in sorted(glob.glob(os.path.join(source_root, "web", "playground", "examples", "*.yu"))):
         with open(f) as source:
@@ -82,7 +82,8 @@ def type_flag(binary):
     # error once, before running any corpus entry.
     p = subprocess.run([binary, "check", "--types-full", "-"], input="our id x = x\n",
                        capture_output=True, text=True, timeout=30)
-    if p.returncode and "usage: yulang" in p.stderr and "--types-full" not in p.stderr:
+    if (p.returncode and "--types-full" not in p.stderr
+            and ("usage: yuami" in p.stderr or "usage: yulang" in p.stderr)):
         return "--types"
     p.check_returncode()
     return "--types-full"
@@ -170,7 +171,7 @@ def summarize(res, out):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
-    ap.add_argument("--bin", default=os.path.join(REPO, "target", "debug", "yulang"))
+    ap.add_argument("--bin", default=os.path.join(REPO, "target", "debug", "yuami"))
     ap.add_argument("--migrated", action="store_true", help="also check Y3 ports in separate groups")
     ap.add_argument("--source-root", default=REPO, help="Y3 tree for spec, playground and ports")
     a = ap.parse_args()

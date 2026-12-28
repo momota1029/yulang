@@ -1,6 +1,6 @@
-# Yulangリファレンス
+# Yuamiリファレンス
 
-Yulang 0.2.0-previewの書き方と標準ライブラリを、目的、記号、関数名から調べられる。
+Yuami 0.2.0-previewの書き方と標準ライブラリを、目的、記号、関数名から調べられる。
 検索語を空白で区切ると、`map リスト`のように複数の語を組み合わせられる。
 
 <ReferenceLookup />
@@ -57,11 +57,11 @@ Yulang 0.2.0-previewの書き方と標準ライブラリを、目的、記号、
 
 ## 例の読み方と対象範囲
 
-標準出力を示した例は一つずつ`main.yu`に保存して`yulang run main.yu`で実行できる。
+標準出力を示した例は一つずつ`main.yu`に保存して`yuami run main.yu`で実行できる。
 直後の出力と見比べると、どの値をどの順序で表示するかを確かめられる。
 PDFやWAVなどを書き出す例や、窓を開く例は、各節の手順に従う。
 ファイルを読む例では、指定した入力ファイルも用意する。
 
 初めて書くときは[ガイド](https://yulang.momota.pw/ja/guide/)、公開宣言を調べるときは[索引の読み方](./library.md)を参照。
 プレビュー版では構文や型の表示が変わることがある。
-言語の規則とその確定状況は[日本語の仕様](https://github.com/momota1029/yulang/tree/main/spec)にある。
+言語の規則とその確定状況は[日本語の仕様](https://github.com/momota1029/yuami/tree/main/spec)にある。

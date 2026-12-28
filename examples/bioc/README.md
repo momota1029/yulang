@@ -1,8 +1,8 @@
-# 注釈のある行列を Yulang で扱う
+# 注釈のある行列を Yuami で扱う
 
 `std::bioc` は [Bioconductor](https://bioconductor.org/) のデータ構造と計算のうち、
 行列・注釈・観測の対応、主成分分析、整数区間などを扱う。以下の例では架空の地点と測定器を使う。
-Yulang の実行例は標準ライブラリを使う。[HDF5](hdf5.md) の実ファイルを
+Yuami の実行例は標準ライブラリを使う。[HDF5](hdf5.md) の実ファイルを
 直接開く例ではネイティブ版の `hdf5` 機能を有効にする。独立した変換ツールは
 Rust 版と h5py・NumPy を使う Python 版から選べる。
 R のオブジェクトや S4 の継承関係は移植しない。
@@ -13,7 +13,7 @@ R の関数名や分割の設定名から探すには [MatrixGenerics](matrix-ge
 実験と PCAtools では **行が特徴量、列がサンプル**。行・列・測定行列の位置は 0 から数える。
 以下は地点 `c` と `a` をこの順に取り、各測定値と地点の注釈を一緒に表示する例。
 
-```yulang
+```yuami
 use std::bioc::*
 use std::bioc::matrix::*
 
@@ -90,10 +90,10 @@ R の関数名が分かる場合は [MatrixGenerics の行・列関数の対応�
 リポジトリのルートから実行する。
 
 ```sh
-cargo build --locked --release -p yu-core --features syntax --bin yulang
+cargo build --locked --release -p yu-core --features syntax --bin yuami
 out=${CARGO_TARGET_DIR:-target}
 for src in examples/bioc/*.yu; do
-  "$out/release/yulang" run "$src"
+  "$out/release/yuami" run "$src"
 done
 ```
 
@@ -121,7 +121,7 @@ done
 `kept` は解析に残した特徴量の個数を表す。同じ要約を文字列として使うときは
 `m.show`、`fit.show` を使う。得点は `fit.rotated`、負荷量は `fit.loadings` から取り出せる。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::pcatools::*
 my m = sparsify [[1.0,2.0],[0.0,5.0]]
@@ -157,7 +157,7 @@ ID は空文字と重複を認めず、`"01"` と `"1"` は異なる。文字列
 [既存の統計関数](../stats/README.md)に渡せる。要素型が不変である点は
 [配列の仕様](../../spec/04b-arrays.md)を参照。`+` で連結した結果を再び配列にするには `[..xs]` を使う。
 
-```yulang
+```yuami
 use std::bioc::*
 use std::stats::multivariate::*
 
@@ -201,7 +201,7 @@ say xs[0]
 の `sampleMap` に当たる対応を、実験ごとに「この観測列は対象表の何行目か」で持つ。
 [例](multi_assay.yu)では地点が対象、各測定器の記録が観測列。地点 Q は一方で 2 回、もう一方で 1 回現れる。
 
-```yulang
+```yuami
 use std::bioc::*
 use std::bioc::multi_assay::*
 
@@ -259,7 +259,7 @@ say: common.experiment_at(0).assay_at 0
 `matrix_block rows cols source` は指定部分、`realize_matrix source` は全体を計算する。
 位置を指定するブロックでは同じ列を何度でも選べる。
 
-```yulang
+```yuami
 use std::bioc::matrix::*
 use std::bioc::delayed::*
 
@@ -282,7 +282,7 @@ say: m.fold_row_blocks 2 [] step
 この例では `flatten` がブロックの境界を 1 段だけ外すので、空の行は残る。
 `&next[0]` で先頭のブロックを差し替えても、元の `batches` はそのまま使える。
 
-```yulang
+```yuami
 my flatten blocks = blocks.fold []: \rows block -> rows+block
 my batches: list (list (list int)) = [[[3,4]],[],[[5],[],[6,7]]]
 say: batches[2][2][0]
@@ -307,7 +307,7 @@ say batches
 `range_ends` は開始位置 + 幅 − 1。`take_ranges` と `shift_ranges` で選択と平行移動ができる。
 座標そのものは任意の整数。区間番号と圧縮列内の位置は 0 から数える。
 
-```yulang
+```yuami
 use std::bioc::ranges::*
 use std::bioc::vectors::*
 
@@ -363,8 +363,8 @@ R・Python との照合、k-d 木と全探索の速度、HDF5 の変換、処理
 
 ```sh
 out=${CARGO_TARGET_DIR:-target}
-python3 -B tools/bioc/check_guide.py "$out/release/yulang"
-python3 -B tools/bioc/check_methods.py "$out/release/yulang"
+python3 -B tools/bioc/check_guide.py "$out/release/yuami"
+python3 -B tools/bioc/check_methods.py "$out/release/yuami"
 ```
 
 `compressed_matrix` と `pca_result` の要約には各型の `impl Display` を使う。

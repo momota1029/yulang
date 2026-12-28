@@ -65,11 +65,11 @@
 
 ## 次に試す作品
 
-作品名からYulangの原稿を開ける。実行に必要な環境は、右の列から各分野のリファレンスを参照しよう。
+作品名からYuamiの原稿を開ける。実行に必要な環境は、右の列から各分野のリファレンスを参照しよう。
 
 | 作品 | 試せること |
 | --- | --- |
-| [バラ曲線](https://github.com/momota1029/yulang/blob/main/examples/yumark_graphics/main.yu) | `frequency`を3に替え、[組版した文書](./documents.md)で花びらを数える。 |
-| [NIGHT POST](https://github.com/momota1029/yulang/blob/main/examples/window/night_post.yu) | 明かりの間を飛んでから[ゲームを巻き戻し](./games.md)、別の経路を試す。 |
-| [Morph](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/morph.yu) | 和音を8拍伸ばす間に[音色が変わる](./music.md)様子を聴き取る。 |
-| [Score view](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/score_view.yu) | [動画の二つの場面](./video.md)で、一つの譜面からピアノロールと時計を動かす。 |
+| [バラ曲線](https://github.com/momota1029/yuami/blob/main/examples/yumark_graphics/main.yu) | `frequency`を3に替え、[組版した文書](./documents.md)で花びらを数える。 |
+| [NIGHT POST](https://github.com/momota1029/yuami/blob/main/examples/window/night_post.yu) | 明かりの間を飛んでから[ゲームを巻き戻し](./games.md)、別の経路を試す。 |
+| [Morph](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/morph.yu) | 和音を8拍伸ばす間に[音色が変わる](./music.md)様子を聴き取る。 |
+| [Score view](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/score_view.yu) | [動画の二つの場面](./video.md)で、一つの譜面からピアノロールと時計を動かす。 |

@@ -9,7 +9,7 @@
 分布を作るときに行列を Cholesky 分解し、各行の密度や乱数の計算で再利用する。
 行列は対称正定値とする。`df` は t 分布の自由度で正の実数。正規分布は内部で 0 を使う。
 
-```yulang
+```yuami
 use std::stats::vectors::*
 use std::stats::methods::*
 
@@ -34,7 +34,7 @@ say: t.log_likelihood batch.values
 
 ### 周辺分布・条件付き分布・線形変換
 
-```yulang
+```yuami
 use std::stats::vectors::*
 
 my d = multivariate_normal [1,2] [[4,2],[2,10]]
@@ -65,7 +65,7 @@ t 分布では自由度が観測成分数だけ増え、条件付き尺度にも
 `log_likelihood law rows` は独立な行の対数密度の和。密度 0 の対数には負の無限大を使える。
 関数だけを持っている場合は `vector_model f` で `vector_density` に包むこともできる。
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::vectors::*
 
@@ -81,7 +81,7 @@ say: log_likelihood law rows
 
 ## 線形・二次判別分析　`std::stats::discriminant`
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [[-1],[0],[1],[-2],[0],[2]]

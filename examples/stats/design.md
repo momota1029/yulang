@@ -6,7 +6,7 @@
 `lm` は切片を加えるので、2 群の切片の差は係数 2、傾きの差は係数 3 に入る。
 群番号と列番号は 0 から数える。
 
-```yulang
+```yuami
 use std::stats::design::*
 use std::stats::methods::*
 
@@ -36,7 +36,7 @@ say: fit.predict ([[4],[4]].cross_features ([0,1].contrast_rows code))
 t 分布で両側検定と点ごとの区間を計算する。標準誤差 0 の係数は検定できない。
 `cox_model` では収束を検査する。反復推定の結果を自分で変換する場合は先に収束を確認する。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my y = [1,3,4,3,6]
@@ -50,7 +50,7 @@ say: (fit.as_fitted y).fitted_pairs
 `FittedValues` は件数、各観測値と予測値を提供し、`fitted_pairs` が観測値、予測値、
 差（観測値 − 予測値）を返す。`ModelReports` が同名のメソッドを提供する。
 
-```yulang
+```yuami
 use std::stats::estimates::*
 
 struct slope {b:float, se:float} with:

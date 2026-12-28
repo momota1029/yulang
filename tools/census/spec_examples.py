@@ -20,7 +20,7 @@ LOCATION = re.compile(r"^(?!warning: )(?:.*[/\\])?entry\.yu:(\d+)\.\.(\d+): (.+)
 
 
 def invoke(binary, directory, args, timeout):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("YULANG_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("YULANG_", "YUAMI_"))}
     env.update(YULANG_CACHE="off", YULANG_OFFLINE="1", YULANG_LIB_DIR=str(directory / "lib"))
     p = subprocess.run([binary, *args], stdin=subprocess.DEVNULL, capture_output=True,
                        cwd=directory, env=env, timeout=timeout)
@@ -122,7 +122,7 @@ def exercise(binary, example, timeout):
 def programs(entries):
     """Include manuscript examples even where the fence is tagged text."""
     for b in entries:
-        if b.language in ("yulang", "yu", "yumark") or b.file == "yumark.md":
+        if b.language in ("yuami", "yulang", "yu", "yumark") or b.file == "yumark.md":
             yield b
         elif b.language not in ("text", "toml", ""):
             raise ValueError(f"{b.site}: unclassified language {b.language!r}")
@@ -130,7 +130,7 @@ def programs(entries):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--bin", type=Path, default=ROOT / "target/debug/yulang")
+    ap.add_argument("--bin", type=Path, default=ROOT / "target/debug/yuami")
     ap.add_argument("--json", type=Path, help="write raw diagnostics and individual outcomes")
     ap.add_argument("--chapter", help="limit execution to a filename prefix, e.g. 03c")
     ap.add_argument("--strict", action="store_true", help="also fail on known discrepancies")

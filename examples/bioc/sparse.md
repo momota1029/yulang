@@ -3,7 +3,7 @@
 4 本の測定経路を 3 地点で観測したとする。記録のない位置は 0 とする。
 経路 2、地点 0 の値は 1 と 2 の 2 件あるので、同じ位置に足し込む。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 
 my m = sparse_matrix 4 3 [2,0,0,3,2] [0,2,1,2,0] [1.0,3.0,-4.0,5.0,2.0]
@@ -28,7 +28,7 @@ say: m.block [3,2] [0,2]
 [Matrix の疎行列](https://stat.ethz.ch/R-manual/R-devel/library/Matrix/html/sparseMatrix.html)
 と [SparseArray](https://bioconductor.org/packages/release/bioc/html/SparseArray.html)
 のうち、有限実数の 2 次元行列で背景値がゼロの場合を扱う。
-Yulang 内の位置はすべて **0 始まり**。`compressed_matrix` は列ごとに非ゼロ要素を格納する。
+Yuami 内の位置はすべて **0 始まり**。`compressed_matrix` は列ごとに非ゼロ要素を格納する。
 
 | 入力 | 構築関数 |
 | --- | --- |
@@ -75,7 +75,7 @@ Yulang 内の位置はすべて **0 始まり**。`compressed_matrix` は列ご�
 `nonempty_rows m`、`nonempty_cols m` は片方だけ、`compact_sparse m` は両方の位置と切り出した疎行列を返す。
 同じ座標に加えた値が相殺したときは、その座標を数えない。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::compact::*
 
@@ -133,7 +133,7 @@ say a.data.realize
 ファイル内だけ **1 始まり**。`matrix_market` は圧縮行列を `real general` の文字列にし、
 `parse_matrix_market` が読み戻す。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::matrix_market::*
 
@@ -171,7 +171,7 @@ say: (parse_matrix_market text).realize
 0 始まりの行位置・列位置を渡す。選択順と重複を保ち、空の選択も許す。
 ファイル内で同じ位置にある値を入力順に足してから、選択した回数だけ並べる。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::matrix_market::*
 
@@ -195,7 +195,7 @@ say: m.realize
 `records` は見出しで指定された記録数で、対称成分を補う前の数。`state` は初期値 `z` から
 `step 状態 座標` を順に適用した結果。`fold_matrix_market text z step` は同じ処理を文字列に使う。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::matrix_market::*
 

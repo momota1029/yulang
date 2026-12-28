@@ -8,7 +8,7 @@
 `mod 名前:`の下に一段深く字下げして宣言を置く。
 外から使う名前に`pub`を付けると、`名前::公開名`で参照できる。
 
-```yulang
+```yuami
 mod distance:
     my meters_per_km = 1000
     pub meters km = km * meters_per_km
@@ -37,7 +37,7 @@ say: distance::meters 3
 別の`band`から参照するには、途中のモジュールも公開する。
 `our`と`pub`は、同じモジュールで同名の[関数や値](./functions.md)を再定義できない。
 
-```yulang
+```yuami
 mod price:
     our tax = 10
     pub total amount = amount + tax
@@ -57,7 +57,7 @@ say: price::total 100
 `as`を付けると別名を指定できる。
 複数の名前を同じ場所から取り込むときは`{...}`に並べる。
 
-```yulang
+```yuami
 use std::int::{add as plus, mul}
 
 say: plus 2 3
@@ -79,7 +79,7 @@ say: std::int::add 2 3
 `use m::*`は、`m`の中で利用側に公開されている名前をまとめて取り込む。
 `without`の後に取り込まない名前を指定できる。
 
-```yulang
+```yuami
 mod units:
     pub hour = 60
     pub day = 24
@@ -109,7 +109,7 @@ say: hour * units::day
 同じ`band`の中へ出すには`our use`、外にも出すには`pub use`を使う。
 別名で再公開しても、元の宣言の初期化は一度だけ行う。
 
-```yulang
+```yuami
 mod tools:
     pub use std::int::mul as product
 

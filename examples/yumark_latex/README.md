@@ -1,12 +1,12 @@
 # Yumark から LaTeX を書き出す
 
 [main.yu](main.yu) は数式の前方参照、定理、脚注、文献を含む英文の例。
-リポジトリのルートで次を実行する。Yulang が生成するのは `paper.tex` 一つで、
+リポジトリのルートで次を実行する。Yuami が生成するのは `paper.tex` 一つで、
 その後の二回の組版は LaTeX が相互参照を解決するために行う。
 
 ```sh
-cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang
-target/release/yulang examples/yumark_latex/main.yu -o paper.tex
+cargo build --release --locked -p yu-core --features syntax,pdf --bin yuami
+target/release/yuami examples/yumark_latex/main.yu -o paper.tex
 pdflatex -no-shell-escape -halt-on-error paper.tex
 pdflatex -no-shell-escape -halt-on-error paper.tex
 ```
@@ -72,7 +72,7 @@ LaTeX に書き出すと `cleveref` の命令になり、リストの全ラベ�
   組版時の個別の引用記号、色、行間、glue の優先度、独自の番号飾りは再現しない。
 - 本文に含まれる TeX の特殊文字はエスケープする。未対応の MathML、
   ページ確定後の再計算を要する `defer`、未解決の名前は診断する。
-  CLI 自身は TeX を実行しない。Yumark の原稿自体は通常の Yulang プログラムとして実行される。
+  CLI 自身は TeX を実行しない。Yumark の原稿自体は通常の Yuami プログラムとして実行される。
   HTML とライブプレビューでは、同じ本文を論文の書式で表示する。
 
 ## エディターから利用する
@@ -111,7 +111,7 @@ fn export(source: &str) -> Result<String, yumark::Problem> {
 ## 検査
 
 ```sh
-python3 tools/census/yumark_latex.py target/release/yulang
+python3 tools/census/yumark_latex.py target/release/yuami
 ```
 
 英文の例と、[和文の二段組みの例](../yumark_journal/main.yu)の書き手を替えた原稿を使う。

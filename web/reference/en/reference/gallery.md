@@ -65,11 +65,11 @@ Play the chord or watch either video here. The bell clip includes sound.
 
 ## More projects to explore
 
-Each example below links to its Yulang source. Open the corresponding reference chapter for setup instructions.
+Each example below links to its Yuami source. Open the corresponding reference chapter for setup instructions.
 
 | Example | What to try |
 | --- | --- |
-| [Rose curves](https://github.com/momota1029/yulang/blob/main/examples/yumark_graphics/main.yu) | Set `frequency` to 3 and count the petals in the [typeset document](./documents.md). |
-| [Night Post](https://github.com/momota1029/yulang/blob/main/examples/window/night_post.yu) | Fly between the lights, then [rewind the game](./games.md) and try another route. |
-| [Morph](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/morph.yu) | Follow a [change of timbre](./music.md) over eight beats of a sustained chord. |
-| [Score view](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/score_view.yu) | See how the same score drives a piano roll and a clock in [two scenes](./video.md). |
+| [Rose curves](https://github.com/momota1029/yuami/blob/main/examples/yumark_graphics/main.yu) | Set `frequency` to 3 and count the petals in the [typeset document](./documents.md). |
+| [Night Post](https://github.com/momota1029/yuami/blob/main/examples/window/night_post.yu) | Fly between the lights, then [rewind the game](./games.md) and try another route. |
+| [Morph](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/morph.yu) | Follow a [change of timbre](./music.md) over eight beats of a sustained chord. |
+| [Score view](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/score_view.yu) | See how the same score drives a piano roll and a clock in [two scenes](./video.md). |

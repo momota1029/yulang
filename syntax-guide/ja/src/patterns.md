@@ -19,7 +19,7 @@ pattern は、値に名前を束縛するあらゆる場所に現れる。`case`
 | or | `"yes" \| "y"` | どちらかの選択肢 |
 | as | `pat as name` | `pat` に合い、値全体も `name` に束縛 |
 
-```yulang
+```yuami
 case point:
     (0, 0) -> "origin"
     (x, 0) -> "on x axis"
@@ -30,7 +30,7 @@ case point:
 
 ## 範囲
 
-```yulang
+```yuami
 case n:
     0..10 -> "small"
     11.. -> "large"
@@ -45,7 +45,7 @@ case n:
 
 pattern の位置で、`red` のような**修飾なしの名前は、variant ではなく新しい束縛**になる。
 
-```yulang
+```yuami
 enum color = red | green | blue
 
 case c:
@@ -56,7 +56,7 @@ case c:
 
 variant に合わせたいときは、`color::red` と修飾するか、先に `use color::*` を書く。
 
-```yulang
+```yuami
 case c:
     color::red -> "r"
     color::green -> "g"
@@ -71,7 +71,7 @@ case c:
 
 ## record
 
-```yulang
+```yuami
 case config:
     { host: h = "localhost", port = 80 } -> h + ":" + port.show
 ```
@@ -81,7 +81,7 @@ case config:
 - default は、その field が型の上で省略可能なときだけ書ける。pattern に default を書くと、推論が自動的にその field を省略可能にする。
 - default は、field が欠けているときに評価される。**default の式からは、同じ pattern でそれまでに照合して束縛した名前が見える**。照合は field の記述順(左から右)に進む。
 
-```yulang
+```yuami
 my outer = 10
 case { x: 3 }:
     { x: outer, y: result = outer } -> result    // y が無いので default の outer は、x の束縛 3
@@ -89,7 +89,7 @@ case { x: 3 }:
 
 - record の spread `..name` は、**残りではなく入力 record 全体**を束縛する。他の field があってもよいことだけを示すなら、`.._` を使う。
 
-```yulang
+```yuami
 case p:
     { x, .._ } -> x
     { x, ..whole } -> whole
@@ -99,7 +99,7 @@ case p:
 
 ## list
 
-```yulang
+```yuami
 case xs:
     [] -> 0
     [x] -> x
@@ -114,7 +114,7 @@ case xs:
 
 ## polyvariant と enum variant
 
-```yulang
+```yuami
 case x:
     :ready -> 1             // :ready () の略記
     :some value -> value    // tag と payload
@@ -129,7 +129,7 @@ symbol / polyvariant の pattern だけを使った `case` は、`_` を書か�
 
 ## or と as
 
-```yulang
+```yuami
 case v:
     "yes" | "y" -> true
     (a, 0) | (0, a) -> a
@@ -145,7 +145,7 @@ case v:
 
 ## pattern の型注釈
 
-```yulang
+```yuami
 case v:
     text: str -> text
     _ -> "fallback"
@@ -158,7 +158,7 @@ pattern の型注釈は、値の型を制約する。上の例で `v` が `int` 
 
 `my` の分割代入や lambda の引数に書ける pattern は、必ず成功するもの(反駁不能)だけ。
 
-```yulang
+```yuami
 my (a, b) = (1, 2)              // OK
 my { x, y } = some_point        // OK
 my [first, ..rest] = some_list  // 空の list だと失敗しうるので、構造としては反駁可能

@@ -13,7 +13,7 @@
 `coordinates` と `residuals` には全点を元の順で返す。
 軸を交換して全体を 2 倍にしたこの例では、最後の点だけが 5 ずれている。
 
-```yulang
+```yuami
 use std::bioc::procrustes::*
 my x = [[0.0,0],[1.0,0],[0.0,1],[1.0,1],[2.0,2]]
 my target = [[10.0,18],[10.0,20],[12.0,18],[12.0,20],[19.0,22]]
@@ -72,7 +72,7 @@ procrustes_fit(points=5, dimensions=2)
 いずれも全点を同じ重みで使う。対応が無関係という仮定の下で行を交換できる場合に使う。
 並べ替えに制約がある場合は、許された順序を自分で渡す。
 
-```yulang
+```yuami
 use std::bioc::procrustes::*
 my x = [[0.0,0],[1.0,0],[0.0,1],[1.0,1],[2.0,2]]
 my target = [[10.0,18],[10.0,20],[12.0,18],[12.0,20],[19.0,22]]
@@ -103,4 +103,4 @@ true
 式と照合先は [vegan の procrustes と protest](https://vegandevs.github.io/vegan/reference/procrustes.html)、
 [SciPy の procrustes](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.procrustes.html)、
 [orthogonal_procrustes](https://docs.scipy.org/doc/scipy/reference/generated/scipy.linalg.orthogonal_procrustes.html)。
-乱数列は Yulang の `sample_indices` に従う。
+乱数列は Yuami の `sample_indices` に従う。

@@ -265,7 +265,7 @@ function renderRunOutput(): void {
     types.textContent = output.types.length
         ? output.types.map(([name, ty]) => name + ": " + (ty ?? t("unavailable"))).join("\n")
         : t("noExportedTypes");
-    console.debug("Yulang", {cached: output.cached, replayed: output.replayed, workerMs: output.workerMs});
+    console.debug("Yuami", {cached: output.cached, replayed: output.replayed, workerMs: output.workerMs});
 }
 function setupModes(): void {
     const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".modes [role=tab]"));
@@ -279,7 +279,7 @@ function setupModes(): void {
                 option.tabIndex = chosen ? 0 : -1;
                 requireElement<HTMLElement>("#" + option.getAttribute("aria-controls")).hidden = !chosen;
             }
-            document.title = isMark ? "Yumark Playground" : "Yulang Playground";
+            document.title = isMark ? "Yumark Playground" : "Yuami Playground";
             // Keep both editors alive when switching. In particular the first
             // page visit must not fetch the typesetter, fonts or manuscript.
             if (isMark && !preview.hasAttribute("src")) preview.src = "./yumark/index.html";
@@ -351,7 +351,7 @@ function setTheme(choice: ThemeChoice): void {
     try {
         localStorage.setItem("yulang-playground-theme", choice);
     } catch (error) {
-        console.warn("Yulang theme persistence failed", error);
+        console.warn("Yuami theme persistence failed", error);
     }
     applyTheme();
 }
@@ -400,7 +400,7 @@ function setLanguage(lang: Lang): void {
     try {
         localStorage.setItem("yulang-playground-lang", lang);
     } catch (error) {
-        console.warn("Yulang language persistence failed", error);
+        console.warn("Yuami language persistence failed", error);
     }
     applyLanguage();
     renderExamplePicker();

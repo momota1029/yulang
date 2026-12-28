@@ -121,7 +121,7 @@ say: picking.events.map: \e -> e.tones[0].step
 `fifths` は `chord_shape [7,14] 0` とも書ける。第 1 引数は根音に追加する音の半音差、
 第 2 引数は主音から根音までの半音差。負の値も使える。
 
-| `yulang check` で止まる式 | 書き直した例 |
+| `yuami check` で止まる式 | 書き直した例 |
 |---|---|
 | `progression "Cm" [maj7 0]`。主音に文字列を渡している | `progression c [maj7 0]` |
 | `progression c [maj7]`。根音の位置がない | `progression c [maj7 0]` |
@@ -237,11 +237,11 @@ say: result.events.map: \e -> e.start
 
 ## 実行する
 
-譜面だけを調べるなら、上のコードを `piece.yu` に保存して `yulang run piece.yu` で実行できる。
+譜面だけを調べるなら、上のコードを `piece.yu` に保存して `yuami run piece.yu` で実行できる。
 [動画の準備](README.md#最初の書き出し)を済ませたら、リポジトリのルートから次のように試す。
 
 ~~~sh
-target/debug/yulang movie examples/yumark_movie/compose.yu --score -o compose.mp4
+target/debug/yuami movie examples/yumark_movie/compose.yu --score -o compose.mp4
 ~~~
 
 音だけ先に試すには `--plan --score` で `compose.movie/score.wav` を開く。
@@ -249,9 +249,9 @@ target/debug/yulang movie examples/yumark_movie/compose.yu --score -o compose.mp
 ## 参考にした音楽言語と作曲環境
 
 それぞれの資料で着目した操作と、このライブラリで試せる式を対応させた。
-拍の数え方や反復の終わり方には Yulang の譜面のマスと発音列を使っている。
+拍の数え方や反復の終わり方には Yuami の譜面のマスと発音列を使っている。
 
-| 資料 | 着目したこと | Yulang での使い方 |
+| 資料 | 着目したこと | Yuami での使い方 |
 |---|---|---|
 | [Sonic Pi のリング](https://sonic-pi.net/tutorial-08.html) | 添字が末尾を越えると先頭に戻る | `pattern` は音列より打点が多いときに音を循環させる。 |
 | [SuperCollider の Pbind](https://doc.sccode.org/Classes/Pbind.html) | 別々の属性の列を発音にまとめる | 音高と発音間隔を別々に作り、`pattern motif beat` で合わせる。 |

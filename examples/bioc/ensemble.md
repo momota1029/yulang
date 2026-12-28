@@ -26,7 +26,7 @@
 `link_clusterings` は一つの群を一つの頂点とし、別の分割の群との間に共通の観測があれば辺を張る。
 分割が違えば、同じ番号でも別の頂点にする。
 
-```yulang
+```yuami
 use std::bioc::ensemble::*
 use std::bioc::bluster::*
 use std::bioc::sparse::*
@@ -64,7 +64,7 @@ say g.counts.realize
 観測ごとに各分割の頂点をたどり、新しいラベルに 1 票ずつ入れる。
 グラフの分割を自分で与える場合は `cluster_votes` に頂点順のラベルを渡す。
 
-```yulang
+```yuami
 use std::bioc::ensemble::*
 
 my g = link_clusterings [[0,0,1,1],[7,8,8,8]]

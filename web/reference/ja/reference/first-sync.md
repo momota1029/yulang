@@ -8,11 +8,11 @@
 
 ## `mark`で演奏に名前を付ける
 
-[ベルの原稿](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/echo.yu)の演奏だけを取り出す。
+[ベルの原稿](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/echo.yu)の演奏だけを取り出す。
 `mark "ベル"`で一つの演奏に名前を付け、`sequence`で2回続ける。
-次の例を`timing.yu`に保存し、[`yulang run timing.yu`](./cli.md)で実行しよう。
+次の例を`timing.yu`に保存し、[`yuami run timing.yu`](./cli.md)で実行しよう。
 
-```yulang
+```yuami
 use std::mark::score::*
 use std::mark::performance::*
 
@@ -47,7 +47,7 @@ for m in song.marks:
 `\on`の中の`\pop`は区間の先頭で「1 回目」「2 回目」を順に表示する。
 `\hits`の中の`\ripple`と`\burst`は発音の瞬間に一緒に始まる。
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::score::*
 use std::mark::performance::*
 use std::mark::movie::*
@@ -82,7 +82,7 @@ write_movie(bpm=120,hosts=false,manuscript::get())
 [動画の出力環境](./video.md)を用意し、原稿を置いたディレクトリで実行する。
 
 ```sh
-yulang movie echo.yu --score -o echo.mp4
+yuami movie echo.yu --score -o echo.mp4
 ```
 
 `echo.mp4`を再生すると、2秒で「2 回目」に切り替わる。
@@ -104,11 +104,11 @@ yulang movie echo.yu --score -o echo.mp4
 次のコマンドで、映像を書き出す前に時刻を確かめられる。
 
 ```sh
-yulang movie echo.yu --plan -o moved.mp4
+yuami movie echo.yu --plan -o moved.mp4
 ```
 
 `moved.movie/timing.json`では各回の最初の発音だけが第0、第60フレームに移り、文字と波紋が同時に出る。
 残りの発音位置と全120フレームの長さは変わらない。
 
-[位置と音量を絵にも使う例](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/labels.yu)では、`pan`と`gain`に渡す曲線を`\orb`にも渡し、音の移動を玉の位置と半径で表す。
+[位置と音量を絵にも使う例](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/labels.yu)では、`pan`と`gain`に渡す曲線を`\orb`にも渡し、音の移動を玉の位置と半径で表す。
 ほかの完成例は[作品集](./gallery.md)にある。

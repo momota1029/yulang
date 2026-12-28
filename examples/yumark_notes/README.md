@@ -21,7 +21,7 @@ write_notes {} manuscript::get()
 : 文書を二度描く
 
 > 文書値を作るとき、埋め込み式はまだ評価しない。
-: [Yumark の仕様](https://github.com/momota1029/yulang/blob/899307b75631faa18a25b668e754af1c82e89b2e/spec/yumark.md#L6)
+: [Yumark の仕様](https://github.com/momota1029/yuami/blob/899307b75631faa18a25b668e754af1c82e89b2e/spec/yumark.md#L6)
 
 ## 計算してから書く
 
@@ -32,13 +32,13 @@ my total = 1 + 2
 ```
 ````
 
-`yulang run note.yu -o note.pdf` で組版する。リポジトリから実行する場合は次の手順を使う。
+`yuami run note.yu -o note.pdf` で組版する。リポジトリから実行する場合は次の手順を使う。
 
 ```sh
-cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang
-target/release/yulang run examples/yumark_notes/quickstart.yu -o quickstart.pdf
-target/release/yulang run examples/yumark_notes/inline.yu -o inline.pdf
-target/release/yulang run examples/yumark_notes/main.yu -o triangles.pdf
+cargo build --release --locked -p yu-core --features syntax,pdf --bin yuami
+target/release/yuami run examples/yumark_notes/quickstart.yu -o quickstart.pdf
+target/release/yuami run examples/yumark_notes/inline.yu -o inline.pdf
+target/release/yuami run examples/yumark_notes/main.yu -o triangles.pdf
 ```
 
 - `#` の次の行の `: ` は副題、連続する `> ` の直後の `: ` は出典になる。どちらも省ける。
@@ -77,7 +77,7 @@ target/release/yulang run examples/yumark_notes/main.yu -o triangles.pdf
 | 最後 | 7 | 1 |
 ```
 
-`yulang run` は通常の Yumark 書体でも動く。見本では原ノ味明朝、IBM Plex Mono Text、
+`yuami run` は通常の Yumark 書体でも動く。見本では原ノ味明朝、IBM Plex Mono Text、
 IBM Plex Sans Medium の順に本文用の書体を割り当てた。数式には Latin Modern Math を使った。
 四書体が同じディレクトリーにある場合、次の環境変数を組版前に設定する。
 

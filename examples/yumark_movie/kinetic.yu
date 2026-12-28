@@ -76,7 +76,7 @@ my outro() =
         for i in 0..<4:
             paint pen(width=240,blue): arc(pt(700,700),10500+1650*i,0,90)
             paint pen(width=240,blue): arc(pt(61300,33300),10500+1650*i,180,90)
-        text_at(size=1930,ink=mint,pt(31000,25100),"yulang movie kinetic.yu")
+        text_at(size=1930,ink=mint,pt(31000,25100),"yuami movie kinetic.yu")
         label "08 / 08" "YUMARK" paper
 
 my underline = [pt(11600,21900),pt(50400,21900)]

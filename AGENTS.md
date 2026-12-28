@@ -1,6 +1,6 @@
-# Yulang operating map
+# Yuami operating map
 
-Yulang 0.2.0-preview の作業リポジトリ。詳細な方針は [rules/](rules/INDEX.md) に置く。
+Yuami 0.2.0-preview の作業リポジトリ。詳細な方針は [rules/](rules/INDEX.md) に置く。
 
 ## 作業の入口（2026-12-16）
 
@@ -41,7 +41,7 @@ Yulang 0.2.0-preview の作業リポジトリ。詳細な方針は [rules/](rule
 | 対象 | 入口 |
 | --- | --- |
 | 構文解析 | `crates/chasa-recover`、`crates/yu-syntax`。変更前に [parser 規則](rules/parser-chasa.md) を読む |
-| CLI と実装 | [yulang.rs](crates/yu-core/src/bin/yulang.rs)、[スクリプトの推論と実行](crates/yu-core/src/effect/nominal/syntax/script/)、[標準ライブラリ](lib/std/) |
+| CLI と実装 | [yuami.rs](crates/yu-core/src/bin/yuami.rs)、[スクリプトの推論と実行](crates/yu-core/src/effect/nominal/syntax/script/)、[標準ライブラリ](lib/std/) |
 | Playground | `apps/yu-playground` が Wasm 側、`web/playground` が UI と実行例 |
 | Lean | `lean/Yulang/`、[既定ターゲット](lean/lakefile.toml)、[公理監査](lean/Audit.lean)。[Fresh の検査](lean/Fresh/check.sh) は別入口 |
 | 回帰と計測 | `examples/`、`crates/yu-core/tests/`、[原文の照合](tools/census/raw_runs.md)、[固定集合と時間](tools/census/runs.md)。記録は `notes/verification/` |

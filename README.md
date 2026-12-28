@@ -1,10 +1,10 @@
-# Yulang
+# Yuami
 
-Yulang is a functional scripting language with type inference and algebraic effects.
+Yuami is a functional scripting language with type inference and algebraic effects.
 Use one calculation to draw a chart and write the sentence that explains it.
 The same [drawing library](lib/std/mark/drawing.yu) can animate a musical score or draw the screen of a desktop game.
 
-**[Try the sunlight experiment](https://yulang.momota.pw/sunlight/)** · [Try Yulang](https://yulang.momota.pw/) · [Try Yumark](https://yulang.momota.pw/yumark/) · [Guide](https://yulang.momota.pw/guide/) · [Reference](https://yulang.momota.pw/reference/) · [Install](#installing) · [日本語](README.ja.md)
+**[Try the sunlight experiment](https://yulang.momota.pw/sunlight/)** · [Try Yuami](https://yulang.momota.pw/) · [Try Yumark](https://yulang.momota.pw/yumark/) · [Guide](https://yulang.momota.pw/guide/) · [Reference](https://yulang.momota.pw/reference/) · [Install](#installing) · [日本語](README.ja.md)
 
 ## Which group has heavier plants?
 
@@ -16,10 +16,10 @@ On average, the plants in group A weigh 0.5 g more. [Open the paper](https://yul
 
 Watch the sentence above the chart. The groups draw even, then B pulls ahead by 0.5 g.
 
-Yumark is Yulang's markup notation. In this excerpt, two functions share the same result, `data`.
+Yumark is Yuami's markup notation. In this excerpt, two functions share the same result, `data`.
 `summary` turns it into prose and `weights` draws the bars.
 
-```yulang
+```yuami
 \my data = sample cutoff;
 \my label = cutoff.show;
 Sunlight ≥ \label; h. \summary(data).
@@ -54,7 +54,7 @@ See the [statistics library](examples/stats/README.md) in use in papers on [regr
 
 In [this program](examples/window/replay.yu), `aim` calls `click()` once.
 
-```yulang
+```yuami
 use std::window::*
 use std::mark::drawing::*
 
@@ -80,11 +80,11 @@ The `pointer` effect also appears in the type of the computation that `try_both`
 <details>
 <summary>Explore every branch and inspect the inferred types</summary>
 
-In Yulang, early return, loops, mutable variables, exceptions, and even
+In Yuami, early return, loops, mutable variables, exceptions, and even
 nondeterministic search are ordinary effects. Types are inferred, and a
 function's type shows which effects it may raise.
 
-```yulang
+```yuami
 {
     my a = each 1..15
     my b = each a..15
@@ -104,7 +104,7 @@ and `.list` collects every result.
 You can declare effects yourself. Here the handler calls the continuation `k`
 twice, so one run of straight-line code explores all eight paths:
 
-```yulang
+```yuami
 act flip:
     our coin: () -> bool
 
@@ -124,7 +124,7 @@ say paths
 [111, 11, 101, 1, 110, 10, 100, 0]
 ```
 
-`yulang check --types` shows the inferred type. `all_paths` takes a computation
+`yuami check --types` shows the inferred type. `all_paths` takes a computation
 that may raise `flip`, and leaves only the remaining effects `'r`:
 
 ```text
@@ -160,7 +160,7 @@ Replace the contents of the sample `main.yu` with the code below.
 The manuscript starts after `...`. The command `\roses;` places the drawing
 below the equation.
 
-```yulang
+```yuami
 use std::mark::format::*
 use std::mark::article::*
 use std::mark::drawing::*
@@ -190,7 +190,7 @@ Change `samples 360 0 360` to `samples 24 0 360` and watch the petals turn angul
 
 ## Status
 
-This is **Yulang 0.2.0-preview**, a rewrite of the type inference and runtime.
+This is **Yuami 0.2.0-preview**, a rewrite of the type inference and runtime.
 The examples and commands here target `main`. Some features may be missing from published releases, and syntax and type display may still change.
 
 - The language specification is [`spec/`](spec/) (in Japanese). It is the
@@ -199,7 +199,7 @@ The examples and commands here target `main`. Some features may be missing from 
   soundness theorem for part of the core is proven; a single theorem that
   covers the whole language is not proven yet.
 - The previous implementation (Yulang2) ends at the tag
-  [`yulang2-final`](https://github.com/momota1029/yulang/tree/yulang2-final).
+  [`yulang2-final`](https://github.com/momota1029/yuami/tree/yulang2-final).
   Its releases are `v0.1.0-alpha.*`.
 
 ## Installing
@@ -214,15 +214,23 @@ On Windows, in PowerShell:
 irm https://yulang.momota.pw/install.ps1 | iex
 ```
 
-This installs `yulang` in `~/.yulang/bin` and adds the directory to `PATH`.
+The installer adds `~/.yuami/bin` to `PATH`. If `~/.yulang` already exists, it uses that directory instead.
+Yuami was previously called Yulang. Both `yuami` and `yulang` run the same CLI.
+You can keep your `.yu` files, `yulang.lock`, editor settings and Yumark code blocks.
+New code blocks can use either `yuami` or `yulang`.
+The installer also makes the new commands available for older releases.
+Their help and version output still use the old name.
+The installer and binaries built from this revision accept `YUAMI_` settings.
+They use the corresponding `YULANG_` setting when the new one is unset.
+Older binaries still read `YULANG_` settings.
 Starting with 0.2.0-preview.2 the same archive also installs
-[`yulang-lsp`](apps/yulang-lsp/README.md) for [Zed](https://github.com/momota1029/yulang-zed)
+[`yuami-lsp`](apps/yulang-lsp/README.md) for [Zed](https://github.com/momota1029/yulang-zed)
 and other LSP clients. Restart the editor after upgrading.
-Build the [`yulang-dap` debug adapter](apps/yulang-dap/README.md) from source to set breakpoints, step through calls and inspect variables.
+Build the [`yuami-dap` debug adapter](apps/yulang-dap/README.md) from source to set breakpoints, step through calls and inspect variables.
 For [VS Code](apps/vscode/README.md), install the VSIX for the extension host
 from the release assets. It includes live Yumark typesetting, fonts and PDF export.
 Archives for Linux (x86_64), macOS (Intel and Apple Silicon), and Windows are
-on the [releases page](https://github.com/momota1029/yulang/releases).
+on the [releases page](https://github.com/momota1029/yuami/releases).
 `scripts/uninstall.sh` (or `uninstall.ps1`) removes it.
 
 ## Building
@@ -231,30 +239,30 @@ To build the command-line tool from source:
 
 ```sh
 cargo build --release --locked -p yu-core -p yumark-app --features yu-core/syntax,yu-core/pdf \
-    --bin yulang --bin yumark-app --example math_pdf
-./target/release/yulang run examples/window/replay.yu
+    --bin yuami --bin yumark-app --example math_pdf
+./target/release/yuami run examples/window/replay.yu
 ```
 
 The click example prints `[left, right]`. With the [typesetting fonts](#typeset-a-yumark-manuscript) installed, you can also build the paper above.
 
 ```sh
 src=examples/yumark_statistics/sunlight/main_en.yu
-./target/release/yulang test "$src"
-./target/release/yulang paper --strip-source "$src" sunlight.html \
+./target/release/yuami test "$src"
+./target/release/yuami paper --strip-source "$src" sunlight.html \
     "0 h" "1 h" "2 h" "3 h" "4 h"
-./target/release/yulang -o sunlight.pdf "$src"
+./target/release/yuami -o sunlight.pdf "$src"
 ```
 
 ```text
-yulang [run] [-o PATH] [--print-roots] FILE   run a program
-yulang repl [--depth N]                       start an interactive session
-yulang check [--types] FILE                   type-check, and print the types of pub bindings
-yulang test FILE                              run the tests in a file
-yulang movie [OPTIONS] FILE                   render a movie from a Yumark manuscript
-yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] PAGE.html]
-yulang paper [--external-js] [--strip-source] [--lazy-data] ARTICLE.yu [[-o] PAGE.html]
-yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [-o] PAGE.html CHOICE ...
-yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] PAGE.html]
+yuami [run] [-o PATH] [--print-roots] FILE   run a program
+yuami repl [--depth N]                       start an interactive session
+yuami check [--types] FILE                   type-check, and print the types of pub bindings
+yuami test FILE                              run the tests in a file
+yuami movie [OPTIONS] FILE                   render a movie from a Yumark manuscript
+yuami web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] PAGE.html]
+yuami paper [--external-js] [--strip-source] [--lazy-data] ARTICLE.yu [[-o] PAGE.html]
+yuami paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [-o] PAGE.html CHOICE ...
+yuami paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] PAGE.html]
 ```
 
 `-` reads the program from standard input, and `-e SOURCE` runs a one-liner.
@@ -268,7 +276,7 @@ Use Shift+Enter for a new line and ↑ for history. Switching tabs keeps your
 session. Editing the source, choosing another example, or pressing Stop or
 Reset in the REPL clears it.
 
-Run `yulang repl`, or just `yulang` in a terminal. Definitions stay in scope.
+Run `yuami repl`, or just `yuami` in a terminal. Definitions stay in scope.
 Use `:type` to inspect a type without running the expression.
 
 ```text
@@ -298,29 +306,29 @@ current input, `:reset` to start over, and `:help` for commands.
 
 Each entry reruns the accepted script with the Playground host. Only new output
 appears. The session keeps its previous source if an entry fails. Native file
-operations, network access and the clock are unavailable. Use `yulang run` for
-those. Piping a program to `yulang` still runs it as a single script.
+operations, network access and the clock are unavailable. Use `yuami run` for
+those. Piping a program to `yuami` still runs it as a single script.
 
 ### Publish HTML
 
 An archive built from this revision includes `yumark-app` and `math_pdf`
-beside `yulang`. From the unpacked directory, try the bundled examples
+beside `yuami`. From the unpacked directory, try the bundled examples
 with the following commands. Use the edition with fonts for the papers
 if you have no local typesetting fonts.
 
 ```sh
-bin/yulang web --precompute share/yulang/examples/web/variance.yu -o sphere.html
-bin/yulang web share/yulang/examples/web/latency.yu -o log.html
+bin/yuami web --precompute share/yulang/examples/web/variance.yu -o sphere.html
+bin/yuami web share/yulang/examples/web/latency.yu -o log.html
 logs=share/yulang/examples/config-file-text
-bin/yulang run "$logs/errors.yu" -- "$logs/events.txt"
-bin/yulang run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > report.html
-YULANG_BIN="$PWD/bin/yulang" bash "$logs/latency/build.sh"
-bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
+bin/yuami run "$logs/errors.yu" -- "$logs/events.txt"
+bin/yuami run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > report.html
+YUAMI_BIN="$PWD/bin/yuami" bash "$logs/latency/build.sh"
+bin/yuami paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
     threshold.html "7 ms" "30 ms" "41 ms" "42 ms" "50 ms" "80 ms"
 article=share/yulang/examples/paper
-bin/yulang paper --strip-source "$article/projection.yu" -o projection.html
-bin/yulang paper --strip-source --input "p=p.txt" --input "q=q.txt" --preset 2,2 --preset 2,1 "$article/circle.yu" circle.html
-bin/yulang paper --strip-source --input "ms=limit.txt" --input requests.txt --preset 42 --preset 50 "$article/response.yu" response.html
+bin/yuami paper --strip-source "$article/projection.yu" -o projection.html
+bin/yuami paper --strip-source --input "p=p.txt" --input "q=q.txt" --preset 2,2 --preset 2,1 "$article/circle.yu" circle.html
+bin/yuami paper --strip-source --input "ms=limit.txt" --input requests.txt --preset 42 --preset 50 "$article/response.yu" response.html
 ```
 
 `errors.yu` reads the file line by line with `~"{stamp = ..}|{level = ..}|{message = ..}"`.
@@ -374,7 +382,7 @@ also shows how to parse the same log format from files in the terminal.
 
 ### Run a saved program again
 
-`yulang run main.yu` can reuse checked instructions for programs that import
+`yuami run main.yu` can reuse checked instructions for programs that import
 modules and pass all checks before running on the register machine. Opening
 or saving a file in the matching language server can prepare the first run.
 Each invocation repeats module selection. A change to the build, a selected
@@ -382,7 +390,7 @@ path or any source text triggers ordinary checking, including unused declaration
 Initializers and output run every time.
 
 The local cache includes unencrypted copies of saved source text. Unsaved
-edits stay in the editor session. Set `YULANG_CACHE=off` before starting both
+edits stay in the editor session. Set `YUAMI_CACHE=off` before starting both
 the CLI and the editor to disable sharing. To clear existing entries, delete
 the cache directory for your account. Uninstalling keeps the cache unless you
 pass `--purge-cache` to the shell uninstaller or `-PurgeCache` to the PowerShell
@@ -394,17 +402,17 @@ uninstaller. These options also remove legacy Yulang artifacts.
 
 The cache holds up to 64 entries of at most 4 MiB each, plus authentication
 data. Use a private cache directory. On Unix the cache root must belong to
-your account and deny writes by other users and groups. The two Yulang
+your account and deny writes by other users and groups. The `yulang` and `checked`
 subdirectories must be private. An unavailable cache causes a full check.
 Typesetting, host operations such as file access and clock reads, and programs
-with checks after execution stay outside the cache. `yulang check` and
-`yulang test` always check the current sources.
+with checks after execution stay outside the cache. `yuami check` and
+`yuami test` always check the current sources.
 
 ### Typeset a Yumark manuscript
 
 ```sh
-yulang examples/yumark_article/main.yu
-yulang run examples/yumark_article/main.yu -o paper.pdf
+yuami examples/yumark_article/main.yu
+yuami run examples/yumark_article/main.yu -o paper.pdf
 ```
 
 `run` is optional. When the manuscript calls `write_article manuscript::get()`,
@@ -412,15 +420,15 @@ the first command creates `main.pdf` next to the source. The second creates
 `paper.pdf` in the working directory. The program can ignore the suggested
 output path. Standard output and arguments after `--` are unchanged.
 
-For PDF and slide output without TeX, download the `yulang-with-fonts` archive
-for your platform from [Releases](https://github.com/momota1029/yulang/releases).
+For PDF and slide output without TeX, download the `yuami-with-fonts` archive (`yulang-with-fonts` on earlier releases)
+for your platform from [Releases](https://github.com/momota1029/yuami/releases).
 Extract the whole directory and keep `bin` and `share` together. The portable
 archive includes the fonts used in the VS Code preview and their licenses.
 The smaller CLI archive and command-line installers use separate fonts.
 To select your own fonts, set `YUMARK_FONTS` to a directory containing
 `latinmodern-math.otf`, `HaranoAjiMincho-Regular.otf` and `HaranoAjiGothic-Medium.otf`.
 When unset, the CLI looks in `share/yulang/fonts` under the same installation
-prefix as `bin/yulang`, then asks `kpsewhich` for any missing files.
+prefix as `bin/yuami`, then asks `kpsewhich` for any missing files.
 See the [verification steps](notes/verification/yumark-latin-modern.md) (in Japanese).
 
 For two columns and full-width figures or tables, see the
@@ -429,7 +437,7 @@ To produce editable LaTeX, select the writer in the
 [LaTeX example](examples/yumark_latex/main.yu) and run the same CLI.
 
 ```sh
-yulang examples/yumark_latex/main.yu -o paper.tex
+yuami examples/yumark_latex/main.yu -o paper.tex
 pdflatex -no-shell-escape paper.tex
 pdflatex -no-shell-escape paper.tex
 ```
@@ -447,7 +455,7 @@ and the [reference](web/reference/README.md).
 | [`spec/`](spec/) | Language specification (Japanese) |
 | [`lean/`](lean/) | Lean formalization of the inference core |
 | [`crates/yu-syntax`](crates/yu-syntax/), [`crates/chasa-recover`](crates/chasa-recover/) | Parser |
-| [`crates/yu-core`](crates/yu-core/) | Type inference, VM, standard prelude, and the `yulang` CLI |
+| [`crates/yu-core`](crates/yu-core/) | Type inference, VM, standard prelude, and the `yuami` CLI |
 | [`apps/yu-playground`](apps/yu-playground/) | WebAssembly entry point for the playground |
 | [`web/`](web/) | Website with playground, guide and reference |
 | [`examples/`](examples/) | Example programs |
@@ -456,6 +464,12 @@ and the [reference](web/reference/README.md).
 | [`notes/`](notes/) | Design notes and verification records |
 
 Development happens on `main`, and the website is rebuilt from it.
+
+## Why Yuami?
+
+Yuami (湯浴み, “bathing”) is named after the favorite pastime of Yukiyu, the author's teddy bear.
+
+Yukiyu has never actually been in the water.
 
 ## License
 

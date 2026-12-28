@@ -42,7 +42,7 @@ environment factは`Invalid`を加えず、ほかの方法でもCST structureを
 `infix`の宣言では、左右の結合力を指定する位置に`like (other)`と書ける。
 次の抜粋では、`returns`が`assert_eq`の左右の結合力だけを使う。
 
-```yulang
+```yuami
 my lazy infix (returns) like (assert_eq) = checks::returning key_err::wrap
 ```
 

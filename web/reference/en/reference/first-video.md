@@ -9,9 +9,9 @@ Make this three-second silent animation in Yumark, then change one expression to
 
 At 30 frames per second, the firefly needs 90 positions for a three-second flight.
 Give `\rhythm` a string with one `x` per frame to tell it when to move the firefly.
-Save this example as `timing.yu` and run [`yulang run timing.yu`](./cli.md) to check the length and the angles.
+Save this example as `timing.yu` and run [`yuami run timing.yu`](./cli.md) to check the length and the angles.
 
-```yulang
+```yuami
 my frames = 0..<90
 my ticks = frames.map: \i -> "x"
 say: (ticks.join "").len
@@ -33,7 +33,7 @@ Download `scene.yu` at the top of the page or save the code below under the same
 The `lake` function draws the background, and `flight` computes the points the firefly visits.
 Start by comparing `flight` with the `\hop` commands near the end.
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::movie::*
 use std::mark::drawing::*
 
@@ -110,12 +110,12 @@ Two dots of different sizes follow `flight 0` to give the firefly a bright cente
 The smaller sparks follow `flight 8` and `flight 16`, which subtract 8 and 16 degrees from the angle.
 At four degrees per frame, they trail the firefly by two and four frames.
 
-## Render the flight with `yulang movie`
+## Render the flight with `yuami movie`
 
 Set up the [video export tools](./video.md), then run this command in the directory that contains `scene.yu`.
 
 ```sh
-yulang movie scene.yu -o scene.mp4
+yuami movie scene.yu -o scene.mp4
 ```
 
 Open `scene.mp4` and pause at 1.5 seconds.
@@ -133,7 +133,7 @@ The firefly moves up and down twice for each trip from side to side and back, so
 Replace only `sin_deg(2*angle)` with `cos_deg(angle)` and export the result under a new name.
 
 ```sh
-yulang movie scene.yu -o orbit.mp4
+yuami movie scene.yu -o orbit.mp4
 ```
 
 This time the firefly completes one ellipse in three seconds.

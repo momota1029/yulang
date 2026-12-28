@@ -12,7 +12,7 @@ In the desktop example, click a flashing gem as it moves across five tiles to sc
 Each entry in `palette` pairs a character with a color.
 `ink` takes red, green, and blue values in that order, each an integer from 0 to 255.
 
-```yulang
+```yuami
 use std::game::*
 
 my palette = [("g",ink 255 197 69), ("w",ink 255 248 198)]
@@ -25,7 +25,7 @@ say: builtin::length gem.layers
 ```
 
 Here `g` stands for gold, `w` for off-white, and `.` for a transparent pixel.
-The [implementation of `pixels`](https://github.com/momota1029/yulang/blob/main/lib/std/game/sprites.yu) builds one drawing layer per palette entry used in the image.
+The [implementation of `pixels`](https://github.com/momota1029/yuami/blob/main/lib/std/game/sprites.yu) builds one drawing layer per palette entry used in the image.
 All four `g` pixels share a layer, and `w` adds a second one.
 
 Supply at least one nonempty row and give every row the same width.
@@ -38,7 +38,7 @@ Invalid rows, invalid keys, and unknown characters in the image abort the progra
 Every 200 milliseconds, the sprite switches between solid gold and gold with a white center.
 Printing the time and layer count makes the changes visible in the terminal.
 
-```yulang
+```yuami
 use std::game::*
 
 my palette = [("g",ink 255 197 69), ("w",ink 255 248 198)]
@@ -72,7 +72,7 @@ A `camera` maps its `center` in the game world to its `anchor` on the screen.
 `on_screen cam p` maps a world point to the screen. `in_world cam p` applies the inverse transform.
 This example moves the camera 10 world units to the right at twice the normal scale.
 
-```yulang
+```yuami
 use std::game::*
 
 my cam = camera {center:pt 150 90, anchor:pt 300 180, zoom:2}
@@ -109,9 +109,9 @@ An [`enum`](./types.md) lets `case` select a different view for the title, gamep
 Here the score starts at zero, and the remainder after division by five selects the tile for the gem.
 
 [Set up the desktop CLI](./games.md) and save this program as `gems.yu` at the repository root.
-Run `target/debug/yulang gems.yu` and click the center of the gem on the leftmost tile.
+Run `target/debug/yuami gems.yu` and click the center of the gem on the leftmost tile.
 
-```yulang-fragment
+```yuami-fragment
 use std::game::*
 
 my palette = [("b",ink 59 91 155), ("g",ink 255 197 69), ("w",ink 255 248 198)]
@@ -154,7 +154,7 @@ Dividing by 100 gives the number of updates to run now (`steps`) and the remaind
 Pass integers with `steps` at least zero, `percent` from 0 to 100, and `carry` from 0 to 99.
 Start with zero carry.
 
-```yulang
+```yuami
 use std::game::*
 
 my $carry = 0
@@ -177,10 +177,10 @@ Each step in `f.steps` represents 10 milliseconds.
 The window clock `f.time_ms` keeps running while the game is paused.
 To pause the animation too, compute the time for `animation_frame` from the steps the game actually took.
 
-Saving elapsed time in a [history](https://github.com/momota1029/yulang/blob/main/lib/std/game/timeline.yu) lets the animation follow the game as it rewinds.
+Saving elapsed time in a [history](https://github.com/momota1029/yuami/blob/main/lib/std/game/timeline.yu) lets the animation follow the game as it rewinds.
 This history holds three snapshots, including the current one.
 
-```yulang
+```yuami
 use std::game::*
 
 my $log = timeline 3 0
@@ -200,6 +200,6 @@ say $log.current
 
 Adding 30 pushes out the initial 0, so `replay_start` goes back to 10.
 Advancing to 20 with `replay_step` leaves the original `$log.current` at 30.
-[NIGHT POST](https://github.com/momota1029/yulang/blob/main/examples/window/night_post.yu) saves the step count used for animation timing along with the plane’s height and tilt.
+[NIGHT POST](https://github.com/momota1029/yuami/blob/main/examples/window/night_post.yu) saves the step count used for animation timing along with the plane’s height and tilt.
 
 Try more games and videos in the [project gallery](./gallery.md).

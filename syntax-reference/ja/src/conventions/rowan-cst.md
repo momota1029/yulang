@@ -1,6 +1,6 @@
 # Rowan CST表記
 
-このページは、Yulangのlossless Rowan CSTに使う表記とsource ownershipの規約を定める。
+このページは、Yuamiのlossless Rowan CSTに使う表記とsource ownershipの規約を定める。
 対象は、受理する`syntax-v0`のgrammarとdirect Rowan topologyである。
 実装の経緯ではなく、参照用の規約を示す。
 

@@ -5,7 +5,7 @@
 
 ## 9.1 `case` での照合　〔仮採用〕
 
-```yulang
+```yuami
 use std::text::parse::*
 
 my request(source: str): str = case source:
@@ -16,7 +16,7 @@ my request(source: str): str = case source:
 
 - **parser pattern は、pattern の一種であり、pattern を書ける場所ならどこにでも書ける**（確定, 2026-11-06）。`case` の arm の最上位だけでなく、record の field、tuple の成分、variant の payload などの中にも入れ子にできる。その位置の値（文字列）全体を照合し、capture を束縛する。
 
-```yulang
+```yuami
 case req:
     { method: "GET", path: ~"/users/:id" } -> user_page id    // record の field の中
 ```
@@ -58,14 +58,14 @@ case req:
   核の `Fresh.Rule.first_span` は、順に渡された候補のうち最初に成功した位置の
   手前を捕捉することを扱う。Unicode の境界判定は仮定する。
 
-```yulang
+```yuami
 ~":method /:resource/{tail = ..}"
 // "GET /users/42/edit" → method=GET, resource=users, tail=42/edit
 ```
 
 ## 9.3 長い形 `rule { ... }`　〔仮採用〕
 
-```yulang
+```yuami
 case source:
     rule { left = word ":" right = word } -> left + "/" + right
     _ -> "no match"
@@ -115,7 +115,7 @@ case source:
 核の `Fresh.Rule.prefix_whole` は通常の分岐で全体一致に必要な残りの条件を、
 `collect_map` は型と値に同じ並びで項目を選ぶ部分を扱う。
 
-```yulang
+```yuami
 my assignment = rule { key = word "=" value = word }
 
 case read_prefix "name=alice;rest" assignment:

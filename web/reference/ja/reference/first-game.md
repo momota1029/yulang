@@ -12,10 +12,10 @@
 月の中心の横座標を`x`とする。
 太陽の中心とのずれが10以内なら3点、10を超えて30以内なら1点、それより遠ければ0点にする。
 
-まず、得点を計算する部分だけを`points.yu`に保存し、[CLI](./cli.md)で`yulang run points.yu`を実行する。
+まず、得点を計算する部分だけを`points.yu`に保存し、[CLI](./cli.md)で`yuami run points.yu`を実行する。
 ここではウィンドウを開かずに、得点が変わる境目を確かめられる。
 
-```yulang
+```yuami
 my points x =
     if x < 370 or x > 430: 0
     elsif x < 390 or x > 410: 1
@@ -46,7 +46,7 @@ say: points 412
 月が右端に近づいたところから、3フレーム分の動きを試す。
 `points.yu`の内容をこの例に置き換えて同じコマンドで実行する。
 
-```yulang
+```yuami
 my $x = 716
 for steps in [1, 1, 2]:
     &x += 2*steps
@@ -92,18 +92,18 @@ for steps in [1, 1, 2]:
 ## `target.yu`を起動して難しさを変える
 
 完成版の`target.yu`をダウンロードするか、下のプログラム全体を同名のファイルに保存する。
-Yulangのリポジトリのルートにファイルを置き、[デスクトップ版の準備](./games.md)を済ませてから実行する。
+Yuamiのリポジトリのルートにファイルを置き、[デスクトップ版の準備](./games.md)を済ませてから実行する。
 
 ```sh
-cargo build --locked -p yu-core --features window --bin yulang
-target/debug/yulang target.yu
+cargo build --locked -p yu-core --features window --bin yuami
+target/debug/yuami target.yu
 ```
 
 画面の下に`SPACE    Take a photo`と表示されたら、月と太陽を見てスペースキーを押す。
 右上の`SCORE`は合計点で、月が左側に戻っても残る。
 Escキーで終了する。
 
-```yulang-fragment
+```yuami-fragment
 use std::game::*
 
 my points x =
@@ -161,7 +161,7 @@ game 800 450: \f ->
     text_at(size=21,ink=cream,pt 400 413,$message)
 ```
 
-月が速すぎるときは`&x += 2*f.steps`を`&x += f.steps`に変えて、もう一度`target/debug/yulang target.yu`を実行する。
+月が速すぎるときは`&x += 2*f.steps`を`&x += f.steps`に変えて、もう一度`target/debug/yuami target.yu`を実行する。
 月の速さが半分になり、3点を狙える時間が約2倍になる。
 
 [作品ギャラリー](./gallery.md)に戻る。

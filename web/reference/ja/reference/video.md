@@ -1,6 +1,6 @@
 # Yumarkの動画
 
-`yulang movie`は、[Yumarkの原稿](./documents.md)に書いた紙面と演出からMP4を作る。
+`yuami movie`は、[Yumarkの原稿](./documents.md)に書いた紙面と演出からMP4を作る。
 0.2.0-previewでは映像の大きさは1,280×720ピクセル、毎秒30フレーム（30 fps）である。
 次の例では、表題を1秒、3点を線で結ぶ様子を1秒映す。
 
@@ -10,7 +10,7 @@
 ## 書き出しに必要なツールをそろえる
 
 PDFを出力できるネイティブ版の[CLI](./cli.md)と書体を使う。
-[リリース](https://github.com/momota1029/yulang/releases)の`yulang-with-fonts`を使う場合、展開した`bin`と`share`は同じディレクトリに置く。
+[リリース](https://github.com/momota1029/yuami/releases)の`yuami-with-fonts`を使う場合、展開した`bin`と`share`は同じディレクトリに置く。
 書体を別に用意した場合は、そのディレクトリを`YUMARK_FONTS`に指定する。
 原稿はプログラムとして実行されるため、信頼できるファイルを使う。
 
@@ -36,7 +36,7 @@ export YUMARK_MOVIE_PYTHON="$PWD/.venv/bin/python"
 `hosts=false`で話者の図形を消す。
 次の原稿を`path.yu`に保存する。
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::movie::*
 use std::mark::drawing::*
 
@@ -86,7 +86,7 @@ write_movie(bpm=120, hosts=false, manuscript::get())
 
 例では`board`が黄色い点を描き、`\trace`がその上に線を描く。
 字幕や話者を表示する場合は下部77ポイントを空けておく。
-[星を一筆で描く原稿](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/stars.yu)では、点の列を関数で計算している。
+[星を一筆で描く原稿](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/stars.yu)では、点の列を関数で計算している。
 
 ## `bpm`から時刻とフレーム番号を求める
 
@@ -94,7 +94,7 @@ write_movie(bpm=120, hosts=false, manuscript::get())
 120なら1拍は0.5秒、30 fpsでは15フレームになる。
 先頭から0拍、2拍、4拍の位置を秒とフレーム番号に換算する。
 
-```yulang
+```yuami
 my beats = [0, 2, 4]
 say: beats.map: \b -> b * 0.5
 say: beats.map: \b -> b * 15
@@ -117,8 +117,8 @@ say: beats.map: \b -> b * 15
 次のコマンドはMP4の圧縮を省き、`path.movie/`に確認用のファイルを作る。
 
 ```sh
-yulang run -o board.pdf path.yu
-yulang movie path.yu --plan -o path.mp4
+yuami run -o board.pdf path.yu
+yuami movie path.yu --plan -o path.mp4
 ```
 
 | ファイル | 確認する内容 |
@@ -128,12 +128,12 @@ yulang movie path.yu --plan -o path.mp4
 | `subtitles.srt` | 1秒から2秒までの字幕。 |
 | `mix.wav` | 動画と同じ長さの音声。この例は無音。 |
 
-## `yulang movie`でMP4を書き出す
+## `yuami movie`でMP4を書き出す
 
 `--plan`を外すと、同じ原稿から`path.mp4`と確認用のファイルを作る。
 
 ```sh
-yulang movie path.yu -o path.mp4
+yuami movie path.yu -o path.mp4
 ```
 
 `-o`を省くと原稿の隣に同じ名前で拡張子が`.mp4`のファイルができる。
@@ -142,4 +142,4 @@ yulang movie path.yu -o path.mp4
 
 [音楽](./music.md)を付ける場合は、`--music`で手元のWAVファイルを指定できる。
 モノラルかステレオの整数PCMを使う。
-台詞や音声合成を加える手順は[動画の作例と音声の利用条件](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/README.md)にある。
+台詞や音声合成を加える手順は[動画の作例と音声の利用条件](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/README.md)にある。

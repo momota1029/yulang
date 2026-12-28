@@ -55,7 +55,7 @@ const results = computed(() => {
         <small>{{ topic.title }}</small>
       </div>
       <div v-for="entry in results.declarations.slice(0, limit)" :key="entry.file + ':' + entry.line + ':' + entry.name" class="entry">
-        <a :href="'https://github.com/momota1029/yulang/blob/' + index.revision + '/lib/std/' + entry.file + '#L' + entry.line">
+        <a :href="'https://github.com/momota1029/yuami/blob/' + index.revision + '/lib/std/' + entry.file + '#L' + entry.line">
           <code>{{ entry.header }}</code>
         </a>
         <small>{{ entry.file }} · {{ ja ? entry.line + "行目" : "line " + entry.line }}<span v-if="entry.owner"> · {{ entry.owner }}</span></small>

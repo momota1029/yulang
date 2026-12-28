@@ -5,7 +5,7 @@ my twice f x = f (f x)
 my zero x = 0
 my answer = (twice zero "seed").show
 
-write_notes(left_head="YUMARK",right_head="INLINE CODE",left_foot="YULANG",manuscript::get())
+write_notes(left_head="YUMARK",right_head="INLINE CODE",left_foot="YUAMI",manuscript::get())
 
 ...
 
@@ -39,7 +39,7 @@ my answer = (twice zero "seed").show
 
 \result_box(answer)
 
-最初に `zero` が受け取るのは文字列、次に受け取るのは整数だ。この違いが [推論編の最初の問い](https://github.com/momota1029/yulang/blob/main/papers/type-theory/yulang-inference-ja.pdf) につながる。
+最初に `zero` が受け取るのは文字列、次に受け取るのは整数だ。この違いが [推論編の最初の問い](https://github.com/momota1029/yuami/blob/main/papers/type-theory/yulang-inference-ja.pdf) につながる。
 
 ## 記号をそのまま見せる
 

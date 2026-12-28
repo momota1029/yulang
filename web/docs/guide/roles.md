@@ -6,7 +6,7 @@ It is close to a Haskell type class or a Rust trait.
 
 ## Declaring and implementing
 
-```yulang
+```yuami
 role Describe 'a:
     our a.describe: str
 
@@ -31,7 +31,7 @@ yes
 
 A struct you declared yourself can be the target of `impl` too.
 
-```yulang
+```yuami
 role Describe 'a:
     our a.describe: str
 
@@ -49,7 +49,7 @@ say: (point { x: 1, y: 2 }).describe
 
 An `impl` can also go inside the `struct`'s `with:` block. The struct becomes the role's argument, so the type can be left out, as in `impl Size:`.
 
-```yulang
+```yuami
 role Size 'a:
     our a.size: int
 
@@ -68,7 +68,7 @@ say: (bag { count: 3 }).size
 
 When a function uses a role's method, its type gets the condition "implements this role".
 
-```yulang
+```yuami
 role Describe 'a:
     our a.describe: str
 
@@ -87,7 +87,7 @@ say: both 1 false
 the number 1 / no
 ```
 
-`yulang check --types` gives `both` this type:
+`yuami check --types` gives `both` this type:
 
 ```text
 both: 'a -> 'b -> str where 'a: Describe, 'b: Describe
@@ -99,7 +99,7 @@ Which implementation is used is decided at each call site from the argument type
 The standard operators are defined with roles too.
 For example, `+` is `Add`, and anything a `for` loop can iterate is a `Fold`.
 
-```yulang
+```yuami
 pub sum xs = xs.fold 0 (\acc x -> acc + x)
 
 say: sum [1, 2, 3]
@@ -121,7 +121,7 @@ sum: 'a -> ('b | int) where 'a: Fold(item = 'b), ('b | int): Add
 When you call a method on a parameter whose type is not known at all, `.map` is read as the record field `map`, not as a role method.
 If you mean to take a list, annotate the parameter.
 
-```yulang
+```yuami
 pub show_all (xs: list 'a) = xs.map (\x -> x.show)
 
 say: show_all [1, 2, 3]
@@ -140,7 +140,7 @@ show_all: list 'a -> list str where 'a: Display
 Common roles are implemented automatically when a `struct` declaration has `derives`.
 `Eq` gives comparison with `==`, and `Debug` gives display with `.debug`.
 
-```yulang
+```yuami
 struct point { x: int, y: int } derives Eq, Debug
 
 say: point { x: 1, y: 2 } == point { x: 1, y: 2 }
@@ -158,7 +158,7 @@ A role can take two or more type arguments. Declaring an **associated type** wit
 
 An `impl` written inside a `struct`'s `with:` block takes that struct as the role's first argument.
 
-```yulang
+```yuami
 role Pick 'container 'key:
     type value
     our container.pick: 'key -> value
@@ -188,7 +188,7 @@ say: (p.pick 0, p.pick true)
 
 A type with type arguments can have an `impl` too, and the type arguments can be used inside it.
 
-```yulang
+```yuami
 role Container 'c:
     type item
     our c.first: item

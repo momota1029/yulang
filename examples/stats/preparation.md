@@ -8,7 +8,7 @@
 `data_rows table` で見出しを外す。行番号は最初のデータ行を 0 とし、見出しを数えない。
 元の表は保持される。`std::stats::methods` の `TableOperations` では表をドットの左に置く。
 
-```yulang
+```yuami
 use std::stats::table::*
 use std::stats::methods::*
 
@@ -40,7 +40,7 @@ say: t.format_delimited ","
 `pivot_wider id key value t` は識別子 1 列とキーの初出順に横へ戻す。
 書き込む値がない欄は空文字とする。同じ欄に 2 回書こうとすると、最初の値が空文字でもエラーになる。
 
-```yulang
+```yuami
 use std::stats::frame::*
 
 my t = [["id","朝","夕"],["A","2","3"],["B","5",""]]
@@ -53,7 +53,7 @@ say: pivot_wider "id" "時間" "件数" long
 
 `numeric_column` の結果の `present` が観測の有無を表す。`MissingValues` のメソッドはこのレコードに使う。
 
-```yulang
+```yuami
 use std::stats::*
 use std::stats::table::*
 use std::stats::methods::*
@@ -84,7 +84,7 @@ say: test.complete_rows ["x","y"]
 いずれも列ごとのリスト。`masks[j][i]` が真のときに限り `columns[j][i]` を観測値として使う。
 `PairwiseStatistics` の各メソッドは、二つの列に値がそろった行だけを拾い、列の組ごとに計算する。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my t = [["x","y","z"],["1","1",""],["2","NA","5"],["3","3","5"],
@@ -128,7 +128,7 @@ say: cols.pairwise_covariance.estimate 0 2
   同じ大きさの群の順序は乱数で決める。群の大きさにより件数の差は残る。
 - どちらも `{seed,values}` を返す。`fold_indices j values` で `j` 番目の `{train,test}` を取り出す。
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::metrics::*
 

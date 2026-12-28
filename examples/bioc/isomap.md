@@ -10,7 +10,7 @@
 √8、道沿いに測れば 4 離れている。`Geodesics` の操作は
 `neighbor_result` を受け取る。
 
-```yulang
+```yuami
 use std::bioc::neighbors::*
 use std::bioc::isomap::*
 
@@ -46,7 +46,7 @@ isomap_fit(points=5, landmarks=5, axes=1)
 `isomap_distances k axes space` に `precomputed` や `with_metric` の結果を渡す。
 k は自分を除いた個数、`axes` は残す軸数の上限。実際には正の固有値に対応する軸だけを残す。
 
-```yulang
+```yuami
 use std::bioc::isomap::*
 use std::stats::distance::*
 
@@ -73,7 +73,7 @@ isomap_fit(points=5, landmarks=5, axes=1)
 近傍表があれば `landmark_isomap_neighbors ids axes graph`、
 `farthest_isomap_neighbors start count axes graph` で同じ操作ができる。
 
-```yulang
+```yuami
 use std::bioc::neighbors::*
 use std::bioc::isomap::*
 use std::stats::distance::*

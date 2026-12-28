@@ -7,7 +7,7 @@
 切片は自動で加わる。`iv_model` は `Predictor`、`CoefficientModel`、
 `FittedValues` に対応する。係数と予測は元の構造方程式の単位で扱う。
 
-```yulang
+```yuami
 use std::stats::iv::*
 
 my x = [1,3,2,5,6,8,8,10]
@@ -29,7 +29,7 @@ say: fit.anderson_rubin [1]
 射影した説明変数が一次従属の場合、部分 R² が 10⁻²⁴ 以下の場合は当てはめを止める。
 この下限は数値的なゼロの判定にのみ使う。
 
-```yulang
+```yuami
 use std::stats::iv::*
 use std::stats::methods::*
 

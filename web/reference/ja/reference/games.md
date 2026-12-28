@@ -1,7 +1,7 @@
 # ゲームを作る
 
-[`std::game`](https://github.com/momota1029/yulang/blob/main/lib/std/game.yu)の`game`は、入力を読んで1枚の絵を描く処理をフレームごとに繰り返す。
-入力を読む順序や絵を表示する時点を自分で決めるには、[`std::window`](https://github.com/momota1029/yulang/blob/main/lib/std/window.yu)の`window`を使う。
+[`std::game`](https://github.com/momota1029/yuami/blob/main/lib/std/game.yu)の`game`は、入力を読んで1枚の絵を描く処理をフレームごとに繰り返す。
+入力を読む順序や絵を表示する時点を自分で決めるには、[`std::window`](https://github.com/momota1029/yuami/blob/main/lib/std/window.yu)の`window`を使う。
 当たり判定やリプレイは、ウィンドウを開かずに試せる。
 
 [入門「日食を撮る『Solar Snap』」](./first-game.md)では、スペースキーでシャッターを切るゲームを作る。
@@ -13,10 +13,10 @@
 `window`は構文処理の`syntax`、画面表示のGPUI、音声再生の`playback`を含む。
 
 ```sh
-cargo build --locked -p yu-core --features window --bin yulang
-target/debug/yulang examples/window/tap.yu
-target/debug/yulang examples/window/night_post.yu
-target/debug/yulang examples/window/chimes.yu
+cargo build --locked -p yu-core --features window --bin yuami
+target/debug/yuami examples/window/tap.yu
+target/debug/yuami examples/window/night_post.yu
+target/debug/yuami examples/window/chimes.yu
 ```
 
 ゲームは1本ずつ起動し、Escキーか閉じるボタンで終了する。
@@ -27,10 +27,10 @@ Ubuntuのビルドには`pkg-config`、`libfontconfig1-dev`、`libxcb1-dev`、`l
 
 ## `game`でクリックした位置に丸を描く
 
-次のデスクトップ用の例を`dot.yu`に保存し、`target/debug/yulang dot.yu`で実行する。
+次のデスクトップ用の例を`dot.yu`に保存し、`target/debug/yuami dot.yu`で実行する。
 左クリックすると、その位置に丸が移って短い音が鳴る。
 
-```yulang-fragment
+```yuami-fragment
 use std::game::*
 
 my $dot = pt 320 180
@@ -64,10 +64,10 @@ game 640 360: \f ->
 
 ## `inside_disk`で動く的への命中を判定する
 
-[『TAP』](https://github.com/momota1029/yulang/blob/main/examples/window/tap.yu)は、直前に描いた的の位置と`f.click`を使って判定してから的を動かす。
+[『TAP』](https://github.com/momota1029/yuami/blob/main/examples/window/tap.yu)は、直前に描いた的の位置と`f.click`を使って判定してから的を動かす。
 `inside_disk`で半径5の的の内側と円周上を試せる。
 
-```yulang
+```yuami
 use std::game::*
 
 my target = ball(pt 20 30,5,pt 0 0)
@@ -90,7 +90,7 @@ false
 
 ## 『NIGHT POST』で飛行を巻き戻す
 
-[『NIGHT POST』](https://github.com/momota1029/yulang/blob/main/examples/window/night_post.yu)ではスペースキーで出発し、上下の矢印キーで5か所の明かりの間を飛ぶ。
+[『NIGHT POST』](https://github.com/momota1029/yuami/blob/main/examples/window/night_post.yu)ではスペースキーで出発し、上下の矢印キーで5か所の明かりの間を飛ぶ。
 Pキーで一時停止と再開を切り替え、Sキーを押している間は4分の1の速度で進む。
 左矢印キーで巻き戻し、離すとその位置から操縦できる。
 Rキーを押すと記録の先頭から無音で再生する。
@@ -99,7 +99,7 @@ Rキーを押すと記録の先頭から無音で再生する。
 飛行中は10ミリ秒ごとに位置や得点を`timeline`の履歴へ保存する。
 次の例では高さだけを記録し、巻き戻した位置から別の高さへ進む。
 
-```yulang
+```yuami
 use std::game::*
 
 my start = timeline 3 210
@@ -127,7 +127,7 @@ say: replay_step(down).current
 
 ## 『CHIMES』で衝突音を鳴らさずに軌道を比べる
 
-[『CHIMES』](https://github.com/momota1029/yulang/blob/main/examples/window/chimes.yu)では盤面をクリックして球を落とし、5本のピンを光らせる。
+[『CHIMES』](https://github.com/momota1029/yuami/blob/main/examples/window/chimes.yu)では盤面をクリックして球を落とし、5本のピンを光らせる。
 マウスを止めると、次の球の軌道が水色の破線で1.2秒先まで伸びる。
 金色の線の下をクリックして軌道を固定し、別の列にマウスを動かすと2本の軌道を比べられる。
 
@@ -139,7 +139,7 @@ say: replay_step(down).current
 予測では`record_sounds`で音の要求を受け取り、音が鳴る区間の終点に白い輪を描く。
 次の例は音声機器を使わず、計算結果と要求した音の長さを確かめる。
 
-```yulang
+```yuami
 use std::window::*
 
 {
@@ -166,12 +166,12 @@ use std::window::*
 リポジトリのルートで次のコマンドを実行する。
 
 ```sh
-target/debug/yulang check examples/window/night_post.yu
-target/debug/yulang check examples/window/chimes.yu
-target/debug/yulang examples/window/replay.yu
-target/debug/yulang examples/window/futures.yu
+target/debug/yuami check examples/window/night_post.yu
+target/debug/yuami check examples/window/chimes.yu
+target/debug/yuami examples/window/replay.yu
+target/debug/yuami examples/window/futures.yu
 ```
 
-[`replay.yu`](https://github.com/momota1029/yulang/blob/main/examples/window/replay.yu)は`click()`の続きを左右の2か所で再開し、`[left, right]`を出力する。
-[`futures.yu`](https://github.com/momota1029/yulang/blob/main/examples/window/futures.yu)は同じ盤面から左、右、左の順に投げる。
+[`replay.yu`](https://github.com/momota1029/yuami/blob/main/examples/window/replay.yu)は`click()`の続きを左右の2か所で再開し、`[left, right]`を出力する。
+[`futures.yu`](https://github.com/momota1029/yuami/blob/main/examples/window/futures.yu)は同じ盤面から左、右、左の順に投げる。
 1投目と3投目の位置と音の記録が一致することを確かめられる。

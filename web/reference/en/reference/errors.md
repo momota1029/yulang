@@ -10,7 +10,7 @@ An `opt 'a` is either `just x`, where `x` has type `'a`, or `nil`, which means t
 On a `str`, `to_int` returns `just` when it can parse a decimal integer.
 A `case` expression lets the program distinguish the input `"0"` from a failed parse.
 
-```yulang
+```yuami
 my label(s: str) = case s.to_int:
     just n -> "%{n} items"
     nil -> "unknown"
@@ -31,7 +31,7 @@ The same pattern handles `nil` when [reading the first element of a list that mi
 For a `result int str`, `ok` holds an integer on success and `err` holds a string on failure.
 Both are ordinary return values that a `case` expression can unpack.
 
-```yulang
+```yuami
 my count(s: str): result int str = case s.to_int:
     just n -> ok n
     nil -> err "expected an integer"
@@ -53,7 +53,7 @@ By default, the types `opt` and `result` and the constructors `just`, `nil`, `ok
 If `f` itself returns a `result`, use `r.and_then f` to get that result directly.
 When `r` is an `err`, both methods pass the error through without calling `f`.
 
-```yulang
+```yuami
 my positive n = if n > 0: ok n else: err "expected a positive number"
 my twice n = n * 2
 my good = ok 3
@@ -82,7 +82,7 @@ An `error` declaration specifies the kinds of failure and the type of value each
 For example, `my e = input_err::invalid "four"` creates an error value and binds it to `e`.
 To raise that error as an [effect](./effects.md), write `fail e` or `e.throw`.
 
-```yulang
+```yuami
 error input_err:
     invalid str
 
@@ -113,7 +113,7 @@ Each `error` declaration provides a `wrap` function that converts errors to resu
 If `expr` returns normally, `input_err::wrap: expr` puts its return value in `ok`.
 If it raises an `input_err`, `wrap` puts that error in `err`.
 
-```yulang
+```yuami
 error input_err:
     negative int
 
@@ -138,7 +138,7 @@ Out-of-bounds list access and integer division by zero abort the program.
 Declaring `input from input_err` inside `app_err` lets `app_err::up` rethrow an `input_err` as an `app_err`.
 The `app_err::input` variant holds the original error value so the caller can inspect the cause.
 
-```yulang
+```yuami
 error input_err:
     invalid str
 
@@ -167,4 +167,4 @@ err input(invalid "bad")
 The last call can omit `up`.
 `app_err::wrap` also catches `input_err` through the `from` declaration, wraps it in `app_err`, and returns it in `err`.
 
-See the [specification for `error` declarations (in Japanese)](https://github.com/momota1029/yulang/blob/main/spec/05-effects.md).
+See the [specification for `error` declarations (in Japanese)](https://github.com/momota1029/yuami/blob/main/spec/05-effects.md).

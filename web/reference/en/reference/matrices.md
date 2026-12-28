@@ -8,7 +8,7 @@ Use `std::bioc` to match the labels by ID before comparing readings. To work wit
 Give `summarized` the row IDs, the column IDs and the numeric rows, in that order.
 Here each row is a feature and each column is a sample. The matrix at index 0 contains the measurements.
 
-```yulang
+```yuami
 use std::bioc::*
 
 my log = summarized ["level","echo"] ["01","1","3"] [[60,72,64],[7,9,5]]
@@ -29,13 +29,13 @@ The result keeps the original order of the measurements. Only the new labels mov
 Use `annotate_features` to attach units or other labels to the rows.
 On either axis, the two sets of IDs must match exactly. A missing, extra or repeated ID causes an error.
 To replace an annotation table instead of adding new columns, use `with_row_data` or `with_col_data`.
-See [annotation tables](https://github.com/momota1029/yulang/blob/main/examples/bioc/annotations.md) for examples with more than one matrix.
+See [annotation tables](https://github.com/momota1029/yuami/blob/main/examples/bioc/annotations.md) for examples with more than one matrix.
 
 ## Group columns and choose their order with `subset_ids`
 
 Column 0 of the annotation table holds the IDs. Group by column 1, the room name, and select the two Hall readings in reverse order.
 
-```yulang
+```yuami
 use std::bioc::*
 
 my log = summarized ["level","echo"] ["01","1","3"] [[60,72,64],[7,9,5]]
@@ -66,7 +66,7 @@ In a matrix of event counts, each row represents a counter and each column a tim
 Pass the dimensions, row positions, column positions and values as separate arguments.
 The two records for position `(2, 0)` add up to 3.
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 
 my m = sparse_matrix 3 2 [0,2,2,1] [0,0,0,1] [3.0,1.0,2.0,6.0]
@@ -93,7 +93,7 @@ An omitted cell counts as zero, including in the denominator of `col_means`. For
 
 Apply two corrections. The first cancels the count at `(0, 0)`, and the second adds 4 at `(2, 1)`.
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 
 my m = sparse_matrix 3 2 [0,2,2,1] [0,0,0,1] [3.0,1.0,2.0,6.0]
@@ -111,7 +111,7 @@ say: sum.block [2,0,2] [1,0]
 The sum still has three nonzero entries. `block` returns a dense rectangle with the requested rows and columns, including repeated positions.
 The row order `[2,0,2]` puts the same counter at both ends, and `[1,0]` reverses the windows.
 Use `realize` only when the entire dense matrix will fit in memory.
-See [sparse storage and operations](https://github.com/momota1029/yulang/blob/main/examples/bioc/sparse.md) for the compressed column constructor and matrix products.
+See [sparse storage and operations](https://github.com/momota1029/yuami/blob/main/examples/bioc/sparse.md) for the compressed column constructor and matrix products.
 
 ## Compare principal components with `loading_profile`
 
@@ -119,7 +119,7 @@ Principal component analysis (PCA) expresses variation in the measurements along
 A loading is the signed weight of one feature on an axis.
 Use `assay_pca` to fit two components and `loading_profile` to select the same two features for both.
 
-```yulang
+```yuami
 use std::bioc::*
 use std::bioc::pcatools::*
 
@@ -150,7 +150,7 @@ The separate field `percent` reports how much of the total variance each compone
 ## Draw the scores and loadings in Yumark
 
 Import `std::mark::pcatools::*` to put figures in a [Yumark document](./documents.md).
-Start with [the room acoustics tutorial](./first-chart.md) or open the [full two-page report source](https://github.com/momota1029/yulang/blob/main/examples/yumark_statistics/pcatools_profile.yu).
+Start with [the room acoustics tutorial](./first-chart.md) or open the [full two-page report source](https://github.com/momota1029/yuami/blob/main/examples/yumark_statistics/pcatools_profile.yu).
 
 | Expression in the full report | How to read the figure |
 | --- | --- |

@@ -1,14 +1,14 @@
 # 値と関数
 
 このページでは、数や文字列、list・tuple・record、関数、パターン、struct、可変な束縛を順に見ていきます。
-例はすべて `yulang run` で実行し、下に出力を載せています。
+例はすべて `yuami run` で実行し、下に出力を載せています。
 
 ## 数と文字列
 
 整数どうしの割り算は、割り切れなければ有理数になります。
 浮動小数と整数を混ぜると浮動小数になります。
 
-```yulang
+```yuami
 say: 7 / 2
 say: 7.0 / 2.0
 say: 1 + 2.5
@@ -23,20 +23,20 @@ say: 1 + 2.5
 文字列の中の `%{...}` には、式の値を埋め込めます。
 `.show` は値を表示用の文字列にし、`.len` は文字数を返します。
 
-```yulang
-my name = "Yulang"
+```yuami
+my name = "Yuami"
 say "hello, %{name}"
 say: "length: " + name.len.show
 ```
 
 ```text
-hello, Yulang
-length: 6
+hello, Yuami
+length: 5
 ```
 
 文字列は Unicode のコードポイント順で大小を比べます。
 
-```yulang
+```yuami
 say: "apple" < "banana"
 say: "b" < "a"
 ```
@@ -50,7 +50,7 @@ false
 
 list は `[...]`、tuple は `(...)`、record は `{ 名前: 値 }` で書きます。
 
-```yulang
+```yuami
 my xs = [1, 2, 3]
 say: xs.map (\x -> x * 10)
 say: xs.fold 0 (\acc x -> acc + x)
@@ -85,7 +85,7 @@ record は項目を名前順に並べて表示します。
 
 `my` の左辺に引数を並べると関数になります。引数を一部だけ渡すと、残りを待つ関数になります。
 
-```yulang
+```yuami
 my add x y = x + y
 my add1 = add 1
 say: add1 41
@@ -102,7 +102,7 @@ say: fact 10
 引数に record のパターンを書き、各項目に既定値を付けると、名前付きの省略できる引数になります。
 既定値は左から順に評価され、後の項目は前の項目を参照できます。
 
-```yulang
+```yuami
 my area {width = 1, height = 2} = width * height
 say: area { width: 3 }
 say: area {}
@@ -126,7 +126,7 @@ say: f { a: 10 }
 `case` は値をパターンに順に照らし、最初に合った腕を選びます。
 `if` を付けた腕は、条件が真のときだけ選ばれます。
 
-```yulang
+```yuami
 my sign n = case n:
     0 -> "zero"
     n if n > 0 -> "positive"
@@ -146,7 +146,7 @@ negative
 `:ok` のようにコロンで始まる名前は、宣言なしで使えるタグです。
 タグに値を付けて渡し、`case` で取り出せます。
 
-```yulang
+```yuami
 my render status = case status:
     :ok msg -> "[ok] " + msg
     :err code -> "[err " + code.show + "]"
@@ -161,7 +161,7 @@ say: [render(:ok "hello"), render(:err 404), render :pending]
 
 値があるかもしれないときは `opt` を使います。`opt::just` が値のある場合、`opt::nil` がない場合です。
 
-```yulang
+```yuami
 my next x = case x:
     opt::just v -> v + 1
     opt::nil -> 0
@@ -178,7 +178,7 @@ say: next opt::nil
 list のパターンは長さで照合します。`[x, ..]` は要素が 1 個以上の list に当てはまり、先頭を `x` に束縛します。
 `[]` と `[x]` だけでは長さ 2 以上が残るので、最後に `[x, ..]` か `_` を置きます。
 
-```yulang
+```yuami
 my describe xs = case xs:
     [] -> "empty"
     [x] -> "one: " + x.show
@@ -200,7 +200,7 @@ starts with 1
 `enum` は、いくつかの variant のどれか一つを値とする型を宣言します。
 variant は複数の値や record を持てます。
 
-```yulang
+```yuami
 enum shape:
     circle { r: float }
     rect float float
@@ -224,7 +224,7 @@ say: area (shape::rect 2.0 3.5)
 `with:` の中に `our` でメソッドを書くと、その型の値に `.` で呼べるようになります。
 `p` はメソッドを呼んだ値を表します。
 
-```yulang
+```yuami
 struct point { x: int, y: int } with:
     our p.norm2 = p.x * p.x + p.y * p.y
 
@@ -237,7 +237,7 @@ say: point { x: 3, y: 4 } .norm2
 
 field には list も置けます。list の型は `list int` のように書きます。
 
-```yulang
+```yuami
 struct bag { name: str, items: list int } with:
     our b.total = b.items.fold 0 (\acc x -> acc + x)
 
@@ -251,7 +251,7 @@ coins: 16
 
 `derives` を付けると、比較（`Eq`）や表示（`Debug`）が自動で用意されます。
 
-```yulang
+```yuami
 struct point { x: int, y: int } derives Eq, Debug
 
 say: point { x: 1, y: 2 } == point { x: 1, y: 2 }
@@ -270,7 +270,7 @@ point { x: 1, y: 2 }
 束縛は普段は書き換えられません。書き換えたい名前には `$` を付けて宣言します。
 `$x` で読み、`&x = 値` で書きます。
 
-```yulang
+```yuami
 my $total = 0
 for x in [1, 2, 3, 4]:
     &total = $total + x
@@ -283,7 +283,7 @@ say $total
 
 list の要素も、同じ書き方で書き換えられます。
 
-```yulang
+```yuami
 my $xs = [2, 3, 4]
 &xs[1] = 6
 say $xs
@@ -295,7 +295,7 @@ say $xs
 
 record や struct の項目も同じです。
 
-```yulang
+```yuami
 struct point { x: int, y: int } derives Debug
 
 my $p = point { x: 1, y: 2 }
@@ -315,7 +315,7 @@ point { x: 5, y: 2 }
 `for x in 範囲:` で順に回します。`0..` は 0 から始まる終わりのない範囲です。
 `sub:` で囲んだブロックの中では、`return` でそのブロックから値を返して抜けられます。
 
-```yulang
+```yuami
 my first_square_over limit = sub:
     for x in 0..:
         if x * x > limit: return x

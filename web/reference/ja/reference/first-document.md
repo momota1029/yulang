@@ -8,10 +8,10 @@
 ## 1. `fold`で走行距離を足す
 
 最初に桟橋まで4 km、そこから入江まで8 km、最後に灯台まで6 km走ったとする。
-短い例は一つずつ`main.yu`に保存し、[`yulang run main.yu`](./cli.md)で実行する。
+短い例は一つずつ`main.yu`に保存し、[`yuami run main.yu`](./cli.md)で実行する。
 PDFを作る段階で、[Yumarkの組版用フォントとPDF出力に対応したCLI](./documents.md)が必要になる。
 
-```yulang
+```yuami
 my km = [4, 8, 6]
 my total = km.fold 0: \sum n -> sum + n
 say "%{total} km"
@@ -30,7 +30,7 @@ say "%{total} km"
 棒の左端を同じ位置にそろえ、1 kmにつき1200ずつ右へ伸ばす。
 左端の座標を22300にして、各区間の右端を計算する。
 
-```yulang
+```yuami
 my stops = ["桟橋", "入江", "岬"]
 my km = [4, 8, 6]
 for i in 0..2:
@@ -58,7 +58,7 @@ for i in 0..2:
 海が太陽の下端を隠し、幅を少しずつ狭めた7本の長方形が水面の光になる。
 右側では`fill`で棒を塗り、`text_at`でその両側に地名と距離を置く。
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::format::*
 use std::mark::slides::*
 use std::mark::drawing::*
@@ -117,7 +117,7 @@ write_slides manuscript::get()
 `report.yu`を保存したディレクトリで次のコマンドを実行する。
 
 ```sh
-yulang run report.yu -o report.pdf
+yuami run report.yu -o report.pdf
 ```
 
 `report.pdf`を開くと、表題に18 kmとあり、中央の入江の棒が最も長い。
@@ -128,7 +128,7 @@ yulang run report.yu -o report.pdf
 `report.yu`の`my km = [4, 8, 6]`を`my km = [4, 8, 9]`に替え、別名で書き出す。
 
 ```sh
-yulang run report.yu -o detour.pdf
+yuami run report.yu -o detour.pdf
 ```
 
 2枚を見比べると、合計は21 kmになり、岬の棒だけが伸びて入江の棒を追い越す。

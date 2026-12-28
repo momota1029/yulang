@@ -14,7 +14,7 @@ cargo run --offline -p yu-syntax --example syntax_guide_check -- syntax-guide/ja
 - 構文エラー(recovery の `Error` / `Invalid`)が出ずに読めれば `ok`。`...` を含む断片は `placeholder` で、失敗に数えない。
 - 終了コードは、指示と結果が食い違ったときだけ 1。
 
-各 `yulang` コードブロックの直前に、検査の指示をコメントで書ける。
+各 `yuami` コードブロックの直前に、検査の指示をコメントで書ける。
 
 ````text
 <!-- check: parse-ok -->

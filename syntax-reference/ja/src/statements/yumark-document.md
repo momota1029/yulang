@@ -35,27 +35,27 @@ YumarkInline := Text | Group | Link | Image | Apply | Reference
 
 `[...]`はinline group、`[label](destination)`はlink、`![label](destination)`はimageである。
 `*...*`と`**...**`はemphasisとstrongであり、longest-firstで選ぶ。
-inline applyとreferenceはdocument argumentまたはYulang argumentを持てる。
+inline applyとreferenceはdocument argumentまたはYuami argumentを持てる。
 line-doc modeはblock starterを無効にし、最初のphysical newlineで終わる。
 
 ## 4. Raw fence
 
 triple-backtick openerはmarker、info、opening newline、raw text、recovered closeを持つ`YmCodeFence`を作る。
-raw bodyではYumark inline grammarもYulang grammarも動かない。
+raw bodyではYumark inline grammarもYuami grammarも動かない。
 closeはopener columnにあるexact triple backtickだけである。
 
-infoの最初のatomがexact `yulang`のfenceは、後続のparsed-Yulang amendmentが選ぶ特別なformである。
-そのbodyをcanonical Yulang adapterへ収束させる処理はO6 gateへdeferされており、Gate 6はbody factを捏造しない。
+フェンスの言語指定の先頭語が`yuami`または旧名の`yulang`と完全に一致するとき、同じ言語を選ぶ。
+そのbodyをcanonical Yuami adapterへ収束させる処理はO6 gateへdeferされており、Gate 6はbody factを捏造しない。
 
 ## 5. Commands、`do`、`\if`、`\my`、`\use`
 
-general commandはbackslashとnameで始まり、Yulang argumentとdocument argumentをソース順に持てる。
-immediate document argument、`do`、local body、またはYulang argument後のdocument/bodyがpromotion formを決める。
+general commandはbackslashとnameで始まり、Yuami argumentとdocument argumentをソース順に持てる。
+immediate document argument、`do`、local body、またはYuami argument後のdocument/bodyがpromotion formを決める。
 local bodyはbraced documentまたはstrictly indented documentである。
 `do` captureはinitiating commandの`YmDoCapture`となり、後続のsibling blocksをソース順に所有する。
 
 `\if`は`YmIf`、0個以上の`YmElsif`、任意の`YmElse`を持つ`YmIfChain`を作る。
-conditionは`YmIfCondition`または`YmElsifCondition`の中のcanonical Yulang expressionである。
+conditionは`YmIfCondition`または`YmElsifCondition`の中のcanonical Yuami expressionである。
 各branch bodyはlocal Yumark documentであり、branch boundaryはinner bodyにconsumeされない。
 
 `\my`はbareまたはparenthesized headを持つ。
@@ -63,11 +63,11 @@ headは`YmMyBindingHead`内のcanonical `Pattern`である。
 bodyはinline expression、indented expression、braced document、indented documentのいずれか一つである。
 `\use`はparenthesizedまたはsemicolonで終わるbare formを持ち、canonical `UseTree`を所有する。
 
-## 6. Embedded Yulangの所有権
+## 6. Embedded Yuamiの所有権
 
-Yumarkはcanonical Yulangを次のclosed adapter homeだけに置く。
+Yumarkはcanonical Yuamiを次のclosed adapter homeだけに置く。
 
-| Yumark owner | canonical Yulang child |
+| Yumark owner | canonical Yuami child |
 | --- | --- |
 | `YmYulangArgs` | command/reference call arguments |
 | `YmInlineApplyArgs` | inline-apply arguments |
@@ -76,8 +76,8 @@ Yumarkはcanonical Yulangを次のclosed adapter homeだけに置く。
 | `YmUse` | `UseTree` |
 | `YmIfCondition`, `YmElsifCondition` | condition `OperatorChain` |
 
-embedded Yulangは新しいpublic `Root`、`Statement`、declaration dispatchを開かない。
-raw fence、`YmDocArg`、plain textではYulang parserを起動しない。
+embedded Yuamiは新しいpublic `Root`、`Statement`、declaration dispatchを開かない。
+raw fence、`YmDocArg`、plain textではYuami parserを起動しない。
 delimiterはYumark wrapperが一度だけ所有し、canonical childは同じcloseのMissingを重複させない。
 
 ## 7. Source-order Rowan schema
@@ -123,7 +123,7 @@ safe stopはnewline、active close、block-doc close、quote boundary、list sib
 
 ## 9. 例と構成
 
-````yulang
+````yuami
 ---
 # Section
 - first
@@ -146,7 +146,7 @@ raw *not emphasis*
 それぞれ`]`と`}`で閉じる。
 引用の途中で改行してもよい。
 閉じ記号がないときは入力の末尾で診断する。
-コマンドに渡すYulangの引数の中では、引数の文法に従って区切りを読む。
+コマンドに渡すYuamiの引数の中では、引数の文法に従って区切りを読む。
 未対応のコードフェンスは文書内で診断する。
 フェンス内の文字で引用が閉じることはない。
 型の位置では`'[ask]`は引き続き効果行を表す。
@@ -212,7 +212,7 @@ ListMarker := '- ' | [0-9]+ '. '
 
 次の抜粋では、継続行と子項目を同じ幅だけ字下げしている。
 
-```yulang
+```yuami
 3. $x$を測る。
   単位も記録する。
   - 長さはメートルで表す。
@@ -233,7 +233,7 @@ ListMarker := '- ' | [0-9]+ '. '
 入れ子の末尾でも、行末の`:`の後には字下げした本文が必要になる。
 次の抜粋で`本文`を省くと、`\f(2):`の本文がないという診断が出る。
 
-```yulang
+```yuami
 \outer:
     \f(2):
         本文
@@ -257,7 +257,7 @@ ListMarker := '- ' | [0-9]+ '. '
 `\my d:`と`\my compare h:`の後で改行し、本文を字下げしてもよい。
 次の抜粋では、`compare`が返した文書値を2回使う。
 
-```yulang
+```yuami
 \my compare h:
     \my data = sample h;
     \summary(data)。

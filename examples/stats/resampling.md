@@ -4,7 +4,7 @@
 
 ## ブートストラップの結果から区間を選ぶ　`std::stats::resampling`
 
-```yulang
+```yuami
 use std::stats::*
 use std::stats::methods::*
 
@@ -49,7 +49,7 @@ BCa では反復値が推定値と等しいときに 0.5 件分を下側の件�
 
 ### 標本の引き方
 
-```yulang
+```yuami
 use std::stats::*
 use std::stats::methods::*
 
@@ -77,7 +77,7 @@ say: x.block_indices 42 3 true
 
 ### 並べ替え検定
 
-```yulang
+```yuami
 use std::stats::*
 use std::stats::methods::*
 

@@ -86,7 +86,7 @@ function checkEdition(lang, base) {
       assert.ok(html.includes('download="' + name + '"'), name);
     }
     const source = read(new URL("./" + lang + "/reference/" + chapter + ".md", import.meta.url));
-    assert.ok(source.includes("```yulang-fragment\n" + file(listing) + "```"), listing);
+    assert.ok(source.includes("```yuami-fragment\n" + file(listing) + "```"), listing);
     assert.ok(page.includes('href="' + base + 'gallery.html"'), chapter);
     const media = new Set([...page.matchAll(/(?:src|href|poster)="(\/reference\/previews\/[^"]+)"/g)]
       .map(match => match[1]));

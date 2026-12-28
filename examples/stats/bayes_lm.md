@@ -8,7 +8,7 @@
 係数の条件付き事前分布は平均 0、共分散 σ² I / `strength` の正規分布。
 切片も同じ事前分布に含む。ハイパーパラメータはすべて正とする。
 
-```yulang
+```yuami
 use std::stats::bayes_lm::*
 use std::stats::methods::*
 
@@ -28,7 +28,7 @@ say: fit.predict_interval 0.95 [[2],[5]]
 `basis` とその転置の積で元の行列を得る。観測を分けても当てはめ値を取り出せるよう、
 過去の行と応答も保持する。
 
-```yulang
+```yuami
 use std::stats::bayes_lm::*
 use std::stats::methods::*
 

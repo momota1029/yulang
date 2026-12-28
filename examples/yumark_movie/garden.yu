@@ -144,7 +144,7 @@ my blossom(f:flower) =
 my plate() = drawing 62000 34000:
     fill cream: rect(pt(0,0),pt(62000,34000))
     text_at(ink=night,size=2860,align="start",pt(3040,3100),"音の庭")
-    text_at(ink=red,size=1330,align="end",pt(58600,3210),"Yulang   /   100 BPM")
+    text_at(ink=red,size=1330,align="end",pt(58600,3210),"Yuami   /   100 BPM")
     staff()
     fill night: rect(pt(0,16000),pt(62000,34000))
     text_at(ink=cream,size=1270,align="start",pt(3080,18200),"音が高いほど、茎が伸びる。")

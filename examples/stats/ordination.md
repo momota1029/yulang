@@ -7,7 +7,7 @@
 
 ## 長方形の四隅を比べる　`std::stats::ordination`
 
-```yulang
+```yuami
 use std::stats::distance::*
 use std::stats::ordination::*
 
@@ -50,7 +50,7 @@ say adjusted.corrected_stress
 
 ## 重みを指定し、あとから点を加える
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::distance::*
 use std::stats::ordination::*
@@ -95,7 +95,7 @@ say: euclidean extra[0] extra[1]
 10 点のうち 4 点を使って軸を求め、まだ見ていない点を同じ軸に投影する。
 大きな表では `project_landmarks` に表示する行や、新しく調べたい行だけを渡す。
 
-```yulang
+```yuami
 use std::stats::distance::*
 use std::stats::ordination::*
 use std::stats::methods::*
@@ -143,7 +143,7 @@ m(2n−m−1)/2 組の読み取りが要る。全点を走査できないとき�
 床からの高さは図に残らない。[展示室の図](../yumark_statistics/README.md#床の点だけで高さは分かるか)では
 この違いを検査用の 5 点で調べた。次は床の目印を 3 点、検査用の点も 3 点に減らした例である。
 
-```yulang
+```yuami
 use std::stats::distance::*
 use std::stats::ordination::*
 

@@ -31,7 +31,7 @@ try {
     assert.ok((await result.textContent()).startsWith(tour));
     const firstTour = await result.textContent();
     const again = page.waitForEvent("console", message =>
-        message.type() === "debug" && message.text().startsWith("Yulang "));
+        message.type() === "debug" && message.text().startsWith("Yuami "));
     await button.click();
     await ready();
     const timings = await (await again).args()[1].jsonValue();

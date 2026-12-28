@@ -1,6 +1,6 @@
-# Yulang で統計解析を始める
+# Yuami で統計解析を始める
 
-`std::stats` は数値列から集計・検定・予測までを Yulang で書いたライブラリ。
+`std::stats` は数値列から集計・検定・予測までを Yuami で書いたライブラリ。
 ライブラリは CLI と Playground に同梱される。Python や R は
 [参照値と比較する検査](../../tools/stats/compare.py)や実データの準備にだけ使う。
 参照環境と照合範囲は[初回の統合検査](../../notes/verification/2026-12-22-statistics-integration.md)と
@@ -9,7 +9,7 @@
 行列と注釈を対応させる [`std::bioc` の手引き](../bioc/README.md)と、
 特徴量を行に並べる [PCAtools 形式の PCA](../bioc/pcatools.md)も利用できる。
 
-```yulang
+```yuami
 use std::stats::*
 use std::stats::infer::*
 
@@ -28,7 +28,7 @@ say: t_interval 0.95 result
 必要な関数だけを選ぶこともできる。次の例では `mean` を `average` という名前で、
 `median` を元の名前で読み込む。出力は `(5.0, 3.0)` になる。
 
-```yulang
+```yuami
 use std::stats::{mean as average, median}
 
 my x = [2,3,10]
@@ -42,7 +42,7 @@ say (average x,median x)
 メソッドの中で呼ぶ関数は定義元で決まるので、手元に同名の関数があっても計算は変わらない。
 `xs.describe.mean` の最後の `mean` は要約レコードの欄。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my y = [2,3,5,6]
@@ -91,7 +91,7 @@ say: fit.prediction_interval 0.95 [[5]]
 `stream_summary` はリストを作らず件数・平均・分散を順に更新する。
 `observations` は同じ順で `list float` を一度作る。中央値など、値を並べ替える処理に使える。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 struct meter {raw:list int, scale:float} with:
@@ -109,7 +109,7 @@ say (x.stream_summary.mean, x.observations.median)
 表の列は左から 0、1、2 と数える。`model_frame` が数値列とカテゴリ列をそろえ、
 `interact` が両者の積を加える。`fit` の引数には推定を行う関数を渡す。
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::model::*
 
@@ -210,7 +210,7 @@ say: sample.aligned fit.fitted
 `rows` は 1 行 1 観測で、切片の列を含まない。`ids` はグループ番号、`levels` は応答の水準の順序を表す。
 各行は同じ目的の処理を探すための入口である。引数の順序、推定法、既定値、戻り値は各ガイドを参照。
 
-| Python・R での操作 | Yulang での書き方 | 追加モジュール |
+| Python・R での操作 | Yuami での書き方 | 追加モジュール |
 | --- | --- | --- |
 | `np.std(x)` / `sd(x)` | `psd x` / `sd x` | なし |
 | `np.quantile(x, [0.1, 0.9])` | `quantiles [0.1,0.9] x` | なし |
@@ -269,77 +269,77 @@ say: sample.aligned fit.fitted
 リポジトリ直下で実行する。ファイル入力を使わない例は同じ版の Playground でも動く。
 
 ```sh
-cargo build --locked --release -p yu-core --features syntax --bin yulang
-target/release/yulang run examples/stats/overview.yu
-target/release/yulang run examples/stats/bootstrap.yu
-target/release/yulang run examples/stats/resampling.yu
-target/release/yulang run examples/stats/multivariate.yu
-target/release/yulang run examples/stats/clustering.yu
-target/release/yulang run examples/stats/medoids.yu
-target/release/yulang run examples/stats/survival.yu
-target/release/yulang run examples/stats/cox.yu
-target/release/yulang run examples/stats/weights.yu
-target/release/yulang run examples/stats/covariance.yu
-target/release/yulang run examples/stats/vectors.yu
-target/release/yulang run examples/stats/discriminant.yu
-target/release/yulang run examples/stats/power.yu
-target/release/yulang run examples/stats/cross_validation.yu
-target/release/yulang run examples/stats/time_series.yu
-target/release/yulang run examples/stats/windows.yu
-target/release/yulang run examples/stats/fitting.yu
-target/release/yulang run examples/stats/count_fitting.yu
-target/release/yulang run examples/stats/gof.yu
-target/release/yulang run examples/stats/normality.yu
-target/release/yulang run examples/stats/small_samples.yu
-target/release/yulang run examples/stats/methods.yu
-target/release/yulang run examples/stats/design.yu
-target/release/yulang run examples/stats/laws.yu
-target/release/yulang run examples/stats/bayes.yu
-target/release/yulang run examples/stats/pairs.yu
-target/release/yulang run examples/stats/preparation.yu
-target/release/yulang run examples/stats/dataframe.yu
-target/release/yulang run examples/stats/derived_columns.yu
-target/release/yulang run examples/stats/isolated_gaps.yu
-target/release/yulang run examples/stats/meter_readings.yu
-target/release/yulang run examples/stats/state_changes.yu
-target/release/yulang run examples/stats/state_runs.yu
-target/release/yulang run examples/stats/rainy_days.yu
-target/release/yulang run examples/stats/sessions.yu
-target/release/yulang run examples/stats/queue_lengths.yu
-target/release/yulang run examples/stats/label_expiry.yu
-target/release/yulang run examples/stats/next_departure.yu
-target/release/yulang run examples/stats/irregular_readings.yu
-target/release/yulang run examples/stats/short_gaps.yu
-target/release/yulang run examples/stats/features.yu
-target/release/yulang run examples/stats/glm.yu
-target/release/yulang run examples/stats/anova.yu
-target/release/yulang run examples/stats/mixed.yu
-target/release/yulang run examples/stats/kalman.yu
-target/release/yulang run examples/stats/arima.yu
-target/release/yulang run examples/stats/mcmc.yu
-target/release/yulang run examples/stats/bayes_lm.yu
-target/release/yulang run examples/stats/causal.yu
-target/release/yulang run examples/stats/iv.yu
-target/release/yulang run examples/stats/plot_data.yu
-target/release/yulang run examples/stats/splines.yu
-target/release/yulang run examples/stats/origin.yu
-target/release/yulang run examples/stats/stationarity.yu
-target/release/yulang run examples/stats/model_tests.yu
-target/release/yulang run examples/stats/panel.yu
-target/release/yulang run examples/stats/optimize.yu
-target/release/yulang run examples/stats/random_coefficients.yu
-target/release/yulang run examples/stats/categorical.yu
-target/release/yulang run examples/stats/model_data.yu
-target/release/yulang run examples/stats/responses.yu
-target/release/yulang run examples/stats/robust_regression.yu
-target/release/yulang run examples/stats/nonlinear.yu
-target/release/yulang run examples/stats/integration.yu
-target/release/yulang run examples/stats/comparisons.yu
-target/release/yulang run examples/stats/regression.yu
-target/release/yulang run examples/stats/prediction.yu
-target/release/yulang run examples/stats/classification.yu
-target/release/yulang run examples/stats/effects.yu
-target/release/yulang run examples/stats/fit.yu
+cargo build --locked --release -p yu-core --features syntax --bin yuami
+target/release/yuami run examples/stats/overview.yu
+target/release/yuami run examples/stats/bootstrap.yu
+target/release/yuami run examples/stats/resampling.yu
+target/release/yuami run examples/stats/multivariate.yu
+target/release/yuami run examples/stats/clustering.yu
+target/release/yuami run examples/stats/medoids.yu
+target/release/yuami run examples/stats/survival.yu
+target/release/yuami run examples/stats/cox.yu
+target/release/yuami run examples/stats/weights.yu
+target/release/yuami run examples/stats/covariance.yu
+target/release/yuami run examples/stats/vectors.yu
+target/release/yuami run examples/stats/discriminant.yu
+target/release/yuami run examples/stats/power.yu
+target/release/yuami run examples/stats/cross_validation.yu
+target/release/yuami run examples/stats/time_series.yu
+target/release/yuami run examples/stats/windows.yu
+target/release/yuami run examples/stats/fitting.yu
+target/release/yuami run examples/stats/count_fitting.yu
+target/release/yuami run examples/stats/gof.yu
+target/release/yuami run examples/stats/normality.yu
+target/release/yuami run examples/stats/small_samples.yu
+target/release/yuami run examples/stats/methods.yu
+target/release/yuami run examples/stats/design.yu
+target/release/yuami run examples/stats/laws.yu
+target/release/yuami run examples/stats/bayes.yu
+target/release/yuami run examples/stats/pairs.yu
+target/release/yuami run examples/stats/preparation.yu
+target/release/yuami run examples/stats/dataframe.yu
+target/release/yuami run examples/stats/derived_columns.yu
+target/release/yuami run examples/stats/isolated_gaps.yu
+target/release/yuami run examples/stats/meter_readings.yu
+target/release/yuami run examples/stats/state_changes.yu
+target/release/yuami run examples/stats/state_runs.yu
+target/release/yuami run examples/stats/rainy_days.yu
+target/release/yuami run examples/stats/sessions.yu
+target/release/yuami run examples/stats/queue_lengths.yu
+target/release/yuami run examples/stats/label_expiry.yu
+target/release/yuami run examples/stats/next_departure.yu
+target/release/yuami run examples/stats/irregular_readings.yu
+target/release/yuami run examples/stats/short_gaps.yu
+target/release/yuami run examples/stats/features.yu
+target/release/yuami run examples/stats/glm.yu
+target/release/yuami run examples/stats/anova.yu
+target/release/yuami run examples/stats/mixed.yu
+target/release/yuami run examples/stats/kalman.yu
+target/release/yuami run examples/stats/arima.yu
+target/release/yuami run examples/stats/mcmc.yu
+target/release/yuami run examples/stats/bayes_lm.yu
+target/release/yuami run examples/stats/causal.yu
+target/release/yuami run examples/stats/iv.yu
+target/release/yuami run examples/stats/plot_data.yu
+target/release/yuami run examples/stats/splines.yu
+target/release/yuami run examples/stats/origin.yu
+target/release/yuami run examples/stats/stationarity.yu
+target/release/yuami run examples/stats/model_tests.yu
+target/release/yuami run examples/stats/panel.yu
+target/release/yuami run examples/stats/optimize.yu
+target/release/yuami run examples/stats/random_coefficients.yu
+target/release/yuami run examples/stats/categorical.yu
+target/release/yuami run examples/stats/model_data.yu
+target/release/yuami run examples/stats/responses.yu
+target/release/yuami run examples/stats/robust_regression.yu
+target/release/yuami run examples/stats/nonlinear.yu
+target/release/yuami run examples/stats/integration.yu
+target/release/yuami run examples/stats/comparisons.yu
+target/release/yuami run examples/stats/regression.yu
+target/release/yuami run examples/stats/prediction.yu
+target/release/yuami run examples/stats/classification.yu
+target/release/yuami run examples/stats/effects.yu
+target/release/yuami run examples/stats/fit.yu
 ```
 
 | 例 | 読みどころ |
@@ -429,13 +429,13 @@ target/release/yulang run examples/stats/fit.yu
   tmp=$(mktemp -d)
   trap 'rm -f "$tmp/airquality.csv" && rmdir "$tmp"' EXIT
   (cd "$tmp" && Rscript --vanilla -e 'write.csv(datasets::airquality,"airquality.csv",row.names=FALSE)')
-  target/release/yulang run examples/stats/airquality.yu -- "$tmp/airquality.csv"
+  target/release/yuami run examples/stats/airquality.yu -- "$tmp/airquality.csv"
 )
 ```
 
 訓練 82 行、評価 29 行。日射量、風速、気温から当てはめた線形回帰の RMSE は約 18.24、
 MAE は約 15.11。最初の予測値は約 75.99、95% 予測区間は約 30.27 から 121.71 になる。
-同じ列名を持つ CSV がある場合は最後の `yulang run` にそのパスを渡せばよい。
+同じ列名を持つ CSV がある場合は最後の `yuami run` にそのパスを渡せばよい。
 
 ### 入力と返り値
 
@@ -456,7 +456,7 @@ MAE は約 15.11。最初の予測値は約 75.99、95% 予測区間は約 30.27
 特に分散の分母と分位点の定義に注意する。[実装](../../lib/std/stats.yu)と
 [並べ替え・順位](../../lib/std/stats/order.yu)を参照。
 
-| 目的 | Yulang | 定義・対応 |
+| 目的 | Yuami | 定義・対応 |
 | --- | --- | --- |
 | 概要 | `describe xs` | `n, mean, sd, min, q1, median, q3, max`。標本標準偏差は 1 件なら `nil`、2 件以上なら `just` |
 | 基本量 | `sum`, `mean`, `minimum`, `maximum`, `span`, `rms` | 補償和、平均、最小、最大、最大と最小の差、二乗平均平方根 |
@@ -481,7 +481,7 @@ CSV なら `","`、TSV なら `"\t"` を指定する。先頭の UTF-8 BOM と�
 列数の不一致、閉じていない引用符はエラーになる。`column_at index table` は 0 始まりの列番号で文字列の列を返す。
 見出しで指定する場合は `column name table` を使う。
 
-```yulang
+```yuami
 use std::stats::*
 use std::stats::table::*
 
@@ -520,7 +520,7 @@ say (paired.x, paired.y)  // ([0.0, 2.5], [4.0, 120.0])
 先頭の水準を基準としてその列を除いた行列を返す。切片を加える `lm` には後者を使う。
 未登録の水準や重複した水準名はエラーになる。
 
-```yulang
+```yuami
 use std::stats::group::*
 
 my first = [1,2,3].fold empty_moments observe
@@ -576,7 +576,7 @@ Levinson–Durbin 法で偏自己相関を計算し、ラグ 0 の 1 を先頭�
 [R の分布関数](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/Distributions.html)の
 名前を使い、分布を決める引数を先に置く。評価点を最後に置くので、同じ分布を何度も使える。
 
-```yulang
+```yuami
 use std::stats::dist::*
 
 my upper = snorm 0 1
@@ -636,7 +636,7 @@ say: sbinom 20 0.5 14   // 20 回のうち 15 回以上成功する確率
 `digamma a` と `trigamma a` は `log_gamma` の 1 階微分と 2 階微分に対応する。
 引数はいずれも有限の正の値。例えば次の式で `digamma` の漸化式を確認できる。
 
-```yulang
+```yuami
 use std::stats::special::*
 
 say: log_gamma 6
@@ -653,7 +653,7 @@ say: trigamma 1
 離散分布の分位点と標本は整数。パラメータの検査は通常、対応する関数を評価するときに行う。
 `categorical` と `beta_binomial` は構築時に両側の累積確率表を用意し、分位点は二分探索で求める。
 
-```yulang
+```yuami
 use std::stats::laws::*
 
 my z = normal 0 1
@@ -690,7 +690,7 @@ say (batch.values, (events.draw batch.seed 2).values)
 どちらも `continuous_law` を受け取る。自作の `ContinuousLaw` は
 `continuous d.pdf d.cdf d.sf d.ppf` で関数を束ねてから渡す。
 
-```yulang
+```yuami
 use std::stats::laws::*
 
 my t = (student_t 5).location_scale 2 4
@@ -709,7 +709,7 @@ F による分散分析や χ² 検定では統計量の上側確率を返す。
 [R の t.test](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/t.test.html)
 のように同じ観測単位の前後を比べる場合は `paired_t` を選ぶ。
 
-```yulang
+```yuami
 use std::stats::infer::*
 
 my a = [7,8,8,9,11]
@@ -768,7 +768,7 @@ say: fisher_exact 1 9 11 3
 [回帰](../../lib/std/stats/model.yu)では各行に説明変数だけを並べる。切片を自動で加える。
 `coefficients` と `stderr` の先頭は切片で、続く要素は元の列の順。説明変数の順序は予測時も同じにする。
 
-```yulang
+```yuami
 use std::stats::model::*
 use std::stats::metrics::*
 
@@ -811,7 +811,7 @@ say: rmse y fit.fitted
 の `confidence` と `prediction` に相当する最後の 2 関数はどちらも
 `estimate, stderr, lower, upper` を返す。後者の `stderr` は新たな観測の誤差も含む。
 
-```yulang
+```yuami
 use std::stats::model::*
 use std::stats::report::*
 
@@ -870,7 +870,7 @@ say: prediction_interval 0.95 fit [[5]]
 結果の `values` が出力列、`seed` が次の状態。Park–Miller 法を使い、正規乱数は
 Marsaglia の極座標法で生成する。Python や R で同じ seed を使ったときの列とは異なる。
 
-```yulang
+```yuami
 use std::stats::*
 use std::stats::sample::*
 

@@ -8,7 +8,7 @@ The build reads source locations and documentation comments from `lib/std`.
 ## Preview locally
 
 From the repository root, use Rust, Node.js, and npm to build the reference.
-The reference shares the guide's VitePress installation, theme, and Yulang syntax highlighting.
+The reference shares the guide's VitePress installation, theme, and Yuami syntax highlighting.
 
 ```sh
 npm ci --prefix web/docs
@@ -29,13 +29,13 @@ For a full build including the Playground, see the [guide README (in Japanese)](
    See the [translation guidelines (in Japanese)](../../notes/style/writing-rhythm-guide.md#翻訳対).
 2. Add the chapter to both the [Japanese](./ja/reference/index.md) and [English](./en/reference/index.md) contents pages and to `chapters` in the [sidebar configuration](./.vitepress/config.mts).
    Use relative links such as `./functions.md` between chapters.
-3. Put each standalone example in a `yulang` block followed by its standard output in a `text` block.
+3. Put each standalone example in a `yuami` block followed by its standard output in a `text` block.
    Run the examples from the repository root to check the output.
    If `CARGO_TARGET_DIR` is set, point `--bin` at the executable in that directory.
 
 ```sh
-cargo build --locked -p yu-core --features syntax --bin yulang
-python3 web/docs/tools/check_examples.py --bin target/debug/yulang web/reference/en/reference/*.md web/reference/ja/reference/*.md
+cargo build --locked -p yu-core --features syntax --bin yuami
+python3 web/docs/tools/check_examples.py --bin target/debug/yuami web/reference/en/reference/*.md web/reference/ja/reference/*.md
 ```
 
 Check shell commands, type listings, and examples that use multiple files separately.
@@ -69,10 +69,10 @@ The [build script](./build.mjs) generates `lookup.json` and the section mapping 
 
 ## Update a project in the gallery
 
-Each chapter in the [gallery](./en/reference/gallery.md) has a single `yulang-fragment` block with the full program.
+Each chapter in the [gallery](./en/reference/gallery.md) has a single `yuami-fragment` block with the full program.
 [The build](./build.mjs) writes it to `examples/` under each edition's base URL, using the filename in [projects.mjs](./projects.mjs).
 The same download appears on the tutorial and gallery pages.
-Keep the other examples short and pair each `yulang` block with its output as usual.
+Keep the other examples short and pair each `yuami` block with its output as usual.
 
 When the program changes, run the downloaded file following the tutorial and refresh the corresponding files in [previews](./previews/).
 The PDFs, the bell video, and their thumbnails use the edition's language. The game frames, chord audio, and silent video are shared.

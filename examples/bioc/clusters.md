@@ -45,7 +45,7 @@
 
 二つの三角形を 1 辺でつなぎ、孤立点を一つ加える。すべての辺の重みは 1 である。
 
-```yulang
+```yuami
 use std::bioc::graphs::*
 use std::bioc::communities::*
 use std::bioc::sparse::*
@@ -98,7 +98,7 @@ say: (g.merge_communities 2 result.membership).sizes
 
 ## 境目の点を調べる
 
-```yulang
+```yuami
 use std::bioc::neighbors::*
 use std::bioc::bluster::*
 
@@ -169,7 +169,7 @@ nil
 
 同じ観測を同じ順で並べる。`b` は `a` の群 8 を二つに割り、`c` は `a` の番号だけを変えた。
 
-```yulang
+```yuami
 use std::bioc::bluster::*
 use std::bioc::sparse::*
 use std::stats::partitions::*

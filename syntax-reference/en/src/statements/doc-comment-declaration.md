@@ -63,7 +63,7 @@ later `use` and operator declarations are not header facts.
 A block opener or close requires physical line start, the opening base column,
 exact `---`, and only a horizontal suffix. `---x`, `----`, mid-line `---`,
 close-like text on the opening line, and a differently indented marker are not
-envelope markers. `//` and `/* ... */` remain ordinary Yulang comments.
+envelope markers. `//` and `/* ... */` remain ordinary Yuami comments.
 
 ## 4. Source-order Rowan schema
 
@@ -124,7 +124,7 @@ for the same cause.
 
 ## 6. Source and CST example
 
-```yulang
+```yuami
 -- line *document*
 my value = 1
 ---
@@ -140,7 +140,7 @@ belongs to the outer statement sequence.
 
 ### Binding and member line documents
 
-```yulang
+```yuami
 -- leading
 my g x = x -- trailing
 my h x = -- after equals

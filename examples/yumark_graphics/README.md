@@ -11,10 +11,10 @@ TeX 環境の順に探す。`YUMARK_FONTS` に指定するディレクトリに�
 `latinmodern-math.otf`、`HaranoAjiMincho-Regular.otf`、`HaranoAjiGothic-Medium.otf` を置く。
 
 ```sh
-cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
+cargo build --release --locked -p yu-core --features syntax,pdf --bin yuami --example math_pdf
 out=${CARGO_TARGET_DIR:-target}
 src=examples/yumark_graphics/main.yu
-"$out/release/yulang" -o "$out/flowers.pdf" "$src"
+"$out/release/yuami" -o "$out/flowers.pdf" "$src"
 "$out/release/examples/math_pdf" --html "$src" "$out/flowers.html"
 ```
 
@@ -26,7 +26,7 @@ src=examples/yumark_graphics/main.yu
 [小さい例](direct.yu)では `std::mark::format`、`std::mark::jlreq`、
 `std::mark::drawing`、`std::mark::diagram` を開き、次の一段落を置く。
 
-```yulang
+```yuami
 \drawing(24000, 12000, {
     my a = node 4000 3000 "A"
     my b = node 20000 9000 "B"

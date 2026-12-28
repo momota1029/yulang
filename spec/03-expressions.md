@@ -2,11 +2,11 @@
 
 状態の凡例は [README](README.md)。この章は式の骨格を扱う。**pattern は [章3b](03b-patterns.md)**、effect と handler の意味は章5 に回す。
 `do` / `sub` / `return` / `for` / `last` / `next` / `redo` / `$x` / `&x` は、制御構文として別にまとめる（章3c）。
-Yulang は式指向で、ここに出る構文はほとんどが式として値を持つ。
+Yuami は式指向で、ここに出る構文はほとんどが式として値を持つ。
 
 ## 3.1 literal　〔数値型は確定、他は仮採用〕
 
-```yulang
+```yuami
 1            // integer
 1.5          // float
 "hello"      // string
@@ -23,7 +23,7 @@ true         // bool
   値を省略した field（`{x, y}` は `{x: x, y: y}`）を認める。1 つだけなら `{x,}`。`{x}` は block で、値は `x`。
   spread だけが入った波括弧（`{..rest}`）は record（確定, 2026-11-07。spread は文としては意味を持たない）。
 
-```yulang
+```yuami
 {x: 1, y: 2}     // record
 {x: 1,}          // field が 1 つの record
 {x, y}           // {x: x, y: y}
@@ -51,7 +51,7 @@ true         // bool
   - 閉じの `"""` が**行頭（字下げのみ）に来る**ときは、その字下げを基準にして空行以外の各行から取り除く。
   - 閉じの `"""` が行頭に来ない（最後の行の末尾に付く）ときは、空行以外の各行のうち、一番小さい字下げを各行から取り除く（ブロックとして読む）。
 
-```yulang
+```yuami
 my a =
     """
     line1
@@ -67,7 +67,7 @@ my b = """
 
 - 式の埋め込みは `%{式}` で、値を `Display` role で文字列にする（確定, 2026-11-04）。`%` と `{` の間に Rust 風の書式指定を置ける。
 
-```yulang
+```yuami
 "hello %{name}"
 "hex = %x{255}"          // 16 進
 "%8.3{text}"             // 幅 8、最大 3 文字
@@ -88,7 +88,7 @@ my b = """
 
 ## 3.2 名前・path・field　〔`x.foo::bar` は確定、他は仮採用〕
 
-```yulang
+```yuami
 x
 std::data::list::map
 p.x
@@ -116,7 +116,7 @@ xs[0]
 
 呼び出しの形は 4 つあり、**どれも同じカリー化された application に落ちる**。違うのは表記と結合の仕方だけ。
 
-```yulang
+```yuami
 f x y            // ((f x) y)    ML 風: 空白で並べる
 f(x, y)          // ((f x) y)    C 風: callee と ( の間に空白がない
 x.method y       // ((x.method) y)
@@ -125,7 +125,7 @@ f: body          // body 全体を 1 つの引数にする
 
 - `f()` は空の引数リストではなく、unit `()` を 1 つ適用する（確定, 2026-11-04）。引数なしの関数という概念はなく、副作用や遅延が欲しいときは unit を受ける関数で書く。`hello` と `hello()` は別物。
 
-```yulang
+```yuami
 my hello () = "hi"
 hello()          // 呼ぶ
 hello            // 関数そのもの（呼ばれない）
@@ -143,7 +143,7 @@ hello            // 関数そのもの（呼ばれない）
   - 計算を受け取る可能性がある位置引数は計算のまま渡す。後続の名前つき引数で呼び先を選ぶ場合も、選ばれた関数がその計算を評価する。[章5.5](05-effects.md) 参照（確定, 2026-12-14、ユーザーの決定）。
   - 構文解析器は `f(x = 1, 2)` をすでに読める（引数の中の `AssignmentTail` として。2026-11-26 に確認）。名前つき引数としての解釈は、後段（HIR への変換）で行う。
 
-```yulang
+```yuami
 my f {x = 0} y = x + y
 f(2)              // f({}, 2)
 f(2, x = 1)       // f({x: 1,}, 2)
@@ -154,7 +154,7 @@ g 2
 - 空白は意味を持つ（`f(x)` と `f (x)` と `f: x` は別。章1.4）。
 - `.` / `::` / `(...)` / `[...]` の後置と ML の並置は、prelude のどの infix 演算子よりも強く結合する。
 
-```yulang
+```yuami
 1 + f x          // 1 + (f x)
 not x.field      // not (x.field)
 ```
@@ -172,7 +172,7 @@ not x.field      // not (x.field)
 
 ## 3.4 lambda　〔仮採用〕
 
-```yulang
+```yuami
 \x -> x + 1
 \x y -> x + y     // \x -> \y -> x + y
 ```
@@ -182,7 +182,7 @@ not x.field      // not (x.field)
 - label を束縛する仮引数は `\'done -> 'done.return 42` のように書ける。`\('done) -> 'done.return 42` と同じ label を束縛する。〔確定、2026-12-01〕 出典: ユーザーの言語設計判断（2026-12-01）。
 - 引数に書ける pattern は irrefutable（必ず成功するもの）だけ（確定, 2026-11-04）。tuple・record・`_`・名前は書けて、`\(just x) -> x` のように失敗しうるものはエラー（`case` を使う）。`my` の分解と同じ規則。
 
-```yulang
+```yuami
 \(a, b) -> a + b
 \{x, y} -> x + y
 \_ -> 0
@@ -192,7 +192,7 @@ not x.field      // not (x.field)
 
 ## 3.5 block と `with`　〔仮採用〕
 
-```yulang
+```yuami
 {
     my x = 1
     x + 1
@@ -206,7 +206,7 @@ target with:
 - **式は、書いた順（左から右、上から下）に評価される**（確定, 2026-11-06）。tuple の成分、関数の引数、record の field（と spread）、`let` の右辺→本体のどれも同じである。値を使わない式も、評価はされる。
 - 式の `with:` は Haskell の `where` に近い（確定, 2026-11-04）。`target with:` の下に書いた binding 群は、`target`（tail）から見える局所の名前になる。式の `with` は companion を足すものではない。
 
-```yulang
+```yuami
 my area r = pi * r * r with:
     our pi = 3.14159         // our なので、本体 pi * r * r から見える
     my unused = 1            // my なので、本体からは見えない（with: の中だけ）
@@ -216,7 +216,7 @@ my area r = pi * r * r with:
   `with:` の中では `our` と `pub` に違いはない（どちらも tail から見えるだけ）。
 - `with:` の中の `our` 同士は順番を問わず参照できる（確定, 2026-11-04）。値制限を受けるもの（関数適用を含む式）だけは、値制限を受けるもの同士の上下を入れ替えるとエラーになる。lambda・literal・constructor など値制限を受けないものは、どこに置いてもエラーにならない。
 
-```yulang
+```yuami
 my area r = c * r with:
     our c = base * 2          // 関数適用（演算）を含む → 値制限を受ける
     our base = 3              // literal → 値制限を受けない。下にあってもよい
@@ -230,7 +230,7 @@ my area r = c * r with:
 
 ## 3.6 `if`　〔仮採用〕
 
-```yulang
+```yuami
 if n < 0: "negative"
 elsif n == 0: "zero"
 else: "positive"
@@ -246,7 +246,7 @@ if cond { a } else { b }
   - 括弧の中（`(x if c)`）にも、式として置ける。
   - 読む人の驚きの観点（章0の方針）から、条件が行の最後に来る形は、`return x if c`・`last 'outer if done` のような早期脱出のガードで最も自然に読める。`opt` が型に出るので、`a = 1 if false` のような「評価されない束縛」の驚きは、型で追える。
 
-```yulang
+```yuami
 if cond: do_something()          // 結果の opt unit を捨てて文として使える
 my r = if x > 0: x               // opt int
 ```
@@ -259,7 +259,7 @@ my r = if x > 0: x               // opt int
 
 ## 3.7 `case`　〔仮採用〕
 
-```yulang
+```yuami
 case n:
     0 -> "zero"
     x if x < 0 -> "negative"
@@ -271,7 +271,7 @@ case n:
 - guard は pattern の後ろに `if` で書く（確定, 2026-11-04。`where` は宣言の型制約に使うので guard には使わない）。guard からは pattern が束縛した名前が見える。
 - arm の本体が複数文のときは、`->` の後ろを改行して字下げすれば block になる（章1.3 の規則）。波括弧 `-> { ... }` でも書ける（確定, 2026-11-04）。
 
-```yulang
+```yuami
 case n:
     0 -> "zero"
     x ->
@@ -281,7 +281,7 @@ case n:
 
 - **`case:`（対象の式なし）は、一引数の関数を作る**（確定, 2026-11-06）。`case:` は `\x -> case x:` の略で、パイプライン（章3.9）の右辺や、関数として渡す場所に置ける。arm の意味は `case x:` と同じ。
 
-```yulang
+```yuami
 my handle = case:
     ok res -> res
     err e  -> fail_page e
@@ -302,7 +302,7 @@ route req | http_err::wrap | case:      // パイプラインの最後に置く
 
 ## 3.8 `catch`（骨格のみ）　〔意味は章5〕
 
-```yulang
+```yuami
 catch expr:
     value -> value
     effect_pat, k -> body
@@ -315,7 +315,7 @@ catch expr:
 
 ## 3.9 パイプライン `|`　〔存在は確定、細部は仮採用〕
 
-```yulang
+```yuami
 "data" | parse | render
 xs | map f
 ```
@@ -323,7 +323,7 @@ xs | map f
 - `x | f` は左辺を右辺に渡す。**あらゆる計算が `|` を通して流せる**（確定, 2026-11-08, ユーザーの訂正）。左辺は値としてでなく**計算**として右辺へ渡る。`catch` だけの特別な規則ではなく、`x | catch: ...` が `catch x: ...` と同じ意味になるのは、この一般の規則の一例である。conduit のように、計算どうしを `|` でつなげられる必要があるため。`|` に専用の評価規則はなく、`x | f` は `f x` と同じ意味である（確定, 2026-11-09, ユーザー。引数の行の cast と起動時放出も同じ。5.5c）。計算どうしをつなぐこと（conduit）に専用の意味は無く、普通の effect と handler で書く（確定, 2026-11-09, ユーザー: handler が effect を受けて effect を出せば十分）。残る細部（結合力との整合、評価順と hygiene、計算を受ける引数の型の表し方）は `notes/ideas/2026-11-08-pipe-computations.md`。`lhs | rhs` は `rhs lhs`（確定, 2026-11-04）。左辺は右辺の**最後の引数**になる。`xs | map f` は `map f xs`、`xs | map f | filter g` は `filter g (map f xs)`。
 - `|` の結合力は全演算子の中で一番弱い（確定, 2026-11-04）。左辺は `and` / `or` を含む式全体になる。
 
-```yulang
+```yuami
 xs | map f == ys           // xs | (map f == ys)
 1 + 2 | f                  // f (1 + 2)
 a and b | f                // f (a and b)
@@ -335,7 +335,7 @@ a and b | f                // f (a and b)
 
 `~"GET :resource"` や `rule { ... }` は parser 値を作る。`case` の arm では**入力文字列全体**にマッチし、名前付き capture を binding にする。
 
-```yulang
+```yuami
 my request(source: str): str = case source:
     ~"GET :resource" -> resource
     _ -> "no match"

@@ -7,7 +7,7 @@
 `if`と`elsif`は`bool`型の条件を上から順に試す。
 最初に`true`になった分岐の値を返し、どれも成立しなければ`else`の値を返す。
 
-```yulang
+```yuami
 my sign n =
     if n < 0: "負"
     elsif n == 0: "零"
@@ -34,7 +34,7 @@ nil
 `for x in xs:`は、`xs`の要素を順に`x`として受け取る。
 `..`は終点を含み、`..<`は終点を含まない。
 
-```yulang
+```yuami
 for n in 1..3:
     say n
 for n in 1..<3:
@@ -64,7 +64,7 @@ for n in 1..<3:
 `0..`には上限がない。
 次の例は2を飛ばし、4に達した時点で走査を終える。
 
-```yulang
+```yuami
 for n in 0..:
     next if n == 2
     last if n == 4
@@ -80,7 +80,7 @@ for n in 0..:
 `redo`より前に行った出力や更新は残る。
 次の例では一つの要素を2回処理する。
 
-```yulang
+```yuami
 my $count = 0
 for x in [5]:
     &count += 1
@@ -101,7 +101,7 @@ for x in [5]:
 `last`は値を受け取らない。
 探索中に見つけた値を返すなら、`for`の外側を`sub:`で囲む。
 
-```yulang
+```yuami
 my first_over limit xs = sub:
     for x in xs:
         if x > limit: return just x
@@ -125,7 +125,7 @@ nil
 `$x`は現在の値を読み出し、`&x = 式`は式の値を書き込む。
 `my x = 初期値`で付けた名前には`$x`や`&x`を使えない。
 
-```yulang
+```yuami
 my $total = 0
 for price in [120, 80, 50]:
     &total += price
@@ -147,7 +147,7 @@ say $total
 `&p.x = 値`は[`record`や`struct`](./types.md)の既存の必須項目`x`だけを書き換える。
 新しい項目を追加することはできない。
 
-```yulang
+```yuami
 my $p = { x: 1, y: 2 }
 my before = $p
 &p.x = 5

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tutorials } from "../projects.mjs";
-import yulang from "../../docs/.vitepress/yulang-grammar";
+import yuami from "../../docs/.vitepress/yulang-grammar";
 
 const ja = process.env.YULANG_REFERENCE_LANG === "ja";
 const lang = ja ? "ja" : "en";
@@ -18,17 +18,17 @@ const chapters = [
 const source = (file) => readFileSync(new URL("../" + lang + "/reference/" + file, import.meta.url), "utf8");
 
 export default {
-  title: "Yulang",
+  title: "Yuami",
   description: ja
-    ? "Yulangの構文、標準ライブラリの宣言、実行例と出力を目的や記号から調べる。"
-    : "Look up Yulang syntax and standard library declarations by task, symbol, or name. Run examples and compare their output.",
+    ? "Yuamiの構文、標準ライブラリの宣言、実行例と出力を目的や記号から調べる。"
+    : "Look up Yuami syntax and standard library declarations by task, symbol, or name. Run examples and compare their output.",
   lang,
   head: [["link", { rel: "icon", href: "data:," }]],
   base,
   srcDir: lang + "/reference",
   outDir: "../dist-docs" + base,
   markdown: {
-    languages: [yulang],
+    languages: [yuami],
     headers: { level: [2] },
     // The site also serves <chapter>.html at <chapter>/index.html.
     // Root sibling links at the reference base for both URLs.
@@ -41,7 +41,7 @@ export default {
     nav: [
       { text: ja ? "リファレンス" : "Reference", link: "/" },
       { text: ja ? "ガイド" : "Guide", link: ja ? "https://yulang.momota.pw/ja/guide/" : "https://yulang.momota.pw/guide/" },
-      { text: ja ? "仕様" : "Spec (Japanese)", link: "https://github.com/momota1029/yulang/tree/main/spec" },
+      { text: ja ? "仕様" : "Spec (Japanese)", link: "https://github.com/momota1029/yuami/tree/main/spec" },
       { component: "ReferenceLanguage" },
     ],
     outline: { label: ja ? "このページの項目" : "On this page" },

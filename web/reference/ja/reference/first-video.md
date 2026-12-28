@@ -9,9 +9,9 @@
 
 毎秒30フレームで3秒間飛ばすには、蛍の位置を90個決めればよい。
 位置を変えるタイミングを`\rhythm`に伝えるため、1フレームに一つずつ`x`を並べよう。
-次の例を`timing.yu`に保存し、[`yulang run timing.yu`](./cli.md)で文字数と角度を確かめる。
+次の例を`timing.yu`に保存し、[`yuami run timing.yu`](./cli.md)で文字数と角度を確かめる。
 
-```yulang
+```yuami
 my frames = 0..<90
 my ticks = frames.map: \i -> "x"
 say: (ticks.join "").len
@@ -34,7 +34,7 @@ say: [0, 1, 45, 89].map: \i -> 4.0 * i
 背景を描くのは`lake`、蛍が通る点の列を作るのは`flight`だ。
 先に`flight`と、末尾の`\hop`を見比べてみよう。
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::movie::*
 use std::mark::drawing::*
 
@@ -110,12 +110,12 @@ write_movie(bpm=120, hosts=false, manuscript::get())
 `flight 8`と`flight 16`では角度を8度と16度だけ戻す。
 1フレームに4度進むので、小さな2粒が2フレームと4フレーム遅れて光の尾を引く。
 
-## `yulang movie`で湖の上を飛ばす
+## `yuami movie`で湖の上を飛ばす
 
 [動画の書き出しに必要なツール](./video.md)を用意し、`scene.yu`のあるディレクトリで実行する。
 
 ```sh
-yulang movie scene.yu -o scene.mp4
+yuami movie scene.yu -o scene.mp4
 ```
 
 `scene.mp4`を開き、1.5秒のところで一時停止してみよう。
@@ -133,7 +133,7 @@ yulang movie scene.yu -o scene.mp4
 縦位置の`sin_deg(2*angle)`だけを`cos_deg(angle)`に替え、別の名前で書き出そう。
 
 ```sh
-yulang movie scene.yu -o orbit.mp4
+yuami movie scene.yu -o orbit.mp4
 ```
 
 今度は3秒で楕円を1周する。

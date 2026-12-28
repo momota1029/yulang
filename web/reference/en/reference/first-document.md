@@ -8,10 +8,10 @@ The title and the chart both use the distances from the three legs of the ride.
 ## 1. Add up the distances with `fold`
 
 The first leg takes you 4 km to the pier, the second 8 km to the cove, and the last 6 km to the lighthouse on the cape.
-Try the short examples one at a time by saving each as `main.yu` and running [`yulang run main.yu`](./cli.md).
+Try the short examples one at a time by saving each as `main.yu` and running [`yuami run main.yu`](./cli.md).
 For the PDF step, use the [Yumark fonts and a CLI with PDF support](./documents.md).
 
-```yulang
+```yuami
 my km = [4, 8, 6]
 my total = km.fold 0: \sum n -> sum + n
 say "%{total} km"
@@ -30,7 +30,7 @@ The final value goes in the PDF title.
 Start all three bars at the same position and extend them to the right by 1,200 units per kilometer.
 With the left edge at 22,300, calculate the right edge of each bar.
 
-```yulang
+```yuami
 my stops = ["Pier", "Cove", "Cape"]
 my km = [4, 8, 6]
 for i in 0..2:
@@ -57,7 +57,7 @@ On the left, the program paints the sky, the sun, and the sea in that order.
 The sea covers the bottom of the sun, and seven progressively narrower rectangles form its reflection.
 On the right, `fill` draws each bar and `text_at` places the destination on one side and the distance on the other.
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::format::*
 use std::mark::slides::*
 use std::mark::drawing::*
@@ -117,7 +117,7 @@ The finished drawing appears in place of `\chart;`.
 Run this command in the directory where you saved `report.yu`.
 
 ```sh
-yulang run report.yu -o report.pdf
+yuami run report.yu -o report.pdf
 ```
 
 Open `report.pdf`.
@@ -129,7 +129,7 @@ Suppose a detour on the way to the lighthouse adds 3 km to the ride.
 In `report.yu`, change `my km = [4, 8, 6]` to `my km = [4, 8, 9]` and save the new PDF under a different name.
 
 ```sh
-yulang run report.yu -o detour.pdf
+yuami run report.yu -o detour.pdf
 ```
 
 Compare the two pages.

@@ -4,9 +4,9 @@
 [PCAtools](https://bioconductor.org/packages/release/bioc/html/PCAtools.html)
 と同じ向きで、サンプル数より特徴量数が多い行列も扱える。
 [公式の使用例](https://bioconductor.org/packages/release/bioc/vignettes/PCAtools/inst/doc/PCAtools.html)
-での `PC1` は、Yulang で成分を選ぶときの位置 `0` に当たる。
+での `PC1` は、Yuami で成分を選ぶときの位置 `0` に当たる。
 
-```yulang
+```yuami
 use std::bioc::pcatools::*
 
 my m: array (array float) = [[-1,1,0,0],[0,0,-2,2]]
@@ -28,7 +28,7 @@ say fit.loadings
 行列の格納形式に合わせて `pca_array`、`pca_source`、`assay_pca` も使える。
 作図は `std::mark::pcatools` の `picture` を使う。R の全引数、描画テーマ、乱数列の再現は範囲に含めない。
 
-| R の公開名 | Yulang の関数・型 | 計算・表示の範囲 |
+| R の公開名 | Yuami の関数・型 | 計算・表示の範囲 |
 | --- | --- | --- |
 | `pca` | `pca_tools` | 特徴量が行の行列で学習する |
 | `getComponents` | `get_components` | 指定した順の成分名 |
@@ -93,7 +93,7 @@ python3 -B tools/bioc/check_exports.py --sources MatrixGenerics_1.26.0.tar.gz PC
 `annotated_pca` は行の注釈、列の注釈、行列の順に受け取る。
 各表には見出しがあり、先頭列に空でない一意な ID を並べる。
 
-```yulang
+```yuami
 use std::bioc::pcatools::*
 use std::bioc::sparse::*
 
@@ -125,7 +125,7 @@ say: fit.project_source ["v","u"] next
 `feature_data` と `metadata` は対応する注釈表。`sdev` は成分の標準偏差、`eigenvalues` はその 2 乗。
 `components` は `PC1` から始まる表示用ラベル。
 
-| R での操作 | Yulang の例 | 結果 |
+| R での操作 | Yuami の例 | 結果 |
 | --- | --- | --- |
 | `getComponents` | `fit.get_components [1,0]` | 指定した順の成分名 |
 | `getVars` | `fit.get_vars [0,1]` | 指定成分の寄与率（%） |
@@ -137,7 +137,7 @@ say: fit.project_source ["v","u"] next
 負荷量の絶対値が最大の要素を正にそろえる。別の実装と比べるときは得点と負荷量の符号を一緒に見る。
 同じ固有値の成分では、複数の軸が張る空間を比較する。
 
-```yulang
+```yuami
 use std::bioc::*
 use std::bioc::pcatools::*
 
@@ -170,13 +170,13 @@ say: fit.reconstruct.assay_at 0
   `parallel_assay_pca(threshold=0.1, 33, 100, 0, e)` は実験の第 0 行列を使う。
   各特徴量内でサンプルを独立に並べ替え、各成分の寄与率が元の値以上だった割合 `proportions` を求める。
   先頭からしきい値以下の成分を数える。`n` は 0 にもなる。
-  乱数列は Yulang の `shuffle` に従い、返った `seed` から次の反復を始められる。
+  乱数列は Yuami の `shuffle` に従い、返った `seed` から次の反復を始められる。
 - `parallel_selection threshold observed permuted` は既存の反復結果を使う。
   `observed` に元の寄与率、`permuted` に成分 × 反復の行列を渡す。
 
 ## 注釈列との相関
 
-```yulang
+```yuami
 use std::bioc::*
 use std::bioc::pcatools::*
 use std::stats::infer::*
@@ -247,7 +247,7 @@ p 値が 0.05、0.01、0.001 未満のとき、最も厳しい条件に合わせ
 `covered` は列ごとに表示分だけを足した百分率になる。表示数を減らしても再正規化しない。
 これに対して `percent` の分母は学習に使った行列の全分散である。
 
-```yulang
+```yuami
 use std::bioc::*
 use std::bioc::pcatools::*
 my x = summarized ["blank","b","a","c"] ["m","n","o","p"] [[1,1,1,1],[-1,1,0,0],[0,0,-2,2],[1,-1,0,0]]
@@ -294,7 +294,7 @@ say rows.covered
 `size` はパネルの幅と高さを格納した `point`。下向きが正の描画座標を使う。
 `encircle_path size points layer` は `paint` に渡せる `shape` を返す。
 
-```yulang
+```yuami
 use std::mark::drawing::*
 use std::mark::pcatools::*
 my layer = geom_encircle(s_shape=1,expand=0,spread=0.25)
@@ -316,7 +316,7 @@ PCAtools 2.26.0 と同様に `s_shape - 1` を
 [`chull` の仕様](https://stat.ethz.ch/R-manual/R-devel/library/grDevices/html/chull.html)
 が定めるのは時計回りの順序までで、他の版でも同じ位置に切れ目が来るとは限らない。
 重なった点については、R 4.5.2 で同じ頂点が複数回現れる入力がある。
-Yulang は凸包に 1 頂点だけを置くため、曲線の形や切れ目が変わる場合がある。
+Yuami は凸包に 1 頂点だけを置くため、曲線の形や切れ目が変わる場合がある。
 線の形によっては点が外側に出る。常に全点を含む境界が必要なら `encircle` を使う。
 ggplot2 のレイヤー合成、属性の評価、座標変換には依存しない。
 
@@ -327,6 +327,6 @@ PCAtools 2.26.0 の描画用オブジェクトから座標を得る場合の二�
 
 ```sh
 out=${CARGO_TARGET_DIR:-target}
-python3 -B tools/bioc/check_encircle.py "$out/release/yulang"
-python3 -B tools/bioc/check_encircle.py "$out/release/yulang" --pcatools --hulls
+python3 -B tools/bioc/check_encircle.py "$out/release/yuami"
+python3 -B tools/bioc/check_encircle.py "$out/release/yuami" --pcatools --hulls
 ```

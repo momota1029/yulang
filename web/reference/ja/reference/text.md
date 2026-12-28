@@ -9,7 +9,7 @@
 文字列への変換には[role](./roles.md)の`Display`を使う。
 整数を16進数で表すには、`%`の直後に`x`か`X`を置く。
 
-```yulang
+```yuami
 my count = 15
 say "合計 %{count + 1} 件"
 say "16進表記 %x{count} %X{count}"
@@ -25,7 +25,7 @@ say "16進表記 %x{count} %X{count}"
 文字列の`len`は**書記素**（結合文字を含めて1文字と数える単位）の数を返す。
 `std::text::str::to_bytes`でUTF-8に変換した後の`len`はバイト数を返す。
 
-```yulang
+```yuami
 my text = "e\u{301}猫"
 my bytes = std::text::str::to_bytes text
 say text.len
@@ -49,7 +49,7 @@ say: std::text::str::index_range text: 1..<2
 `s.split sep`は区切り文字列`sep`の位置で分割し、`list str`を返す。
 `parts.join sep`は隣り合う要素の間に`sep`を入れて、一つの文字列を作る。
 
-```yulang
+```yuami
 my parts = "red, green, blue".split ","
 my colors = parts.map: \s -> s.trim
 say: colors.join "/"
@@ -71,7 +71,7 @@ nil
 改行文字（LF）は直前の行に含める。
 文字列全体が改行で終わるときは、その後ろに空の行が1行残る。
 
-```yulang
+```yuami
 my raw = "left\nright\n"
 say: raw.lines.fold []: \out line -> out + [line.len]
 say: raw.lines.index(1).trim
@@ -88,7 +88,7 @@ right
 `:key`が読むのは英数字か`_`の連続で、入力が残れば次の分岐を試す。
 空白を含む残りの文字列を読むには、パターンの末尾で`..`を使う。
 
-```yulang
+```yuami
 my command s = case s:
     ~"GET :key" -> key
     rule { "SET " key = word "=" value = .. } -> key + ": " + value
@@ -115,7 +115,7 @@ name: red fox
 一致の有無は`opt`、正規表現が有効かどうかは[`result`](./errors.md)で区別する。
 `find_all`は重ならない一致を出現順に集める。
 
-```yulang
+```yuami
 use std::text::regex::*
 
 say: find "[0-9]+" "a12b3"
@@ -139,7 +139,7 @@ invalid pattern
 一致の一部を取り出すには`captures`を使う。
 結果の先頭は最初の一致全体で、後ろに括弧で囲んだ部分が番号順に並ぶ。
 
-```yulang
+```yuami
 use std::text::regex::captures
 
 say: captures "([a-z]+)([0-9]+)?" "abc"
@@ -160,7 +160,7 @@ ok [just "abc", just "abc", just ""]
 `stringify`はJSON値を書き出し、`result str str`を返す。
 どちらも失敗した場合は`err`に理由が入る。
 
-```yulang
+```yuami
 use std::data::json::*
 
 my decoded = parse "[1.00, -0, true]"
@@ -177,4 +177,4 @@ case decoded.and_then stringify:
 数は元の表記を保ち、区切りの空白は変わることがある。
 オブジェクトは名前と値の組を出現順に保ち、同じ名前が複数回あっても残す。
 
-[文字列のパターン](https://github.com/momota1029/yulang/blob/main/spec/09-parser-dsl.md)と[JSONと正規表現の仕様](https://github.com/momota1029/yulang/blob/main/spec/08-errors-std.md)も参照できる。
+[文字列のパターン](https://github.com/momota1029/yuami/blob/main/spec/09-parser-dsl.md)と[JSONと正規表現の仕様](https://github.com/momota1029/yuami/blob/main/spec/08-errors-std.md)も参照できる。

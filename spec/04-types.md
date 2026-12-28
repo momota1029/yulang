@@ -25,7 +25,7 @@ effect 行の意味（T2・T3）は章5、`role` / `impl` / `where` / `cast` は
 - `never` は全ての型の部分型（bottom 型）で、注釈にも書ける（確定, 2026-11-04）。`if` の片側が `never` なら、全体の型はもう片側の型になる。`return` や `last` のような返らない式の型にも現れる。
 - **`any` は全ての型の上位型（top 型）で、注釈にも書ける**（確定, 2026-11-06）。TypeScript の `unknown` と同じで、`any` 型の値は何にも使えない。TypeScript の `any`（型検査を抜ける穴）とは別物なので注意。推論で負の位置に残った未知の型は `any` になる。junction の `all` / `any`（章3c）は値の名前で、型の `any` とは名前空間が別である。
 
-```yulang
+```yuami
 my x: int = if cond: 1 else: fail "oops"    // else 側は never なので int と合う
 ```
 
@@ -42,7 +42,7 @@ my x: int = if cond: 1 else: fail "oops"    // else 側は never なので int �
 
 型変数は `'a` と書き、注釈の中に直接出す。**型変数を先に宣言する引数リストはない。**
 
-```yulang
+```yuami
 my id(x: 'a): 'a = x
 ```
 
@@ -50,7 +50,7 @@ my id(x: 'a): 'a = x
 - `_` は注釈の中で「推論に任せる穴」。型 constructor ではない。
 - 注釈の位置は 3 つある。
 
-```yulang
+```yuami
 my x: int = 1                  // binding の注釈
 my f(x: int): int = x          // 引数と返り値の注釈
 ([] as list int)               // 式の途中は as
@@ -58,7 +58,7 @@ my f(x: int): int = x          // 引数と返り値の注釈
 
 - **型注釈は pattern のどこにでも付けられる**（確定, 2026-11-04）。lambda の引数、分割代入の各要素、`case` の arm の pattern も含む（章3b.7）。
 
-```yulang
+```yuami
 \(x: int) -> x
 my (a: int, b: str) = p
 ```
@@ -67,7 +67,7 @@ my (a: int, b: str) = p
 - 型注釈は**局所的に使い、許す型**であって、effect は注釈を素通りして推論される（[T3](traps.md)）。
 - **値の型の注釈は、公開される型を決める**（確定, 2026-11-06）。推論された型が注釈に収まること（推論結果 ≤ 注釈）を検査し、公開型は注釈の型になる。戻り値の注釈で本体より狭くすれば、公開型から情報が減る。引数の注釈も公開される引数の型を決める。effect の行は例外で、注釈は検査だけを行い、行変数を束縛しない（章5.5・5.5b）。
 
-```yulang
+```yuami
 my f(): {x: int} = {x: 1, y: 2}     // 本体は {x: int, y: int}。公開型は () -> {x: int}
 my g(n: int) = n + 1                // 公開型は int -> int
 ```
@@ -80,7 +80,7 @@ my g(n: int) = n + 1                // 公開型は int -> int
 型変数は引数を取る型も指せる。`'f 'a` と `'p 'a 'b` はそれぞれ一引数と
 二引数の適用である。名義型と組み込み型は先頭から一部の引数を受け取ってよい。
 
-```yulang
+```yuami
 my keep (x:'f 'a): 'f 'a = x
 struct wrap 'f 'a { value:'f 'a }
 struct pair 'a 'b { left:'a, right:'b }
@@ -104,7 +104,7 @@ my two:wrap (pair str) int = wrap {value:pair {left:"tag",right:1}}
 
 ## 4.3 record　〔幅の部分型付けは確定、他は仮採用〕
 
-```yulang
+```yuami
 { x: 3, y: 4 }
 { ..base, x: 3 }          // spread
 ```
@@ -112,14 +112,14 @@ my two:wrap (pair str) int = wrap {value:pair {left:"tag",right:1}}
 - field access は `.field`。
 - spread で field が重複したら、**前に書いたほうが勝つ**（確定, 2026-11-04。JS とは逆）。デフォルト値を後ろに置く形で書ける。
 
-```yulang
+```yuami
 my base = { x: 1, y: 2 }
 { x: 3, ..base }          // { x: 3, y: 2 }
 { ..base, x: 3 }          // { x: 1, y: 2 }
 ```
 - **record は幅の部分型付けを持つ**（確定, 2026-11-04）。余分な field を持つ record は、少ない field の型として使える。
 
-```yulang
+```yuami
 my get_x(r: {x: int}) = r.x
 get_x { x: 1, y: 2 }       // OK: y が余分でも渡せる
 ```
@@ -138,7 +138,7 @@ get_x { x: 1, y: 2 }       // OK: y が余分でも渡せる
   **隠れる field の式も評価される**（確定, 2026-11-06）。record の構築は、書いた順に各 field の式（と spread の式）を評価してから、同名の field のうち先に書いたものを残す。`{ x: log 1, x: log 2 }` は `log 1`、`log 2` の順に評価され、effect も起こり、結果は `{ x: 1 }` になる。`{ x: 3, ..base }` の `base` も、`x` が隠れても全体が評価される。
 - **spread が前にある record の型は、省略可能な field の仕組みで付く**（確定, 2026-11-06）。`{ ..base, x: 3 }` の `x: 3` は「`base` に `x` が無いときの既定値」である。`base` の型が分かっていれば、その field の有無で決まる。分からないときは、`base` に「`x?: 'a`（あれば `'a`）」を要求し、結果の `x` を `'a | int` とする。record pattern の既定値（`{ width = 1 }`、章3b.3）が作る型 `{width?: 'a} -> 'a | int` と同じ道具である。
 
-  ```yulang
+  ```yuami
   my with_port(config) = { ..config, port: 8080 }
   // {port?: 'a, ..} -> {port: 'a | int, ..}
   ```
@@ -149,7 +149,7 @@ get_x { x: 1, y: 2 }       // OK: y が余分でも渡せる
 
 ## 4.4 `struct`　〔`.0` は確定、他は仮採用〕
 
-```yulang
+```yuami
 struct point { x: int, y: int }
 point { x: 3, y: 4 }
 
@@ -167,7 +167,7 @@ struct pair 'a 'b { fst: 'a, snd: 'b }    // 型引数
 - tuple struct は位置で field を持つ。field が 1 個でも constructor と pattern を持ち、括弧を書いても payload の型には変わらない。
 - tuple と tuple struct の中身は **`.0`、`.1` で取り出せる**（確定, 2026-11-04）。pattern での分解もできる。
 
-```yulang
+```yuami
 struct user_id(int)
 my id = user_id(7)
 id.0               // 7
@@ -177,7 +177,7 @@ id.0               // 7
 - パーサ（yu-syntax）は `.0` を読める（2026-11-04）。
 - `with:` で companion module に method を足す。
 
-```yulang
+```yuami
 struct point { x: int, y: int } with:
     our p.norm2 = p.x * p.x + p.y * p.y
 ```
@@ -190,7 +190,7 @@ struct point { x: int, y: int } with:
 
 polymorphic variant の型も存在する（確定, 2026-11-04）。綴りは 2 つあり、同じ意味（確定, 2026-11-04）。`:name payload` の pattern（章3b）に対応する型で、閉じた tag の集合を表す。
 
-```yulang
+```yuami
 my f(x: :{ready, some int}) = ...         // { } に tag を並べる形
 my g(x: :ready | :some int) = ...         // tag ごとに : を付けて | でつなぐ形
 ```
@@ -202,7 +202,7 @@ tag が 1 個なら、波括弧と `|` を省いて `:ready` や `:some int` と
 空の `:{}` は、どの tag も受け取らない閉じた型である。
 〔確定、2026-12-26 のユーザー決定〕
 
-```yulang
+```yuami
 pub pick (x: :{some int, ready}) = x
 pub keep (x: :ready | :some int) = x
 my f(x: :{ready, some int}) = case x: :ready -> 0, :some n -> n
@@ -210,11 +210,11 @@ my g(x: :ready | :some int) = f x
 say: g (:some 3)                       // 3
 ```
 
-```yulang
+```yuami
 pub twice(x: :id int | :id str) = x    // エラー: id が重複
 ```
 
-```yulang
+```yuami
 pub keep (x: :{}) = x                  // :{} -> :{}
 my bad () = keep :ready                // エラー: 許される tag がない
 ```
@@ -230,7 +230,7 @@ my bad () = keep :ready                // エラー: 許される tag がない
   二つの腕で `:flag` の真偽値をすべて処理すると `rest` の型は `:num int` になる。
   どちらかにガードが付けば `:flag bool` も残る。
 
-  ```yulang
+  ```yuami
   pub convert (x: :{flag bool, num int}) = case x:
       :flag true -> :num 1
       :flag false -> :num 0
@@ -243,7 +243,7 @@ my bad () = keep :ready                // エラー: 許される tag がない
 - **行変数 `'r` は利用者が注釈に書かない**（確定, 2026-11-04）。注釈に書けるのは閉じた `:str str | :num int` の形だけで、`:str 'a | 'r` は推論された型として hover などに現れる（`'e?` と同じ扱い）。書けるようにするかは、必要が出てから決める。
 - 残りが空のときの網羅性との関係、effect の引き算との関係は上のとおり確定した。形式化は `lean/Yulang/Variants.lean`（`traps.md` T-variant）。
 
-```yulang
+```yuami
 enum opt 'a = nil | just 'a
 
 enum event:
@@ -254,7 +254,7 @@ enum event:
 - variant は companion module の member（`event::moved`）。修飾なしで使うには `color::red` と書くか、`use color::*` で入れる。prelude が再公開する `just` / `nil` / `ok` / `err` だけが、はじめから修飾なしで使える（確定, 2026-11-04）。
 - **複数の payload を持つ variant の constructor は、カリー化された関数**（確定, 2026-11-04）。部分適用ができ、値としても取り出せる。
 
-```yulang
+```yuami
 enum tree 'a:
     leaf
     node 'a (tree 'a) (tree 'a)
@@ -266,7 +266,7 @@ my f = tree::node 1            // 部分適用。残りの 2 つを取る関数
 - `error` の variant に record payload を書くことは、パーサは受理するが checker が拒否する。
   **許す**（確定, 2026-11-04）。いまの checker の拒否は実装の穴として扱う。例:
 
-```yulang
+```yuami
 error path_err:
     not_found { path: str, hint: str }     // 許す。いまの実装は unsupported syntax で拒否する
 ```
@@ -277,11 +277,11 @@ error path_err:
 
 `type` の宣言には 2 つの形がある（確定, 2026-11-04）。
 
-```yulang
+```yuami
 type meters = int                        // alias: meters は int の別名
 ```
 
-```yulang
+```yuami
 type list 'a                             // 名前だけの nominal 型
 type ref 'e 'a with:                     // companion を伴う nominal 型
     struct self:
@@ -305,7 +305,7 @@ type ref 'e 'a with:                     // companion を伴う nominal 型
 
   次は [prelude](../lib/std/prelude.yu) の例である。`builtin::abort` はこの実装でメッセージを付けて異常終了する、戻り型 `never` の呼び出しである。
 
-  ```yulang
+  ```yuami
   pub r.get() = sub::sub:
       r.run \a -> sub::return a
       builtin::abort "ref.get: run returned without calling the callback"
@@ -323,7 +323,7 @@ type ref 'e 'a with:                     // companion を伴う nominal 型
 
 `binding` の右辺が**構文上の値**であるときだけ一般化する（確定, 2026-11-04）。関数値には多相の型が付く。**関数値に値引数だけを渡し、残りの引数を待つだけだと分かる部分適用も値に含める**（確定、2026-12-15 のユーザー決定）。`my keep x y = y` の `my p = keep 1` は使用ごとに具体化できる。引数を計算する `keep (0+1)`、既定値を評価する段、全引数を渡した `id id` などの計算結果は共有する。残った型が矢印であるだけでは値にならず、捕捉した変数も一般化し直さない。
 
-```yulang
+```yuami
 my id = \x -> x
 (id 1, id "text")           // OK: id は多相
 
@@ -334,7 +334,7 @@ my id2 = (\f -> f) (\x -> x)   // 右辺が計算: 一般化しない（単相�
 - 再帰する関数の binding は、許される強連結成分（SCC）を作る。
 - **SCC の中では、型は単相で連立して解く。多相再帰は、全部注釈した binding だけが使える**（確定, 2026-11-05）。SCC の各 binding は、定義が終わるまで型を一つに固定して使い、終わってから一般化する。例外として、**全引数と戻り値の型がすべて書かれた** binding は、その注釈をスキームとして仮定でき、再帰呼び出しのたびに注釈の型変数を別の型で具体化できる。
 
-  ```yulang
+  ```yuami
   my depth(x: 'a, n: int): int =
       if n == 0: 1
       else: depth((x, x), n - 1) + 1        // 注釈があるので 'a を変えて呼べる
@@ -345,7 +345,7 @@ my id2 = (\f -> f) (\x -> x)   // 右辺が計算: 一般化しない（単相�
   - 同じ SCC の他の binding からの呼び出しにも、全部書かれた binding は注釈のスキームが使われる（暫定。相互再帰での扱い）。
 - 値の cycle は拒否される。
 
-```yulang
+```yuami
 my make x = x
 my a = make b
 my b = make a              // エラー: 再帰する component の中で computed value を取得している

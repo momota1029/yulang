@@ -9,7 +9,7 @@
 ## ローカルで読む
 
 リポジトリのルートで、Rust、Node.jsとnpmを使ってビルドする。
-ガイドと同じVitePress、テーマ、Yulangの構文強調を使う。
+ガイドと同じVitePress、テーマ、Yuamiの構文強調を使う。
 
 ```sh
 npm ci --prefix web/docs
@@ -28,13 +28,13 @@ Playgroundを含むサイト全体の手順は[ガイドのREADME](../docs/READM
    [翻訳対の規範](../../notes/style/writing-rhythm-guide.md#翻訳対)に従い、節の順序、例と対応する出力、リンク先をそろえる。
 2. [日本語の目次](./ja/reference/index.md)、[英語の目次](./en/reference/index.md)と[サイドバー](./.vitepress/config.mts)の`chapters`に追加する。
    章同士のリンクは`./functions.md`のように書く。
-3. 実行例は単独で動く`yulang`のコードブロックにし、直後の`text`に標準出力を置く。
+3. 実行例は単独で動く`yuami`のコードブロックにし、直後の`text`に標準出力を置く。
    リポジトリのルートから実行して出力を照合する。
    `CARGO_TARGET_DIR`を設定している場合は、`--bin`にその配下の実行ファイルを指定する。
 
 ```sh
-cargo build --locked -p yu-core --features syntax --bin yulang
-python3 web/docs/tools/check_examples.py --bin target/debug/yulang web/reference/en/reference/*.md web/reference/ja/reference/*.md
+cargo build --locked -p yu-core --features syntax --bin yuami
+python3 web/docs/tools/check_examples.py --bin target/debug/yuami web/reference/en/reference/*.md web/reference/ja/reference/*.md
 ```
 
 `sh`のコマンド、型表示、複数ファイルを使う例は別に動作を確かめる。
@@ -67,10 +67,10 @@ Pagesでは`GITHUB_SHA`を使ってビルド元の行にリンクする。
 
 ## 作品集を更新する
 
-[作品集](./ja/reference/gallery.md)に載せる章では、完成版のプログラムを一つの`yulang-fragment`ブロックに収める。
+[作品集](./ja/reference/gallery.md)に載せる章では、完成版のプログラムを一つの`yuami-fragment`ブロックに収める。
 [ビルド](./build.mjs)は各言語の公開先にある`examples/`に、[projects.mjs](./projects.mjs)で指定したファイル名で原稿を出力する。
 各章と作品集から同じ原稿をダウンロードできる。
-途中の短い例はほかの章と同様に`yulang`ブロックに入れ、出力を添える。
+途中の短い例はほかの章と同様に`yuami`ブロックに入れ、出力を添える。
 
 プログラムを変更したときは、ダウンロードしたファイルを記事の手順で実行し、[previews](./previews/)の対応するファイルを更新する。
 PDFとベルの動画、両者の縮小画像は言語ごとに用意し、ゲーム画面、和音の音声、無音動画は日英で共有する。

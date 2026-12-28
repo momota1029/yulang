@@ -10,7 +10,7 @@
 反復回数、座標表を受け取る。たとえば `x.umap 37 4 2 60` で乱数から始められる。
 例では同じ表で索引を共有し、グラフの固有ベクトルから始める。
 
-```yulang
+```yuami
 use std::bioc::umap::*
 use std::bioc::neighbors::*
 use std::bioc::sparse::*
@@ -78,7 +78,7 @@ true
 積 ab と和集合 a+b−ab の間を補間する。`umap_network.graph` はその対称行列。
 次の表で 4 番から 3 番へは近傍に入り、逆向きは入らない。積を使うと 4 番が孤立する。
 
-```yulang
+```yuami
 use std::bioc::umap::*
 use std::bioc::sparse::*
 use std::bioc::communities::*
@@ -139,7 +139,7 @@ say: c.graph.sparse_value 3 4
 得られた基底 Q 上で Qᵀ(3I−L)Q を対称固有値分解する。ここでの `iterations`
 の 1 回は行列を 2 回掛ける。最後に元の空間で、各軸 v の残差 ‖Lv−λv‖ を計算する。
 
-```yulang
+```yuami
 use std::bioc::umap::*
 
 my x = (0..<35).map: \i -> [1.0*i,0.5*(builtin::int_mod (i*i+3) 13)]

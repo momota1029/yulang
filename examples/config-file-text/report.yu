@@ -1,4 +1,4 @@
-// yulang run report.yu -- access.txt events.txt > report.html
+// yuami run report.yu -- access.txt events.txt > report.html
 // Stream the inputs. Only numeric totals, the longest request and the
 // first ERROR survive the fold. All log text goes into escaped text nodes.
 use std::text::parse::*

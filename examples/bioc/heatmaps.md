@@ -11,7 +11,7 @@
 [最長距離法](../stats/clustering.md)を使う。別の手法に替えるには
 `cluster_matrix_by` に行用と列用の関数を渡す。ここでは行は DIANA、列は平均距離法とした。
 
-```yulang
+```yuami
 use std::stats::cluster::*
 use std::bioc::ensemble::*
 use std::bioc::delayed::*
@@ -54,7 +54,7 @@ true
 `order_cols_by_tree` は片方だけの木を受け取る。木のない軸は元の並びを保つ。
 木が参照する番号に合わせて、表と ID を元の順で渡す。木だけでは ID の入れ替わりを検出できない。
 
-```yulang
+```yuami
 use std::stats::cluster::*
 use std::bioc::ensemble::*
 use std::bioc::delayed::*

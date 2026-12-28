@@ -3,7 +3,7 @@
 `paper.yu` に配布元を含む `use` を書く。次の二つのホスト名とパスは例なので、
 実際に配布している場所に置き換える。
 
-```yulang
+```yuami
 use github.com/team/theme/colors::palette as a v1.9
 use packages.example.org/lab/theme/colors::palette as b v1.9
 say (a,b)
@@ -16,10 +16,10 @@ say (a,b)
 ## 取得と更新を分ける
 
 ```sh
-yulang fetch paper.yu
-yulang check paper.yu
-yulang lock paper.yu
-yulang run paper.yu
+yuami fetch paper.yu
+yuami check paper.yu
+yuami lock paper.yu
+yuami run paper.yu
 ```
 
 `fetch` は原稿からたどれる依存先を取得し、プログラムを実行しない。`check` と
@@ -30,10 +30,10 @@ yulang run paper.yu
 たとえば `1.9.12` の固定後に作者が `1.9.13` を公開した場合、次の順で確認できる。
 
 ```sh
-yulang fetch paper.yu
-yulang run paper.yu
-yulang lock --update paper.yu
-yulang run paper.yu
+yuami fetch paper.yu
+yuami run paper.yu
+yuami lock --update paper.yu
+yuami run paper.yu
 ```
 
 1 回目の `run` は固定した `1.9.12` を使う。固定版を手元から消していた場合も
@@ -43,7 +43,7 @@ yulang run paper.yu
 ネットワークを使えない環境では、あらかじめ取得した版だけを使って更新できる。
 
 ```sh
-YULANG_OFFLINE=1 yulang lock --update paper.yu
+YUAMI_OFFLINE=1 yuami lock --update paper.yu
 ```
 
 手元に 1.9.13 だけが残っている場合、1.9.12 に固定した原稿はオフラインでは実行できない。
@@ -51,12 +51,12 @@ YULANG_OFFLINE=1 yulang lock --update paper.yu
 
 ## 静的サイトで配布する
 
-Yulang のリポジトリのルートで、[青](blue/colors.yu) と [赤](red/colors.yu) の
-2 版から配布物を作る。`yulang` はネイティブ CLI とする。
+Yuami のリポジトリのルートで、[青](blue/colors.yu) と [赤](red/colors.yu) の
+2 版から配布物を作る。`yuami` はネイティブ CLI とする。
 
 ```sh
-yulang realm pack examples/realm-band-cache/blue --out public/lab/theme
-yulang realm pack examples/realm-band-cache/red --out public/lab/theme
+yuami realm pack examples/realm-band-cache/blue --out public/lab/theme
+yuami realm pack examples/realm-band-cache/red --out public/lab/theme
 ```
 
 `public` を HTTPS で配信すると、次の 3 ファイルをそのまま利用できる。
@@ -78,7 +78,7 @@ yulang realm pack examples/realm-band-cache/red --out public/lab/theme
 
 配布先が `packages.example.org` の場合、次の原稿は `red` と出力する。
 
-```yulang
+```yuami
 use packages.example.org/lab/theme/colors::palette v1.9.13
 say palette
 ```
@@ -91,7 +91,7 @@ say palette
 同じ版の二つのタグが別々のコミットを指すと、新しい版を選ぶときにエラーになる。
 
 原稿を固定した後、別のマシンで元の版を使うには、原稿と `yulang.lock` を一緒に移し、
-`yulang run paper.yu` を実行する。タグが移動したり削除されたりしても、配布元が元の
+`yuami run paper.yu` を実行する。タグが移動したり削除されたりしても、配布元が元の
 コミットを返せるなら、内容を照合して復元する。取得できないときは実行前に止まる。
 同じタグを付け直しても、元のロックに対する差し替えはできない。
 過去の版も利用できるようにするには、公開したタグとコミットを配布元に残しておく。
@@ -109,17 +109,17 @@ GitHub では初めから Git を使う。他のホストで Git を使うには
 次のようにホスト名とポートを指定する。複数の指定はコンマで区切る。
 証明書の検査はこの場合にも行う。
 
-```yulang
+```yuami
 use code.lab.example:8443/my-lab/yu.stats/plots::draw v1
 say: draw [1,2,3]
 ```
 
 ```sh
-YULANG_PRIVATE_HOSTS=code.lab.example:8443 yulang fetch paper.yu
-YULANG_OFFLINE=1 yulang run paper.yu
+YUAMI_PRIVATE_HOSTS=code.lab.example:8443 yuami fetch paper.yu
+YUAMI_OFFLINE=1 yuami run paper.yu
 ```
 
-`YULANG_OFFLINE=1` は依存先の取得に伴う通信を止める。
+`YUAMI_OFFLINE=1` は依存先の取得に伴う通信を止める。
 実行したプログラム自身には、通常のネイティブ版の入出力機能がある。
 初めて使う配布元を信頼できるかは、実行前に確認する。
 ハッシュは固定後の変更の検出に使う。配布先を移す場合は原稿の `use` も書き換える。

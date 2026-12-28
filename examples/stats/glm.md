@@ -7,7 +7,7 @@
 行列の後に反復上限を取る。関数として呼ぶ場合は `binomial_glm limit rows hits trials`
 のように引数を渡す。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [[0],[1],[2],[3],[4],[5],[6],[7]]
@@ -25,7 +25,7 @@ say: fit.mean_interval 0.95 [[2],[4]]
 | 非負整数、既知のサイズ `k` | `negative_binomial_fit`、`negative_binomial_offset` | 対数、分散は μ + μ²/k |
 | 正の連続量 | `gamma_glm`、`inverse_gaussian_glm` | 対数、分散は φμ²、φμ³ |
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [[0],[1],[2],[3],[4],[5]]
@@ -72,7 +72,7 @@ R の `MASS::glm.nb` に対応する `glm_nb limit rows counts` では、分散�
 それぞれ対数オフセットと正の曝露量を `limit` の後に取る。既知の `k` を使う場合の
 `negative_binomial_exposure limit k exposure rows counts` も同じ規約である。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my rows = [[0],[1],[2],[3],[4],[5],[6],[7],[8],[9],[10],[11]]

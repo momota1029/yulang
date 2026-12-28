@@ -1,11 +1,11 @@
 # 空白で意味が変わる形
 
-Yulang では、同じ文字の並びでも、**空白の有無**で別の構文として読まれることがある。
+Yuami では、同じ文字の並びでも、**空白の有無**で別の構文として読まれることがある。
 見た目の違いを、そのまま意味の違いにしている。読む人の目に素直に映る書き方を保つための設計。
 
 ## 呼び出しの三つの形
 
-```yulang
+```yuami
 f(x)    // 呼び出し: f に x を渡す
 f (x)   // f に「括弧で囲んだ式 x」を渡す(ML 風の裸の application)
 f: x    // colon application: `:` の後ろ全体を 1 つの引数にする
@@ -15,7 +15,7 @@ f: x    // colon application: `:` の後ろ全体を 1 つの引数にする
 
 どれも、最後は同じカリー化された application になる。違うのは、**どこまでを引数と読むか**。
 
-```yulang
+```yuami
 f x y        // ((f x) y)    ML 風: 空白で並べる
 f(x, y)      // ((f x) y)    C 風: f と ( の間に空白が無い
 x.method y   // ((x.method) y)
@@ -29,7 +29,7 @@ f: body      // body 全体を 1 つの引数にする
 
 ML 風の引数の中では、dot の前の空白が効く。
 
-```yulang
+```yuami
 f xs.map      // f (xs.map)     dot の前に空白が無い → xs.map が 1 つの引数
 f xs .map     // (f xs).map     dot の前に空白がある → (f xs) に .map を適用
 ```
@@ -38,7 +38,7 @@ f xs .map     // (f xs).map     dot の前に空白がある → (f xs) に .map
 
 ## index と、リストの適用
 
-```yulang
+```yuami
 xs[0]     // index: xs.index 0 と同じ(Index role の糖衣)
 xs [0]    // xs に list literal [0] を適用する(index にはならない)
 ```
@@ -47,7 +47,7 @@ xs [0]    // xs に list literal [0] を適用する(index にはならない)
 
 ## 並置の右辺は、空白の直前で止まる
 
-```yulang
+```yuami
 f g(x)     // f (g(x))
 f g (x)    // (f g) x
 ```
@@ -56,7 +56,7 @@ f g (x)    // (f g) x
 
 ## path と method
 
-```yulang
+```yuami
 x.foo::bar     // foo::bar を x に適用する method の糖衣(foo::bar x)。field を取ってから path を進む意味ではない
 (x.foo)::bar   // field を取ってから path を進みたいときは括弧で包む
 ```
@@ -67,7 +67,7 @@ x.foo::bar     // foo::bar を x に適用する method の糖衣(foo::bar x)。
 
 波括弧は、先頭が名前で `,` が付くと record、それ以外は block として読まれる。
 
-```yulang
+```yuami
 {x: 1, y: 2}   // record
 {x: 1,}        // field が 1 つの record(末尾に , を付ける)
 {x, y}         // {x: x, y: y}(値を省略した field)
@@ -85,7 +85,7 @@ x.foo::bar     // foo::bar を x に適用する method の糖衣(foo::bar x)。
 
 前置演算子(`-` や `not`)は、application より弱い。
 
-```yulang
+```yuami
 -f x       // -(f x)
 not f x    // not (f x)
 -x.abs     // -(x.abs)

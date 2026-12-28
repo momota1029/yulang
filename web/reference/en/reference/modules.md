@@ -9,7 +9,7 @@ Import a name with `use` to avoid repeating its path.
 Indent declarations one level under `mod name:`.
 Mark a declaration `pub` so callers outside the module can refer to it as `name::member`.
 
-```yulang
+```yuami
 mod distance:
     my meters_per_km = 1000
     pub meters km = km * meters_per_km
@@ -38,7 +38,7 @@ Choose the visibility of each name declared directly in a module.
 For a name to be accessible from another band, every module along the path must also be public.
 An `our` or `pub` declaration cannot redefine a [function or value](./functions.md) of the same name in the same module.
 
-```yulang
+```yuami
 mod price:
     our tax = 10
     pub total amount = amount + tax
@@ -58,7 +58,7 @@ say: price::total 100
 Add `as` to give it a local alias.
 List several names from the same module inside `{...}`.
 
-```yulang
+```yuami
 use std::int::{add as plus, mul}
 
 say: plus 2 3
@@ -80,7 +80,7 @@ Ordinary scripts import `std::prelude::*` implicitly, so [`just` and `nil`](./er
 `use m::*` imports every name in `m` visible to the caller.
 List any names to exclude after `without`.
 
-```yulang
+```yuami
 mod units:
     pub hour = 60
     pub day = 24
@@ -112,7 +112,7 @@ A plain `use` keeps the imported name private to the module.
 Use `our use` to re-export it within the band or `pub use` to make it available outside the band as well.
 The original declaration runs its initializer only once, even if the re-export uses an alias.
 
-```yulang
+```yuami
 mod tools:
     pub use std::int::mul as product
 
@@ -125,7 +125,7 @@ say: tools::product 6 7
 
 ## Load a file with `mod helper;`
 
-When `math.yu` declares `mod helper;`, Yulang looks for the child module in four locations.
+When `math.yu` declares `mod helper;`, Yuami looks for the child module in four locations.
 It loads the file if exactly one exists and reports an ambiguity if more than one exists.
 
 - `helper.yu`
@@ -133,11 +133,11 @@ It loads the file if exactly one exists and reports an ambiguity if more than on
 - `math/helper.yu`
 - `math/helper/mod.yu`
 
-For a declaration in `mod.yu`, Yulang checks only the first two paths relative to the directory containing `mod.yu`.
+For a declaration in `mod.yu`, Yuami checks only the first two paths relative to the directory containing `mod.yu`.
 `use mod helper::answer` is shorthand for `mod helper;` followed by `use helper::answer`.
 
 A **realm** is a unit of distribution that can contain several bands.
 Use a path such as `use realm/tools/helper::answer` to import a public name from another band in the same realm.
-Starting at the entry file's directory, Yulang searches upward for the first directory containing `realm.toml`.
+Starting at the entry file's directory, Yuami searches upward for the first directory containing `realm.toml`.
 It looks for `tools/helper.yu` relative to that directory.
 If it finds no `realm.toml`, it uses the entry file's directory.

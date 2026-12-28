@@ -22,7 +22,7 @@ my seconds(t:int) =
 my sheet score now elapsed penalty =
     drawing 800 480:
         fill night: rect(pt(0,0),pt(800,480))
-        label mint 42 37 13 "YULANG    /    01"
+        label mint 42 37 13 "YUAMI    /    01"
         label cream 40 79 38 "PAPER BEAT"
         label lilac 540 40 14 "NOTES"
         label cream 540 75 26: score.show + " / 8"

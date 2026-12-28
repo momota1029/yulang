@@ -1,15 +1,15 @@
 # Strings and text processing
 
-Yulang uses `str` for strings.
+Yuami uses `str` for strings.
 Version 0.2.0-preview supports splitting and converting strings, matching patterns, searching with regular expressions, and reading and writing JSON.
 
 ## Interpolate values with `%{expr}`
 
 String interpolation inserts the value of an expression at `%{expr}` in a double-quoted string.
-Yulang uses the [`Display` role](./roles.md) to turn the value into text.
+Yuami uses the [`Display` role](./roles.md) to turn the value into text.
 To format an integer in hexadecimal, put `x` or `X` immediately after `%`.
 
-```yulang
+```yuami
 my count = 15
 say "Total %{count + 1} items"
 say "Hex %x{count} %X{count}"
@@ -26,7 +26,7 @@ On a string, `len` counts **grapheme clusters**.
 A letter and a combining accent count as one character.
 After `std::text::str::to_bytes` converts the string to UTF-8, `len` counts bytes.
 
-```yulang
+```yuami
 my text = "e\u{301}猫"
 my bytes = std::text::str::to_bytes text
 say text.len
@@ -50,7 +50,7 @@ An out-of-bounds range aborts the program.
 `s.split sep` splits `s` at each occurrence of the separator string `sep` and returns a `list str`.
 `parts.join sep` builds one string by inserting `sep` between adjacent elements.
 
-```yulang
+```yuami
 my parts = "red, green, blue".split ","
 my colors = parts.map: \s -> s.trim
 say: colors.join "/"
@@ -73,7 +73,7 @@ Use `lines` to process a string one line at a time.
 Each newline (LF) belongs to the preceding line.
 A final newline leaves one more empty line.
 
-```yulang
+```yuami
 my raw = "left\nright\n"
 say: raw.lines.fold []: \out line -> out + [line.len]
 say: raw.lines.index(1).trim
@@ -91,7 +91,7 @@ In a `case` expression, `~"GET :key"` matches `GET`, one space, and a word that 
 If any input remains, `case` tries the next branch.
 To capture the rest of a string, including spaces, end the pattern with `..`.
 
-```yulang
+```yuami
 my command s = case s:
     ~"GET :key" -> key
     rule { "SET " key = word "=" value = .. } -> key + ": " + value
@@ -119,7 +119,7 @@ The outer [`result`](./errors.md) reports whether the pattern is valid.
 The inner `opt` reports whether it matched.
 `find_all` collects non-overlapping matches in the order they appear.
 
-```yulang
+```yuami
 use std::text::regex::*
 
 say: find "[0-9]+" "a12b3"
@@ -144,7 +144,7 @@ A regular expression can match part of a grapheme cluster.
 Use `captures` to extract groups from the first match.
 The first entry holds the entire match, followed by the parenthesized groups in numerical order.
 
-```yulang
+```yuami
 use std::text::regex::captures
 
 say: captures "([a-z]+)([0-9]+)?" "abc"
@@ -167,7 +167,7 @@ If the whole pattern fails to match, `captures` returns `ok []`.
 `stringify` writes a JSON value to a string and returns a `result str str`.
 Both functions return `err` with a reason on failure.
 
-```yulang
+```yuami
 use std::data::json::*
 
 my decoded = parse "[1.00, -0, true]"
@@ -184,4 +184,4 @@ Here [`and_then`](./errors.md) calls `stringify` only if parsing succeeds.
 Numbers keep their original spelling, though whitespace around separators can change.
 Objects keep name-value pairs in input order, including repeated names.
 
-The specifications for [string patterns](https://github.com/momota1029/yulang/blob/main/spec/09-parser-dsl.md) and [JSON and regular expressions](https://github.com/momota1029/yulang/blob/main/spec/08-errors-std.md) are in Japanese.
+The specifications for [string patterns](https://github.com/momota1029/yuami/blob/main/spec/09-parser-dsl.md) and [JSON and regular expressions](https://github.com/momota1029/yuami/blob/main/spec/08-errors-std.md) are in Japanese.

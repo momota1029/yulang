@@ -25,7 +25,7 @@
 はじめの 3 本の原稿には R の公開データ [cars](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/cars.html)、
 [PlantGrowth](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/PlantGrowth.html)、
 [LakeHuron](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/LakeHuron.html)
-の観測値を収録した。図は実行時に Yulang の関数で描く。R のインストールや画像ファイルは不要。
+の観測値を収録した。図は実行時に Yuami の関数で描く。R のインストールや画像ファイルは不要。
 
 ## 日照時間を選んで本文と図を一緒に変える
 
@@ -40,7 +40,7 @@
 
 ```sh
 cargo build --locked -p yu-core -p yumark-app --features yu-core/syntax,yu-core/pdf \
-    --bin yulang --bin yumark-app --example math_pdf
+    --bin yuami --bin yumark-app --example math_pdf
 out=${CARGO_TARGET_DIR:-target}/debug
 src=examples/yumark_statistics/sunlight/main.yu
 "$out/yulang" test "$src"
@@ -61,7 +61,7 @@ README の比較画像は日照 0 時間以上と 2 時間以上を選んだと�
 PDF では、作業ディレクトリに `yumark-choice.txt` がなければ 8 株すべてを使う。
 固定の条件を原稿に並べるには、末尾の `\compare(hours)` を次の二段落に置き換える。
 
-```yulang
+```yuami
 \compare(0)
 
 \compare(2)
@@ -74,7 +74,7 @@ PDF では、作業ディレクトリに `yumark-choice.txt` がなければ 8 �
 本文と図の間に説明を挟みたいときは、
 次のように集計結果を原稿内で束縛する。どちらの書き換えも、上記の PDF コマンドで組版する。
 
-```yulang
+```yuami
 \my data = sample 2;
 日照 2 時間以上。\summary(data)。
 
@@ -83,7 +83,7 @@ PDF では、作業ディレクトリに `yumark-choice.txt` がなければ 8 �
 
 [集計とテスト](sunlight/plants.yu)では、同じ日照時間の 2 株を一組として選び、全体の株数と肥料別の平均を求める。
 [図](sunlight/chart.yu)はどの組を選んだかと、計算済みの平均を受け取る。図の目盛りと間隔は、この 4 組の値に合わせてある。
-`yulang test` は下限ごとに 1 件、合計 5 件で、選んだ組と集計結果を検査する。図の配置やボタンの操作は検査に含めない。
+`yuami test` は下限ごとに 1 件、合計 5 件で、選んだ組と集計結果を検査する。図の配置やボタンの操作は検査に含めない。
 
 ## 実行する
 
@@ -91,12 +91,12 @@ PDF では、作業ディレクトリに `yumark-choice.txt` がなければ 8 �
 リポジトリのルートで次を実行する。
 
 ```sh
-cargo build --release --locked -p yu-core --features syntax,pdf --bin yulang --example math_pdf
+cargo build --release --locked -p yu-core --features syntax,pdf --bin yuami --example math_pdf
 out=${CARGO_TARGET_DIR:-target}
 for file in main groups series pcatools pcatools_groups pcatools_profile pcatools_clusters \
   clustered_matrix som ordination landmarks gap neighborhoods isomap embeddings procrustes pcatools_files; do
   src="examples/yumark_statistics/$file.yu"
-  "$out/release/yulang" -o "$out/$file.pdf" "$src"
+  "$out/release/yuami" -o "$out/$file.pdf" "$src"
   "$out/release/examples/math_pdf" --html "$src" "$out/$file.html"
 done
 ```
@@ -280,7 +280,7 @@ G 館と H 館は図の上では近いが、立地も週末の開館日も違う
 ヒストグラムや経験分布も併用する。
 
 ```sh
-python3 -B tools/stats/check_figures.py "$out/release/yulang" --math-pdf "$out/release/examples/math_pdf"
+python3 -B tools/stats/check_figures.py "$out/release/yuami" --math-pdf "$out/release/examples/math_pdf"
 ```
 
 この検査は関数とメソッドで図の寸法と描画命令が一致することを調べる。

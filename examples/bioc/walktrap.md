@@ -11,7 +11,7 @@
 重みを付けて、どちらも 4 歩の Walktrap を行う。`snn_clusters_by` では共通の近傍の
 件数や Jaccard 係数を重みにできる。測定値の表や近傍索引を渡せる。
 
-```yulang
+```yuami
 use std::bioc::graphs::*
 use std::bioc::walktrap::*
 
@@ -33,7 +33,7 @@ say (x.snn_clusters_by snn_jaccard 2).membership
 `walktrap` は 4 歩、解像度 1 で、[モジュラリティ](clusters.md#解像度を選ぶ)が最大となる段階を選ぶ。
 `walktrap_steps steps` で歩数、`walktrap_at resolution steps` で解像度と歩数を指定できる。
 
-```yulang
+```yuami
 use std::bioc::graphs::*
 use std::bioc::sparse::*
 use std::bioc::walktrap::*
@@ -77,7 +77,7 @@ say sizes
 [疎行列](sparse.md)を返す。次は 3 点を直線につなぎ、4 点目を孤立させたグラフ。
 1 歩目では頂点 0 から 1 に進む確率と、その場にとどまる確率が等しい。
 
-```yulang
+```yuami
 use std::bioc::graphs::*
 use std::bioc::sparse::*
 use std::bioc::walktrap::*

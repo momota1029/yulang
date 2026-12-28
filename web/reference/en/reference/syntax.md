@@ -1,6 +1,6 @@
 # Indentation and comments
 
-After a line break, indentation tells Yulang whether to continue the current expression or start a new statement.
+After a line break, indentation tells Yuami whether to continue the current expression or start a new statement.
 Use ordinary comments for notes in the code and documentation comments to describe declarations.
 
 ## Continue an expression on another line
@@ -8,7 +8,7 @@ Use ordinary comments for notes in the code and documentation comments to descri
 To continue an expression, indent the next line more deeply than the line where the expression started.
 Returning to the original indentation starts a new statement.
 
-```yulang
+```yuami
 my total x y = x + y
 my price = total
     120
@@ -28,7 +28,7 @@ The line `say price` starts at the same indentation as `my price`, so it forms a
 A line break after `:` starts a block of indented statements.
 Use `;` to separate statements on the same line.
 
-```yulang
+```yuami
 my twice x =
     my y = x + x
     y
@@ -57,7 +57,7 @@ A line comment starts with `//` and covers the rest of the line.
 A comment between `/*` and `*/` can span several lines.
 These comments can nest.
 
-```yulang
+```yuami
 my hours = 2 // Hours worked
 /* Breakdown
    /* Excludes breaks */
@@ -71,7 +71,7 @@ say: hours * 60
 ```
 
 Removing the comments in this example leaves the result unchanged.
-A comment between a value and an [operator](./operators.md) counts as whitespace when Yulang determines how tightly the operator binds.
+A comment between a value and an [operator](./operators.md) counts as whitespace when Yuami determines how tightly the operator binds.
 
 ## Document declarations with `--` and `---`
 
@@ -80,7 +80,7 @@ Place `--` on the line immediately before the declaration, at the end of its fir
 For multiline documentation, place the comment immediately before the declaration.
 Put `---` on a line of its own above and below the text.
 
-```yulang
+```yuami
 -- Convert minutes to seconds.
 pub seconds minutes = minutes * 60
 
@@ -95,4 +95,4 @@ say: seconds: hours 2
 ```
 
 Notes written with `//` do not appear in the [standard library declaration index](./library.md).
-The [lexical specification (in Japanese)](https://github.com/momota1029/yulang/blob/main/spec/01-lexical.md) describes the syntax and placement of documentation comments.
+The [lexical specification (in Japanese)](https://github.com/momota1029/yuami/blob/main/spec/01-lexical.md) describes the syntax and placement of documentation comments.

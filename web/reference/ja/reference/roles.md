@@ -8,7 +8,7 @@
 `role Label 'a`の`'a`は実装する型の変数で、`a.label`の`a`はその型の値を指す。
 `impl Label bool`では、受け取る値が`bool`のときの動作を定義する。
 
-```yulang
+```yuami
 role Label 'a:
     our a.label: str
 
@@ -33,7 +33,7 @@ say: 3.label + " " + false.label
 `where 'a: Add`は`'a`に`Add`の実装を要求する。
 同じ`+`でも、整数なら和を、文字列なら連結した結果を返す。
 
-```yulang
+```yuami
 pub double(x: 'a) =
     where 'a: Add
     x + x
@@ -55,7 +55,7 @@ say: double "青"
 `Display`の`.show`は利用者に見せる文字列を、`Debug`の`.debug`は値の構造を調べるための文字列を返す。
 次の関数は`Display`を実装した値を受け取って、表示用の文字列をかぎ括弧で囲む。
 
-```yulang
+```yuami
 use std::core::fmt::Display
 
 pub quote(x: 'a) =
@@ -82,7 +82,7 @@ say: "青".debug
 `x.name`では、受け手`x`の型が持つ項目や`with:`で定義したメソッドを先に探す。
 次にroleやエフェクト行のメソッドが候補になる。
 
-```yulang
+```yuami
 my title item = item.title
 my labels(xs: list 'a) = xs.map (\x -> x.show)
 
@@ -104,7 +104,7 @@ say: (labels [1, 2]).join " / "
 **関連型**は、どの実装を使うかに応じて決まる型である。
 `type item`で名前を宣言し、`impl`の中の`type item = ...`で型を定める。
 
-```yulang
+```yuami
 role Unbox 'a:
     type item
     our a.unpack: item
@@ -131,7 +131,7 @@ say: (box { value: "朝" }).unpack + "日"
 
 `struct`に`derives Eq, Debug`を付けると、各項目を使って比較とデバッグ表示の実装を作る。
 
-```yulang
+```yuami
 struct point { x: int, y: int } derives Eq, Debug
 my p = point { x: 1, y: 2 }
 say: p == point { x: 1, y: 3 }
@@ -146,4 +146,4 @@ point { x: 1, y: 2 }
 `p.debug`は文字列なので`say`に渡せる。
 `say p`と書くには`point`に`Display`の実装が必要になる。
 
-[型とパターンマッチ](./types.md)と[roleとメソッド選択の仕様](https://github.com/momota1029/yulang/blob/main/spec/06-roles.md)も参照できる。
+[型とパターンマッチ](./types.md)と[roleとメソッド選択の仕様](https://github.com/momota1029/yuami/blob/main/spec/06-roles.md)も参照できる。

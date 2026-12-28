@@ -10,9 +10,9 @@ Draw outlines around the points first by room and then by time of day to see whi
 
 `echo` lists the time in milliseconds (ms) from each clap to its echo.
 The first four readings come from the studio, the next four from the hall, and the last four from the atrium.
-Save this example as `main.yu` and run [`yulang run main.yu`](./cli.md).
+Save this example as `main.yu` and run [`yuami run main.yu`](./cli.md).
 
-```yulang
+```yuami
 my echo = [24,28,32,36, 45,47,53,55, 64,68,72,76]
 my mean i = (echo[i] + echo[i+1] + echo[i+2] + echo[i+3]) / 4.0
 for start in [0, 4, 8]:
@@ -61,7 +61,7 @@ Use a [CLI with PDF support and the Yumark fonts](./documents.md).
 Save this program as `rooms.yu` or use the download above.
 The `card` on the left shows mean delays as bars, and the `chart` on the right plots the 12 readings.
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::slides::*
@@ -118,7 +118,7 @@ On the right, `\small{...}` sets the type size to 11 points, which scales the pl
 Run this command in the directory containing `rooms.yu` and open `rooms.pdf`.
 
 ```sh
-yulang run rooms.yu -o rooms.pdf
+yuami run rooms.yu -o rooms.pdf
 ```
 
 The hall points, `H1` through `H4`, sit near the middle of the horizontal axis but higher than either of the other groups.
@@ -141,12 +141,12 @@ In `fit.biplot_layer edge 1 (just 2) 0 1 0`, each argument controls part of the 
 On the `my chart` line, replace `1 (just 2)` with `2 (just 1)` and save the second PDF under a different name.
 
 ```sh
-yulang run rooms.yu -o time.pdf
+yuami run rooms.yu -o time.pdf
 ```
 
 The morning and afternoon outlines now span all three rooms and overlap considerably.
 Only the columns used for color and shape changed, so the component scores for each point and the percentages on the axes stay the same.
 For these 12 readings, the points group more closely by room than by time of day.
 
-The [three-component example](https://github.com/momota1029/yulang/blob/main/examples/yumark_statistics/pcatools_profile.yu) uses 18 readings and changes only the vertical axis to compare two views of the same data.
+The [three-component example](https://github.com/momota1029/yuami/blob/main/examples/yumark_statistics/pcatools_profile.yu) uses 18 readings and changes only the vertical axis to compare two views of the same data.
 Find more projects in the [gallery](./gallery.md).

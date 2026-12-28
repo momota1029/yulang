@@ -19,7 +19,7 @@
 | or | `"yes" \| "y"` | どちらかの選択肢 |
 | as | `pat as name` | `pat` に合い、値全体も `name` に束縛 |
 
-```yulang
+```yuami
 case point:
     (0, 0) -> "origin"
     (x, 0) -> "on x axis"
@@ -39,7 +39,7 @@ case point:
 pattern の位置で、`red` のような**修飾なしの名前は、variant ではなく新しい束縛**になる。variant に合わせたいときは
 `color::red` と修飾するか、先に `use color::*` を書く。
 
-```yulang
+```yuami
 enum color = red | green | blue
 
 case c:
@@ -62,7 +62,7 @@ case c:
 
 ## 3b.3 record・list の細部　〔仮採用〕
 
-```yulang
+```yuami
 case config:
     { host: h = "localhost", port = 80 } -> h + ":" + port.show
 ```
@@ -79,13 +79,13 @@ case config:
 
 必須の意味の例（optional な入力に、default なしの field で照合する）:
 
-```yulang
+```yuami
 my read_port(config: {port?: int}): int = case config:
     {port: p} -> p          // port が無ければ miss して、次の arm へ
     _ -> 80
 ```
 
-```yulang
+```yuami
 my outer = 10
 case { x: 3, }:
     { x: outer, y: result = outer } -> result    // y が無いので、default の outer は x の束縛 3。結果は 3
@@ -108,7 +108,7 @@ case { x: 3, }:
 - `case` は網羅性を検査し、網羅していなければエラーになる（章3.7）。
 - **Rust と同じ**にする（確定, 2026-11-04）。特に **guard 付きの arm は網羅に数えない**。
 
-```yulang
+```yuami
 case n:
     x if x < 0 -> "negative"
     x if x >= 0 -> "non-negative"    // guard は網羅に数えないので、これだけではエラー
@@ -117,7 +117,7 @@ case n:
 - 「何を網羅とみなすか」の細部は Rust の規則に従う。
 - **polyvariant の payload が反駁可能でもよい**（確定, 2026-11-06）。同じ tag の複数の arm を合わせて payload 全体を覆えたら、その tag は丸ごと処理済みになる。guard 付きの arm は数えない。残余の型は、部分的な payload に細分化しない（章4.5、決定4）。網羅性の内部の計算と、残余の型は別である。
 
-```yulang
+```yuami
 case x:                 // x : :flag bool
     :flag true -> 1
     :flag false -> 0    // 二つで payload の bool 全体を覆う → :flag を処理済み
@@ -125,7 +125,7 @@ case x:                 // x : :flag bool
 
 - symbol / polyvariant の pattern を使った `case` は、`_` を書かなくても網羅できる。走査対象の型が、pattern に書いた tag だけの**閉じた型**になるため（確定, 2026-11-04）。
 
-```yulang
+```yuami
 my f x = case x:
     :ready -> 1
     :waiting -> 2
@@ -134,7 +134,7 @@ my f x = case x:
 
 ## 3b.5 `my` の分割代入　〔確定〕
 
-```yulang
+```yuami
 my (a, b) = (1, 2)
 my { x, y } = some_point
 my [first, ..rest] = some_list
@@ -142,7 +142,7 @@ my [first, ..rest] = some_list
 
 - **反駁可能な pattern はエラーにする**（Rust の `let` と同じ, 確定, 2026-11-04）。素材は「検査されない」と書いていたが、それは実装の穴として扱う。
 
-```yulang
+```yuami
 my (a, b) = (1, 2)       // 反駁不能: OK
 my (just x) = some_opt   // 反駁可能: エラー
 ```
@@ -157,7 +157,7 @@ my (just x) = some_opt   // 反駁可能: エラー
 
 - **or pattern は左の選択肢から照合し、最初に合った枝で確定する**（確定, 2026-11-06）。その枝の束縛で guard に一度だけ入り、guard が偽なら、右の選択肢を試し直さずに**次の arm** へ進む。`case` と `catch` では guard の内部で `junction` の継続を複数回再開できる（[§5.9](05-effects.md#L356)、2026-12-15 のユーザー決定）。
 
-```yulang
+```yuami
 case (1, 2):
     (x, _) | (_, x) if x == 2 -> x    // 左の枝が合い x = 1。guard は偽 → 次の arm へ。結果は 0
     _ -> 0
@@ -165,7 +165,7 @@ case (1, 2):
 - **or pattern の選択肢は、同じ名前の集合を束縛しなければならない**（Rust と同じ, 確定, 2026-11-04）。
   素材の実装は、違う名前を受け入れて実行時エラーになるが、それは実装の穴として扱う。
 
-```yulang
+```yuami
 x | y -> ...          // エラー: 選択肢で束縛する名前が違う
 (a, 0) | (0, a) -> a  // OK: どちらも a を束縛する
 ```
@@ -174,7 +174,7 @@ x | y -> ...          // エラー: 選択肢で束縛する名前が違う
 次の例では最初の腕の二つの選択肢がともに失敗した場合と、外側の構成子が
 異なった場合に、最後の腕へ進む。〔確定、2026-12-26 のユーザー決定〕
 
-```yulang
+```yuami
 my f x = case x:
     opt::just ((y, 0) | (0, y)) -> y
     _ -> 9
@@ -189,7 +189,7 @@ say (f(opt::just (0, 5)), f(opt::just (4, 0)), f(opt::just (3, 2)), f opt::nil)
 
 - **pattern の型注釈は、値の型を制約する**（確定, 2026-11-04）。素材の実装は注釈を無視するが、それは実装の穴として扱う。
 
-```yulang
+```yuami
 case 41:
     text: str -> "..."     // 型エラー: 41 は int
     _ -> "fallback"

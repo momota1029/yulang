@@ -2,14 +2,14 @@
 
 A **data frame** (`data_frame`) is a table with named, typed columns.
 Each column tracks which rows have missing values.
-[`std::stats::dataframe`](https://github.com/momota1029/yulang/blob/main/lib/std/stats/dataframe.yu) keeps a shop that sold zero units distinct from one that reported no figure.
+[`std::stats::dataframe`](https://github.com/momota1029/yuami/blob/main/lib/std/stats/dataframe.yu) keeps a shop that sold zero units distinct from one that reported no figure.
 
 ## Read typed CSV columns with `delimited_frame`
 
 Pass `delimited_frame` a separator, the column types in order from left to right, and the text including its header.
 Rows and columns start at index 0. The row count excludes the header.
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 
 my d = delimited_frame "," [str_type,int_type,bool_type]
@@ -47,7 +47,7 @@ See [reading a numeric column](./numeric.md) to select a single column by name.
 Multiply the quantity by the unit price only where both are known.
 Add the result as `total` and print orders over 10 as CSV.
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 
 my d = delimited_frame "," [str_type,int_type,int_type]
@@ -73,14 +73,14 @@ It skips the multiplication for `Cake` because the price is missing, leaving the
 Use `as_column` to name a series and `with_column` to return a new table that includes it.
 The new column replaces one of the same name or goes at the end.
 `format_delimited ","` returns a string with double quotes around each field and a final newline.
-The [order fulfillment example](https://github.com/momota1029/yulang/blob/main/examples/stats/derived_columns.yu) uses `coalesce` to apply the regular price only when the sale price is missing.
+The [order fulfillment example](https://github.com/momota1029/yuami/blob/main/examples/stats/derived_columns.yu) uses `coalesce` to apply the regular price only when the sale price is missing.
 
 ## Summarize sales by shop with `grouped` and `summary`
 
-The `grouped [0]` method from [`frame_groups`](https://github.com/momota1029/yulang/blob/main/lib/std/stats/frame_groups.yu) groups rows with the same value in the first column.
+The `grouped [0]` method from [`frame_groups`](https://github.com/momota1029/yuami/blob/main/lib/std/stats/frame_groups.yu) groups rows with the same value in the first column.
 Use `summary 1` to summarize the second column, then select the shop, observed count, missing count, and sum.
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 use std::stats::frame_groups::*
 
@@ -111,10 +111,10 @@ To summarize each consecutive run of rows for the same shop, replace `grouped [0
 
 ## Look up shop names by ID with `join_left`
 
-The `join_left` method from [`frame_join`](https://github.com/momota1029/yulang/blob/main/lib/std/stats/frame_join.yu) keeps every row on the left, even without a match on the right.
+The `join_left` method from [`frame_join`](https://github.com/momota1029/yuami/blob/main/lib/std/stats/frame_join.yu) keeps every row on the left, even without a match on the right.
 Use `[0] [1]` to match the first column on the left to the second on the right.
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 use std::stats::frame_join::*
 
@@ -150,7 +150,7 @@ Corresponding key columns must have the same type.
 A missing key never matches, even if the other key is also missing.
 With `join_left`, two entries for the same ID on the right produce two rows for each matching order.
 
-The [sales prediction example](https://github.com/momota1029/yulang/blob/main/examples/stats/dataframe.yu) uses `join_left` to add area names before summarizing sales by area.
+The [sales prediction example](https://github.com/momota1029/yuami/blob/main/examples/stats/dataframe.yu) uses `join_left` to add area names before summarizing sales by area.
 See [matching matrix labels by ID](./matrices.md) to align a matrix with another table.
 
 ## Fill gaps in temperature readings with `filled` and `interpolate_at`
@@ -158,7 +158,7 @@ See [matching matrix labels by ID](./matrices.md) to align a matrix with another
 The temperature was 12 degrees at minute 0 and 20 degrees at minute 4.
 Compare four ways to fill the gap at minute 1 using a constant, the previous reading, row spacing, and elapsed time.
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 
 my d = delimited_frame "," [int_type,float_type]
@@ -186,14 +186,14 @@ Both methods leave `nil` at minute 5 because there is no later reading.
 
 Pass `interpolate_at` a numeric series of times the same length as the readings.
 The program stops if any time is missing or fails to increase strictly.
-The [example with several sites](https://github.com/momota1029/yulang/blob/main/examples/stats/irregular_readings.yu) interpolates readings at their recorded times within each site.
+The [example with several sites](https://github.com/momota1029/yuami/blob/main/examples/stats/irregular_readings.yu) interpolates readings at their recorded times within each site.
 
 ## Reshape a table with `longer` and `wider`
 
-Use `longer` from [`frame_reshape`](https://github.com/momota1029/yulang/blob/main/lib/std/stats/frame_reshape.yu) to turn one column per weekday into two columns for the day and units sold.
+Use `longer` from [`frame_reshape`](https://github.com/momota1029/yuami/blob/main/lib/std/stats/frame_reshape.yu) to turn one column per weekday into two columns for the day and units sold.
 Build a table from equal-length columns with `dataframe`, keep the shop name through the change, then restore the weekday columns with `wider`.
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 use std::stats::frame_reshape::*
 

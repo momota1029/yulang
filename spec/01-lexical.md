@@ -15,7 +15,7 @@
 
 ## 1.2 コメント　〔仮採用〕
 
-```yulang
+```yuami
 // 行コメント（確定）
 /* block コメント（確定。入れ子にできる） */
 -- 行 doc（doc token）
@@ -30,7 +30,7 @@ block doc。中身は Yumark として読まれる
 
 通常の行コメントの綴りは `//`、block コメントは `/* ... */`（確定, 2026-11-04）。block コメントは入れ子にできる（確定, 2026-11-04。旧パーサも同じ）。`--` / `---` の doc コメントの付き先は次のとおり（確定, 2026-11-04）。
 
-```yulang
+```yuami
 -- ① 直前の行: 次の宣言の doc
 my f x = x
 
@@ -52,7 +52,7 @@ my h x =     -- ③ `=` の直後: この宣言の doc
 
 ブロックは、インデント（`:` で始める）と波括弧の両方で書ける。意味は同じ。
 
-```yulang
+```yuami
 if cond:
     a
 else:
@@ -65,7 +65,7 @@ if cond { a } else { b }
 - 字下げブロックでも `;` はそのブロック内の文を区切る。`my x = 1; my y = x` は同じブロックの二つの文である。`;` の後で改行しても、同じ字下げなら局所名を引き続き使える。字下げを浅くすると内側のブロックを抜ける。`,` は字下げブロックの文区切りにしない。〔確定、2026-12-19 のユーザー決定。構文木は [文列の設計](../notes/design/2026-08-20-yu-syntax-chasa-architecture.md) の `BlockStatementSeparator` を使う〕
 - **次の行の字下げが基準より深ければ、前の式の続き。同じか浅ければ、新しい文**（確定, 2026-11-04）。
 
-```yulang
+```yuami
 f x
     y         // 字下げが深い → 同じ式の続き。f x y（y は 3 つ目の引数）
 
@@ -86,7 +86,7 @@ xs
 
 見た目が似ていて、別の構文として読まれる。
 
-```yulang
+```yuami
 f(x)    // 呼び出し
 f (x)   // f を「グループ化された式 x」に裸 application
 f: x    // colon application（`:` の後ろ全体が引数）
@@ -95,7 +95,7 @@ f: x    // colon application（`:` の後ろ全体が引数）
 - `f x: body` は `f x (body)` に近い。`(f x:) body` ではない。
 - ML 風の引数の中では、dot の前の空白が効く。
 
-```yulang
+```yuami
 f xs.map      // f (xs.map)
 f xs .map     // (f xs).map
 ```
@@ -107,7 +107,7 @@ f xs .map     // (f xs).map
 演算子はパーサに固定されていない。`nullfix` / `prefix` / `infix` / `suffix` の宣言で作り、
 **その宣言を import したファイルだけ**が、その演算子を読める。
 
-```yulang
+```yuami
 pub prefix(not) 8.0.0 = std::bool::not
 pub infix (+) 5.0.0 5.0.1 = \x -> \y -> x.add y
 pub suffix (..) 8.0.0 = std::data::range::from_included
@@ -136,7 +136,7 @@ pub suffix (..) 8.0.0 = std::data::range::from_included
 `infix (name) like (other)` は、中置演算子 `other` の左右の結合力だけを `name` に使う。
 次の抜粋では、`returns` を `assert_eq` と同じ強さと向きで結合させる。
 
-```yulang
+```yuami
 my lazy infix (returns) like (assert_eq) = checks::returning key_err::wrap
 ```
 
@@ -155,7 +155,7 @@ my lazy infix (returns) like (assert_eq) = checks::returning key_err::wrap
 識別子として読める最長の綴りが、宣言した演算子の綴りと一致するときだけ、演算子として読める。
 より長い識別子が続くときは、その識別子全体を読む。
 
-```yulang
+```yuami
 nullfix (if) = n
 my x = if?    // if? は 1 つの識別子
 ```

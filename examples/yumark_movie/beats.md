@@ -26,9 +26,9 @@ write_movie(bpm=120, hosts=false, manuscript::get())
 [動画用の環境](README.md#最初の書き出し)を用意する。音ハメだけなら VOICEVOX と音声モデルは不要。専用の Python 環境を用意し、NumPy、Pillow、cairocffi を入れて YUMARK_MOVIE_PYTHON にその Python のパスを指定する。音楽は [インスト版の原稿](single.yu) から作れる。手元の整数 PCM WAV も使える。次の例はリポジトリのルートで実行する。
 
 ~~~sh
-target/debug/yulang movie examples/yumark_movie/single.yu --plan --score -o single.mp4
-target/debug/yulang movie examples/yumark_movie/beat.yu --music single.movie/score.wav -o beat.mp4
-target/debug/yulang movie examples/yumark_movie/kinetic.yu --music single.movie/score.wav -o kinetic.mp4
+target/debug/yuami movie examples/yumark_movie/single.yu --plan --score -o single.mp4
+target/debug/yuami movie examples/yumark_movie/beat.yu --music single.movie/score.wav -o beat.mp4
+target/debug/yuami movie examples/yumark_movie/kinetic.yu --music single.movie/score.wav -o kinetic.mp4
 ~~~
 
 beat.yu は音楽がなくても映像を確認できる。[16 秒の原稿](kinetic.yu)では二つの場面が音楽を参照する。曲の頭を遅らせるときは --delay 30 のようにミリ秒を指定する。--plan を加えると、画面を描く前に時刻表とミックスした音声を確認できる。

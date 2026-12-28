@@ -10,9 +10,9 @@
 
 `echo`には、手をたたいてから反響が戻るまでの時間をミリ秒（ms）で並べた。
 最初の4個がスタジオ、次の4個がホール、最後の4個が吹き抜けの記録である。
-`main.yu`に保存し、[`yulang run main.yu`](./cli.md)で実行する。
+`main.yu`に保存し、[`yuami run main.yu`](./cli.md)で実行する。
 
-```yulang
+```yuami
 my echo = [24,28,32,36, 45,47,53,55, 64,68,72,76]
 my mean i = (echo[i] + echo[i+1] + echo[i+2] + echo[i+3]) / 4.0
 for start in [0, 4, 8]:
@@ -59,7 +59,7 @@ for start in [0, 4, 8]:
 次の原稿を`rooms.yu`に保存するか、上のダウンロードを使う。
 左の`card`には平均を棒で描き、右の`chart`には12回の測定を点で描く。
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::slides::*
@@ -116,7 +116,7 @@ write_slides manuscript::get()
 `rooms.yu`を保存したディレクトリで次のコマンドを実行し、`rooms.pdf`を開く。
 
 ```sh
-yulang run rooms.yu -o rooms.pdf
+yuami run rooms.yu -o rooms.pdf
 ```
 
 ホールの`H1`から`H4`は横軸の中央付近にあり、縦軸ではほかの2部屋よりも上に集まる。
@@ -138,12 +138,12 @@ yulang run rooms.yu -o rooms.pdf
 `my chart`の行で`1 (just 2)`を`2 (just 1)`に替え、別名で書き出す。
 
 ```sh
-yulang run rooms.yu -o time.pdf
+yuami run rooms.yu -o time.pdf
 ```
 
 今度は午前と午後の囲み線がそれぞれ3部屋にまたがり、大きく重なる。
 変えたのは色と記号に使う列なので、各点の主成分の値も、軸に添えた割合も変わらない。
 この12回の記録では、時間帯よりも部屋で分けた方が点がまとまる。
 
-[3つの主成分を比べる作例](https://github.com/momota1029/yulang/blob/main/examples/yumark_statistics/pcatools_profile.yu)では、18回の測定を使い、縦軸だけを替えて同じ記録を比べる。
+[3つの主成分を比べる作例](https://github.com/momota1029/yuami/blob/main/examples/yumark_statistics/pcatools_profile.yu)では、18回の測定を使い、縦軸だけを替えて同じ記録を比べる。
 別の題材は[ギャラリー](./gallery.md)から選べる。

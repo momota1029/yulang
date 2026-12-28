@@ -12,10 +12,10 @@
 `0,4,7`は、そのドから半音いくつ分だけ高いかを表す。
 コンマで区切ると3音が同じマスに入り、一緒に鳴り始める。
 
-短い例は一つずつ`main.yu`に保存して、[`yulang run main.yu`](./cli.md)で実行しよう。
+短い例は一つずつ`main.yu`に保存して、[`yuami run main.yu`](./cli.md)で実行しよう。
 最初の二つの例では音を出さずに、音の長さや鳴る順序を調べる。
 
-```yulang
+```yuami
 use std::mark::score::*
 
 my chord = read_score(root=60, "0,4,7 - - .")
@@ -36,7 +36,7 @@ say: chord.events.map: \e -> (e.start, e.stop)
 同じ譜面を`track`に2回渡し、音色を替える。
 聴き比べるときに途中で音量設定が変わらないように、`gain`はどちらも35にそろえる。
 
-```yulang
+```yuami
 use std::mark::score::*
 use std::mark::performance::*
 
@@ -64,7 +64,7 @@ say: beats: parallel [a, b]
 ネイティブ版のCLIがあれば、音声出力のない環境でもWAVファイルを作れる。
 `write_audio`でテンポを毎分80拍に決め、`conduct`に二つの演奏をつないだ結果を渡す。
 
-```yulang-fragment
+```yuami-fragment
 use std::mark::score::*
 use std::mark::performance::*
 use std::mark::movie::*
@@ -79,7 +79,7 @@ conduct pair
 ```
 
 ```sh
-yulang wav chord.yu -o chord.wav
+yuami wav chord.yu -o chord.wav
 ```
 
 `chord.wav`を開いて、小さな音量から聴いてみよう。
@@ -91,7 +91,7 @@ yulang wav chord.yu -o chord.wav
 聴き比べられるように、最初の録音を残して別のファイルに書き出す。
 
 ```sh
-yulang wav chord.yu -o together.wav
+yuami wav chord.yu -o together.wav
 ```
 
 `together.wav`では二つの音が同時に立ち上がり、1.5秒で再生が終わる。

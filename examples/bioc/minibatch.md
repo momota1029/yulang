@@ -11,7 +11,7 @@
 例では 5 行から 4 行ずつ 5 回引く。初めから中心を指定したいときは
 `x.minibatch_kmeans_from seed steps size initial` に中心を行として渡す。
 
-```yulang
+```yuami
 use std::bioc::minibatch::*
 
 my x = [[1.0],[4.0],[6.0],[9.0],[10.0]]
@@ -73,7 +73,7 @@ say (last_fit.state.centers,last_fit.seed == fit.seed)
   距離の比較と初期化は尺度をそろえてから二乗する。実際の二乗和を返すときは倍精度の範囲が必要になる。
 
 [bluster](https://bioconductor.org/packages/release/bioc/manuals/bluster/man/bluster.pdf) の
-`MbkmeansParam` と同じ系列の手法である。実装では指定回数を実行し、初期化と乱数は Yulang の方式を使う。
+`MbkmeansParam` と同じ系列の手法である。実装では指定回数を実行し、初期化と乱数は Yuami の方式を使う。
 [比較器](../../tools/bioc/compare_minibatch.py)は同じ初期中心と各バッチを与え、
 [scikit-learn の partial_fit](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.MiniBatchKMeans.html)
 で中心の再配置を無効にした場合と照合する。

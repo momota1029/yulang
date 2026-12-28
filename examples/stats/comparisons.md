@@ -5,7 +5,7 @@
 [実行例](comparisons.yu)は独立な 3 群の平均を比較する。[通常のペアごとの検定](effects.md)と
 同じく、差は `first` 番の平均から `second` 番の平均を引いた値とする。添字は 0 始まり。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my groups = [[3,5,5,8],[7,7,12,15],[15,18,19,21]]
@@ -33,7 +33,7 @@ say (unequal.df, unequal.p_value)
 
 ### あらかじめ決めた平均の組合せ
 
-```yulang
+```yuami
 use std::stats::comparisons::*
 
 my groups = [[3,5,5,8],[7,7,12,15],[15,18,19,21]]
@@ -58,7 +58,7 @@ say: scheffe_contrast 0.95 weights groups
 
 ### スチューデント化範囲の分布
 
-```yulang
+```yuami
 use std::stats::comparisons::*
 
 my law = studentized_range 3 9

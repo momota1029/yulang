@@ -9,7 +9,7 @@
 
 ## 代表点を選ぶ　`std::stats::medoids`
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::medoids::*
 
@@ -45,7 +45,7 @@ say fit.distances
 座標の行列にはユークリッド距離を使う。`s` は [`Dissimilarity`](clustering.md) を満たす値である。
 次は縦横の道のりで、当初の 2 か所と入れ替えた後の 2 か所とを比べる。
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::distance::*
 use std::stats::medoids::*
@@ -78,7 +78,7 @@ say improved.medoids
 CLARA は小さな標本で PAM を実行し、その代表点までの距離を**全行**で評価する。
 次は 6 行から 4 行ずつ 6 回選び、平均距離が最小の試行を残す例である。
 
-```yulang
+```yuami
 use std::stats::medoids::*
 
 my x = [[0.0],[1.0],[2.0],[7.0],[8.0],[9.0]]

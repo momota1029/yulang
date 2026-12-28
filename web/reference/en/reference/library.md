@@ -8,7 +8,7 @@ Search the [declaration index](./index.md) by function name, file name such as `
 `say` and `each` are available without an import.
 Import a long name such as `std::text::str::split_once` with [`use`](./modules.md) to call the function by its short name.
 
-```yulang
+```yuami
 use std::text::str::split_once
 
 say: split_once "key=red=blue" "="
@@ -39,7 +39,7 @@ If two functions share a name, give one an alias with `use std::text::str::split
 Pass a section name and a key to `get` to retrieve the last value set for that key, wrapped in `just`.
 A missing key gives `nil`.
 
-```yulang
+```yuami
 my cfg = std::text::config::parse "mode=dev\n[server]\nport=8000\nport=9000"
 say: cfg.get "" "mode"
 say: cfg.get "server" "port"
@@ -61,9 +61,9 @@ Use [`to_int`](./errors.md) to convert a string to an integer.
 `fold_lines` takes a path, an initial value, and a function that receives the result so far and one line.
 Reading a file requires a runtime with file access.
 
-Run this example with the CLI from the repository root to count nonblank lines in the [sample configuration file](https://github.com/momota1029/yulang/blob/main/examples/config-file-text/sample.conf).
+Run this example with the CLI from the repository root to count nonblank lines in the [sample configuration file](https://github.com/momota1029/yuami/blob/main/examples/config-file-text/sample.conf).
 
-```yulang
+```yuami
 my path = std::text::path::of_bytes: std::text::str::to_bytes "examples/config-file-text/sample.conf"
 say: std::io::file::fold_lines path 0: \count line ->
     if line.trim == "": count else: count + 1
@@ -86,17 +86,17 @@ The source files and examples below show which files and build steps each task n
 | Task | Source files and examples |
 | --- | --- |
 | Command-line arguments and tests | [`args::get` and `mod test`](./cli.md) |
-| Files and log summaries | [Summarize logs with `fold_lines`](https://github.com/momota1029/yulang/blob/main/examples/config-file-text/log_stats.yu) |
-| HTTP, time, and tasks | [`std::io::http`](https://github.com/momota1029/yulang/blob/main/lib/std/io/http.yu), [`std::time`](https://github.com/momota1029/yulang/blob/main/lib/std/time.yu), [`std::control::task`](https://github.com/momota1029/yulang/blob/main/lib/std/control/task.yu) |
-| Statistics, missing data, and principal component analysis | [Statistical functions](https://github.com/momota1029/yulang/blob/main/examples/stats/README.md) and [annotated matrices](https://github.com/momota1029/yulang/blob/main/examples/bioc/README.md) (in Japanese) |
-| Typesetting, PDFs, and graphics in Yumark | [From manuscript to PDF](./documents.md), [Article manuscript](https://github.com/momota1029/yulang/blob/main/examples/yumark_article/main.yu), [graphics](https://github.com/momota1029/yulang/blob/main/examples/yumark_graphics/README.md), and [statistical plots](https://github.com/momota1029/yulang/blob/main/examples/yumark_statistics/README.md) (in Japanese) |
-| Games, input, and physics | [Drawing and input](./games.md) and [window examples](https://github.com/momota1029/yulang/blob/main/examples/window/README.md) (in Japanese) |
-| Music, WAV files, and playback | [Scores and performances](./music.md) and [a sample performance](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/band.yu) |
-| Video and MP4 files | [Scenes and timing](./video.md) and [Yumark videos](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/README.md) (in Japanese) |
+| Files and log summaries | [Summarize logs with `fold_lines`](https://github.com/momota1029/yuami/blob/main/examples/config-file-text/log_stats.yu) |
+| HTTP, time, and tasks | [`std::io::http`](https://github.com/momota1029/yuami/blob/main/lib/std/io/http.yu), [`std::time`](https://github.com/momota1029/yuami/blob/main/lib/std/time.yu), [`std::control::task`](https://github.com/momota1029/yuami/blob/main/lib/std/control/task.yu) |
+| Statistics, missing data, and principal component analysis | [Statistical functions](https://github.com/momota1029/yuami/blob/main/examples/stats/README.md) and [annotated matrices](https://github.com/momota1029/yuami/blob/main/examples/bioc/README.md) (in Japanese) |
+| Typesetting, PDFs, and graphics in Yumark | [From manuscript to PDF](./documents.md), [Article manuscript](https://github.com/momota1029/yuami/blob/main/examples/yumark_article/main.yu), [graphics](https://github.com/momota1029/yuami/blob/main/examples/yumark_graphics/README.md), and [statistical plots](https://github.com/momota1029/yuami/blob/main/examples/yumark_statistics/README.md) (in Japanese) |
+| Games, input, and physics | [Drawing and input](./games.md) and [window examples](https://github.com/momota1029/yuami/blob/main/examples/window/README.md) (in Japanese) |
+| Music, WAV files, and playback | [Scores and performances](./music.md) and [a sample performance](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/band.yu) |
+| Video and MP4 files | [Scenes and timing](./video.md) and [Yumark videos](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/README.md) (in Japanese) |
 
 ## Read the declaration index
 
-Lines beginning with `pub` in the search results show the opening of each declaration from [`lib/std`](https://github.com/momota1029/yulang/tree/main/lib/std).
+Lines beginning with `pub` in the search results show the opening of each declaration from [`lib/std`](https://github.com/momota1029/yuami/tree/main/lib/std).
 In `pub xs.map f`, the receiver is `xs`, the method is `map`, and the argument is `f`.
 If a declaration has a [documentation comment](./syntax.md), the index shows its English translation below the declaration when available.
 Otherwise it shows the original comment.

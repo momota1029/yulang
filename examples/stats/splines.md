@@ -5,7 +5,7 @@
 [曲線回帰の実行例](splines.yu)では、学習標本 `x` から作った `curve_basis` を
 新しい点でも使う。予測時に分位点を選び直すと別の列になり、学習時の係数を使えない。
 
-```yulang
+```yuami
 use std::stats::methods::*
 
 my x = [1,2,2,3,4,5,6,8,9,10]
@@ -28,7 +28,7 @@ say: fit.slope_interval 0.95 [1,4,8,12]
 節点を明示する。`bspline_weights degree breaks xs` では先頭列も含む全列を返す。
 各行の和が 1 になるので、切片を加える `lm` には `basis_rows basis xs` の方を渡す。
 
-```yulang
+```yuami
 use std::stats::splines::*
 use std::stats::features::*
 
@@ -51,7 +51,7 @@ say: reconstruct (basis_step b) [[2],[3],[11]]
 `predict_curve` とモデルの `predict` には点の列を渡す。`evaluate` と `slope` は 1 点を受け取る。
 `std::stats::methods` を読み込むと `CurveRegression` の同名メソッドも使える。
 
-```yulang
+```yuami
 use std::stats::splines::*
 
 my x = [0,1,2,3,4,5,6]

@@ -2,7 +2,7 @@
 
 ## 元の行に戻す　`std::stats::group`
 
-```yulang
+```yuami
 use std::stats::*
 use std::stats::methods::*
 use std::stats::series::*
@@ -32,7 +32,7 @@ say: g.transform cumsum
 
 ## 学習行で変換を決める　`std::stats::features`
 
-```yulang
+```yuami
 use std::stats::features::*
 use std::stats::methods::*
 
@@ -74,7 +74,7 @@ say: pipeline.inverse_transform scores
 `feature_map inputs outputs forward backward` には列数と 1 行の変換・復元を渡す。
 各段の入出力で幅と有限値を検査する。`backward` が逆写像になるかは変換の性質による。
 
-```yulang
+```yuami
 use std::stats::features::*
 use std::stats::methods::*
 

@@ -1,6 +1,6 @@
-# Yulang syntax and CST reference
+# Yuami syntax and CST reference
 
-This reference documents the accepted Yulang `syntax-v0` surface forms and
+This reference documents the accepted Yuami `syntax-v0` surface forms and
 their lossless, source-order Rowan CST. Start with the [syntax content model](conventions/syntax-content-model.md) to find what may appear in a source context, then use the linked construct page for that form's production.
 
 Accepted-valid content models are primary. The [CST conventions](conventions/index.md) section records source-order tree placement, notation, and the separate recovery reference. Recovery structure does not extend the accepted source grammar.

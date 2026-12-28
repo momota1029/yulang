@@ -5,7 +5,7 @@
 
 ## binding
 
-```yulang
+```yuami
 my x = 1
 our answer = 42
 pub exported = answer
@@ -15,7 +15,7 @@ pub exported = answer
 
 関数の引数は、binding の頭部に直接書ける。これは**カリー化された lambda の糖衣**。
 
-```yulang
+```yuami
 my add x y = x + y
 // 同じ意味:
 my add = \x -> \y -> x + y
@@ -25,7 +25,7 @@ my add = \x -> \y -> x + y
 
 ### 再帰と再束縛
 
-```yulang
+```yuami
 my fact n =
     if n == 0: 1
     else: n * fact (n - 1)     // 引数のある binding は、自分を呼べる
@@ -45,7 +45,7 @@ my a = a + 1                    // 右辺の a は 1 行目の a。結果は 2
 関数、lambda、literal のように評価が要らない binding は、書く順番に関係なく互いを参照できる(相互再帰もできる)。
 関数の適用を含む式のように評価が要る binding は、上から順に評価される。
 
-```yulang
+```yuami
 my even n = if n == 0: true else: odd (n - 1)     // odd は下にあるが参照できる
 my odd n = if n == 0: false else: even (n - 1)
 
@@ -59,7 +59,7 @@ my b = 2
 
 名前に dot を含む binding は、method の定義になる。
 
-```yulang
+```yuami
 our x.tap f = { f x; x }                   // どの型にも付く method
 our p.norm2 = p.x * p.x + p.y * p.y    // トップレベルに書いても method になる
 ```
@@ -77,7 +77,7 @@ our p.norm2 = p.x * p.x + p.y * p.y    // トップレベルに書いても meth
 
 `band` は、コードの塊の単位(Rust の crate に近い役割)。配布の単位(`realm`)とは別の概念。この章では、これ以上は扱わない。
 
-```yulang
+```yuami
 struct point:
     x: int
     y: int
@@ -92,7 +92,7 @@ with:
 
 ## `mod`
 
-```yulang
+```yuami
 mod geometry:
     pub origin = (0, 0)
 
@@ -101,7 +101,7 @@ geometry::origin
 
 inline の `mod` は、nested module を作る。module の中の名前は `::` で辿る。
 
-```yulang
+```yuami
 mod helper;        // 同階層の helper.yu(または helper/mod.yu)を子 module として読む
 pub mod helper;    // どちらの形にも可視性を付けられる
 ```
@@ -110,7 +110,7 @@ pub mod helper;    // どちらの形にも可視性を付けられる
 
 ### 子と親の見え方
 
-```yulang
+```yuami
 my secret = 1
 
 mod inner:
@@ -121,7 +121,7 @@ mod inner:
 
 ### test module
 
-```yulang
+```yuami
 mod test named:
     my passing = assert true
 
@@ -135,7 +135,7 @@ mod test:
 
 ## `use`
 
-```yulang
+```yuami
 use std::data::list::map
 use std::core::ops::{(+), (-)}
 use my_module::old_name as new_name
@@ -156,7 +156,7 @@ use noisy::* without debug
 
 `use` で入れた名前は、その module の中だけで効く。外から `a::map` のように辿ることはできない。外へ出すには、可視性を付ける。
 
-```yulang
+```yuami
 use std::data::list::map          // この module の中だけ
 our use std::data::list::map      // 同じ band の中へ再公開
 pub use std::data::list::map      // band の外へ再公開
@@ -164,7 +164,7 @@ pub use std::data::list::map      // band の外へ再公開
 
 ### 名前がぶつかったとき
 
-```yulang
+```yuami
 use std::data::list::*
 my map f xs = ...                 // glob の map より、自分の map が勝つ
 ```
@@ -189,14 +189,14 @@ my map f xs = ...                 // glob の map より、自分の map が勝�
 `struct`、`type ... with:`、`enum`、`act`、`error`、`role` は、**同名の companion module** を作る。
 body の中の `our` / `pub` は、そこへ入る。
 
-```yulang
+```yuami
 opt::just 1
 out::write "hi"
 ```
 
 同名の `mod` を自分で書くと、companion module に**合流**する。`with:` で足したものと同じ場所に入る。
 
-```yulang
+```yuami
 struct point { x: int, y: int }
 
 mod point:

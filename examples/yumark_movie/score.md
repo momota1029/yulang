@@ -12,13 +12,13 @@ perform_all(sound = "glass",canon 3 2: melody(root=62,[0,7,3,10,7,14,12,7]))
 ~~~
 
 ~~~sh
-yulang wav trio.yu -o trio.wav
+yuami wav trio.yu -o trio.wav
 ~~~
 
-`-o` を省くと原稿と同じ場所に `trio.wav` を作る。ネイティブ版の Yulang だけで
+`-o` を省くと原稿と同じ場所に `trio.wav` を作る。ネイティブ版の Yuami だけで
 48 kHz、16 ビット、ステレオの WAV を出力できる。Python、FFmpeg、組版用フォントは不要。
-ソースからビルドする場合は `cargo build --locked -p yu-core --features syntax --bin yulang` で
-`target/debug/yulang` ができる。
+ソースからビルドする場合は `cargo build --locked -p yu-core --features syntax --bin yuami` で
+`target/debug/yuami` ができる。
 
 `write_audio 120` でテンポを毎分 120 拍に決める。`perform`、`perform_all`、`play`、`drum`
 を並べると同時に鳴る。`hold 8` と書くと、その区間の先頭から 8 拍後に次の区間が始まる。
@@ -30,13 +30,13 @@ yulang wav trio.yu -o trio.wav
 `palette.yu` と `retune.yu` は、動画用に書いた原稿から曲だけを聴く例。
 
 ~~~sh
-yulang wav examples/yumark_movie/audio.yu -o audio.wav
-yulang wav examples/yumark_movie/palette.yu -o palette.wav
-yulang wav examples/yumark_movie/retune.yu -o retune.wav
+yuami wav examples/yumark_movie/audio.yu -o audio.wav
+yuami wav examples/yumark_movie/palette.yu -o palette.wav
+yuami wav examples/yumark_movie/retune.yu -o retune.wav
 ~~~
 
 動画原稿の `write_movie` は場面と尺をそのまま使う。打楽器のノイズは Rust 版で毎回同じ波形になり、
-動画版とは少し異なる。台詞、録音、外部音源を含む原稿は `yulang movie --score` で書き出す。
+動画版とは少し異なる。台詞、録音、外部音源を含む原稿は `yuami movie --score` で書き出す。
 現在の `wav` は曲全体をメモリ上で混ぜる。512 MiB の上限で、通常は約 23 分 18 秒、
 リバーブ用にもう一組のステレオ音声を持つときは約 11 分 39 秒まで扱える。
 
@@ -107,12 +107,12 @@ my answer = transcribe:
 全体を左から右へ動かしながらこだまと余韻を重ねる。末尾の `mod test` で音順、声部数、長さを検査する。
 
 ~~~sh
-yulang test examples/yumark_movie/sprout.yu
-yulang wav examples/yumark_movie/sprout.yu -o sprout.wav
-yulang test examples/yumark_movie/reply.yu
-yulang wav examples/yumark_movie/reply.yu -o reply.wav
-yulang run -o garden.pdf examples/yumark_movie/garden.yu
-yulang movie examples/yumark_movie/garden.yu --score -o garden.mp4
+yuami test examples/yumark_movie/sprout.yu
+yuami wav examples/yumark_movie/sprout.yu -o sprout.wav
+yuami test examples/yumark_movie/reply.yu
+yuami wav examples/yumark_movie/reply.yu -o reply.wav
+yuami run -o garden.pdf examples/yumark_movie/garden.yu
+yuami movie examples/yumark_movie/garden.yu --score -o garden.mp4
 ~~~
 
 ### 即興を自分の関数で採点する
@@ -177,10 +177,10 @@ perform(sound="tines",best_by close short)
 時計を使う `fresh_seed()` と `improvise` はネイティブ CLI で使える。
 
 ~~~sh
-yulang wav examples/yumark_movie/solo.yu -o solo.wav
-yulang play examples/yumark_movie/solo.yu -- 62
-yulang wav examples/yumark_movie/solo.yu -o saved.wav -- 62
-yulang movie examples/yumark_movie/improv.yu --score -o improv.mp4
+yuami wav examples/yumark_movie/solo.yu -o solo.wav
+yuami play examples/yumark_movie/solo.yu -- 62
+yuami wav examples/yumark_movie/solo.yu -o saved.wav -- 62
+yuami movie examples/yumark_movie/improv.yu --score -o improv.mp4
 ~~~
 
 ### 二人で交互に即興する
@@ -240,9 +240,9 @@ conduct: alternate piano marimba lines
 無音で返すなら `pause 2` のように休む長さを決める。往復するたびに返事の長さが変わってもよい。
 
 ~~~sh
-yulang play examples/yumark_movie/trade.yu
-yulang wav examples/yumark_movie/trade.yu -o trade.wav
-yulang movie examples/yumark_movie/dialogue.yu --score -o dialogue.mp4
+yuami play examples/yumark_movie/trade.yu
+yuami wav examples/yumark_movie/trade.yu -o trade.wav
+yuami movie examples/yumark_movie/dialogue.yu --score -o dialogue.mp4
 ~~~
 
 ### 伴奏との響きでテイクを選ぶ
@@ -311,8 +311,8 @@ conduct: sequence [perform_best major,perform_best minor]
 ~~~
 
 ~~~sh
-yulang wav examples/yumark_movie/duet.yu -o duet.wav
-yulang movie examples/yumark_movie/resonance.yu --score -o resonance.mp4
+yuami wav examples/yumark_movie/duet.yu -o duet.wav
+yuami movie examples/yumark_movie/resonance.yu --score -o resonance.mp4
 ~~~
 
 ### 旋律に伴奏を付ける
@@ -360,8 +360,8 @@ say chart.names
 候補にはコード名を一つ以上、各要素に一つずつ書く。`plan` を省くと全区間が `?` になる。
 
 ~~~sh
-yulang wav examples/yumark_movie/accompany.yu -o accompany.wav
-yulang movie examples/yumark_movie/answer.yu --score -o answer.mp4
+yuami wav examples/yumark_movie/accompany.yu -o accompany.wav
+yuami movie examples/yumark_movie/answer.yu --score -o answer.mp4
 ~~~
 
 ### こだまと余韻を重ねる
@@ -406,8 +406,8 @@ conduct song
 `voice` レコードを直接組み立てている原稿では、`level:1.0,send:0` をフィールドに加える。
 
 ~~~sh
-yulang wav examples/yumark_movie/rooms.yu -o rooms.wav
-yulang movie examples/yumark_movie/rooms.yu --score -o rooms.mp4
+yuami wav examples/yumark_movie/rooms.yu -o rooms.wav
+yuami movie examples/yumark_movie/rooms.yu --score -o rooms.mp4
 ~~~
 
 ## 演奏を組み立てて聴く
@@ -416,7 +416,7 @@ yulang movie examples/yumark_movie/rooms.yu --score -o rooms.mp4
 `morph 8 soft bright` の 8 を 2 に、最後の調を変えるなら `band c` を `band f` に書き換えて保存する。
 
 ~~~sh
-yulang play examples/yumark_movie/band.yu --watch
+yuami play examples/yumark_movie/band.yu --watch
 ~~~
 
 最初の再生が始まると、指定したファイルの内容が変わるたびにプログラムを再実行する。
@@ -424,7 +424,7 @@ yulang play examples/yumark_movie/band.yu --watch
 読み込んだ別ファイルだけを編集しても再実行されない。ファイル書き込みなどの副作用も毎回実行されるので、
 信頼できる原稿を使う。終了は Ctrl+C。`--watch` を省くと 1 回だけ再生する。
 
-スピーカーを使う CLI は `cargo build --locked -p yu-core --features playback --bin yulang` で作れる。
+スピーカーを使う CLI は `cargo build --locked -p yu-core --features playback --bin yuami` で作れる。
 Linux ではビルド時に ALSA 開発ファイルと pkg-config、再生時に既定の音声出力が必要。
 `window` 機能には `playback` が含まれる。WAV への書き出しは `syntax` だけのビルドでも使える。
 
@@ -504,15 +504,15 @@ my song = sequence [band,band]
 `ramp 拍数 始値 終値` は整数で指定し、拍に沿って直線的に変える。
 `curve 拍数 関数` は 0.0 から 1.0 までの進み具合を受け取って値を返す。
 上の式では 0 拍目、4 拍目、8 拍目の音量がそれぞれ 12、64、12 になる。
-Yulang が両端を含めて 1/8 拍ごとに関数を評価する。合成時には点の間も補間するので、伸ばした音にも使える。
+Yuami が両端を含めて 1/8 拍ごとに関数を評価する。合成時には点の間も補間するので、伸ばした音にも使える。
 
 どちらも拍数は正の整数。短い変化は終値を保ち、長い変化は区間の終わりで切れる。
 先頭の休符も拍数に含む。各指定は演奏に含まれる全声部の値を置き換える。
 声部の音量差を残したいときは、個別に `gain` をかけてから重ねる。
 
 ~~~sh
-yulang play examples/yumark_movie/breeze.yu --watch
-yulang wav examples/yumark_movie/breeze.yu -o breeze.wav
+yuami play examples/yumark_movie/breeze.yu --watch
+yuami wav examples/yumark_movie/breeze.yu -o breeze.wav
 ~~~
 
 ### 演奏に名前を付けて映像から呼ぶ
@@ -571,13 +571,13 @@ my wind = mark "風": pan sweep: gain swell: track(division=1,"pipe",held)
 大きさは 0〜200 で、100 のとき半径が `radius` ポイントになる。各回の先頭から曲線をたどり、テンポの変化にも従う。
 
 ~~~sh
-yulang movie examples/yumark_movie/labels.yu --score -o labels.mp4
-yulang wav examples/yumark_movie/labels.yu -o labels.wav
+yuami movie examples/yumark_movie/labels.yu --score -o labels.mp4
+yuami wav examples/yumark_movie/labels.yu -o labels.wav
 ~~~
 
 ### 曲をテストする
 
-[band.yu](band.yu) で `yulang test examples/yumark_movie/band.yu` を実行すると、音を鳴らさずに曲の長さと音高を検査できる。
+[band.yu](band.yu) で `yuami test examples/yumark_movie/band.yu` を実行すると、音を鳴らさずに曲の長さと音高を検査できる。
 
 ~~~text
 mod test:
@@ -617,7 +617,7 @@ write_movie(bpm=120,hosts=false,manuscript::get())
 ~~~
 
 ~~~sh
-target/debug/yulang movie examples/yumark_movie/score_view.yu --score -o score_view.mp4
+target/debug/yuami movie examples/yumark_movie/score_view.yu --score -o score_view.mp4
 ~~~
 
 まず `canon 3 2 theme` を `canon 3 1 theme` に変えてみよう。
@@ -648,9 +648,9 @@ target/debug/yulang movie examples/yumark_movie/score_view.yu --score -o score_v
 [6 秒の聴き比べ](third.yu)は声も外部の楽曲も使わない。[PAPER BEAT](paperbeat.yu)は二人が原稿の仕組みを紹介する 44 秒の動画。どちらも原稿中の音符から音を合成する。[書き出し環境の準備](README.md#最初の書き出し)を済ませ、リポジトリのルートで実行する。
 
 ~~~sh
-target/debug/yulang movie examples/yumark_movie/third.yu --score -o third.mp4
-target/debug/yulang movie examples/yumark_movie/mirror.yu --score -o mirror.mp4
-target/debug/yulang movie examples/yumark_movie/paperbeat.yu --score -o paperbeat.mp4
+target/debug/yuami movie examples/yumark_movie/third.yu --score -o third.mp4
+target/debug/yuami movie examples/yumark_movie/mirror.yu --score -o mirror.mp4
+target/debug/yuami movie examples/yumark_movie/paperbeat.yu --score -o paperbeat.mp4
 ~~~
 
 `--score` で書き出す `paperbeat.movie/score.wav` には、`play`、`drum`、`perform` の演奏が入る。`mix.wav` は台詞、効果音、外部の音楽も含む。両方とも 48 kHz、16 ビットのステレオ PCM で、音量の上限を別々に調整する。`--plan` と併用すると映像を圧縮せずに楽譜を試せる。台詞があれば尺を決めるために音声合成も行う。
@@ -675,8 +675,8 @@ my second = melody(root=62, reply)
 
 ## 図にも使える譜面の値
 
-[`std::mark::score`](../../lib/std/mark/score.yu) は Yulang だけで実行できる。次の原稿を
-`chord.yu` に保存し、`yulang run chord.yu` で試す。PDF、Python、音声モデルは不要。
+[`std::mark::score`](../../lib/std/mark/score.yu) は Yuami だけで実行できる。次の原稿を
+`chord.yu` に保存し、`yuami run chord.yu` で試す。PDF、Python、音声モデルは不要。
 
 ~~~text
 use std::mark::score::*

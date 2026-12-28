@@ -13,7 +13,7 @@
 幅が 0 なら指定した行数だけ空の行を返す。どちらの軸も範囲外はエラーになる。
 疎行列では列ごとに先頭の位置を一度探し、そこから下に向かって読む。
 
-```yulang
+```yuami
 use std::bioc::delayed::*
 use std::bioc::sparse::*
 my m = sparse_matrix 50000 3 [40000,40001] [1,2] [7.0,3.0]
@@ -26,7 +26,7 @@ say: m.matrix_region 40000 1 2 2
 読み出しと `delayed_map`、`delayed_zip` の変換には、同じ位置なら何度でも同じ値を返す純粋な関数を使う。
 集計途中の値を残したいときは `fold_col_blocks` や `fold_row_blocks` の状態として渡す。
 
-```yulang
+```yuami
 use std::bioc::delayed::*
 use std::bioc::sparse::*
 
@@ -60,7 +60,7 @@ say: b.row_ranks
 次の例では、開始位置と列和の組を保存する。最後のブロックに残った 1 列も同じ関数で扱える。
 `+` の結果はリストになる。添字で繰り返し使うときは、集計が済んでから `[.. $parts]` で配列にまとめる。
 
-```yulang
+```yuami
 use std::bioc::delayed::*
 use std::bioc::matrix::*
 struct summary {start:int, totals:list float}
@@ -87,7 +87,7 @@ say: indexed[2].totals
 `delayed_rbind a b` は同じ列数の行列を上下につなぐ。選ばれた側の値だけを読む。
 ID に従って順番を合わせる場合は[複数の測定と注釈](views.md)を使う。
 
-```yulang
+```yuami
 use std::bioc::delayed::*
 
 my a = delayed_rows [[1.0,2.0],[3.0,4.0]]
@@ -107,7 +107,7 @@ say: (a.delayed_cbind b).block [1] [0,2]
 に対応する `std::bioc::scaled` では、`scaled_matrix(m)` が標準化した遅延行列を返す。
 `fit_column_scale(m)` で変換だけを保存すると、同じ列が同じ順に並ぶ別のデータにも使える。
 
-```yulang
+```yuami
 use std::bioc::delayed::*
 use std::bioc::scaled::*
 use std::bioc::sparse::*
@@ -146,7 +146,7 @@ say: (params.restore_columns z).realize
 `Zv` と `Zᵀw` を繰り返し計算できる `matrix_operator` を返す。
 `ColumnProducts` を使えば `m.column_products t` とも書ける。行数は `op.rows`、列数は `op.cols`。
 
-```yulang
+```yuami
 use std::bioc::sparse::*
 use std::bioc::scaled::*
 use std::bioc::products::*

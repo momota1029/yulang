@@ -84,5 +84,5 @@ def cases(book):
     # The example names illustrative public origins. Check resolution on an empty machine.
     ch('use github.com/').reject(
         "no matching remote release for github.com/team/theme v1.9. "
-        "Use 'yulang fetch FILE' with network access to install dependencies",
+        "Use 'yuami fetch FILE' with network access to install dependencies",
         at='use github.com/team/theme/colors::palette as a v1.9')

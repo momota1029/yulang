@@ -26,7 +26,7 @@
 `std::bioc::stability` の `ClusterStability` は、分割を作る関数を引数に取る。
 次は、各点から近い何点を結ぶかを変えて[グラフを分割する](clusters.md)例である。
 
-```yulang
+```yuami
 use std::bioc::stability::*
 use std::bioc::graphs::*
 use std::bioc::communities::*
@@ -56,7 +56,7 @@ say s.counts
 
 ## 引き直す位置を自分で決める
 
-```yulang
+```yuami
 use std::bioc::stability::*
 use std::bioc::bluster::*
 use std::stats::*

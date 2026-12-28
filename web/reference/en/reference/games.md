@@ -1,7 +1,7 @@
 # Making games
 
-The `game` function in [`std::game`](https://github.com/momota1029/yulang/blob/main/lib/std/game.yu) reads input and draws one picture per frame.
-To control when to read input and show the picture, use `window` from [`std::window`](https://github.com/momota1029/yulang/blob/main/lib/std/window.yu).
+The `game` function in [`std::game`](https://github.com/momota1029/yuami/blob/main/lib/std/game.yu) reads input and draws one picture per frame.
+To control when to read input and show the picture, use `window` from [`std::window`](https://github.com/momota1029/yuami/blob/main/lib/std/window.yu).
 Hit detection and replay also work without opening a window.
 
 Tutorial · [Build a game about photographing an eclipse](./first-game.md).
@@ -13,10 +13,10 @@ Build the desktop [CLI](./cli.md) from the repository root.
 The `window` feature includes `syntax` for parsing, GPUI for the display, and `playback` for audio.
 
 ```sh
-cargo build --locked -p yu-core --features window --bin yulang
-target/debug/yulang examples/window/tap.yu
-target/debug/yulang examples/window/night_post.yu
-target/debug/yulang examples/window/chimes.yu
+cargo build --locked -p yu-core --features window --bin yuami
+target/debug/yuami examples/window/tap.yu
+target/debug/yuami examples/window/night_post.yu
+target/debug/yuami examples/window/chimes.yu
 ```
 
 Run one game at a time. Press Esc or close the window to quit.
@@ -27,10 +27,10 @@ Build dependencies on Ubuntu include `pkg-config`, `libfontconfig1-dev`, `libxcb
 
 ## Draw a circle at the click position with `game`
 
-Save this desktop example as `dot.yu` and run `target/debug/yulang dot.yu`.
+Save this desktop example as `dot.yu` and run `target/debug/yuami dot.yu`.
 A left click moves the circle to the click position and plays a short tone.
 
-```yulang-fragment
+```yuami-fragment
 use std::game::*
 
 my $dot = pt 320 180
@@ -64,10 +64,10 @@ Both discard the current picture but keep any state changes and sound requests m
 
 ## Test hits on a moving target with `inside_disk`
 
-[TAP](https://github.com/momota1029/yulang/blob/main/examples/window/tap.yu) checks `f.click` against the target's last displayed position before moving the target.
+[TAP](https://github.com/momota1029/yuami/blob/main/examples/window/tap.yu) checks `f.click` against the target's last displayed position before moving the target.
 This example tests a point inside a target of radius 5 and a point on its edge.
 
-```yulang
+```yuami
 use std::game::*
 
 my target = ball(pt 20 30,5,pt 0 0)
@@ -90,7 +90,7 @@ The simulation checks for overlap at the end of each step, so a fast ball can pa
 
 ## Rewind a flight in NIGHT POST
 
-In [NIGHT POST](https://github.com/momota1029/yulang/blob/main/examples/window/night_post.yu), press Space to start and use the up and down arrows to fly through five beacon gaps.
+In [NIGHT POST](https://github.com/momota1029/yuami/blob/main/examples/window/night_post.yu), press Space to start and use the up and down arrows to fly through five beacon gaps.
 Press P to pause or resume. Hold S to fly at quarter speed.
 Hold the left arrow to rewind and release it to take control again.
 Press R to replay the flight silently from the start of the recording.
@@ -99,7 +99,7 @@ The drawing function passed to `scenes` takes `(f,scene)` and returns the next s
 During flight, the game saves the plane's position and score in a `timeline` every 10 milliseconds.
 This example records just the height, rewinds, and changes course.
 
-```yulang
+```yuami
 use std::game::*
 
 my start = timeline 3 210
@@ -128,7 +128,7 @@ Drawing the plane and course inside `with_camera` and the score outside keeps th
 
 ## Preview paths without playing sounds in CHIMES
 
-In [CHIMES](https://github.com/momota1029/yulang/blob/main/examples/window/chimes.yu), click the board to drop a marble and try to light all five pins.
+In [CHIMES](https://github.com/momota1029/yuami/blob/main/examples/window/chimes.yu), click the board to drop a marble and try to light all five pins.
 Hold the pointer still to see a dashed blue line trace the next marble's path up to 1.2 seconds ahead.
 Click the strip below the gold line to keep that path on screen, then move to another column to compare the two paths.
 
@@ -140,7 +140,7 @@ The preview and the live game use the same `roll` function to compute collisions
 The preview uses `record_sounds` to capture sound requests and draws a white ring at the end of each interval that contains one.
 This example checks the return value and requested tone duration without an audio device.
 
-```yulang
+```yuami
 use std::window::*
 
 {
@@ -167,12 +167,12 @@ A CLI built with `--features syntax` can type-check games and run tests with sim
 Run these commands from the repository root.
 
 ```sh
-target/debug/yulang check examples/window/night_post.yu
-target/debug/yulang check examples/window/chimes.yu
-target/debug/yulang examples/window/replay.yu
-target/debug/yulang examples/window/futures.yu
+target/debug/yuami check examples/window/night_post.yu
+target/debug/yuami check examples/window/chimes.yu
+target/debug/yuami examples/window/replay.yu
+target/debug/yuami examples/window/futures.yu
 ```
 
-[`replay.yu`](https://github.com/momota1029/yulang/blob/main/examples/window/replay.yu) resumes the computation after `click()` twice, once on each side, and prints `[left, right]`.
-[`futures.yu`](https://github.com/momota1029/yulang/blob/main/examples/window/futures.yu) tries three shots from the same board, aiming left, right, then left.
+[`replay.yu`](https://github.com/momota1029/yuami/blob/main/examples/window/replay.yu) resumes the computation after `click()` twice, once on each side, and prints `[left, right]`.
+[`futures.yu`](https://github.com/momota1029/yuami/blob/main/examples/window/futures.yu) tries three shots from the same board, aiming left, right, then left.
 The first and third shots end at the same position with matching sound logs.

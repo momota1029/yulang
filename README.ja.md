@@ -1,10 +1,10 @@
-# Yulang
+# Yuami
 
-Yulang は型推論と代数的エフェクトを備えた関数型スクリプト言語です。
+Yuami は型推論と代数的エフェクトを備えた関数型スクリプト言語です。
 一度の集計から、論文のグラフとその結果を説明する一文を作れます。
 グラフを描くのと同じ[作図ライブラリ](lib/std/mark/drawing.yu)で、動画の一コマもゲームの画面も描けます。
 
-**[紙面で日照時間を選ぶ](https://yulang.momota.pw/sunlight/ja/)** · [Yulang を試す](https://yulang.momota.pw/) · [Yumark を試す](https://yulang.momota.pw/yumark/) · [ガイド](https://yulang.momota.pw/ja/guide/) · [リファレンス](https://yulang.momota.pw/ja/reference/) · [インストール](#インストール) · [English](README.md)
+**[紙面で日照時間を選ぶ](https://yulang.momota.pw/sunlight/ja/)** · [Yuami を試す](https://yulang.momota.pw/) · [Yumark を試す](https://yulang.momota.pw/yumark/) · [ガイド](https://yulang.momota.pw/ja/guide/) · [リファレンス](https://yulang.momota.pw/ja/reference/) · [インストール](#インストール) · [English](README.md)
 
 ## どちらの株が重い？
 
@@ -17,10 +17,10 @@ Yulang は型推論と代数的エフェクトを備えた関数型スクリプ�
 日照が 1 時間以上の株では両群の平均が等しくなり、2 時間以上に絞ると逆転します。
 棒グラフの上の一文も「A が 0.5 g 重い」から「B が 0.5 g 重い」に変わります。
 
-Yumark は Yulang で文書を書くためのマークアップ記法です。
+Yumark は Yuami で文書を書くためのマークアップ記法です。
 次の抜粋では、`summary` と `weights` が同じ集計結果 `data` を受け取り、それぞれ文章とグラフを作ります。
 
-```yulang
+```yuami
 \my data = sample cutoff;
 \my label = cutoff.show;
 日照 \label; 時間以上。\summary(data)。
@@ -56,7 +56,7 @@ Yumark は Yulang で文書を書くためのマークアップ記法です。
 
 [この例](examples/window/replay.yu)では、`aim` が `click()` を呼ぶのは一度だけです。
 
-```yulang
+```yuami
 use std::window::*
 use std::mark::drawing::*
 
@@ -82,10 +82,10 @@ say: try_both: aim()
 <details>
 <summary>探索を組み立て、推論された型を読む</summary>
 
-Yulang では、早期 return、ループ、可変な変数、例外、非決定的な探索までが、普通のエフェクトとして書かれています。
+Yuami では、早期 return、ループ、可変な変数、例外、非決定的な探索までが、普通のエフェクトとして書かれています。
 型は推論され、関数の型には、その関数が起こしうるエフェクトが現れます。
 
-```yulang
+```yuami
 {
     my a = each 1..15
     my b = each a..15
@@ -103,7 +103,7 @@ Yulang では、早期 return、ループ、可変な変数、例外、非決定
 
 エフェクトは自分でも宣言できます。次の例では、ハンドラが継続 `k` を 2 回呼ぶので、一度の実行で 8 通りの道筋をすべてたどります。
 
-```yulang
+```yuami
 act flip:
     our coin: () -> bool
 
@@ -123,7 +123,7 @@ say paths
 [111, 11, 101, 1, 110, 10, 100, 0]
 ```
 
-`yulang check --types` で推論された型を見られます。`all_paths` は `flip` を起こしうる計算を受け取り、残りのエフェクト `'r` だけを残します。
+`yuami check --types` で推論された型を見られます。`all_paths` は `flip` を起こしうる計算を受け取り、残りのエフェクト `'r` だけを残します。
 
 ```text
 all_paths: 'a [flip, 'r] -> ['r] list 'a
@@ -152,7 +152,7 @@ all_paths: 'a [flip, 'r] -> ['r] list 'a
 見本の `main.yu` の中身を次のコードに置き換えます。
 `...` の後が原稿です。数式の下に `\roses;` と書くと、そこに図が入ります。
 
-```yulang
+```yuami
 use std::mark::format::*
 use std::mark::article::*
 use std::mark::drawing::*
@@ -182,13 +182,13 @@ $$ r = cos(k theta) quad (k = 3, 4, 5) $$
 
 ## 現状
 
-これは **Yulang 0.2.0-preview** で、型推論と実行系を作り直したものです。
+これは **Yuami 0.2.0-preview** で、型推論と実行系を作り直したものです。
 この README の作例とコマンドは `main` のソースを対象にしています。配布版でまだ使えない機能があります。
 構文や型の表示は今後変わることがあります。
 
 - 言語仕様は [`spec/`](spec/) にあります。言語の意味はこれが正本で、Rust の実装はそれに従います。
 - 型推論の核は Lean で形式化しています（[`lean/`](lean/)）。核の一部についての健全性定理は証明済みです。言語全体を一つの定理で覆う証明はまだありません。
-- 前の実装（Yulang2）は tag [`yulang2-final`](https://github.com/momota1029/yulang/tree/yulang2-final) で終わっています。Yulang2 のリリースは `v0.1.0-alpha.*` です。
+- 前の実装（Yulang2）は tag [`yulang2-final`](https://github.com/momota1029/yuami/tree/yulang2-final) で終わっています。Yulang2 のリリースは `v0.1.0-alpha.*` です。
 
 ## インストール
 
@@ -202,14 +202,20 @@ Windows では PowerShell で次を実行します。
 irm https://yulang.momota.pw/install.ps1 | iex
 ```
 
-`yulang` が `~/.yulang/bin` に入り、このディレクトリが `PATH` に追加されます。
+新規インストールでは `~/.yuami/bin` を `PATH` に追加します。すでに `~/.yulang` がある場合は、その中の `bin` を使います。
+Yuami の旧名は Yulang です。`yuami` と `yulang` で同じコマンドを実行できます。
+`.yu` ファイル、`yulang.lock`、エディターの設定はそのまま使えます。
+Yumark のコードブロックには `yuami` と `yulang` のどちらも指定できます。
+旧版もインストーラーを通すと新しいコマンド名で起動できます。ヘルプやバージョンの表示は旧名のままです。
+この版のインストーラーと実行ファイルは `YUAMI_` で始まる環境変数を読みます。
+新名が未設定なら従来の `YULANG_` の設定を使います。旧版の実行ファイルには旧名で設定します。
 0.2.0-preview.2 以降は [Zed](https://github.com/momota1029/yulang-zed) などで使える
-[言語サーバー `yulang-lsp`](apps/yulang-lsp/README.md) も同時に入ります。
+[言語サーバー `yuami-lsp`](apps/yulang-lsp/README.md) も同時に入ります。
 更新後にエディターを再起動してください。
-ソースからビルドする[デバッグサーバー `yulang-dap`](apps/yulang-dap/README.md) では、行にブレークポイントを置いて変数の値を調べられます。
+ソースからビルドする[デバッグサーバー `yuami-dap`](apps/yulang-dap/README.md) では、行にブレークポイントを置いて変数の値を調べられます。
 [VS Code](apps/vscode/README.md) では、拡張の実行環境に合う VSIX をリリースページから選びます。
 Yumark の組版プレビュー、書体、PDF の書き出し機能が含まれます。
-Linux（x86_64）、macOS（Intel と Apple Silicon）、Windows 向けのアーカイブは [releases](https://github.com/momota1029/yulang/releases) にあります。
+Linux（x86_64）、macOS（Intel と Apple Silicon）、Windows 向けのアーカイブは [releases](https://github.com/momota1029/yuami/releases) にあります。
 削除は `scripts/uninstall.sh`（または `uninstall.ps1`）で行います。
 
 ## ビルド
@@ -218,8 +224,8 @@ Linux（x86_64）、macOS（Intel と Apple Silicon）、Windows 向けのアー
 
 ```sh
 cargo build --release --locked -p yu-core -p yumark-app --features yu-core/syntax,yu-core/pdf \
-    --bin yulang --bin yumark-app --example math_pdf
-./target/release/yulang run examples/window/replay.yu
+    --bin yuami --bin yumark-app --example math_pdf
+./target/release/yuami run examples/window/replay.yu
 ```
 
 クリックの例を実行すると、`[left, right]` と表示されます。
@@ -227,22 +233,22 @@ cargo build --release --locked -p yu-core -p yumark-app --features yu-core/synta
 
 ```sh
 src=examples/yumark_statistics/sunlight/main.yu
-./target/release/yulang test "$src"
-./target/release/yulang paper --strip-source "$src" sunlight.html \
+./target/release/yuami test "$src"
+./target/release/yuami paper --strip-source "$src" sunlight.html \
     "0 時間以上" "1 時間以上" "2 時間以上" "3 時間以上" "4 時間以上"
-./target/release/yulang -o sunlight.pdf "$src"
+./target/release/yuami -o sunlight.pdf "$src"
 ```
 
 ```text
-yulang [run] [-o PATH] [--print-roots] FILE   プログラムを実行する
-yulang repl [--depth N]                       対話モードを開く
-yulang check [--types] FILE                   型検査し、pub な束縛の型を表示する
-yulang test FILE                              ファイル内のテストを実行する
-yulang movie [OPTIONS] FILE                   Yumark 原稿から動画を作る
-yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] PAGE.html]
-yulang paper [--external-js] [--strip-source] [--lazy-data] ARTICLE.yu [[-o] PAGE.html]
-yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [-o] PAGE.html CHOICE ...
-yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] PAGE.html]
+yuami [run] [-o PATH] [--print-roots] FILE   プログラムを実行する
+yuami repl [--depth N]                       対話モードを開く
+yuami check [--types] FILE                   型検査し、pub な束縛の型を表示する
+yuami test FILE                              ファイル内のテストを実行する
+yuami movie [OPTIONS] FILE                   Yumark 原稿から動画を作る
+yuami web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] PAGE.html]
+yuami paper [--external-js] [--strip-source] [--lazy-data] ARTICLE.yu [[-o] PAGE.html]
+yuami paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [-o] PAGE.html CHOICE ...
+yuami paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] PAGE.html]
 ```
 
 `-` を渡すと標準入力から読み、`-e SOURCE` で一行のプログラムを実行します。
@@ -255,7 +261,7 @@ REPL に `twice 21` と入力して Enter を押すと、`42` が返ります。
 Shift+Enter で改行、↑ で履歴を呼び出せます。タブを切り替えても入力した定義は残ります。
 エディタの編集、実行例の変更、REPL の停止やリセットでセッションが消えます。
 
-端末で `yulang repl` か、引数なしの `yulang` を実行します。前の行で定義した関数を
+端末で `yuami repl` か、引数なしの `yuami` を実行します。前の行で定義した関数を
 次の行で呼び出せます。`:type` を付けると、式を実行せずに型を調べられます。
 
 ```text
@@ -285,28 +291,28 @@ yu> {
 
 入力のたびに Playground と同じ環境で、それまでのコードを含めて実行し直します。
 表示するのは新しい出力だけです。エラーがあれば、直前までのコードが残ります。
-ファイル操作や通信、時計の読み取りには `yulang run` を使います。
-引数なしの `yulang` にパイプで渡したプログラムは、従来どおり一つのスクリプトとして実行します。
+ファイル操作や通信、時計の読み取りには `yuami run` を使います。
+引数なしの `yuami` にパイプで渡したプログラムは、従来どおり一つのスクリプトとして実行します。
 
 ### HTML で公開する
 
-この版から作るアーカイブでは、`yulang` と同じ場所に `yumark-app` と `math_pdf` が入ります。
+この版から作るアーカイブでは、`yuami` と同じ場所に `yumark-app` と `math_pdf` が入ります。
 展開したディレクトリで、次のように同梱の見本を試せます。
 組版用の書体が手元にない場合は、紙面を作る例にフォント同梱版を使います。
 
 ```sh
-bin/yulang web --precompute share/yulang/examples/web/variance.yu -o sphere.html
-bin/yulang web share/yulang/examples/web/latency.yu -o log.html
+bin/yuami web --precompute share/yulang/examples/web/variance.yu -o sphere.html
+bin/yuami web share/yulang/examples/web/latency.yu -o log.html
 logs=share/yulang/examples/config-file-text
-bin/yulang run "$logs/errors.yu" -- "$logs/events.txt"
-bin/yulang run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > report.html
-YULANG_BIN="$PWD/bin/yulang" bash "$logs/latency/build.sh"
-bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
+bin/yuami run "$logs/errors.yu" -- "$logs/events.txt"
+bin/yuami run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > report.html
+YUAMI_BIN="$PWD/bin/yuami" bash "$logs/latency/build.sh"
+bin/yuami paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
     threshold.html "7 ms" "30 ms" "41 ms" "42 ms" "50 ms" "80 ms"
 article=share/yulang/examples/paper
-bin/yulang paper --strip-source "$article/projection.yu" -o projection.html
-bin/yulang paper --strip-source --input "分子=p.txt" --input "分母=q.txt" --preset 2,2 --preset 2,1 "$article/circle.yu" circle.html
-bin/yulang paper --strip-source --input "下限（ms）=limit.txt" --input "ログ=requests.txt" --preset 42 --preset 50 "$article/response.yu" response.html
+bin/yuami paper --strip-source "$article/projection.yu" -o projection.html
+bin/yuami paper --strip-source --input "分子=p.txt" --input "分母=q.txt" --preset 2,2 --preset 2,1 "$article/circle.yu" circle.html
+bin/yuami paper --strip-source --input "下限（ms）=limit.txt" --input "ログ=requests.txt" --preset 42 --preset 50 "$article/response.yu" response.html
 ```
 
 `errors.yu` は `~"{stamp = ..}|{level = ..}|{message = ..}"` でファイルを 1 行ずつ読み、
@@ -357,7 +363,7 @@ WebAssembly を実行できる環境が必要です。`--standalone` とは併�
 
 ### 保存したプログラムを繰り返し実行する
 
-`yulang run main.yu` は、モジュールを使うプログラムのうち、実行前に全体を検査して
+`yuami run main.yu` は、モジュールを使うプログラムのうち、実行前に全体を検査して
 レジスタ機械で実行できるものを対象に、検査済みの命令を保存します。
 同じ版の言語サーバーでファイルを開いたときや保存したときにも、記録を作れます。
 次の実行ではモジュールを再び探します。依存先を含むファイルの選択、本文、
@@ -365,7 +371,7 @@ WebAssembly を実行できる環境が必要です。`--standalone` とは併�
 
 保存済みのソース本文は暗号化せずに記録します。未保存の編集は書き出しません。
 記録の利用を止めるには、CLI とエディターを起動する前に環境変数
-`YULANG_CACHE=off` を設定します。通常のアンインストールでは記録を残します。
+`YUAMI_CACHE=off` を設定します。通常のアンインストールでは記録を残します。
 削除する場合はアンインストーラーに `--purge-cache`、PowerShell では `-PurgeCache` を
 指定します。旧版のキャッシュも削除されます。現在の記録だけを消すには、
 次のディレクトリを削除します。
@@ -380,33 +386,33 @@ WebAssembly を実行できる環境が必要です。`--standalone` とは併�
 `yulang` と `checked` は所有者だけがアクセスできるようにします。
 記録を利用できない場合は通常の検査を行います。
 原稿の組版、ファイルや時計などのホスト操作を含む命令、実行後にも検査を行う
-プログラムは対象外です。`yulang check` と `yulang test` は毎回検査します。
+プログラムは対象外です。`yuami check` と `yuami test` は毎回検査します。
 
 ### Yumark 原稿を PDF に組む
 
 ```sh
-yulang examples/yumark_article/main.yu
-yulang run examples/yumark_article/main.yu -o paper.pdf
+yuami examples/yumark_article/main.yu
+yuami run examples/yumark_article/main.yu -o paper.pdf
 ```
 
 `run` は省略できます。原稿が `write_article manuscript::get()` を実行すると、
 最初の例は原稿の隣に `main.pdf` を、次の例は作業ディレクトリに `paper.pdf` を作ります。
 `-o` は原稿に渡す出力先の候補です。通常のプログラムの標準出力や `--` 以降の引数は変わりません。
 
-TeX を入れずに PDF やスライドを出力するには、[リリース](https://github.com/momota1029/yulang/releases)から
-使用環境に合う `yulang-with-fonts` を選びます。展開したフォルダの `bin` と `share` は
+TeX を入れずに PDF やスライドを出力するには、[リリース](https://github.com/momota1029/yuami/releases)から
+使用環境に合う `yuami-with-fonts`（旧版では `yulang-with-fonts`）を選びます。展開したフォルダの `bin` と `share` は
 一緒に置いてください。VS Code のプレビューと同じ書体とライセンスが含まれています。
 小さい CLI アーカイブやインストールスクリプトを使う場合、書体は別途用意します。
 `latinmodern-math.otf`、`HaranoAjiMincho-Regular.otf`、
 `HaranoAjiGothic-Medium.otf` のあるディレクトリを `YUMARK_FONTS` に指定できます。
-未指定時は `bin/yulang` と同じインストール先の `share/yulang/fonts` を探し、
+未指定時は `bin/yuami` と同じインストール先の `share/yulang/fonts` を探し、
 見つからない書体を `kpsewhich` で探します。[検証手順](notes/verification/yumark-latin-modern.md)も参照してください。
 
 2 段組みの本文に全幅の図表を入れるには、[学術誌の作例](examples/yumark_journal/README.md)を参照してください。
 [LaTeX の作例](examples/yumark_latex/main.yu)では、編集できる原稿を書き出します。
 
 ```sh
-yulang examples/yumark_latex/main.yu -o paper.tex
+yuami examples/yumark_latex/main.yu -o paper.tex
 pdflatex -no-shell-escape paper.tex
 pdflatex -no-shell-escape paper.tex
 ```
@@ -423,7 +429,7 @@ pdflatex -no-shell-escape paper.tex
 | [`spec/`](spec/) | 言語仕様 |
 | [`lean/`](lean/) | 型推論の核の Lean による形式化 |
 | [`crates/yu-syntax`](crates/yu-syntax/)、[`crates/chasa-recover`](crates/chasa-recover/) | 構文解析 |
-| [`crates/yu-core`](crates/yu-core/) | 型推論、VM、標準の prelude、`yulang` CLI |
+| [`crates/yu-core`](crates/yu-core/) | 型推論、VM、標準の prelude、`yuami` CLI |
 | [`apps/yu-playground`](apps/yu-playground/) | playground 用の WebAssembly の入口 |
 | [`web/`](web/) | サイト（playground、ガイド、リファレンス） |
 | [`examples/`](examples/) | 例のプログラム |
@@ -432,6 +438,12 @@ pdflatex -no-shell-escape paper.tex
 | [`notes/`](notes/) | 設計文書と検証の記録 |
 
 開発は `main` で行い、サイトも `main` から作られます。
+
+## 名前の由来
+
+Yuami（湯浴み）は、作者のテディベア、Yukiyu のいちばんの楽しみにちなんだ名前です。
+
+Yukiyu は一度も水に入ったことがありません。
 
 ## ライセンス
 

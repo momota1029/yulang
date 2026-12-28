@@ -6,7 +6,7 @@
 
 ## 2.1 binding　〔カリー化は確定、他は仮採用〕
 
-```yulang
+```yuami
 my x = 1
 our answer = 42
 pub exported = answer
@@ -14,7 +14,7 @@ pub exported = answer
 
 関数の引数は binding の頭部に直接書ける。これは**カリー化された lambda の糖衣**である（確定, 2026-11-04）。関数は実際にカリー化される。
 
-```yulang
+```yuami
 my add x y = x + y
 // 同じ意味:
 my add = \x -> \y -> x + y
@@ -24,7 +24,7 @@ my add = \x -> \y -> x + y
   同じ scope で同名の `my` を再び書くのは許され、後のものが前のものを隠す。
   ただし `our` / `pub` の同名 binding を同じ module に 2 つ書くのはエラー（確定, 2026-11-04）。外から見える名前は 1 module に 1 つだけで、隠していけるのは `my` だけ。
 
-```yulang
+```yuami
 my fact n =
     if n == 0: 1
     else: n * fact (n - 1)     // 自己再帰
@@ -36,7 +36,7 @@ my a = a + 1                    // 右辺の a は 1 行目の a。結果は 2
 - **参照の順序**（確定, 2026-11-04。D2・D3 を E15 で改訂）: 値制限を受けない binding（関数、lambda、literal、constructor）は、書く順番に関係なく互いを参照できる（相互再帰もできる）。
   関数適用を含む式（`b + 1` や `f 1`）のように値制限を受ける binding は、上から順に評価される。値制限を受ける binding 同士は、上下を入れ替えるとエラーになる。
 
-```yulang
+```yuami
 my even n = if n == 0: true else: odd (n - 1)     // odd は下にあるが参照できる
 my odd n = if n == 0: false else: even (n - 1)
 
@@ -51,7 +51,7 @@ my f x = x
 - **判定は保守的に行う**（確定, 2026-11-05）。評価される位置（値制限を受ける binding の右辺や、module の文）に関数が現れたら、呼んでも、値として渡しても、その関数が呼ばれたとみなす。呼ばれたとみなした関数の本体が参照するものは、推移的に評価の依存として数える。
   実際には呼ばれないプログラムも拒否されることがある。`\y -> h y` のように lambda で包めば、評価される位置から外れる。
 
-```yulang
+```yuami
 my h x = x + late
 my k = map h [1, 2]        // エラー: h は map に渡される。呼ばれたとみなし、h が参照する late は k より下
 my late = compute 3
@@ -63,7 +63,7 @@ my k2 = \ys -> map h ys    // OK: lambda の中は、呼ばれるまで評価さ
   - 名前で決まる呼び出し（`h 1`）や関数を渡すこと（`map h xs`）は、その本体が読む束縛を推移的にたどって数える。
   - 名前で決まらない呼び出し（`fs[0]` の結果を呼ぶ、引数として受けた関数を呼ぶ、など）は、安全側に倒す。モジュール内の関数の本体（lambda を含む）から参照される computed な束縛を、**すべて読みうる**とみなす。
 
-```yulang
+```yuami
 my h x = x + late            // 関数本体が computed な late を参照
 my fs = [h]
 my k = (fs[0]) 1             // 名前で決まらない呼び出し: late を読みうる
@@ -75,7 +75,7 @@ my late = compute 3          // k より後に評価される → エラー
 - 値制限を受ける binding を下に置いて、上の関数から参照することも許される（確定, 2026-11-04）。判定の原則は「**副作用の順番が変わったらエラー**」。
   関数が呼ばれるのが、参照先の値制限を受ける binding が評価されたあとなら通り、評価される前に呼ばれるならエラーになる。
 
-```yulang
+```yuami
 my f x = x + base         // 関数。本体は呼ばれたときに評価される
 my base = compute 1       // 値制限を受ける（評価が要る）
 f 2                       // OK: base の評価のあとで呼ぶ
@@ -85,7 +85,7 @@ g 2                       // エラー: late より前に g が呼ばれる
 my late = compute 2
 ```
 
-```yulang
+```yuami
 my f x = x + base      // OK: base は literal
 my base = 10
 ```
@@ -97,7 +97,7 @@ my base = 10
   書ける場所は `with:` の中に限らない。module のトップレベル、`role` や `act` の中にも書ける（確定, 2026-11-04）。
   何も要求しない method（`.tap` のように、どの型にも付けられるもの）もこの形で書く。本体に複数の文を書くときは、block の中で `;` を文の区切りとして使える。〔確定、2026-12-01〕 出典: ユーザーの言語設計判断（2026-12-01）。
 
-```yulang
+```yuami
 our x.tap f = { f x; x }        // どの型にも付く method
 our p.norm2 = p.x * p.x + p.y * p.y    // トップレベルに書いても method になる
 ```
@@ -131,7 +131,7 @@ Rust の `let` に対応づけると次のとおり（確定, 2026-11-04）。
 | `our` | `pub(crate) let` | 同じ `band` の内側には見えて、外には出ない |
 | `pub` | `pub let` | `band` の外へ出る |
 
-```yulang
+```yuami
 struct point:
     x: int
     y: int
@@ -149,19 +149,19 @@ with:
 
 ## 2.3 `mod` と test module　〔test module は言語仕様と確定、他は仮採用〕
 
-```yulang
+```yuami
 mod geometry:
     pub origin = (0, 0)
 
 geometry::origin
 ```
 
-```yulang
+```yuami
 mod helper;        // 同階層の helper.yu（または helper/mod.yu）を子 module として読む
 pub mod helper;    // どちらの形にも可視性を付けられる
 ```
 
-```yulang
+```yuami
 mod test named:
     my twice x = x * 2
     my answer = 42 assert_eq twice 21
@@ -170,8 +170,8 @@ mod test:
     my anonymous = assert true
 ```
 
-- `mod test name:` は名前付き、`mod test:` は無名の test module を作る。通常の実行（`yulang run`）では飛ばされ、
-  テスト実行（`yulang test`）では module 内の値の束縛を test として実行する。test module は言語仕様の一部（確定）。
+- `mod test name:` は名前付き、`mod test:` は無名の test module を作る。通常の実行（`yuami run`）では飛ばされ、
+  テスト実行（`yuami test`）では module 内の値の束縛を test として実行する。test module は言語仕様の一部（確定）。
 - 引数を取る関数定義は補助関数として使い、件数に含めない。上の `named` では `answer` の 1 件だけを数える。
   区別は定義の左辺による。右辺がラムダである値の束縛も 1 件である。〔確定、2026-12-26〕出典はユーザーの設計判断。
 - inline の `mod` は nested module を作る。ファイル形式の `mod name;` は `name.yu` または `name/mod.yu` を子 module として読み込む（確定、2026-11-04）。
@@ -183,7 +183,7 @@ mod test:
 - module 内の path は `::` で辿る。
 - 子 module は字句的に親の内側にあるので、親の `my` の名前も参照できる（確定, 2026-11-04）。
 
-```yulang
+```yuami
 my secret = 1
 
 mod inner:
@@ -196,7 +196,7 @@ mod inner:
 
 ## 2.4 `use`　〔基本形と `local/` の版指定は確定〕
 
-```yulang
+```yuami
 use std::data::list::map
 use std::core::ops::{(+), (-)}
 use my_module::old_name as new_name
@@ -219,7 +219,7 @@ use noisy::* without debug
 - `use` で入れた名前は、その module の中だけで効く。外から `a::map` のように辿ることはできない（確定, 2026-11-04）。
   外へ出すには可視性を付ける。`our use path::name` は同じ band の内側へ、`pub use path::name` は band の外へ出す。
 
-```yulang
+```yuami
 use std::data::list::map          // この module の中だけ
 our use std::data::list::map      // 同じ band の中へ再公開
 pub use std::data::list::map      // band の外へ再公開
@@ -236,7 +236,7 @@ pub use std::data::list::map      // band の外へ再公開
 
 - 名前の衝突（確定, 2026-11-04）: glob（`use path::*`）で入れた名前と自分の定義がぶつかったら、自分の定義が勝つ。名前を指定した `use path::name` と自分の定義がぶつかったらエラー（`as` で別名にするか、片方を消す）。
 
-```yulang
+```yuami
 use std::data::list::*
 my map f xs = ...                 // glob の map より、自分の map が勝つ
 
@@ -266,14 +266,14 @@ my map f xs = ...                 // エラー: 名前指定の use と定義が
 `struct`、`type ... with:`、`enum`、`act`、`error`、`role` は、**同名の companion module** を作る。
 body の中の `our` / `pub` はそこへ入る。`enum` / `error` の variant と `act` の operation も companion の member になる。
 
-```yulang
+```yuami
 opt::just 1
 out::write "hi"
 ```
 
 同名の `mod` を自分で書いたら、companion module に**合流**する（確定, 2026-11-04）。`with:` で足したものと同じ場所に入り、後から外で足すこと（いわゆるモンキーパッチ）もできる。
 
-```yulang
+```yuami
 struct point { x: int, y: int }
 
 mod point:
@@ -293,7 +293,7 @@ prelude が `just` / `nil` / `ok` / `err` のような標準 variant を re-expo
 - `realm` — version を持つ解決空間。配布単位にあたる。
 - `band` — realm の中の import / build の島。コード塊の単位にあたる。Rust の crate に近い役割だが、配布の単位ではない。可視性の `our` は band 単位で効く。
 
-```yulang
+```yuami
 use realm/helper::answer                      // current realm の別 band
 use local/theme/colors::palette v1.0.0        // install 済みの realm
 use band::inner::value                        // current band の root から
@@ -317,7 +317,7 @@ use band::inner::value                        // current band の root から
 エラーとする。同じ版の同じ band を複数の経路で参照しても初期化は一度である。
 
 **手元のライブラリの登録〔確定、同上〕**
-`yulang realm install PATH [--version VERSION]` は、指定したディレクトリの
+`yuami realm install PATH [--version VERSION]` は、指定したディレクトリの
 `realm.toml` にある `[realm]` の `name` と `version` を使って配布用のスナップショットを作る。
 版は `--version` でも指定できる。両方の指定が異なる場合、または両方を省いた場合は
 エラーとする。依存先はソースの `use` で指定し、`[dependencies]` は認めない。
@@ -328,8 +328,10 @@ name = "theme"
 version = "1.9.12"
 ```
 
-登録先は `$YULANG_LIB_DIR/realms/local/<名前>/<版>/` である。`YULANG_LIB_DIR` を省くと
-通常はホームディレクトリの `.yulang/lib` を使う。`local/` と `::` の間では、末尾に
+登録先は `$YUAMI_LIB_DIR/realms/local/<名前>/<版>/` である。旧名の `YULANG_LIB_DIR` も使える。
+指定がない場合はホームディレクトリの `.yuami/lib` を使う。既存の `.yulang` がある場合は
+`.yulang/lib` を引き続き使う（2026-12-28 の改名に伴う CLI の移行。実装は
+[manifest.rs](../crates/yu-core/src/effect/nominal/syntax/realm/manifest.rs)）。`local/` と `::` の間では、末尾に
 band のパスを残す範囲で最長の登録名を選ぶ。出典は設計者の回答および Y2 固定版
 `a58eefc31:spec/2026-06-26-local-realm-band.md`、同版の `crates/yulang/src/stdlib.rs`。
 [名前解決と核の範囲](../notes/design/2026-12-26-local-realms.md)も参照。
@@ -360,18 +362,18 @@ realm について、`use` の末尾の指定に従ってインストール済�
 指定範囲、版番号の比較、安定版の優先は設計者の回答による。
 
 **依存する版の固定〔確定、2026-12-26、設計者の回答〕**　プロジェクトのルートに
-`yulang.lock` を一つ置き、`yulang run` で実行を始めるファイルごとに、直接・間接に
+`yulang.lock` を一つ置き、`yuami run` で実行を始めるファイルごとに、直接・間接に
 読み込むライブラリの解決済みの版とソースのハッシュを記録できる。
 記録はプロジェクトのルートからの相対パスで区別する。
 一つのファイルの記録を更新しても、ほかのファイルの記録は変わらない。
 
-通常の `yulang run` は、実行を始めるファイルの記録を自動で適用する。
+通常の `yuami run` は、実行を始めるファイルの記録を自動で適用する。
 `yulang.lock` がない場合と、そのファイルに対応する記録がない場合には、
 上の規則で版を選ぶ。`--lock` を付けない通常実行は、正常終了しても記録を新規作成しない。
 
 **固定したソースの照合〔確定、2026-12-26、設計者の回答〕**　直接・間接の依存先を
 固定するときは、解決した版とそのソースのハッシュを対にして記録する。
-`yulang run` で記録を適用するときは、プログラムの実行前に、引き続き必要な
+`yuami run` で記録を適用するときは、プログラムの実行前に、引き続き必要な
 各依存先のソースのハッシュを記録と照合する。版番号が同じでもハッシュが異なる
 場合はエラーとし、初期化も原稿の実行も行わず、`yulang.lock` を変更しない。
 
@@ -389,19 +391,19 @@ realm について、`use` の末尾の指定に従ってインストール済�
 **初めて固定する操作〔確定、2026-12-26、設計者の回答〕**　まだ記録のない
 `paper.yu` を固定するには、次のどちらかを使う。
 
-- `yulang lock paper.yu` は依存先の解決と型検査が成功したら、原稿を実行せずに
+- `yuami lock paper.yu` は依存先の解決と型検査が成功したら、原稿を実行せずに
   解決した版を記録する。原稿の初期化や出力は行わない。
-- `yulang run --lock paper.yu` は解決と型検査の後、原稿を一度実行する。
+- `yuami run --lock paper.yu` は解決と型検査の後、原稿を一度実行する。
   プログラムが正常に終了した後に限り、その実行に使った版を記録する。
 
 どちらも解決や型検査に失敗した場合は記録を作らない。`run --lock` で未捕捉の例外や
 中断によって実行が終わった場合も記録を作らない。ほかの原稿の記録は保持する。
 
 **固定した版の明示的な更新〔確定、2026-12-26、設計者の回答〕**　依存先と版指定が
-変わっていない原稿に対して `yulang lock paper.yu` を繰り返しても、固定した版を維持する。
+変わっていない原稿に対して `yuami lock paper.yu` を繰り返しても、固定した版を維持する。
 新しい版をインストールしただけでは、記録した版は変わらない。
 
-`yulang lock --update paper.yu` は、対象の原稿が直接・間接に読み込むすべての
+`yuami lock --update paper.yu` は、対象の原稿が直接・間接に読み込むすべての
 依存先について、各 `use` の指定範囲内で上の版選択規則を適用し直す。
 完全な版番号で指定したライブラリ自体はその版を使う。その内部の `use` も
 それぞれの版指定に従って更新の対象となる。
@@ -438,10 +440,10 @@ realm について、`use` の末尾の指定に従ってインストール済�
 空の記録がある原稿は引き続き固定の対象である。後から依存先を追加した場合、
 正常終了後にその版を記録する。原稿の記録自体がない場合にはこの自動更新は行わない。
 
-`yulang run` は、プログラムが正常に終了した後に限り、依存先の追加、版の変更、
+`yuami run` は、プログラムが正常に終了した後に限り、依存先の追加、版の変更、
 不要になった依存先の項目の削除をまとめて保存する。依存先の解決や型検査の失敗、
 未捕捉の例外、中断による終了では変更前の記録を保つ。型検査だけを行う
-`yulang check` でも記録は更新しない。
+`yuami check` でも記録は更新しない。
 
 **実行後の保存失敗〔確定、2026-12-26、設計者の回答〕**　プログラムが正常に
 終了した後で `yulang.lock` の更新に失敗した場合、CLI はプログラムの実行が
@@ -458,7 +460,7 @@ realm について、`use` の末尾の指定に従ってインストール済�
 記録に従う。たとえば `paper.yu` と `trial.yu` がともに `shared.yu` を読み、
 `shared.yu` に `use local/theme/colors::palette v1.9` があるとする。
 `1.9.12` と `1.9.13` があり、`paper.yu` だけに `1.9.12` を固定すると、
-`yulang run paper.yu` は `1.9.12` を、`yulang run trial.yu` は `1.9.13` を使う。
+`yuami run paper.yu` は `1.9.12` を、`yuami run trial.yu` は `1.9.13` を使う。
 
 出典は設計者の回答。依存関係の記録については Y2 固定版 `a58eefc31` の
 `notes/design/source-realm-band-plan.md` を参照した。
@@ -468,7 +470,7 @@ realm について、`use` の末尾の指定に従ってインストール済�
 別名は版指定の前に書く。次の例では `old_palette` が `1.9.0` の `palette`、
 `new_palette` が `1.10.0` の `palette` を指す。
 
-```yulang
+```yuami
 use local/theme/colors::palette as old_palette v1.9.0
 use local/theme/colors::palette as new_palette v1.10.0
 ```
@@ -497,7 +499,7 @@ use local/theme/colors::palette as new_palette v1.10.0
 ライブラリを指す。最後の `/` の後には外部へ公開する band の名前を一つ書く。
 `::` の後は §2.4 の公開名、グループ、`*` の規則に従う。
 
-```yulang
+```yuami
 use github.com/team/theme/colors::palette as a v1.9
 use packages.example.org/theme/tools/colors::palette as b v1.9
 say a
@@ -551,7 +553,7 @@ say b
 ロックには配布元、版、取得方式、内容のハッシュを残し、Git ではコミットも記録する。
 復元には記録済みの方式を使う。同じ版を別の内容に差し替えることはできない。
 
-* 静的サイト用には `yulang realm pack PATH --out DIR` で、`DIR/yulang.json` と
+* 静的サイト用には `yuami realm pack PATH --out DIR` で、`DIR/yulang.json` と
   `DIR/1.9.12.json` のような版ごとのファイルを作る。いずれも UTF-8 の JSON とする。
   版ごとのファイルにソースとメタデータを収める。新しい版を一覧に加えることができ、
   既存の版の上書きは拒否する。
@@ -567,9 +569,11 @@ say b
 新しい候補を調べるときに同じ版が別のコミットを指していれば、差し替えを拒否する。
 
 **通信の範囲〔確定、同上〕**　接続先は既定では公開アドレスの HTTPS とする。
-LAN やループバックの利用は `YULANG_PRIVATE_HOSTS` で利用者が指定したホスト名と
-ポートの組に限る。資格情報と自動転送を使わない。`YULANG_OFFLINE=1` を設定すると、
+LAN やループバックの利用は `YUAMI_PRIVATE_HOSTS` で利用者が指定したホスト名と
+ポートの組に限る。資格情報と自動転送を使わない。`YUAMI_OFFLINE=1` を設定すると、
 依存先の解決で通信しない。プログラムの実行中の入出力については §8 に従う。
 
+2026-12-28 の改名後も旧名の `YULANG_PRIVATE_HOSTS`、`YULANG_OFFLINE` は
+対応する新名が未設定のときに使える。
 本節の取得、配布、保存、通信に関する出典は 2026-12-26 の設計者の回答。
 [配布と更新の例](../examples/realm-band-cache/remote.md) を参照。

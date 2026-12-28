@@ -61,9 +61,9 @@ def verify(binary, write_yu=None):
         )
         if result.stdout.splitlines() != ["3.0", "2.0"]:
             raise AssertionError(f"{filename}: {result.stdout}")
-    snippets = re.findall(r"```yulang\n(.*?)```", guide, re.DOTALL)
+    snippets = re.findall(r"```(?:yuami|yulang)\n(.*?)```", guide, re.DOTALL)
     if not snippets:
-        raise AssertionError("no Yulang examples")
+        raise AssertionError("no Yuami examples")
     for index, snippet in enumerate(snippets, 1):
         if write_yu is not None:
             (write_yu / f"stats_guide_{index:03}.yu").write_text(snippet, encoding="utf-8")

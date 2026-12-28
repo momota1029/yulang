@@ -566,7 +566,7 @@ sourceのimport構文・access規則の解析は入力に残る。別のsource i
 
 `accepted_no_unresolved` と `accepted_export_independent` は、成功した公開interfaceの閉性と、入力割当ての任意の全域拡張に対する意味の独立性を保つ。`accepted_with_more_impls` は、可視implを増やしたとき、同じclosed interfaceのまま成功するか、具体goalの曖昧さになることを示す。別の弱型を選び直すことはない。既知型に対するimpl追加で曖昧さが起こり得るという章6.2の規則はそのまま保つ。
 
-旧 `EOFRoleInference` は参考実装として残すが、現在の核をまとめる `Yulang` からはimportしない。独立した実験として公理監査には含める。そのground anchorからのcompletionは現行言語の推論入口へ接続しない。sourceからの残留制約の漏れない収集、ambient/generalizedの分類、通常型推論そのもの、source診断の位置と文言は上流の義務として残る。
+旧 `EOFRoleInference` は参考実装として残すが、現在の核をまとめる `Yuami` からはimportしない。独立した実験として公理監査には含める。そのground anchorからのcompletionは現行言語の推論入口へ接続しない。sourceからの残留制約の漏れない収集、ambient/generalizedの分類、通常型推論そのもの、source診断の位置と文言は上流の義務として残る。
 
 ## 10.15 整数重みの完全な判定と自動guard検査
 
@@ -980,7 +980,7 @@ SourceInstance model (compileSource e) C ↔ Typing model [] e C
 
 この時点の確認点は、一般の `R ≤ S ≤ {}` から `record(l,A,R) ≤ record(l,A,S)` を採用するか、というものだった。決定39は要求側 `S` がrigidな場合に限定する回答であり、その規則の証明状況を10.28に記す。`S = {}` に対応するhead/幅を再決定する問いではない。unionの分配等式やbottomでのstrictnessも、この回答だけで決まったものとしない。
 
-`SemanticRecordVarianceBoundary.local_laws_without_tail_covariance` は、同値置換・proper record・head/幅・既知field存在・同じfieldの冪等性・異なるfieldの交換という明示した局所法則を満たしながら、一般tail共変性を満たさない有限のfield存在代数の存在を証明する。具体例は `R = ↑{y}`、`S = ↑{y} ∪ ↑{z}` に同じ `x` を加えるもの。payloadの型・実行・inhabited性の保存は含まないため、**Yulang全仕様からの独立性やsourceプログラムの型付け不能を示す反例ではない。**
+`SemanticRecordVarianceBoundary.local_laws_without_tail_covariance` は、同値置換・proper record・head/幅・既知field存在・同じfieldの冪等性・異なるfieldの交換という明示した局所法則を満たしながら、一般tail共変性を満たさない有限のfield存在代数の存在を証明する。具体例は `R = ↑{y}`、`S = ↑{y} ∪ ↑{z}` に同じ `x` を加えるもの。payloadの型・実行・inhabited性の保存は含まないため、**Yuami全仕様からの独立性やsourceプログラムの型付け不能を示す反例ではない。**
 
 **この段階からの残る義務:** head/幅を満たす決定39の限定規則とchecker/cutは10.28で更新する。独立な正則再帰値型モデルとcoalescingへの接続、新しいgraphの実際の制約求解、record構築を含む全coreの自由parameter scheme・全instance主型性・拒否完全性は引き続き残る。`SourcePrincipalInference` について、`RecordFree`を超える全構文の無条件support保証はまだ示していない。effectのoperation/handler/保護/解除、再帰SCCと全注釈多相再帰、注釈の公開値型と一般化直前のeffect検査、role/cast/EOFは既存の個別定理のままで、この入口との統合は未完。表示の標準形・`as`の最終表示・一般の禁止点付きgraph到達は今回の変更に含めない。
 
@@ -1033,7 +1033,7 @@ record(l,A,R) ≤ record(l,B,S) ↔ A ≃ B ∧ R ≃ S
 
 を示す。したがって、この場合の比較では内側の隠れたfieldも区別される。具体的に `R = never` と `R = {y:int} | {z:str}` について、`record(x,A,record(x,B,R))` と `record(x,A,R)` はともに `{}` の部分型だが、どちらも他方の部分型でない。unionについては構文的にnonrigidというだけでなく、properな同値代表元が存在しないことまで証明した。これは参照関係の境界であり、sourceプログラムの拒否や一般solverの不可能性ではない。任意opaque型でhidden fieldを同一視する法則を、この証明から追加しない。
 
-前回の局所field存在代数について、`RigidRecordVarianceBoundary.local_laws_rigid_covariant` は任意の `LocalRecordLaws` を満たす操作がprincipalな要求tailへの共変性を持つことを示す。旧反例の右辺unionはnonprincipalである。したがって前回の具体例は決定39の反例ではない。この確認も、payload・実行を含むYulang全体の意味モデルを構成したという主張ではない。
+前回の局所field存在代数について、`RigidRecordVarianceBoundary.local_laws_rigid_covariant` は任意の `LocalRecordLaws` を満たす操作がprincipalな要求tailへの共変性を持つことを示す。旧反例の右辺unionはnonprincipalである。したがって前回の具体例は決定39の反例ではない。この確認も、payload・実行を含むYuami全体の意味モデルを構成したという主張ではない。
 
 `RigidRecordSourceBoundary` はこのunion-tailの境界を元の式へ接続する。異なるlabelを `x=0,y=1,z=2` とし、核ASTを
 

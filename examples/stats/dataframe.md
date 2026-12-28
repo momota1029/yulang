@@ -10,7 +10,7 @@
 ファイルを使うときは [CLI からパスを受け取る例](airquality.yu)と同じように `path` を作り、
 `delimited_frame "," schema: std::io::file::read_text path` と書く。入力全体をメモリに読み込む。
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 use std::stats::*
 
@@ -65,7 +65,7 @@ say: mean price.observed
 特価があればそれを使い、欠損のときだけ通常価格を使う。単価が 0 の行でも、数量が分かれば
 金額は 0 になる。数量が欠けた行では、掛け算も後の判定も行わない。
 
-```yulang
+```yuami
 use std::stats::dataframe::{dataframe, opt_int_column, int_column, map_bool, map_str}
 
 my qty = opt_int_column "qty" [just 3,just 2,nil]
@@ -89,7 +89,7 @@ say: label.options
 この例では `lag` に `prior` という別名を付ける。次の値が今より小さいかを調べるには、
 `lead` で取り出した値を `zip_bool` で今の値と比べる。
 
-```yulang
+```yuami
 use std::stats::dataframe::{dataframe, opt_int_column, lag as prior, zip_bool}
 
 my d = dataframe [opt_int_column "count" [just 10,nil,just 15,just 12,just 12]]
@@ -135,7 +135,7 @@ say: falls.options
 入力順に、現在の行を含めて計算する。欠損行では計算を進めず、結果も欠損にする。
 観測件数だけは欠損行でも分かるので、直前の件数を返す。まだ観測がなければ 0 になる。
 
-```yulang
+```yuami
 use std::stats::dataframe::{dataframe, opt_int_column, running_mean}
 
 my d = dataframe [opt_int_column "change" [just 3,nil,just 5,just -2]]
@@ -174,7 +174,7 @@ say: balance.options
 前のラベルを少しの間だけ使うなら `carry_forward_limit`、両端の観測から途中の値を推定するなら
 `interpolate_rows` または `interpolate_at` を使う。どの関数も元の列を保ち、同じ行数、同じ行順で結果を返す。
 
-```yulang
+```yuami
 use std::stats::dataframe::{dataframe, int_column, opt_int_column, carry_forward_limit}
 
 my d = dataframe [int_column "minute" [0,1,2,5,7,8],
@@ -236,7 +236,7 @@ say: (x.interpolate_at (d.ints 0)).options
 `opt_int_column`、`opt_float_column`、`opt_bool_column`、`opt_str_column` なら、
 `opt_int_column "id" [just 10,nil,just 12]` のように名前と `opt` の列を渡せる。
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 
 my keys = int_column "id" [10,11,12]
@@ -270,7 +270,7 @@ say: (d.bools 1).filled true
 [従来の表](preparation.md)と同じ方法で全セルを引用し、セル内の引用符、改行、両端の空白を保つ。
 見出し付きの文字列の表そのものが必要なら `d.as_table` または `frame_table d` を使う。
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 
 my x = dataframe [int_column "id" [7,8],opt_str_column "city" [just "川,海",nil]]
@@ -290,7 +290,7 @@ say: (back.strings 1).options
 整数と浮動小数点数の列を選んで、[相関・補完](preparation.md)やモデルに渡す。
 ここで作る数値行列には浮動小数点数を使う。識別子の照合には元の整数列を使う。
 
-```yulang
+```yuami
 use std::stats::*
 use std::stats::dataframe::*
 use std::stats::methods::*
@@ -322,7 +322,7 @@ say: (out.floats 0).required
 次の例では、`train` だけで決めた中央値を学習表と評価表の両方に適用する。
 `outcomes` はその回の学習行に対応する目的変数の列である。
 
-```yulang
+```yuami
 use std::stats::*
 use std::stats::model::*
 use std::stats::dataframe::*
@@ -353,7 +353,7 @@ say: cv.mean
 `FrameGrouping` を読み込むと、型付きの表に `grouped`、`runs`、`distinct_on`、`order_by`、`arrange` が使える。
 同じグループを使い回すときは `frame_groups` を一度作っておく。
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 use std::stats::frame_groups::*
 use std::stats::order::*
@@ -396,7 +396,7 @@ say: d.order_by [ascending 1,descending 2]
 同じ計器の直前の記録を探すには、計器の列でグループを作る。
 入力順を保つので、計器 A と B が交互に現れても結果をそのまま列に追加できる。
 
-```yulang
+```yuami
 use std::stats::dataframe::{delimited_frame, str_type, int_type}
 use std::stats::frame_groups::{group_frame, lead_within}
 
@@ -439,7 +439,7 @@ print: report.format_delimited ","
 機械 A が「停止、停止、運転、停止」と動いたとき、停止を 2 区間に分けて集計する。
 ほかの機械の行が間にあっても、A の直前の記録と比べる。
 
-```yulang
+```yuami
 use std::stats::dataframe::{dataframe, str_column, int_column}
 use std::stats::frame_groups::*
 
@@ -521,7 +521,7 @@ A の最初の停止は合計 8 分、最後の停止は 1 分となる。
 記録が入り交じっていても、同じ群の中だけで前後の観測を探す。他の群の行は距離に含めない。
 `g.runs` や `g.split_before` で区切っておけば、同じ群でも別の区間から値を持ち込まない。
 
-```yulang
+```yuami
 use std::stats::dataframe::{dataframe, opt_int_column, str_column}
 use std::stats::frame_groups::*
 
@@ -569,7 +569,7 @@ say: (shifts | carry_backward_within x).options
 列名や列順は左右で違ってよい。同じ位置に書いたキーの型は一致させる。
 型付きの表では、どれか一つでもキーが欠損していれば、相手の同じ位置が欠損でも一致しない。
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 use std::stats::frame_join::*
 
@@ -600,7 +600,7 @@ say: (sales.join_anti [0] [1] names).nrows
 使う列を重複させず、変数のない種類には `[]` を渡す。数値はモデルの入力で浮動小数点数に変換する。
 大きな整数もキーとしては正確に比較できるが、説明変数に使う場合は丸めが起こりうる。
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 use std::stats::frame_model::*
 use std::stats::model::*
@@ -634,7 +634,7 @@ say: (result.floats 2).options
 
 `FrameReshape` の `longer` と `wider` では、識別子を複数列にできる。欠損と実測値の 0 を保つ。
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 use std::stats::frame_reshape::*
 
@@ -670,7 +670,7 @@ say: (wide.ints 1).options
 `frame_count_contrasts`、`frame_exposure_contrasts`、`frame_trial_contrasts`、`frame_label_contrasts` は、
 それぞれ上の関数の先頭に対比を作る関数を追加して呼ぶ。
 
-```yulang
+```yuami
 use std::stats::dataframe::*
 use std::stats::frame_model::*
 use std::stats::frame_responses::*

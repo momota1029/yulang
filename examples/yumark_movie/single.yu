@@ -30,7 +30,7 @@ my sleeve() =
             my y = 9300-410*motif[i]
             fill mint:rect(pt(15550+4310*i,y),pt(16650+4310*i,11400))
         text_at(size=6500,ink=sun,pt(31000,17300),"PAPER BEAT")
-        text_at(size=2040,ink=mint,pt(31000,24400),"Yulang × Yumark      /      53 EDO      /      120 BPM")
+        text_at(size=2040,ink=mint,pt(31000,24400),"Yuami × Yumark      /      53 EDO      /      120 BPM")
 write_movie(bpm=120,hosts=false,manuscript::get())
 
 ...

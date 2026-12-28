@@ -1,14 +1,14 @@
 # Operators and whitespace
 
-Spaces around an operator can change how Yulang groups an expression.
-[`std::prelude`](https://github.com/momota1029/yulang/blob/main/lib/std/prelude.yu) defines the standard operators.
+Spaces around an operator can change how Yuami groups an expression.
+[`std::prelude`](https://github.com/momota1029/yuami/blob/main/lib/std/prelude.yu) defines the standard operators.
 
 ## Whitespace and precedence
 
 An infix operator with no space on either side binds more tightly than one separated from its operands by whitespace.
 A space on just one side has the same effect as spaces on both sides.
 
-```yulang
+```yuami
 say: 1 + 2 * 3 + 4
 say: 1+2 * 3+4
 say: (1 + 2) * (3 + 4)
@@ -20,13 +20,13 @@ say: (1 + 2) * (3 + 4)
 21
 ```
 
-On the first line, Yulang evaluates `2 * 3` before either addition.
+On the first line, Yuami evaluates `2 * 3` before either addition.
 The second line groups `1+2` and `3+4` separately.
 Line breaks and comments count as whitespace, so use parentheses as in the third expression to preserve the grouping across lines.
 
 ## Standard operators by binding power
 
-When operators have the same spacing, Yulang compares their **binding power**, or how tightly each operator binds to the expressions on its left and right.
+When operators have the same spacing, Yuami compares their **binding power**, or how tightly each operator binds to the expressions on its left and right.
 The table lists common standard operators from strongest to weakest.
 
 | Operator | Purpose | Example |
@@ -49,7 +49,7 @@ The suffix form of `..` omits the endpoint, as in `1..`.
 `and` skips the right operand if the left operand is `false`.
 `or` skips the right operand if the left operand is `true`.
 
-```yulang
+```yuami
 my check() =
     say "checked"
     true
@@ -73,7 +73,7 @@ Only the last expression calls `check()`.
 `my infix (name) like (operator) = function` gives a new infix operator the left and right binding powers of an existing one.
 Place the declaration at the start of the file.
 
-```yulang
+```yuami
 my infix (plus) like (+) = \x -> \y -> x + y
 say: 2 plus 3 * 4
 ```
@@ -86,4 +86,4 @@ The right side of `=` defines the calculation that `plus` performs.
 The compiler reports an error if a `like` reference has no target or if the references form a cycle.
 Use `prefix` for prefix operators, `suffix` for suffix operators, and `nullfix` for names that stand alone.
 
-See [Functions and calls](./functions.md) and the [specification for tokens and operators (in Japanese)](https://github.com/momota1029/yulang/blob/main/spec/01-lexical.md).
+See [Functions and calls](./functions.md) and the [specification for tokens and operators (in Japanese)](https://github.com/momota1029/yuami/blob/main/spec/01-lexical.md).

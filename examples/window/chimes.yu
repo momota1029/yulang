@@ -35,7 +35,7 @@ my credit(score:tally, pin:int) =
 my board(score:tally) =
     drawing 800 520:
         fill dark: rect(pt 0 0,pt 800 520)
-        label mint 40 35 13 "YULANG    /    02"
+        label mint 40 35 13 "YUAMI    /    02"
         label cream 38 79 38 "CHIMES"
         label mint 370 36 13 "THIS DROP"
         label gold 370 78 32: "+" + score.gained.show

@@ -6,7 +6,7 @@
 
 ```sh
 out=${CARGO_TARGET_DIR:-target}
-"$out/release/yulang" run examples/bioc/files/pca.yu
+"$out/release/yuami" run examples/bioc/files/pca.yu
 ```
 
 ここでは **1 行が 1 観測、1 列が 1 変数**。地点名は文字列のまま除き、
@@ -30,11 +30,11 @@ say: (fit.variance,result.names,result.state)
 
 ## Playground で分割読み出しを試す
 
-次の例では、`read_chunk` に対する応答を Yulang の `catch` で用意する。
+次の例では、`read_chunk` に対する応答を Yuami の `catch` で用意する。
 `body` は短い CSV のデータ。読み出し開始位置が 0 のときだけ全体を返し、
 それ以降は末尾を伝える。小さな表で、学習時の分割幅 2 と得点計算時の分割幅 3 を試せる。
 
-```yulang
+```yuami
 use std::bioc::files::*
 use std::bioc::file_pca::*
 
@@ -186,7 +186,7 @@ South を除き、残りの地点から列平均と主成分を求める。
 
 ```sh
 out=${CARGO_TARGET_DIR:-target}
-"$out/release/yulang" run examples/bioc/files/nearest_sites.yu
+"$out/release/yuami" run examples/bioc/files/nearest_sites.yu
 ```
 
 | 地点 | 観測できた項目数 | 距離（小数第 3 位まで） |
@@ -258,7 +258,7 @@ out=${CARGO_TARGET_DIR:-target}
 
 ```sh
 out=${CARGO_TARGET_DIR:-target}
-"$out/release/yulang" run examples/bioc/files/feature_pca.yu
+"$out/release/yuami" run examples/bioc/files/feature_pca.yu
 ```
 
 ```yu

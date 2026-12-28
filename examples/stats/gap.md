@@ -8,7 +8,7 @@ Gap 統計量は、各群数で比較用の表と観測した表のばらつき�
 
 ## どの群数で差が広がるか　`std::stats::gap`
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::gap::*
 
@@ -66,7 +66,7 @@ say: (fit.gap_choice 0.5).global_se
 
 ### 比較用の表を自分で用意する
 
-```yulang
+```yuami
 use std::stats::gap::*
 use std::stats::medoids::*
 

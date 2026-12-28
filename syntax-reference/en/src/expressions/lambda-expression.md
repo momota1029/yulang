@@ -28,7 +28,7 @@ A lambda requires at least one parameter. Identifiers, labels such as `'done`, a
 A record pattern can use its braces directly.
 Enclose other patterns in parentheses.
 
-```yulang
+```yuami
 \x -> x + 1
 \x y -> x + y
 \(a, b) -> a
@@ -66,7 +66,7 @@ A newline after `->` followed by deeper indentation starts a statement block.
 In this example, the body contains the binding of `y` and the expression `y * 2`.
 The indentation returns to the outer level before `step 3`, so the call falls outside the body.
 
-```yulang
+```yuami
 my step = \x ->
     my y = x + 1
     y * 2

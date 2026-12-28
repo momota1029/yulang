@@ -1,18 +1,18 @@
 # Lists, maps, and sets
 
 Use a `list` to keep elements in order, `std::data::map` to look up values by key, and `std::data::set` to remove duplicates.
-In Yulang 0.2.0-preview, `fold` works on all three.
+In Yuami 0.2.0-preview, `fold` works on all three.
 
 ## Read list elements with `[i]`, `first`, and `last`
 
 `xs[i]` returns the element at index `i`, starting at zero.
 A space before `[` changes the meaning.
-In `xs [i]`, Yulang calls `xs` with the list `[i]` as its argument.
+In `xs [i]`, Yuami calls `xs` with the list `[i]` as its argument.
 
 `first` and `last` return the first and last elements as [`opt`](./errors.md) values.
 Both return `nil` for an empty list.
 
-```yulang
+```yuami
 my xs = [10, 20, 30]
 my empty: list int = []
 say xs[1]
@@ -36,7 +36,7 @@ A negative index or an index greater than or equal to the list length aborts the
 The range `a..b` includes `b`, and `a..<b` excludes it.
 Inside a list, `..xs` inserts the elements of `xs` in iteration order.
 
-```yulang
+```yuami
 my days = 1..3
 my indices = 0..<3
 say [..days]
@@ -60,7 +60,7 @@ Use [`for` and `last`](./control.md) to stop iterating early.
 On empty input, `map` returns `[]` without calling `f`.
 You can also call `map` directly on a range.
 
-```yulang
+```yuami
 my square x = x * x
 say: [3, 1, 3].map square
 say: (1..4).map square
@@ -80,7 +80,7 @@ The first argument to `step` is the result so far.
 The second is the current element.
 For empty input, `fold` returns `initial` unchanged.
 
-```yulang
+```yuami
 my scores = [80, 45, 90]
 say: scores.fold 0: \total n -> total + n
 say: scores.fold []: \out n ->
@@ -104,7 +104,7 @@ Define `less a b` so it returns `true` when `a` comes before `b`.
 If the key exists, `get m key` returns its value wrapped in `just`.
 Otherwise it returns `nil`.
 
-```yulang
+```yuami
 use std::data::map::*
 
 my less a b = a < b
@@ -134,7 +134,7 @@ The original `stock` still has 8 units of tea.
 If both `less a b` and `less b a` are false, the set treats the elements as equal and keeps the later one.
 `contains` tests membership, and `size` counts the elements.
 
-```yulang
+```yuami
 use std::data::set::*
 
 my less a b = a < b
@@ -155,4 +155,4 @@ true
 `remove` returns a new set and leaves the original unchanged.
 If the element is absent, the two sets have the same contents.
 
-The [map and set specification (in Japanese)](https://github.com/momota1029/yulang/blob/main/spec/08-errors-std.md) also defines the order of calls to the comparison function.
+The [map and set specification (in Japanese)](https://github.com/momota1029/yuami/blob/main/spec/08-errors-std.md) also defines the order of calls to the comparison function.

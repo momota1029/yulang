@@ -1,14 +1,14 @@
 # 演算子と空白
 
 同じ演算子でも、両側に空白を置くかどうかで式のまとまりが変わる。
-標準の演算子は[`std::prelude`](https://github.com/momota1029/yulang/blob/main/lib/std/prelude.yu)に定義がある。
+標準の演算子は[`std::prelude`](https://github.com/momota1029/yuami/blob/main/lib/std/prelude.yu)に定義がある。
 
 ## 空白と優先順位
 
 両側が値に密着した中置演算子は、空白を挟んだ中置演算子よりも強く結び付く。
 片側だけに空白がある場合は、両側に空白がある場合と同じ扱いになる。
 
-```yulang
+```yuami
 say: 1 + 2 * 3 + 4
 say: 1+2 * 3+4
 say: (1 + 2) * (3 + 4)
@@ -49,7 +49,7 @@ say: (1 + 2) * (3 + 4)
 `and`は左辺が`false`なら右辺を評価しない。
 `or`は左辺が`true`なら右辺を評価しない。
 
-```yulang
+```yuami
 my check() =
     say "checked"
     true
@@ -73,7 +73,7 @@ true
 `my infix (名前) like (演算子) = 関数`は、既存の中置演算子から左右の結合力を引き継ぐ。
 宣言はファイルの冒頭に置く。
 
-```yulang
+```yuami
 my infix (plus) like (+) = \x -> \y -> x + y
 say: 2 plus 3 * 4
 ```
@@ -86,4 +86,4 @@ say: 2 plus 3 * 4
 `like`の参照先が見つからない場合や参照が循環する場合はエラーになる。
 前置には`prefix`、後置には`suffix`、単独で使う名前には`nullfix`を使う。
 
-[関数の呼び出し](./functions.md)と[字句と演算子の仕様](https://github.com/momota1029/yulang/blob/main/spec/01-lexical.md)も参照できる。
+[関数の呼び出し](./functions.md)と[字句と演算子の仕様](https://github.com/momota1029/yuami/blob/main/spec/01-lexical.md)も参照できる。

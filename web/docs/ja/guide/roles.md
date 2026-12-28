@@ -6,7 +6,7 @@ Haskell の型クラスや Rust の trait に近いものです。
 
 ## 宣言と実装
 
-```yulang
+```yuami
 role Describe 'a:
     our a.describe: str
 
@@ -31,7 +31,7 @@ yes
 
 自分で宣言した struct も `impl` の対象にできます。
 
-```yulang
+```yuami
 role Describe 'a:
     our a.describe: str
 
@@ -49,7 +49,7 @@ say: (point { x: 1, y: 2 }).describe
 
 `struct` の `with:` の中に `impl` を書くこともできます。その struct が role の引数になるので、`impl Size:` のように型を省けます。
 
-```yulang
+```yuami
 role Size 'a:
     our a.size: int
 
@@ -68,7 +68,7 @@ say: (bag { count: 3 }).size
 
 role のメソッドを使う関数を書くと、その関数の型に「この role を実装していること」という条件が付きます。
 
-```yulang
+```yuami
 role Describe 'a:
     our a.describe: str
 
@@ -87,7 +87,7 @@ say: both 1 false
 the number 1 / no
 ```
 
-`yulang check --types` で見ると、`both` には次の型が付いています。
+`yuami check --types` で見ると、`both` には次の型が付いています。
 
 ```text
 both: 'a -> 'b -> str where 'a: Describe, 'b: Describe
@@ -99,7 +99,7 @@ both: 'a -> 'b -> str where 'a: Describe, 'b: Describe
 標準の演算子も role で定義されています。
 たとえば `+` は `Add`、`for` で回せるものは `Fold` です。
 
-```yulang
+```yuami
 pub sum xs = xs.fold 0 (\acc x -> acc + x)
 
 say: sum [1, 2, 3]
@@ -121,7 +121,7 @@ sum: 'a -> ('b | int) where 'a: Fold(item = 'b), ('b | int): Add
 引数にメソッドを呼ぶとき、その引数の型が何も決まっていないと、`.map` は role のメソッドではなく record の項目 `map` として扱われます。
 list を受け取るつもりなら、引数に型を書きます。
 
-```yulang
+```yuami
 pub show_all (xs: list 'a) = xs.map (\x -> x.show)
 
 say: show_all [1, 2, 3]
@@ -140,7 +140,7 @@ show_all: list 'a -> list str where 'a: Display
 よく使う role は、`struct` の宣言に `derives` を付けると自動で実装されます。
 `Eq` は `==` による比較、`Debug` は `.debug` による表示です。
 
-```yulang
+```yuami
 struct point { x: int, y: int } derives Eq, Debug
 
 say: point { x: 1, y: 2 } == point { x: 1, y: 2 }
@@ -158,7 +158,7 @@ role は二つ以上の型引数を持てます。また、`type` で**関連型
 
 `struct` の `with:` の中に `impl` を書くと、その struct が role の最初の引数になります。
 
-```yulang
+```yuami
 role Pick 'container 'key:
     type value
     our container.pick: 'key -> value
@@ -188,7 +188,7 @@ say: (p.pick 0, p.pick true)
 
 型引数を持つ型にも `impl` を書けます。型引数は `impl` の中で使えます。
 
-```yulang
+```yuami
 role Container 'c:
     type item
     our c.first: item

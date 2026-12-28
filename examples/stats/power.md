@@ -8,7 +8,7 @@
 1 群あたり 63 件で検出力は約 0.7952、64 件で約 0.8015 になる。
 目標を満たす最小の整数は 64 で、必要な総数は 128 件。
 
-```yulang
+```yuami
 use std::stats::power::*
 use std::stats::methods::*
 
@@ -43,7 +43,7 @@ say (result.n, result.power, result.previous)
 `design minimum f` は関数 `f` を `power_curve` に包む。次の 1 対 2 の割付では
 第 1 群の件数を探索する。結果は 48 件と 96 件で総数 144 件。
 
-```yulang
+```yuami
 use std::stats::power::*
 use std::stats::methods::*
 
@@ -56,7 +56,7 @@ say (result.n, result.n*2)
 末尾以降を最後の値で一定に保つ。`minimum_n` と `power_at` を定義すれば
 `sample_size` から呼べる。
 
-```yulang
+```yuami
 use std::stats::methods::*
 use std::stats::power::*
 struct pilot {first:int, values:list float} with:
@@ -83,7 +83,7 @@ say: data.sample_size 0.8
 自由度は正、非心度 `ncp` は非負。非心度ゼロでは中心分布を使う。
 同じ分布を繰り返し評価するときは、分布を束縛してポアソン混合の重みを再利用できる。
 
-```yulang
+```yuami
 use std::stats::noncentral::*
 
 my alternative = noncentral_chi_squared 1 4

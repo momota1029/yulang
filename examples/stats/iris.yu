@@ -1,5 +1,5 @@
 // Export datasets::iris with row.names=FALSE. Hold out every fifth row.
-// Usage: yulang run examples/stats/iris.yu -- /path/to/iris.csv
+// Usage: yuami run examples/stats/iris.yu -- /path/to/iris.csv
 use std::stats::methods::*
 use std::stats::table::*
 

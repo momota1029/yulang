@@ -8,7 +8,7 @@
 `say`や`each`はそのまま使える。
 `std::text::str::split_once`のように長い名前を何度も使うなら、[`use`](./modules.md)で短く書ける。
 
-```yulang
+```yuami
 use std::text::str::split_once
 
 say: split_once "key=red=blue" "="
@@ -38,7 +38,7 @@ nil
 `parse`は設定の文字列を受け取る。
 `get`にセクション名とキーを渡すと、最後に登録された値が`just`に入り、見つからなければ`nil`になる。
 
-```yulang
+```yuami
 my cfg = std::text::config::parse "mode=dev\n[server]\nport=8000\nport=9000"
 say: cfg.get "" "mode"
 say: cfg.get "server" "port"
@@ -60,9 +60,9 @@ nil
 `fold_lines`はパス、初期値、途中の値と1行を受け取る関数を順に取る。
 ファイルの読み取りには、ファイルにアクセスできる実行環境が要る。
 
-次の例はリポジトリのルートからCLIで実行し、[設定ファイル](https://github.com/momota1029/yulang/blob/main/examples/config-file-text/sample.conf)の空行以外の行数を数える。
+次の例はリポジトリのルートからCLIで実行し、[設定ファイル](https://github.com/momota1029/yuami/blob/main/examples/config-file-text/sample.conf)の空行以外の行数を数える。
 
-```yulang
+```yuami
 my path = std::text::path::of_bytes: std::text::str::to_bytes "examples/config-file-text/sample.conf"
 say: std::io::file::fold_lines path 0: \count line ->
     if line.trim == "": count else: count + 1
@@ -85,17 +85,17 @@ say: std::io::file::fold_lines path 0: \count line ->
 | 用途 | ソース、実例 |
 | --- | --- |
 | コマンドライン引数、テスト | [`args::get`、`mod test`](./cli.md) |
-| ファイル、ログの集計 | [`fold_lines`でログを集計する例](https://github.com/momota1029/yulang/blob/main/examples/config-file-text/log_stats.yu) |
-| HTTP、時刻、タスク | [`std::io::http`](https://github.com/momota1029/yulang/blob/main/lib/std/io/http.yu)、[`std::time`](https://github.com/momota1029/yulang/blob/main/lib/std/time.yu)、[`std::control::task`](https://github.com/momota1029/yulang/blob/main/lib/std/control/task.yu) |
-| 統計、欠損値、主成分分析 | [統計の関数一覧](https://github.com/momota1029/yulang/blob/main/examples/stats/README.md)、[注釈付きの行列](https://github.com/momota1029/yulang/blob/main/examples/bioc/README.md) |
-| Yumarkで組版、PDF、作図 | [原稿からPDFへ](./documents.md)、[論文の原稿](https://github.com/momota1029/yulang/blob/main/examples/yumark_article/main.yu)、[作図](https://github.com/momota1029/yulang/blob/main/examples/yumark_graphics/README.md)、[統計図](https://github.com/momota1029/yulang/blob/main/examples/yumark_statistics/README.md) |
-| ゲーム、入力、物理 | [ゲームの描画と入力](./games.md)、[ウィンドウの実例](https://github.com/momota1029/yulang/blob/main/examples/window/README.md) |
-| 音楽、WAV、試聴 | [譜面と演奏](./music.md)、[演奏の作例](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/band.yu) |
-| 動画、MP4 | [場面と尺](./video.md)、[Yumarkの動画](https://github.com/momota1029/yulang/blob/main/examples/yumark_movie/README.md) |
+| ファイル、ログの集計 | [`fold_lines`でログを集計する例](https://github.com/momota1029/yuami/blob/main/examples/config-file-text/log_stats.yu) |
+| HTTP、時刻、タスク | [`std::io::http`](https://github.com/momota1029/yuami/blob/main/lib/std/io/http.yu)、[`std::time`](https://github.com/momota1029/yuami/blob/main/lib/std/time.yu)、[`std::control::task`](https://github.com/momota1029/yuami/blob/main/lib/std/control/task.yu) |
+| 統計、欠損値、主成分分析 | [統計の関数一覧](https://github.com/momota1029/yuami/blob/main/examples/stats/README.md)、[注釈付きの行列](https://github.com/momota1029/yuami/blob/main/examples/bioc/README.md) |
+| Yumarkで組版、PDF、作図 | [原稿からPDFへ](./documents.md)、[論文の原稿](https://github.com/momota1029/yuami/blob/main/examples/yumark_article/main.yu)、[作図](https://github.com/momota1029/yuami/blob/main/examples/yumark_graphics/README.md)、[統計図](https://github.com/momota1029/yuami/blob/main/examples/yumark_statistics/README.md) |
+| ゲーム、入力、物理 | [ゲームの描画と入力](./games.md)、[ウィンドウの実例](https://github.com/momota1029/yuami/blob/main/examples/window/README.md) |
+| 音楽、WAV、試聴 | [譜面と演奏](./music.md)、[演奏の作例](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/band.yu) |
+| 動画、MP4 | [場面と尺](./video.md)、[Yumarkの動画](https://github.com/momota1029/yuami/blob/main/examples/yumark_movie/README.md) |
 
 ## 宣言索引の読み方
 
-検索結果の`pub`で始まる行は、[`lib/std`](https://github.com/momota1029/yulang/tree/main/lib/std)にある宣言の先頭の抜粋である。
+検索結果の`pub`で始まる行は、[`lib/std`](https://github.com/momota1029/yuami/tree/main/lib/std)にある宣言の先頭の抜粋である。
 `pub xs.map f`なら、受け手が`xs`、メソッド名が`map`、引数が`f`になる。
 宣言に[文書コメント](./syntax.md)が付いていれば、その下に原文を表示する。
 型を省略した部分はソースのままなので、実際の呼び出しで得られる型は[`check --types`](./cli.md)で調べる。

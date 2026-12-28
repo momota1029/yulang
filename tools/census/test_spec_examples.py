@@ -18,6 +18,7 @@ class Inventory(unittest.TestCase):
         examples = register(spec.programs(blocks(spec.ROOT / "spec")))
         self.assertTrue(examples)
         self.assertTrue(any(e.block.language == "yu" for e in examples))
+        self.assertTrue(any(e.block.language == "yuami" for e in examples))
         self.assertTrue(any(e.block.file == "yumark.md" for e in examples))
 
     def test_quoted_fences_raw_bytes_and_markdown_margin(self):

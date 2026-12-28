@@ -1,4 +1,4 @@
-// === A compact tour of Yulang ===
+// === A compact tour of Yuami ===
 
 // methods sit next to the type they extend
 struct point { x: int, y: int } with:

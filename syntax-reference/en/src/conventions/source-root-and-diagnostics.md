@@ -47,7 +47,7 @@ An `infix` declaration can use `like (other)` in the slot for the two binding
 powers. In this excerpt, `returns` takes only the left and right binding powers
 of `assert_eq`.
 
-```yulang
+```yuami
 my lazy infix (returns) like (assert_eq) = checks::returning key_err::wrap
 ```
 

@@ -1,5 +1,5 @@
 import { defineConfig } from "vitepress";
-import yulangGrammar from "./yulang-grammar";
+import yuamiGrammar from "./yulang-grammar";
 
 const description =
   "A functional core with algebraic effects, shaped by lightweight scripting syntax.";
@@ -35,7 +35,7 @@ const japaneseSidebar = {
 };
 
 export default defineConfig({
-  title: "Yulang",
+  title: "Yuami",
   description,
   lang: "en",
 
@@ -45,26 +45,26 @@ export default defineConfig({
   srcExclude: ["README.md", "tools/**"],
 
   markdown: {
-    languages: [yulangGrammar],
+    languages: [yuamiGrammar],
   },
 
   locales: {
     root: {
       label: "English",
       lang: "en",
-      title: "Yulang",
+      title: "Yuami",
       description,
     },
     ja: {
       label: "日本語",
       lang: "ja",
-      title: "Yulang",
+      title: "Yuami",
       description: descriptionJa,
       themeConfig: {
         logoLink: "/ja/guide/",
         nav: [
           { text: "ガイド", link: "/ja/guide/" },
-          { text: "仕様", link: "https://github.com/momota1029/yulang/tree/main/spec" },
+          { text: "仕様", link: "https://github.com/momota1029/yuami/tree/main/spec" },
         ],
         sidebar: japaneseSidebar,
       },
@@ -75,10 +75,10 @@ export default defineConfig({
     logoLink: "/guide/",
     nav: [
       { text: "Guide", link: "/guide/" },
-      { text: "Spec (Japanese)", link: "https://github.com/momota1029/yulang/tree/main/spec" },
+      { text: "Spec (Japanese)", link: "https://github.com/momota1029/yuami/tree/main/spec" },
     ],
     sidebar: englishSidebar,
-    socialLinks: [{ icon: "github", link: "https://github.com/momota1029/yulang" }],
-    footer: { message: "Yulang" },
+    socialLinks: [{ icon: "github", link: "https://github.com/momota1029/yuami" }],
+    footer: { message: "Yuami" },
   },
 });

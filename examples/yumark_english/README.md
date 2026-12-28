@@ -17,14 +17,14 @@ On the first day our lighthouse keeper checks the instruments.
 [標準書体](../yumark_slides/README.md)を用意し、リポジトリのルートで実行する。
 
 ```sh
-cargo build --release -p yu-core --features syntax,pdf --bin yulang --example yumark_canvas
-target/release/yulang examples/yumark_english/main.yu -o field.pdf
+cargo build --release -p yu-core --features syntax,pdf --bin yuami --example yumark_canvas
+target/release/yuami examples/yumark_english/main.yu -o field.pdf
 ```
 
 ## XeLaTeX と同じ書体で比べる
 
 ```sh
-python3 tools/census/yumark_english.py target/release/yulang target/release/examples/yumark_canvas
+python3 tools/census/yumark_english.py target/release/yuami target/release/examples/yumark_canvas
 ```
 
 検査には Python の pypdf、Poppler の pdftotext と pdftoppm、TeX Live の kpsewhich、
