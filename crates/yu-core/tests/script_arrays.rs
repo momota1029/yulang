@@ -382,6 +382,37 @@ fn constructors_can_be_shadowed_and_math_is_separate_from_sequences() {
 }
 
 #[test]
+fn an_any_cell_keeps_its_declared_array_head_across_reads() {
+    assert_eq!(
+        roots(
+            "our take (a:array any)=a[1]
+our read (p:list any)=p[0]
+my $xs:array any=[7,(8,9)]
+(read $xs,take $xs)
+&xs[1]=true
+take $xs"
+        ),
+        ["(7, (8, 9))", "()", "true"]
+    );
+    assert_eq!(
+        roots(
+            "type bag = array any
+our take (p:array any)=p[0]
+my $xs:bag=[]
+&xs=[(1,2),true]
+take $xs"
+        ),
+        ["()", "(1, 2)"]
+    );
+    rejects(&[
+        "our take (a:array any)=a[1]\nmy $xs:list any=[7,(8,9)]\ntake $xs",
+        "our take (a:array int)=a[0]\nmy $xs:array any=[7,8]\ntake $xs",
+        "our take (a:array any)=a[0]\nmy $xs:array int=[7,8]\ntake $xs",
+        "our take (a:list any)=a[0]\nmy $xs:array int=[7,8]\ntake $xs",
+    ]);
+}
+
+#[test]
 fn demands_on_a_mutable_array_check_every_write() {
     assert_eq!(
         roots("my f(x:array int)=x\nmy $xs=[1,2]\n&xs[0]=3\nf $xs"),

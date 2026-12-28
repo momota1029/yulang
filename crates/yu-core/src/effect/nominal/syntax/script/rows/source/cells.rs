@@ -188,6 +188,7 @@ impl Source<'_, '_> {
                 | Data::List(_)
                 | Data::Columns(_)
                 | Data::Sequence(_)
+                | Data::Segments(_)
         ) && let Some(ty) = ty
         {
             let center = self.g.port();
@@ -201,17 +202,8 @@ impl Source<'_, '_> {
             return Some(reference);
         }
         if let Data::Segments(xs) = slots {
-            let top = &xs.first()?.top;
-            let center = if let Some(ty) = ty
-                && *top != AnyPosition::Item
-            {
-                let center = self.g.port();
-                annotate_value(self.d, self.g, center, ty, false)?;
-                center
-            } else {
-                let item = top.bind_item(self.g)?;
-                self.g.list(item, true)
-            };
+            let item = xs.first()?.top.bind_item(self.g)?;
+            let center = self.g.list(item, true);
             let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
             return Some(reference);
         }
