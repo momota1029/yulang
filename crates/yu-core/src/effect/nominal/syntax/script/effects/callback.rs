@@ -1169,7 +1169,7 @@ impl StoredArrowParts {
 // argument checks are installed separately at every invocation.
 #[derive(Clone)]
 pub(in super::super) struct Parameter {
-    name: String,
+    name: smol_str::SmolStr,
     aliases: Vec<String>,
     mode: ParameterMode,
 }
@@ -1275,7 +1275,7 @@ impl Driver<'_> {
             env.insert(name, value.clone());
         }
         if plan.name != "_" {
-            env.insert(plan.name, value);
+            env.names.insert(plan.name, value);
         }
         Ok(())
     }
@@ -1365,7 +1365,7 @@ impl Driver<'_> {
                     ParameterMode::Annotated(ty)
                 };
                 return Ok(Some(Parameter {
-                    name,
+                    name: name.into(),
                     aliases,
                     mode,
                 }));
@@ -1377,14 +1377,14 @@ impl Driver<'_> {
                 return Ok(None);
             };
             return Ok(Some(Parameter {
-                name: identifier(&id)?,
+                name: identifier(&id)?.into(),
                 aliases,
                 mode,
             }));
         }
         if references::key(&id).is_none() {
             return Ok(Some(Parameter {
-                name: self.binding_name(&id)?,
+                name: self.binding_name(&id)?.into(),
                 aliases,
                 mode: ParameterMode::Plain,
             }));

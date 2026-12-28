@@ -1460,7 +1460,11 @@ impl Prelude {
                 d.with_annotations(|d| d.statement(&mut env, item))
                     .map_err(|e| scope.locate(item, e))?;
                 let at = scope.at(i);
-                let mut bindings = env.names.into_iter().collect::<Vec<_>>();
+                let mut bindings = env
+                    .names
+                    .into_entries()
+                    .map(|(n, v)| (n.to_string(), v))
+                    .collect::<Vec<_>>();
                 bindings.sort_unstable_by(|a, b| a.0.cmp(&b.0));
                 let visible = exports::public(item);
                 for (name, value) in bindings {

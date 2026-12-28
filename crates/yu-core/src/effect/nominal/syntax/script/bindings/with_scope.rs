@@ -36,6 +36,16 @@ impl Plan {
             .collect()
     }
 
+    pub(in super::super) fn restore_locals(&self, outer: &Env, inner: &mut Env) {
+        for key in &self.private {
+            if let Some(value) = outer.names.get(key) {
+                inner.names.insert(key.as_str().into(), value.clone());
+            } else {
+                inner.names.remove(key);
+            }
+        }
+    }
+
     pub(in super::super) fn restore<T: Clone>(
         &self,
         outer: &HashMap<String, T>,

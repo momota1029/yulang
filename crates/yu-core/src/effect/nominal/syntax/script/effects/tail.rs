@@ -248,7 +248,7 @@ impl Driver<'_> {
             self.effects.nullary_entries.pop();
             return result;
         }
-        let mut names: Vec<_> = local.names.keys().cloned().collect();
+        let mut names: Vec<_> = local.names.keys().map(str::to_owned).collect();
         names.sort_unstable();
         let mut params = Vec::new();
         let mut products = Vec::new();

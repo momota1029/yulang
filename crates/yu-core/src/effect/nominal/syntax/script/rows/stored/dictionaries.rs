@@ -362,8 +362,8 @@ impl Tree {
                         node.direct = true;
                     }
                 }
-                for (name, value) in &local.names {
-                    child(Field::Name(name.clone()), value)
+                for (name, value) in local.names.iter() {
+                    child(Field::Name(name.to_owned()), value)
                 }
             }
             Data::Record(_, xs) => {

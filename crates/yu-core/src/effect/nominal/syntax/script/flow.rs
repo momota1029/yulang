@@ -2,6 +2,9 @@
 //! Forward jumps are patched once, when the enclosing region closes.
 use super::*;
 
+mod locals;
+use locals::Locals;
+
 pub(super) struct Family {
     pub(super) runner: Data,
     operations: [(usize, rows::Operation); 3],
@@ -29,7 +32,7 @@ impl Family {
 #[derive(Clone, Default)]
 pub(super) struct Env {
     pub(super) result_choices: Option<Rc<result_members::Choices>>,
-    pub(super) names: HashMap<String, Data>,
+    pub(super) names: Locals,
     pub(super) representations: Option<Rc<rows::Representations>>,
     pub(super) role_slots: Option<Rc<HashMap<usize, Base>>>,
     pub(super) slot_stamp: Option<Rc<rows::Stamp>>,
@@ -58,22 +61,20 @@ impl Env {
         self.visible.enter(&caller.visible);
     }
     pub fn publish(&mut self, local: Self) {
-        self.names.extend(local.names);
-    }
-    pub fn get(&self, name: &str) -> Option<&Data> {
-        // A small lexical frame fits in one table group. Bound the scan
-        // by capacity, including when a formerly large scope lost entries.
-        let local = if self.names.capacity() <= 7 {
-            self.names
-                .iter()
-                .find_map(|(key, value)| (key == name).then_some(value))
+        if self.names.is_empty() {
+            self.names = local.names;
         } else {
-            self.names.get(name)
-        };
-        local.or_else(|| self.peers.as_ref()?.get(name))
+            self.names.extend(local.names.into_entries());
+        }
+    }
+    #[inline]
+    pub fn get(&self, name: &str) -> Option<&Data> {
+        self.names
+            .get(name)
+            .or_else(|| self.peers.as_ref()?.get(name))
     }
     pub fn insert(&mut self, name: String, x: Data) {
-        self.names.insert(name, x);
+        self.names.insert(name.into(), x);
     }
 }
 

@@ -81,7 +81,7 @@ impl Modules {
         for name in globals.names.keys() {
             self.member_names.include(name);
         }
-        self.exports.insert(CONSOLE, globals.names.clone());
+        self.exports.insert(CONSOLE, globals.names.to_fields());
         self.console = Some(ConsoleScope {
             sources: [console, fmt],
         });

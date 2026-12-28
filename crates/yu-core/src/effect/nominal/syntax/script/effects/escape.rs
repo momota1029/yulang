@@ -810,17 +810,21 @@ fn relocate_env(env: &mut Env, site: &Node, map: &mut impl FnMut(Source) -> usiz
         relocate(data, site, map)?;
     }
     if let Some(peers) = &mut env.peers {
-        relocate_fields(Rc::make_mut(peers), site, map)?;
+        relocate_fields(
+            Rc::make_mut(peers).iter_mut().map(|(k, v)| (k.as_str(), v)),
+            site,
+            map,
+        )?;
     }
-    relocate_fields(&mut env.names, site, map)
+    relocate_fields(env.names.iter_mut(), site, map)
 }
 
-fn relocate_fields(
-    fields: &mut Fields,
+fn relocate_fields<'a>(
+    fields: impl Iterator<Item = (&'a str, &'a mut Data)>,
     site: &Node,
     map: &mut impl FnMut(Source) -> usize,
 ) -> Check<()> {
-    let mut ordered: Vec<_> = fields.iter_mut().collect();
+    let mut ordered: Vec<_> = fields.collect();
     ordered.sort_unstable_by_key(|(name, _)| *name);
     for (_, value) in ordered {
         relocate(value, site, map)?;
