@@ -8,6 +8,7 @@ pub(in super::super) enum Output {
     // The whole input, with all its parameters, as a member result.
     Receiver,
     Direct(Column),
+    Sequence(arrays::Container, Base),
     Nominal(usize),
     Child(usize),
 }
@@ -31,6 +32,7 @@ impl Row {
 pub(in super::super) enum ValueOf<T> {
     Fixed(Base),
     Input(T),
+    Sequence(arrays::Container, Base),
     Nominal(usize),
 }
 
@@ -101,6 +103,7 @@ impl Signature {
         let instance = self.unary_instance(input)?;
         let value = match instance.output {
             Some(Output::Direct(Column::Fixed(b))) => Some(ValueOf::Fixed(b)),
+            Some(Output::Sequence(kind, base)) => Some(ValueOf::Sequence(kind, base)),
             Some(Output::Nominal(id)) => Some(ValueOf::Nominal(id)),
             None => None,
             _ => return Err(Selection::Conflict),
@@ -160,7 +163,7 @@ impl<'a, T: Copy> Frame<'a, T> {
             let actual = match answer.value.ok_or(Selection::Conflict)? {
                 ValueOf::Fixed(b) => b,
                 ValueOf::Input(t) => env.upper_atom(t)?,
-                ValueOf::Nominal(_) => return Err(Selection::Conflict),
+                ValueOf::Nominal(_) | ValueOf::Sequence(..) => return Err(Selection::Conflict),
             };
             if !actual.below(upper) {
                 return Err(Selection::Conflict);
@@ -189,6 +192,7 @@ impl<'a, T: Copy> Frame<'a, T> {
         let value = match self.rule.output {
             Some(Output::Receiver) => Some(ValueOf::Input(self.input)),
             Some(Output::Direct(Column::Fixed(b))) => Some(ValueOf::Fixed(b)),
+            Some(Output::Sequence(kind, base)) => Some(ValueOf::Sequence(kind, base)),
             Some(Output::Nominal(id)) => Some(ValueOf::Nominal(id)),
             Some(Output::Direct(Column::Parameter(i))) => {
                 Some(ValueOf::Input(env.parameter(self.input, i)?))
@@ -346,7 +350,7 @@ pub(super) fn agree<T: Copy>(
     a: ValueOf<T>,
     b: ValueOf<T>,
 ) -> Result<(), Selection> {
-    use ValueOf::{Fixed, Input, Nominal};
+    use ValueOf::{Fixed, Input, Nominal, Sequence};
     if let (Fixed(left), Fixed(right)) = (a, b) {
         return (left == right).then_some(()).ok_or(Selection::Conflict);
     }
@@ -354,6 +358,8 @@ pub(super) fn agree<T: Copy>(
     let mut seen = HashSet::new();
     while let Some((a, b)) = todo.pop() {
         let atoms = match (a, b) {
+            (Sequence(a, x), Sequence(b, y)) if a == b && x == y => continue,
+            (Sequence(..), _) | (_, Sequence(..)) => return Err(Selection::Conflict),
             (Nominal(a), Nominal(b)) if a == b => continue,
             (Nominal(id), Input(t)) | (Input(t), Nominal(id)) => {
                 match env.nominal(t) {

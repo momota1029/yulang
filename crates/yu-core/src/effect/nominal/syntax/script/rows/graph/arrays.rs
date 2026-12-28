@@ -52,6 +52,20 @@ impl Graph {
         self.containers.insert(id, Container::Array);
     }
 
+    // §4b.1, §6.3. A closed associated output has a fixed element
+    // center and a directional constructor boundary on both sides.
+    pub(in super::super) fn sequence_output(
+        &mut self,
+        kind: Container,
+        base: Base,
+        provided: bool,
+    ) -> Id {
+        let id = self.port();
+        self.pin_list(id, Bound::scalar(base), provided);
+        self.containers.insert(id, kind);
+        id
+    }
+
     pub(in super::super) fn sequence_cell(&mut self, id: Id, slot: usize, site: &Node) {
         self.sequence_cells.push(SequenceCell {
             id,

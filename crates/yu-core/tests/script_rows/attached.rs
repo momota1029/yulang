@@ -882,6 +882,79 @@ get \"abc\""
 }
 
 #[test]
+fn a_closed_associated_sequence_keeps_its_kind_and_invariant_element() {
+    let source = "struct Box {xs:array int}
+role Items 'b:
+    type out
+    our b.items: out
+impl Items Box:
+    type out = array int
+    our x.items = x.xs
+our vals x=x.items
+our direct (x:Box) = x.items";
+    let get = "\nmy b=Box {xs:[1],}\n";
+    for kind in ["array", "list"] {
+        let program = source.replace("out = array", &format!("out = {kind}"));
+        check(
+            &program,
+            &[
+                ("vals", "'a -> 'b where 'a: Items(out = 'b)"),
+                ("direct", &format!("Box -> {kind} int")),
+            ],
+        );
+        let src = format!(
+            "{program}{get}my c:list int=vals b\nmy xs:array int=b.xs\n(c,direct b,xs,c[0])"
+        );
+        assert_eq!(
+            compile(&src).run(&mut Vec::new(), 32).unwrap(),
+            ["([1], [1], [1], 1)"]
+        );
+    }
+    let alias = format!(
+        "type I = int\ntype A = array (I)\n{}",
+        source.replace("out = array int", "out = (A)")
+    );
+    check(
+        &alias,
+        &[
+            ("vals", "'a -> 'b where 'a: Items(out = 'b)"),
+            ("direct", "Box -> array int"),
+        ],
+    );
+    let converted = source
+        .replace("out = array int", "out = array float")
+        .replace("= x.xs", "= [1]");
+    assert_eq!(
+        compile(&format!("{converted}{get}vals b"))
+            .run(&mut Vec::new(), 32)
+            .unwrap(),
+        ["[1.0]"]
+    );
+
+    let lib = Prelude::standard().unwrap();
+    for bad in [
+        source.replace("xs:array int", "xs:list int"),
+        source.replace("out = array int", "out = array float"),
+        source.replace("= x.xs", "= [1]+[2]"),
+        source.replace("= x.xs", "= [true]"),
+        format!("{source}{get}my c:list float=vals b\nc"),
+        format!(
+            "{}{get}my c:array int=vals b\nc",
+            source.replace("out = array", "out = list")
+        ),
+    ] {
+        assert_eq!(
+            lib.compile_script(bad.clone().into())
+                .err()
+                .expect(&bad)
+                .cause,
+            Cause::InconsistentTypes,
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn a_nominal_output_checks_the_open_body_even_for_a_direct_field() {
     let source = "struct tag {text:str}
 struct token {v:tag}

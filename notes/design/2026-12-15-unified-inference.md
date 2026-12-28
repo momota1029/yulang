@@ -3326,6 +3326,15 @@ Rust では引数を持たない構造体の関連出力を宣言の識別子で
 単一 field の構造体では、その field を核の値に使う場合の比較を
 [照合器](../../tools/census/QualifiedExecution.lean)の `--nominal` で実行できる。
 
+単項 role の関連出力が具体的なスカラー型の `list` または `array` のときも、
+[ReceiverIndex.exact_selection](../../lean/Yulang/ReceiverIndex.lean) の通り、
+受け手を入力にして辞書を選ぶ。出力に使う並びの頭や要素を、候補を選ぶ
+手がかりにしない。選択後のメソッド本体から宣言へ、また宣言から使用先へ、
+[ArrayVariance.sequence_iff](../../lean/Yulang/ArrayVariance.lean) の比較を
+それぞれ行う。たとえば `array int` という宣言から `list int` を得られるが、
+既存の `list int` を返してその宣言を満たすことはできない。
+Rust の辞書からこの比較への変換と、値の格納方法は未検証である。
+
 [DictionaryTraversal](../../lean/Yulang/DictionaryTraversal.lean) に直接の
 前提へ処理を渡す `delegate` を加えた。二項演算 p 個、転送 d 個の木は
 任意の初期スタック上で 4p + d + 1 ステップ後に元のスタックと再帰評価の

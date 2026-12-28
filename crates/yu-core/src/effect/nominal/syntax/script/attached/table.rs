@@ -79,7 +79,7 @@ impl Driver<'_> {
                 };
                 let head = format!("⟨{role},[{receiver},{}]⟩", atom(key));
                 let value = match rule.output? {
-                    Output::Receiver => return None,
+                    Output::Receiver | Output::Sequence(..) => return None,
                     Output::Direct(Column::Fixed(b)) => atom(b),
                     Output::Direct(Column::Parameter(i)) => format!("(.var (.input {i}))"),
                     Output::Nominal(id) => owner(id, Vec::new()),

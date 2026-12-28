@@ -4,7 +4,7 @@ use super::{Check, Data, Node, Step, identifier, mismatch};
 use crate::recursive::branch::lists::Op;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Container {
     List,
     Array,

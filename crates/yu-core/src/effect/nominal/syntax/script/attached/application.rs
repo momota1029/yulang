@@ -441,6 +441,30 @@ impl Driver<'_> {
     }
 
     fn member_value(&mut self, body: &Body, result: Data, site: &Node) -> Check<Data> {
+        if let Output::Sequence(kind, base) = body.output {
+            if matches!(result, Data::Never(_)) {
+                return Ok(result);
+            }
+            let Data::Sequence(i) = self.list_input(result) else {
+                return Err(mismatch(site));
+            };
+            let slot = self.pin_list(i, base, site)?;
+            // A list view cannot remove array capabilities from any
+            // other use of the receiver's field (§4b.1).
+            let slot = if kind == arrays::Container::List {
+                let view = self.copy_list(slot);
+                self.pin_list(view, base, site)?
+            } else {
+                slot
+            };
+            self.arrays.observe(
+                slot,
+                site.clone(),
+                kind == arrays::Container::List,
+                kind == arrays::Container::Array,
+            );
+            return Ok(Data::Sequence(slot));
+        }
         let Output::Direct(Column::Fixed(target)) = body.output else {
             return Ok(result);
         };

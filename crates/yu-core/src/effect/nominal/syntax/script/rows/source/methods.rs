@@ -162,6 +162,7 @@ impl Driver<'_> {
                 _ => false,
             },
             Output::Nominal(id) => nominal(id),
+            Output::Sequence(..) => g.list_center(out).is_some(),
             Output::Child(j) => match body.needs[j].upper {
                 Some(attached::Upper::Nominal(id)) => nominal(id),
                 _ => g.leaf(out),
@@ -324,6 +325,7 @@ impl Driver<'_> {
                         Output::Direct(Column::Parameter(i)) => parameters[i],
                         Output::Direct(Column::Fixed(b)) => g.literal(Bound::scalar(b)),
                         Output::Child(j) => children[j],
+                        Output::Sequence(kind, base) => g.sequence_output(kind, base, true),
                         Output::Nominal(id) => g
                             .nominal_output(id, true)
                             .ok_or_else(|| unsupported(&body.expr))?,
@@ -361,6 +363,10 @@ impl Driver<'_> {
             Output::Direct(Column::Parameter(i)) => g.flow(out, parameters[i]),
             Output::Direct(Column::Fixed(base)) => g.require(out, Bound::scalar(base)),
             Output::Child(j) => g.flow(out, children[j]),
+            Output::Sequence(kind, base) => {
+                let expected = g.sequence_output(kind, base, false);
+                g.flow(out, expected);
+            }
             Output::Nominal(id) => {
                 let target = g
                     .nominal_output(id, false)

@@ -23,6 +23,7 @@ impl<'a> Source<'a, '_> {
                 self.g.literal(Bound::scalar(b))
             }
             (None, Some(Output::Nominal(id))) => self.g.nominal_output(id, true)?,
+            (None, Some(Output::Sequence(kind, base))) => self.g.sequence_output(kind, base, true),
             _ => return Some(self.project(field, key, action, value, now)),
         };
         self.g.representation_site(value, field);

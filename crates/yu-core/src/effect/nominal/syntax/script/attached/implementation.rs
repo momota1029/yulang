@@ -1,6 +1,6 @@
 //! The two spellings of §6.2 differ only in the implicit receiver
 //! and the names of its parameters. Both install the same dictionary.
-use super::super::super::aliases::{after_path, atomic};
+use super::super::super::aliases::{after_path, atomic, ungroup_source};
 use super::*;
 
 fn column(ty: ResultType, variables: &HashMap<String, usize>, head: &Node) -> Check<Column> {
@@ -687,9 +687,28 @@ impl Role {
             if &label != output {
                 return Err(error(&ty, Cause::Unknown(label)));
             }
-            let ty = one(&ty, K::TypeExpression)?;
+            let ty = ungroup_source(one(&ty, K::TypeExpression)?);
+            let ty = if atomic(&ty) {
+                catalog.aliases.plain_at(&ty).unwrap_or(ty)
+            } else {
+                ty
+            };
             if let Some(id) = catalog.nominal_key(&ty)? {
                 Output::Nominal(id)
+            } else if self.signature.unary.is_some()
+                && let Ok(name) = catalog.owner_name(&ty)
+                && matches!(name.as_str(), "array" | "list")
+                && !catalog.layouts.contains_key(&name)
+            {
+                let arg = one(&ty, K::TypeApplyArgument)?;
+                let item = ungroup_source(one(&arg, K::TypeExpression)?);
+                let base = primitive(&catalog.aliases, &item)?;
+                let kind = if name == "array" {
+                    arrays::Container::Array
+                } else {
+                    arrays::Container::List
+                };
+                Output::Sequence(kind, base)
             } else {
                 projection(
                     result_type(&catalog.aliases, &ty)?,

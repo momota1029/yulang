@@ -476,6 +476,15 @@ impl Graph {
                             self.flow(actual, arg);
                         }
                     }
+                    ValueOf::Sequence(kind, base) => {
+                        let expected = self.sequence_output(kind, base, false);
+                        self.flow(arg, expected);
+                        if invariant {
+                            let actual = self.sequence_output(kind, base, true);
+                            self.flow(actual, arg);
+                        }
+                        structural = true;
+                    }
                     ValueOf::Nominal(id) => {
                         let expected = self.nominal_output(id, false)?;
                         self.flow(arg, expected);
@@ -500,6 +509,11 @@ impl Graph {
                 ValueOf::Input(actual) => {
                     structural |= !self.leaf(actual) || !self.leaf(item);
                     self.flow(actual, item);
+                }
+                ValueOf::Sequence(kind, base) => {
+                    let actual = self.sequence_output(kind, base, true);
+                    self.flow(actual, item);
+                    structural = true;
                 }
                 ValueOf::Nominal(id) => {
                     let actual = self.nominal_output(id, true)?;

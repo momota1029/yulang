@@ -28,6 +28,7 @@ impl Graph {
             return;
         };
         let value = match actual {
+            ValueOf::Sequence(..) => return,
             ValueOf::Fixed(b) => atom(b),
             ValueOf::Nominal(id) => owner(id, Vec::new()),
             ValueOf::Input(i) => {
