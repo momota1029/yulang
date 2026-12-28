@@ -1,0 +1,28 @@
+append.yu before copied_items=1 in_place=0 closures=2
+append.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0
+append.yu after copied_items=1 in_place=0 closures=2
+append.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0
+front.yu before copied_items=4545 in_place=0 closures=2
+front.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0
+front.yu after copied_items=4545 in_place=0 closures=2
+front.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0
+spread.yu before copied_items=0 in_place=0 closures=2
+spread.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0
+spread.yu after copied_items=0 in_place=0 closures=2
+spread.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0
+rational.yu before copied_items=1 in_place=0 closures=2
+rational.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0
+rational.yu after copied_items=1 in_place=0 closures=2
+rational.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0
+rational-front.yu before copied_items=4545 in_place=0 closures=2
+rational-front.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0
+rational-front.yu after copied_items=4545 in_place=0 closures=2
+rational-front.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0
+short.yu before copied_items=1 in_place=0 closures=2
+short.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0
+short.yu after copied_items=1 in_place=0 closures=2
+short.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0
+long.yu before copied_items=1 in_place=0 closures=2
+long.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0
+long.yu after copied_items=1 in_place=0 closures=2
+long.yu candidate grouped=0 certified=0 native=0 streamed=0 rounded=0

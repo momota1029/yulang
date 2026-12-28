@@ -1,0 +1,7 @@
+task	version	total_ir	extend	element_cast	materialize_get
+pick	jump-ir	252358169	2172	1182656	1182658
+reversed	jump-ir	252683113	2172	1182656	1182658
+pick	retain-ir	18137387	2172	2	4
+reversed	retain-ir	18458638	2172	2	4
+pick	scoped-ir	18137389	2172	2	4
+reversed	scoped-ir	18458640	2172	2	4

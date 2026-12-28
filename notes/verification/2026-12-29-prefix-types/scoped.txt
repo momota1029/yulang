@@ -1,0 +1,20 @@
+pick.yu before copied_items=2 in_place=0 closures=6
+pick.yu candidate grouped=19950 certified=0 native=0 streamed=0 rounded=0
+pick.yu after copied_items=2 in_place=0 closures=6
+pick.yu candidate grouped=19950 certified=0 native=0 streamed=0 rounded=0
+reversed.yu before copied_items=2 in_place=0 closures=6
+reversed.yu candidate grouped=19950 certified=0 native=0 streamed=0 rounded=0
+reversed.yu after copied_items=2 in_place=0 closures=6
+reversed.yu candidate grouped=19950 certified=0 native=0 streamed=0 rounded=0
+empty.yu before copied_items=0 in_place=0 closures=6
+empty.yu candidate grouped=19950 certified=0 native=0 streamed=0 rounded=0
+empty.yu after copied_items=0 in_place=0 closures=6
+empty.yu candidate grouped=19950 certified=0 native=0 streamed=0 rounded=0
+flat.yu before copied_items=2 in_place=0 closures=5
+flat.yu candidate grouped=19950 certified=0 native=0 streamed=0 rounded=0
+flat.yu after copied_items=2 in_place=0 closures=5
+flat.yu candidate grouped=19950 certified=0 native=0 streamed=0 rounded=0
+twice.yu before copied_items=2 in_place=0 closures=5
+twice.yu candidate grouped=19950 certified=0 native=0 streamed=0 rounded=0
+twice.yu after copied_items=2 in_place=0 closures=5
+twice.yu candidate grouped=19950 certified=0 native=0 streamed=0 rounded=0
