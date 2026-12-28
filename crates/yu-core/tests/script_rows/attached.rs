@@ -1012,6 +1012,28 @@ first()"#;
 }
 
 #[test]
+fn a_list_instance_must_agree_with_all_writes_even_if_the_body_ignores_the_list() {
+    let methods = "role Read 'a:
+    our a.read: int
+impl Read (list bool) {our xs.read=1}
+impl Read (list int) {our xs.read=2}
+my read x=x.read";
+    let prelude = Prelude::standard().unwrap();
+    for write in [
+        "&xs=[false]",
+        "&xs[0]=false",
+        "my $ys = $xs\n&ys=[false]",
+        "my $ys = $xs\n&ys[0]=false",
+    ] {
+        let src = format!("{methods}\nmy $xs=[1]\nmy chosen=read $xs\n{write}\nchosen");
+        assert!(
+            prelude.compile_script(src.as_str().into()).is_err(),
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn closed_list_receivers_do_not_match_other_elements_or_break_ties() {
     let prelude = Prelude::standard().unwrap();
     let src = "struct pair {v:int}

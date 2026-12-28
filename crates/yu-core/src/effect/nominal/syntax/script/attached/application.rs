@@ -21,7 +21,7 @@ impl Driver<'_> {
         value
     }
 
-    fn collection_element(&self, value: &Data) -> Option<Upper> {
+    fn collection_element(&mut self, value: &Data, site: &Node) -> Option<Upper> {
         let Data::Record(Some(name), fields) = value else {
             return None;
         };
@@ -32,15 +32,19 @@ impl Driver<'_> {
         let [field] = layout.list_slots.first()?.as_slice() else {
             return None;
         };
-        self.list_element_key(fields.get(field)?)
+        self.list_element_key(fields.get(field)?, site)
     }
 
-    fn list_element_key(&self, value: &Data) -> Option<Upper> {
+    fn list_element_key(&mut self, value: &Data, site: &Node) -> Option<Upper> {
         match value {
-            Data::Sequence(i) => self
-                .fixed_list(*i)
-                .or_else(|| self.list_tag(*i))
-                .map(Upper::Scalar),
+            Data::Sequence(i) => {
+                let base = self.fixed_list(*i).or_else(|| self.list_tag(*i))?;
+                // A homogeneous builder is evidence for a candidate, not
+                // proof that all aliases share its tag. Check the selected
+                // key against every write, even for a constant method.
+                self.pin_list(*i, base, site).ok()?;
+                Some(Upper::Scalar(base))
+            }
             Data::Columns(cols) if let lists::RowShape::Record(Some(name), _) = &cols.shape => {
                 Some(Upper::Nominal(self.attached.layouts.get(name)?.id))
             }
@@ -88,7 +92,7 @@ impl Driver<'_> {
                 };
                 let label = delegate.as_ref().map_or(method, |d| &d.method);
                 key = key.represented();
-                let tag = self.collection_element(&key);
+                let tag = self.collection_element(&key, site);
                 let (entry, rule, role, base) =
                     self.attached.select_with(owner, label, &key, site, tag)?;
                 let child = if let Some(facts) = &mut self.cps {
@@ -270,13 +274,13 @@ impl Driver<'_> {
         text.require(Base::Str, site)
     }
 
-    fn unary_receiver(&self, value: &Data) -> Option<ReceiverKey> {
+    fn unary_receiver(&mut self, value: &Data, site: &Node) -> Option<ReceiverKey> {
         Some(match value {
             Data::Record(Some(owner), _) => {
                 ReceiverKey::Nominal(self.attached.layouts.get(owner)?.id, owner.as_str().into())
             }
             Data::Sequence(_) | Data::Columns(_) => {
-                ReceiverKey::List(self.list_element_key(value)?)
+                ReceiverKey::List(self.list_element_key(value, site)?)
             }
             _ => ReceiverKey::Scalar(value.upper_tag()?),
         })
@@ -293,7 +297,9 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let env = scope.body;
         let value = self.fixed_input(site, value);
-        let input = self.unary_receiver(&value).ok_or_else(|| mismatch(site))?;
+        let input = self
+            .unary_receiver(&value, site)
+            .ok_or_else(|| mismatch(site))?;
         let instance = signature.unary_instance(&input).map_err(|err| {
             if let Some(member) = MemberSite::read(site) {
                 signature.unary_error(&input, &member, err, site)
@@ -382,7 +388,7 @@ impl Driver<'_> {
                 // type. The specialized script can see a closed input where
                 // the generic method retained a dictionary demand.
                 if !matches!(value, Data::Never(_))
-                    && self.unary_receiver(&value).as_ref() != Some(&input)
+                    && self.unary_receiver(&value, call_end).as_ref() != Some(&input)
                 {
                     return Err(mismatch(call_end));
                 }
