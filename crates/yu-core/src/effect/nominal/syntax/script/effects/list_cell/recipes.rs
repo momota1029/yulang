@@ -66,7 +66,7 @@ impl Driver<'_> {
             slot
         };
         let slots = match &shape {
-            ItemShape::Row(row) => self.item_slots(row).ok_or_else(|| unsupported(site))?,
+            ItemShape::Row(row) => self.item_slots(row, site)?,
             ItemShape::Children(ChildLayout::List) => {
                 let array = child();
                 let end = self.transfer_cell(Expr::Literal(Value::Num(0.into())));
@@ -115,28 +115,36 @@ impl Driver<'_> {
         Data::optional(Data::Scalar(Base::Bool, Expr::Read(flag + 1)), payload)
     }
 
-    pub(super) fn item_slots(&mut self, shape: &RowShape) -> Option<Data> {
+    pub(in super::super::super) fn item_slots(
+        &mut self,
+        shape: &RowShape,
+        site: &Node,
+    ) -> Check<Data> {
         let blank = || lists::center(&[]);
-        Some(match shape {
+        Ok(match shape {
             RowShape::Leaf => Data::Inferred(Expr::Read(self.transfer_cell(blank()) + 1), None),
             RowShape::Unit => Data::unit(),
             RowShape::Tuple(fields) => Data::Tuple(
                 fields
                     .iter()
-                    .map(|field| self.item_slots(field))
-                    .collect::<Option<_>>()?,
+                    .map(|field| self.item_slots(field, site))
+                    .collect::<Check<_>>()?,
             ),
             RowShape::Record(name, fields) => Data::Record(
                 name.clone(),
                 Rc::new(
                     fields
                         .iter()
-                        .map(|(k, field)| Some((k.clone(), self.item_slots(field)?)))
-                        .collect::<Option<_>>()?,
+                        .map(|(k, field)| Ok((k.clone(), self.item_slots(field, site)?)))
+                        .collect::<Check<_>>()?,
                 ),
             ),
+            RowShape::Opt(child) => {
+                let payload = self.item_slots(child, site)?;
+                self.option_slots(payload, site)?
+            }
             RowShape::OptionalField(child) => {
-                let payload = self.item_slots(child)?;
+                let payload = self.item_slots(child, site)?;
                 self.optional_item_slot(payload)
             }
             RowShape::List(child) if **child == RowShape::Leaf => {
@@ -148,7 +156,7 @@ impl Driver<'_> {
                     .map(|_| self.list_slot(blank()))
                     .collect(),
             }),
-            _ => return None,
+            RowShape::Bytes | RowShape::Path | RowShape::Char => return Err(unsupported(site)),
         })
     }
 

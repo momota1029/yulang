@@ -124,6 +124,90 @@ $p";
 }
 
 #[test]
+fn option_cells_allocate_the_declared_payload_before_the_first_just() {
+    let lib = Prelude::standard().unwrap();
+    let run = |src: &str| {
+        lib.compile_script(src.into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+            .run(&mut Vec::new(), 256)
+            .unwrap()
+    };
+    let src = "my set &p = &p = just {k:4,x:9}
+my $x:opt {k?:int}=nil
+my &alias = &x
+set &alias
+my old = $x
+&x=just {}
+my next = $x
+&x=nil
+(old,next,$x)";
+    assert_eq!(
+        run(src),
+        [
+            "()",
+            "()",
+            "()",
+            "(opt::just {k: 4}, opt::just {}, opt::nil)"
+        ]
+    );
+
+    let src = "my $r:(opt (list int),float)=(nil,5)
+my old = $r
+&r=(just [4,5],8)
+(old,$r)";
+    assert_eq!(
+        run(src),
+        ["()", "((opt::nil, 5.0), (opt::just [4, 5], 8.0))"]
+    );
+
+    let src = "my $r:opt {n:int}=nil
+for i in 1..3:
+    my prev = case $r: just v -> v.n, nil -> 0
+    &r=just {n:prev+i,other:0}
+$r";
+    assert_eq!(run(src), ["()", "opt::just {n: 6}"]);
+
+    let src = "my $x:opt (opt {k:int})=just nil
+&x = just (just {k:4,x:8})
+$x";
+    assert_eq!(run(src), ["()", "opt::just(opt::just {k: 4})"]);
+
+    let src = "my $r:{k:opt {x:int},n:float}={k:nil,n:7}
+my old = $r
+&r.k=just {x:4,y:8}
+&r.n+=1
+(old,$r)";
+    assert_eq!(
+        run(src),
+        [
+            "()",
+            "()",
+            "({k: opt::nil, n: 7.0}, {k: opt::just {x: 4}, n: 8.0})"
+        ]
+    );
+
+    let src = "enum level = low | high
+my $r:(opt (list int),level)=(just [7],level::low)
+&r=(just [8],level::high)
+$r";
+    assert_eq!(run(src), ["()", "(opt::just [8], level::high)"]);
+}
+
+#[test]
+fn option_cell_writes_check_the_constructor_and_declared_payload() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "my $r:opt (int)=nil\n&r=just true",
+        "my $r:opt int=nil\n&r=4",
+        "my $x:opt {k:int}=nil\n&x=just {k:false,x:6}",
+        "my $x:opt {k:int}=just {k:3,}\n&x=just {x:6,}",
+    ] {
+        let issue = lib.compile_script(src.into()).err().expect(src);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{src}: {issue:?}");
+    }
+}
+
+#[test]
 fn optional_fields_of_a_cell_keep_snapshots_and_fixed_components() {
     let lib = Prelude::standard().unwrap();
     let run = |src: &str| {

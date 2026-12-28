@@ -130,21 +130,42 @@ impl Driver<'_> {
             return Err(mismatch(site));
         }
         let samples = self.choice_samples(seed, site)?;
+        self.constructor_slots(owner, site, |d, key| {
+            let sample = samples.iter().find_map(|x| match x {
+                Data::Symbol(Tag::Enum(k), Some(arg)) if *k == key => Some(arg.clone()),
+                _ => None,
+            });
+            match sample {
+                Some(v) => d.payload_slots(&v, site),
+                None => Ok(Data::Pending(d.pending(lists::center(&[])))),
+            }
+        })
+    }
+
+    pub(in super::super) fn option_slots(&mut self, payload: Data, site: &Node) -> Check<Data> {
+        let [just, _] = self.lib.option_tags().ok_or_else(|| unsupported(site))?;
+        self.constructor_slots(just.owner, site, |_, key| {
+            if key != just {
+                return Err(mismatch(site));
+            }
+            Ok(payload.clone())
+        })
+    }
+
+    fn constructor_slots(
+        &mut self,
+        owner: usize,
+        site: &Node,
+        mut argument: impl FnMut(&mut Self, Key) -> Check<Data>,
+    ) -> Check<Data> {
         let mut cases = Vec::new();
         for tag in 0..self.types.count(owner) {
             let key = Key { owner, tag };
-            let payload = if self.types.unary(key) {
-                let sample = samples.iter().find_map(|x| match x {
-                    Data::Symbol(Tag::Enum(k), Some(arg)) if *k == key => Some(arg.clone()),
-                    _ => None,
-                });
-                Some(match sample {
-                    Some(v) => self.payload_slots(&v, site)?,
-                    None => Data::Pending(self.pending(lists::center(&[]))),
-                })
-            } else {
-                None
-            };
+            let payload = self
+                .types
+                .unary(key)
+                .then(|| argument(self, key))
+                .transpose()?;
             let mut body = Data::Symbol(Tag::Enum(key), payload.map(Rc::new));
             let layout = Self::capture_layout(&mut body, site)?;
             let recipe = self.steps.len();

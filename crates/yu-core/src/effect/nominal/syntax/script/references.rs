@@ -472,6 +472,12 @@ impl Driver<'_> {
         }
     }
 
+    fn option_cell_annotation(&self, ty: &Node) -> bool {
+        let grouped = product::transparent_type_group(ty, false);
+        self.option_column_argument(grouped.as_ref().unwrap_or(ty))
+            .is_some()
+    }
+
     pub(super) fn cell(
         &mut self,
         env: &Env,
@@ -531,6 +537,18 @@ impl Driver<'_> {
                 self.empty_columns(shape)
             };
             self.snapshot(&columns, site)?
+        } else if let Some(ty) = annotation
+            && matches!(
+                value,
+                Data::Symbol(..) | Data::Variant(..) | Data::Record(None, _) | Data::Tuple(_)
+            )
+            && let Some(shape) = self.option_cell_shape(ty)
+        {
+            let slots = self.item_slots(&shape, site)?;
+            // Seed the transfer slots of non-option siblings too. Unlike
+            // snapshot registers they have no initializer supplying a type.
+            self.write_joined(&slots, value.clone(), site)?;
+            slots
         } else if value.callable() {
             self.cell_snapshot(value, site)?
         } else {
@@ -647,7 +665,10 @@ impl Driver<'_> {
         // and numeric widths, even for an inlined updater.
         if let Some(ty) = whole.and_then(|loc| loc.annotation.as_ref())
             && (matches!(dst, Data::Tuple(_) | Data::Record(None, _))
-                || matches!(dst, Data::Columns(c) if lists::has_record_view(&c.shape)))
+                || matches!(dst, Data::Columns(c) if lists::has_record_view(&c.shape))
+                || matches!(dst, Data::Variant(..))
+                    && matches!(rhs, Data::Symbol(..) | Data::Variant(..) | Data::Choice(_))
+                    && self.option_cell_annotation(ty))
         {
             rhs = self.expect(rhs, ty, site)?;
         }

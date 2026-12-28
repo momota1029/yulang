@@ -570,6 +570,32 @@ impl Driver<'_> {
         self.checked_columns(value, shape, fields, site)
     }
 
+    // A nil initializer cannot supply the layout of the just arm,
+    // even when it is one field of a product. Lists own their own
+    // columns, so descending into them would allocate a second layout.
+    pub(in super::super) fn option_cell_shape(&self, ty: &Node) -> Option<RowShape> {
+        fn needs_slots(shape: &RowShape) -> bool {
+            match shape {
+                RowShape::Opt(payload) => **payload != RowShape::Leaf,
+                RowShape::Tuple(parts) => parts.iter().any(needs_slots),
+                RowShape::Record(_, fields) => fields.iter().any(|(_, child)| needs_slots(child)),
+                RowShape::OptionalField(child) => needs_slots(child),
+                _ => false,
+            }
+        }
+
+        let mut budget = rows::TREE_LIMIT;
+        let shape = annotation(
+            self,
+            ty,
+            &mut Leaves::Storage(&mut budget),
+            &mut Vec::new(),
+            None,
+        )
+        .ok()?;
+        needs_slots(&shape).then_some(shape)
+    }
+
     pub(in super::super) fn record_columns(
         &self,
         name: &str,
@@ -667,6 +693,9 @@ enum Leaves<'a> {
         header: bool,
     },
     Inferred(&'a mut usize),
+    // A mutable option can allocate an absent payload from a closed
+    // annotation. A hole or any does not specify a scalar slot.
+    Storage(&'a mut usize),
 }
 
 impl Leaves<'_> {
@@ -693,13 +722,16 @@ fn annotation(
             || header && product::parameter_variable(ty).is_some()
             || d.denotes_top(ty))
     {
+        if matches!(fields, Leaves::Storage(_)) {
+            return Err(unsupported(ty));
+        }
         let shape = given.cloned().unwrap_or(RowShape::Leaf);
         for _ in 0..shape.width() {
             fields.push(None);
         }
         return Ok(shape);
     }
-    if let Leaves::Inferred(budget) = fields {
+    if let Leaves::Inferred(budget) | Leaves::Storage(budget) = fields {
         **budget = budget.checked_sub(1).ok_or_else(|| unsupported(ty))?;
         if seen.len() > 128 {
             return Err(unsupported(ty));
@@ -809,6 +841,9 @@ fn annotation(
         d.annotated_layout(ty, &label).to_owned()
     };
     if let Some(shape) = opaque_shape(&name) {
+        if matches!(fields, Leaves::Storage(_)) {
+            return Err(unsupported(ty));
+        }
         for _ in 0..shape.width() {
             fields.push(None);
         }
@@ -818,6 +853,12 @@ fn annotation(
         return record_shape(d, ty, fields, seen, name);
     }
     if linked.is_none() && ty.first_child().is_some() {
+        return Err(unsupported(ty));
+    }
+    // A leaf in the column checker still carries its written type.
+    // A transfer slot has no such witness. In particular an enum must
+    // retain its own constructor table, not a blank scalar register.
+    if matches!(fields, Leaves::Storage(_)) && scope.aliases.primitive_at(ty, &name).is_none() {
         return Err(unsupported(ty));
     }
     fields.push(Some(ty));

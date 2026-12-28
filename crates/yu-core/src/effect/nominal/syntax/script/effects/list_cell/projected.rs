@@ -116,10 +116,10 @@ impl Driver<'_> {
             ItemCenter::List(_, item) if let Some(top) = item.position() => {
                 self.projected_list(array, &top, tables, site)?
             }
-            ItemCenter::Fixed(_) | ItemCenter::List(..) => center
-                .column_shape()
-                .and_then(|shape| self.item_slots(&shape))
-                .ok_or_else(|| unsupported(site))?,
+            ItemCenter::Fixed(_) | ItemCenter::List(..) => {
+                let shape = center.column_shape().ok_or_else(|| unsupported(site))?;
+                self.item_slots(&shape, site)?
+            }
             ItemCenter::Product(fields, _)
                 if matches!(fields.keys().next(), Some(Field::Index(_))) =>
             {
