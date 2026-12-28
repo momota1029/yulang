@@ -1523,7 +1523,7 @@ impl Driver<'_> {
             if let Data::Segments(parts) = &arg
                 && parts
                     .first()
-                    .is_some_and(|p| p.top != rows::AnyPosition::Item)
+                    .is_some_and(|p| p.top != Some(rows::AnyPosition::Item))
             {
                 return self.expect_segments(parts.clone(), ty, site, header);
             }

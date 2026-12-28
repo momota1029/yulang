@@ -268,7 +268,9 @@ impl Driver<'_> {
             // The solved any may be an entire item, a field of it,
             // or the element of a nested list. Keep that projection
             // when selection has to preserve different list layouts.
-            && (yes.list_position().is_some() || no.list_position().is_some()
+            && (matches!(yes, Data::Segments(_)) || matches!(no, Data::Segments(_))
+                || matches!(&yes, Data::List(xs) if xs.owner().is_none())
+                || matches!(&no, Data::List(xs) if xs.owner().is_none())
                 || self.decisions.top_lists.contains_key(site))
             && !matches!((&yes, &no), (Data::Sequence(_), Data::Sequence(_)))
             && !matches!((&yes, &no), (Data::Columns(a), Data::Columns(b)) if a.shape == b.shape)

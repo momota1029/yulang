@@ -94,6 +94,7 @@ impl AnyPosition {
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum ItemCenter {
     Any,
+    Union(Rc<[Self]>),
     Opt(usize, Rc<Self>),
     Fixed(Bound),
     List(Container, Rc<Self>),

@@ -231,7 +231,7 @@ impl Source<'_, '_> {
             return Some(reference);
         }
         if let Data::Segments(xs) = slots {
-            let item = xs.first()?.top.bind_item(self.g)?;
+            let item = xs.first()?.top.as_ref()?.bind_item(self.g)?;
             let center = self.g.list(item, true);
             let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
             return Some(reference);

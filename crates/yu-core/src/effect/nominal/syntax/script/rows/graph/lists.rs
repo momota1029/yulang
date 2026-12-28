@@ -20,7 +20,7 @@ impl ItemCenter {
         site: &Node,
     ) -> Check<Data> {
         Ok(match self {
-            Self::Any | Self::Fixed(Bound::UNIT) => Data::unit(),
+            Self::Any | Self::Union(_) | Self::Fixed(Bound::UNIT) => Data::unit(),
             Self::Opt(owner, _) => {
                 let [_, nil] = d
                     .lib
@@ -116,6 +116,12 @@ impl ItemCenter {
     ) -> Option<Self> {
         match ty {
             Ty::Top => Some(Self::Any),
+            Ty::Union(members) => Some(Self::Union(
+                members
+                    .iter()
+                    .map(|ty| Self::read(ty, input, option))
+                    .collect::<Option<_>>()?,
+            )),
             Ty::Enum(head, item)
                 if let Nominal::Enum(id) = head.owner
                     && option == Some(id) =>
@@ -151,6 +157,12 @@ impl ItemCenter {
     // of selection_types. Keep an independent projection at every list
     // boundary, including those reached through tuple or record fields.
     pub(in super::super::super) fn position(self: &Rc<Self>) -> Option<AnyPosition> {
+        // A union can share the storage of a tagged field in a
+        // product. It does not provide an any contract for a whole
+        // list item. Preserve its alternatives when reopening a copy.
+        if matches!(self.as_ref(), Self::Union(_)) {
+            return None;
+        }
         if !matches!(self.as_ref(), Self::Product(..)) {
             return self.field_position();
         }
@@ -164,7 +176,7 @@ impl ItemCenter {
 
     fn field_position(&self) -> Option<AnyPosition> {
         match self {
-            Self::Any => Some(AnyPosition::Item),
+            Self::Any | Self::Union(_) => Some(AnyPosition::Item),
             Self::Opt(owner, item) => Some(AnyPosition::OptionPayload {
                 owner: *owner,
                 payload: Rc::new(item.position()?),
@@ -194,7 +206,7 @@ impl ItemCenter {
 
     pub(in super::super::super) fn column_shape(&self) -> Option<RowShape> {
         Some(match self {
-            Self::Any => return None,
+            Self::Any | Self::Union(_) => return None,
             Self::Opt(_, item) => RowShape::Opt(Rc::new(item.column_shape()?)),
             Self::Fixed(Bound::UNIT) => RowShape::Unit,
             Self::Fixed(b) if !b.unit && !b.range => RowShape::Leaf,
@@ -240,6 +252,15 @@ impl ItemCenter {
     fn bind_to(&self, g: &mut Graph, id: Id, invariant: bool) {
         match self {
             Self::Any => g.annotate_top(id),
+            Self::Union(parts) => {
+                for part in parts.iter() {
+                    let value = part.bind_at(g, invariant);
+                    if matches!(part, Self::Product(..)) {
+                        g.provided.insert(value);
+                    }
+                    g.alternative(value, id);
+                }
+            }
             Self::Opt(owner, payload) => {
                 let item = payload.bind_at(g, invariant);
                 g.annotate_variant(

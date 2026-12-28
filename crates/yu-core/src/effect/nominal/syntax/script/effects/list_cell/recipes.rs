@@ -255,7 +255,7 @@ impl Driver<'_> {
         // An entire compatible snapshot already has the right encoding.
         // Slices and mixtures are rebuilt in a fresh array before Make.
         let (children, size) = if let Data::Segments(parts) = value
-            && let Ok((from, end)) = location(parts, site)
+            && let Ok((from, end, _)) = location(parts, site)
             && self.effects.accepts_callback(array, from)
         {
             (from, end)
@@ -284,7 +284,7 @@ impl Driver<'_> {
         let Data::Segments(parts) = slots else {
             return Err(mismatch(site));
         };
-        let (child, end) = location(&parts, site)?;
+        let (child, end, _) = location(&parts, site)?;
         self.steps.push(Step::Set {
             to: child,
             from: children,

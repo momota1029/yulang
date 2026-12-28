@@ -246,7 +246,7 @@ impl Driver<'_> {
                 let Data::Segments(parts) = item else {
                     return Err(mismatch(site));
                 };
-                let (array, size) = location(&parts, site)?;
+                let (array, size, _) = location(&parts, site)?;
                 (array, size, "[", "]")
             }
             ChildLayout::Tuple(n) => (

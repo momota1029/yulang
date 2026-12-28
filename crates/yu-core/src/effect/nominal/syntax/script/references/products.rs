@@ -98,7 +98,7 @@ impl Driver<'_> {
                 }
                 CopyCell::Read => self.cell_snapshot(value, site),
             },
-            ItemCenter::Any => match mode {
+            ItemCenter::Any | ItemCenter::Union(_) => match mode {
                 CopyCell::Allocate => self.any_cell(value.clone(), site),
                 CopyCell::Read => {
                     let Data::Choice(slot) = value else {

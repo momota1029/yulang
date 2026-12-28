@@ -124,7 +124,7 @@ impl Data {
     pub(in super::super) fn list_position(&self) -> Option<&rows::AnyPosition> {
         match self {
             Data::List(xs) => xs.top.as_ref(),
-            Data::Segments(parts) => parts.first().map(|part| &part.top),
+            Data::Segments(parts) => parts.first()?.top.as_ref(),
             _ => None,
         }
     }
@@ -239,11 +239,11 @@ impl Driver<'_> {
         let collecting = matches!(a, Data::List(xs) if xs.collecting)
             || matches!(b, Data::List(xs) if xs.collecting);
         let (Some(left), Some(right)) = (self.item_count(a), self.item_count(b)) else {
-            return self.append_segments(a, b, top.ok_or_else(|| mismatch(site))?, site);
+            return self.append_segments(a, b, top, site);
         };
         // A chain of self-appends can double the expanded tree at each step.
         if left.saturating_add(right) > rows::TREE_LIMIT {
-            return self.append_segments(a, b, top.ok_or_else(|| mismatch(site))?, site);
+            return self.append_segments(a, b, top, site);
         }
         let mut values = Vec::with_capacity(left + right);
         for (value, len) in [(a, left), (b, right)] {
@@ -301,11 +301,40 @@ impl Driver<'_> {
             index,
             targets: targets.into_boxed_slice(),
         };
-        let Some(top) = &items.top else {
-            return self.join_produced_closures(producers, site);
-        };
-        let value = self.join_produced_choices(producers, site)?;
-        self.project_item(value, top, site)
+        self.join_items(producers, items.top.as_ref(), site)
+    }
+
+    // An indexed list of lists may itself need a selection of columns.
+    // Keep the selected member's length and bounds for the next index.
+    pub(super) fn join_items(
+        &mut self,
+        producers: Vec<(Option<usize>, Data)>,
+        top: Option<&rows::AnyPosition>,
+        site: &Node,
+    ) -> Check<Data> {
+        if let Some(top) = top {
+            let value = self.join_produced_choices(producers, site)?;
+            return self.project_item(value, top, site);
+        }
+        if let Some((_, first)) = producers.first()
+            && producers.iter().all(|(_, v)| v.is_sequence())
+            && producers.iter().any(|(_, v)| match (first, v) {
+                (Data::Columns(a), Data::Columns(b)) => a.shape != b.shape,
+                (Data::Sequence(_), Data::Sequence(_)) => false,
+                _ => true,
+            })
+        {
+            let pos = producers
+                .iter()
+                .find_map(|(_, v)| v.list_position().cloned());
+            let producers = producers
+                .into_iter()
+                .map(|(pc, v)| (pc, self.freeze_list(v, pos.as_ref())))
+                .collect();
+            let value = self.join_produced_choices(producers, site)?;
+            return self.selected_list(value, pos, site);
+        }
+        self.join_produced_closures(producers, site)
     }
 
     // A captured field loses its writer just like a captured nested
@@ -318,7 +347,7 @@ impl Driver<'_> {
     ) -> Check<Data> {
         match top {
             rows::AnyPosition::ListElement { element, .. } => {
-                return Ok(self.freeze_list(value, element));
+                return Ok(self.freeze_list(value, Some(element)));
             }
             rows::AnyPosition::ProductFields { paths, .. } => {
                 for path in paths.iter() {
@@ -326,7 +355,7 @@ impl Driver<'_> {
                         continue;
                     };
                     if let Some(field) = value.item_field_mut(path, site, |_| Ok(()))? {
-                        *field = self.freeze_list(field.clone(), element);
+                        *field = self.freeze_list(field.clone(), Some(element));
                     }
                 }
             }
@@ -404,7 +433,7 @@ impl Driver<'_> {
                 })
             }
             rows::AnyPosition::ListElement { element, .. } => {
-                self.selected_list(value, element.as_ref().clone(), site)
+                self.selected_list(value, Some(element.as_ref().clone()), site)
             }
             rows::AnyPosition::ProductFields { paths, .. } => {
                 let Data::Choice(slot) = value else {

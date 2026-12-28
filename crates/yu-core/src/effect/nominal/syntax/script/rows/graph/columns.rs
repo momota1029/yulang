@@ -534,7 +534,7 @@ impl Graph {
         let mut closed = PortMap::default();
         let edges = std::cell::OnceCell::new();
         for node in sites.into_iter().chain(cells) {
-            let projection = self.has_top.then(|| node.step_item(self)).flatten();
+            let projection = node.step_item(self);
             let Site {
                 node: site,
                 input: id,
@@ -548,14 +548,17 @@ impl Graph {
             {
                 continue;
             }
-            // A solved top can occupy different register layouts on
-            // successive steps. Keep the accumulator projection, or a
-            // unary callback result consumed by a polymorphic mapper.
+            // A nested product union can need a tag at just one field.
+            // Preserve its projections through a callback returning a
+            // list or an option, even when no field was declared any.
             let position = projection.and_then(|port| {
                 if self.ports[port].top {
                     return Some(AnyPosition::Item);
                 }
-                if !dynamic.contains(&port) {
+                if !dynamic.contains(&port)
+                    && (self.product_bounds.is_empty()
+                        || !self.projects_top(port) && !self.lists.contains_key(&port))
+                {
                     return None;
                 }
                 closed
@@ -781,6 +784,33 @@ impl Layout<'_, '_> {
         }
     }
 
+    // Stop at the argument when checking the sources of a wrapper.
+    // Invariant list edges can form cycles here. An independent producer
+    // such as the other arm of a conditional keeps its own obligations.
+    fn forwards_item(&self, g: &Graph, id: Id) -> bool {
+        let item = |i| matches!(self.inputs.get(&i), Some(Origin::Item));
+        let mut forwarded = false;
+        let mut other = false;
+        visit(
+            g.value_root(id),
+            |i| {
+                if item(i) {
+                    &[]
+                } else {
+                    g.ports[i].before.as_slice()
+                }
+            },
+            |i| {
+                if item(i) {
+                    forwarded = true;
+                } else {
+                    other |= g.ports[i].lower != Bound::NEVER || g.product_bounds.contains_key(&i);
+                }
+            },
+        );
+        forwarded && !other
+    }
+
     fn plan_at(&mut self, g: &Graph, id: Id, depth: usize, in_sparse: bool) -> Option<ColumnPlan> {
         use ColumnPlan::*;
         if depth > 128 || self.budget == 0 {
@@ -863,6 +893,17 @@ impl Layout<'_, '_> {
                 source = self.inputs.get(&from);
             }
         });
+        // A callback may return the input itself inside a fresh product
+        // or sequence. Its layout then follows the supplied item, even
+        // if the input currently has several structural lower bounds.
+        if self.item
+            && structured
+            && matches!(source, Some(Origin::Item))
+            && self.forwards_item(g, id)
+        {
+            self.uses_item = true;
+            return Some(Source(Origin::Item));
+        }
         // §4.7b. A join such as nil | just [x] keeps its structural
         // lower bounds separate. Project the joined type, never the
         // first concrete arm or a sibling's unconstrained input.

@@ -68,17 +68,39 @@ impl Driver<'_> {
         if let Some(top) = seed.list_position() {
             return Some(top.clone());
         }
-        let item = source.list_position();
+        // A run of finite alternatives also needs a tagged item when
+        // the step carries that item into an open accumulator. Follow
+        // only the item's path through the plan. A fixed reply still
+        // uses its own columns.
+        let packed = matches!(source, Data::Segments(_))
+            && matches!(seed, Data::Sequence(i) if self.general_empty(*i));
+        let item = source
+            .list_position()
+            .or(packed.then_some(&rows::AnyPosition::Item));
+        let mut open_run = packed;
         for (key, closure) in std::iter::once((site, None)).chain(domain(arg)) {
-            if let Some(plan) = self.decisions.column_plans.get(key)
-                && let Some(top) = plan.list_position(item, |name| {
-                    self.callback_position(closure?.get(name)?, item)
-                })
-            {
+            let Some(plan) = self.decisions.column_plans.get(key) else {
+                continue;
+            };
+            if let Some(top) = plan.list_position(item, |name| {
+                self.callback_position(closure?.get(name)?, item)
+            }) {
                 return Some(top);
             }
+            if open_run {
+                let mut open = false;
+                let shape = plan.resolve(
+                    None,
+                    &|name| lists::row_shape(self, closure?.get(name)?, key),
+                    &|name| self.callback_row(closure?.get(name)?, site),
+                    &mut open,
+                );
+                if !open && matches!(shape, lists::RowShape::List(_)) {
+                    open_run = false;
+                }
+            }
         }
-        None
+        open_run.then_some(rows::AnyPosition::Item)
     }
 
     fn callback_row(&self, f: &Data, site: &Node) -> Option<lists::RowShape> {

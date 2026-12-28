@@ -44,25 +44,25 @@ impl Lifetime {
 fn list(array: usize, end: usize, top: rows::AnyPosition) -> Data {
     Data::Segments(Rc::new([Segment {
         source: Run::Items(array),
-        top,
+        top: Some(top),
         start: None,
         end,
     }]))
 }
 
-fn location(parts: &[Segment], site: &Node) -> Check<(usize, usize)> {
+fn location<'a>(parts: &'a [Segment], site: &Node) -> Check<(usize, usize, &'a rows::AnyPosition)> {
     let [
         Segment {
             source: Run::Items(array),
             start: None,
             end,
-            ..
+            top: Some(top),
         },
     ] = parts
     else {
         return Err(mismatch(site));
     };
-    Ok((*array, *end))
+    Ok((*array, *end, top))
 }
 
 impl Driver<'_> {
@@ -141,8 +141,7 @@ impl Driver<'_> {
         let Data::Segments(parts) = &state else {
             unreachable!()
         };
-        let (array, end) = location(parts, site)?;
-        let top = &parts[0].top;
+        let (array, end, top) = location(parts, site)?;
         self.traverse(source, site, |d, item, _| {
             d.prepare_item_read(array, top, site)?;
             let next = step(d, state.clone(), item)?;
@@ -176,7 +175,7 @@ impl Driver<'_> {
         if !matches!(prefix.source, Run::Items(i) if i == array)
             || prefix.start.is_some()
             || prefix.end != end
-            || &prefix.top != top
+            || prefix.top.as_ref() != Some(top)
         {
             return Ok(false);
         }
@@ -234,7 +233,10 @@ impl Driver<'_> {
         site: &Node,
         header: bool,
     ) -> Check<Data> {
-        let top = parts[0].top.clone();
+        let top = parts
+            .first()
+            .and_then(|part| part.top.clone())
+            .ok_or_else(|| mismatch(site))?;
         let (array, end) = self.box_items(
             &Data::Segments(parts),
             &top,
@@ -367,14 +369,14 @@ impl Driver<'_> {
         parts: &[Segment],
         site: &Node,
     ) -> Check<Data> {
-        let (array, size) = location(parts, site)?;
-        let to = self.snapshot_item_slot(array, &parts[0].top, site)?;
+        let (array, size, top) = location(parts, site)?;
+        let to = self.snapshot_item_slot(array, top, site)?;
         let end = self.transfer_cell(Expr::Read(size + 1));
         self.steps.push(Step::Set {
             to: end,
             from: size,
         });
-        Ok(list(to, end, parts[0].top.clone()))
+        Ok(list(to, end, top.clone()))
     }
 
     pub(in super::super) fn read_boxed_item(
@@ -396,17 +398,16 @@ impl Driver<'_> {
         value: Data,
         site: &Node,
     ) -> Check<()> {
-        let (array, end) = location(parts, site)?;
+        let (array, end, top) = location(parts, site)?;
         if let Some(key) = index {
             let zero = Expr::Literal(Value::Num(0.into()));
             let lo = self.slot(zero.clone());
             let key = self.slot(key);
             let offset = self.element(ListOp::CheckedOffset { lo, hi: end, key }, zero);
             let index = self.slot(offset);
-            self.store_item((array, &parts[0].top), array, Some(index), value, site)?;
+            self.store_item((array, top), array, Some(index), value, site)?;
         } else {
-            let (from, size) =
-                self.box_items(&value, &parts[0].top, Packing::Replacement(array), site)?;
+            let (from, size) = self.box_items(&value, top, Packing::Replacement(array), site)?;
             self.steps.push(Step::Set { to: array, from });
             self.steps.push(Step::Set {
                 to: end,

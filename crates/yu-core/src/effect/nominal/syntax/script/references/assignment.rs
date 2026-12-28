@@ -118,13 +118,8 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         let copy = match items {
-            Data::Segments(parts) => self.boxed_list_cell(
-                items,
-                parts.first().ok_or_else(|| mismatch(site))?.top.clone(),
-                site,
-            )?,
-            Data::List(xs) if let Some(top) = xs.top.clone() => {
-                self.boxed_list_cell(items, top, site)?
+            Data::Segments(_) | Data::List(_) if let Some(top) = items.list_position() => {
+                self.boxed_list_cell(items, top.clone(), site)?
             }
             _ => self.snapshot_for_update(items, site)?,
         };

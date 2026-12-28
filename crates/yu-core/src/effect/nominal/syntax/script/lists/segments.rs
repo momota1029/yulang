@@ -1,4 +1,4 @@
-//! §4b.1. Lists with any in their element type can have disjoint
+//! §4b.1, §6.5. Lists with union or any elements can have disjoint
 //! physical layouts. Keep each run and its exclusive end in logical
 //! element coordinates. No element is read while building the list.
 use super::*;
@@ -6,8 +6,9 @@ use super::*;
 #[derive(Clone)]
 pub(in super::super) struct Segment {
     pub source: Run,
-    // Every run of one list has the same solved element projection.
-    pub top: rows::AnyPosition,
+    // All runs share a projection. A finite union retains its
+    // members and has no projection to any.
+    pub top: Option<rows::AnyPosition>,
     // The first retained item in this source. None denotes zero.
     pub start: Option<usize>,
     pub end: usize,
@@ -35,7 +36,7 @@ impl Driver<'_> {
         &mut self,
         a: &Data,
         b: &Data,
-        top: rows::AnyPosition,
+        top: Option<rows::AnyPosition>,
         site: &Node,
     ) -> Check<Data> {
         let mut parts = Vec::new();
@@ -167,7 +168,7 @@ impl Driver<'_> {
         if let [
             Segment {
                 source: Run::Items(array),
-                top,
+                top: Some(top),
                 start: None,
                 ..
             },
@@ -204,9 +205,11 @@ impl Driver<'_> {
             }
             base = end;
         }
-        let value = self.join_produced_choices(producers, site)?;
-        let top = &parts.first().ok_or_else(|| mismatch(site))?.top;
-        self.project_item(value, top, site)
+        let Some(first) = parts.first() else {
+            // The checked offset above is still evaluated.
+            return Ok(Data::Never(None));
+        };
+        self.join_items(producers, first.top.as_ref(), site)
     }
 
     fn read_run(&mut self, source: &Data, offset: Expr, walk: bool, site: &Node) -> Check<Data> {
@@ -245,20 +248,23 @@ impl Driver<'_> {
             .get(site)
             .or_else(|| yes.list_position())
             .or_else(|| no.list_position())
-            .cloned()
-            .ok_or_else(|| mismatch(site))?;
-        let yes = self.freeze_list(yes, &top);
-        let no = self.freeze_list(no, &top);
+            .cloned();
+        let yes = self.freeze_list(yes, top.as_ref());
+        let no = self.freeze_list(no, top.as_ref());
         let source = self.choose_list(branch, yes, no, site)?;
         self.selected_list(source, top, site)
     }
 
     // Opening a captured list gives it a new register, losing its
     // writer. Preserve a known zero length before that relocation.
-    pub(in super::super) fn freeze_list(&self, value: Data, top: &rows::AnyPosition) -> Data {
+    pub(in super::super) fn freeze_list(
+        &self,
+        value: Data,
+        top: Option<&rows::AnyPosition>,
+    ) -> Data {
         match value {
             Data::Sequence(i) if self.known_empty(i) => {
-                Data::List(Items::literal(Vec::new(), Some(top.clone())))
+                Data::List(Items::literal(Vec::new(), top.cloned()))
             }
             v => v,
         }
@@ -267,7 +273,7 @@ impl Driver<'_> {
     pub(super) fn selected_list(
         &mut self,
         source: Data,
-        top: rows::AnyPosition,
+        top: Option<rows::AnyPosition>,
         site: &Node,
     ) -> Check<Data> {
         let Data::Choice(slot) = source else {
@@ -290,7 +296,7 @@ impl Driver<'_> {
         // If all alternatives are frozen empty runs, no element
         // can supply a packet to decode on a later traversal.
         if all_empty {
-            return Ok(Data::List(Items::literal(Vec::new(), Some(top))));
+            return Ok(Data::List(Items::literal(Vec::new(), top)));
         }
         let end = self.slot(size.require(Base::Int, site)?);
         Ok(Data::Segments(Rc::new([Segment {

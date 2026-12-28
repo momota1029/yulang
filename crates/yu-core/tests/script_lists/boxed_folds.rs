@@ -175,3 +175,98 @@ ys[0][0]+1"#;
         Cause::Branch(yu_core::recursive::branch::Error::Inconsistent)
     );
 }
+
+#[test]
+fn different_tuple_widths_preserve_order_and_callback_counts() {
+    let source = r#"my f(b:bool)=
+    my xs=(if b: [(1,2)] else: [(1,2),(6,7)])+[(3,4,5)]
+    my $n=0
+    my ys=xs.map (\v -> {&n=$n+1; v})
+    my zs=ys.fold [] (\r v -> r+[v])
+    ($n,zs,case zs: [x,..rest] -> rest+[x], _ -> [])
+f true
+f false"#;
+    assert_eq!(
+        run(source).0,
+        [
+            "(2, [(1, 2), (3, 4, 5)], [(3, 4, 5), (1, 2)])",
+            "(3, [(1, 2), (6, 7), (3, 4, 5)], [(6, 7), (3, 4, 5), (1, 2)])",
+        ]
+    );
+}
+
+#[test]
+fn empty_runs_do_not_invent_a_first_row() {
+    let source = r#"my f(b:bool)=
+    my xs=(if b: [] else: [(1,2)])+(if b: [] else: [(3,4,5)])
+    my $n=0
+    my ys=xs.map (\v -> {&n=$n+1; v})
+    ($n,ys,ys.map (\x -> [x]))
+f true
+f false"#;
+    assert_eq!(
+        run(source).0,
+        [
+            "(0, [], [])",
+            "(2, [(1, 2), (3, 4, 5)], [[(1, 2)], [(3, 4, 5)]])"
+        ]
+    );
+}
+
+const MIXED_ROWS: &str = r#"my f(b:bool)=
+    my xs=(if b: [((1,true),3)] else: [((1,true),3),((2,true),8)])+[(false,4)]
+"#;
+
+#[test]
+fn tags_stay_on_the_mixed_component_across_folds_and_patterns() {
+    let source = format!(
+        r#"{MIXED_ROWS}    my ys=xs.map (\v -> v)
+    my zs=ys.fold [] (\r v -> r+[v])
+    (ys[0].1,zs.map (\v -> v.1),case zs: [(q,n),..] -> n+1, _ -> 0)
+(f true,f false)"#
+    );
+    assert_eq!(run(&source).0, ["((3, [3, 4], 4), (3, [3, 8, 4], 4))"]);
+    for bad in [
+        source.replace("ys[0].1", "ys[0].0.0"),
+        source.replace("n+1", "q.0"),
+    ] {
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
+fn copying_mixed_rows_retains_a_fixed_writable_sibling() {
+    let source = format!(
+        r#"{MIXED_ROWS}    my ys=xs.map (\v -> v)
+    my $copy=ys
+    &copy[0]=(false,9)
+    (ys[0].1,$copy[0].1)
+(f true,f false)"#
+    );
+    assert_eq!(run(&source).0, ["((3, 9), (3, 9))"]);
+    assert!(compile(&source.replace("false,9", r#"false,"bad""#)).is_err());
+}
+
+#[test]
+fn reindexing_the_result_of_a_list_valued_map_keeps_the_row_layout() {
+    let source = format!(
+        r#"{MIXED_ROWS}    my ys=xs.map (\v -> [v])
+    (ys[0][0].1,ys[1][0].1)
+(f true,f false)"#
+    );
+    assert_eq!(run(&source).0, ["((3, 4), (3, 8))"]);
+    assert!(compile(&source.replace("[0].1", "[0].0.0")).is_err());
+}
+
+#[test]
+fn a_nested_spread_rebuilds_the_same_mixed_row() {
+    let source = "my f()=
+    my xs=[..[..[((1,true),3)]],(false,4)]
+    case xs: [(q,n),..] -> n+1, _ -> 0
+f()";
+    assert_eq!(run(source).0, ["4"]);
+    assert!(compile(&source.replace("n+1", "q.0")).is_err());
+}

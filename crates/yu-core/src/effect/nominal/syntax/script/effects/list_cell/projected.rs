@@ -118,7 +118,7 @@ impl Driver<'_> {
                 let arg = self.projected_child(array, &top, tables, site)?;
                 self.option_slots(Data::Choice(arg), site)?
             }
-            ItemCenter::Any => {
+            ItemCenter::Any | ItemCenter::Union(_) => {
                 Data::Choice(self.projected_child(array, &AnyPosition::Item, tables, site)?)
             }
             ItemCenter::List(_, item) if let Some(top) = item.position() => {
@@ -177,10 +177,10 @@ impl Driver<'_> {
         match (target, value) {
             (Data::Choice(to), _) => self.write_any_cell(*to, value.clone(), site)?,
             (Data::Segments(parts), _) => {
-                let (to, end) = location(parts, site)?;
+                let (to, end, top) = location(parts, site)?;
                 let (from, size) = self.box_items(
                     value,
-                    &parts[0].top,
+                    top,
                     Packing::Replacement(self.effects.origin(to)),
                     site,
                 )?;
