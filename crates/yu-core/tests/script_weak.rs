@@ -447,6 +447,24 @@ fn empty_rows_contribute_an_array_lower_bound_to_the_shared_element() {
 }
 
 #[test]
+fn writing_nested_literal_reopens_empty_rows_as_lower_bounds() {
+    for rows in ["[[]]", "[[], [7]]", "[[7], []]"] {
+        for inner in ["list", "array"] {
+            let src = format!(
+                "my put &p= &p[0]={rows}
+my $xs:list (list ({inner} int))=[[[1],[2]]]
+{{put &xs; $xs}}"
+            );
+            assert_eq!(run(&src), [format!("[{rows}]")]);
+        }
+    }
+    let src = "my put &p= {my row:list (array int)=[[],[7]]; &p[0]=row}
+my $xs:list (list (list int))=[[[1]]]
+{put &xs; $xs}";
+    assert_eq!(compile(src).err().unwrap().cause, Cause::InconsistentTypes);
+}
+
+#[test]
 fn declared_list_elements_keep_presence_under_aliases_and_products() {
     conflict("my xs:list {x?:int}=[{}]\nmy ys:list {x:int}=xs");
     conflict("my xs:array {x:int}=[{x:3,}]\nmy ys:list {x?:int}=xs");

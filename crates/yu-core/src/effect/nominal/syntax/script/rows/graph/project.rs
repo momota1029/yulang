@@ -1316,7 +1316,14 @@ impl Boundary {
                 }
             } else {
                 ListHead::Known(match g.family(i) {
-                    Container::Array if !pos && !g.ports[i].array_required => Container::Literal,
+                    // In [[], xs], [] supplies an array lower bound to
+                    // the literal's element. Reopening an indexed write
+                    // must not turn the element into an array demand.
+                    Container::Array
+                        if (!pos || g.ports[i].literal_center) && !g.ports[i].array_required =>
+                    {
+                        Container::Literal
+                    }
                     kind => kind,
                 })
             };
