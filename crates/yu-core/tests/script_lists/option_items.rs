@@ -59,6 +59,76 @@ $x");
 }
 
 #[test]
+fn wrapping_an_old_packet_keeps_each_snapshot_and_groups_the_selected_payload() {
+    let (roots, out) = run(r#"my $x:opt any = just "a b"
+my original = $x
+for i in 0..2:
+    my prev = $x
+    &x = just prev
+    say prev
+(original,$x)
+case $x: just v -> v, nil -> 7"#);
+    assert_eq!(
+        out,
+        "just \"a b\"\njust(just \"a b\")\njust just(just \"a b\")\n"
+    );
+    assert_eq!(
+        roots,
+        [
+            "()",
+            r#"(opt::just "a b", opt::just(opt::just opt::just(opt::just "a b")))"#,
+            r#"opt::just opt::just(opt::just "a b")"#,
+        ]
+    );
+
+    let (roots, _) = run("my $x:any = nil
+my $y:any = nil
+for i in 0..2:
+    my prev = $x
+    &x = just prev
+    &y = prev
+($x,$y)");
+    assert_eq!(
+        roots,
+        [
+            "()",
+            "(opt::just opt::just(opt::just opt::nil), opt::just(opt::just opt::nil))"
+        ]
+    );
+
+    let (roots, out) = run("my $xs:list (opt any) = [nil,just 5]
+my &ys = &xs
+for i in 0..2:
+    my prev = $xs[0]
+    &ys[1] = prev
+    &ys[0] = just (i,prev)
+    say $xs
+case $xs: [just v,just w] -> (v,w), _ -> (0,1)");
+    assert_eq!(
+        out,
+        "[just (0, nil), nil]\n[just (1, just (0, nil)), just (0, nil)]\n[just (2, just (1, just (0, nil))), just (1, just (0, nil))]\n"
+    );
+    assert_eq!(
+        roots,
+        [
+            "()",
+            "((2, opt::just (1, opt::just (0, opt::nil))), (1, opt::just (0, opt::nil)))"
+        ]
+    );
+
+    for bad in [
+        "my $x:opt any = nil\nfor i in 0..2: &x = just $x\ncase $x: just v -> v+1, nil -> 7",
+        "my $x:opt int = nil\nfor i in 0..2: &x = just $x",
+    ] {
+        assert_eq!(
+            compile(bad).err().expect(bad).cause,
+            Cause::InconsistentTypes,
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn copied_option_lists_keep_the_declared_payload_through_matching_and_mapping() {
     let src = "type dyn = any
 my $xs:list (opt dyn) = [nil,just 1]

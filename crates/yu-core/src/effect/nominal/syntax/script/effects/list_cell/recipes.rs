@@ -67,6 +67,11 @@ impl Driver<'_> {
         };
         let slots = match &shape {
             ItemShape::Row(row) => self.item_slots(row, site)?,
+            ItemShape::Children(ChildLayout::Just) => {
+                let payload = Data::Choice(child());
+                let [just, _] = self.lib.option_tags().ok_or_else(|| mismatch(site))?;
+                Tag::Enum(just).build(payload)
+            }
             ItemShape::Children(ChildLayout::List) => {
                 let array = child();
                 let end = self.transfer_cell(Expr::Literal(Value::Num(0.into())));
@@ -196,10 +201,34 @@ impl Driver<'_> {
             self.emit_control(Control::Closing(Closing::Make { tag, to }));
             return Ok(Some(to));
         }
+        // An option may contain a snapshot of this same cell. The
+        // selected constructor alone determines which child to pack.
+        if let Data::Variant(slot, origin) = value
+            && let Some([just, nil]) = self.lib.option_tags()
+            && self.all_tags(
+                value,
+                |t| matches!(t, Tag::Enum(k) if *k == just || *k == nil),
+            )
+        {
+            let to = self.opaque(Kind::Closure);
+            self.dispatch_variant(*slot, origin.clone(), site, |d, arm| {
+                let from = d
+                    .make_loop_item(array, &arm, site)?
+                    .ok_or_else(|| unsupported(site))?;
+                d.steps.push(Step::Set { to, from });
+                Ok(Data::unit())
+            })?;
+            return Ok(Some(to));
+        }
         // A product containing a dynamic item has no column layout.
         // Its outer shape is still fixed. Collect all children before
         // writing shared Make slots, including nested uses of this tag.
         let product = match value {
+            Data::Symbol(Tag::Enum(k), Some(arg))
+                if self.lib.option_tags().is_some_and(|[just, _]| *k == just) =>
+            {
+                Some((ChildLayout::Just, vec![(**arg).clone()]))
+            }
             Data::Tuple(xs) => Some((ChildLayout::Tuple(xs.len()), xs.to_vec())),
             Data::Record(None, fields) if !fields.is_empty() => {
                 let mut keys = fields.keys().cloned().collect::<Vec<_>>();

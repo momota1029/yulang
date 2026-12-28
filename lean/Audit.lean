@@ -3400,6 +3400,8 @@ run_cmd do
 #print axioms Yulang.NestedColumns.optional_field_update
 #print axioms Yulang.NestedColumns.optional_packet_update
 #print axioms Yulang.NestedColumns.optional_packet_steps
+#print axioms Yulang.NestedColumns.unary_frames
+#print axioms Yulang.NestedColumns.unary_spaces
 #print axioms Yulang.NestedColumns.specializeFirst
 #print axioms Yulang.CollectionEquality.optional_iff
 #print axioms Yulang.CollectionEquality.list_iff

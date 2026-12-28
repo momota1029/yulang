@@ -13,6 +13,7 @@ use recipes::ProductSource;
 struct Walk {
     current: usize,
     stack: usize,
+    prefix: Option<usize>,
     children: usize,
     end: usize,
     index: usize,
@@ -23,8 +24,15 @@ struct Walk {
 
 #[derive(Clone, Copy)]
 enum Visit {
-    Render { mode: Rendering, out: usize },
-    Copy { target: usize, result: usize },
+    Render {
+        mode: Rendering,
+        out: usize,
+        space: usize,
+    },
+    Copy {
+        target: usize,
+        result: usize,
+    },
 }
 
 impl Driver<'_> {
@@ -41,9 +49,19 @@ impl Driver<'_> {
             })?;
             return shown.require(Base::Str, site);
         }
+        self.render_item_tree(from, site, mode).map(|(out, _)| out)
+    }
+
+    pub(in super::super) fn render_item_tree(
+        &mut self,
+        from: usize,
+        site: &Node,
+        mode: Rendering,
+    ) -> Check<(Expr, Expr)> {
         let out = self.slot(text(""));
-        self.walk_item(from, site, Visit::Render { mode, out })?;
-        Ok(Expr::Read(out + 1))
+        let space = self.slot(Expr::Literal(Value::Bit(false)));
+        self.walk_item(from, site, Visit::Render { mode, out, space })?;
+        Ok((Expr::Read(out + 1), Expr::Read(space + 1)))
     }
 
     pub(super) fn repack_item(&mut self, target: usize, from: usize, site: &Node) -> Check<usize> {
@@ -60,7 +78,7 @@ impl Driver<'_> {
         Ok(result)
     }
 
-    fn has_item_children(&self, from: usize, site: &Node) -> Check<bool> {
+    pub(in super::super) fn has_item_children(&self, from: usize, site: &Node) -> Check<bool> {
         let arms = self
             .effects
             .closures
@@ -71,9 +89,12 @@ impl Driver<'_> {
 
     fn visit_leaf(&mut self, visit: Visit, item: Data, site: &Node) -> Check<()> {
         match visit {
-            Visit::Render { mode, out } => {
-                let value = self.render(&item, site, mode)?;
+            Visit::Render { mode, out, space } => {
+                let (value, edge) =
+                    self.render_constructor(&item, site, mode, &mut Vec::new(), true)?;
                 self.append_item(out, value);
+                let from = self.slot(edge.ok_or_else(|| mismatch(site))?);
+                self.steps.push(Step::Set { to: space, from });
             }
             Visit::Copy { target, result } => {
                 let from = self
@@ -102,6 +123,9 @@ impl Driver<'_> {
         let mut walk = Walk {
             current,
             stack,
+            // Opening a unary frame restores the stack and the text
+            // already emitted by its parent into two adjacent slots.
+            prefix: matches!(visit, Visit::Render { .. }).then(|| self.slot(text(""))),
             children: self.opaque(Kind::Closure),
             end: self.transfer_cell(zero.clone()),
             index: self.transfer_cell(zero),
@@ -119,9 +143,12 @@ impl Driver<'_> {
         );
         self.dispatch_tagged(current, site, |d, tag, item| {
             match d.item_children(tag).cloned() {
-                // The ordinary renderer switches record fields to
-                // Argument mode once. Nested records then stay in it.
-                Some(ChildLayout::Record(_)) if display => d.visit_leaf(visit, item, site)?,
+                // The ordinary renderer switches record fields and
+                // constructor arguments to Argument mode exactly once.
+                Some(ChildLayout::Record(_) | ChildLayout::Just) if display => {
+                    d.visit_leaf(visit, item, site)?
+                }
+                Some(ChildLayout::Just) => d.walk_just(&mut walk, item, visit, site)?,
                 Some(shape) => d.walk_children(&mut walk, shape, item, visit, site)?,
                 None => d.visit_leaf(visit, item, site)?,
             }
@@ -146,6 +173,62 @@ impl Driver<'_> {
         Ok(())
     }
 
+    // NestedColumns.unary_frames, unary_spaces. Save the parent's
+    // prefix, then resume once with the child's own outer-space bit.
+    fn walk_just(&mut self, walk: &mut Walk, item: Data, visit: Visit, site: &Node) -> Check<()> {
+        let Data::Symbol(tag, Some(arg)) = item else {
+            return Err(mismatch(site));
+        };
+        let Data::Choice(from) = *arg else {
+            return Err(mismatch(site));
+        };
+        let mut layout = vec![Source::Cell(walk.stack)];
+        if let Visit::Render { out, .. } = visit {
+            layout.push(Source::Cell(out));
+        }
+        let frame = self.steps.len();
+        self.emit_control(Control::Closing(Closing::Pack {
+            layout,
+            to: walk.stack,
+        }));
+        if let Visit::Render { out, .. } = visit {
+            let empty = self.slot(text(""));
+            self.steps.push(Step::Set {
+                to: out,
+                from: empty,
+            });
+        }
+        self.steps.push(Step::Set {
+            to: walk.current,
+            from,
+        });
+        self.steps.push(Step::Jump(walk.head));
+        walk.returns.push((frame, self.steps.len()));
+        match visit {
+            Visit::Render { mode, out, space } => {
+                let (value, edge) =
+                    self.wrap_item(&tag, Expr::Read(out + 1), Expr::Read(space + 1), mode, site)?;
+                let shown = self.slot(append(Expr::Read(walk.prefix.unwrap() + 1), value));
+                self.steps.push(Step::Set {
+                    to: out,
+                    from: shown,
+                });
+                let from = self.slot(edge);
+                self.steps.push(Step::Set { to: space, from });
+            }
+            Visit::Copy { target, result } => {
+                self.pack_product_items(
+                    target,
+                    ChildLayout::Just,
+                    ProductSource::Fields(&[result]),
+                    result,
+                    site,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     fn walk_children(
         &mut self,
         walk: &mut Walk,
@@ -158,6 +241,7 @@ impl Driver<'_> {
         // A product packet consists entirely of children in capture
         // order. A list packet holds a separate array and its length.
         let (array, size, left, right) = match &shape {
+            ChildLayout::Just => unreachable!("unary frame"),
             ChildLayout::List => {
                 let Data::Segments(parts) = item else {
                     return Err(mismatch(site));
@@ -253,7 +337,11 @@ impl Driver<'_> {
         self.patch(close);
 
         match visit {
-            Visit::Render { out, .. } => self.append_item(out, text(right)),
+            Visit::Render { out, space, .. } => {
+                self.append_item(out, text(right));
+                let from = self.slot(Expr::Literal(Value::Bit(false)));
+                self.steps.push(Step::Set { to: space, from });
+            }
             Visit::Copy { target, result } => {
                 let array = walk.output.unwrap();
                 if shape == ChildLayout::List {

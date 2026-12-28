@@ -67,6 +67,7 @@ pub(in super::super) enum ItemShape {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(in super::super) enum ChildLayout {
+    Just,
     List,
     Tuple(usize),
     Record(Rc<[String]>),

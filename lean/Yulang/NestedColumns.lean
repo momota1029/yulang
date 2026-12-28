@@ -314,6 +314,36 @@ theorem optional_packet_steps {β Input : Type} (pack : α → β) (read : β �
   | nil => rfl
   | cons x xs ih => rw [List.foldl_cons, List.foldl_cons, ih, next]
 
+-- A stored just can capture the packet read on the previous iteration.
+-- Descending leaves pending constructors in reverse order. Returning
+-- through them agrees with rebuilding the unary value from its child.
+-- A leaf may itself be an independently traversed list or product.
+theorem unary_frames {Label : Type} (wrap : Label → α → α)
+    (child : α) (path pending : List Label) :
+    (path.reverse ++ pending).foldl (fun v l => wrap l v) child =
+      pending.foldl (fun v l => wrap l v) (path.foldr wrap child) := by
+  rw [List.foldl_append, List.foldl_reverse]
+
+-- §7.6. The grouping decision belongs to the returned child. Text
+-- inside quotes, tuples and lists need not be inspected by its parent.
+def showUnary (name : String) (child : String × Bool) : String × Bool :=
+  if child.2 then (name ++ "(" ++ child.1 ++ ")", false)
+  else (name ++ " " ++ child.1, true)
+
+theorem unary_spaces (names : List String) (shown : String) (space : Bool) :
+    (names.reverse.foldl (fun v n => showUnary n v) (shown, space)).2 =
+      names.foldr (fun _ b => !b) space := by
+  rw [List.foldl_reverse]
+  induction names with
+  | nil => rfl
+  | cons n tail ih =>
+    simp only [List.foldr_cons]
+    change (showUnary n (tail.foldr showUnary (shown, space))).2 = _
+    have step (s : String × Bool) : (showUnary n s).2 = !s.2 := by
+      rcases s with ⟨_, b⟩
+      cases b <;> rfl
+    rw [step, ih]
+
 -- A structural item may first determine the representation of the
 -- accumulator in the callback. Specializing the first call consumes
 -- exactly one item, including for a monadic step with visible effects.
