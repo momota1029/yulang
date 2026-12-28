@@ -117,3 +117,51 @@ f false [1] [2]"#
         );
     }
 }
+
+#[test]
+fn open_constructors_in_corresponding_fields_join_their_payloads() {
+    let lib = Prelude::standard().unwrap();
+    for (expr, ty, output) in [
+        (
+            "if b: (1,[(1,2)]) else: (2,[3])",
+            "(int, array (int | (int, int)))",
+            "((1, [(1, 2)]), (2, [3]))",
+        ),
+        (
+            "case b: true -> (1,just (1,2)), false -> (2,just (3,4,5))",
+            "(int, opt ((int, int) | (int, int, int)))",
+            "((1, opt::just (1, 2)), (2, opt::just (3, 4, 5)))",
+        ),
+        (
+            "[{n:1,v:just (2,[(1,2)])}]+[{n:2,v:just (3,[4])}]",
+            "list {n: int, v: opt (int, array (int | (int, int)))}",
+            "([{n: 1, v: opt::just (2, [(1, 2)])}, {n: 2, v: opt::just (3, [4])}], [{n: 1, v: opt::just (2, [(1, 2)])}, {n: 2, v: opt::just (3, [4])}])",
+        ),
+    ] {
+        let source = format!("pub f(b:bool)={expr}");
+        let (_, types) = lib.inspect_script(format!("{source}\n0").into()).unwrap();
+        assert_eq!(
+            types,
+            [("f".into(), Some(format!("bool -> {ty}")))],
+            "{source}"
+        );
+        assert_eq!(
+            run(&format!("{source}\n(f true,f false)")).0,
+            [output],
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn joining_open_payloads_retains_both_widths_and_adjacent_list_bounds() {
+    let lib = Prelude::standard().unwrap();
+    for source in [
+        "pub f(b:bool)=\n    my r=if b: (1,[(1,2)]) else: (2,[(3,4,5)])\n    r.1[0].0\n0",
+        "pub f(x:list int)(y:list float)=[(x,just (1,2)),(y,just 3)]\n0",
+        "pub f(x:list (int,int))(y:list (int,int,int))=[just (x,[(1,2)])]+[just (y,[3])]\n0",
+    ] {
+        let error = lib.compile_script(source.into()).err().expect(source);
+        assert_eq!(error.cause, Cause::InconsistentTypes, "{source}");
+    }
+}

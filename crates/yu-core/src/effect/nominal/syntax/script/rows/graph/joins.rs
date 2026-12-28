@@ -178,10 +178,12 @@ impl Graph {
     // incompatible products separate until the consumer's demands are
     // known. Do not cut the invariant links of an existing list.
     pub(in super::super) fn literal_alternatives(&mut self) {
+        let option_fields = self.option_owner.is_some() && self.variants.len() >= 2;
+        let product_branches = !self.covariant_joins.is_empty()
+            && (option_fields || !self.declared_record_presence.is_empty());
         if self.products.is_empty()
             || self.pending.len() < 2
-            || self.lists.is_empty()
-                && (self.covariant_joins.is_empty() || self.declared_record_presence.is_empty())
+            || self.lists.is_empty() && !product_branches
         {
             return;
         }
@@ -213,7 +215,7 @@ impl Graph {
                 mixed.insert(to, plan);
             }
         }
-        self.joined_literals(&mut mixed, shapes.as_ref(), origins.as_ref());
+        self.joined_literals(&mut mixed, shapes.as_ref(), origins.as_ref(), option_fields);
         if mixed.is_empty() {
             return;
         }
@@ -304,6 +306,7 @@ impl Graph {
         mixed: &mut PortMap<Mixed>,
         reads: Option<&ItemShapes>,
         origins: Option<&PortMap<Id>>,
+        option_fields: bool,
     ) {
         let mut joins = self.list_joins().peekable();
         let mut nested = self
@@ -318,7 +321,15 @@ impl Graph {
                 .then_some(to)
             })
             .peekable();
-        if joins.peek().is_none() && nested.peek().is_none() {
+        let wrapped = option_fields
+            || self.lists.len() >= 2
+                && self
+                    .lists
+                    .values()
+                    .filter(|&&i| self.constructor_center(i))
+                    .nth(1)
+                    .is_some();
+        if !wrapped && joins.peek().is_none() && nested.peek().is_none() {
             return;
         }
         let options: PortSet = self
@@ -346,6 +357,14 @@ impl Graph {
         if self.connect_literal_views(&mut shapes).is_none() {
             return;
         }
+        let mut slots = Vec::new();
+        if wrapped
+            && self
+                .link_field_centers(&mut shapes, bound, &mut slots)
+                .is_none()
+        {
+            return;
+        }
         let local = ItemShapes {
             classes: shapes,
             scalars: Vec::new(),
@@ -358,6 +377,7 @@ impl Graph {
             .filter_map(|join| shapes.list(join))
             .chain(self.covariant_joins.iter().copied())
             .chain(nested)
+            .chain(slots)
             .chain(mixed.keys().copied())
         {
             while seen.insert(root(id)) {

@@ -156,6 +156,92 @@ impl Graph {
         Some(())
     }
 
+    // A list or option in a product field has its own incoming edges.
+    // The surrounding products were cut for this probe, so their field
+    // centers are still separate. Compare fresh payload bounds together
+    // without reopening a fixed list or unifying different tuple widths.
+    pub(super) fn link_field_centers(
+        &self,
+        shapes: &mut shape::Classes,
+        bound: impl Fn((Id, Id)) -> bool,
+        slots: &mut Vec<Id>,
+    ) -> Option<()> {
+        let mut rows = PortMap::<ProductLinks>::default();
+        for &(from, to) in &self.pending {
+            if bound((from, to)) && shapes.product(from).is_some() {
+                rows.entry(shapes.representative(to))
+                    .or_default()
+                    .push(from);
+            }
+        }
+        let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        let mut work = Vec::new();
+        for ids in rows.values().filter(|row| row.len() > 1) {
+            product_fields(
+                ids.iter().filter_map(|&id| shapes.product(id)),
+                &mut budget,
+                &mut work,
+            )?;
+        }
+        let mut links = Vec::new();
+        while let Some(ids) = work.pop() {
+            budget = budget.checked_sub(ids.len())?;
+            product_fields(
+                ids.iter().filter_map(|&id| shapes.product(id)),
+                &mut budget,
+                &mut work,
+            )?;
+            let mut lists = ProductLinks::new();
+            let mut options = ProductLinks::new();
+            for id in ids {
+                if let Some(item) = shapes.list(id)
+                    && self.constructor_center(item)
+                {
+                    lists.push(item);
+                } else if let Some((head, item)) = shapes.variant(id)
+                    && self.option_head(head)
+                {
+                    options.push(*item);
+                }
+            }
+            for items in [lists, options] {
+                if items.len() < 2 {
+                    continue;
+                }
+                if !items.iter().all(|&id| shapes.unstructured(id)) {
+                    work.push(items);
+                    continue;
+                }
+                let first = shapes.representative(items[0]);
+                if items[1..]
+                    .iter()
+                    .all(|&id| shapes.representative(id) == first)
+                {
+                    continue;
+                }
+                slots.push(first);
+                links.extend(items[1..].iter().map(|&item| (first, item)));
+                // A cut payload can itself supply another product. Only
+                // descend through the original producer edges, keeping
+                // the same work budget across repeated aliases.
+                let mut children = ProductLinks::new();
+                for id in items {
+                    if let Some(bounds) = rows.get(&shapes.representative(id)) {
+                        budget = budget.checked_sub(bounds.len())?;
+                        children.extend_from_slice(bounds);
+                    }
+                }
+                if children.len() > 1 {
+                    work.push(children);
+                }
+            }
+        }
+        if !links.is_empty() {
+            shapes.close_stream(links.into_iter(), &self.spreads)?;
+        }
+        Some(())
+    }
+
     // §6.5, ArrayVariance.shared_sequence_iff. A nominal difference
     // can separate a whole product. Retain each common sequence slot,
     // including siblings outside the differing option.
@@ -190,20 +276,34 @@ impl Graph {
             if options.len() > 1 {
                 work.push(options);
             }
-            let products = ids.iter().filter_map(|&id| shapes.product(id));
-            if products.clone().nth(1).is_none() {
-                continue;
-            }
-            let mut fields = std::collections::BTreeMap::<_, ProductLinks>::new();
-            for product in products {
-                *budget = budget.checked_sub(product.len())?;
-                let arity = product::tuple(product).then_some(product.len());
-                for (key, &item) in product {
-                    fields.entry((arity, key)).or_default().push(item);
-                }
-            }
-            work.extend(fields.into_values().filter(|ids| ids.len() > 1));
+            product_fields(
+                ids.iter().filter_map(|&id| shapes.product(id)),
+                budget,
+                &mut work,
+            )?;
         }
         Some(())
     }
+}
+
+// §4.7b. A name aligns across record widths. Positional fields have
+// a shared identity only at the same tuple arity.
+fn product_fields<'a>(
+    products: impl Iterator<Item = &'a Product<Id>> + Clone,
+    budget: &mut usize,
+    work: &mut Vec<ProductLinks>,
+) -> Option<()> {
+    if products.clone().nth(1).is_none() {
+        return Some(());
+    }
+    let mut fields = std::collections::BTreeMap::<_, ProductLinks>::new();
+    for product in products {
+        *budget = budget.checked_sub(product.len())?;
+        let arity = product::tuple(product).then_some(product.len());
+        for (key, &item) in product {
+            fields.entry((arity, key)).or_default().push(item);
+        }
+    }
+    work.extend(fields.into_values().filter(|ids| ids.len() > 1));
+    Some(())
 }

@@ -321,6 +321,12 @@ impl Driver<'_> {
                 self.weak.ties.extend([(data, a.data), (data, b.data)]);
                 Ok(Data::Dense(dense::Operand { data, rows }))
             }
+            // An open element can have a column layout on only one
+            // branch. Select its segments before reading the join.
+            (x @ Data::Columns(_), y @ Data::Sequence(_))
+            | (x @ Data::Sequence(_), y @ Data::Columns(_)) => {
+                self.select_segments(branch, x, y, site)
+            }
             (Data::Columns(a), Data::Columns(b)) => {
                 if a.shape != b.shape {
                     // Optional fields can have different payload layouts
