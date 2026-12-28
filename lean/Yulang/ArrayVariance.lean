@@ -1,4 +1,5 @@
 import Yulang.CommonDeclaredNominalVariance
+import Yulang.CommonBoundCoalescing
 
 /-! §4b.1. Transport along an authorized constructor edge. An unobserved
 argument of a known phantom and an unknown variance have different meanings. -/
@@ -202,5 +203,23 @@ theorem copy_iff (seen reads writes uses : List Kind) (src dst : Common.Ty → P
     exact ⟨lower seen,j,a,a,
       ⟨(lower_le seen _).mp (by simp [allows]),read,first⟩, ⟨rest,write,second⟩,
       (sequence_iff _ _ _ _).mpr ⟨by simpa [allows] using edge,Common.equivalent_refl _⟩⟩
+
+open CommonBoundCoalescing in
+/-- §4b.1, §6.5. An indexed replacement contributes one lower bound
+to an open element. Checking that bound together with the original
+elements is exact for a shared type covering both snapshots. This is
+a statement about types at a valid index, prior to representation. -/
+theorem indexed_write_iff (xs : List Common.Ty) (i : Nat) (valid : i < xs.length)
+    (v a : Common.Ty) :
+    Common.Subtype (joinTypes (v :: xs)) a ↔
+      Common.Subtype (joinTypes xs) a ∧ Common.Subtype (joinTypes (xs.set i v)) a := by
+  rw [joinTypes_le_iff, joinTypes_le_iff, joinTypes_le_iff, List.forall_mem_cons]
+  constructor
+  · rintro ⟨new, old⟩
+    refine ⟨old, fun x hx => ?_⟩
+    rcases List.mem_or_eq_of_mem_set hx with prior | rfl
+    · exact old x prior
+    · exact new
+  · exact fun h => ⟨h.2 _ (List.mem_set valid _), h.1⟩
 
 end Yulang.ArrayVariance

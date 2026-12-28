@@ -110,6 +110,7 @@ import Lean
 #print axioms Yulang.ArrayVariance.literal_iff
 #print axioms Yulang.ArrayVariance.reopen
 #print axioms Yulang.ArrayVariance.copy_iff
+#print axioms Yulang.ArrayVariance.indexed_write_iff
 #print axioms Yulang.DenseArithmetic.matrix_iff
 #print axioms Yulang.DenseArithmetic.combine_iff
 #print axioms Yulang.DenseArithmetic.combine_length
