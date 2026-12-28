@@ -69,7 +69,7 @@ impl Column {
         let ty = if context.driver().is_some_and(|d| d.denotes_top(shape)) {
             ColumnType::Top
         } else if let Some(d) = context.driver()
-            && d.structural_list_annotation(shape)
+            && d.structural_list_annotation(shape, !matches!(context, ProductContext::Alias(_)))
         {
             // Keep the element annotation for ordinary products. A scalar
             // tag cannot describe a tuple, record or any. Packets stay closed.

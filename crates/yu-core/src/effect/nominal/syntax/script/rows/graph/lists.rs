@@ -62,7 +62,10 @@ impl ItemCenter {
                 let element = if !in_column && matches!(item.as_ref(), Ty::Top) {
                     Self::Any
                 } else {
-                    Self::read(item, true, None)?
+                    // A nested sequence in a cell is selected before
+                    // opening its item. Preserve the inner projection.
+                    let nested = cell.filter(|_| matches!(item.as_ref(), Ty::List(..)));
+                    Self::read(item, nested.is_none(), nested)?
                 };
                 Some(Self::List(*kind, Rc::new(element)))
             }
@@ -422,6 +425,22 @@ impl Graph {
         ItemCenter::read(types.first()?, false, cell.map(|products| (self, products))).map(Rc::new)
     }
 
+    fn list_tail(&self, mut item: Id) -> (Id, Vec<Container>) {
+        let mut kinds = Vec::new();
+        while !self.ports[item].top && kinds.len() < 128 {
+            let Some(&child) = self.lists.get(&item) else {
+                break;
+            };
+            let kind = self.family(item);
+            if matches!(kind, Container::Matrix | Container::Vector) {
+                break;
+            }
+            kinds.push(kind);
+            item = child;
+        }
+        (item, kinds)
+    }
+
     // Only a solved invariant center licenses heterogeneous storage.
     // Seeing an unrelated any elsewhere in the file is insufficient.
     pub(in super::super) fn take_top_lists(&mut self) -> Vec<(Node, AnyPosition)> {
@@ -448,21 +467,10 @@ impl Graph {
                     continue;
                 }
             }
-            let Some(mut item) = self.lists.get(&id).copied() else {
+            let Some(item) = self.lists.get(&id).copied() else {
                 continue;
             };
-            let mut kinds = Vec::new();
-            while !self.ports[item].top && kinds.len() < 128 {
-                let Some(&child) = self.lists.get(&item) else {
-                    break;
-                };
-                let kind = self.family(item);
-                if matches!(kind, Container::Matrix | Container::Vector) {
-                    break;
-                }
-                kinds.push(kind);
-                item = child;
-            }
+            let (item, kinds) = self.list_tail(item);
             chains.push((node, item, kinds));
         }
         let is_top = |id: Id| self.ports[id].top || self.list_of_top(id);
@@ -475,11 +483,11 @@ impl Graph {
         // of its other fields. Do not propagate a field path through
         // the list boundary into its elements.
         let dynamic = self.top_products(cells.iter().map(|(_, id)| *id), |id| {
-            is_top(id)
-                || self
-                    .lists
-                    .get(&id)
-                    .is_some_and(|item| products.contains(item))
+            self.ports[id].top
+                || self.lists.get(&id).is_some_and(|&item| {
+                    let (leaf, _) = self.list_tail(item);
+                    self.ports[leaf].top || products.contains(&leaf)
+                })
         });
         for (node, id) in cells {
             if dynamic.contains(&id)

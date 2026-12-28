@@ -1056,6 +1056,16 @@ fn a_scalar_or_a_mixed_list_cannot_satisfy_a_scalar_list_annotation() {
 }
 
 #[test]
+fn nested_sequence_fields_keep_the_element_annotation() {
+    let src = "my p:{v:list (array (int,bool))}={v:[[(1,true)]],}\np.v";
+    assert_eq!(run(src).0, ["[[(1, true)]]"]);
+    assert!(compile(&src.replace("1,true", "true,1")).is_err());
+    let src = "my $p:{v:list (list any)}={v:[[7]],}\nmy old = $p\n&p.v=[[false]]\n(old,$p)";
+    assert_eq!(run(src).0, ["()", "({v: [[7]]}, {v: [[false]]})"]);
+    assert!(compile(&src.replace(" any", " int")).is_err());
+}
+
+#[test]
 fn indexed_fields_check_the_key_and_item_even_in_unused_bodies() {
     let init = "my $p:{v:list (any,int),n:int}={v:[(7,1)],n:1,}";
     for write in [

@@ -53,19 +53,13 @@ impl Driver<'_> {
                         .map(Data::Choice)
                 }
             },
-            ItemCenter::List(_, item) if **item == ItemCenter::Any => {
-                self.copy_list_field(value, AnyPosition::Item, mode, site)
+            ItemCenter::List(..) | ItemCenter::ProductList(..)
+                if let Some(top) = list_position(center) =>
+            {
+                self.copy_list_field(value, top, mode, site)
             }
-            ItemCenter::ProductList(_, row, paths) => self.copy_list_field(
-                value,
-                AnyPosition::ProductFields {
-                    paths: paths.clone(),
-                    center: Some(row.clone()),
-                },
-                mode,
-                site,
-            ),
-            ItemCenter::Fixed(_) | ItemCenter::List(..) => match mode {
+            ItemCenter::Fixed(_) | ItemCenter::List(..) | ItemCenter::ProductList(..) => match mode
+            {
                 CopyCell::Allocate => self.snapshot_for_update(value, site),
                 CopyCell::Read => self.cell_snapshot(value, site),
             },
@@ -89,4 +83,27 @@ impl Driver<'_> {
             }
         }
     }
+}
+
+// Reopen each list with the same element projection as a standalone
+// list. A fixed column has no dynamic position and keeps its layout.
+fn list_position(center: &ItemCenter) -> Option<AnyPosition> {
+    Some(match center {
+        ItemCenter::List(_, item) if **item == ItemCenter::Any => AnyPosition::Item,
+        ItemCenter::ProductList(_, row, paths) => AnyPosition::ProductFields {
+            paths: paths.clone(),
+            center: Some(row.clone()),
+        },
+        ItemCenter::List(_, item) => {
+            let (ItemCenter::List(kind, _) | ItemCenter::ProductList(kind, ..)) = item.as_ref()
+            else {
+                return None;
+            };
+            AnyPosition::ListElement {
+                kind: *kind,
+                element: Rc::new(list_position(item)?),
+            }
+        }
+        _ => return None,
+    })
 }
