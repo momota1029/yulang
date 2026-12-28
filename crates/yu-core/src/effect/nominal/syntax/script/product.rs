@@ -1608,6 +1608,9 @@ impl Driver<'_> {
         if let Some(inner) = transparent_type_group(ty, true) {
             return self.expect_in(arg, &inner, site, header);
         }
+        if let Some(declared) = self.types_at(ty).aliases.plain_at(ty) {
+            return self.expect_in(arg, &declared, site, header);
+        }
         if self.types_at(ty).aliases.linked_scalar_at(ty).is_some() {
             let arg = self.scalar_input(arg, site);
             return self.expect_named(arg, NameSource::Named(ty), site);

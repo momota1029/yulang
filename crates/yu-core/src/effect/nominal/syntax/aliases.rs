@@ -55,6 +55,9 @@ enum Resolved {
 
 #[derive(Clone)]
 struct RecordShape {
+    // A closed list or array of records keeps the entire application
+    // in the same lexical frame as a direct record declaration.
+    kind: K,
     source: rowan::GreenNode,
     range: rowan::TextRange,
     nodes: usize,
@@ -134,7 +137,7 @@ enum Source {
     Record {
         shape: RecordShape,
         depends_on: Vec<(String, usize)>,
-        origin: Node,
+        origin: Option<Node>,
     },
 }
 
@@ -173,6 +176,18 @@ fn record_rhs(ty: Node) -> Option<Node> {
         return None;
     }
     one(&ty, K::NamedRecordType).ok()
+}
+
+// Structural records do not have a nominal constructor. Only a
+// saturated chain of list/array applications can use this shortcut.
+fn sequence_leaf(mut ty: Node) -> Option<Node> {
+    let mut nested = false;
+    while matches!(bare_name(&ty).as_deref(), Some("list" | "array")) {
+        let arg = one(&ty, K::TypeApplyArgument).ok()?;
+        ty = ungroup_source(one(&arg, K::TypeExpression).ok()?);
+        nested = true;
+    }
+    nested.then_some(ty)
 }
 
 fn bare_name(ty: &Node) -> Option<String> {
@@ -222,7 +237,7 @@ fn spelled<'a>(site: &Node, name: &'a str) -> Cow<'a, str> {
     path
 }
 
-fn record_source(group: Node) -> Result<Source, Diagnostic> {
+fn record_source(group: Node, origin: Option<Node>) -> Result<Source, Diagnostic> {
     let mut names = Vec::new();
     let mut nodes = 0;
     let mut depth = 0;
@@ -259,13 +274,14 @@ fn record_source(group: Node) -> Result<Source, Diagnostic> {
     }
     Ok(Source::Record {
         shape: RecordShape {
+            kind: group.kind(),
             source: group.ancestors().last().unwrap().green().into_owned(),
             range: group.text_range(),
             nodes,
             depth,
         },
         depends_on: names,
-        origin: group,
+        origin,
     })
 }
 
@@ -280,7 +296,7 @@ impl RecordShape {
             rowan::NodeOrToken::Token(token) => token.parent()?,
         };
         node.ancestors()
-            .find(|site| site.kind() == K::NamedRecordType && site.text_range() == self.range)
+            .find(|site| site.kind() == self.kind && site.text_range() == self.range)
     }
 
     fn expand(&mut self, other: &Self, nesting: usize) -> bool {
@@ -336,6 +352,11 @@ fn declared(frame: usize, decl: Node, records: bool) -> Result<Declared, Diagnos
         .ok_or_else(|| unsupported(&decl))?;
     let rhs = ungroup_source(ty.clone());
     let source = if records
+        && params.is_none()
+        && let Some(group) = sequence_leaf(rhs.clone()).and_then(record_rhs)
+    {
+        record_source(rhs.clone(), Some(group))?
+    } else if records
         && (params.is_some() || rhs.children().any(|n| n.kind() == K::TypeApplyArgument))
     {
         Template::read(&decl, params.as_ref(), &ty)?
@@ -346,7 +367,7 @@ fn declared(frame: usize, decl: Node, records: bool) -> Result<Declared, Diagnos
     } else if let Some(name) = written_name(&rhs) {
         Source::Name(name)
     } else if records && let Some(group) = record_rhs(rhs.clone()) {
-        record_source(group)?
+        record_source(group.clone(), Some(group))?
     } else if records && one(&rhs, K::ParenthesizedTypeGroup).is_ok() {
         Template::read(&decl, None, &ty)?
     } else {
@@ -492,7 +513,22 @@ pub(super) fn collect_frames(
         let edge = &edges[index];
         let fail = |e| (edge.frame, e);
         let source = |name: &str| find(edge.frame, name).and_then(|i| resolved[i].as_ref());
-        let value = match &edge.source {
+        // A sequence of a named record can only be identified once
+        // the element alias has been resolved, including forward links.
+        let structural;
+        let rhs = if let Source::Template(t, _) = &edge.source
+            && t.params.is_empty()
+            && let ty = ungroup_source(edge.ty.clone())
+            && let Some(leaf) = sequence_leaf(ty.clone())
+            && let Some(name) = written_name(&leaf)
+            && matches!(source(&name), Some(Resolved::Record(_)))
+        {
+            structural = record_source(ty, None).map_err(fail)?;
+            &structural
+        } else {
+            &edge.source
+        };
+        let value = match rhs {
             Source::Template(template, _) => {
                 templates.push(template.clone());
                 Resolved::Template(template.clone())
@@ -515,7 +551,7 @@ pub(super) fn collect_frames(
                 }
                 // Validate this attached shape after its referenced
                 // declarations, so errors never point into a detached copy.
-                record_sources.push(origin.clone());
+                record_sources.extend(origin.iter().cloned());
                 Resolved::Record(shape)
             }
         };
@@ -765,21 +801,29 @@ impl Aliases {
     /// The right-hand side that an alias without parameters stands for. It
     /// keeps the scope of its declaration.
     pub fn declared_at(&self, site: &Node) -> Option<Node> {
-        let template = self.applied_at(site)?;
-        template
-            .params
-            .is_empty()
-            .then(|| ungroup_source(template.body()))
-    }
-
-    /// The name or the product that is all of the declaration of an alias.
-    /// The alias is all of the written type. An annotation reads its parts.
-    pub fn plain_at(&self, ty: &Node) -> Option<Node> {
-        if self.0.templates.is_empty() || !atomic(ty) {
+        if self.0.templates.is_empty() && !self.has_records() {
             return None;
         }
-        self.declared_at(ty)
-            .filter(|declared| atomic(declared) || tokens(declared).next().is_none())
+        match self.resolved_at(site, &identifier(site).ok()?)? {
+            Resolved::Record(s) if s.kind == K::TypeExpression => s.group(),
+            Resolved::Template(t) if t.params.is_empty() => Some(ungroup_source(t.body())),
+            _ => None,
+        }
+    }
+
+    /// The whole name, product or sequence denoted by an alias.
+    /// An annotation reads its parts in the declaration's scope.
+    pub fn plain_at(&self, ty: &Node) -> Option<Node> {
+        // The effect row belongs to the arrow, outside the result
+        // alias. Never expand a partial or over-applied alias here.
+        if !atomic(ty) && !after_path(ty).map(|n| n.kind()).eq([K::BracketRow]) {
+            return None;
+        }
+        self.declared_at(ty).filter(|declared| {
+            atomic(declared)
+                || tokens(declared).next().is_none()
+                || matches!(bare_name(declared).as_deref(), Some("list" | "array"))
+        })
     }
 
     pub fn contains_at(&self, site: &Node, name: &str) -> bool {
@@ -854,6 +898,9 @@ impl Aliases {
         let Resolved::Record(shape) = self.resolved_at(ty, &bare_name(ty)?)? else {
             return None;
         };
+        if shape.kind != K::NamedRecordType {
+            return None;
+        }
         shape.group()
     }
 

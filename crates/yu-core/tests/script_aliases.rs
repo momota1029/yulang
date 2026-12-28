@@ -875,6 +875,94 @@ fn an_any_leaf_in_an_applied_alias_checks_only_the_other_fields_storage() {
 }
 
 #[test]
+fn sequences_of_record_aliases_keep_their_declaration_scope() {
+    let src = r#"mod data:
+    pub type table = array rows
+    my type rows = list row
+    my type row = {n:number,value:any}
+    my type number = float
+type number = str
+type row = {n:str,value:int}
+type rows = list row
+our get(p:data::table) = p[0][0].n
+my $p:data::table=[[{n:4,value:7}]]
+&p[0][0].value=(1,true)
+get $p
+$p[0][0].value"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [(
+            "get".into(),
+            Some("array (list {n: float, value: any}) -> float".into())
+        )]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        ["()", "4.0", "(1, true)"]
+    );
+    assert!(compile(&src.replace("n:4", "n:true")).is_err());
+    assert!(compile(&format!("{src}\n$p[0][0].value + 1")).is_err());
+
+    let src = r#"type row=list any
+type col=array row
+my $p:{v:col}={v:[[7]],}
+&p.v[0][0]=(1,true)
+$p.v[0][0]"#;
+    assert_eq!(run(src), ["()", "(1, true)"]);
+}
+
+#[test]
+fn structural_sequence_aliases_check_unused_fields_cycles_and_arity() {
+    for src in [
+        "type rows=list {w:int,w:bool}",
+        "type rows=array {w:missing}",
+        "type rows=list row\ntype row={children:rows}",
+        "type rows=array {x:rows}",
+        "type rows=list {w:int} bool",
+        "type row={w:int}\ntype rows=array row\nmy xs:rows int=[]",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+    assert_eq!(
+        run(
+            "type cells=list {n:int}\ntype bucket={xs:cells}\nour get(p:bucket)=p.xs[0].n\nget {xs:[{n:7,}],}"
+        ),
+        ["7"]
+    );
+}
+
+#[test]
+fn an_effect_row_keeps_the_value_alias_and_the_declared_permission() {
+    let src = r#"type xs=list {x:float,y:int}
+our keep(p:xs): [out] xs={say "ok";p}
+keep [{x:4,y:3}]"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [(
+            "keep".into(),
+            Some("list {x: float, y: int} -> [out] list {x: float, y: int}".into())
+        )]
+    );
+    let mut out = Vec::new();
+    assert_eq!(script.run(&mut out, 100).unwrap(), ["[{x: 4.0, y: 3}]"]);
+    assert_eq!(out, b"ok\n");
+    assert!(compile(&src.replace("[out]", "[]")).is_err());
+    assert!(compile(&src.replace(";p}", ";[true]}")).is_err());
+    assert_eq!(
+        run("type values=list int\nour f ():[out] values={say 1;[4]}\nf ()"),
+        ["[4]"]
+    );
+}
+
+#[test]
 fn record_fields_expand_aliases_of_whole_lists_and_arrays() {
     for kind in ["list", "array"] {
         let src = format!(
