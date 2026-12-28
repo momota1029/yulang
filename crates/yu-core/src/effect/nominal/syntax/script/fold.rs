@@ -143,6 +143,31 @@ impl Driver<'_> {
                 d.fold_step(env, &arg, state, item, site)
             });
         }
+        // A structural list already enumerates its actual items at
+        // compile time. For an open empty accumulator keep
+        // each value through this finite traversal, as for a literal.
+        // A later item can differ in shape from the first.
+        if let Data::List(xs) = &source
+            && xs.owner().is_none()
+            && xs.top.is_none()
+            && matches!(seed, Data::Sequence(i) if self.general_empty(i))
+        {
+            let mut state = Data::List(lists::Items::accumulator());
+            self.traverse_from(source, site, 0, |d, item, _| {
+                let next = d.fold_step(env, &arg, state.clone(), item, site)?;
+                if !matches!(next, Data::Never(_)) {
+                    state = next;
+                }
+                Ok(())
+            })?;
+            if let Data::List(rows) = &state
+                && rows.owner().is_none()
+                && rows.top.is_none()
+            {
+                state = self.literal_part(rows.to_vec(), site)?;
+            }
+            return Ok(state);
+        }
         let (seed, start) = self.fold_initial(env, &mut source, &arg, seed, site)?;
         let mut state = self.snapshot_for_update(&seed, site)?;
         open_accumulator(&mut state);

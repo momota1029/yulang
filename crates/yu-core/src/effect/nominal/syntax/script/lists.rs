@@ -441,7 +441,7 @@ impl Driver<'_> {
         }
     }
 
-    fn literal_part(&mut self, mut pending: Vec<Data>, site: &Node) -> Check<Data> {
+    pub(super) fn literal_part(&mut self, mut pending: Vec<Data>, site: &Node) -> Check<Data> {
         if let Some(cols) = self.pack_columns(&mut pending, site)? {
             return Ok(Data::Columns(cols));
         }

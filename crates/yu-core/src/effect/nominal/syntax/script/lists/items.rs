@@ -33,6 +33,8 @@ pub(in super::super) struct Items {
     storage: Rc<[Data]>,
     range: std::ops::Range<usize>,
     owner: Option<TreeFamily>,
+    // A finite fold starting at [] has no established column layout.
+    collecting: bool,
     pub(in super::super) top: Option<rows::AnyPosition>,
     pub(in super::super) entry: Option<Entry>,
 }
@@ -51,6 +53,7 @@ impl Items {
             range: 0..values.len(),
             storage: values.into(),
             owner,
+            collecting: false,
             entry: None,
             top: None,
         }
@@ -60,6 +63,13 @@ impl Items {
         Self {
             top,
             ..Self::new(values, None)
+        }
+    }
+
+    pub(in super::super) fn accumulator() -> Self {
+        Self {
+            collecting: true,
+            ..Self::new(Vec::new(), None)
         }
     }
 
@@ -89,6 +99,7 @@ impl Items {
             _ => None,
         };
         let mut result = Self::new(values, owner);
+        result.collecting = self.collecting && other.collecting;
         if self.top == other.top {
             result.top = self.top.clone();
         }
@@ -100,6 +111,7 @@ impl Items {
 
     pub(in super::super) fn rebuild(&self, values: Vec<Data>) -> Self {
         let mut items = Self::new(values, self.owner);
+        items.collecting = self.collecting;
         items.entry = self.entry;
         items.top = self.top.clone();
         items
@@ -209,22 +221,24 @@ impl Driver<'_> {
         b: &Data,
         site: &Node,
     ) -> Check<Data> {
-        let Some(top) = self
+        let top = self
             .decisions
             .top_lists
             .get(site)
             .or_else(|| a.list_position())
             .or_else(|| b.list_position())
-            .cloned()
-        else {
+            .cloned();
+        let collecting = matches!(a, Data::List(xs) if xs.collecting)
+            || matches!(b, Data::List(xs) if xs.collecting);
+        if top.is_none() && !collecting {
             return Err(mismatch(site));
-        };
+        }
         let (Some(left), Some(right)) = (self.item_count(a), self.item_count(b)) else {
-            return self.append_segments(a, b, top, site);
+            return self.append_segments(a, b, top.ok_or_else(|| mismatch(site))?, site);
         };
         // A chain of self-appends can double the expanded tree at each step.
         if left.saturating_add(right) > rows::TREE_LIMIT {
-            return self.append_segments(a, b, top, site);
+            return self.append_segments(a, b, top.ok_or_else(|| mismatch(site))?, site);
         }
         let mut values = Vec::with_capacity(left + right);
         for (value, len) in [(a, left), (b, right)] {
@@ -244,7 +258,12 @@ impl Driver<'_> {
                 });
             }
         }
-        Ok(Data::List(Items::literal(values, Some(top))))
+        // A finite structural result can keep each item directly.
+        // The list gets no new any projection from concatenation.
+        Ok(Data::List(Items {
+            collecting,
+            ..Items::literal(values, top)
+        }))
     }
 
     // §2.1. An indexed function is a value. Reuse the protected

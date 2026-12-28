@@ -1136,6 +1136,52 @@ fn open_elements_do_not_hide_other_literal_alternatives() {
 }
 
 #[test]
+fn finite_folds_keep_mixed_items_and_evaluate_callbacks_in_order() {
+    let logged = r#"my f x = {say x; x}
+[1,(2,true),false].map f"#;
+    let (roots, output) = run(logged);
+    assert_eq!(roots, ["[1, (2, true), false]"]);
+    assert_eq!(output, "1\n(2, true)\nfalse\n");
+
+    let reordered = r#"my xs = [1,(2,true),false]
+xs.fold []: \a x -> [x]+a
+xs.fold []: \a x -> a+[x,x]"#;
+    assert_eq!(
+        run(reordered).0,
+        [
+            "[false, (2, true), 1]",
+            "[1, 1, (2, true), (2, true), false, false]"
+        ]
+    );
+
+    let counted = r#"my $n = 0
+my f x = {&n = $n+1; (x,$n)}
+my xs = [(1,true),false,9].map f
+(xs,$n,xs[1].1)"#;
+    assert_eq!(
+        run(counted).0,
+        ["([((1, true), 1), (false, 2), (9, 3)], 3, 2)"]
+    );
+}
+
+#[test]
+fn mapping_a_mixed_row_preserves_its_common_projections_only() {
+    let prefix = r#"my id x = x
+our mk() = [((1,true),3),(false,4)].map id
+my xs = mk()
+"#;
+    let read = format!("{prefix}my f i = xs[i].1+1\n(f 0,f 1)\ncase xs: [(q,n),..] -> n+1, _ -> 0");
+    assert_eq!(run(&read).0, ["(4, 5)", "4"]);
+    for bad in [
+        "xs[0].0.0",
+        "case xs: [(q,n),..] -> q.0, _ -> 0",
+        "my ys:list ((int,bool),int) = xs\nys",
+    ] {
+        assert!(compile(&format!("{prefix}{bad}")).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn mixed_product_literals_preserve_common_fields_when_indexed() {
     for (rows, expected) in [
         ("[((1,true),3),(false,4)]", ["4", "5", "(1, true)", "false"]),
