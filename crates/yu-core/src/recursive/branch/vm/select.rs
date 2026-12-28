@@ -30,41 +30,49 @@ impl Program {
         }
         let image = &self.executable.0;
         let mut fields = Vec::new();
-        let mut pc = 0;
-        while pc < steps.len() {
-            let Some((head, lists)) = lane(image, &steps[pc], &private) else {
-                pc += 1;
-                continue;
-            };
-            fields.clear();
-            fields.push(head.sources);
-            let mut end = pc + 1;
-            while let Some((next, list)) = steps.get(end).and_then(|s| lane(image, s, &private))
-                && next.test == head.test
-                && list == lists
-                && next.to.checked_sub(head.to).map(|n| n as usize) == Some(end - pc)
-            {
-                fields.push(next.sources);
-                end += 1;
-            }
-            if fields.len() >= 4 {
-                steps[pc] = Step::Select(Box::new(Selection {
-                    test: head.test,
-                    first: head.to as usize,
-                    lists,
-                    fields: fields.as_slice().into(),
-                }));
-            } else if !lists {
-                // Small groups need no allocation. Retain every entry point.
-                for (i, step) in steps[pc..end].iter_mut().enumerate() {
-                    *step = Step::Assign(Assignment {
-                        to: head.to + i as u32,
-                        test: head.test,
-                        sources: fields[i],
-                    });
+        let mut open: Option<(Assignment, bool)> = None;
+        // The last iteration flushes a run ending at the end of the tape.
+        // Decode the first unrelated step only once, even for singletons.
+        for pc in 0..=steps.len() {
+            let next = steps.get(pc).and_then(|step| lane(image, step, &private));
+            if let Some((head, lists)) = open {
+                if let Some((a, list)) = next
+                    && head.test == a.test
+                    && lists == list
+                    && a.to.checked_sub(head.to).map(|n| n as usize) == Some(fields.len())
+                {
+                    fields.push(a.sources);
+                    continue;
                 }
+                head.install(&mut steps[pc - fields.len()..pc], &fields, lists);
+                fields.clear();
             }
-            pc = end;
+            open = next;
+            if let Some((head, _)) = next {
+                fields.push(head.sources);
+            }
+        }
+    }
+}
+
+impl Assignment {
+    fn install(self, steps: &mut [Step], fields: &[[Source; 2]], lists: bool) {
+        if fields.len() >= 4 {
+            steps[0] = Step::Select(Box::new(Selection {
+                test: self.test,
+                first: self.to as usize,
+                lists,
+                fields: fields.into(),
+            }));
+        } else if !lists {
+            // Small groups need no allocation. Retain every entry point.
+            for (i, step) in steps.iter_mut().enumerate() {
+                *step = Step::Assign(Assignment {
+                    to: self.to + i as u32,
+                    test: self.test,
+                    sources: fields[i],
+                });
+            }
         }
     }
 }
