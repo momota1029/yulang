@@ -514,7 +514,7 @@ pub(super) fn reflow<'a>(
                 if p.slide_format.is_some_and(|f| f.label.is_some())
                     && matches!(run.content, Content::Text)
                 {
-                    super::slides::append_label(
+                    super::label::append_label(
                         &mut shaped.glyphs,
                         &p.text,
                         at..stop,

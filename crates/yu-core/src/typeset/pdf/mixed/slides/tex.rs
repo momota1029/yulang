@@ -5,7 +5,7 @@ use super::super::{Alignment, Content, Paragraph, Row, Run};
 use std::num::NonZeroU32;
 mod flow;
 mod label;
-pub(in super::super) use label::{append_label, fit_labels};
+pub(in super::super) use label::fit_labels;
 mod stack;
 mod table;
 pub(in super::super) use table::Cell;

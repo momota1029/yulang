@@ -63,6 +63,7 @@ mod equations;
 pub use equations::MathBreak;
 mod glue;
 mod grid;
+mod label;
 mod list;
 pub mod text_box;
 pub use glue::Leader;
