@@ -137,7 +137,48 @@ pub carry(p:{values:list (item)}): [out] {values:list (item)} = {say "seen"; p}
         assert_eq!(script.run(&mut stdout, 100).unwrap(), ["42"]);
         assert_eq!(stdout, b"seen\n");
     }
-    assert!(compile("type bad = {values:list (list int)}\n0").is_err());
+}
+
+#[test]
+fn nested_sequence_fields_are_transparent_through_record_aliases() {
+    let prelude = Prelude::standard().unwrap();
+    for (field, expected) in [
+        ("list (list int)", "list (list int)"),
+        ("list row", "list (list int)"),
+        ("array (list item)", "array (list int)"),
+        ("list (array int)", "list (array int)"),
+        ("array (array int)", "array (array int)"),
+    ] {
+        let shape = format!("{{values:{field}}}");
+        let view = format!("{{values: {expected}}}");
+        for named in [false, true] {
+            let mut src = String::from("type item = int\ntype row = list item\n");
+            let ty = if named {
+                src.push_str(&format!("type payload = {shape}\n"));
+                "payload"
+            } else {
+                shape.as_str()
+            };
+            src.push_str(&format!(
+                "pub carry(p:{ty}): [out] {ty} = {{say \"seen\"; p}}\n(carry {{values:[[42]],}}).values[0][0]"
+            ));
+            let (script, types) = prelude.inspect_script(src.clone().into()).unwrap();
+            assert_eq!(
+                types,
+                [("carry".into(), Some(format!("{view} -> [out] {view}")))],
+                "{src}"
+            );
+            let mut stdout = Vec::new();
+            assert_eq!(script.run(&mut stdout, 100).unwrap(), ["42"], "{src}");
+            assert_eq!(stdout, b"seen\n");
+        }
+    }
+    let src = "type payload = {xs:list (list int)}\nmy f(p:payload)=p.xs[0][0]\nf {xs:[[false]],}";
+    assert_eq!(compile(src).err().unwrap().cause, Cause::InconsistentTypes);
+    for element in ["missing", "payload"] {
+        let src = format!("type payload = {{xs:list (list {element})}}\n0");
+        assert!(compile(&src).is_err(), "{src}");
+    }
 }
 
 #[test]
@@ -206,13 +247,8 @@ my {x:n=3} = value
         run("pub keep(p:((int,))):((int,))=p\nkeep (42,)"),
         ["(42,)"]
     );
-    let source = "type invalid = {xs:(list (list int))}\n0";
-    let e = compile(source).err().unwrap_or_else(|| panic!("{source}"));
-    assert_eq!(
-        e.cause,
-        Cause::Unsupported(yu_syntax::SyntaxKind::TypeExpression)
-    );
-    assert_eq!(&source[e.range], "list int");
+    let source = "type payload = {xs:(list (list int))}\nmy p:payload={xs:[[42]],}\np.xs[0][0]";
+    assert_eq!(run(source), ["42"]);
 }
 
 #[test]

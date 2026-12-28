@@ -255,7 +255,7 @@ impl Driver<'_> {
                 .is_ok_and(|item| self.denotes_top(&item))
     }
 
-    pub(super) fn structural_list_annotation(&self, ty: &Node, nested: bool) -> bool {
+    pub(super) fn structural_list_annotation(&self, ty: &Node) -> bool {
         let Some(arg) = list_argument(self.lib, self.link, ty, false) else {
             return false;
         };
@@ -265,8 +265,9 @@ impl Driver<'_> {
         let aliases = &self.types_at(&item).aliases;
         self.denotes_top(&item)
             // A nested list has a full element annotation, not a scalar tag.
-            || nested && (self.is_list_annotation(&item) || self.declared_list(&item).is_some()
-                || self.option_column_argument(&item).is_some())
+            || self.is_list_annotation(&item)
+            || self.declared_list(&item).is_some()
+            || self.option_column_argument(&item).is_some()
             || aliases.record(&item, false).is_some()
             || aliases
                 .plain_at(&item)

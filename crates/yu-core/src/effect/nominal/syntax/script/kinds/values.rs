@@ -252,7 +252,7 @@ impl Registry {
         // it supplies the column layout even for an empty literal.
         (tokens(ty).next().is_none()
             && (one(ty, K::ParenthesizedTypeGroup).is_ok() || one(ty, K::NamedRecordType).is_ok())
-            || d.structural_list_annotation(ty, true))
+            || d.structural_list_annotation(ty))
             && ty.descendants().all(|part| {
                 part.kind() != K::TypeExpression
                     || !tokens(&part).any(|t| t.kind() == K::SigilIdentifier)
