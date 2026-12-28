@@ -1679,6 +1679,22 @@ my delimiter_size(tag: str) = case tag:
     "mo minsize='2.4em' maxsize='2.4em'" -> 2400
     "mo minsize='3em' maxsize='3em'" -> 3000
     _ -> 0
+// A numeric subscript in a literal equation tag is one script, including
+// its trailing space. It may occur before the first ordinary character.
+my reference_digit(c: str) =
+    my (digit,before,_) = builtin::str_partition "₀₁₂₃₄₅₆₇₈₉" c
+    if digit: std::text::str::index_range_raw "0123456789" before.len: before.len+1
+    else: ""
+// A raw \ref in math mode keeps the surrounding math list. In \eqref
+// the same characters are an upright textual tag with no operator glue.
+my reference_atom(previous: str, shown: str, i: int, c: str) =
+    my kind = if c == "-" or c == "*" or c == "∗": "bin" else: atom_class c
+    my atom = normalize_atom previous kind
+    if not (atom == "bin"): atom
+    else if i+1 == shown.len: "ord"
+    else:
+        my right = atom_class: std::text::str::index_range_raw shown (i+1): i+2
+        if right == "close" or right == "punct" or right == "rel": "ord" else: atom
 // jsclasses uses a fullwidth JFM box for each ideograph and the
 // surrounding paragraph's quarter-em xkanjiskip at Latin boundaries.
 // Optical script metrics belong to the Latin characters alone.
@@ -1687,22 +1703,51 @@ my reference_box(f: metrics, level, shown: str, upright) =
     my $out = empty
     my $east = false
     my $whole = false
+    my $digits = ""
+    my $previous = ""
     for i in 0..<shown.len:
         my c = std::text::str::index_range_raw shown i: i+1
-        my (latin,_,_) = builtin::str_partition "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.:-+()*/" c
+        my (latin,_,_) = builtin::str_partition "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.:-+()*/∗" c
+        if not latin:
+            my digit = reference_digit c
+            if not (digit == ""):
+                &digits = $digits + digit
+                if i+1 < shown.len:
+                    my following = std::text::str::index_range_raw shown (i+1): i+2
+                    if not (reference_digit following == ""): next
+                my smaller = if level < 2: 2 else: 3
+                my base = if i+1 == $digits.len:
+                    box {id:drawing::store "blank",width:0,up:0,down:0,slot:(-1)}
+                else: $out
+                my sub = token f smaller "mn" $digits
+                &out = scripts(f,size,em_at f smaller,level,false,0,false,base,sub,empty)
+                &digits = ""
+                &east = false
+                &previous = "ord"
+                next
         my entry = if latin or not f.tex: ""
             else: locate_text ("0:" + c) 0: builtin::length text_pool
         if not latin and (entry == "" or not (builtin::length (entry.split " ") == 5)):
             &whole = true
             last
-        my part = if latin: token f level (if upright: "mn" else: "mi") c
+        my part = if c == "*" or c == "-":
+                my text = locate_text ("0:" + c) 0: builtin::length text_pool
+                if not upright or text == "": token f level "mo": if c == "*": "∗" else: "−"
+                else if f.tex and f.body == 0: literal_box f level c
+                else: measured_text size text
+            else if c == "∗": token f level "mo" "∗"
+            else if latin: token f level (if upright: "mn" else: "mi") c
             else:
                 my b = measured_text size entry
                 my up = scaled b.width 880
                 box {id:b.id,width:b.width,up:up,down:b.width-up,slot:(-1)}
-        my gap = if $east == latin: 250 else: 0
+        my atom = if f.tex and not upright and latin: reference_atom $previous shown i c else: "ord"
+        my gap = if $east == latin: 250
+            else if not upright and f.tex: math_gap f level $previous atom
+            else: 0
         &out = if i == 0: part else: beside $out gap part
         &east = not latin
+        &previous = atom
     if $whole: text_box 0 size shown else: $out
 // Keep an entire number in one ordinary atom. The label still belongs
 // to the article, including when this drawing is replayed from the cache.

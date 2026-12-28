@@ -326,13 +326,50 @@ impl Row {
         let mut out = String::new();
         if let Some(tag) = &self.custom {
             let star = if self.plain { "*" } else { "" };
-            out.push_str(&format!("\\tag{star}{{{}}}", escape(tag)?));
+            out.push_str(&format!("\\tag{star}{{{}}}", tag_text(tag)?));
         }
         if let Some(name) = &self.label {
             out.push_str(&index.label(name, "equation", "")?);
         }
         Ok(out)
     }
+}
+
+// Keep the math islands that distinguish a text * from an asterisk
+// operator and a subscript from a series of individually lowered digits.
+// Everything else is ordinary escaped text, never a TeX command.
+fn tag_text(mut text: &str) -> Result<String, String> {
+    let mut out = String::new();
+    while let Some(at) = text.find(|c| matches!(c, '∗' | '₀'..='₉')) {
+        out.push_str(&escape(&text[..at])?);
+        text = &text[at..];
+        let stars = text.starts_with('∗');
+        let end = text
+            .find(|c| {
+                if stars {
+                    c != '∗'
+                } else {
+                    !('₀'..='₉').contains(&c)
+                }
+            })
+            .unwrap_or(text.len());
+        let chars = text[..end].chars();
+        out.push('$');
+        if stars {
+            out.extend(chars.map(|_| '*'));
+        } else {
+            let group = end > '₀'.len_utf8();
+            out.push_str(if group { "_{" } else { "_" });
+            out.extend(chars.map(|c| char::from(b'0' + (u32::from(c) - 0x2080) as u8)));
+            if group {
+                out.push('}');
+            }
+        }
+        out.push('$');
+        text = &text[end..];
+    }
+    out.push_str(&escape(text)?);
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -437,6 +474,20 @@ mod tests {
             "<plain-tag>A</plain-tag><notag>1</notag>",
         ] {
             assert!(render(&row(conflict), &mut Index::default()).is_err());
+        }
+    }
+
+    #[test]
+    fn literal_tags_distinguish_math_stars_and_group_subscript_digits() {
+        for (raw, tex) in [
+            ("*", r"\tag{*}"),
+            ("∗", r"\tag{$*$}"),
+            ("BI₁", r"\tag{BI$_1$}"),
+            ("A&amp;B₀₂#∗∗", r"\tag{A\&B$_{02}$\#$**$}"),
+        ] {
+            let xml = format!("<mrow><mi>x</mi><tag>{raw}</tag></mrow>");
+            let out = render(&xml, &mut Index::default()).unwrap();
+            assert!(out.contains(tex), "{out}");
         }
     }
 

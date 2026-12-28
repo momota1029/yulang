@@ -1,8 +1,26 @@
-//! A picture label has no automatic inter-script glue. The font's kern
+//! Shape picture labels and the numeric subscripts of equation tags
+//! and their references. A picture has no inter-script glue. The font's kern
 //! table is used for Latin, the half-width punctuation cells and bearings
 //! follow jfm-ujis. Keep the original UTF-8 ranges for selection.
 use super::{Error, Glyphs, KrillaGlyph, Shaper};
 use std::ops::Range;
+
+pub(super) fn digit(c: char) -> bool {
+    matches!(c, '₀'..='₉')
+}
+
+pub(super) fn subscript(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(digit)
+}
+
+/// A numeric subscript in a literal AMS tag uses the optical design
+/// selected by the class. Retain the parent's size for the baseline.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Script {
+    pub face: usize,
+    pub size: f32,
+    pub base: f32,
+}
 
 fn advance(s: &str, start: usize, end: usize, natural: f32) -> f32 {
     let text = &s[start..end];
@@ -44,10 +62,11 @@ pub(super) fn shape(
     range: Range<usize>,
     font: &Shaper<'_, '_>,
     size: f32,
+    parent: Option<f32>,
 ) -> Result<(Vec<KrillaGlyph>, f64), Error> {
     let raw = &s[range.clone()];
     let digits;
-    let script = !raw.is_empty() && raw.chars().all(|c| ('₀'..='₉').contains(&c));
+    let script = subscript(raw);
     let data = if script {
         digits = raw
             .chars()
@@ -65,23 +84,31 @@ pub(super) fn shape(
         // above four fifths of the math x-height (TeXbook, Appendix G).
         // The script box has one scriptspace, even for several digits.
         const PT: f32 = 72. / 72.27;
-        let math_pt = (size / (0.7 * PT)).round().clamp(5., 10.);
-        let x_height = 0.43055556 * math_pt * PT;
-        let height = glyphs
-            .iter()
-            .filter_map(|g| {
-                font.face
-                    .glyph_bounding_box(rustybuzz::ttf_parser::GlyphId(g.glyph_id.to_u32() as u16))
-            })
-            .map(|r| r.y_max)
-            .max()
-            .unwrap_or_default();
-        let h = f32::from(height) * size / font.face.units_per_em() as f32;
-        sub_drop = (h - 0.8 * x_height).max(PT) / size;
-        if !s[range.end..]
-            .chars()
-            .next()
-            .is_some_and(|c| ('₀'..='₉').contains(&c))
+        let body = parent.unwrap_or_else(|| (size / (0.7 * PT)).round().clamp(5., 10.) * PT);
+        let x_height = 0.43055556 * body;
+        let height = parent
+            .and_then(|_| super::latin::script_height(&mut glyphs, data, (size / PT).round() as u8))
+            .unwrap_or_else(|| {
+                let height = glyphs
+                    .iter()
+                    .filter_map(|g| {
+                        font.face.glyph_bounding_box(rustybuzz::ttf_parser::GlyphId(
+                            g.glyph_id.to_u32() as u16,
+                        ))
+                    })
+                    .map(|r| r.y_max)
+                    .max()
+                    .unwrap_or_default();
+                f32::from(height) / font.face.units_per_em() as f32
+            });
+        let h = height * size;
+        let sub1 = if parent.is_some() && body >= 9.5 * PT {
+            0.15 * body
+        } else {
+            PT
+        };
+        sub_drop = (h - 0.8 * x_height).max(sub1) / size;
+        if !s[range.end..].chars().next().is_some_and(digit)
             && let Some(last) = glyphs.last_mut()
         {
             last.x_advance += 0.5 * PT / size;
@@ -124,8 +151,9 @@ pub(super) fn append_label(
     font: &Shaper<'_, '_>,
     em: f64,
     size: f32,
+    parent: Option<f32>,
 ) -> Result<(), Error> {
-    let (glyphs, _) = shape(s, range, font, size)?;
+    let (glyphs, _) = shape(s, range, font, size, parent)?;
     let origin = target.position(target.items.len());
     let mut local = 0.;
     for glyph in glyphs {

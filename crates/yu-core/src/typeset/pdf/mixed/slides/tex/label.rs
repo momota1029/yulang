@@ -22,7 +22,7 @@ pub(in super::super::super) fn fit_labels(
                     let end = p.runs.get(k + 1).map_or(p.text.len(), |r| r.start);
                     let text = &p.text[run.start..end];
                     let shaper = shapers.get_mut(run.face).ok_or(Error::Font)?;
-                    let (glyphs, advance) = shape(&p.text, run.start..end, shaper, size)?;
+                    let (glyphs, advance) = shape(&p.text, run.start..end, shaper, size, None)?;
                     width += advance * f64::from(size) * 1000.;
                     if text
                         .chars()

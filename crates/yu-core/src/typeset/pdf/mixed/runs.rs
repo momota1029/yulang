@@ -3,7 +3,7 @@
 //! each run so painting never needs to consult the manuscript again.
 use super::{
     Alignment, Error, Geometry, GlyphId, Glyphs, KrillaGlyph, NonZeroU32, Object, Paragraph,
-    QuarterEm, Row, Shaper, spacing, typeset,
+    QuarterEm, Row, Shaper, label, spacing, typeset,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -28,9 +28,20 @@ impl Paragraph {
     /// Apply font fallback after the class has selected its final faces.
     /// Keep each grapheme together, retain byte-based links and colors, and
     /// update the run numbers used for page and deferred text reservations.
-    pub fn fallback_faces(&mut self, mut choose: impl FnMut(usize, &str) -> usize) {
+    pub fn fallback_faces(&mut self, choose: impl FnMut(usize, &str) -> usize) {
+        self.fallback_runs(None, choose)
+    }
+
+    /// With a known body size, give literal numeric subscripts a script
+    /// run. Picture labels already have their script size from the slide.
+    pub fn fallback_runs(
+        &mut self,
+        body: Option<f32>,
+        mut choose: impl FnMut(usize, &str) -> usize,
+    ) {
         use unicode_segmentation::UnicodeSegmentation;
         let mut changes = Vec::new();
+        let picture = self.slide_format.is_some_and(|s| s.label.is_some());
         for (i, run) in self.runs.iter().enumerate() {
             if !matches!(run.content, Content::Text) {
                 continue;
@@ -40,19 +51,24 @@ impl Paragraph {
             if text.is_ascii() {
                 continue;
             }
-            let mut current = run.face;
+            let mut current = (run.face, run.size);
             for (offset, cluster) in text.grapheme_indices(true) {
-                let face = if cluster.is_ascii()
-                    || self.slide_format.is_some_and(|s| s.label.is_some())
-                        && cluster.chars().all(|c| ('₀'..='₉').contains(&c))
-                {
-                    run.face
+                let next = if cluster.is_ascii() {
+                    (run.face, run.size)
+                } else if label::subscript(cluster) && (picture || body.is_some()) {
+                    if picture {
+                        (run.face, run.size)
+                    } else if let Some(script) = self.composition.tag_script {
+                        (script.face, Some(script.size))
+                    } else {
+                        (run.face, run.size.or(body).map(|s| 0.7 * s))
+                    }
                 } else {
-                    choose(run.face, cluster)
+                    (choose(run.face, cluster), run.size)
                 };
-                if face != current {
-                    changes.push((i, run.start + offset, face));
-                    current = face;
+                if next != current {
+                    changes.push((i, run.start + offset, next));
+                    current = next;
                 }
             }
         }
@@ -67,11 +83,17 @@ impl Paragraph {
                 self.slots[slot].run = self.runs.len();
             }
             self.runs.push(run);
-            while let Some((_, start, face)) = changes.next_if(|c| c.0 == i) {
+            while let Some((_, start, (face, size))) = changes.next_if(|c| c.0 == i) {
+                let updated = Run {
+                    start,
+                    face,
+                    size,
+                    ..run
+                };
                 if start == run.start {
-                    self.runs.last_mut().unwrap().face = face;
+                    *self.runs.last_mut().unwrap() = updated;
                 } else {
-                    self.runs.push(Run { start, face, ..run });
+                    self.runs.push(updated);
                 }
             }
         }
@@ -511,16 +533,18 @@ pub(super) fn reflow<'a>(
                     run.content = Content::Object(layout.envelope);
                 }
                 let first_in_run = shaped.glyphs.items.len();
-                if p.slide_format.is_some_and(|f| f.label.is_some())
-                    && matches!(run.content, Content::Text)
+                if matches!(run.content, Content::Text)
+                    && (p.slide_format.is_some_and(|f| f.label.is_some())
+                        || run.size.is_some() && label::subscript(&p.text[at..stop]))
                 {
-                    super::label::append_label(
+                    label::append_label(
                         &mut shaped.glyphs,
                         &p.text,
                         at..stop,
                         &shapers[run.face],
                         dims[k].0,
                         run.size.ok_or(Error::Geometry)?,
+                        p.composition.tag_script.map(|s| s.base),
                     )?;
                 } else {
                     shaped.append(run, &mut shapers[run.face], i, at..stop, &p.text, dims[k].0)?;

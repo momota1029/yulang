@@ -17,13 +17,17 @@ pub(super) struct Fallback<'a>([(Face<'a>, Face<'a>); 2]);
 /// A literal math symbol, accent or script in prose may be absent from
 /// the face selected by the article or slide class. Use the bundled faces
 /// in their stable order. If none covers it, keep the diagnostic intact.
-pub(super) fn complete_runs(bodies: &[impl AsRef<[u8]>], paragraphs: &mut [Paragraph]) {
+pub(super) fn complete_runs(
+    bodies: &[impl AsRef<[u8]>],
+    paragraphs: &mut [Paragraph],
+    body: Option<f32>,
+) {
     let faces: Vec<_> = bodies
         .iter()
         .map(|b| Face::parse(b.as_ref(), 0).ok())
         .collect();
     for paragraph in paragraphs {
-        paragraph.fallback_faces(|id, cluster| {
+        paragraph.fallback_runs(body, |id, cluster| {
             let supports = |f: &Face<'_>| cluster.chars().all(|c| f.glyph_index(c).is_some());
             if faces.get(id).and_then(Option::as_ref).is_none_or(supports) {
                 return id;
@@ -448,6 +452,20 @@ impl<'a> Article<'a> {
         // In particular a right-hand tag is aligned by its advance.
         let size = Self::physical_size(book.settings.size);
         let roman = (!self.fonts.is_empty()).then(|| (self.roman(size), size));
+        if roman.is_some() {
+            let small = match self.normal {
+                ..=9 => 6.,
+                10 => 7.,
+                _ => 8.,
+            } * PT;
+            let has_digits = |s: &str| s.contains(|c| matches!(c, '₀'..='₉'));
+            let script = self.roman(small);
+            for p in paragraphs.iter_mut() {
+                if has_digits(p.plain_text()) || p.end_label.as_deref().is_some_and(has_digits) {
+                    p.article_tag_script(size, script, small);
+                }
+            }
+        }
         for p in paragraphs.iter_mut().filter(|p| p.end_label.is_some()) {
             p.article_tag(self.left_tags, roman);
         }

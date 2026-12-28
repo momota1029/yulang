@@ -617,6 +617,52 @@ All the terms agree.
     return tex, yu
 
 
+def check_tags(root, yulang, size):
+    # Two-digit subscripts must have one scriptspace in the display,
+    # prose and inline math. Text after each reference measures its width.
+    tex = r"""\documentclass[SIZEpt]{amsart}
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+See $\eqref{star}$ now, $\eqref{bi}$ here and \eqref{bi} again.
+\begin{equation*}x=0\tag{$*$}\label{star}\end{equation*}
+\begin{equation*}y=1\tag{BI$_{12}$}\label{bi}\end{equation*}
+\begin{equation*}x=y\tag*{A-*}\label{text}\end{equation*}
+See $\ref{text}$ again.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::print::*
+use std::mark::ams::article::*
+amsart(size=SIZE, manuscript::get())
+...
+
+See $ \eqnum("star") $ now, $ \eqnum("bi") $ here and \paren_ref:bi; again.
+
+$$ x = 0 \label("star") \tag("∗") $$
+
+$$ y = 1 \label("bi") \tag("BI₁₂") $$
+
+$$ x = y \label("text") \tag_plain("A-*") $$
+
+See $ \refnum("text") $ again.
+"""
+    (root / "ref.tex").write_text(tex.replace("SIZE", str(size)), encoding="utf8")
+    (root / "article.yu").write_text(yu.replace("SIZE", str(size)), encoding="utf8")
+    for output in ("article.pdf", "returned.tex"):
+        run(root, yulang, "article.yu", "-o", output)
+    for source in ("ref.tex", "returned.tex"):
+        for _ in range(2):
+            run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", source)
+    trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))
+    rows = trace["pdf_rows"]
+    for name in ("article.pdf", "returned.pdf"):
+        result = trace["compare"](rows(root / "ref.pdf"), rows(root / name), .5)
+        if result["first"] or result["compared"] < 45:
+            raise SystemExit(f"{size} pt equation tags in {name}: {result}")
+        print(f"{size} pt tags in {name}, maximum difference {result['maximum']:.3f} bp")
+
+
 def proof_marks(root, file):
     xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", file)
     return [(i, float(ch.get("x")), float(ch.get("y")))
@@ -821,6 +867,9 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
+        for size in range(8, 13):
+            with tempfile.TemporaryDirectory() as tmp:
+                check_tags(Path(tmp), Path(path).resolve(), size)
         for mode in ("long", "short", "wide", "end"):
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 0, abstract=mode, optical=10)

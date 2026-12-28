@@ -334,10 +334,11 @@ pub(super) fn reference_texts<'a>(
             // \tag{通常B} uses a scaled Japanese body face followed by
             // the Latin math-size face. Provide the individual fullwidth
             // glyphs as well as the whole run for other templates.
+            // A text star and a hyphen differ from their math operators.
             strings.extend(
                 label
                     .chars()
-                    .filter(|&c| japanese(c))
+                    .filter(|&c| japanese(c) || matches!(c, '*' | '-'))
                     .map(|c| c.to_string()),
             );
         }
@@ -347,7 +348,7 @@ pub(super) fn reference_texts<'a>(
 #[test]
 fn measured_reference_tags_are_literal_and_only_needed_inside_math() {
     let mut strings = BTreeSet::new();
-    let tags = r#"\tag("通常B") \tag_plain( "A&B" ) \tag(variable) \tag("X" + suffix)"#;
+    let tags = r#"\tag("通常B") \tag_plain( "A&B" ) \tag(variable) \tag("X" + suffix) \tag("A-*")"#;
     reference_texts([tags].into_iter(), &mut strings);
     assert!(strings.is_empty());
     reference_texts([r#"\eqnum("test")"#, tags].into_iter(), &mut strings);
@@ -356,6 +357,9 @@ fn measured_reference_tags_are_literal_and_only_needed_inside_math() {
         BTreeSet::from([
             "通常B".to_owned(),
             "A&B".to_owned(),
+            "A-*".to_owned(),
+            "-".to_owned(),
+            "*".to_owned(),
             "通".to_owned(),
             "常".to_owned()
         ])

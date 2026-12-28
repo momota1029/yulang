@@ -1,6 +1,6 @@
 //! Running heads, folios and coloured paragraphs share the line breaker's
 //! page offsets. A footer link points to the final paragraph destination.
-use super::super::{Book, Error, Page, Paragraph, Point, Rect, Row, Shaper};
+use super::super::{Book, Error, Page, Paragraph, Point, Rect, Row, Shaper, label};
 use super::{LocalStyle, PageStyle, Role};
 
 #[derive(Clone, Default, PartialEq)]
@@ -110,11 +110,13 @@ impl<S: AsRef<str>> Line<S> {
         shapers: &[Shaper<'_, '_>],
         zw: f32,
         gap: f32,
-        tag: bool,
+        class: Option<&super::BlockStyle>,
     ) -> Result<Self, Error>
     where
         S: From<&'a str>,
     {
+        let tag = class.is_some();
+        let optical = class.and_then(|c| c.tag_script);
         let mut after_latin = false;
         let mut line = Line {
             runs: Vec::new(),
@@ -141,10 +143,19 @@ impl<S: AsRef<str>> Line<S> {
                 s = &s[1..];
                 continue;
             }
-            let latin_run = |c: char| c.is_ascii() || super::super::spacing::western(c);
+            let script = |c: char| tag && label::digit(c);
+            let latin_run =
+                |c: char| c.is_ascii() || script(c) || super::super::spacing::western(c);
             let latin = latin_run(first);
+            let sub = script(first);
             let end = s
-                .find(|c: char| latin_run(c) != latin || c == '\u{2003}' || c == '　' || c == ' ')
+                .find(|c: char| {
+                    latin_run(c) != latin
+                        || script(c) != sub
+                        || c == '\u{2003}'
+                        || c == '　'
+                        || c == ' '
+                })
                 .unwrap_or(s.len());
             let text = &s[..end];
             if let Some(prev) = previous {
@@ -169,16 +180,36 @@ impl<S: AsRef<str>> Line<S> {
                     .is_some_and(|c| super::horizontal::xspace(c, false));
             previous = Some(latin);
             need_space = false;
-            let id = if latin && f.latin < shapers.len() {
+            let id = if sub && let Some(font) = optical {
+                font.face
+            } else if latin && f.latin < shapers.len() {
                 f.latin
             } else {
                 f.japanese
             };
-            let pt = if latin { f.em } else { zw };
+            let pt = if sub {
+                optical.map_or(f.em * 0.7, |font| font.size)
+            } else if latin {
+                f.em
+            } else {
+                zw
+            };
             let shape = shapers.get(id).ok_or(Error::Font)?;
-            let (glyphs, units) = shape.label(text)?;
+            let (glyphs, width) = if sub {
+                let (glyphs, ems) = label::shape(
+                    text,
+                    0..text.len(),
+                    shape,
+                    pt,
+                    optical.map(|font| font.base),
+                )?;
+                (glyphs, ems as f32 * pt)
+            } else {
+                let (glyphs, units) = shape.label(text)?;
+                (glyphs, units as f32 * pt / shape.face.units_per_em() as f32)
+            };
             line.runs.push((text.into(), id, pt, line.width, glyphs));
-            line.width += units as f32 * pt / shape.face.units_per_em() as f32;
+            line.width += width;
             s = &s[end..];
         }
         Ok(line)
@@ -198,9 +229,10 @@ impl super::BlockStyle {
     ) -> Result<(Line<String>, u64), Error> {
         let (latin, em, color) = self.tag.unwrap_or((0, default_size, [0; 3]));
         let font = shapers.get(latin).ok_or(Error::Font)?;
-        if self.tag.is_some()
-            && !text.is_ascii()
-            && text.chars().any(|c| font.face.glyph_index(c).is_none())
+        if !text.is_ascii()
+            && text.chars().any(|c| {
+                label::digit(c) || self.tag.is_some() && font.face.glyph_index(c).is_none()
+            })
         {
             let face = Face {
                 em,
@@ -208,7 +240,12 @@ impl super::BlockStyle {
                 japanese: 0,
                 color,
             };
-            let line = Line::compose(text, face, shapers, self.tag_zw * em, em * 0.25, true)?;
+            let zw = if self.tag.is_some() {
+                self.tag_zw * em
+            } else {
+                em
+            };
+            let line = Line::compose(text, face, shapers, zw, em * 0.25, Some(self))?;
             let width = (line.width / scale).round() as u64;
             return Ok((line, width));
         }
@@ -250,7 +287,7 @@ impl PageStyle {
             } else {
                 0.25
             };
-        Line::compose(s, f, shapers, zw, gap, false)
+        Line::compose(s, f, shapers, zw, gap, None)
     }
 
     pub(super) fn part_title(&self, number: &str) -> String {

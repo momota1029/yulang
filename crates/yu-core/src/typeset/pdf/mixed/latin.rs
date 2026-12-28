@@ -218,6 +218,30 @@ fn fixed(
     Some((total as f32, up, down))
 }
 
+fn roman_design(design: u8) -> Option<usize> {
+    Some(match design {
+        5 => SMALL_ROMAN,
+        6 => SMALL_ROMAN + 1,
+        7 => 6,
+        8 => 4,
+        9 => 13,
+        10 | 11 => 2,
+        12 => 12,
+        _ => return None,
+    })
+}
+
+// An ink bounding box overestimates the height of the 6pt digits.
+// Use the same TFM advances and height as a script in a math label.
+pub(super) fn script_height(
+    glyphs: &mut [super::KrillaGlyph],
+    text: &str,
+    design: u8,
+) -> Option<f32> {
+    let (_, up, _) = fixed(glyphs, text, roman_design(design)?, false, false)?;
+    Some((f64::from(up) / EM) as f32)
+}
+
 impl super::super::FormulaShaper<'_> {
     /// Shape text for an AMS math literal in the matching Latin Modern
     /// design. A non-OT1 cluster keeps the OpenType metrics of the whole run.
@@ -234,13 +258,10 @@ impl super::super::FormulaShaper<'_> {
             (true, 9) => 19,
             (true, 10 | 11) => 20,
             (true, 12) => 21,
-            (false, 5) => SMALL_ROMAN,
-            (false, 6) => SMALL_ROMAN + 1,
-            (false, 7) => 6,
-            (false, 8) => 4,
-            (false, 9) => 13,
-            (false, 10 | 11) => 2,
-            (false, 12) => 12,
+            (false, d) => match roman_design(d) {
+                Some(slot) => slot,
+                None => return Ok(run),
+            },
             _ => return Ok(run),
         };
         if let Some((width, up, down)) = fixed(&mut run.glyphs, text, face, false, false) {

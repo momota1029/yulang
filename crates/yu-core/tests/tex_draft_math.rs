@@ -2543,6 +2543,39 @@ $$
 }
 
 #[test]
+fn custom_math_tags_roundtrip_as_structured_references() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::print::*
+use std::mark::ams::article::*
+amsart(manuscript::get())
+...
+
+See $ \eqnum("star") $, $ \eqnum("bi") $ and \paren_ref:bi;.
+
+$$ x = 0 \label("star") \tag("∗") $$
+
+$$ y = 1 \label("bi") \tag("BI₁₂") $$
+
+$$ x = y \label("text") \tag_plain("A-*") $$
+
+See $ \refnum("text") $.
+"#,
+    );
+    for fragment in [
+        r"\tag{$*$}\label{star}",
+        r"\tag{BI$_{12}$}\label{bi}",
+        r"\tag*{A-*}\label{text}",
+        r"\eqref{star}",
+        r"\ref{text}",
+    ] {
+        assert!(tex.contains(fragment), "{fragment}\n{tex}");
+    }
+    assert_eq!(tex.matches(r"\eqref{bi}").count(), 2, "{tex}");
+}
+
+#[test]
 fn jsarticle_document_equations_keep_a_live_counter_and_grouped_alignment() {
     let tex = render_latex(
         r#"use std::mark::format::*

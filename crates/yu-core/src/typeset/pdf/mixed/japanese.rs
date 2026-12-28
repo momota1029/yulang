@@ -244,6 +244,7 @@ pub struct BlockStyle {
     // kanjiskip still uses the class size after an inline font change.
     lua_skip: Option<f32>,
     pub(super) tag: Option<(usize, f32, [u8; 3])>,
+    pub(super) tag_script: Option<super::label::Script>,
     pub(super) tag_zw: f32,
     front: Option<(u8, u8)>,
     author_columns: bool,
@@ -324,6 +325,12 @@ pub(super) struct InlineSpace {
 }
 
 impl Paragraph {
+    /// Use the same Roman script in an equation tag and in references
+    /// in prose, even when fallback split the digits from the base.
+    pub fn article_tag_script(&mut self, base: f32, face: usize, size: f32) {
+        self.composition.tag_script = Some(super::label::Script { base, face, size });
+    }
+
     /// Set the side and the optional Roman text face for an article tag.
     /// Math uses its own font regardless of this choice.
     pub fn article_tag(&mut self, left: bool, roman: Option<(usize, f32)>) {

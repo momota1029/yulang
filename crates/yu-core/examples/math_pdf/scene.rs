@@ -1676,7 +1676,8 @@ impl Scene {
             }
         }
         if fonts.extra {
-            article::complete_runs(bodies, &mut paragraphs);
+            let body = scene.book.as_ref().map(|book| book.settings.size);
+            article::complete_runs(bodies, &mut paragraphs, body);
         }
         Ok((scene, paragraphs, labels))
     }
