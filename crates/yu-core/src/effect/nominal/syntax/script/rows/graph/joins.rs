@@ -148,7 +148,8 @@ impl Graph {
             }
         }
         let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
-        inputs.retain(|_, sources| self.mixed_fields(sources, FIELD_DEPTH, &mut budget));
+        inputs.retain(|_, sources| self.mixed_fields(sources, FIELD_DEPTH, &mut budget, None));
+        self.append_literals(&mut inputs);
         if inputs.is_empty() {
             return;
         }
@@ -169,16 +170,116 @@ impl Graph {
         }
     }
 
+    // §6.5. A list append shares its element type across the open
+    // constructions. Compare their bounds together, while retaining
+    // each original element edge at its own construction site.
+    fn append_literals(&self, mixed: &mut PortMap<ProductLinks>) {
+        if self.lists.len() < 2 {
+            return;
+        }
+        // Dot selection probes suppress the dictionary requests.
+        // An infix + still retains its two flow edges and carrier.
+        let mut adds = self
+            .operators
+            .iter()
+            .filter_map(|&(id, _, op)| (op == Arithmetic::Add).then_some(id))
+            .chain(self.dense_ops.iter().filter_map(|&(_, _, id, op)| {
+                (self.probing && op == Arithmetic::Add).then_some(id)
+            }))
+            .peekable();
+        if adds.peek().is_none() {
+            return;
+        }
+        let options: PortSet = self
+            .variants
+            .values()
+            .filter_map(|(head, child)| self.option_head(head).then_some(*child))
+            .collect();
+        let bound = |(from, to): (Id, Id)| {
+            (self.ports[to].item_origin == ItemOrigin::Construction || options.contains(&to))
+                && self.closed_product(from)
+        };
+        if !self.pending.iter().copied().any(bound) {
+            return;
+        }
+        // Decompose the invariant list links, leaving only supplied
+        // product bounds out. A fixed consumer keeps its own head.
+        let mut shapes = self.initial_shapes();
+        let edges = self.pending.iter().copied().filter(|&link| !bound(link));
+        if shapes.close_stream(edges, &self.spreads).is_none() {
+            return;
+        }
+        let root = |i| shapes.representative(i);
+        let mut seen = PortSet::default();
+        let mut groups = PortMap::<ProductLinks>::default();
+        for mut id in adds.filter_map(|add| shapes.list(add)) {
+            while seen.insert(root(id)) {
+                if let Some(child) = shapes.list(id) {
+                    id = child;
+                } else if let Some((head, child)) = shapes.variant(id)
+                    && self.option_head(head)
+                {
+                    id = *child;
+                } else {
+                    if shapes.unstructured(id) {
+                        groups.entry(root(id)).or_default();
+                    }
+                    break;
+                }
+            }
+        }
+        if groups.is_empty() {
+            return;
+        }
+        for &(from, to) in &self.pending {
+            if let Some(inputs) = groups.get_mut(&root(to))
+                && bound((from, to))
+            {
+                inputs.push(from);
+            }
+        }
+        // A stored scalar may already supply the center directly.
+        for (i, p) in self.ports.iter().enumerate() {
+            if p.lower != Bound::NEVER
+                && let Some(inputs) = groups.get_mut(&root(i))
+            {
+                inputs.push(i);
+            }
+        }
+        let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        groups
+            .retain(|_, inputs| self.mixed_fields(inputs, FIELD_DEPTH, &mut budget, Some(&shapes)));
+        if !groups.is_empty() {
+            for &(from, to) in &self.pending {
+                if groups.contains_key(&root(to)) && bound((from, to)) {
+                    mixed.entry(to).or_default();
+                }
+            }
+        }
+    }
+
     // Compare all supplied heads at each field. An unknown first element
     // cannot hide a scalar and a tuple supplied by later elements.
-    fn mixed_fields(&self, sources: &[Id], depth: usize, budget: &mut usize) -> bool {
+    fn mixed_fields(
+        &self,
+        sources: &[Id],
+        depth: usize,
+        budget: &mut usize,
+        aligned: Option<&shape::Classes>,
+    ) -> bool {
         if sources.len() < 2 || depth == 0 || *budget < sources.len() {
             return false;
         }
         *budget -= sources.len();
         let products = sources
             .iter()
-            .filter_map(|&i| self.products.get(&i).filter(|_| self.closed_product(i)))
+            .filter_map(|&i| {
+                self.products
+                    .get(&i)
+                    .filter(|_| self.closed_product(i))
+                    .map(|fields| &**fields)
+                    .or_else(|| aligned?.product(i))
+            })
             .collect::<smallvec::SmallVec<[_; 2]>>();
         let Some((&first, others)) = products.split_first() else {
             return false;
@@ -206,7 +307,7 @@ impl Graph {
                 .iter()
                 .map(|row| row[key])
                 .collect::<ProductLinks>();
-            if self.mixed_fields(&children, depth - 1, budget) {
+            if self.mixed_fields(&children, depth - 1, budget, aligned) {
                 return true;
             }
         }

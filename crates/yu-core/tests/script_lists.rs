@@ -1856,6 +1856,103 @@ fn a_fixed_append_checks_structural_operands_before_the_function_is_called() {
 }
 
 #[test]
+fn appending_open_tuple_lists_keeps_every_bound_through_indexing() {
+    let lib = Prelude::standard().unwrap();
+    for (left, right, item, value) in [
+        (
+            "(1,2)",
+            "(3,4,5)",
+            "((int, int) | (int, int, int))",
+            "[(1, 2), (3, 4, 5)]",
+        ),
+        (
+            "((1,2),3)",
+            "(4,(5,6))",
+            "((int | (int, int)), (int | (int, int)))",
+            "[((1, 2), 3), (4, (5, 6))]",
+        ),
+        ("(1,2)", "3", "(int | (int, int))", "[(1, 2), 3]"),
+    ] {
+        for src in [
+            format!("pub xs = [{left}] + [{right}]"),
+            format!("my a = [{left}]\nmy b = [{right}]\npub xs = a+b"),
+            format!("my add x y = x+y\npub xs = add [{left}] [{right}]"),
+        ] {
+            let src = format!("{src}\nxs");
+            let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+            assert_eq!(
+                types,
+                [("xs".into(), Some(format!("list {item}")))],
+                "{src}"
+            );
+            assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), [value], "{src}");
+        }
+        let src = format!("pub pick i = ([{left}] + [] + [{right}])[i]\n[pick 0,pick 1]");
+        let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+        assert_eq!(
+            types,
+            [("pick".into(), Some(format!("int -> {item}")))],
+            "{src}"
+        );
+        assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), [value], "{src}");
+    }
+}
+
+#[test]
+fn appended_tuple_rows_keep_their_order_and_nested_owners() {
+    let (roots, out) = run(r#"my xs=[{say "a"; (1,2)}]+[{say "b"; (3,4,5)}]
+case xs: [x,y] -> (x,y), _ -> (1,0)"#);
+    assert_eq!(out, "a\nb\n");
+    assert_eq!(roots, ["((1, 2), (3, 4, 5))"]);
+
+    for (expr, ty, values) in [
+        (
+            "[just (1,2)]+[just (3,4,5)]",
+            "opt",
+            "[opt::just (1, 2), opt::just (3, 4, 5)]",
+        ),
+        ("[[(1,2)]]+[[(3,4,5)]]", "array", "[[(1, 2)], [(3, 4, 5)]]"),
+    ] {
+        let src = format!("pub f()={expr}\nf()");
+        let (script, types) = Prelude::standard()
+            .unwrap()
+            .inspect_script(src.into())
+            .unwrap();
+        assert_eq!(
+            types,
+            [(
+                "f".into(),
+                Some(format!("() -> list ({ty} ((int, int) | (int, int, int)))"))
+            )]
+        );
+        assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), [values]);
+    }
+}
+
+#[test]
+fn an_annotated_alias_limits_the_common_element_in_either_order() {
+    let lib = Prelude::standard().unwrap();
+    let scalar = "my a=[(1,2)]\nmy b=[3]\nmy c=a+b\nmy fixed:list int=b\nc";
+    assert!(lib.compile_script(scalar.into()).is_err());
+    for (left, known, right) in [
+        ("(1,2)", "(int,int)", "(3,4,5)"),
+        ("((1,2),3)", "((int,int),int)", "(4,(5,6))"),
+        ("(1,2)", "(int,int)", "3"),
+    ] {
+        let demand = format!("my fixed:list {known} = a");
+        for expr in [format!("[{right}] + a"), format!("[] + a + [{right}]")] {
+            let src = format!("my a = [{left}]\n{demand}\n{expr}");
+            assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+        }
+        let join = format!("pub xs = a + [{right}]");
+        for statements in [format!("{demand}\n{join}"), format!("{join}\n{demand}")] {
+            let src = format!("my a = [{left}]\n{statements}\nxs");
+            assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+        }
+    }
+}
+
+#[test]
 fn tuple_columns_support_empty_alternatives_and_reusable_empty_literals() {
     let src = r#"my empty = []
 my xs = if true: [(1,"a")] else: empty
@@ -1867,7 +1964,7 @@ empty + [4]
         run(src).0,
         [r#"[(1, "a"), (2, "b"), (3, "c")]"#, "[4]", "[]"]
     );
-    assert!(compile("[(1,2)] + [(1,2,3)]").is_err());
+    assert_eq!(run("[(1,2)] + [(1,2,3)]").0, ["[(1, 2), (1, 2, 3)]"]);
 }
 
 #[test]
@@ -1958,8 +2055,11 @@ my walk ys = {
             r#"(((2, "b"), false), 1, [((3, "c"), false), ((2, "b"), false)], [((1, "a"), true), ((2, "b"), false)], [((1, "a"), true), ((2, "b"), false)])"#
         ]
     );
+    assert_eq!(
+        run("[((1,2),3)] + [(1,(2,3))]").0,
+        ["[((1, 2), 3), (1, (2, 3))]"]
+    );
     for bad in [
-        "[((1,2),3)] + [(1,(2,3))]",
         "my xs: list ((int,int),int) = [(1,(2,3))]\nxs",
         "my $xs = [((1,2),3)]\n&xs[0] = (1,(2,3))\n$xs",
         "if true: [((1,2),3)] else: [(1,(2,3))]",

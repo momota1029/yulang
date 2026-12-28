@@ -203,6 +203,17 @@ impl Graph {
         let mut env = Boundary::new(self, root);
         let mut left = self.projection_budget();
         env.scan(self, root, true, &mut left, 0)?;
+        // A list can have a different representative after appending.
+        // Replay every product lower bound at the original weak slot,
+        // even if the caller discards the expression result.
+        if !self.product_bounds.is_empty() {
+            for i in 0..env.shared.leaves.len() {
+                let id = env.shared.leaves[i];
+                if !env.alternatives.contains_key(&id) {
+                    env.scan(self, id, true, &mut left, 0)?;
+                }
+            }
+        }
         for slot in &self.positions {
             env.scan(self, slot.result, false, &mut left, 0)?;
         }

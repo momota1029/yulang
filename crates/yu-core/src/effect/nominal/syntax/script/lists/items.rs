@@ -195,24 +195,32 @@ impl Driver<'_> {
         if let Data::List(xs) = value {
             return xs.owner.is_none().then_some(xs.len());
         }
-        let mut first = arrays::Uses::sequence_register(value)?;
-        loop {
-            let writer = self.list_writer(first)?;
+        let first = arrays::Uses::sequence_register(value)?;
+        let mut stack = smallvec::SmallVec::<[usize; 4]>::from_slice(&[first]);
+        let mut len: usize = 0;
+        let mut left = rows::TREE_LIMIT;
+        while let Some(slot) = stack.pop() {
+            left = left.checked_sub(1)?;
+            let writer = self.list_writer(slot)?;
             if matches!(writer, Writer::Empty | Writer::EmptyBuild(_)) {
-                return Some(0);
+                continue;
             }
             let pc = writer.builder()?;
             let Step::List(inst) = &self.steps[pc] else {
                 return None;
             };
             match &inst.op {
-                ListOp::Pack(items) | ListOp::Lengths(items) => return Some(items.len()),
-                ListOp::Alias(src) if matches!(writer, Writer::View(_)) && *src < first => {
-                    first = *src
+                ListOp::Pack(items) | ListOp::Lengths(items) => {
+                    len = len.checked_add(items.len())?
                 }
+                ListOp::Alias(src) if matches!(writer, Writer::View(_)) && *src < slot => {
+                    stack.push(*src);
+                }
+                ListOp::Append(a, b) if *a < slot && *b < slot => stack.extend([*a, *b]),
                 _ => return None,
             }
         }
+        Some(len)
     }
 
     pub(in super::super) fn append_items(
@@ -230,9 +238,6 @@ impl Driver<'_> {
             .cloned();
         let collecting = matches!(a, Data::List(xs) if xs.collecting)
             || matches!(b, Data::List(xs) if xs.collecting);
-        if top.is_none() && !collecting {
-            return Err(mismatch(site));
-        }
         let (Some(left), Some(right)) = (self.item_count(a), self.item_count(b)) else {
             return self.append_segments(a, b, top.ok_or_else(|| mismatch(site))?, site);
         };

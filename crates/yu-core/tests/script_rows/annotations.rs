@@ -1111,12 +1111,26 @@ both[1]"#;
     );
     assert_eq!(out, b"a\nb\n");
     let lib = Prelude::standard().unwrap();
+    // The unrelated top contributes no demand to this open append.
+    let src = "my other:list any=[(1,2),true]\npub xs = [(1,2)] + [(1,2,3)]\nxs";
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(
+        types,
+        [(
+            "xs".into(),
+            Some("list ((int, int) | (int, int, int))".into())
+        )]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        ["[(1, 2), (1, 2, 3)]"]
+    );
     for src in [
         "my a:list int=[1]\nmy b:list (int,int)=[(2,3)]\nmy both:list any=a+b",
         "my a:list any=[(1,2),true]\nmy b:list int=[3]\na+b",
         "my a:list any=[1]+[(2,3)]\nmy x:int=a[0]",
         "my a:list any=[(1,2),true]\nmy b:list int=[..a,3]",
-        "my other:list any=[(1,2),true]\n[(1,2)] + [(1,2,3)]",
+        "my other:list any=[(1,2),true]\nmy fixed:list (int,int)=[(1,2)]\nfixed + [(1,2,3)]",
     ] {
         assert!(lib.compile_script(src.into()).is_err(), "{src}");
     }

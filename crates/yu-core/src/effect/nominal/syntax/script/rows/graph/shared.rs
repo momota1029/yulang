@@ -49,6 +49,7 @@ enum Shape {
     Product {
         fields: Product<Id>,
         required: BTreeSet<Field>,
+        open_tuple: bool,
         optional: BTreeSet<Field>,
         declaration: Option<Arc<defaults::RecordPresence>>,
     },
@@ -105,6 +106,9 @@ impl Ports {
                     .collect();
                 Shape::Product {
                     fields: Product::clone(fields),
+                    open_tuple: product::tuple(fields)
+                        && g.ports[i].item_origin == ItemOrigin::Construction
+                        && !g.required.contains_key(&i),
                     required,
                     optional: g.optional.get(&i).cloned().unwrap_or_default(),
                     declaration: g.declared_record_presence.get(&i).cloned(),
@@ -513,6 +517,7 @@ impl Captures {
                 Shape::Product {
                     fields,
                     required,
+                    open_tuple,
                     optional,
                     declaration,
                 } => {
@@ -531,6 +536,20 @@ impl Captures {
                         };
                         instance.bind_child(g, local, child);
                         items.insert(key.clone(), child);
+                    }
+                    // A captured literal supplies a tuple. Only a
+                    // consumer can impose that arity on other producers.
+                    // At the module boundary a later use may already
+                    // carry the joint lower bound of an append.
+                    if *open_tuple {
+                        let witness = g.port();
+                        g.product(witness, items, true);
+                        if instance.preserve_boundary {
+                            g.alternative(witness, target);
+                        } else {
+                            g.flow(witness, target);
+                        }
+                        continue;
                     }
                     let demand = g.port();
                     g.product(
