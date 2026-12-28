@@ -77,6 +77,9 @@ struct Port {
     // Only the original list expression owns construction lower bounds.
     // Reopened lists can have the same container kind.
     literal_center: bool,
+    // A deferred product is inside this common list or option head.
+    // Retain that head while comparing the nominal branch inputs.
+    joined_items: bool,
     // A list literal can share an invariant center with a fold seed.
     // Keep that origin even when the seed represents the whole class.
     item_origin: ItemOrigin,
@@ -1573,7 +1576,10 @@ impl Graph {
             let closed = fresh.close_stream(self.pending.iter().copied(), &self.spreads);
             if closed.is_none() {
                 fresh.compress();
-                if self.collection_conflict(&fresh, None) || self.append_conflict(&fresh) {
+                if self.collection_conflict(&fresh, None)
+                    || self.append_conflict(&fresh)
+                    || self.tuple_join_conflict(&fresh)
+                {
                     return Some(false);
                 }
             }
@@ -1586,7 +1592,13 @@ impl Graph {
             self.product_error = self.product_conflict(self.pending.iter().copied());
             return self.product_error.as_ref().map(|_| false);
         };
-        self.resolve_elements(shapes)?;
+        if self.resolve_elements(shapes).is_none() {
+            if shapes.len() != self.ports.len() {
+                return None;
+            }
+            shapes.compress();
+            return self.tuple_join_conflict(shapes).then_some(false);
+        }
         if let Some(cut) = cut {
             cut.observe(self, shapes);
         }

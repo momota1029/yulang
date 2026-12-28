@@ -175,7 +175,7 @@ impl Graph {
                 mixed.insert(to, plan);
             }
         }
-        self.append_literals(&mut mixed);
+        self.joined_literals(&mut mixed, shapes.as_ref(), origins.as_ref());
         if mixed.is_empty() {
             return;
         }
@@ -211,34 +211,65 @@ impl Graph {
         &self,
         inputs: &PortMap<ProductLinks>,
     ) -> Option<(shape::Classes, PortMap<Id>)> {
-        if self.elements.is_empty() || !inputs.values().any(|xs| xs.len() > 1) {
+        if self.elements.is_empty() {
+            return None;
+        }
+        let multiple = inputs.values().any(|xs| xs.len() > 1);
+        let grouped = self.lists.len() >= 2
+            && (self.list_joins().next().is_some() || inputs.len() > 1 && multiple);
+        if !grouped && !multiple {
             return None;
         }
         let items: PortSet = self.elements.iter().map(|&(_, _, i)| i).collect();
         let targets: PortSet = inputs
             .iter()
             .filter_map(|(&id, values)| {
-                (values.len() > 1 && values.iter().any(|v| items.contains(v))).then_some(id)
+                ((grouped || values.len() > 1) && values.iter().any(|v| items.contains(v)))
+                    .then_some(id)
             })
             .collect();
         if targets.is_empty() {
             return None;
         }
         let mut shapes = self.initial_shapes();
-        let links = self
-            .pending
-            .iter()
-            .copied()
-            .filter(|(_, to)| !targets.contains(to));
+        let links = self.pending.iter().copied().filter(|&(from, to)| {
+            !targets.contains(&to)
+                && !(self.covariant_joins.contains(&to) && self.closed_product(from))
+        });
         shapes.close_stream(links, &self.spreads)?;
         let origins: PortMap<_> = self
             .elements
             .iter()
             .filter_map(|&(source, _, item)| Some((item, shapes.list(source)?)))
             .collect();
-        // The producer may itself be a spread, as in [..[..xs], y].
+        // Reconnect a single spread inside another, as in [..[..xs], y].
+        // A later map or index of the join must not reconnect the
+        // very bounds being compared.
+        let joined: PortSet = self
+            .list_joins()
+            .filter_map(|id| shapes.list(id))
+            .map(|item| shapes.representative(item))
+            .collect();
+        let forwarded: PortSet = targets
+            .iter()
+            .flat_map(|id| inputs[id].iter())
+            .filter_map(|item| origins.get(item).copied())
+            .collect();
+        let copies = targets
+            .iter()
+            .filter_map(|&id| {
+                let edges = &inputs[&id];
+                (edges.len() == 1
+                    && forwarded.contains(&id)
+                    && !joined.contains(&shapes.representative(id)))
+                .then(|| (edges[0], id))
+            })
+            .collect::<Vec<_>>();
         shapes.close_stream(
-            origins.iter().map(|(&item, &center)| (center, item)),
+            origins
+                .iter()
+                .map(|(&item, &center)| (center, item))
+                .chain(copies),
             &self.spreads,
         )?;
         Some((shapes, origins))
@@ -278,24 +309,36 @@ impl Graph {
         tuple
     }
 
-    // §6.5. A list append shares its element type across the open
-    // constructions. Compare their bounds together, while retaining
-    // each original element edge at its own construction site.
-    fn append_literals(&self, mixed: &mut PortMap<Mixed>) {
-        if self.lists.len() < 2 {
-            return;
-        }
+    pub(super) fn list_joins(&self) -> impl Iterator<Item = Id> + '_ {
         // Dot selection probes suppress the dictionary requests.
         // An infix + still retains its two flow edges and carrier.
-        let mut adds = self
-            .operators
+        self.operators
             .iter()
             .filter_map(|&(id, _, op)| (op == Arithmetic::Add).then_some(id))
             .chain(self.dense_ops.iter().filter_map(|&(_, _, id, op)| {
                 (self.probing && op == Arithmetic::Add).then_some(id)
             }))
+            .chain(self.covariant_joins.iter().copied())
+    }
+
+    // §4b.1, §6.5. Appends and branches returning lists share an
+    // invariant element type across their open constructors. Compare
+    // lower bounds together while keeping each original input edge.
+    fn joined_literals(
+        &mut self,
+        mixed: &mut PortMap<Mixed>,
+        reads: Option<&shape::Classes>,
+        origins: Option<&PortMap<Id>>,
+    ) {
+        let mut joins = self.list_joins().peekable();
+        let mut nested = self
+            .pending
+            .iter()
+            .filter_map(|&(from, to)| {
+                (self.ports[to].literal_center && self.nested_literal(from)).then_some(to)
+            })
             .peekable();
-        if adds.peek().is_none() {
+        if joins.peek().is_none() && nested.peek().is_none() {
             return;
         }
         let options: PortSet = self
@@ -303,9 +346,12 @@ impl Graph {
             .values()
             .filter_map(|(head, child)| self.option_head(head).then_some(*child))
             .collect();
+        let origin = |i| origins.and_then(|o| o.get(&i)).copied();
         let bound = |(from, to): (Id, Id)| {
-            (self.ports[to].item_origin == ItemOrigin::Construction || options.contains(&to))
-                && self.closed_product(from)
+            (self.ports[to].item_origin == ItemOrigin::Construction
+                || options.contains(&to)
+                || self.covariant_joins.contains(&to))
+                && (self.closed_product(from) || origin(from).is_some())
         };
         if !self.pending.iter().copied().any(bound) {
             return;
@@ -317,17 +363,20 @@ impl Graph {
         if shapes.close_stream(edges, &self.spreads).is_none() {
             return;
         }
+        if self.connect_literal_views(&mut shapes).is_none() {
+            return;
+        }
         let root = |i| shapes.representative(i);
         let mut seen = PortSet::default();
         let mut groups = PortMap::<ProductLinks>::default();
-        for mut id in adds.filter_map(|add| shapes.list(add)) {
+        for mut id in joins
+            .filter_map(|join| shapes.list(join))
+            .chain(nested)
+            .chain(mixed.keys().copied())
+        {
             while seen.insert(root(id)) {
-                if let Some(child) = shapes.list(id) {
+                if let Some(child) = self.joined_child(&shapes, id) {
                     id = child;
-                } else if let Some((head, child)) = shapes.variant(id)
-                    && self.option_head(head)
-                {
-                    id = *child;
                 } else {
                     if shapes.unstructured(id) || shapes.product(id).is_some_and(product::tuple) {
                         groups.entry(root(id)).or_default();
@@ -346,8 +395,8 @@ impl Graph {
             if let Some(inputs) = groups.get_mut(&root(to))
                 && bound((from, to))
             {
-                inputs.push(from);
-                if !self.ports[to].literal_center {
+                inputs.push(origin(from).unwrap_or(from));
+                if !self.ports[to].literal_center && !self.covariant_joins.contains(&to) {
                     reopened.insert(root(to));
                 }
             }
@@ -363,26 +412,107 @@ impl Graph {
         let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
         let mut plans = PortMap::default();
         for (id, inputs) in groups {
-            if let Some(plan) = self.mixed_fields(&inputs, FIELD_DEPTH, &mut budget, Some(&shapes))
-            {
+            if let Some(plan) = self.mixed_fields(
+                &inputs,
+                FIELD_DEPTH,
+                &mut budget,
+                Some(reads.unwrap_or(&shapes)),
+            ) {
                 let plan = if reopened.contains(&id) {
                     Mixed::Whole
                 } else {
                     plan
                 };
-                if matches!(plan, Mixed::Tuple(..)) || shapes.unstructured(id) {
-                    plans.insert(id, plan);
-                }
+                plans.insert(id, plan);
             }
         }
-        if !plans.is_empty() {
-            for &(from, to) in &self.pending {
-                if let Some(plan) = plans.get(&root(to))
-                    && bound((from, to))
-                {
-                    mixed.insert(to, plan.clone());
-                }
+        if plans.is_empty() {
+            return;
+        }
+        for &(from, to) in &self.pending {
+            if let Some(plan) = plans.get(&root(to))
+                && bound((from, to))
+            {
+                mixed.insert(to, plan.clone());
             }
+        }
+        self.mark_joined_items(&shapes, &plans);
+    }
+
+    fn nested_literal(&self, id: Id) -> bool {
+        self.lists.contains_key(&id) || self.option_payload(id).is_some()
+    }
+
+    fn joined_child(&self, shapes: &shape::Classes, id: Id) -> Option<Id> {
+        shapes.list(id).or_else(|| {
+            let (head, item) = shapes.variant(id)?;
+            self.option_head(head).then_some(*item)
+        })
+    }
+
+    // Resolve Fold forwarding before comparing a nested write with
+    // the stored constructors. An indexed branch arm may also return
+    // the original element alongside a tuple fallback.
+    fn connect_literal_views(&self, shapes: &mut shape::Classes) -> Option<()> {
+        let writes = !self.indexed_writes.is_empty();
+        if !self.elements.is_empty() && (writes || !self.covariant_joins.is_empty()) {
+            let arms: PortSet = if writes {
+                PortSet::default()
+            } else {
+                self.pending
+                    .iter()
+                    .filter_map(|&(from, to)| self.covariant_joins.contains(&to).then_some(from))
+                    .collect()
+            };
+            let values = self
+                .elements
+                .iter()
+                .filter(|&&(_, _, item)| writes || arms.contains(&item))
+                .filter_map(|&(source, _, item)| Some((shapes.list(source)?, item)))
+                .collect::<Vec<_>>();
+            if !values.is_empty() {
+                shapes.close_stream(values.into_iter(), &self.spreads)?;
+            }
+        }
+        if writes {
+            let nested = self
+                .indexed_writes
+                .iter()
+                .filter(|&&(_, _, rhs, old, _)| old.is_none() && self.nested_literal(rhs))
+                .filter_map(|&(center, _, rhs, _, _)| Some((rhs, shapes.list(center)?)))
+                .collect::<Vec<_>>();
+            if !nested.is_empty() {
+                shapes.close_stream(nested.into_iter(), &self.spreads)?;
+            }
+        }
+        Some(())
+    }
+
+    // Keep the common list or option that supplies a deferred tuple.
+    // A list pattern can use the same head to identify the payload of
+    // a neighbouring case arm.
+    fn mark_joined_items(&mut self, shapes: &shape::Classes, plans: &PortMap<Mixed>) {
+        if !self.has_nominal_heads() {
+            return;
+        }
+        let mut shared = Vec::new();
+        let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        for id in self.list_joins().chain(self.lists.values().copied()) {
+            let mut p = id;
+            while budget != 0 {
+                budget -= 1;
+                let Some(item) = self.joined_child(shapes, p) else {
+                    break;
+                };
+                if plans.contains_key(&shapes.representative(item)) && shapes.unstructured(item) {
+                    shared.push(id);
+                    break;
+                }
+                p = item;
+            }
+        }
+        for id in shared {
+            self.ports[id].joined_items = true;
         }
     }
 
@@ -541,7 +671,7 @@ impl Graph {
         if self.pending.len() < 2 || !self.has_nominal_heads() {
             return;
         }
-        let Some((first, joins)) = self.join_targets(|_| true) else {
+        let Some((first, joins)) = self.join_targets(|id| !self.ports[id].joined_items) else {
             return;
         };
         // Determine the shapes that hold independently of the join.

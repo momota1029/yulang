@@ -117,9 +117,7 @@ impl Source<'_, '_> {
             events::join(self.g);
         }
         if let Some(other) = &fallback {
-            if self.d.may_use_any {
-                self.g.list_constructions.push((n.clone(), result));
-            }
+            self.g.list_join_site(n, result, self.d.may_use_any);
             if known_tests {
                 if let Some(producer) = callable.or_else(|| self.g.source_closure(other)) {
                     self.g.record_source_closure(n, &producer);

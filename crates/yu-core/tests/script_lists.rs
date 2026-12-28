@@ -1150,6 +1150,156 @@ fn a_mixed_element_keeps_its_common_tuple_fields_in_patterns() {
 }
 
 #[test]
+fn open_array_arms_share_tuple_bounds_without_fixing_the_fallback_arity() {
+    let lib = Prelude::standard().unwrap();
+    let item = "((int, int) | (int, int, int))";
+    for arms in [
+        "if b: [(1,2)] else: [(3,4,5)]",
+        "case b: true -> [(1,2)], false -> [(3,4,5)]",
+    ] {
+        let start = format!("pub f(b:bool)=\n    my xs={arms}\n    ");
+        for (body, ty, result) in [
+            ("xs", format!("array {item}"), "([(1, 2)], [(3, 4, 5)])"),
+            (
+                "case xs: [h,..] -> h, _ -> (8,9)",
+                item.into(),
+                "((1, 2), (3, 4, 5))",
+            ),
+            ("if b: xs[0] else: (8,9)", item.into(), "((1, 2), (8, 9))"),
+        ] {
+            let src = format!("{start}{body}\n(f true,f false)");
+            let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+            assert_eq!(
+                types,
+                [("f".into(), Some(format!("bool -> {ty}")))],
+                "{src}"
+            );
+            assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), [result], "{src}");
+        }
+        for body in [
+            "xs[0].0",
+            r"xs.map (\row -> row.0)",
+            "case xs: [(a,b),..] -> a, _ -> 0",
+        ] {
+            let src = format!("{start}{body}\n0");
+            let err = lib.compile_script(src.clone().into()).err().expect(&src);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}
+
+#[test]
+fn spread_and_index_copy_array_inputs_at_a_branch_or_append() {
+    let lib = Prelude::standard().unwrap();
+    let start = "pub f(b:bool)=\n    my x:list (int,int)=[(1,2)]\n    my y:list (int,int,int)=[(3,4,5)]\n    ";
+    // The original lists are pinned. Their elements can supply fresh
+    // arrays with a common lower bound, without widening either input.
+    for value in ["if b: [..[..x]] else: [..y]", "if b: [x[0]] else: [y[0]]"] {
+        let src = format!(
+            r"{start}my xs={value}
+    xs.map (\v -> v)
+(f true,f false)"
+        );
+        let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+        assert_eq!(
+            types,
+            [(
+                "f".into(),
+                Some("bool -> list ((int, int) | (int, int, int))".into())
+            )],
+            "{src}"
+        );
+        assert_eq!(
+            script.run(&mut Vec::new(), 128).unwrap(),
+            ["([(1, 2)], [(3, 4, 5)])"],
+            "{src}"
+        );
+    }
+    for body in [
+        "if b: x else: y",
+        "if b: x else: [..y]",
+        "x+y",
+        "case ([x[0]]+[y[0]]): [(a,b),..] -> a, _ -> 0",
+        r"(if b: [..x] else: [..y]).map (\v -> v.0)",
+    ] {
+        let src = format!("{start}{body}\n0");
+        let err = lib.compile_script(src.clone().into()).err().expect(&src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn writing_a_nested_tuple_alternative_keeps_the_other_rows_and_old_reads() {
+    let lib = Prelude::standard().unwrap();
+    for (left, right, slot, before, after) in [
+        (
+            "just (1,2)",
+            "just (3,4,5)",
+            "opt ((int, int) | (int, int, int))",
+            "[opt::just (1, 2)]",
+            "[opt::just (3, 4, 5)]",
+        ),
+        (
+            "[(1,2)]",
+            "[(3,4,5)]",
+            "array ((int, int) | (int, int, int))",
+            "[[(1, 2)]]",
+            "[[(3, 4, 5)]]",
+        ),
+    ] {
+        let src = format!(
+            "pub f(b:bool)=
+    my xs=if b: [{left}] else: [{right}]
+    my $a=xs
+    my old = $a
+    &a[0]={right}
+    (old,$a)
+(f true,f false)"
+        );
+        let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+        let list = format!("list ({slot})");
+        assert_eq!(
+            types,
+            [("f".into(), Some(format!("bool -> ({list}, {list})")))],
+            "{src}"
+        );
+        assert_eq!(
+            script.run(&mut Vec::new(), 128).unwrap(),
+            [format!("(({before}, {after}), ({after}, {after}))")],
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn an_optional_row_keeps_both_arity_bounds_across_a_list_case() {
+    let lib = Prelude::standard().unwrap();
+    let start = "pub f(b:bool)=
+    my xs=if b: [just (1,2)] else: [just (3,4,5)]
+    ";
+    let src = format!("{start}case xs: [v,..] -> v, _ -> just (0,0)\n(f true,f false)");
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(
+        types,
+        [(
+            "f".into(),
+            Some("bool -> opt ((int, int) | (int, int, int))".into())
+        )]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        ["(opt::just (1, 2), opt::just (3, 4, 5))"]
+    );
+    let src = r"pub f()=
+    my xs=[just (1,2),just (3,4,5)]
+    xs.map (\v -> case v: just t -> t.0, nil -> 0)
+0";
+    let err = lib.compile_script(src.into()).err().expect(src);
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+    assert_eq!(&src[err.range], ".0");
+}
+
+#[test]
 fn a_common_position_still_needs_one_arity_for_all_rows() {
     let start = "pub f()=\n    my xs=[(3,4,5)]+[(1,2)]\n    ";
     for select in ["xs[0].0", r"xs.map (\row -> row.0)"] {
@@ -2223,10 +2373,13 @@ my walk ys = {
         run("[((1,2),3)] + [(1,(2,3))]").0,
         ["[((1, 2), 3), (1, (2, 3))]"]
     );
+    assert_eq!(
+        run("if true: [((1,2),3)] else: [(1,(2,3))]").0,
+        ["[((1, 2), 3)]"]
+    );
     for bad in [
         "my xs: list ((int,int),int) = [(1,(2,3))]\nxs",
         "my $xs = [((1,2),3)]\n&xs[0] = (1,(2,3))\n$xs",
-        "if true: [((1,2),3)] else: [(1,(2,3))]",
     ] {
         assert!(
             matches!(

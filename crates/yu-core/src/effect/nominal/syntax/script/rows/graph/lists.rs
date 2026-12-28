@@ -663,7 +663,7 @@ impl Graph {
             .retain(|&(_, to)| !(centers.contains(&to) && self.ports[to].top));
     }
 
-    fn option_payload(&self, id: Id) -> Option<Id> {
+    pub(super) fn option_payload(&self, id: Id) -> Option<Id> {
         let (head, item) = self.variants.get(&id)?;
         self.option_head(head).then_some(*item)
     }
@@ -778,6 +778,26 @@ impl Graph {
             item = child;
         }
         (item, kinds)
+    }
+
+    // A branch or a spread can carry an established tuple list
+    // even when there is no arithmetic operator in this probe.
+    pub(super) fn tuple_join_conflict(&self, shapes: &shape::Classes) -> bool {
+        let joined: PortSet = self
+            .list_joins()
+            .filter(|&id| shapes.list(id).is_some())
+            .map(|id| shapes.representative(id))
+            .collect();
+        !joined.is_empty()
+            && self.lists.iter().any(|(&id, &item)| {
+                joined.contains(&shapes.representative(id))
+                    && matches!(shapes.head(item), shape::Shape::Conflict)
+                    && self
+                        .products
+                        .get(&item)
+                        .is_some_and(|fields| product::tuple(fields))
+                    && self.ports[item].item_origin == ItemOrigin::Declaration
+            })
     }
 
     // §4b.1. An unresolved shape may be a union of construction
@@ -969,6 +989,12 @@ impl Graph {
         }
     }
 
+    pub(in super::super) fn list_join_site(&mut self, site: &Node, id: Id, any: bool) {
+        if any || (self.lists.len() >= 2 && !self.products.is_empty()) {
+            self.list_constructions.push((site.clone(), id));
+        }
+    }
+
     // Only a solved invariant center licenses heterogeneous storage.
     // Seeing an unrelated any elsewhere in the file is insufficient.
     pub(in super::super) fn take_top_lists(&mut self) -> Vec<(Node, AnyPosition)> {
@@ -983,7 +1009,10 @@ impl Graph {
         let mut cells = Vec::new();
         let mut chains = Vec::new();
         for (node, id) in std::mem::take(&mut self.list_constructions) {
-            if !self.has_top && node.kind() != K::IdentifierPattern {
+            if !self.has_top
+                && node.kind() != K::IdentifierPattern
+                && !self.covariant_joins.contains(&id)
+            {
                 continue;
             }
             // A binding can inherit any from another location. Only the
@@ -1031,8 +1060,7 @@ impl Graph {
                 && let Some(fields) = self.top_paths(item, &dynamic)
             {
                 fields
-            } else if node.kind() == K::IdentifierPattern
-                && !self.product_bounds.is_empty()
+            } else if !self.product_bounds.is_empty()
                 && let Some(fields) = self.item_center(item).and_then(|c| c.position())
             {
                 fields

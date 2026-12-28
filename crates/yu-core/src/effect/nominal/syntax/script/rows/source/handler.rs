@@ -468,6 +468,7 @@ impl<'lib> Source<'_, 'lib> {
                 Some(self.params),
                 Values::Case,
             )?;
+            self.g.list_join_site(n, result, self.d.may_use_any);
             self.note_strict_exit(result, n, checked.exit);
             return Some(result);
         }
@@ -478,14 +479,15 @@ impl<'lib> Source<'_, 'lib> {
             let mut join = None;
             let yes = self.branch(&yes, now, &mut join)?;
             let no = self.branch(&no, now, &mut join)?;
-            return Some(self.g.join_branch_values(yes, no));
+            let result = self.g.join_branch_values(yes, no);
+            self.g.list_join_site(n, result, self.d.may_use_any);
+            return Some(result);
         }
         if lists::pattern::uses_list(&case.block) {
             let value = self.expr(&case.subject, now)?;
             let (result, exit) = self.list_arms(value, &case.block, now)?;
-            if self.d.may_use_any {
-                self.g.list_constructions.push((case.block.clone(), result));
-            }
+            self.g
+                .list_join_site(&case.block, result, self.d.may_use_any);
             self.note_strict_exit(result, n, exit);
             return Some(result);
         }
@@ -570,6 +572,7 @@ impl<'lib> Source<'_, 'lib> {
             Some(self.params),
             Values::Case,
         )?;
+        self.g.list_join_site(n, result, self.d.may_use_any);
         self.note_strict_exit(result, n, checked.exit);
         Some(result)
     }

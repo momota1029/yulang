@@ -677,13 +677,38 @@ fn same_width_products_and_record_width_keep_their_previous_join() {
         "our f b=if b: [(1,2)] else: [(3,4)]\n(f true,f false)",
         &[("f", "bool -> array (int, int)")],
     );
-    let source = "our f(b:bool) = if b: [(1,)] else: [(1,2)]\n(f true,f false)";
-    assert!(
-        Prelude::standard()
-            .unwrap()
-            .compile_script(source.into())
-            .is_err()
-    );
+    for arms in [
+        "if b: [(1,)] else: [(1,2)]",
+        "case b: true -> [(1,)], false -> [(1,2)]",
+    ] {
+        let source = format!("our f(b:bool) = {arms}");
+        check(
+            &format!("{source}\n(f true,f false)"),
+            &[("f", "bool -> array ((int,) | (int, int))")],
+        );
+        for read in ["(f true)[0].0", "case f false: [(x,y),..] -> x, _ -> 0"] {
+            let src = format!("{source}\n{read}");
+            assert!(
+                Prelude::standard()
+                    .unwrap()
+                    .compile_script(src.clone().into())
+                    .is_err(),
+                "{src}"
+            );
+        }
+    }
+    for arms in [
+        "if b: [((1,2),3)] else: [(1,(2,3))]",
+        "case b: true -> [((1,2),3)], false -> [(1,(2,3))]",
+    ] {
+        check(
+            &format!("our f(b:bool) = {arms}\n(f true,f false)"),
+            &[(
+                "f",
+                "bool -> array ((int | (int, int)), (int | (int, int)))",
+            )],
+        );
+    }
 }
 
 #[test]
