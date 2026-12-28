@@ -28,6 +28,7 @@ pub struct PageStyle {
     pub(super) top_skip: f32,
     pub(super) indent: f32,
     pub(super) parskip: f32,
+    pub(super) emergency_stretch: Option<f32>,
     pub(super) rule_only: f32,
     pub(super) title: f32,
     pub(super) rule_before: f32,
@@ -173,6 +174,10 @@ impl PageStyle {
             top_skip: gap("top_skip")?,
             indent: gap("indent")?,
             parskip: gap("parskip")?,
+            emergency_stretch: values
+                .contains_key("emergency")
+                .then(|| dim("emergency", 0., 14400.))
+                .transpose()?,
             title: dim("title", 3., 180.)?,
             rule_only: gap("rule_only")?,
             rule_before: gap("rule_before")?,

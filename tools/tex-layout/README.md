@@ -73,6 +73,20 @@ LaTeX 出力では `\linespread`、`\parindent`、`\brokenpenalty`、`\raggedbot
 `\emergencystretch` などで表現する。行とページの探索方法は Yumark 側の設定で、
 書き出したファイルでは TeX エンジンが改行と改ページを決める。
 
+## 和文中の英単語を分ける
+
+`jsarticle` と `ltjsarticle` の `emergency_stretch` は英単語を含む和文の最終的な
+行分割にも使う。単位は本文の em。省略時はクラスの標準値を使い、`0` では追加の
+伸びを使わない。調整は折り返しの選択に使い、紙面の語間は実際の空白で配分する。
+分綴のハイフンは該当行だけに描き、ソース位置やコピー時の綴りに含めない。
+
+```sh
+YUMARK_FONTS=/path/to/fonts YULANG=/path/to/yulang python3 -B tools/check-yumark-jsarticle.py
+```
+
+この検査は upLaTeX、dvipdfmx、mutool を使う。0em と 2em の組で、
+同じ語の分綴、行送りと再出力 TeX の指定を照合する。
+
 ## 定理と定義で番号を共有する
 
 同じ節で「Definition 1.1」「Lemma 1.2」「Theorem 1.3」と通し番号を振り、

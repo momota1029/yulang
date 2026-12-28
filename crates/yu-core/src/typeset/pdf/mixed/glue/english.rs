@@ -58,7 +58,13 @@ pub(in super::super) fn discretionary_points(
         }
         let k = owners[at - 1];
         let run = p.runs[k];
-        if run.content != Content::Text || p.runs[owners[at]].content != Content::Text {
+        let right = p.runs[owners[at]];
+        if run.content != Content::Text
+            || right.content != Content::Text
+            || p.composition.mono.is_some_and(|m| {
+                m.resize(run.face, 10.).is_some() || m.resize(right.face, 10.).is_some()
+            })
+        {
             return;
         }
         if last.as_ref().is_none_or(|(owner, _)| *owner != k) {

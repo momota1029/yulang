@@ -336,6 +336,7 @@ struct Choice {
 struct Pass {
     tolerance: f64,
     extra: f64,
+    overhang: f64,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -395,14 +396,13 @@ fn choose(
             let slack = available - total.width;
             let overflow = -slack - total.shrink;
             if overflow > 0.001 {
-                // A hyphen disappears if the word continues.
-                if points[j].dash.is_some() {
-                    continue;
-                }
                 // TeX's artificial demerits when the last active break
                 // would disappear. Only allow a small overhang (half a
                 // fullwidth character). Large objects must still reflow.
-                if pass.extra > 0. && i == reachable && overflow <= pass.extra / 6. {
+                if i == reachable
+                    && overflow <= pass.overhang
+                    && (points[j].dash.is_none() || p.composition.enabled)
+                {
                     let (cost, previous) = parents?[0];
                     if cost.is_finite() {
                         paths.as_mut()?.consider(
@@ -418,6 +418,11 @@ fn choose(
                         );
                         reachable = j;
                     }
+                }
+                // When a word continues, the hyphen is absent. The
+                // following opportunity might still fit without it.
+                if points[j].dash.is_some() {
+                    continue;
                 }
                 break;
             }
@@ -544,11 +549,21 @@ pub(in super::super) fn layout(
     // The caller also selects this search for a plain article with
     // TeX line breaks. Keep its own body font and paragraph style.
     let tex_paragraph = p.article_ink || (!p.composition.enabled && p.slide.is_none());
+    // jsclasses can interleave English and Japanese without whitespace.
+    // Keep the same search even for a purely English paragraph with an
+    // explicit zero value of \emergencystretch. Tables, listings and
+    // presentation frames keep their own wrapping rules.
+    let japanese_text = p.composition.enabled
+        && !p.composition.xe
+        && p.slide.is_none()
+        && p.composition.role == super::Role::Body
+        && p.composition.cell.is_none()
+        && p.composition.listing_line.is_none();
     if pieces.is_empty()
         || first == 0
         || g.items.len() > 100_000
         || g.items.len() != owners.len()
-        || !tex_paragraph && p.text.is_ascii()
+        || !tex_paragraph && !japanese_text && p.text.is_ascii()
     {
         return None;
     }
@@ -946,7 +961,7 @@ pub(in super::super) fn layout(
         });
         prev = class;
     }
-    if !any && p.inline_cuts.is_empty() && !tex_paragraph {
+    if !any && p.inline_cuts.is_empty() && !tex_paragraph && !japanese_text {
         return None;
     }
     if p.composition.tabs.is_some()
@@ -1028,7 +1043,7 @@ pub(in super::super) fn layout(
             // An explicit hyphen already has ink, but a break there pays
             // the same hyphen penalty as a word split by the dictionary.
             hyphenated: article
-                && !any
+                && (!any || japanese_text)
                 && !piece.hard
                 && piece.visible == piece.end
                 && p.text[..piece.end].ends_with('-'),
@@ -1049,6 +1064,7 @@ pub(in super::super) fn layout(
     let ordinary = |tolerance| Pass {
         tolerance,
         extra: 0.,
+        overhang: 0.,
     };
     let justify = article && p.block.align == Alignment::Justify;
     let stretch = if tex_paragraph {
@@ -1059,18 +1075,32 @@ pub(in super::super) fn layout(
     let extra = f64::from(stretch / scale);
     let passes = [
         justify.then_some(ordinary(100.)),
-        justify.then_some(ordinary(200.)),
-        (justify && !any && extra > 0.).then_some(Pass {
+        // With an explicit zero allowance the second pass is already
+        // the final one. A small overfull word may be the last available
+        // break before the next glyph makes the line unviable.
+        justify.then_some(Pass {
+            overhang: if japanese_text && extra == 0. {
+                quad * 0.5
+            } else {
+                0.
+            },
+            ..ordinary(200.)
+        }),
+        (justify && (!any || japanese_text) && extra > 0.).then_some(Pass {
             tolerance: 200.,
             extra,
+            overhang: if japanese_text {
+                quad * 0.5
+            } else {
+                extra / 6.
+            },
         }),
         Some(ordinary(f64::INFINITY)),
     ];
     let choices = passes.into_iter().flatten().find_map(|pass| {
         if pass.tolerance == 200.
             && pass.extra == 0.
-            && !any
-            && (extra > 0. || tex_paragraph)
+            && (!any && (extra > 0. || tex_paragraph) || japanese_text)
             && checks > 0
         {
             let default = Hyphenation::default();

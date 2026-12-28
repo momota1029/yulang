@@ -1328,7 +1328,7 @@ impl Layout {
             b.xe = js.xe > 0;
             // jsclasses and BXjscls set \emergencystretch to 3zw.
             if !b.xe && !js.custom {
-                b.emergency_stretch = 3. * js.zw;
+                b.emergency_stretch = js.emergency_stretch.map_or(3. * js.zw, |em| em * js.em);
                 if p.display_math && !js.columns && book.columns.is_none() && b.cell.is_none() {
                     // A parity change can put a different margin on the
                     // right. Keep an em of clearance on both sheet faces.

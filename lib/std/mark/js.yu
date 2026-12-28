@@ -245,6 +245,9 @@ my japanese family engine {
     // The PDF engine also needs twoside for centred pages. Keep the
     // remaining class options for editable LaTeX, where the lengths alone
     // cannot distinguish nomag from nomag* or class defaults from geometry.
+    // The last line-breaking pass and the LaTeX exporter read the same
+    // value in em. It is independent of the baseline stretch.
+    my emergency = if emergency_stretch < 0.0: "" else if emergency_stretch > 14400.0: builtin::abort "invalid emergency stretch" else: " emergency="+emergency_stretch.show
     my native = if editor_latex and (engine == "js" or engine == "lua") and scale == design size and sheet_width < 0.0 and sheet_height < 0.0:
         my mode = if magnify: "mag" else if fixed: "fixed" else: "nomag"
         my layout = not (left < 0.0 and right < 0.0 and top < 0.0 and bottom < 0.0) or width > 0.0 or height > 0.0 or not (sheetscale == 1.0) or not (stock == class_stock)
@@ -252,12 +255,9 @@ my japanese family engine {
         my geometry = " geometry="+layout.show+" numbering="+folio
         my overrides = " setfooter="+(not (footskip < 0.0)).show+" setheader="+(not (headsep < 0.0)).show
         my height_override = if headheight < 0.0: "" else: " headheight="+head_box.show
-        // Preserve an author's TeX line-breaking allowance in em. It
-        // affects the last line-breaking pass, not the line height.
-        my emergency = if emergency_stretch < 0.0: "" else: " emergency="+emergency_stretch.show
-        " engine="+engine+" size="+size.show+" mag="+mode+stock_info+geometry+overrides+height_override+emergency
+        " engine="+engine+" size="+size.show+" mag="+mode+stock_info+geometry+overrides+height_override
     else: ""
-    my style = sheet+area+heads+math+font_info+cols+head_l+head_r+foot_l+links+colors+options+native
+    my style = sheet+area+heads+math+font_info+cols+head_l+head_r+foot_l+links+colors+options+native+emergency
     my head = if running == "": "none" else: fixed_head running
     my w = whole(line+0.999999)
     my h = nearest block

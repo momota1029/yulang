@@ -96,8 +96,12 @@ impl Hyphenation {
     fn tokens(&self, text: &str, mut emit: impl FnMut(usize, &str, &str, Option<&[u8]>)) {
         // Keep a whole token intact for classification. Splitting into
         // letter runs first would hyphenate parts of URLs and identifiers.
+        // Han and kana are boundaries in mixed prose even without spaces.
         let separator = |c: char| {
-            c.is_whitespace() || matches!(c, '\u{fffc}' | '、' | '。' | '，' | '．' | '—' | '–')
+            c.is_whitespace()
+                || matches!(c, '\u{fffc}' | '、' | '。' | '，' | '．' | '—' | '–'
+                | '\u{3041}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'
+                | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{323af}')
         };
         let mut start = 0;
         for (end, sep) in text.match_indices(separator).chain([(text.len(), "")]) {
@@ -207,6 +211,22 @@ mod tests {
         let exceptions = "as-so-ciate as-so-ciates dec-li-na-tion oblig-a-tory phil-an-thropic
 present presents project projects reci-procity re-cog-ni-zance ref-or-ma-tion ret-ri-bu-tion ta-ble";
         assert_eq!(marked(&h, &exceptions.replace('-', "")), exceptions);
+    }
+
+    #[test]
+    fn japanese_prose_separates_english_words_without_ascii_spaces() {
+        let h = Hyphenation::new("en", "").unwrap();
+        assert_eq!(
+            marked(&h, "関数extensiveはhyphenationの例"),
+            "関数ex-ten-siveはhy-phen-ationの例"
+        );
+        assert_eq!(
+            marked(
+                &h,
+                "式example_extensiveとhttps://example.org/hyphenationを参照"
+            ),
+            "式example_extensiveとhttps://example.org/hyphenationを参照"
+        );
     }
 
     #[test]
