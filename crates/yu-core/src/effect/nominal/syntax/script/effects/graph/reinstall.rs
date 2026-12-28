@@ -5,7 +5,7 @@ use super::*;
 
 pub(in super::super) struct Reinstall {
     handled: HashSet<usize>,
-    graph: Option<Rc<Graph>>,
+    queries: Option<Residuals>,
     returns: Option<Rc<[Occurrence]>>,
 }
 
@@ -35,7 +35,7 @@ impl Reinstall {
         });
         Self {
             handled,
-            graph: hit.then(|| Rc::new(Graph::build(owner, steps, routes))),
+            queries: hit.then(|| Residuals::new(Graph::build(owner, steps, routes))),
             returns: None,
         }
     }
@@ -55,13 +55,14 @@ impl Reinstall {
         }
     }
 
-    pub(in super::super) fn suffix(&self, action: &[Occurrence], op: usize) -> Suffix {
-        let (bare, reenters) = match &self.graph {
-            Some(graph) => {
-                let bare = graph.residual(action, op, graph.owner);
-                let reenters = bare.iter().any(|q| {
-                    self.handled.contains(&q.operation) && !q.hidden.contains(&graph.owner)
-                });
+    pub(in super::super) fn suffix(&mut self, action: &[Occurrence], op: usize) -> Suffix {
+        let (bare, reenters) = match &mut self.queries {
+            Some(queries) => {
+                let owner = queries.graph.owner;
+                let bare = queries.residual(action, op, owner);
+                let reenters = bare
+                    .iter()
+                    .any(|q| self.handled.contains(&q.operation) && !q.hidden.contains(&owner));
                 (bare, reenters)
             }
             None => (Rc::from([]), false),
@@ -78,8 +79,10 @@ impl Reinstall {
         covered: &HashSet<usize>,
         routes: &mut Routes,
     ) {
-        if let Some(graph) = &self.graph {
-            graph.record_suspended(steps, action, covered, routes);
+        if let Some(queries) = &self.queries {
+            queries
+                .graph
+                .record_suspended(steps, action, covered, routes);
         }
     }
 
@@ -152,7 +155,7 @@ mod tests {
         let steps = [0, 1, 2, 3, 4, 5].map(Step::Eval);
         let routes = HashMap::new();
         let mut plan = Reinstall::new(&spec, 0, &steps[..4], &mut sends, &routes);
-        assert!(plan.graph.is_none());
+        assert!(plan.queries.is_none());
         assert_eq!(sends.each_ref().map(|s| s.operation), [7, 8, 9]);
         plan.publish_returns(4, &steps, &routes, &[request(11, 5)]);
         let suffix = plan.suffix(&sends, 7);
@@ -168,12 +171,12 @@ mod tests {
             operation: 9,
         });
         let queued = Reinstall::new(&spec, 0, &steps[..4], &mut sends, &routes);
-        assert!(queued.graph.is_some());
+        assert!(queued.queries.is_some());
 
         spec.queue = None;
         sends[0].hidden = Arc::from([4]);
-        let visible = Reinstall::new(&spec, 0, &steps[..4], &mut sends, &routes);
-        assert!(visible.graph.is_some());
+        let mut visible = Reinstall::new(&spec, 0, &steps[..4], &mut sends, &routes);
+        assert!(visible.queries.is_some());
         let suffix = visible.suffix(&sends, 7);
         assert_eq!(suffix.bare.len(), 1);
         assert_eq!(suffix.bare[0].operation, 9);

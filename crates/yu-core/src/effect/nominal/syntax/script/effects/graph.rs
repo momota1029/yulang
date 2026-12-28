@@ -116,29 +116,18 @@ impl Graph {
         Origin::publish(Rc::new(g), sends);
     }
 
-    pub fn action(
-        owner: usize,
-        steps: &[Step],
-        action: &mut [Occurrence],
-        routes: &HashMap<usize, Routes>,
-    ) -> Self {
-        if action.is_empty() {
-            return Self {
-                owner,
-                end: steps.len(),
-                edges: Edges::default(),
-                gates: HashMap::new(),
-                suspended: HashSet::new(),
-            };
-        }
-        action.sort_by_key(|q| q.pc);
-        Self::build(owner, steps, routes)
-    }
-
     fn reach(&self, mut todo: Vec<usize>) -> Vec<bool> {
         let mut live = vec![false; self.edges.len()];
+        self.walk(&mut live, &mut todo, None);
+        live
+    }
+
+    fn walk(&self, live: &mut [bool], todo: &mut Vec<usize>, stop: Option<usize>) -> bool {
         while let Some(mut i) = todo.pop() {
             while !std::mem::replace(&mut live[i], true) {
+                if Some(i) == stop {
+                    return true;
+                }
                 // Follow the last successor directly, in the same LIFO
                 // order as pushing the whole row then popping it.
                 let Some((&next, rest)) = self.edges[i].split_last() else {
@@ -150,7 +139,7 @@ impl Graph {
                 i = next;
             }
         }
-        live
+        false
     }
 
     pub(super) fn build(owner: usize, steps: &[Step], routes: &HashMap<usize, Routes>) -> Self {
@@ -284,27 +273,91 @@ impl Graph {
         }
         ret
     }
+}
+
+// Keep the last traversal local to this series of queries. Published
+// origins share the immutable graph, never the scratch state.
+pub(super) struct Residuals {
+    graph: Rc<Graph>,
+    root: Option<usize>,
+    live: Vec<bool>,
+}
+
+impl Residuals {
+    fn new(graph: Graph) -> Self {
+        Self {
+            graph: Rc::new(graph),
+            root: None,
+            live: Vec::new(),
+        }
+    }
+
+    pub fn action(
+        owner: usize,
+        steps: &[Step],
+        action: &mut [Occurrence],
+        routes: &HashMap<usize, Routes>,
+    ) -> Self {
+        if action.is_empty() {
+            return Self::new(Graph {
+                owner,
+                end: steps.len(),
+                edges: Edges::default(),
+                gates: HashMap::new(),
+                suspended: HashSet::new(),
+            });
+        }
+        action.sort_by_key(|q| q.pc);
+        Self::new(Graph::build(owner, steps, routes))
+    }
+
+    // FiniteReachability.closure_reuse. If every start is in the old
+    // closure we can only visit a subset of it. Reaching the previous
+    // root proves the reverse inclusion. Simply sharing a vertex, e.g.
+    // a common exit of two branches, is insufficient.
+    fn visit(&mut self, starts: &[usize]) {
+        let stop = self.root.filter(|_| starts.iter().all(|&s| self.live[s]));
+        let mut live = vec![false; self.graph.edges.len()];
+        let mut todo = Vec::new();
+        let mut trees = 0;
+        for &start in starts.iter().rev() {
+            if !live[start] {
+                trees += 1;
+                todo.push(start);
+                if self.graph.walk(&mut live, &mut todo, stop) {
+                    return;
+                }
+            }
+        }
+        // Keep a witness only when one start reached all the others.
+        self.root = starts.last().copied().filter(|_| trees == 1);
+        self.live = live;
+    }
 
     // ScriptSuffix.exact. Start strictly after each intercepted request.
-    // Share this traversal across all arms of a given operation.
+    // Recompute the cuts for this operation even on a reachability hit.
     pub fn residual(
-        self: &Rc<Self>,
+        &mut self,
         action: &[Occurrence],
         id: usize,
         handler: usize,
     ) -> Rc<[Occurrence]> {
-        let intercepted: HashSet<_> = action
-            .iter()
-            .filter(|q| {
-                q.operation == id && !q.hidden.contains(&handler) && !self.suspended.contains(&q.pc)
-            })
-            .map(|q| q.pc)
-            .collect();
+        let mut intercepted = HashSet::new();
+        let mut starts = Vec::new();
+        for q in action {
+            if q.operation == id
+                && !q.hidden.contains(&handler)
+                && !self.graph.suspended.contains(&q.pc)
+                && intercepted.insert(q.pc)
+            {
+                starts.extend_from_slice(&self.graph.edges[q.pc - self.graph.owner]);
+            }
+        }
         if intercepted.is_empty() {
             return Rc::from([]);
         }
-        let live = self.successors(intercepted.iter().copied());
-        Origin::suffix(self, action, id, handler, &intercepted, &live)
+        self.visit(&starts);
+        Origin::suffix(&self.graph, action, id, handler, &intercepted, &self.live)
     }
 }
 

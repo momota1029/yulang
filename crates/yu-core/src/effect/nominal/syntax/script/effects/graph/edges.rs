@@ -112,6 +112,30 @@ mod tests {
     }
 
     #[test]
+    fn reuse_requires_both_directions_and_one_covering_start() {
+        let mut edges = Edges::new(4);
+        for (from, to) in [(0, 1), (1, 0), (1, 2), (3, 0)] {
+            edges.push(from, to);
+        }
+        let mut queries = super::super::Residuals::new(super::super::Graph {
+            owner: 0,
+            end: 4,
+            edges,
+            gates: Default::default(),
+            suspended: Default::default(),
+        });
+        queries.visit(&[2, 0, 0]);
+        assert_eq!(queries.root, Some(0));
+        queries.visit(&[1]);
+        assert_eq!(queries.root, Some(0)); // Kept the old traversal.
+        queries.visit(&[2]);
+        assert_eq!(queries.live, [false, false, true, false]); // No return path.
+        queries.visit(&[3, 2]);
+        assert_eq!(queries.live, [true; 4]); // An outside start reaches the old root.
+        assert_eq!(queries.root, None); // The first tree did not cover both starts.
+    }
+
+    #[test]
     fn reach_matches_transitive_closure_with_cycles_and_multiple_starts() {
         for mask in 0u16..512 {
             let mut paths: [u16; 3] = std::array::from_fn(|i| (mask >> (3 * i)) & 7);
@@ -138,10 +162,21 @@ mod tests {
                 gates: Default::default(),
                 suspended: Default::default(),
             };
+            let mut queries = super::super::Residuals::new(graph);
+            let vertices = |set: u16| (0..3).filter(move |i| set & (1 << i) != 0);
             for seeds in 0..8 {
-                let starts = (0..3).filter(|i| seeds & (1 << i) != 0);
+                let starts = vertices(seeds);
                 let expected = starts.clone().fold(0, |union, i| union | paths[i]);
-                let live = graph.reach(starts.collect());
+                let starts: Vec<_> = starts.collect();
+                let live = queries.graph.reach(starts.clone());
+                for previous in 0..8 {
+                    queries.visit(&vertices(previous).collect::<Vec<_>>());
+                    queries.visit(&starts);
+                    assert_eq!(
+                        queries.live, live,
+                        "edges {mask}, previous {previous}, starts {seeds}"
+                    );
+                }
                 for (i, seen) in live.into_iter().enumerate() {
                     assert_eq!(
                         seen,
