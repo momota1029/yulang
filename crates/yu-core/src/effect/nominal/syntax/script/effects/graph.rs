@@ -60,7 +60,7 @@ impl Routes {
         let ops: HashSet<_> = clauses.iter().map(|c| c.operation).collect();
         let hit = |q: &Occurrence| ops.contains(&q.operation) && !q.hidden.contains(&owner);
         let escapes = |q: &Occurrence| !covered.contains(&q.operation) || q.hidden.contains(&owner);
-        // Graph::action sorted by PC. Test only sites where an
+        // The action is sorted by PC. Test only sites where an
         // escaping event and a possible interception coexist.
         for site in action.chunk_by(|a, b| a.pc == b.pc) {
             if !site.iter().any(hit) {
