@@ -2,7 +2,7 @@
 
 [計画](plan.md)。[7 処理系の比較](../2026-12-29-count-comparison/README.md)で
 時間差が残った正の値の合計を調べた。[基準の selected](../2026-12-29-selected-indices/README.md)
-に `1fdb679054` の実装を追加したものを `fused` とする。
+に `e6f9094791` の実装を追加したものを `fused` とする。
 
 ## 同じ列の比較と四則演算
 

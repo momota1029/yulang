@@ -2,7 +2,7 @@
 
 [計画](plan.md)と [7 処理系の比較](../2026-12-29-count-comparison/README.md)。
 `joint` は[不規則な読み出しの実験](../2026-12-29-indexed-gather/README.md)の基準。
-`selected` は `967d29925c` の実装だけを `joint` に追加した版。
+`selected` は `1ddaf898fc` の実装だけを `joint` に追加した版。
 前者にも定数を加減する[条件付きの個数計算](../2026-12-29-conditional-counts/README.md)がある。
 
 ## 検査と変換
