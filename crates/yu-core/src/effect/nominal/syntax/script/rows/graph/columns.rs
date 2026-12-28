@@ -856,7 +856,7 @@ impl Layout<'_, '_> {
         let mut source = None;
         let mut structured = false;
         let lower = g.receiver_evidence(g.value_root(id), |from| {
-            if matches!(self.target, Target::Reply | Target::Tree) && !g.product_bounds.is_empty() {
+            if !g.product_bounds.is_empty() {
                 structured |= g.product_bounds.contains_key(&from);
             }
             if source.is_none() {
@@ -866,13 +866,18 @@ impl Layout<'_, '_> {
         // §4.7b. A join such as nil | just [x] keeps its structural
         // lower bounds separate. Project the joined type, never the
         // first concrete arm or a sibling's unconstrained input.
-        if structured {
+        if structured && matches!(self.target, Target::Reply | Target::Tree) {
             let types = g.selection_types(&[id])?;
             let ty = types.first()?;
             if self.target == Target::Tree {
                 return projected_value(self.d, ty, depth, &mut self.budget, true).map(Fixed);
             }
             return projected_row(self.d, ty, depth, &mut self.budget).map(Fixed);
+        }
+        // The scalar bound is only one alternative of a mixed item.
+        // A packed scalar layout would discard every product branch.
+        if structured && self.target == Target::Value && lower != Bound::NEVER {
+            return None;
         }
         let upper = g.ports[id].upper;
         if self.item && lower != Bound::NEVER && scalar_row(lower) == Some(RowShape::Leaf) {

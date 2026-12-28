@@ -1469,6 +1469,9 @@ pub(super) fn solve_body(
                 if reject_joined_position(d, g, &solved, &dots, schedule) {
                     return None;
                 }
+                if solved.missing_position(&positions) {
+                    return Some(false);
+                }
             }
             Some(false) => {
                 g.product_error = solved.product_error;
@@ -1482,11 +1485,13 @@ pub(super) fn solve_body(
                 // Numeric reads can make incompatible alternatives meet as
                 // structural equations before any dot is selected. Only
                 // on this unresolved path, try one independent probe
-                // without the newly collected reads from the written
-                // dots. Keep existing/reopened position obligations.
-                if dots.iter().any(|dot| {
-                    matches!(dot.key, Field::Index(_)) && !g.field_writes.contains(&dot.result)
-                }) && (g.mixed_supplied_tuple_widths() || g.has_tuple_alternative())
+                // without imposing the pending positions. Inspect
+                // only supplied alternatives to refute a demand.
+                if (!positions.is_empty()
+                    || dots.iter().any(|dot| {
+                        matches!(dot.key, Field::Index(_)) && !g.field_writes.contains(&dot.result)
+                    }))
+                    && (g.mixed_supplied_tuple_widths() || g.has_tuple_alternative())
                 {
                     let mut alternatives = g.probe();
                     for dot in &dots {
@@ -1495,11 +1500,15 @@ pub(super) fn solve_body(
                         }
                     }
                     for slot in &positions {
-                        alternatives.tuple_reads.push(slot.input);
                         alternatives.position_input(slot.result);
                     }
                     if alternatives.solve() == Some(true) {
-                        reject_joined_position(d, g, &alternatives, &dots, schedule);
+                        if reject_joined_position(d, g, &alternatives, &dots, schedule) {
+                            return None;
+                        }
+                        if alternatives.missing_position(&positions) {
+                            return Some(false);
+                        }
                     }
                 }
                 return None;

@@ -89,7 +89,11 @@ impl Graph {
     // A reopened union need not have a marked source-level branch join.
     // A product lower bound may also meet a scalar on an ordinary edge.
     pub(in super::super) fn has_tuple_alternative(&self) -> bool {
-        self.defaults.iter().any(|d| {
+        self.pending.iter().any(|&(from, to)| {
+            self.ports[to].literal_center
+                && self.closed_product(from)
+                && self.products.get(&from).is_some_and(|f| product::tuple(f))
+        }) || self.defaults.iter().any(|d| {
             !d.thunk
                 && d.missing.is_none()
                 && self.closed_product(d.from)
@@ -140,6 +144,14 @@ impl Graph {
             if !seen.insert((port, alternative)) {
                 continue;
             }
+            // A projected field of a spread may be a demand port.
+            // Follow its incoming product edges to the actual producer.
+            if alternative && let Some(inputs) = self.product_inputs.get(&port) {
+                if inputs.len() > budget.saturating_sub(work.len()) {
+                    return None;
+                }
+                work.extend(inputs.iter().map(|&i| (i, true)));
+            }
             if alternative && let Some(width) = self.supplied_tuple_width(port, budget) {
                 shortest = shortest.min(width);
                 longest = longest.max(width);
@@ -161,6 +173,16 @@ impl Graph {
             work.extend(bounds.map(|&i| (i, true)));
         }
         None
+    }
+
+    // Reopening a polymorphic position at a call site imposes the
+    // same obligation as a written selector on the supplied value.
+    pub(in super::super) fn missing_position(&self, positions: &[Position<Id>]) -> bool {
+        let mut left = TREE_LIMIT;
+        positions.iter().any(|slot| {
+            self.missing_joined_position(slot.input, slot.index, &mut left)
+                .is_some()
+        })
     }
 
     // The selected port may itself be a callback with a latent row.

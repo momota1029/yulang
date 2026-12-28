@@ -1118,6 +1118,68 @@ case xs: ";
 }
 
 #[test]
+fn a_mixed_element_keeps_its_common_tuple_fields_in_patterns() {
+    let lib = Prelude::standard().unwrap();
+    for (items, answer) in [
+        ("[((1,true),3),(false,4)]", "4"),
+        ("[(false,4),((1,true),3)]", "5"),
+        ("[((1,true),3)]+[(false,4)]", "4"),
+        ("[..[((1,true),3)],(false,4)]", "4"),
+        ("[[((1,true),3)][0],(false,4)]", "4"),
+    ] {
+        let prefix = format!("our f()=\n    my xs={items}\n    case xs: ");
+        let first = format!("{prefix}[(q,n),..] -> q, _ -> false\nf()");
+        let (_, types) = lib.inspect_script(first.into()).unwrap();
+        assert_eq!(
+            types,
+            [("f".into(), Some("() -> (bool | (int, bool))".into()))],
+            "{items}"
+        );
+        let next = format!("{prefix}[(q,n),..] -> n+1, _ -> 0\nf()");
+        assert_eq!(run(&next).0, [answer]);
+
+        // Even an unused definition must check every possible row.
+        for arm in ["[(q,n),..] -> q.0", "[row,..] -> row.0.0"] {
+            let src = format!("{prefix}{arm}, _ -> 0\n0");
+            let err = lib.compile_script(src.clone().into()).err().expect(&src);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+            assert_eq!(err.range.start, src.rfind(".0").unwrap(), "{src}");
+            assert_eq!(&src[err.range], ".0");
+        }
+    }
+}
+
+#[test]
+fn reopening_a_tuple_position_at_a_list_argument_checks_every_row() {
+    let src = "our first xs=case xs: [(x,n),..] -> x.0, _ -> 0
+my row=[((1,true),3)]
+first [..row,(false,4)]";
+    assert!(compile(src).is_err());
+    let ok = src.replace("-> x.0", "-> n+1");
+    assert_eq!(run(&ok).0, ["4"]);
+}
+
+#[test]
+fn a_rebuilt_list_does_not_allocate_a_scalar_column_for_a_mixed_field() {
+    let source = r#"my p=[((1,true),3),(false,4)]
+my xs=p.fold [] (\out x -> out+[x])
+case xs: [(x,n),..] -> n+1, _ -> 0"#;
+    assert_eq!(run(source).0, ["4"]);
+    assert!(compile(&source.replace("n+1", "x.0")).is_err());
+}
+
+#[test]
+fn a_spread_keeps_the_producer_separate_from_the_new_item_center() {
+    let source = "our f()=
+    my p=[((1,true),3)]
+    my xs=[..p,(false,4)]
+    case xs: [(q,n),..] -> (p[0].0.0,n), _ -> (0,0)
+f()";
+    assert_eq!(run(source).0, ["(1, 3)"]);
+    assert!(compile(&source.replace(".0.0,n", ".0.0,q.0")).is_err());
+}
+
+#[test]
 fn open_elements_do_not_hide_other_literal_alternatives() {
     let lib = Prelude::standard().unwrap();
     for items in [
