@@ -1,0 +1,32 @@
+diff --git a/lib/std/stats.yu b/lib/std/stats.yu
+index 2098e9c..a95310b 100644
+--- a/lib/std/stats.yu
++++ b/lib/std/stats.yu
+@@ -221,8 +221,9 @@ pub weighted_mean(ws: list float, xs: list float) =
+             exact_weighted_mean ws xs
+         else: result
+
+-// BiocMissing.shared_indices and paired. Reuse both columns if all
+-// rows match. Otherwise select each position just once, in input order.
++// Share complete snapshots when there is no gap. Each caller's keep
++// reads immutable, equally long columns at in-bounds positions. Use
++// the same predicate on both sides to avoid a list of row numbers.
+ my selected_pair (n:int) keep (xs:list float) (ys:list float) =
+     my $first_gap = n
+     for i in 0..<n:
+@@ -232,10 +233,11 @@ my selected_pair (n:int) keep (xs:list float) (ys:list float) =
+     my start = $first_gap
+     if start == n: (xs,ys)
+     else:
+-        my add ids i = if keep i: ids+[i] else: ids
+-        my prefix = (0..<start).map: \i -> i
+-        my active = (start+1..<n).fold prefix add
+-        (active.map(\i -> xs[i]),active.map(\i -> ys[i]))
++        my pick (column:list float) =
++            my add a i = if keep i: a+[column[i]] else: a
++            my prefix = (0..<start).map: \i -> column[i]
++            (start+1..<n).fold prefix add
++        (pick xs,pick ys)
+
+ pub weighted_pvariance ws xs =
+     my n = same_length ws xs
