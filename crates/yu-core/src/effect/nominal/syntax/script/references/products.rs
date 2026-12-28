@@ -62,6 +62,42 @@ impl Driver<'_> {
                 }
                 _ => Err(mismatch(site)),
             },
+            ItemCenter::Opt(owner, item) if let Some(payload) = item.position() => match mode {
+                CopyCell::Allocate => {
+                    let to = self.vacant_any_cell();
+                    let slots = self.option_slots(to, site)?;
+                    self.write_joined(&slots, value.clone(), site)?;
+                    Ok(slots)
+                }
+                CopyCell::Read => {
+                    // The constructor captures the value of its payload slot.
+                    // On a loop back edge its table must include later writes.
+                    for sample in self.choice_samples(value, site)? {
+                        if let Data::Symbol(_, Some(arg)) = sample {
+                            let Data::Choice(i) = *arg else {
+                                return Err(mismatch(site));
+                            };
+                            self.prepare_item_read(i, &payload, site)?;
+                        }
+                    }
+                    if payload == AnyPosition::Item {
+                        self.cell_snapshot(value, site)
+                    } else {
+                        self.project_option(value.clone(), *owner, &payload, site)
+                    }
+                }
+            },
+            ItemCenter::Opt(..) => match mode {
+                CopyCell::Allocate => {
+                    let slots = self.item_slots(
+                        &center.column_shape().ok_or_else(|| unsupported(site))?,
+                        site,
+                    )?;
+                    self.write_joined(&slots, value.clone(), site)?;
+                    Ok(slots)
+                }
+                CopyCell::Read => self.cell_snapshot(value, site),
+            },
             ItemCenter::Any => match mode {
                 CopyCell::Allocate => self.any_cell(value.clone(), site),
                 CopyCell::Read => {

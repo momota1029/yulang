@@ -21,6 +21,14 @@ impl ItemCenter {
     ) -> Check<Data> {
         Ok(match self {
             Self::Any | Self::Fixed(Bound::UNIT) => Data::unit(),
+            Self::Opt(owner, _) => {
+                let [_, nil] = d
+                    .lib
+                    .option_tags()
+                    .filter(|[_, k]| k.owner == *owner)
+                    .ok_or_else(|| mismatch(site))?;
+                Data::Symbol(Tag::Enum(nil), None)
+            }
             Self::Fixed(b) => Data::literal(Driver::filler(
                 b.scalars.sole_atom().ok_or_else(|| unsupported(site))?,
             )),
@@ -101,9 +109,19 @@ impl ItemCenter {
     // The last parameter of a mapper can occur at several depths
     // in its result. Substitute a closed item only for that exact
     // dependency. A join or an independent variable stays unresolved.
-    pub(super) fn read(ty: &Ty, input: Option<(Id, &AnyPosition)>) -> Option<Self> {
+    pub(super) fn read(
+        ty: &Ty,
+        input: Option<(Id, &AnyPosition)>,
+        option: Option<usize>,
+    ) -> Option<Self> {
         match ty {
             Ty::Top => Some(Self::Any),
+            Ty::Enum(head, item)
+                if let Nominal::Enum(id) = head.owner
+                    && option == Some(id) =>
+            {
+                Some(Self::Opt(id, Rc::new(Self::read(item, input, option)?)))
+            }
             Ty::Output(vars, Bound::NEVER)
                 if let Some((id, position)) = input
                     && vars.as_slice() == [id] =>
@@ -113,14 +131,14 @@ impl ItemCenter {
             // The literal head is an array lower bound. Retain that
             // direction without introducing a new array requirement.
             Ty::List(_, item, _, ListHead::Known(kind, _)) if !kind.numeric() => {
-                Some(Self::List(*kind, Rc::new(Self::read(item, input)?)))
+                Some(Self::List(*kind, Rc::new(Self::read(item, input, option)?)))
             }
             Ty::Output(vars, b) if vars.is_empty() && *b != Bound::NEVER => Some(Self::Fixed(*b)),
             Ty::Product(fields, layout) if !layout.open && layout.spread.is_none() => {
                 Some(Self::Product(
                     fields
                         .iter()
-                        .map(|(k, v)| Some((k.clone(), Self::read(v, input)?)))
+                        .map(|(k, v)| Some((k.clone(), Self::read(v, input, option)?)))
                         .collect::<Option<_>>()?,
                     layout.optional.clone(),
                 ))
@@ -133,52 +151,51 @@ impl ItemCenter {
     // of selection_types. Keep an independent projection at every list
     // boundary, including those reached through tuple or record fields.
     pub(in super::super::super) fn position(self: &Rc<Self>) -> Option<AnyPosition> {
-        match self.as_ref() {
+        if !matches!(self.as_ref(), Self::Product(..)) {
+            return self.field_position();
+        }
+        let mut paths = Vec::new();
+        self.collect_fields(&mut Vec::new(), &mut paths);
+        (!paths.is_empty()).then(|| AnyPosition::ProductFields {
+            paths: paths.into(),
+            center: Some(self.clone()),
+        })
+    }
+
+    fn field_position(&self) -> Option<AnyPosition> {
+        match self {
             Self::Any => Some(AnyPosition::Item),
-            Self::Fixed(_) => None,
+            Self::Opt(owner, item) => Some(AnyPosition::OptionPayload {
+                owner: *owner,
+                payload: Rc::new(item.position()?),
+            }),
             Self::List(kind, item) => Some(AnyPosition::ListElement {
                 kind: *kind,
                 element: Rc::new(item.position()?),
             }),
-            Self::Product(..) => {
-                let mut paths = Vec::new();
-                self.collect_fields(&mut Vec::new(), &mut paths);
-                (!paths.is_empty()).then(|| AnyPosition::ProductFields {
-                    paths: paths.into(),
-                    center: Some(self.clone()),
-                })
-            }
+            Self::Fixed(_) | Self::Product(..) => None,
         }
     }
 
     fn collect_fields(&self, keys: &mut Vec<(Field, bool)>, paths: &mut Vec<AnyPath>) {
-        let list = match self {
-            Self::Product(fields, optional) => {
-                for (key, child) in fields {
-                    keys.push((key.clone(), optional.contains(key)));
-                    child.collect_fields(keys, paths);
-                    keys.pop();
-                }
-                return;
+        if let Self::Product(fields, optional) = self {
+            for (key, child) in fields {
+                keys.push((key.clone(), optional.contains(key)));
+                child.collect_fields(keys, paths);
+                keys.pop();
             }
-            Self::Fixed(_) => return,
-            Self::Any => None,
-            Self::List(_, item) => {
-                let Some(position) = item.position() else {
-                    return;
-                };
-                Some(Rc::new(position))
-            }
-        };
-        paths.push(AnyPath {
-            keys: keys.clone(),
-            list,
-        });
+        } else if let Some(position) = self.field_position() {
+            paths.push(AnyPath {
+                keys: keys.clone(),
+                position,
+            });
+        }
     }
 
     pub(in super::super::super) fn column_shape(&self) -> Option<RowShape> {
         Some(match self {
             Self::Any => return None,
+            Self::Opt(_, item) => RowShape::Opt(Rc::new(item.column_shape()?)),
             Self::Fixed(Bound::UNIT) => RowShape::Unit,
             Self::Fixed(b) if !b.unit && !b.range => RowShape::Leaf,
             Self::Fixed(_) => return None,
@@ -223,6 +240,18 @@ impl ItemCenter {
     fn bind_to(&self, g: &mut Graph, id: Id, invariant: bool) {
         match self {
             Self::Any => g.annotate_top(id),
+            Self::Opt(owner, payload) => {
+                let item = payload.bind_at(g, invariant);
+                g.annotate_variant(
+                    id,
+                    Head {
+                        owner: Nominal::Enum(*owner),
+                        name: "opt".into(),
+                        layout: None,
+                    },
+                    item,
+                );
+            }
             Self::Fixed(b) => g.annotate(id, *b),
             Self::List(kind, element) => {
                 let item = element.bind_at(g, true);
@@ -251,9 +280,12 @@ impl ItemCenter {
 }
 
 impl AnyPosition {
-    pub(super) fn center(&self) -> Option<ItemCenter> {
+    pub(in super::super::super) fn center(&self) -> Option<ItemCenter> {
         Some(match self {
             Self::Item => ItemCenter::Any,
+            Self::OptionPayload { owner, payload } => {
+                ItemCenter::Opt(*owner, Rc::new(payload.center()?))
+            }
             Self::ProductFields { center, .. } => center.as_deref()?.clone(),
             Self::ListElement { kind, element } => {
                 ItemCenter::List(*kind, Rc::new(element.center()?))
@@ -264,6 +296,7 @@ impl AnyPosition {
     pub(in super::super) fn bind_item(&self, g: &mut Graph) -> Option<Id> {
         Some(match self {
             Self::Item => ItemCenter::Any.bind(g),
+            Self::OptionPayload { .. } => self.center()?.bind_at(g, true),
             Self::ProductFields { center, .. } => center.as_ref()?.bind_at(g, true),
             Self::ListElement { kind, element } => {
                 let inner = element.bind_item(g)?;
@@ -365,8 +398,8 @@ impl Graph {
 
     // After the cut, an indexed read or fold can resolve its own
     // element independently of the other inputs. Follow positive
-    // product fields only. A list center is invariant and an arrow
-    // input would reverse the direction of the bound.
+    // product fields and option payloads. A list center is invariant
+    // and an arrow input would reverse the direction of the bound.
     fn join_input_tops(&self, centers: &PortSet, probe: &mut Graph) {
         let mut inputs = PortMap::<ProductLinks>::default();
         for &(from, to) in &self.pending {
@@ -390,6 +423,29 @@ impl Graph {
             let Some(&root) = sources.iter().find(|id| marked.contains(id)) else {
                 continue;
             };
+            if let Some((head, _)) = probe.variants.get(&root).cloned() {
+                if remaining == 0
+                    || !sources.iter().all(|id| {
+                        probe
+                            .variants
+                            .get(id)
+                            .is_some_and(|(h, _)| h.owner == head.owner)
+                    })
+                {
+                    continue;
+                }
+                remaining -= 1;
+                if probe.free_leaf(to) {
+                    let arg = probe.port();
+                    probe.annotate_variant(to, head.clone(), arg);
+                }
+                if let Some((other, out)) = probe.variants.get(&to)
+                    && head.owner == other.owner
+                {
+                    work.push((*out, sources.iter().map(|s| probe.variants[s].1).collect()));
+                }
+                continue;
+            }
             // A product path needs a common skeleton. Leave width and
             // arity differences to the ordinary product solver.
             let fields = probe.products[&root].clone();
@@ -544,31 +600,35 @@ impl Graph {
                 self.annotate_top(id);
             }
         }
-        // Port numbers allocated by the probe are private to it. Copy
-        // only the needed product skeleton and leave sibling slots free
-        // for the real solver to check in both directions.
+        // The probe owns its port numbers. Copy only the skeleton
+        // leading to a top leaf. Keep each sibling open for checking.
         let mut slots: PortMap<_> = centers.intersection(&marked).map(|&id| (id, id)).collect();
         let mut visit: Vec<_> = slots.keys().copied().collect();
         while let Some(id) = visit.pop() {
+            let target = slots[&id];
+            let mut child_slot = |child: Id| {
+                if marked.contains(&child) {
+                    *slots.entry(child).or_insert_with(|| {
+                        visit.push(child);
+                        self.port()
+                    })
+                } else {
+                    let slot = self.port();
+                    if probe.ports[child].top {
+                        self.annotate_top(slot);
+                    }
+                    slot
+                }
+            };
+            if let Some((head, item)) = probe.variants.get(&id) {
+                let arg = child_slot(*item);
+                self.annotate_variant(target, head.clone(), arg);
+                continue;
+            }
             let fields = probe.products[&id]
                 .iter()
-                .map(|(key, &child)| {
-                    let field = if marked.contains(&child) {
-                        *slots.entry(child).or_insert_with(|| {
-                            visit.push(child);
-                            self.port()
-                        })
-                    } else {
-                        let slot = self.port();
-                        if probe.ports[child].top {
-                            self.annotate_top(slot);
-                        }
-                        slot
-                    };
-                    (key.clone(), field)
-                })
+                .map(|(key, &child)| (key.clone(), child_slot(child)))
                 .collect();
-            let target = slots[&id];
             self.ports[target].top_skeleton = true;
             // A solved annotation also determines which dynamic
             // fields can be absent, even when no initial row has one.
@@ -584,12 +644,19 @@ impl Graph {
             .retain(|&(_, to)| !(centers.contains(&to) && self.ports[to].top));
     }
 
-    // Joining inputs follows positive product fields only. Once the
-    // centers are solved, storage can also descend into an invariant
-    // list to find independently projected child rows.
+    fn option_payload(&self, id: Id) -> Option<Id> {
+        let (head, item) = self.variants.get(&id)?;
+        self.option_head(head).then_some(*item)
+    }
+
+    pub(super) fn projects_top(&self, id: Id) -> bool {
+        self.products.contains_key(&id) || self.option_payload(id).is_some()
+    }
+
+    // Joins follow positive fields and option payloads. Only storage
+    // can descend into invariant lists once their centers are solved.
     pub(super) fn top_paths_from(&self, roots: impl Iterator<Item = Id>, storage: bool) -> PortSet {
-        let branch =
-            |id| self.products.contains_key(&id) || storage && self.lists.contains_key(&id);
+        let branch = |id| self.projects_top(id) || storage && self.lists.contains_key(&id);
         let mut parents = PortMap::<ProductLinks>::default();
         let mut visit = Vec::new();
         for id in roots {
@@ -608,7 +675,7 @@ impl Graph {
                 .into_iter()
                 .flat_map(|xs| xs.values());
             let items = self.lists.get(&id).filter(|_| storage);
-            for &child in fields.chain(items) {
+            for child in fields.chain(items).copied().chain(self.option_payload(id)) {
                 if self.ports[child].top {
                     tops.push(id);
                 } else if branch(child) {
@@ -632,8 +699,8 @@ impl Graph {
         marked
     }
 
-    pub(in super::super) fn solve_product_position(&mut self, id: Id) -> Option<AnyPosition> {
-        if !self.has_top || !self.solve()? || !self.products.contains_key(&id) {
+    pub(in super::super) fn solve_item_position(&mut self, id: Id) -> Option<AnyPosition> {
+        if !self.has_top || !self.solve()? || !self.projects_top(id) {
             return None;
         }
         self.item_center(id)?.position()
@@ -641,7 +708,7 @@ impl Graph {
 
     pub(super) fn item_center(&self, root: Id) -> Option<Rc<ItemCenter>> {
         let types = self.selection_types(&[root])?;
-        ItemCenter::read(types.first()?, None).map(Rc::new)
+        ItemCenter::read(types.first()?, None, self.option_owner).map(Rc::new)
     }
 
     fn top_paths(&self, root: Id, dynamic: &PortSet) -> Option<AnyPosition> {
@@ -661,15 +728,15 @@ impl Graph {
                 remaining = remaining.checked_sub(1)?;
                 let mut keys = path.clone();
                 keys.push((key.clone(), self.is_optional(id, key)));
-                let list = if self.ports[child].top {
-                    None
-                } else if let Some(&item) = self.lists.get(&child) {
-                    Some(Rc::new(self.item_center(item)?.position()?))
+                let position = if self.ports[child].top {
+                    AnyPosition::Item
+                } else if self.lists.contains_key(&child) || self.variants.contains_key(&child) {
+                    self.item_center(child)?.position()?
                 } else {
                     work.push((child, keys));
                     continue;
                 };
-                paths.push(AnyPath { keys, list });
+                paths.push(AnyPath { keys, position });
             }
         }
         Some(AnyPosition::ProductFields {
@@ -806,7 +873,7 @@ impl Graph {
             && p.lower == b
         {
             Rc::new(ItemCenter::Fixed(b))
-        } else if self.products.contains_key(&item) || self.lists.contains_key(&item) {
+        } else if self.projects_top(item) || self.lists.contains_key(&item) {
             let mut left = TREE_LIMIT;
             let pinned = self
                 .pinned_item(
@@ -891,7 +958,7 @@ impl Graph {
                     self.top_cells.push((node, Rc::new(ItemCenter::Any)));
                     continue;
                 }
-                if self.products.contains_key(&id) {
+                if self.projects_top(id) {
                     cells.push((node, id));
                     continue;
                 }

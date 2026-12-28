@@ -55,6 +55,10 @@ pub(super) use graph::{ColumnPlan, PortableColumns};
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum AnyPosition {
     Item,
+    OptionPayload {
+        owner: usize,
+        payload: Rc<Self>,
+    },
     ProductFields {
         paths: Rc<[AnyPath]>,
         center: Option<Rc<ItemCenter>>,
@@ -69,15 +73,15 @@ pub(super) enum AnyPosition {
 pub(super) struct AnyPath {
     // A missing key may stop a projection only at an optional field.
     pub keys: Vec<(Field, bool)>,
-    // None is an opaque field. For a list field, select the list
-    // first and use this projection on each of its elements.
-    pub list: Option<Rc<AnyPosition>>,
+    // Reopen the selected field at its own list or option boundary.
+    pub position: AnyPosition,
 }
 
 impl AnyPosition {
     pub(super) fn closed(&self) -> bool {
         match self {
             Self::Item => true,
+            Self::OptionPayload { payload, .. } => payload.closed(),
             Self::ProductFields { center, .. } => center.is_some(),
             Self::ListElement { element, .. } => element.closed(),
         }
@@ -90,6 +94,7 @@ impl AnyPosition {
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum ItemCenter {
     Any,
+    Opt(usize, Rc<Self>),
     Fixed(Bound),
     List(Container, Rc<Self>),
     Product(Product<Self>, std::collections::BTreeSet<Field>),

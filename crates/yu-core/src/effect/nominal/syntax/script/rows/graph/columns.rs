@@ -686,6 +686,7 @@ impl Scheme {
         &self,
         arity: usize,
         item: Option<&AnyPosition>,
+        option: Option<usize>,
     ) -> Option<AnyPosition> {
         let mut ty = &self.ty;
         let mut last = None;
@@ -700,7 +701,7 @@ impl Scheme {
             Some(Ty::Input(id, _)) => item.map(|position| (*id, position)),
             _ => None,
         };
-        Rc::new(ItemCenter::read(ty, input)?).position()
+        Rc::new(ItemCenter::read(ty, input, option)?).position()
     }
 
     pub(in super::super::super) fn callback_row(

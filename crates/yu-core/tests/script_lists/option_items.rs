@@ -1,0 +1,135 @@
+//! §3b, §3c.6, §4.1. Only the payload of just can change layout.
+//! Test the observable tags, saved values and the type after matching.
+use super::*;
+
+#[test]
+fn an_option_can_gain_a_payload_and_lose_it_without_mutating_old_reads() {
+    let src = "my $x:opt any = nil
+my before = $x
+my &alias = &x
+&alias = just (3,true)
+my $copy = $x
+&x = just [4]
+(before,$copy,$x)
+&x = nil
+($copy,$x)";
+    assert_eq!(
+        run(src).0,
+        [
+            "()",
+            "()",
+            "(opt::nil, opt::just (3, true), opt::just [4])",
+            "()",
+            "(opt::just (3, true), opt::nil)"
+        ]
+    );
+    assert_eq!(
+        run("type slot = opt any
+my $x:slot = nil
+&x = just (true,3)
+$x")
+        .0,
+        ["()", "opt::just (true, 3)"]
+    );
+}
+
+#[test]
+fn a_read_before_the_first_write_in_a_loop_handles_later_payloads() {
+    let (roots, out) = run("my $x:opt any = just 1
+for i in 0..<4:
+    my old = $x
+    &x = just [i]
+    say: old
+case $x: just v -> v, nil -> 0");
+    assert_eq!(roots, ["()", "[3]"]);
+    assert_eq!(out, "just 1\njust [0]\njust [1]\njust [2]\n");
+
+    let (roots, out) = run("my $x:list (opt any) = [nil,just 2]
+for i in 0..2:
+    my q = $x
+    &x[0] = q[1]
+    &x[1] = just (i,true)
+    say: q
+$x");
+    assert_eq!(roots, ["()", "[opt::just (1, true), opt::just (2, true)]"]);
+    assert_eq!(
+        out,
+        "[nil, just 2]\n[just 2, just (0, true)]\n[just (0, true), just (1, true)]\n"
+    );
+}
+
+#[test]
+fn copied_option_lists_keep_the_declared_payload_through_matching_and_mapping() {
+    let src = "type dyn = any
+my $xs:list (opt dyn) = [nil,just 1]
+my $ys = $xs
+&ys[0] = just (true,3)
+&xs[1] = just [4]
+($xs,$ys)
+case $ys: [just v, ..tail] -> (v,tail), _ -> (0,[])";
+    assert_eq!(
+        run(src).0,
+        [
+            "()",
+            "()",
+            "([opt::nil, opt::just [4]], [opt::just (true, 3), opt::just 1])",
+            "((true, 3), [opt::just 1])"
+        ]
+    );
+    assert_eq!(
+        run(r#"my xs:list (opt any) = [just (3,true),nil,just [7]]
+xs.map (\x -> case x: just v -> v, nil -> 0)"#)
+        .0,
+        ["[(3, true), 0, [7]]"]
+    );
+}
+
+#[test]
+fn an_option_reopens_only_the_dynamic_positions_inside_its_payload() {
+    assert_eq!(
+        run("my $xs:list (opt {id:int,v:any})=[nil]
+&xs[0] = just {id:7,v:[3]}
+case $xs[0]: just r -> (r.id+1,r.v), nil -> (0,0)")
+        .0,
+        ["()", "(8, [3])"]
+    );
+    assert_eq!(
+        run("my $x:opt (list any) = nil
+&x = just []
+my n = case $x: just v -> builtin::length v, nil -> -1
+&x = just [3,(true,4)]
+case $x: just v -> (n, v[1]), nil -> (0,0)")
+        .0,
+        ["()", "()", "(0, (true, 4))"]
+    );
+    assert_eq!(
+        run("my $x:list {k:opt (opt any), n:int} = [{k:nil,n:4}]
+my old = $x
+&x[0] = {n:2,k:just (just (3,true))}
+(old,$x)")
+        .0,
+        [
+            "()",
+            "([{k: opt::nil, n: 4}], [{k: opt::just(opt::just (3, true)), n: 2}])"
+        ]
+    );
+}
+
+#[test]
+fn neither_the_constructor_nor_a_concrete_field_becomes_any() {
+    for src in [
+        "my $x:opt any = nil\n&x = false",
+        "my $x:opt any = just 7\ncase $x: just v -> v+1, nil -> 9",
+        "my $x:opt any = nil\n&x = just (3,true)\ncase $x: just (v,w) -> v, nil -> 4",
+        "my $xs:list (opt any)=[nil]\n&xs[0] = 4",
+        "my $xs:list (opt any)=[just 7]\ncase $xs: [just n] -> n+1, _ -> 0",
+        "type dyn=any\nmy $xs:list (opt dyn)=[just 7]\ncase $xs[0]: just n -> n+1, nil -> 0",
+        "type any=int\nmy $x:opt any = nil\n&x = just (7,true)",
+        "my $xs:list (opt {id:int,v:any})=[nil]\n&xs[0] = just {id:false,v:1}",
+        "my $x:opt (list any) = nil\nmy xs:list int=[1]\n&x = just xs",
+        "my a:list (opt any)=[nil,just 3]\nmy b:list (opt int) = a",
+        "my a:list (opt int)=[nil,just 3]\nmy b:list (opt any) = a",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+}

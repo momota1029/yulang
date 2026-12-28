@@ -1155,7 +1155,7 @@ impl Graph {
             &self.variants,
         );
         if self.has_top {
-            shapes.with_top_fields(self.ports.iter().map(|p| p.top))
+            shapes.with_top_fields(self.ports.iter().map(|p| p.top), self.option_owner)
         } else {
             shapes
         }
@@ -1289,7 +1289,7 @@ impl Graph {
                 && evidence
                     .lists
                     .get(&center)
-                    .is_some_and(|id| evidence.products.contains_key(id))
+                    .is_some_and(|&id| evidence.projects_top(id))
             {
                 self.note_branch_join(item);
             }

@@ -441,6 +441,12 @@ impl Driver<'_> {
         values: &mut [Data],
         site: &Node,
     ) -> Check<Option<Columns>> {
+        if matches!(
+            self.decisions.top_lists.get(site),
+            Some(rows::AnyPosition::OptionPayload { .. })
+        ) {
+            return Ok(None);
+        }
         let Some(tree) = values.first().and_then(|v| shape(self, v, site)) else {
             return Ok(None);
         };

@@ -472,10 +472,13 @@ impl Driver<'_> {
         }
     }
 
-    fn option_cell_annotation(&self, ty: &Node) -> bool {
+    fn option_cell_payload(&self, ty: &Node) -> Option<Node> {
         let grouped = product::transparent_type_group(ty, false);
-        self.option_column_argument(grouped.as_ref().unwrap_or(ty))
-            .is_some()
+        let ty = grouped.as_ref().unwrap_or(ty);
+        let alias = super::super::aliases::atomic(ty)
+            .then(|| self.types_at(ty).aliases.declared_at(ty))
+            .flatten();
+        self.option_column_argument(alias.as_ref().unwrap_or(ty))
     }
 
     pub(super) fn cell(
@@ -514,8 +517,12 @@ impl Driver<'_> {
         let projection = self.decisions.top_cells.get(site).cloned().or_else(|| {
             let ty = annotation?;
             let grouped = product::transparent_type_group(ty, false);
-            self.denotes_top(grouped.as_ref().unwrap_or(ty))
-                .then(|| Rc::new(rows::ItemCenter::Any))
+            if self.denotes_top(grouped.as_ref().unwrap_or(ty)) {
+                Some(Rc::new(rows::ItemCenter::Any))
+            } else {
+                self.option_cell_payload(ty)?;
+                self.annotated_item_position(ty)?.center().map(Rc::new)
+            }
         });
         let (shape, pending) = if projection.is_some() || top_list.is_some() {
             (None, None)
@@ -668,7 +675,7 @@ impl Driver<'_> {
                 || matches!(dst, Data::Columns(c) if lists::has_record_view(&c.shape))
                 || matches!(dst, Data::Variant(..))
                     && matches!(rhs, Data::Symbol(..) | Data::Variant(..) | Data::Choice(_))
-                    && self.option_cell_annotation(ty))
+                    && self.option_cell_payload(ty).is_some())
         {
             rhs = self.expect(rhs, ty, site)?;
         }

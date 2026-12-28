@@ -61,7 +61,7 @@ impl Driver<'_> {
         let mut g = Graph::with_outputs(&self.attached, &self.effects.catalog);
         let id = g.port();
         annotate_value(self, &mut g, id, ty, false)?;
-        g.solve_product_position(id)
+        g.solve_item_position(id)
     }
 
     // Check the declared arrow without evaluating its body. The field
@@ -1123,6 +1123,23 @@ fn annotate_scoped(
         if !written.higher_order(d) {
             use kinds::{Constructor as C, Head as H};
             match (&written.head, written.args.as_slice()) {
+                (H::Known(C::Enum(owner)), [item])
+                    if d.lib
+                        .option_tags()
+                        .is_some_and(|[just, _]| just.owner == *owner) =>
+                {
+                    let center = g.annotated_component(d, item, vars)?;
+                    g.annotate_variant(
+                        id,
+                        Head {
+                            owner: Nominal::Enum(*owner),
+                            name: d.types.enum_name(*owner).into(),
+                            layout: None,
+                        },
+                        center,
+                    );
+                    return Some(());
+                }
                 (H::Known(C::List), [item]) => {
                     let center = g.annotated_component(d, item, vars)?;
                     g.bind_list(id, center, input);

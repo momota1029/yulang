@@ -242,7 +242,10 @@ impl Driver<'_> {
         };
         match (payload, arg) {
             (None, None) => (),
-            (Some(dst), Some(arg)) => self.write_joined(&dst, Rc::unwrap_or_clone(arg), site)?,
+            (Some(dst), Some(arg)) => match dst.as_ref() {
+                Data::Choice(slot) => self.write_any_cell(*slot, Rc::unwrap_or_clone(arg), site)?,
+                _ => self.write_joined(&dst, Rc::unwrap_or_clone(arg), site)?,
+            },
             _ => return Err(mismatch(site)),
         }
         self.emit_control(Control::Closing(Closing::Make { tag: recipe, to }));

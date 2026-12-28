@@ -22,6 +22,7 @@ pub(super) enum Shape<P = usize, V = usize> {
 pub(super) struct Classes<V = (Head, Id)> {
     parent: Vec<Id>,
     top: Vec<bool>,
+    option_owner: Option<usize>,
     // Product(None) is an empty record, distinct from an unknown
     // head. Only a product with children needs a side-table slot.
     shape: Vec<Shape<Option<usize>>>,
@@ -138,13 +139,19 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
         Self {
             parent: (0..shape.len()).collect(),
             top: Vec::new(),
+            option_owner: None,
             shape,
             products: fields,
             variants: heads,
         }
     }
 
-    pub fn with_top_fields(mut self, fields: impl Iterator<Item = bool>) -> Self {
+    pub fn with_top_fields(
+        mut self,
+        fields: impl Iterator<Item = bool>,
+        option_owner: Option<usize>,
+    ) -> Self {
+        self.option_owner = option_owner;
         self.top.extend(fields);
         self
     }
@@ -377,7 +384,18 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
                     self.shape[x] = Shape::Conflict;
                     return None;
                 }
-                work.push_back((*left, *right));
+                // opt any still requires the same constructor family. As
+                // with a top field, keep the positive payload unconstrained.
+                // The directional edges are checked on the original ports.
+                if matches!(head.owner, super::Nominal::Enum(id) if self.option_owner == Some(id))
+                    && (self.top[*left] || self.top[*right])
+                {
+                    if self.top[*right] {
+                        self.shape[x] = Shape::Variant(b);
+                    }
+                } else {
+                    work.push_back((*left, *right));
+                }
             }
             (Shape::Product(None), Shape::Product(None)) => {}
             (Shape::Product(None), Shape::Product(Some(slot)))

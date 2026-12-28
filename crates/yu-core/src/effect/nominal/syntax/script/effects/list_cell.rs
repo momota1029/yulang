@@ -81,16 +81,34 @@ impl Driver<'_> {
         Ok(Data::Choice(to))
     }
 
+    // NestedColumns.optional_packet_update. The option owns the tag.
+    // The just payload can acquire alternatives after a nil initializer.
+    pub(in super::super) fn vacant_any_cell(&mut self) -> Data {
+        let to = self.opaque(Kind::Closure);
+        self.effects.closures.insert(to, Rc::new([]));
+        self.effects
+            .item_cells
+            .insert(to, Lifetime::new(self.labels.len()));
+        Data::Choice(to)
+    }
+
     pub(in super::super) fn write_any_cell(
         &mut self,
         to: usize,
         value: Data,
         site: &Node,
     ) -> Check<()> {
-        if !self.effects.item_cells.contains_key(&to) {
+        // Projected Make slots share a table but have separate registers.
+        // A standalone cell owns its table even after a write grows it.
+        let target = if self.effects.item_cells.contains_key(&to) {
+            to
+        } else {
+            self.effects.origin(to)
+        };
+        if !self.effects.item_cells.contains_key(&target) {
             return Err(mismatch(site));
         }
-        let from = self.item_source(to, value, site)?;
+        let from = self.item_source(target, value, site)?;
         self.steps.push(Step::Set { to, from });
         Ok(())
     }
@@ -290,7 +308,7 @@ impl Driver<'_> {
         Ok((array, end))
     }
 
-    fn prepare_item_read(
+    pub(in super::super) fn prepare_item_read(
         &mut self,
         array: usize,
         top: &rows::AnyPosition,

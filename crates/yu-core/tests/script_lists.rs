@@ -8,6 +8,8 @@ use yu_core::effect::nominal::syntax::{
 
 #[path = "script_lists/boxed_folds.rs"]
 mod boxed_folds;
+#[path = "script_lists/option_items.rs"]
+mod option_items;
 
 const FLIP: &str = r#"act flip:
     our coin: () -> bool

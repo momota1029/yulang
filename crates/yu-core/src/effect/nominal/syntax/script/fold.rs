@@ -46,9 +46,11 @@ impl Driver<'_> {
                 if def.params.len() != start + 1 || def.receiver.is_some() {
                     return None;
                 }
-                def.inferred
-                    .get()?
-                    .callback_position(def.params.len(), item)
+                def.inferred.get()?.callback_position(
+                    def.params.len(),
+                    item,
+                    self.attached.option_owner,
+                )
             }
         }
     }

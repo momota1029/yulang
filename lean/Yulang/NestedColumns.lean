@@ -264,6 +264,30 @@ theorem optional_packet_update {β : Type} (pack : α → β) (read : β → Opt
   have same : decode ∘ write previous = id := funext (left previous)
   rw [same, List.map_id]
 
+-- Repeated writes can consult earlier reads to select both the index
+-- and the next value. An absent constructor leaves an arbitrary stale
+-- packet behind. Neither the next step nor the final view can see it.
+theorem optional_packet_steps {β Input : Type} (pack : α → β) (read : β → Option α)
+    (roundtrip : ∀ a, read (pack a) = some a)
+    (step : List (Option α) → Input → Nat × Option α) (stale : Input → β)
+    (inputs : List Input) (seed : List (Bool × β)) :
+    let decode (x : Bool × β) := if x.1 then read x.2 else none
+    let lower (storage : List (Bool × β)) (x : Input) :=
+      let w := step (storage.map decode) x
+      storage.set w.1 (w.2.isSome, (w.2.map pack).getD (stale x))
+    let update (rows : List (Option α)) (x : Input) :=
+      let w := step rows x
+      rows.set w.1 w.2
+    (inputs.foldl lower seed).map decode = inputs.foldl update (seed.map decode) := by
+  intro decode lower update
+  have next (storage : List (Bool × β)) (x : Input) :
+      (lower storage x).map decode = update (storage.map decode) x := by
+    simp only [lower, update, List.map_set]
+    cases (step (storage.map decode) x).2 <;> simp [decode, roundtrip]
+  induction inputs generalizing seed with
+  | nil => rfl
+  | cons x xs ih => rw [List.foldl_cons, List.foldl_cons, ih, next]
+
 -- A structural item may first determine the representation of the
 -- accumulator in the callback. Specializing the first call consumes
 -- exactly one item, including for a monadic step with visible effects.

@@ -317,13 +317,15 @@ impl Driver<'_> {
             }
             rows::AnyPosition::ProductFields { paths, .. } => {
                 for path in paths.iter() {
-                    let Some(element) = &path.list else { continue };
+                    let rows::AnyPosition::ListElement { element, .. } = &path.position else {
+                        continue;
+                    };
                     if let Some(field) = value.item_field_mut(path, site, |_| Ok(()))? {
                         *field = self.freeze_list(field.clone(), element);
                     }
                 }
             }
-            rows::AnyPosition::Item => {}
+            rows::AnyPosition::Item | rows::AnyPosition::OptionPayload { .. } => {}
         }
         Ok(value)
     }
@@ -350,6 +352,36 @@ impl Driver<'_> {
         Ok(())
     }
 
+    // Keep the tag outside its packet. Restore a projected row or nested
+    // list only in the arm where a payload was actually written.
+    pub(in super::super) fn project_option(
+        &mut self,
+        value: Data,
+        owner: usize,
+        payload: &rows::AnyPosition,
+        site: &Node,
+    ) -> Check<Data> {
+        let check = |d: &mut Self, v: Data| {
+            let Data::Symbol(Tag::Enum(k), x) = v else {
+                return Err(mismatch(site));
+            };
+            if k.owner != owner {
+                return Err(mismatch(site));
+            }
+            let x = x
+                .map(|item| {
+                    let v = d.choice_value(Rc::unwrap_or_clone(item), site)?;
+                    d.project_item(v, payload, site).map(Rc::new)
+                })
+                .transpose()?;
+            Ok(Data::Symbol(Tag::Enum(k), x))
+        };
+        match value {
+            Data::Variant(i, origin) => self.dispatch_variant(i, origin, site, check),
+            _ => check(self, value),
+        }
+    }
+
     pub(super) fn project_item(
         &mut self,
         value: Data,
@@ -358,6 +390,14 @@ impl Driver<'_> {
     ) -> Check<Data> {
         match top {
             rows::AnyPosition::Item => Ok(value),
+            rows::AnyPosition::OptionPayload { owner, payload } => {
+                let Data::Choice(slot) = value else {
+                    return Err(mismatch(site));
+                };
+                self.dispatch(slot, site, |d, v| {
+                    d.project_option(v, *owner, payload, site)
+                })
+            }
             rows::AnyPosition::ListElement { element, .. } => {
                 self.selected_list(value, element.as_ref().clone(), site)
             }
@@ -374,10 +414,11 @@ impl Driver<'_> {
                     Ok(value)
                 })?;
                 for path in paths.iter() {
-                    let Some(element) = &path.list else { continue };
-                    self.project_field(&mut row, path, site, |d, v| {
-                        d.selected_list(v, element.as_ref().clone(), site)
-                    })?;
+                    if path.position != rows::AnyPosition::Item {
+                        self.project_field(&mut row, path, site, |d, v| {
+                            d.project_item(v, &path.position, site)
+                        })?;
+                    }
                 }
                 Ok(row)
             }

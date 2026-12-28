@@ -28,6 +28,10 @@ impl Driver<'_> {
     ) -> Check<()> {
         let mut children = Tables::default();
         let slots = match top {
+            AnyPosition::OptionPayload { payload, .. } => {
+                let arg = self.projected_child(array, payload, &mut children, site)?;
+                self.option_slots(Data::Choice(arg), site)?
+            }
             AnyPosition::ProductFields {
                 center: Some(center),
                 ..
@@ -110,13 +114,17 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         Ok(match center {
+            ItemCenter::Opt(_, item) if let Some(top) = item.position() => {
+                let arg = self.projected_child(array, &top, tables, site)?;
+                self.option_slots(Data::Choice(arg), site)?
+            }
             ItemCenter::Any => {
                 Data::Choice(self.projected_child(array, &AnyPosition::Item, tables, site)?)
             }
             ItemCenter::List(_, item) if let Some(top) = item.position() => {
                 self.projected_list(array, &top, tables, site)?
             }
-            ItemCenter::Fixed(_) | ItemCenter::List(..) => {
+            ItemCenter::Fixed(_) | ItemCenter::List(..) | ItemCenter::Opt(..) => {
                 let shape = center.column_shape().ok_or_else(|| unsupported(site))?;
                 self.item_slots(&shape, site)?
             }
@@ -167,10 +175,7 @@ impl Driver<'_> {
 
     fn write_projected(&mut self, target: &Data, value: &Data, site: &Node) -> Check<()> {
         match (target, value) {
-            (Data::Choice(to), _) => {
-                let from = self.item_source(self.effects.origin(*to), value.clone(), site)?;
-                self.steps.push(Step::Set { to: *to, from });
-            }
+            (Data::Choice(to), _) => self.write_any_cell(*to, value.clone(), site)?,
             (Data::Segments(parts), _) => {
                 let (to, end) = location(parts, site)?;
                 let (from, size) = self.box_items(
