@@ -986,6 +986,7 @@ struct Paper {
     date: String,
     authors: Vec<String>,
     before_title: String,
+    title_abstract: String,
     front: String,
     body: String,
     statements: article::Statements,
@@ -1038,6 +1039,7 @@ impl Paper {
             date,
             authors,
             before_title,
+            title_abstract,
             front,
             body,
             statements,
@@ -1341,13 +1343,32 @@ impl Paper {
                     structure.ams = Some(structured::Ams::parse(data)?);
                 }
                 "abstract-start" if abstract_start.is_none() => {
-                    abstract_start = Some(body.len());
+                    abstract_start = Some((body.len(), data, part.family == "column"));
                 }
                 "abstract-end" => {
-                    let start = abstract_start.take().ok_or("unexpected end of abstract")?;
+                    let (start, name, column) =
+                        abstract_start.take().ok_or("unexpected end of abstract")?;
                     let text = body.split_off(start);
+                    let target = if let Some(page) = page.as_ref() {
+                        if !column && page.abstract_before_title(title.is_empty(), body) {
+                            &mut *title_abstract
+                        } else {
+                            &mut *body
+                        }
+                    } else {
+                        &mut *front
+                    };
+                    if !name.is_empty() && page.as_ref().is_some_and(|p| name != p.abstract_name())
+                    {
+                        writeln!(
+                            target,
+                            r"\renewcommand{{\abstractname}}{{{}}}",
+                            escape(name)?
+                        )
+                        .unwrap();
+                    }
                     writeln!(
-                        front,
+                        target,
                         "\\begin{{abstract}}\n{}\n\\end{{abstract}}",
                         text.trim()
                     )
@@ -1622,6 +1643,28 @@ impl Paper {
                         .push(listing::environment(part, code_caption.take())?);
                 }
                 "paragraph" => {
+                    if part.family == "layout"
+                        && matches!(part.name, "summary-title" | "section-star")
+                        && let Some(page) = page.as_ref()
+                        && let Some(text) = page.legacy_abstract(part.name, &mut spans, index)?
+                    {
+                        let target = if part.name != "section-star"
+                            && page.abstract_before_title(title.is_empty(), body)
+                        {
+                            &mut *title_abstract
+                        } else {
+                            &mut *body
+                        };
+                        writeln!(
+                            target,
+                            "\\begin{{abstract}}\n{}\n\\end{{abstract}}",
+                            text.trim()
+                        )
+                        .unwrap();
+                        heading = None;
+                        noindent = false;
+                        continue;
+                    }
                     if part.family == "layout"
                         && let Some(page) = page.as_ref()
                         && page.block(part.name, &mut spans, index, body)?
@@ -2152,11 +2195,14 @@ impl Paper {
                 self.date
             )
             .unwrap();
+            document.push_str(&self.title_abstract);
             if let Some(page) = &self.page {
                 page.maketitle(&mut document);
             } else {
                 document.push_str("\\maketitle\n");
             }
+        } else {
+            document.push_str(&self.title_abstract);
         }
         if self.structure.ams.is_none() && slides.is_none() {
             document.push_str(&self.front);

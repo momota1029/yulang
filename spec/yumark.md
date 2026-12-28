@@ -1712,6 +1712,13 @@ LaTeX の出力先は同名のクラスとなる。upLaTeX で組んだあと dv
 旧形式の計測値だけからクラスを判別できない場合や、独自の用紙寸法を指定した場合には
 従来の `article`、`book`、`report` の組版設定を使う。
 
+`jsarticle` の要旨には `\abstract(name="概要"):` に続けて、本文を一段下げて書く。
+一段組では表題より先に書いた要旨を LaTeX でも `\maketitle` の前に置く。
+二段組の全幅の要旨は表題に組み込む。表題の後の一段目だけに入れるときは
+`\abstract(name="概要", column=true):` と書く。いずれも `abstract` 環境を出力する。
+出典　[和文要旨の検査原稿](../crates/yu-core/tests/tex_draft_math.rs) と
+[和文クラスの要旨](../lib/std/mark/js.yu)。
+
 数式の上下の空きを同じにするときは `display_spacing=(7, 2, 1)` のように
 自然長、伸び、縮みを TeX ポイントで指定できる。この例は
 `7pt plus 2pt minus 1pt` に対応する。上下を個別に指定する場合は

@@ -524,6 +524,17 @@ impl ArticlePage {
         self.native.is_some()
     }
 
+    // In two-column jsarticle the abstract in the full-width title box
+    // is collected before maketitle. A one-column article may instead
+    // have a separate abstract page preceding the title.
+    pub(super) fn abstract_before_title(&self, before: bool, body: &str) -> bool {
+        self.is_native() && (before || self.columns) && body.trim().is_empty()
+    }
+
+    pub(super) fn abstract_name(&self) -> &'static str {
+        if self.english { "Abstract" } else { "概要" }
+    }
+
     pub(super) fn unscaled(&self, n: f32) -> f32 {
         n / self.native.as_ref().map_or(1., |js| js.mag as f32)
     }

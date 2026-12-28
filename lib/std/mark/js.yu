@@ -598,15 +598,19 @@ my quoted(tag: str, n: int, d: _ -> [typography] rows) =
 pub quote = quoted "quote"
 pub quotation = quoted "quotation"
 pub summary_block(kind: str, d: _ -> [typography] rows) = styled_block kind: fragment d
-pub abstract({name = "Abstract"}, d: _ -> [typography] _) =
+pub abstract({name = "Abstract", column = false}, d: _ -> [typography] _) =
     if editor_latex:
-        my tag what = span {font:standard,kind:what,content:"",target:cite "" ""}
+        my placement = if column: "column" else: ""
+        my tag what = span {font:standard,kind:what,content:name,target:cite placement ""}
         rows {items:[tag "abstract-start"]+fragment(d).items+[tag "abstract-end"],}
     else:
         my heading = paragraph((paper {site:"",}).render_block(literal name),para {align:"center",indent:0,before:0})
-        my text = paragraph(fragment d,para {align:"auto",indent:0,before:0})
-        my title = styled_block "summary-title" heading
-        my body = styled_block "summary" text
+        // Within a column, jsclasses uses ordinary body paragraphs
+        // after a starred heading, including the first-line indent.
+        my content = fragment d
+        my text = if column: content else: paragraph(content,para {align:"auto",indent:0,before:0})
+        my title = styled_block (if column: "section-star" else: "summary-title") heading
+        my body = styled_block (if column: "summary-column" else: "summary") text
         rows {items:title.items+body.items,}
 pub front_line(tag: str, d: _ -> [typography] rows) = styled_block tag: fragment d
 pub authors(d: _ -> [typography] rows) =

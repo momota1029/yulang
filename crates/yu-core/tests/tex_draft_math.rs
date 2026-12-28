@@ -831,6 +831,72 @@ fn render_latex_media(yu: &str, media: Option<&str>) -> String {
 }
 
 #[test]
+fn jsarticle_abstract_stays_on_its_side_of_the_title() {
+    let start = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+jsarticle(size=11, manuscript::get())
+...
+"#;
+    let summary = r#"\abstract(name="概要"):
+    距離 $ d $ を調べる。
+
+    二つ目の段落。"#;
+    let title = r"\title: 表題";
+    let legacy = r#"\summary_block("summary-title"):
+    概要
+
+\summary_block("summary"):
+    距離 $ d $ を調べる。
+
+    二つ目の段落。"#;
+    for (a, b, before) in [(summary, title, true), (title, summary, false)] {
+        let source = format!("{start}\n{a}\n\n{b}\n\n本文\n");
+        let tex = render_latex(&source);
+        assert_eq!(tex, render_latex(&source.replace(summary, legacy)));
+        let position = tex.find(r"\maketitle").unwrap();
+        let open = tex.find(r"\begin{abstract}").unwrap();
+        let close = tex.find(r"\end{abstract}").unwrap();
+        assert!(open < close && close < tex.find("本文").unwrap(), "{tex}");
+        assert_eq!(close < position, before, "{tex}");
+        assert_eq!(open < position, before, "{tex}");
+        assert!(tex[open..close].contains("二つ目の段落。"));
+        assert!(!tex.contains(r"\renewcommand{\abstractname}"), "{tex}");
+        assert_eq!(tex.matches(r"\begin{abstract}").count(), 1);
+    }
+    let other = legacy.replace("概要", "配付用の案内");
+    let tex = render_latex(&format!("{start}\n{other}\n\n本文"));
+    assert!(
+        tex.contains("配付用の案内") && !tex.contains(r"\begin{abstract}"),
+        "{tex}"
+    );
+    let tex = render_latex(&format!(
+        "{start}\n{}\n\n本文",
+        summary.replace("概要", "要約")
+    ));
+    assert!(tex.contains(r"\renewcommand{\abstractname}{要約}"), "{tex}");
+    assert!(tex.contains(r"\begin{abstract}"), "{tex}");
+    assert!(!tex.contains(r"\maketitle"), "{tex}");
+    let columns = start.replace("size=11", "size=11, columns=2");
+    let tex = render_latex(&format!("{columns}\n{title}\n\n{summary}\n"));
+    assert!(
+        tex.find(r"\end{abstract}").unwrap() < tex.find(r"\maketitle").unwrap(),
+        "{tex}"
+    );
+    let inline = summary.replace("name=", "column=true, name=");
+    let tex = render_latex(&format!("{columns}\n{title}\n\n{inline}\n"));
+    assert!(
+        tex.find(r"\begin{abstract}").unwrap() > tex.find(r"\maketitle").unwrap(),
+        "{tex}"
+    );
+    let old = legacy
+        .replace("summary-title", "section-star")
+        .replace("\"summary\"", "\"summary-column\"");
+    assert_eq!(tex, render_latex(&format!("{columns}\n{title}\n\n{old}\n")));
+}
+
+#[test]
 fn lecture_index_shares_widths_and_keeps_the_link_on_its_original_field() {
     let yu = r#"use std::mark::format::*
 use std::mark::typeset::*

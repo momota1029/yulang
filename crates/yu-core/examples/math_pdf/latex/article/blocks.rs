@@ -233,6 +233,45 @@ impl ArticlePage {
         Ok(())
     }
 
+    // Older imports wrote the class label and the paragraphs of the
+    // abstract as separate blocks. Recognize only the complete default
+    // pair. A custom label and standalone styled blocks stay as written.
+    pub(in super::super) fn legacy_abstract(
+        &self,
+        title: &str,
+        spans: &mut &[Span],
+        index: &mut Index,
+    ) -> Result<Option<String>, String> {
+        let [label, first, ..] = *spans else {
+            return Ok(None);
+        };
+        let name = if title == "section-star" {
+            "summary-column"
+        } else {
+            "summary"
+        };
+        let summary = |p: &Span| p.kind == "paragraph" && p.family == "layout" && p.name == name;
+        if !self.is_native()
+            || label.kind != "text"
+            || label.text != self.abstract_name()
+            || label.article_size.is_some()
+            || label.article_ink.is_some()
+            || !summary(first)
+        {
+            return Ok(None);
+        }
+        *spans = &spans[1..];
+        let mut text = String::new();
+        while spans.first().is_some_and(summary) {
+            *spans = &spans[1..];
+            if !text.is_empty() {
+                text.push_str("\n\n");
+            }
+            text.push_str(&take_text(spans, index)?);
+        }
+        Ok(Some(text))
+    }
+
     pub(in super::super) fn block(
         &self,
         name: &str,
