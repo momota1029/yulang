@@ -129,6 +129,16 @@ import Lean
 #print axioms Yulang.SequenceBounds.pair_triple
 #print axioms Yulang.SequenceBounds.different_fields
 #print axioms Yulang.SequenceBounds.fixed_bases_iff
+#print axioms Yulang.SequenceUpdates.initial
+#print axioms Yulang.SequenceUpdates.visible_iff
+#print axioms Yulang.SequenceUpdates.selected_iff
+#print axioms Yulang.SequenceUpdates.indexed_writes_iff
+#print axioms Yulang.SequenceUpdates.shared_iff
+#print axioms Yulang.SequenceUpdates.interval_iff
+#print axioms Yulang.SequenceUpdates.all_indices_iff
+#print axioms Yulang.SequenceUpdates.fixed_conflict
+#print axioms Yulang.SequenceUpdates.overwritten_iff
+#print axioms Yulang.SequenceUpdates.overwritten_arities
 #print axioms Yulang.SequenceProbe.seen_iff
 #print axioms Yulang.SequenceProbe.ready_iff
 #print axioms Yulang.SequenceProbe.links_iff

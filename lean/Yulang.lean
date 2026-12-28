@@ -2081,5 +2081,6 @@ import Yulang.FiniteBehaviorCheckedRun
 
 import Yulang.ArrayVariance
 import Yulang.SequenceBounds
+import Yulang.SequenceUpdates
 import Yulang.SequenceProbe
 import Yulang.DenseArithmetic
