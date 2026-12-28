@@ -136,9 +136,24 @@ pub(super) fn running(
         (2 | 12, _) => slot,
         _ => return None,
     };
-    let code_at = |g: &super::KrillaGlyph| code(face, &text[g.text_range.clone()]);
+    fixed(glyphs, text, face, title).map(|(width, _, _)| width)
+}
+
+// A running head and an \hbox in math both keep their natural width.
+// For the latter we also need the TFM height and depth, particularly
+// when the text sits inside \substack or under an operator.
+fn fixed(
+    glyphs: &mut [super::KrillaGlyph],
+    text: &str,
+    face: usize,
+    title: bool,
+) -> Option<(f32, i32, i32)> {
+    let code_at = |g: &super::KrillaGlyph| code(face, text.get(g.text_range.clone())?);
+    let (mut up, mut down) = (0, 0);
     for g in glyphs.iter() {
-        metric(face, code_at(g)?)?;
+        let [_, h, d] = metric(face, code_at(g)?)?;
+        up = up.max(h);
+        down = down.max(d);
     }
     let mut total = 0.;
     for i in 0..glyphs.len() {
@@ -156,7 +171,41 @@ pub(super) fn running(
         glyphs[i].x_advance = width as f32;
         total += width;
     }
-    Some(total as f32)
+    Some((total as f32, up, down))
+}
+
+impl super::super::FormulaShaper<'_> {
+    /// Shape text for an AMS math literal in the matching Latin Modern
+    /// design. A non-OT1 cluster keeps the OpenType metrics of the whole run.
+    pub fn measure_ams(
+        &mut self,
+        text: &str,
+        design: u8,
+        italic: bool,
+    ) -> Result<super::super::FormulaText, Error> {
+        let mut run = self.measure(text)?;
+        let face = match (italic, design) {
+            (true, 5..=7) => 17,
+            (true, 8) => 18,
+            (true, 9) => 19,
+            (true, 10 | 11) => 20,
+            (true, 12) => 21,
+            (false, 5) => SMALL_ROMAN,
+            (false, 6) => SMALL_ROMAN + 1,
+            (false, 7) => 6,
+            (false, 8) => 4,
+            (false, 9) => 13,
+            (false, 10 | 11) => 2,
+            (false, 12) => 12,
+            _ => return Ok(run),
+        };
+        if let Some((width, up, down)) = fixed(&mut run.glyphs, text, face, false) {
+            run.width = (width * 1000.).round() as u64;
+            run.up = (f64::from(up) * 1000. / EM).round() as u64;
+            run.down = (f64::from(down) * 1000. / EM).round() as u64;
+        }
+        Ok(run)
+    }
 }
 
 // LaTeX's nonfrenchspacing sfcode values. Closing punctuation retains

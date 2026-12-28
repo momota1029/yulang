@@ -29,6 +29,7 @@ pub(super) struct Layout<'a> {
 pub(super) fn for_formula_text(bodies: &mut Vec<Vec<u8>>, source: &str) {
     if bodies.len() == 2
         && (super::texts::slide_math(source)
+            || super::texts::ams_text(source)
             || super::texts::sans_text(source)
             || super::texts::japanese_article(source)
                 && (source.contains(r"\tex_italic[")

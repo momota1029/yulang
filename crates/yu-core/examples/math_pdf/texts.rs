@@ -51,6 +51,7 @@ impl Texts {
             args,
             strings,
             1000,
+            false,
         )
     }
 
@@ -64,6 +65,49 @@ impl Texts {
         source: &str,
     ) -> Self {
         let slides = args.first().is_some_and(|mode| mode == "--flow") && slide_math(source);
+        if !strings.is_empty()
+            && !slides
+            && !japanese_article(source)
+            && ams_text(source)
+            && faces.get(..7).is_some_and(has_roman)
+        {
+            // Keep the numeric slots for fallback and mixed-language
+            // strings. The optional faces have stable design names even
+            // in a partial installation or an embedded editor.
+            let mut slots = vec![
+                ("0".to_owned(), 0),
+                ("1".to_owned(), 1),
+                ("rm7".to_owned(), 6),
+                ("rm8".to_owned(), 4),
+                ("rm10".to_owned(), 2),
+            ];
+            if let Some(family) = extended_fonts(&faces[7..]) {
+                slots.extend([("rm9".to_owned(), 13), ("rm12".to_owned(), 12)]);
+                if let Some(first) = family.italic {
+                    for (i, size) in [7, 8, 9, 10, 12].into_iter().enumerate() {
+                        slots.push((format!("ti{size}"), first + i));
+                    }
+                }
+                if let Some(slot) = family.tiny_roman {
+                    slots.push(("rm5".to_owned(), slot));
+                }
+                if let Some(slot) = family.footnote_roman {
+                    slots.push(("rm6".to_owned(), slot));
+                }
+                if sans_text(source) {
+                    slots.extend([("2".to_owned(), 2), ("10".to_owned(), 10)]);
+                }
+            }
+            return Self::measure(
+                slots
+                    .into_iter()
+                    .map(|(name, i)| (name, i, faces[i].as_ref())),
+                args,
+                strings,
+                1000,
+                true,
+            );
+        }
         // English articles use numeric body slots in formula literals. A
         // styled change can include punctuation, brackets and operator
         // names. Measure the actual sans face without shaping every literal
@@ -81,6 +125,7 @@ impl Texts {
                 args,
                 strings,
                 1000,
+                false,
             );
         }
         if !slides && (strings.is_empty() || !japanese_article(source)) {
@@ -100,6 +145,7 @@ impl Texts {
                 args,
                 strings,
                 scale,
+                false,
             );
         };
         let mut slots = vec![("0".to_owned(), 0), ("1".to_owned(), 1)];
@@ -149,6 +195,7 @@ impl Texts {
             args,
             strings,
             scale,
+            false,
         )
     }
 
@@ -157,6 +204,7 @@ impl Texts {
         args: &mut Vec<String>,
         strings: BTreeSet<String>,
         scale: u16,
+        ams: bool,
     ) -> Self {
         let mut result = Self::default();
         let mut entries = Vec::new();
@@ -183,8 +231,20 @@ impl Texts {
             let Ok(mut shaper) = FormulaShaper::new(bytes) else {
                 continue;
             };
+            let optical = ams
+                .then(|| {
+                    name.strip_prefix("rm")
+                        .or_else(|| name.strip_prefix("ti"))?
+                        .parse::<u8>()
+                        .ok()
+                })
+                .flatten();
             for text in values {
-                let Ok(run) = shaper.measure(text) else {
+                let shaped = match optical {
+                    Some(design) => shaper.measure_ams(text, design, name.starts_with("ti")),
+                    None => shaper.measure(text),
+                };
+                let Ok(run) = shaped else {
                     continue;
                 };
                 let key = text
@@ -311,6 +371,10 @@ pub(super) fn needs_roman(source: &str) -> bool {
 
 pub(super) fn sans_text(source: &str) -> bool {
     source.contains("sans_serif") || source.contains(r"\tex_sans[")
+}
+
+pub(super) fn ams_text(source: &str) -> bool {
+    source.contains("std::mark::ams::") || source.contains("amsart(")
 }
 
 fn japanese(c: char) -> bool {
@@ -523,6 +587,7 @@ pub(super) fn extended(commands: &str) -> bool {
     commands.lines().any(|s| {
         (article
             && (optical_body(s)
+                || s.starts_with("mtext ")
                 || s.starts_with("style 2 ")
                 || s.starts_with("style 10 ")
                 || s.starts_with("article-part subject ")
@@ -629,6 +694,45 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires YUMARK_FONTS including the Roman optical faces"]
+    fn ams_math_text_resolves_available_optical_sizes_and_tfm_depths() {
+        let dir = std::path::PathBuf::from(std::env::var_os("YUMARK_FONTS").unwrap());
+        let mut faces = vec![Vec::new(), Vec::new()];
+        faces.extend(super::ROMAN.map(|(name, _)| std::fs::read(dir.join(name)).unwrap()));
+        let source = "use std::mark::ams::article::*\namsart(manuscript::get())";
+        let read = |faces: &[Vec<u8>]| {
+            let mut args = vec!["--flow".to_owned(), "symbols".to_owned()];
+            let strings = ["abc".to_owned(), "y".to_owned()].into_iter().collect();
+            let texts = super::Texts::prepare_flow(faces, &mut args, strings, source);
+            assert_eq!(args[1], "--mtext");
+            assert!(args[2].contains("rm10:abc<"));
+            assert!(args[2].contains("rm8:y<"));
+            assert!(texts.runs.iter().all(|(slot, _, _)| *slot < faces.len()));
+            let roman = |s: &str| {
+                &texts
+                    .runs
+                    .iter()
+                    .find(|(slot, text, _)| *slot == 2 && text == s)
+                    .unwrap()
+                    .2
+            };
+            assert_eq!((roman("abc").up, roman("abc").down), (694, 0));
+            assert_eq!(roman("y").down, 194);
+            args.remove(2)
+        };
+        let plain = read(&faces);
+        assert!(!plain.contains("ti8:") && !plain.contains("rm9:"));
+        faces.extend(
+            super::JAPANESE
+                .into_iter()
+                .chain(super::ITALIC)
+                .map(|(name, _)| std::fs::read(dir.join(name)).unwrap()),
+        );
+        let extended = read(&faces);
+        assert!(extended.contains("ti8:y<") && extended.contains("rm9:abc<"));
+    }
+
+    #[test]
     fn only_the_class_header_enables_optional_fonts() {
         assert!(super::english_article(
             "english-article\nlanguage-start en\n"
@@ -637,6 +741,8 @@ mod tests {
         assert!(!super::english_article("paragraph\ntext english-article\n"));
         assert!(super::extended("paragraph\nstyle mono 10\ntext path\n"));
         assert!(!super::extended("paragraph\ntext style mono 10\n"));
+        assert!(super::extended("english-article\nmtext 3 700\n"));
+        assert!(!super::extended("paragraph\ntext mtext 3 700\n"));
         for size in [8, 9, 10, 11, 12] {
             let paper = format!(
                 "paper 612 792 126 110 126 100 12 1 true false running grid {size} 840 359 582 false\tnone\tfixed grid 9 label\t\t\n"

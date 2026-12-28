@@ -535,7 +535,11 @@ impl Preview {
             &mut literals,
         );
         let slides = texts::slide_math(source);
-        let bodies = if slides || texts::japanese_article(source) || texts::sans_text(source) {
+        let bodies = if slides
+            || texts::japanese_article(source)
+            || texts::sans_text(source)
+            || texts::ams_text(source)
+        {
             &self.fonts.bodies[..]
         } else {
             &self.fonts.bodies[..2]

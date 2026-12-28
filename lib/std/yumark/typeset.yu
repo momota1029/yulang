@@ -451,6 +451,16 @@ my cm_extension(pt: int) =
     else if pt < 8500: (45,608,125)
     else if pt < 9500: (42,605,111)
     else: (40,600,100)
+// amsmath's subarray uses num2 + denom2 of the script symbol
+// font as the pitch, and three script extension rules as clearance.
+// Round each sum once, including for the cmex7 design at 6pt.
+my cm_subarray(pt: int) =
+    if pt < 5500: (919,146)
+    else if pt < 6500: (822,146)
+    else if pt < 7500: (728,146)
+    else if pt < 8500: (801,135)
+    else if pt < 9500: (749,127)
+    else: (739,120)
 my scripts(f: metrics, size, small, level, tight, italic, tall, a: box, sub: box, sup: box) = {
     my display = level == 0
     my both = sub.id > (-1) and sup.id > (-1)
@@ -1158,8 +1168,11 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
         my y = if compact:
             my script = em_at f 2
             my top = stack_info f + 3
-            my pitch = metric(f,script,top) + metric(f,script,top+1)
-            maximum pitch: above.down + metric(f,script,top+2) + row.up
+            my (pitch,gap) = if f.alphabet == "ams":
+                my (p,g) = cm_subarray: tex_points f.design 1
+                (scaled script p,scaled script g)
+            else: (metric(f,script,top) + metric(f,script,top+1),metric(f,script,top+2))
+            maximum pitch: above.down + gap + row.up
         else if aligned: above.down + physical(f,3000) + row.up
         else: above.down + (if f.tex: 0 else: scaled size 400) + row.up
         &out = if i == 0: row else:
@@ -1321,7 +1334,11 @@ my optical_design(pt: int) =
     else: "12"
 my literal_box(f: metrics, level, text: str) =
     my size = em_at f level
-    my extra = if f.tex and f.body == 0 and level > 1:
+    my extra = if f.tex and f.alphabet == "ams" and f.body == 0:
+        my pt = tex_points f.design: maximum 0 (level-1)
+        my design = if pt < 5500: "5" else if pt < 6500: "6" else: optical_design pt
+        locate_text ("rm" + design + ":" + text) 0: builtin::length text_pool
+    else if f.tex and f.body == 0 and level > 1:
         my pt = tex_points f.design (level-1)
         locate_text ("rm" + optical_design pt + ":" + text) 0: builtin::length text_pool
     else if f.tex and (f.body == 2 or f.body == 10):
@@ -3568,9 +3585,9 @@ my write_heading(part: span) = {
 my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), block) =
     my (scale,optical,alphabet) = scales
     my formula = part.kind == "inline" or part.kind == "display"
-    // An italic theorem changes the prose face. Its math operators
-    // and literal text use the same upright metrics as ordinary math.
-    my font = if english and formula and part.font.fonts.regular == 2:
+    // In an AMS theorem, \text inherits the enclosing prose face.
+    // operator_box still uses upright metrics for named operators.
+    my font = if english and formula and not (alphabet == "ams") and part.font.fonts.regular == 2:
         change part.font {fonts:single 0,}
     else: part.font
     write_ink font

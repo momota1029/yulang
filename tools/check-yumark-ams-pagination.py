@@ -12,6 +12,7 @@ import runpy
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import xml.etree.ElementTree as ET
 
 
@@ -263,6 +264,40 @@ def list_article(tex, yu, custom):
     return tex, yu
 
 
+def literal_conditions(tex, yu):
+    # Reuse the exact words in upright and italic prose. Only \text
+    # should change face. The operator and both axes stay in math style.
+    tex = tex.replace("\\begin{document}", "\\newtheorem{theorem}{Theorem}\n\\begin{document}")
+    yu = "use std::mark::ams::theorem::*\nuse std::mark::ams::math::{*, align}\n" + yu.replace(
+        "amsart(size=", 'my theorem = newtheorem("Theorem", "theorem", "document")\namsart(size=')
+    original = r"""For example, we have
+\begin{align*}
+    x &= \inf_{\substack{i \subset R\\i\text{ is a finite interval}}} y_i,\\
+    x &= \inf_{\substack{n>0\\a_n\text{ is bounded}}} b_n, \\
+    y &= \text{the value of } x.
+\end{align*}
+This is always finite.
+"""
+    native = r"""For example, we have
+
+\align:
+    $$
+        x & =limits("inf")_(substack(i subset R; i" is a finite interval"))y_i,
+    $$
+    $$
+        x & =limits("inf")_(substack(n>0; a_n" is bounded")) b_n,
+    $$
+    $$
+        y & = "the value of "x.
+    $$
+
+This is always finite.
+"""
+    tex += original + "\n\\begin{theorem}\n" + original + "\\end{theorem}\n"
+    yu += native + "\n\\theorem:\n" + textwrap.indent(native, "    ")
+    return tex, yu
+
+
 def wide_alignments(tex, yu, size, right):
     # Leave just enough room to shift the entire alignment in the
     # first example. In the second, the first number needs its own
@@ -333,7 +368,7 @@ def proof_marks(root, file):
 
 
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
-          inline=False, statements=False, rich=False, lists=False, wide=False):
+          inline=False, statements=False, rich=False, lists=False, wide=False, literals=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -352,6 +387,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         tex, yu = list_article(tex, yu, rich)
     if wide:
         tex, yu = wide_alignments(tex, yu, optical, rich)
+    if literals:
+        tex, yu = literal_conditions(tex, yu)
     if custom:
         tex = tex.replace(r"\begin{document}", r"""\linespread{1.25}
 \setlength{\normalparindent}{0pt}
@@ -396,6 +433,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             expected = 700
         if wide:
             expected = 480
+        if literals:
+            expected = 270
         if summary["first"] or summary["compared"] < expected:
             raise SystemExit(f"{optical} pt comparison failed: {summary}")
         print(f"{optical} pt, {summary['matching']} lines, {summary['compared']} letters "
@@ -449,6 +488,8 @@ if __name__ == "__main__":
                 check(Path(tmp), Path(path).resolve(), 3, operators=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 0, inline=True, optical=size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, literals=True, optical=size)
             for rich in (False, True):
                 with tempfile.TemporaryDirectory() as tmp:
                     check(Path(tmp), Path(path).resolve(), 0, statements=True, rich=rich, optical=size)
