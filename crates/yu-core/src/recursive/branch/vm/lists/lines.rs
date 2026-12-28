@@ -237,7 +237,6 @@ impl Lines {
 mod tests {
     use super::super::{Instruction, Op, Slot, Walks};
     use super::*;
-    use crate::fatal::Exit;
     use crate::recursive::branch::vm::choices::Choices;
 
     fn view(list: &List) -> &Lines {
@@ -398,12 +397,9 @@ mod tests {
                 Slot::scalar(Value::Num(i.into())),
                 Slot::scalar(Value::Num(0.into())),
             ];
-            assert!(!op.read_flat(&mut cells, &mut choices));
-            let Some(Exit::Return(result)) = op.execute(&cells, &mut walks, None) else {
-                panic!("walk failed")
-            };
+            assert!(op.read_into(&mut cells, &mut choices, &mut walks).unwrap());
             assert_eq!(
-                result.atom().unwrap().value,
+                cells[2].atom().unwrap().value,
                 Value::Text(expected[i].into())
             );
             assert!(view(&xs).values.get().is_none());

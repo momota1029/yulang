@@ -525,60 +525,62 @@ impl Instruction {
         }
     }
 
-    // A flat immutable column needs neither a seek cursor nor a cloned
-    // scalar on its way to the destination. On any miss leave the stack
-    // untouched, including for checked_index's original abort message.
     #[inline]
-    pub(super) fn read_flat(
+    fn lookup(&self, walks: &mut Walks, xs: &List, i: usize) -> Option<Value> {
+        if matches!(self.op, Op::Walk(..)) {
+            walks.at(self.to, xs, i)
+        } else {
+            walks.read(self.to, xs, i)
+        }
+    }
+
+    // Check the index once on valid reads, including uncached links.
+    // Leave misses to execute for the original checked_index diagnostic.
+    #[inline]
+    pub(super) fn read_into(
         &self,
         cells: &mut [Slot],
         choices: &mut super::choices::Choices,
-    ) -> bool {
-        let (Op::Read(xs, key) | Op::Walk(xs, key)) = self.op else {
-            return false;
+        walks: &mut Walks,
+    ) -> Option<bool> {
+        let (Op::Read(src, key) | Op::Walk(src, key)) = self.op else {
+            return Some(false);
         };
-        let Some(Slot::List(List(Some(root)))) = cells.get(xs) else {
-            return false;
+        let Slot::List(xs) = cells.get(src)? else {
+            return None;
         };
-        let Some(Value::Num(index)) = cells.get(key).and_then(Slot::atom).map(|a| &a.value) else {
-            return false;
+        let Value::Num(index) = &cells.get(key)?.atom()?.value else {
+            return None;
         };
         let Ok(i) = usize::try_from(index) else {
-            return false;
+            return Some(false);
         };
-        if xs >= self.to || self.to >= cells.len() {
-            return false;
+        if i >= xs.len() {
+            return Some(false);
         }
-        // A borrowed item would force every line or index before the first step.
-        if matches!(self.op, Op::Walk(..))
-            && matches!(
-                root.as_ref(),
-                Node::Lines(_) | Node::Ints(Words::Selected(_))
-            )
-        {
-            return false;
-        }
-        if matches!(
-            root.as_ref(),
-            Node::Floats(_) | Node::Ints(_) | Node::Fields(_)
-        ) {
-            let Some(x) = root.read(i) else { return false };
-            choices.before_write(cells, self.to).unwrap();
-            cells[self.to] = Slot::scalar(x);
-            return true;
-        }
-        if root.item(i).is_none() {
-            return false;
-        }
-        // The watch and undo log inspect the complete old register file.
-        // The column lives strictly before the output slot.
-        choices.before_write(cells, self.to).unwrap();
-        let (before, after) = cells.split_at_mut(self.to);
-        let Slot::List(List(Some(root))) = &before[xs] else {
-            unreachable!()
+        let root = xs.0.as_deref()?;
+        let value = match root {
+            Node::Link { flat, .. } if flat.get().is_none() => self.lookup(walks, xs, i)?,
+            // A borrowed view would evaluate every line or selected index.
+            Node::Lines(_) | Node::Ints(Words::Selected(_)) if matches!(self.op, Op::Walk(..)) => {
+                self.lookup(walks, xs, i)?
+            }
+            Node::Floats(_) | Node::Ints(_) | Node::Fields(_) => root.read(i)?,
+            _ if src < self.to => {
+                // Save the complete old register file, then borrow the
+                // immutable source and reuse the output's integer digits.
+                choices.before_write(cells, self.to)?;
+                let (before, after) = cells.split_at_mut(self.to);
+                let Slot::List(List(Some(root))) = &before[src] else {
+                    unreachable!()
+                };
+                after[0].copy_scalar(root.item(i)?);
+                return Some(true);
+            }
+            _ => root.read(i)?,
         };
-        after[0].copy_scalar(root.item(i).unwrap());
-        true
+        *choices.destination(cells, self.to)? = Slot::scalar(value);
+        Some(true)
     }
 
     pub(super) fn execute(
@@ -682,24 +684,13 @@ impl Instruction {
                 };
                 Slot::List(list(if *flag { *yes } else { *no })?.clone())
             }
-            Op::Read(xs, key) => {
+            Op::Read(xs, key) | Op::Walk(xs, key) => {
                 let xs = list(*xs)?;
                 let key = number(*key)?;
                 if let Ok(i) = usize::try_from(key)
                     && i < xs.len()
                 {
-                    Slot::scalar(walks.read(self.to, xs, i)?)
-                } else {
-                    return Some(fatal::checked_index(xs, key).map(|v| Slot::scalar(v.clone())));
-                }
-            }
-            Op::Walk(xs, key) => {
-                let xs = list(*xs)?;
-                let key = number(*key)?;
-                if let Ok(i) = usize::try_from(key)
-                    && i < xs.len()
-                {
-                    Slot::scalar(walks.at(self.to, xs, i)?)
+                    Slot::scalar(self.lookup(walks, xs, i)?)
                 } else {
                     return Some(fatal::checked_index(xs, key).map(|v| Slot::scalar(v.clone())));
                 }
@@ -1232,13 +1223,21 @@ mod tests {
         for op in [Op::Walk(0, 1), Op::Read(0, 1)] {
             let mut choices = super::super::choices::Choices::default();
             let mut walks = Walks::default();
+            let mut direct = Walks::default();
             for to in [1, 2] {
                 let inst = Instruction {
                     op: op.clone(),
                     to,
                     cast: None,
                 };
-                for xs in [&first, &second, &tree] {
+                for xs in [
+                    &first,
+                    &second,
+                    &tree,
+                    &List::default(),
+                    &List::floats(vec![-0.0, 0.25]),
+                    &List::ints(vec![i64::MIN, 16]),
+                ] {
                     for key in [-1, 0, 1, 2, 3] {
                         let mut cells = [
                             Slot::List(xs.clone()),
@@ -1247,7 +1246,9 @@ mod tests {
                         ];
                         let before = cells[to].atom().unwrap().value.clone();
                         let expected = inst.execute(&cells, &mut walks, None).unwrap();
-                        let handled = inst.read_flat(&mut cells, &mut choices);
+                        let handled = inst
+                            .read_into(&mut cells, &mut choices, &mut direct)
+                            .unwrap();
                         let actual = &cells[to].atom().unwrap().value;
                         if handled {
                             let Exit::Return(result) = expected else {
@@ -1256,11 +1257,99 @@ mod tests {
                             assert_eq!(actual, &result.atom().unwrap().value);
                         } else {
                             assert_eq!(actual, &before);
-                            assert!(std::ptr::eq(xs, &tree) || matches!(expected, Exit::Abort(_)));
+                            assert!(matches!(expected, Exit::Abort(_)));
                         }
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn only_a_nonsequential_seek_forces_the_selected_index_column() {
+        let xs = List::ints(vec![4, 2, 4, 1, 4, 1])
+            .select_rows(6, selection::Comparison::Equal, Value::Num(4.into()))
+            .unwrap();
+        let mut choices = super::super::choices::Choices::default();
+        let mut walks = Walks::default();
+        let inst = Instruction {
+            op: Op::Walk(0, 1),
+            to: 1,
+            cast: None,
+        };
+        let mut cells = [Slot::List(xs), Slot::scalar(Value::Bit(false))];
+        let (_, (_, views)) = super::super::Step::selected_counts(|| {
+            for i in [0, 1, 2, 0, 1, 2] {
+                cells[1] = Slot::scalar(Value::Num(i.into()));
+                assert_eq!(
+                    inst.read_into(&mut cells, &mut choices, &mut walks),
+                    Some(true)
+                );
+                assert_eq!(cells[1].atom().unwrap().value, Value::Num((2 * i).into()));
+            }
+        });
+        assert_eq!(views, 0);
+        // Starting again at row one is a seek in the filtered column.
+        let (_, (_, views)) = super::super::Step::selected_counts(|| {
+            for i in [1, 0, 2] {
+                cells[1] = Slot::scalar(Value::Num(i.into()));
+                assert_eq!(
+                    inst.read_into(&mut cells, &mut choices, &mut walks),
+                    Some(true)
+                );
+                assert_eq!(cells[1].atom().unwrap().value, Value::Num((2 * i).into()));
+            }
+        });
+        assert_eq!(views, 1);
+    }
+
+    #[test]
+    fn valid_reads_may_overwrite_their_input_and_misses_preserve_it() {
+        let mut choices = super::super::choices::Choices::default();
+        let mut walks = Walks::default();
+        let left = List::ints((0..22).collect());
+        let right = List::floats(vec![-0.0; 19]);
+        let xs = left.append(&right).unwrap();
+        let Some(root) = &xs.0 else { unreachable!() };
+        for op in [Op::Read(0, 1), Op::Walk(0, 1)] {
+            let inst = Instruction {
+                op,
+                to: 0,
+                cast: None,
+            };
+            for (i, value) in [
+                (21, Value::Num(21.into())),
+                (22, Value::float(-0.0)),
+                (40, Value::float(-0.0)),
+                (0, Value::Num(0.into())),
+            ] {
+                let mut cells = [Slot::List(xs.clone()), Slot::scalar(Value::Num(i.into()))];
+                assert_eq!(
+                    inst.read_into(&mut cells, &mut choices, &mut walks),
+                    Some(true)
+                );
+                assert_eq!(cells[0].atom().unwrap().value, value);
+            }
+            for index in [
+                BigInt::from(-1),
+                BigInt::from(41),
+                BigInt::from(1) << 130usize,
+            ] {
+                let mut cells = [Slot::List(xs.clone()), Slot::scalar(Value::Num(index))];
+                assert_eq!(
+                    inst.read_into(&mut cells, &mut choices, &mut walks),
+                    Some(false)
+                );
+                let Slot::List(List(Some(old))) = &cells[0] else {
+                    panic!("changed input")
+                };
+                assert!(Rc::ptr_eq(root, old));
+                assert!(matches!(
+                    inst.execute(&cells, &mut walks, None),
+                    Some(Exit::Abort(_))
+                ));
+            }
+            assert_eq!(xs.slice().len(), 41);
         }
     }
 
