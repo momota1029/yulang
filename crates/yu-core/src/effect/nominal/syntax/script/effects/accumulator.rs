@@ -110,11 +110,6 @@ impl Driver<'_> {
     }
 
     pub(in super::super) fn declare_choice(&mut self, seed: &Data, site: &Node) -> Check<Data> {
-        // FoldChoice.tagged_private. A heterogeneous seed already owns
-        // a captured packet. Keep the fold's writes in a separate slot.
-        if matches!(seed, Data::Choice(_)) {
-            return self.any_cell(seed.clone(), site);
-        }
         if let Data::Variant(from, origin) = seed
             && self.data_tree(*from).is_some()
         {

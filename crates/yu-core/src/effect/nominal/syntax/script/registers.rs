@@ -447,6 +447,16 @@ impl Driver<'_> {
         self.snapshot_with(v, site, &mut Self::declare_choice)
     }
 
+    pub(super) fn snapshot_accumulator(&mut self, v: &Data, site: &Node) -> Check<Data> {
+        // FoldChoice.tagged_private. Only the private fold accumulator
+        // may allocate a packet from an already captured choice here.
+        // Ordinary references still need their own storage decision.
+        self.snapshot_with(v, site, &mut |d, field, site| match field {
+            Data::Choice(_) => d.any_cell(field.clone(), site),
+            _ => d.declare_choice(field, site),
+        })
+    }
+
     fn snapshot_with(
         &mut self,
         v: &Data,

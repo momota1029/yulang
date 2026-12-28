@@ -193,7 +193,7 @@ impl Driver<'_> {
             return Ok(state);
         }
         let (seed, start) = self.fold_initial(env, &mut source, &arg, seed, site)?;
-        let mut state = self.snapshot_for_update(&seed, site)?;
+        let mut state = self.snapshot_accumulator(&seed, site)?;
         open_accumulator(&mut state);
         self.traverse_from(source, site, start, |d, item, _| {
             let result = d.fold_step(env, &arg, state.clone(), item, site)?;
