@@ -217,7 +217,7 @@ irm https://yulang.momota.pw/install.ps1 | iex
 The installer adds `~/.yuami/bin` to `PATH`. If `~/.yulang` already exists, it uses that directory instead.
 Yuami was previously called Yulang. Both `yuami` and `yulang` run the same CLI.
 You can keep your `.yu` files, `yulang.lock`, editor settings and Yumark code blocks.
-New code blocks can use either `yuami` or `yulang`.
+The guide highlights Markdown code blocks tagged `yuami` or `yulang`.
 The installer also makes the new commands available for older releases.
 Their help and version output still use the old name.
 The installer and binaries built from this revision accept `YUAMI_` settings.
