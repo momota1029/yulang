@@ -80,6 +80,29 @@ theorem sequence_iff (s t : Kind) (a b : Common.Ty) :
   rw [singleton_variance_exact]
   simp [allows, sequence, Variance.Rel]
 
+/-- §4b.1. Concatenation reads both established operands at one
+list type. Forgetting their constructor heads never forgets a fixed
+element type, including when the result has no later consumers. -/
+theorem append_iff (s t : Kind) (a b : Common.Ty) :
+    (∃ c, Transfer (allows s .list) sequence sequence
+        ⟨s.ctorIdx,[.value a]⟩ ⟨Kind.list.ctorIdx,[.value c]⟩ ∧
+      Transfer (allows t .list) sequence sequence
+        ⟨t.ctorIdx,[.value b]⟩ ⟨Kind.list.ctorIdx,[.value c]⟩) ↔ Common.Equivalent a b := by
+  simp only [sequence_iff, or_true, true_and]
+  constructor
+  · rintro ⟨c, left, right⟩
+    exact Common.equivalent_trans left (Common.equivalent_symm right)
+  · intro same
+    exact ⟨b, same, Common.equivalent_refl b⟩
+
+open CommonBoundCoalescing in
+/-- §6.5. A pair of open constructions can instead supply their
+lower bounds together, preserving every element on both sides. -/
+theorem append_bounds_iff (xs ys : List Common.Ty) (a : Common.Ty) :
+    Common.Subtype (joinTypes (xs ++ ys)) a ↔
+      Common.Subtype (joinTypes xs) a ∧ Common.Subtype (joinTypes ys) a := by
+  rw [joinTypes_le_iff, joinTypes_le_iff, joinTypes_le_iff, List.forall_mem_append]
+
 /-- Join the producer heads, starting from a literal's lower bound. -/
 def lower (sources : List Kind) := sources.foldr join .array
 

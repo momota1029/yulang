@@ -383,13 +383,20 @@ impl<V: Borrow<(Head, Id)>> Classes<V> {
             (Shape::Product(None), Shape::Product(Some(slot)))
             | (Shape::Product(Some(slot)), Shape::Product(None)) => {
                 if product::tuple(&self.products[slot]) {
+                    self.shape[x] = Shape::Conflict;
                     return None;
                 }
                 self.shape[x] = Shape::Product(Some(slot));
             }
             (Shape::Product(Some(a)), Shape::Product(Some(b))) => {
                 let right = std::mem::take(&mut self.products[b]);
-                self.products[a].merge_shape(right, &self.top, work)?;
+                if self.products[a]
+                    .merge_shape(right, &self.top, work)
+                    .is_none()
+                {
+                    self.shape[x] = Shape::Conflict;
+                    return None;
+                }
             }
             _ => {
                 self.shape[x] = Shape::Conflict;

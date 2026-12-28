@@ -1543,7 +1543,7 @@ impl Graph {
             let closed = fresh.close_stream(self.pending.iter().copied(), &self.spreads);
             if closed.is_none() {
                 fresh.compress();
-                if self.collection_conflict(&fresh, None) {
+                if self.collection_conflict(&fresh, None) || self.append_conflict(&fresh) {
                     return Some(false);
                 }
             }

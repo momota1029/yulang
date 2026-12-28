@@ -685,6 +685,64 @@ impl Graph {
         (item, kinds)
     }
 
+    // §4b.1. An unresolved shape may be a union of construction
+    // lower bounds. When + also receives an established list, its
+    // invariant element has to retain every fixed head. Only follow
+    // the actual fields of that view, never extra fields of a producer.
+    pub(super) fn append_conflict(&self, shapes: &shape::Classes) -> bool {
+        let receivers: PortSet = self
+            .operators
+            .iter()
+            .filter_map(|&(id, _, op)| {
+                (op == Arithmetic::Add && shapes.list(id).is_some())
+                    .then(|| shapes.representative(id))
+            })
+            .collect();
+        if receivers.is_empty() {
+            return false;
+        }
+        let mut todo = Vec::new();
+        for (&id, &item) in &self.lists {
+            let mut left = TREE_LIMIT;
+            if receivers.contains(&shapes.representative(id))
+                && self.pinned_item(item, 0, &mut left, &|_| None).is_some()
+            {
+                todo.push(item);
+            }
+        }
+        let mut seen = PortSet::default();
+        while let Some(item) = todo.pop() {
+            if !seen.insert(item) || self.ports[item].top {
+                continue;
+            }
+            if matches!(shapes.head(item), shape::Shape::Conflict) {
+                return true;
+            }
+            if let Some(row) = self.declared_record_presence.get(&item) {
+                todo.extend(
+                    row.written
+                        .keys()
+                        .filter_map(|k| self.declared_field_port(item, k)),
+                );
+            } else if let Some(fields) = self.products.get(&item) {
+                todo.extend(fields.values().copied());
+            }
+            if let Some(&child) = self.lists.get(&item) {
+                todo.push(child);
+            }
+        }
+        false
+    }
+
+    // Reopened weak rows own their fields separately from the
+    // structural ports allocated by width alignment.
+    fn declared_field_port(&self, id: Id, key: &Field) -> Option<Id> {
+        self.shared_fields
+            .get(&(id, key.clone()))
+            .or_else(|| self.products.get(&id)?.get(key))
+            .copied()
+    }
+
     fn pinned_item(
         &self,
         id: Id,
@@ -1200,15 +1258,10 @@ impl Centers {
                 return false;
             }
             for key in row.written.keys() {
-                // Reopened weak rows own their fields separately from
-                // the structural ports allocated by width alignment.
-                let field = |id| {
-                    g.shared_fields
-                        .get(&(id, key.clone()))
-                        .or_else(|| g.products.get(&id)?.get(key))
-                };
-                if let (Some(&x), Some(&y)) = (field(from), field(to))
-                    && g.declared_record_presence.contains_key(&x)
+                if let (Some(x), Some(y)) = (
+                    g.declared_field_port(from, key),
+                    g.declared_field_port(to, key),
+                ) && g.declared_record_presence.contains_key(&x)
                 {
                     rows.push((x, y));
                 }

@@ -105,6 +105,8 @@ import Lean
 #print axioms Yulang.ArrayVariance.transfer_iff
 #print axioms Yulang.ArrayVariance.join_le
 #print axioms Yulang.ArrayVariance.sequence_iff
+#print axioms Yulang.ArrayVariance.append_iff
+#print axioms Yulang.ArrayVariance.append_bounds_iff
 #print axioms Yulang.ArrayVariance.lower_le
 #print axioms Yulang.ArrayVariance.indexed_projection
 #print axioms Yulang.ArrayVariance.literal_iff

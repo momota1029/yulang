@@ -1714,6 +1714,27 @@ y + 1"#;
 }
 
 #[test]
+fn a_fixed_append_checks_structural_operands_before_the_function_is_called() {
+    for bad in [
+        "our add (x:list {x:int}) (y:list (int,int)) = x+y\n7",
+        "our add (x:list (list int)) (y:list (int,int)) = x+y\n7",
+        "our add (y:list (int,int)) = [(3,4,5)]+y\n7",
+        "our add (x:list {x:(int,int)}) (y:list {x:list int}) = x+y\n7",
+        "my x:list (list int) = [[3]]\nmy y:list (int,int) = [(1,2)]\nour add() = x+y\n7",
+        "my join x y = x+y\nour add (x:list {x:int}) (y:list (int,int)) = join x y\n7",
+    ] {
+        assert_eq!(
+            compile(bad).err().expect(bad).cause,
+            Cause::InconsistentTypes,
+            "{bad}"
+        );
+    }
+
+    let valid = "my join x y = x+y\nour add (x:array {a:int}) (y:list {a:int}) = join x y\nadd [{a:1,}] [{a:2,}]";
+    assert_eq!(run(valid).0, ["[{a: 1}, {a: 2}]"]);
+}
+
+#[test]
 fn tuple_columns_support_empty_alternatives_and_reusable_empty_literals() {
     let src = r#"my empty = []
 my xs = if true: [(1,"a")] else: empty
