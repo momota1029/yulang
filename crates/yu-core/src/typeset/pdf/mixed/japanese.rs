@@ -269,6 +269,7 @@ pub struct BlockStyle {
     new_par: bool,
     quote_next: bool,
     ams_first: bool,
+    ams_branches: bool,
     ams_row: bool,
     // Some(true) starts a listing, Some(false) continues one.
     listing_line: Option<bool>,
@@ -806,6 +807,7 @@ impl Layout {
         b.role = match name.trim_end_matches("-star") {
             "ams-first" => {
                 b.ams_first = true;
+                b.ams_branches = text == "branches";
                 return Ok(());
             }
             "ams-row" => {
@@ -1376,7 +1378,10 @@ impl Layout {
                 // An equation ending a theorem belongs to its trivlist.
                 // The next body paragraph starts outside the theorem,
                 // even when the source has no intervening blank line.
+                // An explicit page break ends the paragraph containing
+                // the display. A natural page break does not.
                 let flush = !b.new_par
+                    && !b.new_page
                     && !b.after_statement
                     && b.after_proof.is_none()
                     && (matches!(last, Some(Role::Display | Role::Entry))

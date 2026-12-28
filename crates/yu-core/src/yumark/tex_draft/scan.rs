@@ -1,4 +1,5 @@
 use super::Section;
+use super::formula::branches;
 
 // Balanced arguments, including citation locators in theorem titles.
 pub(super) fn group(s: &str, open: char, close: char) -> Option<(&str, &str)> {
@@ -153,6 +154,7 @@ pub(super) struct Block<'a> {
     pub level: usize,
     pub statement: Option<&'static str>,
     pub body_on_next_line: bool,
+    pub branches: Vec<branches::Row<'a>>,
 }
 
 fn statement(kind: &str) -> Option<&'static str> {
@@ -187,6 +189,7 @@ pub(super) fn blocks(s: &str) -> Vec<Block<'_>> {
             level: 0,
             statement: None,
             body_on_next_line: false,
+            branches: Vec::new(),
         };
         if let Some((level, title, tail, numbered)) = heading(line) {
             b.level = level;
@@ -264,6 +267,17 @@ pub(super) fn blocks(s: &str) -> Vec<Block<'_>> {
                 b.text = text.trim();
                 b.numbered =
                     b.statement.is_some() && b.statement != Some("proof") && !name.ends_with('*');
+                if name == "equation" && b.label.is_none() {
+                    (b.label, b.text) = branches::label(b.text);
+                }
+                if name == "subequations"
+                    && raw.trim_start().starts_with(r"\begin{subequations}")
+                    && let Some(rows) = branches::rows(b.text)
+                {
+                    b.kind = name;
+                    b.numbered = true;
+                    b.branches = rows;
+                }
             }
         } else {
             // An environment at the start of a line can belong to a display

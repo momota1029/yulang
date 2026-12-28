@@ -111,6 +111,10 @@ fn layout<'a>(
         (&*single.insert(compiled), None)
     };
     timing.end("compile");
+    texts::reference_texts(
+        std::iter::once(text).chain(script.render_sources().iter().map(|s| s.text())),
+        &mut strings,
+    );
     let texts = Texts::prepare_flow(bodies, args, strings, text);
     let mut commands = Vec::new();
     // Publication mode belongs to print_job, never to std::args.

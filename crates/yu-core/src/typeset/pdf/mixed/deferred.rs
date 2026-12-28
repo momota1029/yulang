@@ -19,6 +19,11 @@ pub trait Labels {
     /// only for an explicit reference-index export. Lookup-only providers
     /// do not need to retain an enumerable table.
     fn visit_labels(&self, _visit: &mut dyn FnMut(&str, &str, usize)) {}
+
+    /// Only the drawing selected by the line breaker contributes links.
+    fn object_links(&self, _id: usize) -> Vec<super::ObjectLink> {
+        Vec::new()
+    }
 }
 
 pub struct Deferred<'a> {

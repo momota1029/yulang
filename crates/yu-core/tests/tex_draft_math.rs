@@ -2134,6 +2134,183 @@ beamer(size=10,classic=true,manuscript::get())
 }
 
 #[test]
+fn subequation_group_preserves_forward_references_row_labels_and_macro_offsets() {
+    let tex = r"\newcommand{\RR}{\mathbb{R}}
+\section{Test}
+\[a\overset{\eqref{eq:all}}{=}b\underset{\eqref{eq:b}}{=}c\]
+\begin{subequations}\label{eq:all}
+\begin{align}
+  x &= \RR\label{eq:a}\\
+  \label{eq:b}y &= \eqref{eq:a}
+\end{align}
+\end{subequations}
+\begin{equation}c=3\label{eq:more}\end{equation}
+$\ref{eq:more}$";
+    let result = draft(tex);
+    let source = result["source"].as_str().unwrap();
+    let group = &result["map"]["math"]["formulas"][1];
+    assert_eq!(group["kind"], "subequations", "{result}");
+    let rows = part(source, group, "yu_");
+    assert!(rows.starts_with("$$::eq_all\n    "), "{source}");
+    assert!(rows.contains("\\label(\"eq_a\") \\\n    "), "{rows}");
+    assert!(rows.ends_with("\\label(\"eq_b\")\n$$"), "{rows}");
+    assert!(
+        source.contains(r#"\eqnum("eq_b")"#) && source.contains(r#"\refnum("eq_more")"#),
+        "{source}"
+    );
+    let item = &result["map"]["items"][group["item"].as_u64().unwrap() as usize];
+    assert_eq!(
+        item["equations"][1],
+        json!({"label":"eq:b","target":"eq_b","row":1})
+    );
+    let latex = render_latex(source);
+    for key in ["eq_all", "eq_a", "eq_b", "eq_more"] {
+        assert_eq!(
+            latex.matches(&format!(r"\label{{{key}}}")).count(),
+            1,
+            "{latex}"
+        );
+    }
+    for block in [
+        r"\begin{subequations}",
+        r"\end{subequations}",
+        r"\begin{align}",
+        r"\eqref{eq_b}",
+    ] {
+        assert!(latex.contains(block), "{latex}");
+    }
+}
+
+#[test]
+fn unnamed_branches_keep_unlabelled_rows_and_failed_branches_withdraw_their_labels() {
+    let tex = r"\section{Test}
+\begin{subequations}
+\begin{equation}a=1\end{equation}
+\begin{equation}\label{eq:b}b=2\end{equation}
+\end{subequations}
+\begin{equation}\label{eq:later}x=\ref{eq:b}\end{equation}";
+    let good = draft(tex);
+    let source = good["source"].as_str().unwrap();
+    assert!(
+        source.contains("$$::\n    a=1 \\\n    b=2 \\label(\"eq_b\")\n$$"),
+        "{source}"
+    );
+    assert!(render_latex(source).contains(r"\begin{subequations}"));
+    for bad in [r"\unknown", r"\ref{missing}", r"\notag", r"\label{eq:b}"] {
+        let result = draft(&tex.replace("a=1", &format!("a=1{bad}")));
+        assert!(
+            result["map"]["math"]["formulas"][0]["reason"].is_string(),
+            "{result}"
+        );
+        assert!(
+            result["map"]["math"]["formulas"][1]["reason"].is_string(),
+            "{result}"
+        );
+        assert!(!result["source"].as_str().unwrap().contains(r"\refnum("));
+    }
+}
+
+#[test]
+fn draft_resolves_forward_and_cyclic_references_without_inserting_numbers() {
+    let tex = r"\section{Test}\label{sec:head}
+\[a\overset{\eqref{eq:later}}{=}b\]
+\begin{equation}\label{eq:one}
+A\xrightarrow{\text{See \ref{sec:head}, \eqref{eq:later}}}B
+\end{equation}
+\begin{equation}\label{eq:later}
+\begin{aligned}
+b&\underset{\eqref{eq:one}}{=}a\\
+x&=y
+\end{aligned}
+\end{equation}
+As in $f_{\ref{eq:one}} + \text{see \ref*{eq:later}} + \ref*{sec:head}$.";
+    let d = draft(tex);
+    let yu = d["source"].as_str().unwrap();
+    let f = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(f.len(), 4, "{yu}");
+    assert!(f.iter().all(|v| v["reason"].is_null()), "{yu} {f:?}");
+    assert_eq!(yu.matches(r#"\eqnum("eq_later")"#).count(), 2, "{yu}");
+    assert!(yu.contains(r#"\refnum(text=true, "sec_head")"#), "{yu}");
+    assert!(yu.contains(r#"\eqnum("eq_one")"#), "{yu}");
+    assert!(
+        yu.contains(r#"\refnum_plain(text=true, "eq_later")"#),
+        "{yu}"
+    );
+    assert!(yu.contains(r#"\refnum_plain("sec_head")"#), "{yu}");
+    let latex = render_latex(yu);
+    for link in [
+        r"\text{\ref*{eq_later}}",
+        r"\ref*{sec_head}",
+        r"\ref{sec_head}",
+        r"\ref{eq_one}",
+        r"\eqref{eq_later}",
+        r"\eqref{eq_one}",
+    ] {
+        assert!(latex.contains(link), "{link} in {latex}");
+    }
+}
+
+#[test]
+fn a_literal_equation_withdraws_all_dependent_math_handles() {
+    for bad in [r"\unknown", r"\ref{missing}"] {
+        let input = r"\section{Test}
+\begin{equation}\label{a}a+\ref{b}\end{equation}
+\begin{equation}\label{b}b+\ref{c}\end{equation}
+\begin{equation}\label{c}BAD\end{equation}
+\begin{equation}\label{d}d=0\end{equation}
+\[x\overset{\eqref{a}}{=}z\]
+\[y\overset{\eqref{d}}{=}z\]"
+            .replace("BAD", bad);
+        let d = draft(&input);
+        let yu = d["source"].as_str().unwrap();
+        let f = d["map"]["math"]["formulas"].as_array().unwrap();
+        assert_eq!(
+            f.iter().filter(|v| v["reason"].is_string()).count(),
+            4,
+            "{yu}"
+        );
+        assert!(!yu.contains(r"\refnum("));
+        assert_eq!(yu.matches(r"\eqnum(").count(), 1);
+        assert!(yu.contains(r#"\eqnum("eq_d")"#));
+        render_latex(yu);
+    }
+}
+
+#[test]
+fn math_notes_keep_each_number_as_a_reference_even_before_its_label() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+use std::mark::ams::math::{*, overset}
+
+jsarticle(equations="document", manuscript::get())
+...
+
+#:intro First
+
+$$ a overset(\eqnum("later"),=) b $$
+
+$$ A xrightarrow(\refnum("intro") ", " \eqnum("later")) B $$
+
+$$:later
+x = y
+$$
+"#;
+    for s in [
+        source.to_string(),
+        source.replace("$$:later", "$$ a = b \\numbered $$\n\n$$:later"),
+    ] {
+        let tex = render_latex(&s);
+        assert_eq!(tex.matches(r"\eqref{later}").count(), 2, "{tex}");
+        assert_eq!(tex.matches(r"\ref{intro}").count(), 1, "{tex}");
+        assert_eq!(tex.matches(r"\label{later}").count(), 1, "{tex}");
+        assert!(!tex.contains("data-ref") && !tex.contains('\0'));
+    }
+}
+
+#[test]
 fn jsarticle_document_equations_keep_a_live_counter_and_grouped_alignment() {
     let tex = render_latex(
         r#"use std::mark::format::*

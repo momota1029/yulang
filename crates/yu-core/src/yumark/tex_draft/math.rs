@@ -68,8 +68,15 @@ impl Renderer<'_> {
         let yu_start = out.len();
         let (uses, reason) = match result {
             Ok(body) => {
-                let multiline = f.kind == "equation" || display && body.text.contains('\n');
+                let multiline = matches!(f.kind, "equation" | "subequations")
+                    || display && body.text.contains('\n');
                 let suffix = match f.kind {
+                    "subequations" => {
+                        out.push_str("$$:");
+                        out.push_str(if id.is_empty() { ":" } else { id });
+                        out.push_str("\n    ");
+                        "\n$$"
+                    }
                     "equation" => {
                         out.push_str("$$");
                         out.push_str(id);

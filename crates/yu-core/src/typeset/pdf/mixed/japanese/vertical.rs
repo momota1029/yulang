@@ -326,14 +326,25 @@ impl PageStyle {
                     r.down += mp(p.composition.side.unwrap_or(0.));
                 }
             }
-            if let Some((_, size, _)) = p.composition.tag
+            if let Some((face, size, _)) = p.composition.tag
+                && let Some(label) = &p.end_label
                 && self.xe == 0
                 && !self.sans_label
             {
-                // The parentheses of the equation number can be taller
-                // than the formula itself.
-                r.up = r.up.max(mp(0.75 * size));
-                r.down = r.down.max(mp(0.25 * size));
+                // TeX packs the actual tag alongside the display. A plain
+                // tag has no implicit parentheses. Japanese characters can
+                // be taller and shallower than a pair of Roman parentheses.
+                let zw = size * p.composition.tag_zw;
+                for c in label.chars().filter(|c| !c.is_whitespace()) {
+                    let (up, down) = if c.is_ascii() || super::super::spacing::western(c) {
+                        super::super::latin::dimensions(p, face, size, c.encode_utf8(&mut [0; 4]))
+                            .unwrap_or((mp(0.75 * size), mp(0.25 * size)))
+                    } else {
+                        (mp(0.88 * zw), mp(0.12 * zw))
+                    };
+                    r.up = r.up.max(up);
+                    r.down = r.down.max(down);
+                }
             }
             if p.composition.qed.is_some() && p.composition.tag.is_some() {
                 // The equation number occupies the right margin.
@@ -477,9 +488,13 @@ impl PageStyle {
                     // In vertical mode TeX first starts a paragraph,
                     // then adds an empty line before the display. Its
                     // depth is zero even for a very tall formula.
+                    // After another display, the parent counter's link
+                    // destination in subequations also occupies an empty
+                    // text line before align starts its own display.
                     let empty = self.xe == 0
                         && !p.composition.ams_row
                         && (p.composition.new_par
+                            || before == Display && p.composition.ams_branches
                             || matches!(
                                 before,
                                 Rule | Sub | Claim | Section | Subsection | SmallSection

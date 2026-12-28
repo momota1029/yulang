@@ -226,8 +226,65 @@ impl Texts {
     }
 }
 
+// A literal tag is an argument of a document command. It only becomes
+// a math text run if a formula references that equation. Computed strings
+// and identifiers must never be evaluated here.
+pub(super) fn reference_texts<'a>(
+    sources: impl Iterator<Item = &'a str> + Clone,
+    strings: &mut BTreeSet<String>,
+) {
+    if !sources
+        .clone()
+        .any(|s| s.contains(r"\eqnum") || s.contains(r"\refnum"))
+    {
+        return;
+    }
+    for tail in sources.flat_map(|s| s.split(r"\tag").skip(1)) {
+        let tail = tail.strip_prefix("_plain").unwrap_or(tail).trim_start();
+        if let Some(tail) = tail.strip_prefix('(')
+            && let Some(tail) = tail.trim_start().strip_prefix('"')
+            && let Some((label, rest)) = tail.split_once('"')
+            && rest.trim_start().starts_with(')')
+            && !label.is_empty()
+            && !label.contains(['\\', '\n', '\r'])
+        {
+            strings.insert(label.to_owned());
+            // \tag{通常B} uses a scaled Japanese body face followed by
+            // the Latin math-size face. Provide the individual fullwidth
+            // glyphs as well as the whole run for other templates.
+            strings.extend(
+                label
+                    .chars()
+                    .filter(|&c| japanese(c))
+                    .map(|c| c.to_string()),
+            );
+        }
+    }
+}
+
+#[test]
+fn measured_reference_tags_are_literal_and_only_needed_inside_math() {
+    let mut strings = BTreeSet::new();
+    let tags = r#"\tag("通常B") \tag_plain( "A&B" ) \tag(variable) \tag("X" + suffix)"#;
+    reference_texts([tags].into_iter(), &mut strings);
+    assert!(strings.is_empty());
+    reference_texts([r#"\eqnum("test")"#, tags].into_iter(), &mut strings);
+    assert_eq!(
+        strings,
+        BTreeSet::from([
+            "通常B".to_owned(),
+            "A&B".to_owned(),
+            "通".to_owned(),
+            "常".to_owned()
+        ])
+    );
+}
+
 pub(super) fn needs_roman(source: &str) -> bool {
-    source.contains("op(\"") || source.contains("limits(\"")
+    source.contains("op(\"")
+        || source.contains("limits(\"")
+        || source.contains("xrightarrow(")
+        || source.contains("xleftarrow(")
 }
 
 pub(super) fn sans_text(source: &str) -> bool {

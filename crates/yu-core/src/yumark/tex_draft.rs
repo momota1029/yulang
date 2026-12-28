@@ -122,19 +122,13 @@ pub(super) fn render(
         ..Renderer::default()
     };
     let mut render = renderer();
-    let equations: Vec<_> = blocks
-        .iter_mut()
-        .map(|b| {
-            if slides || b.kind != "equation" {
-                return None;
-            }
-            let translated = render.catalog.equation(b.text);
-            b.numbered = translated.is_ok();
-            Some(translated)
-        })
-        .collect();
     let mut targets = Targets::default();
     for block in &mut blocks {
+        // Reserve names before translating even the first display. This
+        // also permits two valid equations to refer to each other.
+        if !slides && block.kind == "equation" {
+            block.numbered = true;
+        }
         let frame = slides && slides::is_frame(block);
         if frame {
             block.label = slides::frame_label(block);
@@ -150,7 +144,7 @@ pub(super) fn render(
                     } else {
                         (!slides && block.numbered).then(|| {
                             let kind = match block.statement.unwrap_or(block.kind) {
-                                "equation" => "eq",
+                                "equation" | "subequations" => "eq",
                                 "theorem" => "thm",
                                 "definition" => "def",
                                 "lemma" => "lem",
@@ -166,7 +160,17 @@ pub(super) fn render(
                     }
                 });
         }
+        if !slides {
+            for key in block.branches.iter().filter_map(|r| r.key) {
+                render
+                    .labels
+                    .entry(key)
+                    .and_modify(|v| *v = None)
+                    .or_insert_with(|| Some(targets.assign(key, "eq")));
+            }
+        }
     }
+    let equations = render.prepare_equations(&mut blocks);
     if slides && tex.contains(r"\begin{equation}") {
         // The frame scanner already knows what was quoted, commented out
         // or kept literal. Only actual successful displays may own links.
@@ -229,6 +233,19 @@ pub(super) fn render(
             if !anchors.is_empty() {
                 item["equations"] = json!(anchors);
             }
+        }
+        if !slides && !block.branches.is_empty() {
+            let anchors: Vec<_> = block
+                .branches
+                .iter()
+                .enumerate()
+                .filter_map(|(i, row)| {
+                    let key = row.key?;
+                    let id = render.labels[key].as_ref()?;
+                    Some(json!({"label":key, "target":id, "row":i}))
+                })
+                .collect();
+            item["equations"] = json!(anchors);
         }
         if let Some(k) = block.label {
             item["label"] = json!(k);
@@ -296,6 +313,8 @@ pub(super) fn render(
     Ok(json!({"source":source,"map":map}))
 }
 
+type Labels<'a> = BTreeMap<&'a str, Option<String>>;
+
 #[derive(Default)]
 struct Renderer<'a> {
     tex: &'a str,
@@ -304,7 +323,7 @@ struct Renderer<'a> {
     style: beamer::Style,
     item: usize,
     formulas: Vec<Formula>,
-    labels: BTreeMap<&'a str, Option<String>>,
+    labels: Labels<'a>,
     presentation: bool,
     equation_keys: BTreeSet<&'a str>,
     slide_equations: BTreeMap<usize, (&'a str, String)>,
@@ -315,6 +334,58 @@ struct Renderer<'a> {
 }
 
 impl Renderer<'_> {
+    // A display that remains literal cannot own a live link. Withdraw
+    // its provisional handle and all transitive dependents, visiting
+    // each directed edge at most once. Do not discard a valid cycle.
+    fn prepare_equations(
+        &mut self,
+        blocks: &mut [scan::Block<'_>],
+    ) -> Vec<Option<Result<formula::Translation, String>>> {
+        let mut dependents = BTreeMap::<String, Vec<usize>>::new();
+        let mut failed = Vec::new();
+        let mut results: Vec<_> = blocks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                if self.presentation {
+                    return None;
+                }
+                let result = match b.kind {
+                    "equation" => self.catalog.equation(b.text, &self.labels),
+                    "subequations" => self.catalog.branches(b.text, &b.branches, &self.labels),
+                    _ => return None,
+                };
+                if let Ok(body) = &result {
+                    for label in &body.references {
+                        dependents.entry(label.clone()).or_default().push(i);
+                    }
+                } else {
+                    failed.push(i);
+                }
+                Some(result)
+            })
+            .collect();
+        while let Some(i) = failed.pop() {
+            blocks[i].numbered = false;
+            let keys = blocks[i]
+                .label
+                .into_iter()
+                .chain(blocks[i].branches.iter().filter_map(|r| r.key));
+            for key in keys {
+                let Some(id) = self.labels.get_mut(key).and_then(Option::take) else {
+                    continue;
+                };
+                for j in dependents.remove(&id).unwrap_or_default() {
+                    if matches!(results[j], Some(Ok(_))) {
+                        results[j] = Some(Err(format!("unresolved formula reference: {id}")));
+                        failed.push(j);
+                    }
+                }
+            }
+        }
+        results
+    }
+
     fn block(
         &mut self,
         out: &mut String,
@@ -382,7 +453,7 @@ impl Renderer<'_> {
             }
         } else if b.kind == "align*" {
             let raw = b.original.trim();
-            let result = self.catalog.alignment(raw, "align*");
+            let result = self.catalog.alignment(raw, "align*", &self.labels);
             self.write_formula(
                 out,
                 math::Delimited {
@@ -399,7 +470,11 @@ impl Renderer<'_> {
                 math::Delimited {
                     raw: b.original.trim(),
                     inner: b.text,
-                    kind: "equation",
+                    kind: if b.branches.is_empty() {
+                        "equation"
+                    } else {
+                        "subequations"
+                    },
                 },
                 result,
                 &id,

@@ -504,6 +504,13 @@ impl Preview {
                 diagnostic(&message, path, file, e.range)
             })?;
         let compiled = now();
+        // A document with only equation tags can have no other string
+        // literals in math. Collect those runs before the empty fast path.
+        texts::reference_texts(
+            std::iter::once(source.as_ref())
+                .chain(script.render_sources().iter().map(|s| s.text())),
+            &mut literals,
+        );
         let slides = texts::slide_math(source);
         let bodies = if slides || texts::japanese_article(source) || texts::sans_text(source) {
             &self.fonts.bodies[..]

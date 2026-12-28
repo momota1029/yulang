@@ -6,6 +6,7 @@ use yu_syntax::yumark_array;
 pub(in super::super) fn aligned(
     s: &str,
     env: &str,
+    labels: &super::super::Labels<'_>,
     lookup: &mut dyn FnMut(&str) -> Result<Option<Target>, String>,
 ) -> Result<Translation, String> {
     if s.len() > 4096 {
@@ -26,6 +27,7 @@ pub(in super::super) fn aligned(
         at: opening.len(),
         scripted_limits: 0,
         parameter: false,
+        labels,
         lookup,
         out: Translation::default(),
     };

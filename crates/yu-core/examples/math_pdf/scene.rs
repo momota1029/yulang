@@ -6,6 +6,7 @@ mod footnote;
 pub(super) mod graphic;
 pub(super) mod language;
 pub(super) mod list;
+mod math_links;
 mod paper;
 pub(super) mod references;
 pub(super) mod rule;
@@ -295,7 +296,7 @@ impl Scene {
         } else {
             None
         };
-        let labels = references::Index::read(commands)?;
+        let mut labels = references::Index::read(commands)?;
         let mut tag = None;
         let mut notes = vec![];
         let mut pending_note: Option<footnote::Pending> = None;
@@ -1449,8 +1450,18 @@ impl Scene {
                 }
             } else if line.split_whitespace().next() == Some("put") {
                 return Err(fail("absolute placement in flow"));
+            } else if let Some(value) = line.strip_prefix("mlink ") {
+                let (spec, name) = value
+                    .rsplit_once(' ')
+                    .ok_or_else(|| fail("expected a math reference"))?;
+                let target = labels.named(name)?.paragraph;
+                labels
+                    .math
+                    .number(&mut scene.nodes, spec, target, links.map(|c| c.link))
+                    .map_err(fail)?;
             } else {
                 scene.push(line, slots, limit).map_err(fail)?;
+                labels.math.inherit(&scene.nodes);
             }
             if line.starts_with("display ")
                 && let Some(p) = paragraphs.last_mut()

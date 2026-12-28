@@ -1245,6 +1245,35 @@ $$
 出典　2026-12-17 のユーザー決定（描画時の登録、参照対象、標準と全行の採番、
 重複の診断、出力ごとの独立性）。[三行の検算と実装範囲](../notes/design/yumark-typesetting.md#式番号と前方参照)を参照。
 
+### 数式内で番号を参照する〔要確認、印刷用テンプレートの実装記録〕
+
+数式中の `\refnum("intro")` は参照先の番号を、`\eqnum("later")` は丸括弧付きの番号を表す。
+番号を自動更新してリンクを付けない場合は `\refnum_plain("intro")` を使う。LaTeX では `\ref*{intro}` に戻る。
+枝番号の英字を本文と同じ立体で組むときは `\refnum(text=true, "eq_left")` とする。
+`\refnum_plain` でも同じ引数を使える。LaTeX では `\text{\ref{…}}` と `\text{\ref*{…}}` に対応する。
+同じ式に複数の参照があっても、それぞれにリンク先がある。次の例は
+`std::mark::typeset::*` と `std::mark::ams::math::{*, overset}` を使う。
+
+```yu
+#:intro 準備
+
+$$ a overset(\eqnum("later"), =) b $$
+
+$$:later
+    b = 1
+$$
+
+$$ A xrightarrow(\refnum("intro") ", " \eqnum("later")) B $$
+```
+
+前方参照は参照先を組むときと同じカウンターで解決する。採番を変えると注記の幅と位置も変わる。
+LaTeX への出力は `\ref{intro}`、`\eqref{later}` になる。登録されていない名前は診断する。
+式の外で使う `\eqref` については次節を参照。
+
+出典　TeX と Yumark の間で文書構造と意味のある変更を保つという利用者の要望。
+関数名と用例は [組版ライブラリー](../lib/std/yumark/typeset.yu) と
+[往復検査](../crates/yu-core/tests/tex_draft_math.rs) による。既存の数式と文字列引数を使う。
+
 ### 定理と式の参照〔確定、印刷用テンプレート〕
 
 定理環境は Yuami の関数で定義する。次の例では、親原稿で

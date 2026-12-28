@@ -37,7 +37,8 @@ pub(super) struct Renderer {
 }
 
 impl Renderer {
-    pub fn load(strings: BTreeSet<String>, source: &str) -> Result<Self, String> {
+    pub fn load(mut strings: BTreeSet<String>, source: &str) -> Result<Self, String> {
+        texts::reference_texts(std::iter::once(source), &mut strings);
         let read = |name| {
             let path = fonts::locate(name)?;
             fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))

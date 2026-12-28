@@ -135,7 +135,7 @@ impl Renderer<'_> {
             if f.kind != "inline" {
                 return None;
             }
-            let translated = self.catalog.translate(f.inner).ok()?;
+            let translated = self.catalog.translate(f.inner, &self.labels).ok()?;
             text = &rest[f.raw.len()..];
             parts.push((prefix, f, translated));
         }
@@ -191,9 +191,9 @@ impl Renderer<'_> {
                     f.inner = body;
                 }
                 let result = if nested && self.presentation {
-                    self.catalog.equation(f.inner)
+                    self.catalog.equation(f.inner, &self.labels)
                 } else {
-                    self.catalog.translate(f.inner)
+                    self.catalog.translate(f.inner, &self.labels)
                 };
                 // The display owns its paragraph breaks. Folding source line
                 // ends to spaces here would paint the indentation of the TeX

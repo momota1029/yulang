@@ -57,6 +57,8 @@ p math[display=inline]{margin-inline:0}
 math:has(mo.brace,mo[stretchy=true]:first-child){font-family:'STIX Two Math','Asana Math',math}
 mo[form=prefix]{font-family:var(--body,serif);font-style:normal;white-space:pre}
 mtext{font-family:var(--body,serif);white-space:pre}
+/* A relation's line box can cover the center of its upper label. */
+math mtext a{position:relative;z-index:1}
 mtable[columnalign=left]>mtr>mtd{text-align:left}
 mtable[columnalign="right left"]>mtr>mtd:first-child{text-align:right;padding-right:0}
 mtable[columnalign="right left"]>mtr>mtd:last-child{text-align:left;padding-left:0}
@@ -139,6 +141,7 @@ fn with_images(
     let mut out = HEADER.to_string();
     let mut formulas = Formulas {
         publishing: controls.is_some(),
+        labels: Some(&labels),
         ..Default::default()
     };
     let mut point_fonts = super::scene::FontSizes::default();
@@ -659,6 +662,7 @@ fn pair_style<'a>(rows: impl Iterator<Item = &'a str>) -> String {
 }
 
 struct Formulas<'a> {
+    labels: Option<&'a Index<'a>>,
     face: usize,
     points: u32,
     publishing: bool,
@@ -669,6 +673,7 @@ struct Formulas<'a> {
 impl Default for Formulas<'_> {
     fn default() -> Self {
         Self {
+            labels: None,
             face: 0,
             points: 11,
             publishing: false,
@@ -691,7 +696,20 @@ impl<'a> Formulas<'a> {
         if !self.publishing || !content.contains(inputs::OPEN) {
             validate(content)?;
         }
-        if content.is_empty() || content == "<mrow></mrow>" {
+        if content.contains("<mtext data-ref='") {
+            // Native MathML keeps each number focusable, including two
+            // different destinations in one script. An SVG of the whole
+            // expression would leave no independent keyboard stops.
+            let labels = self.labels.ok_or("missing reference index")?;
+            let linked = linked_math(content, labels)?;
+            let mode = if display { "block" } else { "inline" };
+            write!(
+                out,
+                "<math display='{mode}'{attrs}>{}</math>",
+                accessible_math(&linked)
+            )
+            .unwrap();
+        } else if content.is_empty() || content == "<mrow></mrow>" {
             let mode = if display { "block" } else { "inline" };
             write!(out, "<math display='{mode}'{attrs}>{content}</math>").unwrap();
         } else {
@@ -788,6 +806,40 @@ impl<'a> Formulas<'a> {
             format!("{marker}{site}{class} style='{style}'"),
         )
     }
+}
+
+fn linked_math(mut content: &str, labels: &Index<'_>) -> Result<String, String> {
+    // Even a publishing cell has to pass validation before it enters
+    // the HTML document. The link destination is a numeric command id.
+    validate(content)?;
+    let mut out = String::new();
+    while let Some((before, rest)) = content.split_once("<mtext data-ref='") {
+        let (kind, rest) = rest.split_once("'>").ok_or("invalid math reference")?;
+        let (name, tail) = rest
+            .split_once("</mtext>")
+            .ok_or("unclosed math reference")?;
+        let op = match kind {
+            "ref" | "ref*" | "text-ref" | "text-ref*" => "number-ref",
+            "eqref" => "paren-ref",
+            _ => return Err("unknown math reference".into()),
+        };
+        let (text, target) = labels.link(op, name)?;
+        if kind.ends_with('*') {
+            write!(out, "{before}<mtext>{}</mtext>", escape(&text)).unwrap();
+            content = tail;
+            continue;
+        }
+        write!(
+            out,
+            "{before}<mtext><a href='#p{}'>{}</a></mtext>",
+            target.command,
+            escape(&text)
+        )
+        .unwrap();
+        content = tail;
+    }
+    out.push_str(content);
+    Ok(out)
 }
 
 fn formula_html(out: &mut String, cell: svg::Formula<'_>, attrs: &str, image: Option<&str>) {
@@ -929,6 +981,11 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mfrac"
                 | "msqrt"
                 | "mtext"
+                | "mtext data-ref='ref'"
+                | "mtext data-ref='ref*'"
+                | "mtext data-ref='text-ref'"
+                | "mtext data-ref='text-ref*'"
+                | "mtext data-ref='eqref'"
                 | "mtable"
                 | "mtable columnalign='left'"
                 | "mtable columnalign='right left'"
@@ -996,6 +1053,23 @@ fn footnote_links_are_reciprocal_and_keep_body_links_inside_the_note() {
     ] {
         assert!(render(&format!("{head}{invalid}")).is_err());
     }
+}
+
+#[test]
+fn formula_links_point_at_independent_forward_labels_without_copying_markup() {
+    let labels=Index::read("paragraph\nanchor section sec\nheading 1. Proof\nanchor equation later\ntag (10)\ndisplay x\n").unwrap();
+    let link = "<mtext data-ref='ref'>sec</mtext><mo>,</mo><mtext data-ref='eqref'>later</mtext>";
+    assert_eq!(
+        linked_math(link, &labels).unwrap(),
+        "<mtext><a href='#p2'>1</a></mtext><mo>,</mo><mtext><a href='#p4'>(10)</a></mtext>"
+    );
+    assert!(linked_math("<mtext data-ref='ref'>missing</mtext>", &labels).is_err());
+    assert_eq!(
+        linked_math("<mtext data-ref='text-ref*'>sec</mtext>", &labels).unwrap(),
+        "<mtext>1</mtext>"
+    );
+    assert!(linked_math("<mtext data-ref='ref' href='bad'>sec</mtext>", &labels).is_err());
+    assert!(linked_math("<mtext data-ref='ref'>sec</mtext><script/>", &labels).is_err());
 }
 
 #[test]

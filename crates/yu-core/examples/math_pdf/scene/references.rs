@@ -73,6 +73,7 @@ pub(crate) struct Label<'a> {
 }
 
 pub(crate) struct Index<'a> {
+    pub(super) math: super::math_links::Links,
     entries: BTreeMap<&'a str, Label<'a>>,
     works: BTreeMap<&'a str, Label<'a>>,
     pub paragraphs: usize,
@@ -226,6 +227,7 @@ impl<'a> Index<'a> {
         Ok(Self {
             entries,
             works,
+            math: Default::default(),
             paragraphs: count,
             colors,
             names,
@@ -333,6 +335,10 @@ impl<'a> Index<'a> {
 }
 
 impl yu_core::typeset::pdf::mixed::Labels for Index<'_> {
+    fn object_links(&self, id: usize) -> Vec<yu_core::typeset::pdf::mixed::ObjectLink> {
+        self.math.placed(id)
+    }
+
     fn visit_labels(&self, visit: &mut dyn FnMut(&str, &str, usize)) {
         for (&name, label) in &self.entries {
             if label.family != "slide" {

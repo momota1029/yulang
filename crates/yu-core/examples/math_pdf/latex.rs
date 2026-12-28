@@ -515,6 +515,24 @@ impl Index {
             .collect::<Result<Vec<_>, String>>()?;
         // NUL never occurs in escaped input. Resolve forward references
         // once, after all names have been registered.
+        let resolve = |key: &str| -> Tex {
+            if let Some(pair) = key.strip_prefix("math:") {
+                let (cmd @ ("ref" | "ref*" | "eqref"), name) =
+                    pair.split_once(':').ok_or("invalid math reference")?
+                else {
+                    return Err("invalid math reference".into());
+                };
+                if !self.labels.contains_key(name) {
+                    return Err(format!("unknown label {name:?}"));
+                }
+                return Ok(format!("\\{cmd}{{{}}}", self.label_key(name)));
+            }
+            key.parse::<usize>()
+                .ok()
+                .and_then(|j| refs.get(j))
+                .cloned()
+                .ok_or_else(|| "invalid reference".into())
+        };
         let mut out = String::new();
         for (i, part) in source.split('\0').enumerate() {
             if i % 2 == 0 {
@@ -531,21 +549,11 @@ impl Index {
                     if i % 2 == 0 {
                         out.push_str(s)
                     } else {
-                        out.push_str(
-                            s.parse::<usize>()
-                                .ok()
-                                .and_then(|j| refs.get(j))
-                                .ok_or("invalid listing reference")?,
-                        )
+                        out.push_str(&resolve(s)?)
                     }
                 }
             } else {
-                out.push_str(
-                    part.parse::<usize>()
-                        .ok()
-                        .and_then(|j| refs.get(j))
-                        .ok_or("invalid reference")?,
-                )
+                out.push_str(&resolve(part)?)
             }
         }
         Ok(out)

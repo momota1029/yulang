@@ -24,6 +24,17 @@ pub struct Object {
     pub down: u32,
 }
 
+/// A linked part of a drawing. All coordinates are relative to its
+/// baseline in thousandths of the surrounding em, with positive y down.
+#[derive(Clone, Copy, Debug)]
+pub struct ObjectLink {
+    pub paragraph: usize,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
 pub mod book;
 mod cache;
 pub mod callout;
@@ -1734,22 +1745,49 @@ pub fn layout_book_deferred<T: BookTarget>(
                         if p.display_math && p.slide.is_none() {
                             canvas.display_size(row.paragraph, size);
                         }
+                        // A number on an arrow or a script can occupy only
+                        // a fraction of a cell. Use the same origin as the
+                        // final drawing, including wrapped parts and turns.
+                        let mut draw =
+                            |id, left: f32, baseline: f32, size: f32| -> Result<(), Error> {
+                                canvas.object(id, left, baseline, size, color);
+                                if let Some(provider) = &deferred {
+                                    for link in provider.labels.object_links(id) {
+                                        let scale = size / 1000.;
+                                        let x = left + link.x * scale;
+                                        let y = baseline + link.y * scale;
+                                        let [a, b, c, d] = japanese::graph::turned_bounds(
+                                            turn,
+                                            [x, y, x + link.width * scale, y + link.height * scale],
+                                        );
+                                        let rect = Rect::from_xywh(a, b, c - a, d - b)
+                                            .ok_or(Error::Geometry)?;
+                                        let (page, point) = destinations
+                                            .get(link.paragraph)
+                                            .copied()
+                                            .flatten()
+                                            .ok_or(Error::Geometry)?;
+                                        let first = paragraphs[link.paragraph].first_step();
+                                        canvas.link(rect, physical(page).start + first, point);
+                                    }
+                                }
+                                Ok(())
+                            };
                         if lines.is_empty() {
-                            canvas.object(obj.id, x(a), y, size, color);
+                            draw(obj.id, x(a), y, size)?;
                         } else {
                             for (i, (part, left, baseline, size)) in derivation().enumerate() {
                                 if let Some(w) = &runs.wrapped {
                                     for &(id, offset) in &w.offsets[i] {
-                                        canvas.object(
+                                        draw(
                                             id,
                                             left + offset as f32 * size / 1000.,
                                             baseline,
                                             size,
-                                            color,
-                                        );
+                                        )?;
                                     }
                                 } else {
-                                    canvas.object(part.id, left, baseline, size, color);
+                                    draw(part.id, left, baseline, size)?;
                                 }
                             }
                         }

@@ -95,21 +95,42 @@ impl<'a> Catalog<'a> {
         self.declarations.contains_key(name)
     }
 
-    pub fn equation(&mut self, s: &str) -> Result<Translation, String> {
+    pub fn equation(&mut self, s: &str, labels: &super::Labels<'_>) -> Result<Translation, String> {
         if !s.starts_with(r"\begin{aligned}") {
-            return self.translate(s);
+            return self.translate(s, labels);
         }
-        self.alignment(s, "aligned")
+        self.alignment(s, "aligned", labels)
     }
 
-    pub fn alignment(&mut self, s: &str, env: &str) -> Result<Translation, String> {
-        let mut body = formula::ams::aligned(s, env, &mut |name| self.lookup(name))?;
+    pub fn branches(
+        &mut self,
+        s: &str,
+        rows: &[formula::branches::Row<'_>],
+        labels: &super::Labels<'_>,
+    ) -> Result<Translation, String> {
+        let mut body =
+            formula::branches::translate(s, rows, labels, &mut |name| self.lookup(name))?;
         self.check_calls(s, &mut body)?;
         Ok(body)
     }
 
-    pub fn translate(&mut self, s: &str) -> Result<Translation, String> {
-        let mut body = formula::translate(s, false, &mut |name| self.lookup(name))?;
+    pub fn alignment(
+        &mut self,
+        s: &str,
+        env: &str,
+        labels: &super::Labels<'_>,
+    ) -> Result<Translation, String> {
+        let mut body = formula::ams::aligned(s, env, labels, &mut |name| self.lookup(name))?;
+        self.check_calls(s, &mut body)?;
+        Ok(body)
+    }
+
+    pub fn translate(
+        &mut self,
+        s: &str,
+        labels: &super::Labels<'_>,
+    ) -> Result<Translation, String> {
+        let mut body = formula::translate_in(s, false, labels, &mut |name| self.lookup(name))?;
         self.check_calls(s, &mut body)?;
         Ok(body)
     }

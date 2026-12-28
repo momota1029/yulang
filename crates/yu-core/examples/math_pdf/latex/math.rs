@@ -101,6 +101,7 @@ fn validate(n: Element<'_>) -> Result<(), String> {
             ("mover", "data-yu", _) if !n.has_attribute("accent") => (),
             ("menclose", "notation", "updiagonalstrike" | "box") => (),
             ("mo", "form", "prefix")
+            | ("mtext", "data-ref", "ref" | "ref*" | "eqref" | "text-ref" | "text-ref*")
             | ("mo", "movablelimits" | "stretchy", "true" | "false")
             | ("mo", "class", "brace" | "wide")
             | ("mi", "mathvariant", "script")
@@ -167,6 +168,19 @@ fn render(n: Element<'_>) -> Tex {
         "mo" if n.has_attribute("minsize") => fixed_delimiter(n),
         "mi" | "mn" | "mo" => symbols::token(n, text),
         "mspace" => space(n).map(str::to_owned),
+        "mtext" if n.has_attribute("data-ref") => {
+            let command = n.attribute("data-ref").unwrap();
+            if text.is_empty() || text.contains(char::is_whitespace) {
+                return Err("invalid math reference".into());
+            }
+            // The index knows the original TeX key only after scanning the
+            // entire document. NUL is not legal inside XML character data.
+            if let Some(cmd) = command.strip_prefix("text-") {
+                Ok(format!("\\text{{\0math:{cmd}:{text}\0}}"))
+            } else {
+                Ok(format!("\0math:{command}:{text}\0"))
+            }
+        }
         "mtext" => Ok(format!("\\text{{{}}}", human_text(text)?)),
         "formula" | "mrow" => row::typeset(n, &children(n)),
         "mpadded" => {

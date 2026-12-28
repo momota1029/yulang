@@ -3,6 +3,7 @@
 //! the one parameter of an approved definition.
 mod alphabet;
 pub(super) mod ams;
+pub(super) mod branches;
 mod fences;
 use crate::typeset::tex_symbols as symbols;
 #[cfg(test)]
@@ -12,6 +13,7 @@ mod text;
 #[derive(Debug, Default)]
 pub(super) struct Translation {
     pub text: String,
+    pub references: std::collections::BTreeSet<String>,
     pub uses: Vec<Usage>,
     pub ams: std::collections::BTreeSet<&'static str>,
     pub highlight: bool,
@@ -49,6 +51,16 @@ pub(super) fn translate(
     parameter: bool,
     lookup: &mut dyn FnMut(&str) -> Result<Option<Target>, String>,
 ) -> Result<Translation, String> {
+    // Preamble declarations have no document scope.
+    translate_in(s, parameter, &super::Labels::new(), lookup)
+}
+
+pub(super) fn translate_in(
+    s: &str,
+    parameter: bool,
+    labels: &super::Labels<'_>,
+    lookup: &mut dyn FnMut(&str) -> Result<Option<Target>, String>,
+) -> Result<Translation, String> {
     if s.len() > 4096 {
         return Err("math limit".into());
     }
@@ -57,6 +69,7 @@ pub(super) fn translate(
         at: 0,
         scripted_limits: 0,
         parameter,
+        labels,
         lookup,
         out: Translation::default(),
     };
@@ -69,6 +82,7 @@ struct Formula<'s, 'f> {
     at: usize,
     scripted_limits: usize,
     parameter: bool,
+    labels: &'f super::Labels<'f>,
     lookup: &'f mut dyn FnMut(&str) -> Result<Option<Target>, String>,
     out: Translation,
 }
@@ -451,6 +465,39 @@ impl<'s> Formula<'s, '_> {
         Ok(())
     }
 
+    // Only validated handles can become string arguments. Never copy a
+    // TeX key or an expression supplied by a macro into executable source.
+    fn reference(&mut self, name: &str, text: bool) -> Result<(), String> {
+        let plain = name == "ref" && self.consume("*");
+        let (key, tail) =
+            super::scan::group(self.rest(), '{', '}').ok_or("invalid formula reference")?;
+        let id = self
+            .labels
+            .get(key)
+            .and_then(Option::as_ref)
+            .ok_or("unresolved formula reference")?;
+        self.at = self.s.len() - tail.len();
+        self.out.references.insert(id.clone());
+        let op = match name {
+            "eqref" => "eqnum",
+            _ if plain => "refnum_plain",
+            _ => "refnum",
+        };
+        if self.out.text.ends_with(char::is_alphanumeric) || self.out.text.ends_with('"') {
+            self.emit(" ");
+        }
+        let mode = if text && name == "ref" {
+            "text=true, "
+        } else {
+            ""
+        };
+        self.emit(&format!(r#"\{op}({mode}"{id}")"#));
+        if tail.trim_start().starts_with(char::is_alphanumeric) {
+            self.emit(" ");
+        }
+        Ok(())
+    }
+
     fn command(&mut self, depth: usize, single: bool) -> Result<(), String> {
         let start = self.at - 1;
         let s = self.rest();
@@ -558,6 +605,9 @@ impl<'s> Formula<'s, '_> {
         }
         if single {
             return Err(format!("unsupported argument: {command}"));
+        }
+        if matches!(name, "ref" | "eqref") {
+            return self.reference(name, false);
         }
         const AMS: [&str; 7] = [
             "dfrac", "tfrac", "binom", "dbinom", "tbinom", "overset", "underset",
