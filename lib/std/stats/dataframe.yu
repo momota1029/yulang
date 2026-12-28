@@ -93,6 +93,7 @@ pub struct int_series {values:array int, present:array bool} with:
     pub c.running_max = running_max c
 
     our c.scan_mask = checked_mask c
+    our c.scan_state(x: int) = x
     our c.scanned xs = int_series {values:xs,present:c.present}
     our c.axis_for n order = checked_axis n order c (\_ -> ()) (\x -> x)
     our c.linear_data = (1,\i -> c.values[i],\i -> ratio c.values[i] 1)
@@ -142,6 +143,7 @@ pub struct float_series {values:array float, present:array bool} with:
     pub c.running_max = running_max c
 
     our c.scan_mask = checked_mask c
+    our c.scan_state(x: float) = x
     our c.scanned xs = float_series {values:xs,present:c.present}
     our c.axis_for n order = checked_axis n order c check_observation units
     our c.linear_data = (unit,\i -> units c.values[i],\i -> c.values[i])
@@ -184,6 +186,7 @@ pub struct bool_series {values:array bool, present:array bool} with:
     pub c.running_count = running_count c
 
     our c.scan_mask = checked_mask c
+    our c.scan_state(x: bool) = x
     our c.scanned xs = bool_series {values:xs,present:c.present}
     our c.offset_size = series_length c
     our c.offset_take ids =
@@ -219,6 +222,7 @@ pub struct str_series {values:array str, present:array bool} with:
     pub c.running_count = running_count c
 
     our c.scan_mask = checked_mask c
+    our c.scan_state(x: str) = x
     our c.scanned xs = str_series {values:xs,present:c.present}
     our c.offset_size = series_length c
     our c.offset_take ids =
@@ -285,7 +289,11 @@ pub running_min c = c.extreme_by true one_group
 pub running_max c = c.extreme_by false one_group
 
 our scan_by seed f c groups =
-    c.scanned: masked_prefix groups seed f (\x -> x) seed c
+    // The state has the series element type even when no observation
+    // reaches step. Check that boundary before storing a new state.
+    my initial = c.scan_state seed
+    my step a v = c.scan_state: f a v
+    c.scanned: masked_prefix groups initial step (\x -> x) initial c
 
 // Counting depends only on the mask. Each series validates it against
 // its own typed array before passing it to the shared counter.

@@ -185,6 +185,15 @@ my x = float_series {values:[1.0e308*2.0,-5.0],present:[false,false]}
 }
 
 #[test]
+fn float_scans_convert_both_the_seed_and_the_step_at_the_state_boundary() {
+    let source = r#"use std::stats::dataframe::*
+my s = float_series {values:[2.5,3.0],present:[true,true]}
+(s.scan_present 0 (\a x -> a+x)).required
+(scan_present 0 (\_ _ -> 2) s).required"#;
+    assert_eq!(roots(source), ["[2.5, 5.5]", "[2.0, 2.0]"]);
+}
+
+#[test]
 fn a_missing_input_still_fixes_the_type_of_the_state_and_result() {
     use yu_core::effect::nominal::syntax::{Cause, Prelude};
 
@@ -199,6 +208,9 @@ my g = d.grouped [2]"#;
         r"my x:int_series = g.scan_present (d.strings 0) 0 (\s _ -> s+1)",
         r"g.scan_present (d.bools 1) false (\s _ -> 0)",
         r"scan_present 0 (\a x -> x > a) (d.ints 2)",
+        r"scan_present true (\_ x -> x) (d.ints 2)",
+        r#"g.scan_present (d.bools 1) "" (\_ x -> x)"#,
+        r"scan_present 0 (\_ x -> x) (str_series {values:[],present:[]})",
     ] {
         let source = format!("{prefix}\n{expression}");
         let issue = lib.compile_script(source.into()).err().unwrap();
