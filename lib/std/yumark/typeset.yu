@@ -1531,7 +1531,7 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
 struct surrounding {outer:frame,tall:bool}
 my tall_atom(p: frame) = case p.tag:
     "mo" -> p.mark == "fixed" or p.atom == "limits" or integral_count p.mark > 0
-    "mover" -> has_note p or p.mark == "⏞"
+    "mover" -> has_note p or p.mark == "⏞" or p.mark == "‾"
     "munder" -> true
     "mfrac" -> true
     "mroot" -> true
@@ -2144,7 +2144,12 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         my atom = if closing: parent
             else if $right > 0 and (i == $left or i == $right): row_delimiter f level word
             else: pair_kern(f, open_child(f, parent, word, $heavy > 0), words, i)
-        my p = if f.tex and atom.atom == "bin" and (closing or parent.tag == "mrow") and ends_binary(words, if closing: i+1 else: i+2):
+        // A set-builder colon is a relation. A fixed brace pair has
+        // one extra row around its contents. Do not change a colon in
+        // a nested function or in the rest of the formula.
+        my p = if f.tex and atom.atom == "colon" and parent.tag == "mrow" and (parent.mark == "{" or (parent.mark == "" and builtin::length $parents > 0 and $parents[0].outer.mark == "{")):
+            frame {tag:atom.tag,level:atom.level,tight:atom.tight,a:atom.a,b:atom.b,c:atom.c,atom:"rel",mark:atom.mark,cols:atom.cols,rows:atom.rows}
+        else if f.tex and atom.atom == "bin" and (closing or parent.tag == "mrow") and ends_binary(words, if closing: i+1 else: i+2):
             frame {tag:atom.tag,level:atom.level,tight:atom.tight,a:atom.a,b:atom.b,c:atom.c,atom:"ord",mark:atom.mark,cols:atom.cols,rows:atom.rows}
         else: atom
         if p.tag == "mpadded":

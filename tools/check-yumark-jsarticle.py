@@ -259,6 +259,44 @@ def check_arrays(root, tool, inline):
             tex.replace("BODY", "\n\n".join(original)))
 
 
+def check_overlined_set(root, tool):
+    # A rule over a set with a wide accent changes the required delimiter
+    # size. The colon separating the condition is a relation, unlike f: X → Y.
+    before, after = "次で定義する。", "これでよい。"
+    inner = r"A,\overline{\{\widehat x|_D:x\in E\}}^{\mathrm{op}}"
+    source = 'A,overline(lr(brace.l widehat(x)|_D:x in E brace.r))^("op")'
+    tex = HEAD_LIST_TEX.split("上の結果")[0]
+    yu = HEAD_LIST_YU.split("上の結果")[0]
+    for raw, formula in [(r"\left(" + inner + r"\right)", f"({source})"),
+                         ("(" + inner + ")", f"fixed(({source}))")]:
+        tex += before + "\n\\[B=" + raw + "\\]\n" + after + "\n\n"
+        yu += before + "\n\n$$ B=" + formula + " $$\n\n" + after + "\n\n"
+    (root / "original.tex").write_text(tex + "\\end{document}\n", encoding="utf8")
+    (root / "article.yu").write_text(yu, encoding="utf8")
+    run(root, tool, "article.yu", "-o", "native.pdf")
+    run(root, tool, "article.yu", "-o", "export.tex")
+    exported = (root / "export.tex").read_text(encoding="utf8")
+    if exported.count(r"\left(") != 1 or exported.count(r"\right)") != 1 or r"\colon" in exported:
+        raise ValueError(exported)
+    for name in ("original", "export"):
+        run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", name + ".tex")
+        run(root, "dvipdfmx", "-q", name + ".dvi")
+
+    def markers(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name + ".pdf")
+        return [(c, float(ch.get("x")), float(ch.get("y")))
+                for ch in ET.fromstring(xml).iter("char")
+                if (c := unicodedata.normalize("NFKC", ch.get("c"))) in ("次", "B", "こ")]
+    ref = markers("original")
+    if len(ref) != 6 or ref[4][1] - ref[1][1] < 2 or ref[2][2] - ref[0][2] < ref[5][2] - ref[3][2] + 1:
+        raise ValueError(ref)
+    for name in ("native", "export"):
+        other = markers(name)
+        if len(other) != len(ref) or any(a != b or abs(x-u) > .13 or abs(y-v) > .13
+                                        for (a, x, y), (b, u, v) in zip(ref, other)):
+            raise ValueError((name, ref, other))
+
+
 def main():
     tool = shutil.which(os.environ.get("YULANG", "yulang"))
     if not tool:
@@ -288,7 +326,9 @@ def main():
     for inline in (False, True):
         with TemporaryDirectory() as folder:
             check_arrays(Path(folder), str(Path(tool).resolve()), inline)
-    print("jsarticle mixed lines, page breaks, theorem lists, displays and arrays OK")
+    with TemporaryDirectory() as folder:
+        check_overlined_set(Path(folder), str(Path(tool).resolve()))
+    print("jsarticle mixed lines, page breaks, theorem lists, displays, arrays and fences OK")
 
 
 if __name__ == "__main__":

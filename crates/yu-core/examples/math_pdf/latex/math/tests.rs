@@ -37,6 +37,16 @@ fn all_measured_symbols_have_a_tex_spelling() {
 fn a_mapping_colon_is_distinct_from_a_set_condition_or_an_index_range() {
     let map = "<mi>f</mi><mo>:</mo><mi>X</mi><mo>→</mo><mi>Y</mi>";
     assert_eq!(formula(map).unwrap(), r"f \colon X \to Y");
+    let body = "<mi>x</mi><mo>:</mo><mi>x</mi><mo>∈</mo><mi>S</mi>";
+    for set in [
+        format!("<mrow><mo>{{</mo>{body}<mo>}}</mo></mrow>"),
+        format!(
+            "<mrow><mo stretchy='false'>{{</mo><mrow>{body}</mrow><mo stretchy='false'>}}</mo></mrow>"
+        ),
+    ] {
+        let source = formula(&set).unwrap();
+        assert!(source.contains(r"x : x \in S"), "{source}");
+    }
     let range = "<mrow><mn>1</mn><mo>:</mo><mi>k</mi></mrow>";
     let sub = format!("<msub><mi>U</mi>{range}</msub>");
     assert_eq!(formula(&sub).unwrap(), "U_{1 : k}");

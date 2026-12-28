@@ -123,6 +123,7 @@ fn fence(n: Element<'_>) -> &str {
 // require scalable delimiters, including when nested in a subexpression.
 // An ordinary accent on a variable does not require larger surrounding
 // fences. The accent itself may stretch horizontally to fit its base.
+// An overline adds rule thickness and clearance above the whole box.
 fn ordinary_accent(n: Element<'_>) -> bool {
     n.has_tag_name("mover")
         && n.attribute("accent") == Some("true")
@@ -134,7 +135,6 @@ fn ordinary_accent(n: Element<'_>) -> bool {
                         | "\u{303}"
                         | "\u{304}"
                         | "\u{20d7}"
-                        | "‾"
                         | "¯"
                         | "˙"
                         | "¨"

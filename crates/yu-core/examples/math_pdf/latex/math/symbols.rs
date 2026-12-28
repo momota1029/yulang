@@ -5,6 +5,22 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
         return Err("empty MathML token".into());
     }
     if n.has_tag_name("mo") && text == ":" {
+        // In a set comprehension TeX's plain colon has relation spacing.
+        // fixed(...) adds a single mrow inside the paired delimiters.
+        let braced = |row: Element<'_>| {
+            row.has_tag_name("mrow")
+                && row
+                    .first_element_child()
+                    .is_some_and(|v| v.has_tag_name("mo") && v.text() == Some("{"))
+                && row
+                    .last_element_child()
+                    .is_some_and(|v| v.has_tag_name("mo") && v.text() == Some("}"))
+        };
+        if n.parent_element().is_some_and(|row| {
+            braced(row) || row.has_tag_name("mrow") && row.parent_element().is_some_and(braced)
+        }) {
+            return Ok(":".into());
+        }
         // \colon has explicit skips even in a subscript. Leave index
         // ranges like U_{1:k} to TeX's compact script spacing.
         for child in n.ancestors() {
