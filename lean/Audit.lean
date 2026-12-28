@@ -1820,6 +1820,7 @@ run_cmd do
 #print axioms Yulang.RegisterCalls.linked_read
 #print axioms Yulang.RegisterCalls.entry_alias
 #print axioms Yulang.RegisterCalls.ordered_subset
+#print axioms Yulang.RegisterCalls.ordered_leaf
 #print axioms Yulang.RegisterCalls.selected_once
 #print axioms Yulang.RegisterCalls.select_equivalent
 #print axioms Yulang.RegisterCalls.publish_stopped

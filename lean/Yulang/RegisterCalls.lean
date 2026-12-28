@@ -1410,6 +1410,21 @@ theorem ordered_subset {n : Nat} (raw linked : Adj n) (site : Fin n)
   intro v path
   exact Nat.le_trans (reads v) (safe v (path.mono (fun _ h => h) edges))
 
+-- A private initializer without callees has exactly one reachable
+-- body. Its capture check may be done at publication of that body.
+open FiniteReachability in
+theorem ordered_leaf {n : Nat} (deps : Adj n) (site : Fin n) (need : Fin n → Nat)
+    (ready : Nat) (leaf : deps site = []) :
+    (∀ v, Reach deps [site] v → need v ≤ ready) ↔ need site ≤ ready := by
+  constructor
+  · exact fun safe => safe site (.seed (by simp))
+  · intro bound v path
+    have same : v = site := by
+      induction path with
+      | seed h => simpa using h
+      | step _ h ih => simp [ih, leaf] at h
+    exact same ▸ bound
+
 -- Select an image before running it. The observation includes the
 -- committed outputs, any runtime failure and a later diagnostic.
 def selectEntry (fallback : Unit → Result) (execute : Image → Result) :
