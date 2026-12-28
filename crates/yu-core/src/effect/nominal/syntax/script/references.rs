@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, rc::Weak};
 mod assignment;
 mod columns;
 mod products;
-pub(super) use assignment::Change;
+pub(super) use assignment::{Access, Change};
 pub(super) use columns::{ChildLayout, ItemShape, ItemShapes, Layouts, Planning};
 use products::CopyCell;
 
@@ -666,7 +666,7 @@ impl Driver<'_> {
     pub(super) fn update(
         &mut self,
         place: &Reference,
-        index: Option<(&[String], Expr)>,
+        index: Option<(&[Access], Expr)>,
         rhs: Data,
         site: &Node,
     ) -> Check<()> {

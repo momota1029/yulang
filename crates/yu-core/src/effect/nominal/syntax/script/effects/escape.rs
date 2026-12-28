@@ -729,17 +729,25 @@ fn relocate_product(
             }
         }
         Data::Range(r) => relocate_range(Rc::make_mut(r), site, map)?,
-        Data::Patch(pair) => match &mut Rc::make_mut(pair).1 {
-            references::Change::Replace(value) => relocate(value, site, map)?,
-            references::Change::Item(key, value) => {
-                relocate_expr(key, site, map)?;
-                relocate(value, site, map)?;
+        Data::Patch(pair) => {
+            let (path, change) = Rc::make_mut(pair);
+            for step in path {
+                if let references::Access::Index(key) = step {
+                    relocate_expr(key, site, map)?;
+                }
             }
-            references::Change::Splice(range, insert) => {
-                relocate_range(range, site, map)?;
-                relocate_expr(insert, site, map)?;
+            match change {
+                references::Change::Replace(value) => relocate(value, site, map)?,
+                references::Change::Item(key, value) => {
+                    relocate_expr(key, site, map)?;
+                    relocate(value, site, map)?;
+                }
+                references::Change::Splice(range, insert) => {
+                    relocate_range(range, site, map)?;
+                    relocate_expr(insert, site, map)?;
+                }
             }
-        },
+        }
         Data::CheckedUpdate(_, value)
         | Data::CheckedRun(_, value)
         | Data::ReferenceGet(value)

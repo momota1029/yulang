@@ -320,7 +320,13 @@ impl Source<'_, '_> {
         let key = references::key(head)?;
         let reference = self.reference_binding_at(&key, head)?;
         let op = control::compound(tail);
-        let (fields, index) = control::assignment_path(indices)?;
+        let (steps, index) = control::assignment_path(indices)?;
+        let mut keys = Vec::new();
+        for step in steps.iter().filter(|s| s.kind() == K::IndexTail) {
+            let key = single(&one(step, K::IndexItem).ok()?).ok()?;
+            keys.push(self.ordered(now, |s, r| s.expr(&key, r))?);
+        }
+        let mut keys = keys.into_iter();
         let index = if let Some(index) = index {
             let item = single(&one(index, K::IndexItem).ok()?).ok()?;
             Some(self.ordered(now, |s, r| s.expr(&item, r))?)
@@ -329,9 +335,20 @@ impl Source<'_, '_> {
         };
         let rhs = self.ordered(now, |s, r| s.expr(&single(tail).ok()?, r))?;
         let mut current = self.g.access(reference, now);
-        if !fields.is_empty() {
+        if !steps.is_empty() {
             let mut known = self.g.reference_center(reference);
-            for field in fields {
+            for field in steps {
+                if field.kind() == K::IndexTail {
+                    // The same index reads and replaces one element.
+                    // List flow equates both views of its invariant type.
+                    self.g.require(keys.next()?, Bound::scalar(Base::Int));
+                    let item = self.g.port();
+                    let list = self.g.list(item, false);
+                    self.g.flow(current, list);
+                    current = item;
+                    known = known.and_then(|id| self.g.list_center(id));
+                    continue;
+                }
                 let name = identifier(field).ok()?;
                 let key = Field::Name(name.clone());
                 known = known.and_then(|id| self.g.products.get(&id)?.get(&key).copied());
@@ -355,11 +372,11 @@ impl Source<'_, '_> {
         };
         if let Some(index) = index {
             self.g.write_element(current, index, rhs, item);
-        } else if !fields.is_empty() {
+        } else if !steps.is_empty() {
             // Keep the declaration of this local storage, not the tag of
             // its old value or a new bound inferred from this same write.
             let checked =
-                if let Some((annotation, base)) = self.declared_write_scalar(reference, fields) {
+                if let Some((annotation, base)) = self.declared_write_scalar(reference, steps) {
                     let bound = Bound::scalar(base);
                     self.g.annotate(current, bound);
                     self.g.demand_site(

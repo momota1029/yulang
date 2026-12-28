@@ -1066,6 +1066,40 @@ fn nested_sequence_fields_keep_the_element_annotation() {
 }
 
 #[test]
+fn nested_index_writes_check_each_step_and_the_live_lengths() {
+    let init = "my $p:{v:list {x:list int,y:int}}={v:[{x:[7],y:1}],}";
+    for write in [
+        "&p.v[false].x[0]=4",
+        "&p.v[0].x[false]=4",
+        "&p.v[0].x[0]=true",
+        "&p.v[0].z=4",
+        "&p.v[0].y[0]=4",
+    ] {
+        let src = format!("our bad () = {{{init}; {write}}}");
+        assert!(compile(&src).is_err(), "{src}");
+    }
+    for write in ["&p.v[2].y=4", "&p.v[0].x[2]=4"] {
+        let src = format!("{init}\n{write}");
+        let err = compile(&src).unwrap().run(&mut Vec::new(), 32).unwrap_err();
+        assert!(
+            matches!(err, RunError::Abort(msg) if msg.contains("index 2 out of bounds for length 1"))
+        );
+    }
+}
+
+#[test]
+fn nested_fields_keep_their_declared_numeric_type() {
+    let init = "my $p:{v:array (list {x:float,y:int})}={v:[[{x:3.0,y:4}]],}";
+    for src in [
+        format!("{init}\n&p.v[0][0].x=7\n$p.v[0][0].x"),
+        format!("our f () = {{{init}; &p.v[0][0].x=7; $p.v[0][0].x}}\nf()"),
+    ] {
+        assert_eq!(run(&src).0.last().unwrap(), "7.0");
+        assert!(compile(&src.replace("x=7", "x=true")).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn indexed_fields_check_the_key_and_item_even_in_unused_bodies() {
     let init = "my $p:{v:list (any,int),n:int}={v:[(7,1)],n:1,}";
     for write in [

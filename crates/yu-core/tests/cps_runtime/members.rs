@@ -371,6 +371,83 @@ say $q"##,
 }
 
 #[test]
+fn nested_index_writes_read_before_rhs_and_keep_live_siblings() {
+    check(
+        r#"my $p = {v:[{x:3,y:4},{x:5,y:6}],n:1,}
+my old = $p
+my &q = &p
+&q.v[{say "i"; 0}].x += {say "rhs"; &p.v[0].y=8; &p.n=5; 2}
+say old.v[0].x
+say $p.v[0].x
+say $p.v[0].y
+say $p.n"#,
+        "i\nrhs\n3\n5\n8\n5\n",
+    );
+    check(
+        r#"my $p = {v:[[1,2],[3,4]],n:1,}
+my $i = 0
+&p.v[{say "i"; $i}][{say "j"; &i=1; $i}] += {say "rhs"; &p.v=[[8,9],[3]]; 2}
+say $p.v"#,
+        "i\nj\nrhs\n[[8, 4], [3]]\n",
+    );
+    check(
+        r#"my $p = {v:[{x:[{t:3,u:4},{t:5,u:6}],y:3}],n:1,}
+my put &r = &r.v[0].x[1].t+=3
+put &p
+say $p.v[0].x[1].t"#,
+        "8\n",
+    );
+}
+
+#[test]
+fn nested_index_writes_keep_selected_and_custom_references() {
+    check(
+        r#"my $p = {v:[[1,2],[3,4]],n:1,}
+my $q = {v:[[1],[2,3]],n:2,}
+my &t = if $p.n==1: &p else: &q
+&t.v[0][1]+=5
+say $p.v
+say $q.v"#,
+        "[[1, 7], [3, 4]]\n[[1], [2, 3]]\n",
+    );
+    check(
+        r#"my $p = {v:[[1,2],[3,4]],n:1,}
+my &r = ref {run: \f -> {&p=f $p; &p=f $p}}
+&r.v[{say "i"; 0}][{say "j"; 1}]={say "rhs"; 8}
+say $p.v"#,
+        "i\nj\nrhs\n[[1, 8], [3, 4]]\n",
+    );
+    check(
+        r#"my $p=[{s:"abcd",x:3}]
+&p[0].s[1..<3]+="X"
+say $p[0].s"#,
+        "abcXd\n",
+    );
+}
+
+#[test]
+fn nested_index_writes_preserve_dynamic_layouts_and_snapshots() {
+    check(
+        r#"my $p:{v:list (list any),n:int}={v:[[7,8]],n:1,}
+my old = $p
+for i in 0..<3: &p.v[0][0]=($p.v[0][0],i)
+say old.v
+say $p.v"#,
+        "[[7, 8]]\n[[(((7, 0), 1), 2), 8]]\n",
+    );
+    check(
+        r#"my $p:{v:list {x:any,y:int},n:int}={v:[{x:7,y:1}],n:1,}
+my save = $p
+for i in 0..<3: &p.v[0].x=($p.v[0].x,i)
+&p.v[0].y += 2
+say save.v[0]
+say $p.v[0]
+case $p.v: [{x,y}] -> say y, _ -> say 0"#,
+        "{x: 7, y: 1}\n{x: (((7, 0), 1), 2), y: 3}\n3\n",
+    );
+}
+
+#[test]
 fn indexed_field_compounds_read_once_and_patch_the_live_record() {
     check(
         r#"my $p = {a:{v:[3,4],},n:1,}

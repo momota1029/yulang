@@ -2787,6 +2787,7 @@ run_cmd do
 #print axioms Yulang.IndexedUpdate.replace_eq
 #print axioms Yulang.CompoundAndMap.read_before_rhs
 #print axioms Yulang.CompoundAndMap.indexed_field_before_rhs
+#print axioms Yulang.CompoundAndMap.nested_before_rhs
 #print axioms Yulang.CompoundAndMap.map_trace
 #print axioms Yulang.CompoundAndMap.fold_snapshot
 #print axioms Yulang.CompoundAndMap.fold_prefix_snapshot

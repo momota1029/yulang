@@ -667,9 +667,14 @@ impl Driver<'_> {
         {
             return self.call_dictionary(env, value, "index", key, site, site);
         }
-        let source = self.list_input(value);
         let index = self.scalar_input(key, arg).int(arg)?;
-        match source {
+        self.read_item(value, index, site)
+    }
+
+    // A nonterminal writable index uses the same physical list
+    // representation and checked offsets as an ordinary subscript.
+    pub(super) fn read_item(&mut self, value: Data, index: Expr, site: &Node) -> Check<Data> {
+        match self.list_input(value) {
             Data::Sequence(xs) => Ok(self.list_index(xs, index)),
             Data::List(items) => self.index_items(&items, index, site),
             Data::Segments(parts) => self.segment_item(&parts, index, false, site),

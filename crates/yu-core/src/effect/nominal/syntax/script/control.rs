@@ -15,17 +15,16 @@ pub(super) fn compound(tail: &Node) -> Option<(Infix, u32)> {
     Some((op, tail.text_range().start().into()))
 }
 
-// §3c.6. Both constraint generation and execution traverse required
-// fields before the optional final index. Keep the index site intact.
+// §3c.6. An intermediate index selects a list element. The final
+// index also admits a string range, with a distinct write contract.
 pub(super) fn assignment_path(tails: &[Node]) -> Option<(&[Node], Option<&Node>)> {
-    let (fields, index) = match tails.split_last() {
-        Some((index, fields)) if index.kind() == K::IndexTail => (fields, Some(index)),
+    let (path, index) = match tails.split_last() {
+        Some((index, path)) if index.kind() == K::IndexTail => (path, Some(index)),
         _ => (tails, None),
     };
-    fields
-        .iter()
-        .all(|t| t.kind() == K::FieldTail)
-        .then_some((fields, index))
+    path.iter()
+        .all(|t| matches!(t.kind(), K::FieldTail | K::IndexTail))
+        .then_some((path, index))
 }
 
 // Keep the first arm inline. Only an elsif chain needs a buffer.
@@ -562,8 +561,23 @@ impl Driver<'_> {
         {
             c.custom_write(tail);
         }
-        let (fields, index_site) = assignment_path(between).ok_or_else(|| unsupported(site))?;
-        let path = fields.iter().map(identifier).collect::<Check<Vec<_>>>()?;
+        use references::Access;
+        let (steps, index_site) = assignment_path(between).ok_or_else(|| unsupported(site))?;
+        let mut path = Vec::with_capacity(steps.len());
+        for step in steps {
+            path.push(if step.kind() == K::IndexTail {
+                let key = single(&one(step, K::IndexItem)?)?;
+                let value = self.expr(env, &key)?;
+                if matches!(value, Data::Never(_)) {
+                    return Ok(value);
+                }
+                let key = self.scalar_input(value, step).int(step)?;
+                // A later index or the RHS can mutate the index source.
+                Access::Index(Expr::Read(self.slot(key) + 1))
+            } else {
+                Access::Field(identifier(step)?)
+            });
+        }
         let op = compound(tail);
         let index = if let Some(i) = index_site {
             let key = single(&one(i, K::IndexItem)?)?;
@@ -583,12 +597,7 @@ impl Driver<'_> {
             if matches!(old, Data::Never(_)) {
                 return Ok(old);
             }
-            for key in &path {
-                let Data::Record(_, fields) = old else {
-                    return Err(mismatch(site));
-                };
-                old = fields.get(key).cloned().ok_or_else(|| mismatch(site))?;
-            }
+            old = self.read_path(old, &path, site)?;
             if let (Some(key), Some(i)) = (&index, index_site) {
                 old = if let Data::Range(range) = key {
                     self.slice_string(old, (**range).clone(), site)?
@@ -627,8 +636,10 @@ impl Driver<'_> {
             Change::Splice(range, insert)
         } else if let Some(key) = index {
             let key = self.scalar_input(key, site).int(site)?;
-            if let Data::Cell(slot) = target {
-                self.update(&slot, Some((&path, key)), new, site)?;
+            if let Data::Cell(slot) = &target
+                && path.iter().all(|step| matches!(step, Access::Field(_)))
+            {
+                self.update(slot, Some((&path, key)), new, site)?;
                 return Ok(Data::unit());
             }
             Change::Item(key, new)
@@ -641,7 +652,7 @@ impl Driver<'_> {
                 .representations
                 .get(tail)
                 .copied()
-                .or_else(|| self.written_field_center(&target, fields));
+                .or_else(|| self.written_field_center(&target, steps));
             if let Some(capture) = &mut self.cps {
                 capture.assignment(tail, base);
             }

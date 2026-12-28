@@ -43,6 +43,27 @@ theorem indexed_field_before_rhs {κ : Type} [DecidableEq κ] (field : ι)
   rw [read_before_rhs _ op rhs s t u (field, i) v locate hv]
   simp
 
+-- §3c.6. Split a resolved nested path at an indexed step. The prefix
+-- and suffix each run once in source order. A suffix can itself be
+-- another such path, or a pure field selection. The leaf read sees
+-- the store after both steps, and untouched leaves see the final store.
+theorem nested_before_rhs {κ : Type} [DecidableEq κ]
+    (outer : StateM (Store (ι × κ) α) ι)
+    (inner : StateM (Store (ι × κ) α) κ) (op : α → β → α)
+    (rhs : StateM (Store (ι × κ) α) β) (s t u w : Store (ι × κ) α)
+    (i : ι) (j : κ) (v : β)
+    (hi : outer.run s = (i, t)) (hj : inner.run t = (j, u))
+    (hv : rhs.run u = (v, w)) (path : ι × κ) :
+    ((compound (do let a ← outer; let b ← inner; pure (a, b)) op rhs).run s).2 path =
+      if path = (i, j) then op (u (i, j)) v else w path := by
+  have locate : (show StateM (Store (ι × κ) α) (ι × κ) from
+      do let a ← outer; let b ← inner; pure (a, b)).run s = ((i, j), u) := by
+    change (((outer.run s).1, (inner.run (outer.run s).2).1),
+      (inner.run (outer.run s).2).2) = _
+    rw [hi]
+    simp [hj]
+  rw [read_before_rhs _ op rhs s u w (i, j) v locate hv]
+
 -- The trace is in the instance's order and may contain duplicates.
 theorem map_trace {m : Type → Type} [Monad m] [LawfulMonad m] (f : α → m β)
     (xs : List α) (init : List β) :

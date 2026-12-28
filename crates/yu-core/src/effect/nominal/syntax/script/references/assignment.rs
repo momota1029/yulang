@@ -3,6 +3,12 @@
 use super::*;
 
 #[derive(Clone)]
+pub(in super::super) enum Access {
+    Field(String),
+    Index(Expr),
+}
+
+#[derive(Clone)]
 pub(in super::super) enum Change {
     Replace(Data),
     Item(Expr, Data),
@@ -10,56 +16,101 @@ pub(in super::super) enum Change {
 }
 
 impl Driver<'_> {
-    // A user implementation of run can call the transformation more
-    // than once. Each invocation must leave its input value intact.
+    fn read_step(&mut self, value: &Data, step: &Access, site: &Node) -> Check<Data> {
+        match step {
+            Access::Field(key) => self.writable_child(value, key, site).cloned(),
+            Access::Index(key) => self.read_item(value.clone(), key.clone(), site),
+        }
+    }
+
+    pub(in super::super) fn read_path(
+        &mut self,
+        mut value: Data,
+        path: &[Access],
+        site: &Node,
+    ) -> Check<Data> {
+        for (i, step) in path.iter().enumerate() {
+            if let Data::Choice(slot) = value {
+                return self.dispatch(slot, site, |d, v| d.read_path(v, &path[i..], site));
+            }
+            value = self.read_step(&value, step, site)?;
+        }
+        Ok(value)
+    }
+
+    // Each invocation of run supplies the live root. Descend once,
+    // then reconstruct only the ancestors of the changed value. The
+    // saved parents are from this invocation, never the pre-RHS read.
     pub(in super::super) fn apply_patch(
         &mut self,
-        mut record: Data,
-        path: &[String],
+        mut current: Data,
+        path: &[Access],
         change: Change,
         site: &Node,
     ) -> Check<Data> {
-        let mut at = &mut record;
-        let mut shape = None;
-        for key in path {
-            let Data::Record(owner, fields) = at else {
-                return Err(mismatch(site));
-            };
-            shape = self.writable_shape(owner, site)?;
-            at = Rc::make_mut(fields)
-                .get_mut(key)
-                .ok_or_else(|| mismatch(site))?;
-            if matches!(at, Data::Optional(_)) {
-                return Err(mismatch(site));
-            }
-        }
-        let mut value = match change {
-            Change::Replace(value) => value,
-            Change::Splice(range, insert) => self.splice_string(at.clone(), range, insert, site)?,
-            Change::Item(key, value) => {
-                let copy = match &*at {
-                    Data::Segments(parts) => {
-                        self.boxed_list_cell(at, parts[0].top.clone(), site)?
+        let mut parents = Vec::with_capacity(path.len());
+        let mut steps = path.iter().enumerate();
+        let mut value = loop {
+            let Some((i, step)) = steps.next() else {
+                break match change {
+                    Change::Replace(value) => value,
+                    Change::Splice(range, insert) => {
+                        self.splice_string(current, range, insert, site)?
                     }
-                    Data::List(xs) if let Some(top) = xs.top.clone() => {
-                        self.boxed_list_cell(at, top, site)?
-                    }
-                    _ => self.snapshot_for_update(at, site)?,
+                    Change::Item(key, value) => self.replaced_item(&current, key, value, site)?,
                 };
-                self.write_item(&copy, key, value, site)?;
-                copy
+            };
+            if let Data::Choice(slot) = current {
+                break self.dispatch(slot, site, |d, v| {
+                    d.apply_patch(v, &path[i..], change.clone(), site)
+                })?;
             }
+            let child = self.read_step(&current, step, site)?;
+            parents.push((current, step));
+            current = child;
         };
-        if let (Some(shape), Some(key)) = (shape, path.last()) {
-            let (_, ty) = shape
-                .ordered
-                .iter()
-                .find(|(label, _)| label == key)
-                .ok_or_else(|| mismatch(site))?;
-            value = self.checked_field(value, ty.as_ref(), site, &shape)?;
+        for (depth, (mut parent, step)) in parents.into_iter().rev().enumerate() {
+            value = match step {
+                Access::Index(key) => self.replaced_item(&parent, key.clone(), value, site)?,
+                Access::Field(key) => {
+                    let Data::Record(owner, fields) = &mut parent else {
+                        return Err(mismatch(site));
+                    };
+                    // Earlier ancestors retain their declared layout.
+                    if depth == 0
+                        && let Some(shape) = self.writable_shape(owner, site)?
+                    {
+                        let (_, ty) = shape
+                            .ordered
+                            .iter()
+                            .find(|(label, _)| label == key)
+                            .ok_or_else(|| mismatch(site))?;
+                        value = self.checked_field(value, ty.as_ref(), site, &shape)?;
+                    }
+                    *Rc::make_mut(fields)
+                        .get_mut(key)
+                        .ok_or_else(|| mismatch(site))? = value;
+                    parent
+                }
+            }
         }
-        *at = value;
-        Ok(record)
+        Ok(value)
+    }
+
+    fn replaced_item(&mut self, items: &Data, key: Expr, value: Data, site: &Node) -> Check<Data> {
+        let copy = match items {
+            Data::Segments(parts) => self.boxed_list_cell(
+                items,
+                parts.first().ok_or_else(|| mismatch(site))?.top.clone(),
+                site,
+            )?,
+            Data::List(xs) if let Some(top) = xs.top.clone() => {
+                self.boxed_list_cell(items, top, site)?
+            }
+            _ => self.snapshot_for_update(items, site)?,
+        };
+        self.write_item(&copy, key, value, site)?;
+        Ok(copy)
     }
 
     // A local cell already owns writable list registers. Walk the
@@ -67,20 +118,27 @@ impl Driver<'_> {
     pub(super) fn writable_field<'a>(
         &self,
         mut at: &'a Data,
-        path: &[String],
+        path: &[Access],
         site: &Node,
     ) -> Check<&'a Data> {
-        for key in path {
-            let Data::Record(owner, fields) = at else {
+        for step in path {
+            let Access::Field(key) = step else {
                 return Err(mismatch(site));
             };
-            self.writable_shape(owner, site)?;
-            at = fields.get(key).ok_or_else(|| mismatch(site))?;
-            if matches!(at, Data::Optional(_)) {
-                return Err(mismatch(site));
-            }
+            at = self.writable_child(at, key, site)?;
         }
         Ok(at)
+    }
+
+    fn writable_child<'a>(&self, at: &'a Data, key: &str, site: &Node) -> Check<&'a Data> {
+        let Data::Record(owner, fields) = at else {
+            return Err(mismatch(site));
+        };
+        self.writable_shape(owner, site)?;
+        fields
+            .get(key)
+            .filter(|v| !matches!(v, Data::Optional(_)))
+            .ok_or_else(|| mismatch(site))
     }
 
     fn writable_shape(

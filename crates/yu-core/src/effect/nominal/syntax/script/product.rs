@@ -607,6 +607,14 @@ impl Driver<'_> {
         };
         let mut ty = ty.clone();
         for step in path {
+            if step.kind() == K::IndexTail {
+                let declared = self.declared_list(&ty);
+                let arg = self
+                    .annotation_list_argument(declared.as_ref().unwrap_or(&ty))
+                    .ok()?;
+                ty = lists::ungroup_element(one(&arg, K::TypeExpression).ok()?).ok()?;
+                continue;
+            }
             let key = identifier(step).ok()?;
             let column = record(&ty)?.children().find(|column| {
                 column.kind() == K::TypeRecordField
