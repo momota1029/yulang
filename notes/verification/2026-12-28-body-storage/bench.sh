@@ -8,11 +8,16 @@ version=${3:-after}
 source_root=${4:-$w/before}
 export YULANG_CACHE=off YUAMI_CACHE=off YUMARK_FONTS="${5:-$w/fonts}"
 source "$p/workers.sh"
-if [[ ${7:-} == metrics ]]; then
+# metrics transitions to the typed API. both starts with it on each side.
+if [[ ${7:-} == metrics || ${7:-} == both ]]; then
     python3 -B "$p/../2026-12-28-print-fields/worker.py" "$h"
 fi
 worker_source() {
-    if [[ ${2:-} == metrics && $1 != before ]]; then echo "$h/metrics.rs"; else echo "$h/run.rs"; fi
+    if [[ ${2:-} == both || ( ${2:-} == metrics && $1 != before ) ]]; then
+        echo "$h/metrics.rs"
+    else
+        echo "$h/run.rs"
+    fi
 }
 echo 'task,version,input_bytes,allocs,reallocs,requested_bytes,peak_growth,retained_growth' > "$w/reload.csv"
 for v in before "$version"; do
@@ -58,3 +63,5 @@ for task in ("paths", "graphics"):
         assert data == (Path(workers) / f"{task}-run-{v}.out").read_bytes()
 PY
 fi
+# Pass the exact worker directory to optional repeated execution checks.
+printf '%s\n' "$h" > "$w/workers.last"

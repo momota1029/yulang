@@ -5,6 +5,7 @@ d=$(realpath notes/verification/2026-12-28-name-lookup)
 n="$d/../2026-12-28-expression-collection"
 end=$(git rev-parse "${1:?pass the last Rust implementation commit}^{commit}")
 mode=${2:-full}
+common=()
 undo=()
 tasks=(paths graphics)
 case "$mode" in
@@ -20,6 +21,14 @@ case "$mode" in
         mode=compare
         undo=("${@:3}")
         (( ${#undo[@]} > 0 )) || exit 2
+        ;;
+    layered)
+        # Apply shared implementation ranges to both archives first.
+        mode=compare
+        base=$(git rev-parse "${3:?base revision}^{commit}")
+        start=$(git rev-parse "${4:?first implementation commit}^{commit}")
+        common=("${@:5}")
+        (( ${#common[@]} > 0 )) || exit 2
         ;;
     compare)
         # Apply a contiguous set of implementation commits to the specified base.
@@ -50,16 +59,23 @@ for f in latinmodern-math.otf HaranoAjiMincho-Regular.otf HaranoAjiGothic-Medium
     test -s "$W/fonts/$f"
 done
 for v in before after; do git archive "$base" | tar -x -C "$W/$v"; done
+range_patch() {
+    local range=$1 upper=$2 a b
+    [[ $range == *..* ]] || exit 2
+    a=$(git rev-parse --verify --end-of-options "${range%%..*}^{commit}")
+    b=$(git rev-parse --verify --end-of-options "${range#*..}^{commit}")
+    git merge-base --is-ancestor "$a" "$b"
+    git merge-base --is-ancestor "$b" "$upper"
+    # Include the private bundled-tree writer as well as the native compositor.
+    git diff --binary "$a" "$b" -- crates/yu-core/{src,build,examples/math_pdf}
+}
+for range in "${common[@]}"; do
+    range_patch "$range" "$start^" > "$W/common.patch"
+    for v in before after; do git -C "$W/$v" apply --no-index "$W/common.patch"; done
+done
 if (( ${#undo[@]} )); then
     for range in "${undo[@]}"; do
-        [[ $range == *..* ]] || exit 2
-        a=$(git rev-parse --verify --end-of-options "${range%%..*}^{commit}")
-        b=$(git rev-parse --verify --end-of-options "${range#*..}^{commit}")
-        git merge-base --is-ancestor "$a" "$b"
-        git merge-base --is-ancestor "$b" "$end"
-        # Include the private bundled-tree writer as well as the native compositor.
-        git diff --binary "$a" "$b" -- crates/yu-core/{src,build,examples/math_pdf} |
-            git -C "$W/before" apply --no-index --reverse
+        range_patch "$range" "$end" | git -C "$W/before" apply --no-index --reverse
     done
 else
     paths=(crates/yu-core/src)

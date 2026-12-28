@@ -4,7 +4,8 @@ from pathlib import Path
 root = Path('crates/yu-core/src/recursive/branch')
 p = root / 'compile.rs'
 s = p.read_text()
-marker = '        signatures.truncate(public);'
+# Both function and scalar linking have produced the final image here.
+marker = '        Ok(Program {'
 assert s.count(marker) == 1
 p.write_text(s.replace(marker, '''        let encoded = serde_json::to_vec(&executable.0).unwrap();
         let image: super::Image = serde_json::from_slice(&encoded).unwrap();
