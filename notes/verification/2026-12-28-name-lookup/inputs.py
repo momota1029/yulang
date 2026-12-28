@@ -36,3 +36,10 @@ emit('crowded', 'mod z:\n' + ''.join(f'    pub struct cell{i} {{x: int}}\n' for 
      '    pub inc x = x + 1\nuse z::*\n' + calls('inc'))
 emit('local7', locals7(list('abcdefg')))
 emit('prefix7', locals7(['prefix' * 8 + str(i) for i in range(7)]))
+
+# Calls into a recursive entry keep real call operands in the private bodies.
+emit('recursive', 'my sum n = if n == 0: 0 else: n + (sum (n - 1))\n' + calls('sum'))
+functions = ('my sum n = if n == 0: 0 else: n + (sum (n - 1))\n'
+             'my count n = if n == 0: 0 else: 1 + (count (n - 1))\n')
+terms = ', '.join(f'{"sum" if i % 2 == 0 else "count"} {i}' for i in range(320))
+emit('alternating', functions + f'my sample () = [{terms}]\nsample ()')
