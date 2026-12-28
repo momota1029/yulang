@@ -1,0 +1,26 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/gather.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/gather.rs
+index 4729140..de52393 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/gather.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/gather.rs
+@@ -358,17 +358,10 @@ fn gather(data: &mut Vec<i64>, ids: &[i64], read: impl Fn(i64) -> Option<i64>) -
+     let (groups, rest) = ids.as_chunks::<4>();
+
+-    let start = data.len();
+-    let slots = data.spare_capacity_mut().get_mut(..ids.len())?;
+-    let (blocks, tail) = slots.as_chunks_mut::<4>();
+-    for (block, &[a, b, c, d]) in blocks.iter_mut().zip(groups) {
+-        block.write_copy_of_slice(&[read(a)?, read(b)?, read(c)?, read(d)?]);
++    for &[a, b, c, d] in groups {
++        data.extend_from_slice(&[read(a)?, read(b)?, read(c)?, read(d)?]);
+     }
+-    for (out, &i) in tail.iter_mut().zip(rest) {
+-        out.write(read(i)?);
++    for &i in rest {
++        data.push(read(i)?);
+     }
+-    // SAFETY: ids and slots have the same length. Both complete
+-    // groups and the remainder are initialized before committing.
+-    // A failed read above leaves the original length unchanged.
+-    unsafe { data.set_len(start + ids.len()) };
+     Some(())
+ }
