@@ -299,7 +299,7 @@ impl Engine {
         } else {
             0
         };
-        self.flat(&code, &grid, &env, scalar(start), output)
+        self.flat(&code, &grid, &env, scalar(start), output, false)
     }
 
     fn flat(
@@ -309,11 +309,21 @@ impl Engine {
         env: &[i64; real::SLOTS],
         start: State,
         mut output: Vec<i64>,
+        prepend: bool,
     ) -> Option<Completed> {
+        // FrontSelection.preserve. Only the private copy of the
+        // initial list changes order. Visit source rows as usual.
+        if prepend {
+            debug_assert!(code.mask().is_some());
+            output.reverse();
+        }
         let series = self.columns.describe(code, grid, env, &output);
         let (acc, route) = self.run(code, grid, env, start, &mut output, series.as_ref())?;
         let result = match code.carried() {
             0 => {
+                if prepend {
+                    output.reverse();
+                }
                 let list = V::packed(code.result().base(), output, None);
                 let _ = self.columns.record(&list, series, code, grid, env);
                 list

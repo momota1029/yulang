@@ -72,6 +72,7 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
         item: index,
         second: None,
         select: false,
+        prepend: None,
         prefix_base: None,
     });
     let code = b.lower(pc)?;
@@ -87,6 +88,7 @@ pub(in super::super::super) fn prepare<'a, const TRACE: bool>(
             },
             values: b.borrowed,
             prefix_base: None,
+            prepend: false,
         },
     ))
 }

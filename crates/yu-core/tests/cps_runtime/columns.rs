@@ -663,3 +663,67 @@ run 0.0"#,
     );
     assert_eq!(t.checked_steps, 521 + 2 * (521 + 523));
 }
+
+#[test]
+fn extending_a_selection_at_the_front_preserves_the_initial_order() {
+    let t = check(
+        r#"my build (xs:list float) =
+    my prepend(a:list float,i:int):list float =
+        if i<4: [xs[i]]+a else: a
+    my spread(a:list float,i:int):list float =
+        if i<4: [xs[i],..a] else: a
+    my back(a:list float,i:int):list float =
+        if i<4: [..a,xs[i]] else: a
+    my none a i = if i>600: [xs[i]]+a else: a
+    my prior = [100.5,200.5,300.5]
+    say: (0..<521).fold prior prepend
+    say: (0..<521).fold prior spread
+    say: (0..<521).fold prior back
+    say: (0..<521).fold prior none
+    say prior
+build: (0..<521).map: \i -> i+0.5"#,
+        concat!(
+            "[3.5, 2.5, 1.5, 0.5, 100.5, 200.5, 300.5]\n",
+            "[3.5, 2.5, 1.5, 0.5, 100.5, 200.5, 300.5]\n",
+            "[100.5, 200.5, 300.5, 0.5, 1.5, 2.5, 3.5]\n",
+            "[100.5, 200.5, 300.5]\n[100.5, 200.5, 300.5]\n"
+        ),
+    );
+    assert_eq!(t.reduced, 4 * 521);
+}
+
+#[test]
+fn a_selection_cannot_conflate_its_two_ends_or_discard_an_observation() {
+    let t = check(
+        r#"my xs = (0..<521).map: \i -> i
+my both a i =
+    if i<2: [xs[i]]+a else: if i>518: [..a,xs[i]] else: a
+my read a i = if i<2: [builtin::length a,..a] else: a
+say: (0..<521).fold [17,21] both
+say: (0..<521).fold [17,21] read"#,
+        "[1, 0, 17, 21, 519, 520]\n[3, 2, 17, 21]\n",
+    );
+    assert_eq!(t.reduced, 0);
+}
+
+#[test]
+fn prepending_to_a_selected_list_uses_the_source_order_for_aborts() {
+    let t = check(
+        r#"my xs = (0..<521).map: \i -> i<3
+my step a i = if i<4: [xs[i],..a] else: a
+say: (0..<521).fold [] step"#,
+        "[false, true, true, true]\n",
+    );
+    assert_eq!(t.reduced, 521);
+    let lib = Prelude::standard().unwrap();
+    let src = r#"my xs = (0..<521).map: \i -> i
+my step a i = [xs[i+1],..a]
+say: (0..<524).fold [] step"#;
+    let p = lib.compile_cps_program_at(src.into(), None).unwrap();
+    assert_eq!(
+        p.run(64),
+        Err(RuntimeError::Abort(
+            "index 521 out of bounds for length 521".into()
+        ))
+    );
+}

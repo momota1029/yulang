@@ -222,7 +222,7 @@ impl Engine {
                 }
             }
         }
-        self.flat(&code, &grid, &env, start, out)
+        self.flat(&code, &grid, &env, start, out, bound.prepend)
     }
 }
 
