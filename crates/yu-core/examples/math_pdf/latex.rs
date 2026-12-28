@@ -1011,12 +1011,27 @@ fn push_inline(out: &mut String, s: &Span, next: &[Span], part: &str, index: &In
 }
 
 fn take_text(spans: &mut &[Span], index: &mut Index) -> Tex {
+    take_lines(spans, index, false)
+}
+
+fn take_lines(spans: &mut &[Span], index: &mut Index, centered: bool) -> Tex {
     let mut out = String::new();
     while let Some((first, mut tail)) = spans.split_first() {
-        let Some(part) = inline_run(first, &mut tail, index)? else {
+        if centered && first.kind == "line-break" {
+            // amsart defines \\ for centered lines. \newline would
+            // stretch the right edge and shift the first line left.
+            push_inline(&mut out, first, tail, "\\\\\n", index);
+            if tail
+                .first()
+                .is_some_and(|s| s.kind == "text" && s.text.trim_start().starts_with(['[', '*']))
+            {
+                out.push_str("{}");
+            }
+        } else if let Some(part) = inline_run(first, &mut tail, index)? {
+            push_inline(&mut out, first, tail, &part, index);
+        } else {
             break;
-        };
-        push_inline(&mut out, first, tail, &part, index);
+        }
         *spans = tail;
     }
     Ok(out)
@@ -1671,7 +1686,9 @@ impl Paper {
                     index.class_front = subtitle
                         || native
                             && matches!(part.name, "title" | "author" | "date" | "affiliation");
-                    let text = structured::front_text(&mut spans, index)?;
+                    let centered =
+                        structure.ams.is_some() && matches!(part.family, "title" | "author");
+                    let text = structured::front_text(&mut spans, index, centered)?;
                     index.class_front = false;
                     if let Some(ams) = &mut structure.ams
                         && ams.credit(part, &text)?
@@ -2667,6 +2684,26 @@ mod tests {
         assert!(doc.contains(r"\begin{proposition}[Long title]"), "{doc}");
         assert!(doc.contains("\\leavevmode\\newline\n"), "{doc}");
         assert_eq!(doc.matches(r"\leavevmode").count(), 1, "{doc}");
+    }
+
+    #[test]
+    fn ams_front_matter_keeps_centered_lines_and_bracketed_text() {
+        let doc = export(concat!(
+            "amsart 0 \n\n|11 letter 0 document left\n",
+            "paragraph 1 title\nNotes\n|front\ntext 1 \n\n|Notes\n",
+            "line-break 1 \n\n|\ntext 1 \n\n|[expanded]\n",
+            "paragraph 1 author\n\n|front\ntext 1 \n\n|Alex\n",
+            "line-break 1 \n\n|\ntext 1 \n\n|*Institute\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|First\n",
+            "line-break 1 \n\n|\ntext 1 \n\n|Last\n",
+        ))
+        .unwrap();
+        assert!(
+            doc.contains("\\title[Notes]{Notes\\\\\n  {}[expanded]}"),
+            "{doc}"
+        );
+        assert!(doc.contains("\\author{Alex\\\\\n  {}*Institute}"), "{doc}");
+        assert!(doc.contains("First\\newline\nLast"), "{doc}");
     }
 
     #[test]

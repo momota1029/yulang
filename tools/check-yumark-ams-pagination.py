@@ -368,7 +368,8 @@ def proof_marks(root, file):
 
 
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
-          inline=False, statements=False, rich=False, lists=False, wide=False, literals=False):
+          inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
+          multiline=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -389,6 +390,20 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         tex, yu = wide_alignments(tex, yu, optical, rich)
     if literals:
         tex, yu = literal_conditions(tex, yu)
+    if multiline:
+        # Importers may retain blank lines in a scoped declaration. An
+        # explicit line break in the same role should behave identically.
+        tex = tex.replace(r"\title{Notes on intervals}",
+                          r"\title[Intervals]{Notes on intervals\\A second line}")
+        tex = tex.replace(r"\author{Temi Narita}",
+                          r"\author[Narita]{Temi Narita\\Research Institute}")
+        yu = "use std::mark::print::*\n" + yu.replace(r"\title: Notes on intervals", r"""\title(short="Intervals"):
+    Notes on intervals
+
+    A second line
+""")
+        yu = yu.replace(r"\author: Temi Narita",
+                        r'\author(short="Narita"){Temi Narita\newline()Research Institute}')
     if custom:
         tex = tex.replace(r"\begin{document}", r"""\linespread{1.25}
 \setlength{\normalparindent}{0pt}
@@ -435,6 +450,14 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             expected = 480
         if literals:
             expected = 270
+        if multiline:
+            expected = 100
+            run(root, yulang, "article.yu", "-o", "returned.tex")
+            run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode",
+                "-halt-on-error", "returned.tex")
+            exported = trace["compare"](rows(root / "ref.pdf"), rows(root / "returned.pdf"), .5)
+            if exported["first"] or exported["compared"] < expected:
+                raise SystemExit(f"{optical} pt exported front matter differs: {exported}")
         if summary["first"] or summary["compared"] < expected:
             raise SystemExit(f"{optical} pt comparison failed: {summary}")
         print(f"{optical} pt, {summary['matching']} lines, {summary['compared']} letters "
@@ -482,6 +505,8 @@ if __name__ == "__main__":
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
         for size in range(8, 13):
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 1, multiline=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 173, sections=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:

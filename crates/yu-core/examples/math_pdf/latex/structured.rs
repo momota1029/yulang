@@ -1,5 +1,5 @@
 //! Structures carried by the article writers before any PDF styling.
-use super::{Class, Index, Span, Tex, escape, take_text};
+use super::{Class, Index, Span, Tex, escape, take_lines, take_text};
 use std::{collections::BTreeMap, fmt::Write};
 
 mod styles;
@@ -543,8 +543,8 @@ fn cleveref_names_belong_to_the_counter_even_with_duplicate_captions() {
     )));
 }
 
-pub(super) fn front_text(spans: &mut &[Span], index: &mut Index) -> Tex {
-    let mut text = take_text(spans, index)?;
+pub(super) fn front_text(spans: &mut &[Span], index: &mut Index, centered: bool) -> Tex {
+    let mut text = take_lines(spans, index, centered)?;
     while let [start, rest @ ..] = *spans
         && start.kind == "thanks-start"
     {
@@ -561,7 +561,7 @@ pub(super) fn front_text(spans: &mut &[Span], index: &mut Index) -> Tex {
         }
         *spans = rest;
         write!(text, r"\thanks{{{note}}}").unwrap();
-        text.push_str(&take_text(spans, index)?);
+        text.push_str(&take_lines(spans, index, centered)?);
     }
     Ok(text)
 }
