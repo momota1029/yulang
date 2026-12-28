@@ -105,6 +105,28 @@ our read ()=[ask::get()][key::at()]";
 }
 
 #[test]
+fn pinned_list_elements_select_their_arithmetic_before_the_first_call() {
+    let src = r#"our succ (xs:list int) = xs[0]+1
+our scale (xs:array float) = xs[0]*2
+our sum (xs:list (list rat)) = case xs: [[x,y],..] -> x+y, _ -> 0
+our append (r:{v:list str}) = r.v[0]+"!"
+(succ [4],scale [1.5],sum [[1/2,1/4]],append {v:["ok"],})"#;
+    check(
+        src,
+        &[
+            ("succ", "list int -> int"),
+            ("scale", "array float -> float"),
+            ("sum", "list (list rat) -> rat"),
+            ("append", "{v: list str} -> str"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"(5, 3.0, 3/4, "ok!")"#]
+    );
+}
+
+#[test]
 fn only_a_known_list_requires_an_integer_index_and_bounds_failure_is_fatal() {
     use yu_core::effect::nominal::syntax::script::RunError;
     let src = "our read (xs:list int) i=xs[i]";

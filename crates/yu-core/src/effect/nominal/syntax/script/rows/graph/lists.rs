@@ -758,8 +758,10 @@ impl Graph {
     }
 
     pub fn pin_list(&mut self, id: Id, item: Bound, input: bool) {
-        let center = self.literal(item);
-        self.require(center, item);
+        // A declared scalar element supplies an exact type. Like a
+        // scalar field, it can select its operator before a call.
+        let center = self.port();
+        self.annotate(center, item);
         self.ports[center].list_pin = true;
         self.bind_list(id, center, input);
     }
