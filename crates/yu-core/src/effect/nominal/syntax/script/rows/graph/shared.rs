@@ -16,7 +16,7 @@ pub(super) struct Limit<T> {
 pub(in super::super) struct Captures {
     limits: Vec<Limit<Vec<Atom>>>,
     roots: stored::Slots,
-    literal_centers: Box<[Id]>,
+    captured_centers: Box<[Id]>,
     shapes: Vec<(Id, Shape)>,
     values: Vec<(Id, Ty, Option<Bound>)>,
     tails: Vec<(Id, Option<Grant>, Vec<Atom>)>,
@@ -376,9 +376,13 @@ impl Boundary {
         let centers: PortSet = g
             .lists
             .iter()
-            .filter_map(|(&id, &center)| (g.family(id) == Container::Literal).then_some(center))
+            .filter_map(|(&id, &center)| {
+                (g.family(id) == Container::Literal
+                    || g.declared_record_presence.contains_key(&center))
+                .then_some(center)
+            })
             .collect();
-        let literal_centers = g
+        let captured_centers = g
             .shared
             .values
             .values()
@@ -387,7 +391,7 @@ impl Boundary {
             .collect();
         Box::new(Captures {
             limits,
-            literal_centers,
+            captured_centers,
             roots: g.shared.clone(),
             shapes: ports.shapes,
             repeated,
@@ -422,9 +426,10 @@ impl Captures {
         g.shared
             .demanded
             .extend(self.roots.demanded.iter().copied());
-        // Reopening the same nonempty array twice must preserve its
-        // captured element center. Bare [] still receives fresh slots.
-        for &local in &self.literal_centers {
+        // Reopen the captured element itself. A fresh output port would
+        // keep only its lower bound, losing a declared row's invariant
+        // presence on a list copy. Bare [] still receives fresh slots.
+        for &local in &self.captured_centers {
             instance.lists.insert(local, instance.values[&local]);
         }
         for (&slot, &local) in &self.roots.tails {

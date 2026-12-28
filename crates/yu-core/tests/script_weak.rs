@@ -490,6 +490,19 @@ case ys[0]: {x=0} -> x";
 }
 
 #[test]
+fn inferred_aliases_keep_the_invariant_presence_of_a_list_item() {
+    for a in ["a", "$a"] {
+        let src = format!("my {a}:list {{x:any}}=[{{x:7,}}]\nmy ys = {a}");
+        conflict(&format!("{src}\nmy w:list {{x?:any}}=ys"));
+        conflict(&format!("{src}\nmy w:list {{x:any,y?:int}}=ys"));
+        assert_eq!(
+            run(&format!("{src}\nmy w:list {{x:any}}=ys\nw[0]")),
+            ["{x: 7}"]
+        );
+    }
+}
+
+#[test]
 fn nested_literal_keeps_one_open_element_across_bindings() {
     let src = "my r=[[3,6]]\nmy alias=r\nmy f (x:list (list float))=x\nf alias\nr";
     assert_eq!(run(src), ["[[3.0, 6.0]]", "[[3.0, 6.0]]"]);
