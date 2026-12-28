@@ -1070,6 +1070,33 @@ pub(in super::super) fn layout(
         let part = &points[next];
         let start = points[i].byte;
         let room = if i == 0 { first } else { width };
+        #[cfg(feature = "layout-trace")]
+        if p.article_ink && super::super::layout_trace::enabled() {
+            let a = points[i].end;
+            let b = part.visible;
+            let total = metrics[b - 1].sum - (metrics[a].sum - metrics[a].after);
+            let bp = |v: f64| v * f64::from(scale);
+            // One entry per shaped cluster. A discretionary hyphen
+            // contributes to the width only at the selected boundary.
+            let clusters: Vec<_> = (a..b)
+                .map(|k| {
+                    let m = &metrics[k];
+                    let advance = m.after + if k > a { m.before } else { SpaceBox::default() };
+                    (
+                        g.items[k].text_range.start,
+                        bp(advance.width),
+                        bp(advance.stretch),
+                        bp(advance.shrink),
+                    )
+                })
+                .collect();
+            super::super::layout_trace::record(serde_json::json!({
+                "kind": "break", "start": a, "end": b,
+                "natural": bp(total.width - part.trim), "target": bp(f64::from(room) + correction),
+                "stretch": bp(total.stretch), "shrink": bp(total.shrink),
+                "ratio": ratio, "hyphenated": part.hyphenated, "clusters": clusters,
+            }));
+        }
         let first_fill = fills.partition_point(|&k| k < points[i].end);
         let after = fills.partition_point(|&k| k < points[next].visible);
         if first_fill < after {

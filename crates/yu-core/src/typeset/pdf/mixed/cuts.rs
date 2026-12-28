@@ -220,6 +220,8 @@ pub(super) fn place(
             }
         }
         if !glue.is_empty() {
+            #[cfg(feature = "layout-trace")]
+            glue.trace_breaks(rows, a, b, y, region.bottom);
             let forced = b == n || paragraphs[rows[b].paragraph].composition.starts_page();
             let bottom = region.bottom - insertion(rows, a, &rows[b - 1]);
             glue.fit(&mut rows[a..b], a, bottom - y, forced);

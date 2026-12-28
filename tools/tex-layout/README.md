@@ -10,6 +10,32 @@ python3 -B tools/check-yumark-math-draft.py
 
 最後のコマンドは TeX から変換した原稿と、別に書いた Yumark 原稿を一時ディレクトリで組版し、結果を比較する。PDF が異なる場合は Poppler の `pdftoppm` で比較する。
 
+## AMS の行分割と改ページを照合する
+
+同じ内容で独立に組版できる、信頼できる `amsart` の TeX と Yumark を用意する。
+リポジトリのルートで次を実行する。TeX Live、MuPDF の `mutool`、Yumark 用のフォントが必要となる。
+
+```sh
+cargo build --locked -p yu-core --bin yulang --features syntax,layout-trace
+YUMARK_FONTS=/path/to/fonts python3 tools/tex-layout/ams_trace.py paper.tex paper.yu \
+  --yulang target/debug/yulang --out report.json --check --tolerance 1
+python3 -B tools/tex-layout/test_ams_trace.py
+```
+
+両方を別々の一時ディレクトリにコピーする。TeX は元のディレクトリも入力の探索先に含め、
+シェル実行を無効にして2回組版する。Yumark には原稿の隣にある PDF や対応表を渡さない。
+通常のビルドでは計測処理を取り除く。計測用ビルドでも `YUMARK_TRACE_AMS=1` のときだけ記録する。
+
+出力先には新しいファイルを指定する。`tex.inputs` で読み込んだクラスや TFM の版をハッシュで照合できる。
+`tex.pages` は出力された箱、伸縮する空きと改ページ候補、`native.rows` は描画した行と字形ごとの幅、
+`native.candidates` はページごとの候補を収録する。長い原稿では記録が大きくなる。
+座標は PDF ポイント、`tex.settings` の文字列は TeX が報告した単位のまま扱う。
+
+`summary.first_break` は行末やページの最初の違い、`first` は座標も含む最初の違いを示す。
+`--check` は用紙寸法、ページ数、行の英数字列、同じ行の各文字の開始位置を検査する。
+正規化では大文字小文字を区別せず、句読点、空白、数式記号等を除く。図や罫線の比較は含まない。
+行の対応が崩れたときはその行を位置の分母から外し、`matching` と `lines` の差に計上する。
+
 ## 取り込みと編集
 
 `yumark_canvas --tex-document` は標準入力から JSON を 1 行受け取り、変換結果の `source` と元の範囲を記録した `map` を返す。使い方は [移行の検査](../check-yumark-migration.py) を参照。例えば次の式は、行列のセル、分数の引数、分子内のコンマを別々に保持する。

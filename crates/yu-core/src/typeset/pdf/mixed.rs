@@ -73,6 +73,8 @@ mod deferred;
 mod outline;
 pub use deferred::{Deferred, Labels};
 mod latin;
+#[cfg(feature = "layout-trace")]
+mod layout_trace;
 mod runs;
 mod slides;
 mod spelling;
@@ -198,6 +200,7 @@ pub use crate::typeset::web_address;
 /// The class skip before an AMS block. Explicit paragraph spacing, title
 /// material and the interior of a multi-line formula remain fixed.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "layout-trace", derive(Debug))]
 pub enum ArticleSkip {
     #[default]
     Fixed,
@@ -1043,6 +1046,13 @@ pub fn layout_book_deferred<T: BookTarget>(
         leading,
         gap: (min_gap * 1000.).ceil() as u32,
     };
+    #[cfg(feature = "layout-trace")]
+    if book.style == book::PageStyle::AmsArticle && layout_trace::enabled() {
+        layout_trace::record(serde_json::json!({
+            "kind": "frame", "width": book.width(), "height": book.height(),
+            "top": s.margin_y, "left": s.margin_x, "leading": s.leading, "gap": min_gap,
+        }));
+    }
     let mut destinations = vec![None; paragraphs.len()];
     let mut boxes = deferred::Boxes::default();
     let mut unplaced = Vec::new();
@@ -1455,6 +1465,16 @@ pub fn layout_book_deferred<T: BookTarget>(
                             * geo.scale
                 };
                 let edge = Point::from_xy(origin + row_width as f32 * geo.scale, y);
+                #[cfg(feature = "layout-trace")]
+                if book.style == book::PageStyle::AmsArticle && layout_trace::enabled() {
+                    layout_trace::record(serde_json::json!({
+                        "kind": "row", "page": index + 1, "line": line + 1, "paragraph": row.paragraph,
+                        "start": row.glyphs.start, "end": end, "x": x(row.glyphs.start), "y": y,
+                        "right": x(end), "before": row.before as f64 / 1000.,
+                        "up": row.up as f64 / 1000., "down": row.down as f64 / 1000.,
+                        "display": p.display_math, "locked": row.locked, "attachment": p.bottom_at.is_some(),
+                    }));
+                }
                 if p.slide_format.is_some_and(|v| v.roman())
                     && lines
                         .get(line + 1)

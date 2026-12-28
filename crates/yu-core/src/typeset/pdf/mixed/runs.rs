@@ -628,6 +628,14 @@ pub(super) fn reflow<'a>(
         && (p.block.align == Alignment::Justify
             || p.article_title
             || p.article_skip == super::ArticleSkip::Author);
+    #[cfg(feature = "layout-trace")]
+    if p.article_ink && super::layout_trace::enabled() {
+        super::layout_trace::record(serde_json::json!({
+            "kind": "paragraph", "id": index, "title": p.article_title,
+            "role": format!("{:?}", p.article_skip), "bytes": p.text.len(),
+            "first": first as f32 * geo.scale, "width": text_width as f32 * geo.scale,
+        }));
+    }
     let horizontal = if (area.is_none() || p.slide_format.is_some())
         && marker.is_none()
         && !p.display_math

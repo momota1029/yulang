@@ -121,6 +121,37 @@ impl Skips {
         }
     }
 
+    #[cfg(feature = "layout-trace")]
+    pub(in super::super) fn trace_breaks(
+        &self,
+        rows: &[Row],
+        first: usize,
+        end: usize,
+        top: u64,
+        height: u64,
+    ) {
+        use super::super::layout_trace;
+        if !layout_trace::enabled() {
+            return;
+        }
+        let bp = |n: u64| n as f64 / 1000.;
+        for j in first + 1..=rows.len() {
+            let last = &rows[j - 1];
+            let space = self.range(first, j);
+            let goal = height.saturating_sub(super::insertion(rows, first, last));
+            let total = top + (last.baseline - rows[first].baseline) + last.down;
+            layout_trace::record(serde_json::json!({
+                "kind": "candidate", "first": first, "end": j, "chosen": j == end,
+                "paragraph": last.paragraph, "total": bp(total), "goal": bp(goal),
+                "stretch": bp(space.plus), "shrink": bp(space.minus),
+                "locked": rows.get(j).is_some_and(|r| r.locked),
+            }));
+            if j > end && total > goal + space.minus {
+                break;
+            }
+        }
+    }
+
     pub(in super::super) fn cost(
         &self,
         first: usize,
