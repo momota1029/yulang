@@ -9,7 +9,7 @@ native typesetter, Latin Modern Math and Harano Aji. No runtime TeX or Rust setu
 
 ## Work with LaTeX in 0.3.25
 
-[Get the VSIX for your extension host](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.23).
+[Get the VSIX for your extension host](https://github.com/momota1029/yuami/releases/tag/v0.2.0-preview.24).
 For TeX input, install [Fuzukue 3 preview.14 or later](https://github.com/momota1029/fuzukue/releases/tag/v3.0.0-preview.14)
 on that host as well. The extension finds its bundled `fuzukue-v3-server`
 in the default installation directory. Set `yumark.sync.serverPath` to the
@@ -57,7 +57,7 @@ Replaced originals are kept under `Fuzukue-backups/`.
 
 ### Find the corresponding passage
 
-With a development build of Fuzukue that supports `--tex-sync --positions`,
+With Fuzukue v3 preview.26 or a build that supports `--tex-sync --positions`,
 save and sync the manuscript first. Right-click a word or formula in the
 editor and choose **TeX ↔ Yumark の対応箇所へ移動**. The same command is in the
 Command Palette. It returns to the actual chapter file, including sections

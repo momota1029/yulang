@@ -9,7 +9,7 @@ for synchronization.
 
 ## Install
 
-Download [yulang-yumark-neovim.zip](https://github.com/momota1029/yuami/releases/download/v0.2.0-preview.23/yulang-yumark-neovim.zip).
+Download [yulang-yumark-neovim.zip](https://github.com/momota1029/yuami/releases/download/v0.2.0-preview.24/yulang-yumark-neovim.zip).
 In Neovim, `:echo stdpath('data')` prints the data directory. Unzip into
 `site/pack/yulang/start` under that directory. The resulting path should
 end in `start/yumark.nvim/plugin/yumark.lua`. Restart Neovim and run
@@ -60,7 +60,7 @@ chapter. The chosen master must be in the same workspace and include the chapter
 
 ## Jump to the paired source
 
-With a Fuzukue build that supports `--tex-sync --positions`, place the cursor
+With Fuzukue v3 preview.26 or a build that supports `--tex-sync --positions`, place the cursor
 on a word or math command and run `:YumarkJump`. The command opens the other
 source at the corresponding character or command. In a combined manuscript
 it can take you back to the included chapter. Save and sync both sides
