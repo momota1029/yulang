@@ -1240,15 +1240,15 @@ impl Boundary {
                 && g.variants.get(&center).is_some_and(|(head, _)| {
                     head.owner == Nominal::Symbols || head.list_input_payload()
                 });
-            // Tuple components and the fields of an indexed record
-            // are independent inputs. Retain each identity for reads
-            // and for reconnecting writes to the same field.
+            // Each projected component is an independent input. A
+            // pattern may test an optional field of a required row.
+            // A declared record, on the other hand, fixes the complete
+            // invariant row including its presence and width.
             let input_product = !pos
                 && g.required.contains_key(&center)
                 && !g.provided.contains(&center)
-                && g.products
-                    .get(&center)
-                    .is_some_and(|fields| product::tuple(fields) || self.indexed.contains(&i));
+                && (!g.declared_record_presence.contains_key(&center)
+                    || product::tuple(&g.products[&center]));
             // An inner list still has the polarity of the outer reader.
             let nested_input = !pos && g.lists.contains_key(&center);
             let mut item = self.read(g, center, !(input_variant || input_product || nested_input));
@@ -1328,6 +1328,7 @@ impl Boundary {
                     id: i,
                     enum_parameters: None,
                     retain_field_view,
+                    input: !pos,
                     open: g.open_records.contains(&i),
                     spread: g.spreads.get(&i).filter(|_| pos).map(|s| {
                         Box::new(product::Spread {

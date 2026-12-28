@@ -1323,8 +1323,7 @@ impl Instance<'_> {
                     // but cannot supply untouched alternatives on return.
                     if matches!(&**item, Ty::List(..))
                         || !pos
-                            && matches!(kind, ListHead::Indexed { .. })
-                            && matches!(&**item, Ty::Product(fields, _) if !product::tuple(fields))
+                            && matches!(&**item, Ty::Product(fields, layout) if layout.input && !product::tuple(fields))
                         || pos
                             && matches!(&**item, Ty::Enum(head, _) if head.owner == Nominal::Symbols)
                     {
@@ -1342,7 +1341,7 @@ impl Instance<'_> {
                     let structured_input = !pos
                         && (matches!(&**item, Ty::List(..))
                             || matches!(&**item, Ty::Enum(h, _) if h.list_input_payload())
-                            || matches!(&**item, Ty::Product(fields, _) if product::tuple(fields) || matches!(kind,ListHead::Indexed { .. })));
+                            || matches!(&**item, Ty::Product(fields, layout) if product::tuple(fields) || layout.input));
                     let id = self.open(g, item, !structured_input);
                     // A write can contribute a product directly or through
                     // a second input. Settle the destination's any slots

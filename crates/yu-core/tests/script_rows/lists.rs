@@ -591,6 +591,27 @@ first xs ys";
 }
 
 #[test]
+fn a_record_pattern_in_a_list_reads_the_actual_fields_across_calls() {
+    let src = r#"my first xs = case xs: [{x}] -> x, _ -> 0
+my relay xs = first xs
+my a:list {x:int}=[{x:3,}]
+my $p:list {x:int}=[{x:5,}]
+(first a, relay $p)"#;
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["(3, 5)"]);
+    let typed = src.replace("first xs =", "first(xs:list {x:int}) =");
+    let wider = typed.replace(
+        "a:list {x:int}=[{x:3,}]",
+        "a:list {x:int,y:bool}=[{x:3,y:true}]",
+    );
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(wider.into())
+            .is_err()
+    );
+}
+
+#[test]
 fn a_tuple_in_an_input_list_keeps_its_ports_across_wrapper_functions() {
     let src = r#"our rev (items:list (_,_)) = items.fold []: \s (k,v) -> s + [(v,k)]
 our via xs = rev xs

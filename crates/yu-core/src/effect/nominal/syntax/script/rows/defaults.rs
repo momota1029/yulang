@@ -13,6 +13,9 @@ pub(super) struct Layout {
     // An explicit sequence field is a checked view of the producer, not
     // a request to expose the producer's more specific container head.
     pub retain_field_view: bool,
+    // Reopen an input row as field demands. Optional reads are not
+    // additional producers of possibly absent fields.
+    pub input: bool,
     pub spread: Option<Box<product::Spread<Ty>>>,
     pub open: bool,
 }
