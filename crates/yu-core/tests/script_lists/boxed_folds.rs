@@ -95,6 +95,51 @@ $p.fold []: \acc r -> acc+[r]
 }
 
 #[test]
+fn fresh_list_results_accept_an_any_demand_across_call_boundaries() {
+    let mapped = r#"my id x = x
+my ys:list (list int) = [[1,2],[3]]
+my build() = ys.map id
+my xs:list any = build()
+xs"#;
+    assert_eq!(run(mapped).0, ["[[1, 2], [3]]"]);
+
+    let folded = r#"my ys:list {x?:int} = [{}, {x:3,}, {}]
+my xs:list any = ys.fold []: \a x -> a+[x]
+xs"#;
+    assert_eq!(run(folded).0, ["[{}, {x: 3}, {}]"]);
+
+    let mixed = r#"my id x = x
+my build() = [{k:1,},{k:(1,true),}].map id
+my $xs = build()
+my before:list any = $xs
+&xs[0] = false
+(before,$xs)"#;
+    assert_eq!(
+        run(mixed).0,
+        ["()", "([{k: 1}, {k: (1, true)}], [false, {k: (1, true)}])"]
+    );
+}
+
+#[test]
+fn forwarding_an_established_element_keeps_the_same_invariant_bound() {
+    for body in [
+        "my build():list (list int) = [[1]]",
+        "my build():array (list int) = [[1]]",
+        "my build():list (list int) = [[1]].map id",
+        "my ys:list (list int) = [[1]]\nmy build() = [[2]]+ys",
+        "my ys:list {x:int} = [{x:1,}]\nmy pass (a:list {x:int}) = a\nmy build() = pass ys",
+    ] {
+        for read in [
+            "my z:list any = build()\nz",
+            "my $z = build()\nmy q:list any = $z\n$z",
+        ] {
+            let src = format!("my id x = x\n{body}\n{read}");
+            assert!(compile(&src).is_err(), "{src}");
+        }
+    }
+}
+
+#[test]
 fn a_mapped_any_stays_opaque_beside_a_fixed_writable_sibling() {
     let src = r#"my $p:list any=[1,(2,3)]
 my $ys = $p.map: \r -> (r,7)

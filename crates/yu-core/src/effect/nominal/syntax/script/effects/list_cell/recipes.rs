@@ -108,6 +108,13 @@ impl Driver<'_> {
         }
     }
 
+    // NestedColumns.optional_packet_update. A loop packet owns a
+    // presence bit independently of the registers for its payload.
+    pub(super) fn optional_item_slot(&mut self, payload: Data) -> Data {
+        let flag = self.transfer_cell(Expr::Literal(Value::Bit(false)));
+        Data::optional(Data::Scalar(Base::Bool, Expr::Read(flag + 1)), payload)
+    }
+
     pub(super) fn item_slots(&mut self, shape: &RowShape) -> Option<Data> {
         let blank = || lists::center(&[]);
         Some(match shape {
@@ -128,6 +135,10 @@ impl Driver<'_> {
                         .collect::<Option<_>>()?,
                 ),
             ),
+            RowShape::OptionalField(child) => {
+                let payload = self.item_slots(child)?;
+                self.optional_item_slot(payload)
+            }
             RowShape::List(child) if **child == RowShape::Leaf => {
                 Data::Sequence(self.list_slot(blank()))
             }

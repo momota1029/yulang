@@ -35,6 +35,9 @@ impl Graph {
     }
 
     pub(in super::super) fn set_container(&mut self, id: Id, ty: &Node) {
+        if let Some(&item) = self.lists.get(&id) {
+            self.ports[item].item_origin = ItemOrigin::Declaration;
+        }
         let kind = match identifier(ty).as_deref() {
             Ok("array") => Container::Array,
             Ok("vec") => Container::Vector,

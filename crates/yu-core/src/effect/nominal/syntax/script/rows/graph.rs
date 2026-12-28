@@ -74,6 +74,9 @@ struct Port {
     // Only the original list expression owns construction lower bounds.
     // Reopened lists can have the same container kind.
     literal_center: bool,
+    // A list literal can share an invariant center with a fold seed.
+    // Keep that origin even when the seed represents the whole class.
+    item_origin: ItemOrigin,
     // The top probe can allocate structural fields before the width
     // pass. These carry payload edges only, just like Width::align.
     top_skeleton: bool,

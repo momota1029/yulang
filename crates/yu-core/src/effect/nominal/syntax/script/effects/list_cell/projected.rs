@@ -141,8 +141,7 @@ impl Driver<'_> {
                             };
                             let slot = self.projected_slots(field, array, tables, site)?;
                             let slot = if optional.contains(key) {
-                                let flag = self.transfer_cell(Expr::Literal(Value::Bit(false)));
-                                Data::optional(Data::Scalar(Base::Bool, Expr::Read(flag + 1)), slot)
+                                self.optional_item_slot(slot)
                             } else {
                                 slot
                             };

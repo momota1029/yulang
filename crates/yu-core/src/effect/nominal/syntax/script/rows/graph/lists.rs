@@ -112,7 +112,7 @@ impl ItemCenter {
             }
             // The literal head is an array lower bound. Retain that
             // direction without introducing a new array requirement.
-            Ty::List(_, item, _, ListHead::Known(kind)) if !kind.numeric() => {
+            Ty::List(_, item, _, ListHead::Known(kind, _)) if !kind.numeric() => {
                 Some(Self::List(*kind, Rc::new(Self::read(item, input)?)))
             }
             Ty::Output(vars, b) if vars.is_empty() && *b != Bound::NEVER => Some(Self::Fixed(*b)),
@@ -289,7 +289,16 @@ impl Graph {
     pub(in super::super) fn literal_center(&mut self) -> Id {
         let id = self.port();
         self.ports[id].literal_center = true;
+        self.ports[id].item_origin = ItemOrigin::Construction;
         id
+    }
+
+    pub(in super::super) fn reopen_item(&mut self, id: Id, origin: ItemOrigin, fresh: bool) {
+        let source = &mut self.ports[id].item_origin;
+        *source = (*source).max(origin);
+        if fresh && *source == ItemOrigin::Construction {
+            self.note_branch_join(id);
+        }
     }
 
     pub(super) fn literal_centers(&self) -> PortSet {
@@ -1234,6 +1243,10 @@ impl Centers {
         let mut rows = Vec::new();
         for item in g.lists.values_mut() {
             let root = self.root(*item);
+            if root != *item {
+                g.ports[root].item_origin =
+                    g.ports[root].item_origin.max(g.ports[*item].item_origin);
+            }
             if root != *item && g.declared_record_presence.contains_key(item) {
                 rows.push((*item, root));
             }

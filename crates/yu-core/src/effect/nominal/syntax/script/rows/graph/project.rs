@@ -1319,7 +1319,7 @@ impl Boundary {
                     sources: sources.into_boxed_slice(),
                 }
             } else {
-                ListHead::Known(match g.family(i) {
+                let kind = match g.family(i) {
                     // In [[], xs], [] supplies an array lower bound to
                     // the literal's element. Reopening an indexed write
                     // must not turn the element into an array demand.
@@ -1329,7 +1329,14 @@ impl Boundary {
                         Container::Literal
                     }
                     kind => kind,
-                })
+                };
+                let origin = if upper.is_some() || g.declared_record_presence.contains_key(&center)
+                {
+                    ItemOrigin::Declaration
+                } else {
+                    g.ports[center].item_origin
+                };
+                ListHead::Known(kind, origin)
             };
             Ty::List(center, Box::new(item), upper, kind)
         } else if let Some(fields) = g.products.get(&i) {

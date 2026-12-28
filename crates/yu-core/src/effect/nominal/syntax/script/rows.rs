@@ -412,9 +412,20 @@ impl Requirement {
     }
 }
 
+// §4b.1. A declaration fixes an invariant center even when a
+// literal also contributes. This order is independent of the choice
+// of representative and of the list/array lower bound.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum ItemOrigin {
+    #[default]
+    Unknown,
+    Construction,
+    Declaration,
+}
+
 #[derive(Debug)]
 enum ListHead {
-    Known(Container),
+    Known(Container, ItemOrigin),
     Indexed { site: Id, sources: Box<[Id]> },
 }
 
@@ -1389,13 +1400,12 @@ impl Instance<'_> {
                     if let Some(b) = upper {
                         g.require(id, *b);
                     }
-                    // §4b.1, §6.5. A fresh product literal supplies a lower
-                    // bound. Give the caller a chance to demand an any field
-                    // before its producer fixes that field's product shape.
+                    // §4b.1, §6.5. A constructed item (even a single
+                    // callback result) supplies a lower bound. Settle the
+                    // caller's any demand before joining structural inputs.
                     let id = if pos
-                        && matches!(kind, ListHead::Known(Container::Literal))
-                        && upper.is_none()
-                        && matches!(item.as_ref(), Ty::Product(..))
+                        && matches!(kind, ListHead::Known(_, ItemOrigin::Construction))
+                        && matches!(item.as_ref(), Ty::Product(..) | Ty::List(..))
                     {
                         let center = g.literal_center();
                         g.flow(id, center);
@@ -1423,7 +1433,12 @@ impl Instance<'_> {
                     g.flow(center, required);
                 }
                 match kind {
-                    ListHead::Known(kind) => g.sequence(center, pos, *kind),
+                    ListHead::Known(kind, origin) => {
+                        let fresh = pos
+                            && !matches!(item.as_ref(), Ty::Output(vars, _) if vars.contains(i));
+                        g.reopen_item(center, *origin, fresh);
+                        g.sequence(center, pos, *kind)
+                    }
                     ListHead::Indexed { site, sources } => {
                         let id = *self.indexed.entry(*site).or_insert_with(|| g.port());
                         g.bind_indexed(id, center, pos);
