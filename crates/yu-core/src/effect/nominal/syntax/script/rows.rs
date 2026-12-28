@@ -50,11 +50,13 @@ pub(super) use stored::Store;
 
 pub(super) use graph::{ColumnPlan, PortableColumns};
 
-// Where the solver found any in an invariant list center. Only Item
-// allows arbitrary layouts for the entire element.
+// Which part of the solved list element needs tagged storage.
+// Only Item permits arbitrary values. A finite join must retain its
+// alternatives when the location is opened by a later statement.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum AnyPosition {
     Item,
+    Alternatives(Rc<[ItemCenter]>),
     OptionPayload {
         owner: usize,
         payload: Rc<Self>,
@@ -78,9 +80,26 @@ pub(super) struct AnyPath {
 }
 
 impl AnyPosition {
+    // A computed product already has fixed sibling slots. A write
+    // can add a tagged alternative without widening those slots.
+    pub(super) fn keeps_product_slots(&self, plan: &Self) -> bool {
+        matches!(
+            self,
+            Self::ProductFields {
+                center: Some(_),
+                ..
+            }
+        ) && matches!(plan, Self::ProductFields { paths, .. }
+                if paths.iter().any(|p| matches!(p.position, Self::Alternatives(_))))
+    }
+
+    pub(super) fn whole_item(&self) -> bool {
+        matches!(self, Self::Item | Self::Alternatives(_))
+    }
+
     pub(super) fn closed(&self) -> bool {
         match self {
-            Self::Item => true,
+            Self::Item | Self::Alternatives(_) => true,
             Self::OptionPayload { payload, .. } => payload.closed(),
             Self::ProductFields { center, .. } => center.is_some(),
             Self::ListElement { element, .. } => element.closed(),

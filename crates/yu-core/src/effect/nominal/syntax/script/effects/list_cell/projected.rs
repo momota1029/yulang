@@ -68,7 +68,7 @@ impl Driver<'_> {
         tables: &mut Tables,
         site: &Node,
     ) -> Check<usize> {
-        if *top == AnyPosition::Item
+        if top.whole_item()
             && let Some(table) = tables.any
         {
             return self.copy_closure(table, site);
@@ -84,7 +84,7 @@ impl Driver<'_> {
             },
         );
         self.effects.closures.insert(table, Rc::new([]));
-        if *top == AnyPosition::Item {
+        if top.whole_item() {
             tables.any = Some(table);
             self.prepare_loop_items(table, site)?;
         } else {

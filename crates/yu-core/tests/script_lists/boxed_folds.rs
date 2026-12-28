@@ -270,3 +270,73 @@ f()";
     assert_eq!(run(source).0, ["4"]);
     assert!(compile(&source.replace("n+1", "q.0")).is_err());
 }
+
+#[test]
+fn a_mixed_write_is_a_lower_bound_across_statement_roots() {
+    let src = "my xs=[((1,true),3),(false,4)]
+my $a=xs
+my old = $a
+&a[0]=((2,true),9)
+my n = $a[0].1
+&a[0]=(false,5)
+(old,n,$a)";
+    assert_eq!(
+        run(src).0,
+        [
+            "()",
+            "()",
+            "([((1, true), 3), (false, 4)], 9, [(false, 5), (false, 4)])"
+        ]
+    );
+    assert!(compile(&src.replace("[0].1", "[0].0.0")).is_err());
+}
+
+#[test]
+fn replacing_a_whole_tuple_can_change_arity_without_mutating_a_snapshot() {
+    let src = "my xs=[(1,2)]+[(3,4,5)]
+my $a=xs
+my old = $a
+&a[0]=(3,4,5)
+(old,$a)";
+    assert_eq!(
+        run(src).0,
+        ["()", "([(1, 2), (3, 4, 5)], [(3, 4, 5), (3, 4, 5)])"]
+    );
+}
+
+#[test]
+fn a_copied_finite_union_retains_its_lower_bounds_after_indexed_writes() {
+    let lib = Prelude::standard().unwrap();
+    for copy in ["xs", r"xs.map (\x->x)", r"xs.fold [] (\r v -> r+[v])"] {
+        let prefix = format!(
+            "pub f(b:bool)=
+    my xs=(if b: [(1,2)] else: [])+[(3,4,5)]
+    my $a={copy}
+    my old = $a
+    &a[0]=(3,4,5)
+    "
+        );
+        let src = format!("{prefix}(old,$a)\n(f true,f false)");
+        assert_eq!(
+            run(&src).0,
+            ["(([(1, 2), (3, 4, 5)], [(3, 4, 5), (3, 4, 5)]), ([(3, 4, 5)], [(3, 4, 5)]))"],
+            "{src}"
+        );
+        let (_, types) = lib.inspect_script(src.into()).unwrap();
+        let row = "list ((int, int) | (int, int, int))";
+        assert_eq!(
+            types,
+            [("f".into(), Some(format!("bool -> ({row}, {row})")))],
+            "{copy}"
+        );
+        for read in [
+            "$a[0]+1",
+            "$a[0].2",
+            "my narrow:list (int,int,int) = $a\n    narrow",
+        ] {
+            let src = format!("{prefix}{read}\n(f true,f false)");
+            let err = compile(&src).err().expect(&src);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}

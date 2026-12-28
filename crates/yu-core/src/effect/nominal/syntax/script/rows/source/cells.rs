@@ -192,6 +192,10 @@ impl Source<'_, '_> {
         }
         if let Some(&(slot, kind)) = self.d.stored.cell_items.get(origin) {
             let item = self.g.shared_value(slot);
+            // Across statement roots a write to a weak list supplies
+            // another element. It does not declare the arity of a tuple
+            // (or of a nested component) for every other producer.
+            self.g.reopen_item(item, ItemOrigin::Construction, false);
             // The closed structure owner is part of a column layout.
             // Retain it before resolving a field on an otherwise open
             // element. Scalar lane tags are only construction bounds.

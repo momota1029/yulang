@@ -359,7 +359,9 @@ impl Driver<'_> {
                     }
                 }
             }
-            rows::AnyPosition::Item | rows::AnyPosition::OptionPayload { .. } => {}
+            rows::AnyPosition::Item
+            | rows::AnyPosition::Alternatives(_)
+            | rows::AnyPosition::OptionPayload { .. } => {}
         }
         Ok(value)
     }
@@ -423,7 +425,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         match top {
-            rows::AnyPosition::Item => Ok(value),
+            rows::AnyPosition::Item | rows::AnyPosition::Alternatives(_) => Ok(value),
             rows::AnyPosition::OptionPayload { owner, payload } => {
                 let Data::Choice(slot) = value else {
                     return Err(mismatch(site));
@@ -448,7 +450,7 @@ impl Driver<'_> {
                     Ok(value)
                 })?;
                 for path in paths.iter() {
-                    if path.position != rows::AnyPosition::Item {
+                    if !path.position.whole_item() {
                         self.project_field(&mut row, path, site, |d, v| {
                             d.project_item(v, &path.position, site)
                         })?;

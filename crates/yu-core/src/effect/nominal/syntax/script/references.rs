@@ -505,11 +505,17 @@ impl Driver<'_> {
         let top_list = if annotation.is_some_and(|ty| self.top_list_annotation(ty)) {
             Some(rows::AnyPosition::Item)
         } else {
-            self.decisions
-                .top_lists
-                .get(site)
-                .or_else(|| value.list_position())
-                .cloned()
+            let source = value.list_position();
+            let solved = self.decisions.top_lists.get(site);
+            if annotation.is_none()
+                && source
+                    .zip(solved)
+                    .is_some_and(|(existing, plan)| existing.keeps_product_slots(plan))
+            {
+                source.cloned()
+            } else {
+                solved.or(source).cloned()
+            }
         };
         // An open sibling has no portable type for the next root.
         // Keep its existing column or per-position storage in that case.

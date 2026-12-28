@@ -71,8 +71,9 @@ struct Port {
     // A Div output is a producer even before its dictionary is known.
     dividing: bool,
     list_pin: bool,
-    // An item pattern constrains only its written subpatterns.
-    pattern_list: bool,
+    // A list pattern examines its subpatterns. A replacement supplies
+    // an element. Neither reads every field of the stored element.
+    explicit_item_reads_only: bool,
     // Only the original list expression owns construction lower bounds.
     // Reopened lists can have the same container kind.
     literal_center: bool,
@@ -1270,6 +1271,12 @@ impl Graph {
                 .then_some(center)
             }))
         };
+        let choices = self.unresolved_item_choices(
+            &evidence,
+            writes
+                .iter()
+                .filter_map(|&(center, _, _, old, _)| old.is_none().then_some(center)),
+        );
         for (center, index, rhs, old, module) in writes {
             self.require(index, Bound::scalar(Base::Int));
             // The read/write center is invariant. A plain replacement
@@ -1296,6 +1303,7 @@ impl Graph {
                 self.note_branch_join(item);
             }
             let list = self.indexed_sequence(item);
+            self.ports[list].explicit_item_reads_only = old.is_none();
             self.flow(center, list);
             // A resolved target can check each structural branch now.
             // Do not let an incompatible arm hide behind the other one.
@@ -1311,6 +1319,18 @@ impl Graph {
                 continue;
             }
             let checked = self.in_module(module, |g| g.expected(rhs, item));
+            if old.is_none()
+                && evidence
+                    .lists
+                    .get(&center)
+                    .is_some_and(|id| choices.contains(id))
+                && (evidence.products.contains_key(&rhs)
+                    || evidence.lists.contains_key(&rhs)
+                    || evidence.variants.contains_key(&rhs))
+            {
+                self.structure_bound(item, checked);
+                continue;
+            }
             // A product written to an open receiver is a lower bound.
             // Equating its shape with an unknown input would drop its
             // field types and fix the layout before a caller supplies any.

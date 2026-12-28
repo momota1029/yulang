@@ -343,7 +343,7 @@ impl Driver<'_> {
                 || !self.effects.active.is_empty()
                 || !self.effects.tails.is_empty())
         {
-            if *top == rows::AnyPosition::Item {
+            if top.whole_item() {
                 self.prepare_loop_items(array, site)?;
             } else {
                 self.prepare_projected(array, top, site)?;

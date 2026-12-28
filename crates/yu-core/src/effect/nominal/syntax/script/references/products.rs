@@ -80,7 +80,7 @@ impl Driver<'_> {
                             self.prepare_item_read(i, &payload, site)?;
                         }
                     }
-                    if payload == AnyPosition::Item {
+                    if payload.whole_item() {
                         self.cell_snapshot(value, site)
                     } else {
                         self.project_option(value.clone(), *owner, &payload, site)

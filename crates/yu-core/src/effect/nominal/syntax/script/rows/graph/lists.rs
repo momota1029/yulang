@@ -157,12 +157,6 @@ impl ItemCenter {
     // of selection_types. Keep an independent projection at every list
     // boundary, including those reached through tuple or record fields.
     pub(in super::super::super) fn position(self: &Rc<Self>) -> Option<AnyPosition> {
-        // A union can share the storage of a tagged field in a
-        // product. It does not provide an any contract for a whole
-        // list item. Preserve its alternatives when reopening a copy.
-        if matches!(self.as_ref(), Self::Union(_)) {
-            return None;
-        }
         if !matches!(self.as_ref(), Self::Product(..)) {
             return self.field_position();
         }
@@ -176,7 +170,8 @@ impl ItemCenter {
 
     fn field_position(&self) -> Option<AnyPosition> {
         match self {
-            Self::Any | Self::Union(_) => Some(AnyPosition::Item),
+            Self::Any => Some(AnyPosition::Item),
+            Self::Union(parts) => Some(AnyPosition::Alternatives(parts.clone())),
             Self::Opt(owner, item) => Some(AnyPosition::OptionPayload {
                 owner: *owner,
                 payload: Rc::new(item.position()?),
@@ -304,6 +299,7 @@ impl AnyPosition {
     pub(in super::super::super) fn center(&self) -> Option<ItemCenter> {
         Some(match self {
             Self::Item => ItemCenter::Any,
+            Self::Alternatives(parts) => ItemCenter::Union(parts.clone()),
             Self::OptionPayload { owner, payload } => {
                 ItemCenter::Opt(*owner, Rc::new(payload.center()?))
             }
@@ -317,7 +313,7 @@ impl AnyPosition {
     pub(in super::super) fn bind_item(&self, g: &mut Graph) -> Option<Id> {
         Some(match self {
             Self::Item => ItemCenter::Any.bind(g),
-            Self::OptionPayload { .. } => self.center()?.bind_at(g, true),
+            Self::Alternatives(_) | Self::OptionPayload { .. } => self.center()?.bind_at(g, true),
             Self::ProductFields { center, .. } => center.as_ref()?.bind_at(g, true),
             Self::ListElement { kind, element } => {
                 let inner = element.bind_item(g)?;
@@ -977,7 +973,7 @@ impl Graph {
     // Seeing an unrelated any elsewhere in the file is insufficient.
     pub(in super::super) fn take_top_lists(&mut self) -> Vec<(Node, AnyPosition)> {
         let mut sites = std::mem::take(&mut self.top_lists);
-        if !self.has_top {
+        if !self.has_top && self.product_bounds.is_empty() {
             self.list_constructions.clear();
             return sites;
         }
@@ -987,6 +983,9 @@ impl Graph {
         let mut cells = Vec::new();
         let mut chains = Vec::new();
         for (node, id) in std::mem::take(&mut self.list_constructions) {
+            if !self.has_top && node.kind() != K::IdentifierPattern {
+                continue;
+            }
             // A binding can inherit any from another location. Only the
             // solved type warrants an opaque cell, never a runtime tag.
             if node.kind() == K::IdentifierPattern {
@@ -1005,13 +1004,17 @@ impl Graph {
             let (item, kinds) = self.list_tail(item);
             chains.push((node, item, kinds));
         }
-        let dynamic = self.top_paths_from(
-            cells
-                .iter()
-                .map(|(_, id)| *id)
-                .chain(chains.iter().map(|(_, item, _)| *item)),
-            true,
-        );
+        let dynamic = if self.has_top {
+            self.top_paths_from(
+                cells
+                    .iter()
+                    .map(|(_, id)| *id)
+                    .chain(chains.iter().map(|(_, item, _)| *item)),
+                true,
+            )
+        } else {
+            PortSet::default()
+        };
         for (node, id) in cells {
             if dynamic.contains(&id)
                 && let Some(fields) = self.item_center(id)
@@ -1020,10 +1023,17 @@ impl Graph {
             }
         }
         for (node, item, kinds) in chains {
+            // A mutable copy of an unannotated list needs tags too.
+            // Recover those paths from the solved finite alternatives.
             let mut top = if self.ports[item].top {
                 AnyPosition::Item
             } else if dynamic.contains(&item)
                 && let Some(fields) = self.top_paths(item, &dynamic)
+            {
+                fields
+            } else if node.kind() == K::IdentifierPattern
+                && !self.product_bounds.is_empty()
+                && let Some(fields) = self.item_center(item).and_then(|c| c.position())
             {
                 fields
             } else {
@@ -1263,7 +1273,7 @@ impl Graph {
 
     pub(in super::super) fn pattern_list(&mut self, center: Id) -> Id {
         let id = self.list(center, false);
-        self.ports[id].pattern_list = true;
+        self.ports[id].explicit_item_reads_only = true;
         id
     }
 

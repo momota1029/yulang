@@ -60,6 +60,46 @@ impl Graph {
         receivers
     }
 
+    // The cut and its continuation describe the same open list.
+    // A replacement contributes another alternative at this position.
+    // Pinning its product would force all other rows to have that arity.
+    pub(super) fn unresolved_item_choices(
+        &self,
+        evidence: &Self,
+        receivers: impl Iterator<Item = Id>,
+    ) -> PortSet {
+        let mut choices: PortSet = self
+            .defaults
+            .iter()
+            .filter(|d| d.missing.is_none() && !d.thunk)
+            .map(|d| d.to)
+            .chain(self.product_bounds.keys().copied())
+            .chain(evidence.product_bounds.keys().copied())
+            .collect();
+        if choices.is_empty() {
+            return choices;
+        }
+        // An append can pick another representative. A callback can
+        // also forward the original element to a fresh list center.
+        let mut seen = PortSet::default();
+        for center in receivers {
+            if let Some(&id) = evidence.lists.get(&center)
+                && !choices.contains(&id)
+                && evidence.free_leaf(id)
+                && !evidence.ports[id].annotated
+                && seen.insert(id)
+            {
+                let mut found = false;
+                evidence.receiver_evidence(id, |x| found |= choices.contains(&x));
+                if found {
+                    choices.insert(id);
+                }
+            }
+        }
+        choices.retain(|&id| evidence.free_leaf(id) && !evidence.ports[id].annotated);
+        choices
+    }
+
     // A tuple pattern or projection needs the arity. Give the reader
     // that outer tuple while keeping structural lower bounds on each
     // child separate until the caller supplies its actual element type.
