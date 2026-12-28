@@ -2890,6 +2890,17 @@ pub two_columns(gutter: int, before: int) = panel "columns": xy gutter before
 // in the finished document. Only the print backend consumes it.
 pub struct page_format {width:float,height:float,inner:float,outer:float,top:float,bottom:float,leading:float}
 pub fixed_head text = "fixed " + text
+// Native English style. A second hyphen uses consecutive in place
+// of hyphen. TeX has its own penalties and fitness classes.
+pub struct line_costs {line:int,hyphen:int,consecutive:int}
+pub line_balance({line=100, hyphen=100, consecutive=650}) =
+    line_costs {line,hyphen,consecutive}
+my balance_text(b: line_costs) =
+    if b.line < 0 or b.line > 100000000: builtin::abort "line_balance line outside 0..100000000"
+    if b.hyphen < 0 or b.hyphen > 100000000: builtin::abort "line_balance hyphen outside 0..100000000"
+    if b.consecutive < 0 or b.consecutive > 100000000: builtin::abort "line_balance consecutive outside 0..100000000"
+    if editor_latex or (b.line == 100 and b.hyphen == 100 and b.consecutive == 650): ""
+    else: " balance=" + b.line.show + "," + b.hyphen.show + "," + b.consecutive.show
 // Resolve the two algorithms at the document boundary. Neither
 // switches the document class, its fonts, or the export structure.
 pub struct break_policy {line_breaks:str,page_breaks:str,broken_penalty:int,ragged_bottom:bool,emergency_stretch:float,penalties:str,optical:str}
@@ -2900,7 +2911,7 @@ pub breaking({
     pretolerance=100, tolerance=200, line_penalty=10,
     hyphen_penalty=50, explicit_hyphen_penalty=50, relation_penalty=500,
     binary_penalty=700, adjacent_demerits=10000, double_hyphen_demerits=10000,
-    final_hyphen_demerits=5000, overfull = "auto",
+    final_hyphen_demerits=5000, overfull = "auto", balance=line_balance {},
     ragged_bottom = false, emergency_stretch = 0.0,
     lmodern = false, protrusion = false, expansion = false
 }, layout: str) =
@@ -2929,7 +2940,7 @@ pub breaking({
         else if overfull == "tex" or overfull == "reflow":
             if editor_latex: "" else: " overfull=" + overfull
         else: builtin::abort "overfull must be auto, tex or reflow"
-    my penalties = " penalties=" + club_penalty.show + "," + widow_penalty.show + "," + display_widow_penalty.show + costs + excess
+    my penalties = " penalties=" + club_penalty.show + "," + widow_penalty.show + "," + display_widow_penalty.show + costs + excess + balance_text(balance)
     if emergency_stretch < 0.0 or emergency_stretch > 14400.0: builtin::abort "emergency_stretch outside 0..14400 em"
     my resolve(name: str) =
         if name == "auto": layout
@@ -4720,10 +4731,13 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
             print_job::line "english-article"
             if not (base.paragraph.indent == 12): print_job::line: "layout ams-indent " + base.paragraph.indent.show
             if left: print_job::line "article-part left-tags"
-        if english: print_job::line "language-start en"
+        // A plain English grid article also uses the word dictionary.
+        // Keep the AMS-only title, numbering and margin commands above.
+        my words = english or (flow and kind == "pdf" and line > 0.0 and base.english)
+        if words: print_job::line "language-start en"
         my refs = if flow: math_references doc continuous else: []
         draw_boxes(compose_math(if flow or web: with_counters(article english left beamer doc format_block defaults leading base.size, 0, 0, 1, 1, 1, 1, [], [], [], "", "", "", continuous, 0) else: sheet doc, refs), 0)
-        if english: print_job::line "language-end" else: ()
+        if words: print_job::line "language-end" else: ()
 our article_output_with(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int, continuous: bool, left: bool, ams: str) =
     grid_output kind path manuscript base format_block defaults leading continuous left ams "" 0.0
 our article_output_as(kind: str, path: str, manuscript, base: style, format_block, defaults, leading: int) =

@@ -2,6 +2,7 @@
 //! ligature interior has no glyph boundary and is not offered to the solver.
 mod optimum;
 
+use super::super::book::{BreakAlgorithm, BreakPolicy, LineBalance};
 use super::super::{
     Alignment, Content, Error, Flex, Glue, GlyphId, Glyphs, KrillaGlyph, Paragraph, Shaper,
     spacing, typeset,
@@ -79,6 +80,7 @@ pub(in super::super) fn discretionary_points(
 }
 
 pub(in super::super) struct EnglishLines {
+    balance: LineBalance,
     // One entry per possible line end, including the forced ones.
     ends: Vec<End>,
     justify: bool,
@@ -157,7 +159,7 @@ impl EnglishLines {
         shapers: &[Shaper<'_, '_>],
         em: impl Fn(usize) -> f64,
         base: f64,
-        allow_hyphens: bool,
+        policy: BreakPolicy,
         pieces: &mut Vec<Piece>,
         slots: &mut Vec<Slot>,
         budget: &mut usize,
@@ -169,7 +171,7 @@ impl EnglishLines {
         let points = p
             .english
             .as_ref()
-            .filter(|_| allow_hyphens)
+            .filter(|_| policy.line_settings.hyphen < 10_000)
             .and_then(|s| s.hyphenation.as_ref())
             .map_or_else(Vec::new, |patterns| {
                 discretionary_points(patterns, p, &p.text, g, owners, shapers, &em, *budget)
@@ -263,6 +265,11 @@ impl EnglishLines {
             *pieces = out;
         }
         Ok(Self {
+            balance: if policy.lines == BreakAlgorithm::Yumark {
+                policy.line_settings.balance
+            } else {
+                LineBalance::YUMARK
+            },
             ends,
             justify,
             centered: p.article_ink && p.block.align == Alignment::Center,

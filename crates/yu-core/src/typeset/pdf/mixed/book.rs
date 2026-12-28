@@ -122,7 +122,44 @@ pub enum Overfull {
     Reflow,
 }
 
-/// Costs of the TeX paragraph search, independent of the page builder.
+/// Additive costs in Yumark's English paragraph search. The consecutive
+/// value replaces the ordinary hyphen cost after another divided word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineBalance {
+    pub line: u32,
+    pub hyphen: u32,
+    pub consecutive: u32,
+}
+
+impl LineBalance {
+    pub const YUMARK: Self = Self {
+        line: 100,
+        hyphen: 100,
+        consecutive: 650,
+    };
+
+    pub fn parse(field: &str) -> Result<Self, &'static str> {
+        let mut fields = field.split(',');
+        let mut cost = || {
+            fields
+                .next()
+                .and_then(|v| v.parse::<u32>().ok())
+                .filter(|v| *v <= 100_000_000)
+                .ok_or("invalid line balance")
+        };
+        let balance = Self {
+            line: cost()?,
+            hyphen: cost()?,
+            consecutive: cost()?,
+        };
+        if fields.next().is_some() {
+            return Err("extra line balance setting");
+        }
+        Ok(balance)
+    }
+}
+
+/// Costs of the paragraph searches, independent of the page builder.
 /// The first pass excludes automatic hyphens. A negative pretolerance
 /// skips that pass. A break penalty of 10000 forbids its break.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,6 +175,7 @@ pub struct LineSettings {
     pub double_hyphen: i32,
     pub final_hyphen: i32,
     pub overfull: Overfull,
+    pub balance: LineBalance,
 }
 
 impl Default for LineSettings {
@@ -160,6 +198,7 @@ impl LineSettings {
         double_hyphen: 10_000,
         final_hyphen: 5_000,
         overfull: Overfull::Auto,
+        balance: LineBalance::YUMARK,
     };
 
     pub fn parse(field: &str) -> Result<Self, &'static str> {
@@ -183,6 +222,7 @@ impl LineSettings {
             double_hyphen: read(-100_000_000..=100_000_000)?,
             final_hyphen: read(-100_000_000..=100_000_000)?,
             overfull: Overfull::Auto,
+            balance: LineBalance::YUMARK,
         };
         if fields.next().is_some() {
             return Err("extra line break setting");

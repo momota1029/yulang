@@ -538,12 +538,19 @@ amsart(margin=76.0, SETTINGmanuscript::get())
                 "double_hyphen_demerits=0, adjacent_demerits=0, ", "",
                 "hyphen_penalty=10000, overfull=\"tex\", ",
                 "hyphen_penalty=10000, overfull=\"reflow\", ", "",
+                "line_breaks=\"yumark\", ",
+                "line_breaks=\"yumark\", balance=line_balance(hyphen=0, consecutive=0), ",
+                "line_breaks=\"yumark\", balance=line_balance(hyphen=4000, consecutive=15000), ",
+                "balance=line_balance(hyphen=4000, consecutive=15000), ", "",
             ].iter().enumerate() {
                 let (view, pdf, hits) = render(&mut live, (i+1) as u64, setting);
                 let (fresh, expected, _) = render(&mut open(), 0, setting);
                 assert!(view["view"] == fresh["view"], "view {setting}");
                 assert!(view["selection"] == fresh["selection"], "selection {setting}");
                 assert!(pdf == expected, "pdf {setting}");
+                if setting.starts_with("balance=") {
+                    assert!(view["view"] == original["view"], "native balance changed TeX lines");
+                }
                 if matches!(i, 0 | 1 | 5 | 13 | 14) {
                     assert!(hits > 0, "lost prepared lines for {setting}");
                 }

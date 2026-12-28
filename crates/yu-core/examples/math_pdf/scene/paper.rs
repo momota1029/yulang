@@ -3,8 +3,8 @@
 use yu_core::typeset::pdf::{
     Settings,
     mixed::book::{
-        Book, BreakAlgorithm, BreakPolicy, Folio, Head, LineSettings, Microtype, Overfull,
-        ParagraphPenalties, TextFrame,
+        Book, BreakAlgorithm, BreakPolicy, Folio, Head, LineBalance, LineSettings, Microtype,
+        Overfull, ParagraphPenalties, TextFrame,
     },
 };
 
@@ -118,6 +118,9 @@ pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
                     Some("overfull=reflow") => Overfull::Reflow,
                     _ => return Err("invalid overfull setting"),
                 };
+                if let Some(field) = numbers.next_if(|s| s.starts_with("balance=")) {
+                    settings.balance = LineBalance::parse(&field["balance=".len()..])?;
+                }
                 settings
             },
             microtype: {
@@ -220,7 +223,26 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
     }
     assert_eq!(policy.paragraphs.unwrap().widow, 40);
     assert!(policy.microtype.expansion);
+    let balanced = read(&format!(
+        " breaks yumark tex 10000 false 2 linecosts={line} overfull=tex balance=0,2000,100000000 lmodern"
+    )).unwrap();
+    let settings = balanced.breaks.unwrap().line_settings;
+    assert_eq!(policy.line_settings.balance, LineBalance::YUMARK);
+    assert_eq!(
+        settings.balance,
+        LineBalance {
+            line: 0,
+            hyphen: 2000,
+            consecutive: 100_000_000
+        }
+    );
+    assert_eq!(settings.overfull, Overfull::Tex);
+    assert!(balanced.lmodern);
     for invalid in [
+        " breaks yumark tex 0 false 0 balance=1,2",
+        " breaks yumark tex 0 false 0 balance=1,2,3,4",
+        " breaks yumark tex 0 false 0 balance=1,-1,3",
+        " breaks yumark tex 0 false 0 balance=100000001,2,3",
         " breaks tex tex 10000 false 0 linecosts=1,2,3",
         " breaks tex tex 10000 false 0 overfull=unknown",
         " breaks tex tex 0 false 0 linecosts=-2,200,1,50,40,0,0,0,0,0",

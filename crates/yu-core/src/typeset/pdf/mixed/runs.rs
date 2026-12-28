@@ -762,7 +762,7 @@ pub(super) fn reflow<'a>(
             shapers,
             em,
             base,
-            geo.breaks.line_settings.hyphen < 10_000,
+            geo.breaks,
             &mut pieces,
             &mut slots,
             budget,

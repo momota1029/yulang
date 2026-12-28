@@ -2071,6 +2071,11 @@ fn paragraph_search_options_round_trip_only_the_overrides_in_each_class() {
         let plain = output("");
         assert_eq!(output("overfull=\"reflow\", "), plain);
         assert_eq!(output(&format!("overfull=\"tex\", {settings}")), custom);
+        if matches!(writer.split('(').next(), Some("amsart" | "article")) {
+            let local = "balance=line_balance(line=0, hyphen=800, consecutive=100000000), ";
+            assert_eq!(output(local), plain);
+            assert_eq!(output(&format!("{local}{settings}")), custom);
+        }
         assert!(!custom.contains("linecosts="));
         for cmd in [
             r"\pretolerance=-1",

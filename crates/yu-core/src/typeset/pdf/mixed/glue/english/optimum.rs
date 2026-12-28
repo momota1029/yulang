@@ -85,18 +85,19 @@ impl EnglishLines {
                 if min <= room
                     && let Some(tail) = best[j][usize::from(dash.is_some())]
                 {
-                    let cost = 100 + self.badness(room, natural, shrink, stretch, last.hard);
+                    let cost = u128::from(self.balance.line)
+                        + self.badness(room, natural, shrink, stretch, last.hard);
                     for (prev, cell) in best[i].iter_mut().enumerate() {
                         let penalty = if dash.is_none() {
                             0
                         } else if prev == 0 {
-                            100
+                            self.balance.hyphen
                         } else {
-                            650
+                            self.balance.consecutive
                         };
                         let choice = Choice {
                             detached: tail.detached + usize::from(self.ends[i].keep),
-                            cost: tail.cost + cost + penalty,
+                            cost: tail.cost + cost + u128::from(penalty),
                             lines: tail.lines + 1,
                             next: Reverse(j),
                         };

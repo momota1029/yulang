@@ -28,6 +28,7 @@ fn a_centered_title_balances_both_sides_of_the_final_line() {
         part(4, 900..1200, true),
     ];
     let mut plan = EnglishLines {
+        balance: LineBalance::YUMARK,
         ends: (0..4)
             .map(|_| End {
                 dash: None,
@@ -66,6 +67,7 @@ fn discretionary_width_error_names_the_fragment_that_cannot_fit() {
         })
         .collect();
     let plan = EnglishLines {
+        balance: LineBalance::YUMARK,
         ends,
         justify: true,
         centered: false,
@@ -177,7 +179,7 @@ fn discretionary_lines_keep_leading_stretch_after_a_glyphless_break() {
         &[],
         em,
         1000.,
-        true,
+        BreakPolicy::default(),
         &mut pieces,
         &mut slots,
         &mut 10,
@@ -214,6 +216,7 @@ fn two_perfect_but_hyphenated_lines_lose_to_a_balanced_paragraph() {
         part(6, 2200..2250, true),
     ];
     let mut plan = EnglishLines {
+        balance: LineBalance::YUMARK,
         ends: (1..=6)
             .map(|i| End {
                 dash: (i == 2 || i == 4).then(|| Dash {
@@ -238,9 +241,27 @@ fn two_perfect_but_hyphenated_lines_lose_to_a_balanced_paragraph() {
             .collect::<Vec<_>>()
     };
     assert_eq!(breaks(&plan), [1, 3, 5, 6]);
+    plan.balance.consecutive = 0;
+    assert_eq!(breaks(&plan), [2, 4, 5, 6]);
+    plan.balance = LineBalance::YUMARK;
     // With the second mark gone the first break is attractive again.
     plan.ends[3].dash = None;
     assert_eq!(breaks(&plan), [2, 4, 5, 6]);
+    plan.balance.hyphen = 1000;
+    assert_eq!(breaks(&plan), [1, 3, 5, 6]);
+    // A shorter paragraph can fit in two lines only by paying for
+    // a hyphen. Increasing the line cost makes a third line dearer.
+    let short = [
+        part(1, 0..400, false),
+        part(2, 400..900, false),
+        part(3, 900..1300, false),
+        part(4, 1300..1800, true),
+    ];
+    plan.ends.truncate(4);
+    let count = |p: &EnglishLines| p.wrap(&short, 0, |_| 1000).unwrap().lines.len();
+    assert_eq!(count(&plan), 3);
+    plan.balance.line = 1000;
+    assert_eq!(count(&plan), 2);
 }
 
 #[test]
@@ -252,6 +273,7 @@ fn a_last_line_can_only_shrink_as_far_as_its_spaces_allow() {
         added: 0,
     };
     let plan = EnglishLines {
+        balance: LineBalance::YUMARK,
         ends: [Size::default(), space]
             .into_iter()
             .map(|sum| End {

@@ -742,6 +742,30 @@ write_article manuscript::get()
 }
 
 #[test]
+fn plain_english_grid_uses_its_own_word_breaks_without_ams_roles() {
+    with_book("article-english", |book| {
+        let src = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+article(english=true, balance=line_balance(hyphen=4000, consecutive=12000), manuscript::get())
+...
+
+An interval."#;
+        let commands = print_commands(&book, src);
+        assert!(commands.contains("language-start en\n"));
+        assert!(commands.contains("language-end"));
+        assert!(commands.contains(" balance=100,4000,12000"));
+        assert!(!commands.contains("english-article"));
+        let plain = src.replace(
+            "english=true, balance=line_balance(hyphen=4000, consecutive=12000), ",
+            "",
+        );
+        let commands = print_commands(&book, &plain);
+        assert!(!commands.contains("language-start") && !commands.contains(" balance="));
+    });
+}
+
+#[test]
 fn language_scopes_the_manuscript_and_nested_paragraphs_in_render_order() {
     let src = r#"use std::mark::format::*
 use std::mark::typeset::*
