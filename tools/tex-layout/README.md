@@ -73,6 +73,20 @@ LaTeX 出力では `\linespread`、`\parindent`、`\brokenpenalty`、`\raggedbot
 `\emergencystretch` などで表現する。行とページの探索方法は Yumark 側の設定で、
 書き出したファイルでは TeX エンジンが改行と改ページを決める。
 
+## 引用の注記に数式を書く
+
+`std::mark::bibliography::*` を使う欧文原稿では、注記を引用の内側に置ける。
+`\bib_at("book", "Chapter 3")` は文字列だけの注記に使う。
+分数などを含む注記は次のように書く。
+
+```text
+See \bib_note("book")[Section 3$ frac(1,2) $.20, pp. 143--144].
+```
+
+式を直しても引用先は同じ文献のまま残る。LaTeX に書き出すときは
+`\cite[Section 3$ \frac{1}{2} $.20, pp. 143--144]{book}` のように、
+注記を任意引数に戻す。複数の文献をまとめた引用や未対応の命令を含む注記は別に扱う。
+
 ## AMS の行分割と改ページを照合する
 
 同じ内容で独立に組版できる、信頼できる `amsart` の TeX と Yumark を用意する。

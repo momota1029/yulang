@@ -859,6 +859,28 @@ fn inline_run(
     tail: &mut &[Span],
     index: &mut Index,
 ) -> Result<Option<String>, String> {
+    if first.kind == "citation" && first.family == "citation-note" {
+        let end = tail
+            .iter()
+            .position(|s| matches!(s.family, "citation-note" | "citation-end"))
+            .ok_or("expected end of citation note")?;
+        if tail[end].family != "citation-end" {
+            return Err("nested citation note".into());
+        }
+        let mut body = &tail[..end];
+        index.cite(&first.text);
+        let note = take_text(&mut body, index)?;
+        if !body.is_empty() {
+            return Err("expected inline citation note".into());
+        }
+        *tail = &tail[end + 1..];
+        let note = if note.contains(']') {
+            format!("{{{note}}}")
+        } else {
+            note
+        };
+        return Ok(Some(format!(r"\cite[{note}]{{{}}}", key(&first.text))));
+    }
     // \hyperref[sec:proof]{Lemma \ref*{lem:key} and $x$} has one
     // destination. Keep the unlinked number and the formula inside
     // the original caption. A later ordinary \ref owns its own link.
@@ -2910,6 +2932,14 @@ mod tests {
             "{located}"
         );
         assert_eq!(located.matches(r"\bibitem{x}").count(), 1);
+        let mixed = export(concat!(
+            "citation 1 citation-note\n\n|x\ntext 1 \n\n|Sec. [a] & 3\n",
+            "text 1 citation-end\n\n|]\ntext 1 \n\n|.\n",
+            "catalogue 1 \n\n|\nwork 1 \n\n|x\t[1]\tOne\n"
+        ))
+        .unwrap();
+        assert!(mixed.contains(r"\cite[{Sec. [a] \& 3}]{x}."), "{mixed}");
+        assert!(export("citation 1 citation-note\n\n|x\n").is_err());
         assert!(export("citation 1 \n\n|x\ncatalogue 1 \n\n|\n").is_err());
     }
 

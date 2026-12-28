@@ -1,7 +1,8 @@
-use std::mark::typeset::{*, bib, bib_at, bibliography, bibliography_as, references, bibliography_with, work, entry, read_bib, bib_field}
+use std::mark::typeset::{*, bib, bib_at, bib_note, bibliography, bibliography_as, references, bibliography_with, work, entry, read_bib, bib_field}
 
 pub use bib
 pub use bib_at
+pub use bib_note
 pub use bibliography
 pub use bibliography_as
 pub use references

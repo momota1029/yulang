@@ -43,6 +43,10 @@ pub fn literal(text: &str, site: &Range<usize>) -> Option<Range<usize>> {
         let (prefix, key) = if let Some(args) = command.strip_prefix("\\bib_at(\"") {
             let (name, _) = args.strip_suffix("\")")?.split_once("\", \"")?;
             ("\\bib_at(\"", name)
+        } else if let Some(args) = command.strip_prefix("\\bib_note(\"") {
+            let (name, body) = args.split_once("\")[")?;
+            body.strip_suffix(']')?;
+            ("\\bib_note(\"", name)
         } else {
             (
                 "\\bib(\"",

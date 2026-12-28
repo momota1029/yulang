@@ -218,8 +218,52 @@ See \cite[Thm.~2--3]{abc} and \cite[$x$]{abc}.
         source.contains("\\bib_at(\"abc\", \"Thm.\u{a0}2–3\")"),
         "{source}"
     );
-    assert!(source.contains(r#"\bib("abc") ($ x $)"#), "{source}");
-    assert_eq!(d["map"]["math"]["formulas"].as_array().unwrap().len(), 1);
+    // The optional locator must still be inside the same citation
+    // when this manuscript is exported to a coauthor.
+    assert!(source.contains(r#"\bib_note("abc")[$ x $]"#), "{source}");
+    let formulas = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(formulas.len(), 1);
+    assert_eq!(part(tex, &formulas[0], ""), "$x$");
+    assert_eq!(part(source, &formulas[0], "yu_"), "$ x $");
+    let latex = render_latex(source);
+    assert!(latex.contains(r"\cite[$ x $]{abc}."), "{latex}");
+    assert_eq!(latex.matches(r"\bibitem{abc}").count(), 1);
+}
+
+#[test]
+fn mixed_article_note_preserves_the_citation_and_its_individual_math_sites() {
+    let d = draft(
+        r"\documentclass{amsart}
+\begin{document}
+\section{Test}
+By \cite[Section~3\(\frac12\).20, pp.~143--144]{abc}:
+the same \cite[$x$ and $y$]{abc} applies.
+Also \cite[\unknown{$z$}]{abc}.",
+    );
+    let source = d["source"].as_str().unwrap();
+    assert!(
+        source.contains("\\bib_note(\"abc\")[Section\u{a0}3$ frac(1,2) $.20, pp.\u{a0}143–144];:"),
+        "{source}"
+    );
+    assert!(
+        source.contains(r#"\bib_note("abc")[$ x $ and $ y $]"#),
+        "{source}"
+    );
+    assert!(
+        source.contains(r#"\bib("abc") (\literal("\\unknown{$z$}"))"#),
+        "{source}"
+    );
+    let formulas = d["map"]["math"]["formulas"].as_array().unwrap();
+    assert_eq!(formulas.len(), 4);
+    assert_eq!(part(source, &formulas[0], "yu_"), "$ frac(1,2) $");
+    assert_eq!(part(source, &formulas[3], "yu_"), "$z$");
+    assert_eq!(formulas[3]["reason"], "citation locator");
+    let latex = render_latex(source);
+    assert!(
+        latex.contains(r"\cite[Section~3$ \frac{1}{2} $.20, pp.~143--144]{abc}:"),
+        "{latex}"
+    );
+    assert!(latex.contains(r"\cite[$ x $ and $ y $]{abc}"), "{latex}");
 }
 
 #[test]

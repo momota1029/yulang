@@ -274,9 +274,28 @@ impl Renderer<'_> {
                                     .all(|b| b.is_ascii_alphanumeric() || b".:/_-+".contains(&b))
                         })
                     {
-                        // A plain locator is part of the citation, so it can
-                        // travel with the key through editing and re-export.
-                        // Math and cross-references still need their own spans.
+                        // Keep a formula in the optional argument of a single
+                        // citation. simple_locator stages the complete note
+                        // before adding any formula sites to the map.
+                        if self.english
+                            && !keys.contains(',')
+                            && let Some(extra) =
+                                locator.filter(|s| s.contains('$') || s.contains(r"\("))
+                        {
+                            let start = out.len();
+                            let key = keys.trim();
+                            write!(out, "\\bib_note(\"{key}\")[").unwrap();
+                            if self.simple_locator(out, extra.trim()).is_some() {
+                                self.keys.insert(key.to_owned());
+                                out.push(']');
+                                end_command(out, after);
+                                self.review.insert("bibliography placeholder");
+                                s = after;
+                                continue;
+                            }
+                            out.truncate(start);
+                        }
+                        // A plain locator and key can travel together as strings.
                         let mut locator = locator;
                         if self.english
                             && !keys.contains(',')

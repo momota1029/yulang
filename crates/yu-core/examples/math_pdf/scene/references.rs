@@ -256,6 +256,14 @@ impl<'a> Index<'a> {
             "citation" => {
                 if let Some((key, note)) = value.split_once('\t') {
                     let work = self.work(key)?;
+                    if note.is_empty() {
+                        let mark = work
+                            .text
+                            .strip_prefix('[')
+                            .and_then(|s| s.strip_suffix(']'))
+                            .unwrap_or(work.text);
+                        return Ok((format!("[{mark}, "), work));
+                    }
                     let text = match work.text.strip_suffix(']') {
                         Some(mark) if mark.starts_with('[') => format!("{mark}, {note}]"),
                         _ => format!("{} ({note})", work.text),
