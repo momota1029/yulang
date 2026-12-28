@@ -1,7 +1,7 @@
 //! Only a translation of the current row or a subtraction from a
 //! fixed integer. Resolve captures for this invocation alone.
 use super::super::Arithmetic;
-use super::super::real::{Op, SLOTS};
+use super::super::real::{Op, Plan, SLOTS};
 use super::{V, inputs, traversal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,4 +69,63 @@ impl Offset {
         };
         usize::try_from(translated).ok()
     }
+}
+
+// The checked roots are subscripts whose positions were validated on
+// every row. Offset::derived admits only immutable inputs, the item,
+// integer literals and successful additions/subtractions in their
+// dependencies. Keep every operation with another consumer, including
+// guards, outputs and both sides of joins (ShiftedIndices.checked_only).
+pub(super) fn unused(plan: &Plan, mut checked: u64) -> u64 {
+    const {
+        assert!(SLOTS <= u64::BITS as usize);
+    }
+    if checked == 0 {
+        return 0;
+    }
+    let mut used = plan.outputs.iter().fold(0_u64, |set, &x| set | (1 << x));
+    let mut skip = 0;
+    for &op in plan.ops.iter().rev() {
+        match op {
+            Op::Binary(d, Arithmetic::Add | Arithmetic::Sub, x, y)
+                if checked & !used & (1 << d) != 0 =>
+            {
+                skip |= 1 << d;
+                checked |= (1 << x) | (1 << y);
+            }
+            Op::Binary(_, _, x, y) | Op::DivideInt(_, _, x, y) => used |= (1 << x) | (1 << y),
+            Op::Copy(_, x) | Op::Cast(_, x, _) | Op::Not(_, x) | Op::Unless(x, _) => used |= 1 << x,
+            Op::Jump(_)
+            | Op::Call(_)
+            | Op::Stop
+            | Op::Literal(..)
+            | Op::Integer(..)
+            | Op::Bit(..) => (),
+        }
+    }
+    skip
+}
+
+#[test]
+fn omit_only_the_arithmetic_of_a_validated_subscript() {
+    let mut plan = Plan {
+        ops: Box::new([
+            Op::Integer(2, 1),
+            Op::Binary(3, Arithmetic::Sub, 1, 2),
+            Op::Binary(4, Arithmetic::Sub, 3, 0),
+            Op::Binary(5, Arithmetic::Add, 0, 2),
+        ]),
+        outputs: Box::new([6]),
+        tuple: false,
+    };
+    let subscript = 1 << 4;
+    // Independent arithmetic remains checked, even on a dead arm.
+    assert_eq!(unused(&plan, subscript), (1 << 3) | subscript);
+    plan.outputs[0] = 4;
+    assert_eq!(unused(&plan, subscript), 0);
+    plan.outputs[0] = 3;
+    assert_eq!(unused(&plan, subscript), subscript);
+    plan.outputs[0] = 6;
+    plan.ops[3] = Op::Copy(5, 4);
+    assert_eq!(unused(&plan, subscript), 0);
 }

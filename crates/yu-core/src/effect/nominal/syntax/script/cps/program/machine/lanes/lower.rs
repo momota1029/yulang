@@ -21,12 +21,24 @@ impl Kernel {
         item: Kind,
         row: Option<u32>,
     ) -> Option<Self> {
+        Self::lower_checked(plan, captures, seeds, item, row, 0)
+    }
+
+    pub(super) fn lower_checked(
+        plan: &Guarded,
+        captures: &[Word; real::SLOTS],
+        seeds: &[Kind],
+        item: Kind,
+        row: Option<u32>,
+        skip: u64,
+    ) -> Option<Self> {
         let selecting = seeds.is_empty() && plan.code.tuple;
         let outputs = if selecting { 2 } else { seeds.len().max(1) };
         if seeds.len() > MAX_FIELDS || plan.code.outputs.len() != outputs {
             return None;
         }
         let mut b = Builder {
+            skip,
             names: [None; real::SLOTS],
             nodes: Vec::with_capacity(plan.code.ops.len() + plan.inputs.len() + 2),
             counts: (0, 0),
@@ -98,6 +110,7 @@ impl Kernel {
 }
 
 struct Builder {
+    skip: u64,
     names: [Option<Slot>; real::SLOTS],
     nodes: Vec<Node>,
     counts: (usize, usize),
@@ -205,6 +218,10 @@ impl Builder {
                 Op::Literal(d, bits) => (d, self.push(Kind::Real, Expr::Fixed(bits as i64))?),
                 Op::Bit(d, b) => (d, self.push(Kind::Bit, Expr::Fixed(i64::from(b)))?),
                 Op::Integer(d, n) => (d, self.push(Kind::Int, Expr::Fixed(n))?),
+                Op::Binary(d, ..) if self.skip & (1 << d) != 0 => {
+                    pc += 1;
+                    continue;
+                }
                 Op::Binary(d, op, x, y) => (d, self.binary(op, self.get(x)?, self.get(y)?)?),
                 Op::DivideInt(d, op, x, y) => {
                     let (x, y) = (self.get(x)?, self.get(y)?);

@@ -110,6 +110,7 @@ impl Engine {
         if matches!(grid.cols, Axis::Values(Cow::Owned(_))) {
             budget = budget.checked_sub(len)?;
         }
+        let mut checked = 0u64;
         let mut words = [Word::Unit; real::SLOTS];
         for (input, &v) in bound.plan.inputs.iter().zip(&bound.values) {
             match input.kind {
@@ -124,6 +125,11 @@ impl Engine {
                     }
                     let offset = Offset::resolve(bound, initial.len() as u8, index)?;
                     let (first, xs) = align(v, &grid.cols, offset, len, &mut budget)?;
+                    if let Some(pos) = index
+                        && pos as usize != initial.len()
+                    {
+                        checked |= 1 << pos;
+                    }
                     words[k as usize] = first;
                     grid.columns.push(xs);
                 }
@@ -138,7 +144,8 @@ impl Engine {
             *start.get_mut(i)? = kind.pack(v)?;
             seeds.push(kind);
         }
-        let code = Kernel::lower_fields(&bound.plan, &words, &seeds, item, None)?;
+        let skip = offset::unused(&bound.plan.code, checked);
+        let code = Kernel::lower_checked(&bound.plan, &words, &seeds, item, None, skip)?;
         // A list cast in the step must preserve every earlier item,
         // including any already appended by another arm (PrefixCast).
         if bound

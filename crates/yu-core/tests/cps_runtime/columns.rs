@@ -532,3 +532,22 @@ say: (0..<521).fold 0 step"#,
     );
     assert_eq!(t.reduced, 0);
 }
+
+#[test]
+fn checked_subscripts_are_kept_for_other_consumers() {
+    let n = 521_i64;
+    let expected = (0..n)
+        .map(|i| (n - i) * (n - i + 17) + if i == n - 1 { n + 17 } else { n - i })
+        .sum::<i64>();
+    let t = check(
+        r#"my run n xs =
+    my add s i =
+        my pos = n-i
+        my j = i+1
+        if j>520: s + xs[pos]*pos + xs[j] else: s + xs[pos]*pos + pos
+    say: (0..<n).fold 0 add
+run 521: (0..<522).map: \i -> i+17"#,
+        &format!("{expected}\n"),
+    );
+    assert_eq!(t.reduced, 521);
+}
