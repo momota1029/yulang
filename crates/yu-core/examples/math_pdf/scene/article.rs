@@ -94,6 +94,7 @@ pub(super) struct Article<'a> {
     fonts: Vec<Face<'a>>,
     left_tags: bool,
     title: Option<usize>,
+    summary: Option<usize>,
     short_title: Option<&'a str>,
     short_author: Option<&'a str>,
     authors: Vec<Author<'a>>,
@@ -124,6 +125,7 @@ impl<'a> Article<'a> {
             fonts,
             left_tags: false,
             title: None,
+            summary: None,
             short_title: None,
             short_author: None,
             authors: vec![],
@@ -324,6 +326,7 @@ impl<'a> Article<'a> {
                 short: self.short_author.take(),
             }),
             "abstract" => {
+                self.summary = Some(index);
                 p.article_abstract();
                 p.block.align = Alignment::Justify;
                 p.styled_text(
@@ -347,6 +350,30 @@ impl<'a> Article<'a> {
             _ => return,
         }
         p.keep_next = true;
+    }
+
+    /// amsart encloses the complete list in a vtop, including displays.
+    /// The opening role and the small-caps label only belong to its head.
+    pub fn end_abstract(&mut self, paragraphs: &mut [Paragraph], indent: u32) {
+        let Some(first) = self.summary.take() else {
+            return;
+        };
+        let mut after_display = false;
+        for p in paragraphs.iter_mut().skip(first + 1) {
+            p.continue_abstract();
+            p.line_pitch = std::num::NonZeroU32::new(self.notes_pitch());
+            p.block.align = if p.display_math {
+                Alignment::Center
+            } else {
+                Alignment::Justify
+            };
+            p.block.indent = if after_display || p.display_math {
+                0
+            } else {
+                indent
+            };
+            after_display = p.display_math;
+        }
     }
 
     fn credit(&mut self, index: usize, p: &mut Paragraph) {

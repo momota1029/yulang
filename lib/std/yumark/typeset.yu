@@ -4346,6 +4346,9 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             if not web: print_command: "layout sequence " + field part.target.name
         if kind == "statement-end" and part.target.family == "paragraph-start":
             &after_display = false
+        if kind == "statement-end" and part.target.family == "abstract-end" and english and print_article:
+            print_job::line: "article-part end-abstract " + part.font.paragraph.indent.show
+            &after_display = false
         if kind == "statement-end" and part.target.family == "" and english and print_article:
             &after_display = false
             &after = maximum $after (if part.content == "proof": 6 else: scaled leading 500)

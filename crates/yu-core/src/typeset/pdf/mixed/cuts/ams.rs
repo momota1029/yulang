@@ -16,9 +16,8 @@ fn front_matter(row: &mut Row, p: &Paragraph, prev: &Paragraph, depth: u64, lead
     let advance = match p.article_skip {
         ArticleSkip::Author => tex_pitch(30_000),
         ArticleSkip::Abstract => tex_pitch(20_000) + topsep(notes(p)) + row.up,
-        _ if prev.article_skip == ArticleSkip::Abstract => {
-            tex_pitch(34_000) + topsep(notes(prev)) + depth
-        }
+        _ if p.article_summary => 0,
+        _ if prev.article_summary => tex_pitch(34_000) + topsep(notes(prev)) + depth,
         _ if prev.article_title || prev.article_skip == ArticleSkip::Author => {
             // Without an abstract, the last trivlist leaves its stretchable
             // half-medskip in the page. With one, \@maketitle removes that
@@ -119,6 +118,7 @@ impl Skips {
                     }
                     ArticleSkip::Theorem if before == half.max(rounded) => theorem,
                     ArticleSkip::Proof if before == 6_000.max(rounded) => proof,
+                    _ if display != 0 && p.article_summary => (before, 0, 0),
                     _ if display != 0 => (before, display * medium, 0),
                     ArticleSkip::Fixed if before == rounded => outgoing,
                     ArticleSkip::Fixed

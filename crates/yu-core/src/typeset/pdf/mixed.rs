@@ -242,6 +242,8 @@ pub struct Paragraph {
     pub article_ink: bool,
     pub lmodern: bool,
     pub article_skip: ArticleSkip,
+    /// Includes all paragraphs and displays of the boxed AMS abstract.
+    article_summary: bool,
     /// Outgoing skip of a theorem or proof that may span several
     /// paragraphs. Its flexibility survives an equal incoming skip.
     pub article_after: ArticleSkip,
@@ -388,7 +390,14 @@ impl Paragraph {
     /// fractional PDF measure when the compositor chooses line endings.
     pub fn article_abstract(&mut self) {
         self.article_skip = ArticleSkip::Abstract;
+        self.continue_abstract();
+    }
+
+    pub fn continue_abstract(&mut self) {
+        self.article_summary = true;
         self.composition.side = Some(36. * 72. / 72.27);
+        self.keep_whole = true;
+        self.keep_next = true;
     }
 
     /// Group first-page credit lines under the AMS footnote rule.

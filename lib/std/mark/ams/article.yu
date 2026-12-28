@@ -92,7 +92,14 @@ pub abstract(d: _ -> [typography] _) =
     if editor_latex:
         my tag what = span {font:standard,kind:what,content:"",target:cite "" ""}
         rows {items:[tag "abstract-start"] + fragment(d).items + [tag "abstract-end"],}
-    else: article_summary "abstract" d (notes_size current().size) 0
+    else:
+        my summary = article_summary "abstract" d (notes_size current().size) 0
+        if print_flow:
+            // The class list spans all paragraphs and display equations.
+            // Keep an explicit end even when the last block is a formula.
+            my end = span {font:current(),kind:"statement-end",content:"",target:cite "abstract-end" ""}
+            rows {items:summary.items + [end],}
+        else: summary
 // Keep the source next to the title. In the printed article these four
 // blocks share the first-page footnote area. Contact details follow the text.
 my credit role (d: _ -> [typography] _) =

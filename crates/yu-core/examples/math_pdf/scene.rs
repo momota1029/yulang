@@ -472,6 +472,13 @@ impl Scene {
                             .filter(|_| open)
                             .ok_or_else(|| fail("run-in heading outside paragraph"))?,
                     );
+                } else if let Some(spec) = role.strip_prefix("end-abstract ") {
+                    let indent = spec
+                        .parse()
+                        .ok()
+                        .filter(|&n| n <= 120)
+                        .ok_or_else(|| fail("invalid abstract indent"))?;
+                    class.end_abstract(&mut paragraphs, indent);
                 } else if role == "work-gap" {
                     class.work_gap(
                         paragraphs

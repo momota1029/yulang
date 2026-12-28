@@ -386,7 +386,6 @@ fn display_skips(
     body: usize,
     leading: NonZeroU32,
 ) -> Vec<u8> {
-    let medium = u64::from(leading.get()) * 7 / 20;
     let mut below = 0;
     // Count the skips at each boundary. In amsart the short skips
     // have different natural lengths but the same stretch as a full
@@ -398,6 +397,13 @@ fn display_skips(
             below = 0;
             continue;
         }
+        // The abstract box uses the display skips and jot of \Small.
+        let leading = if p.article_summary {
+            p.line_pitch.unwrap_or(leading)
+        } else {
+            leading
+        };
+        let medium = u64::from(leading.get()) * 7 / 20;
         let start = ranges[i].start;
         let after_display = i > 0 && paragraphs[i - 1].display_math;
         let continued = after_display && p.article_skip == super::ArticleSkip::AlignmentRow;
@@ -420,7 +426,7 @@ fn display_skips(
             super::ArticleSkip::Alignment | super::ArticleSkip::AlignmentRow
         ) && !p.left_label
             && i > 0
-            && !paragraphs[i - 1].keep_next
+            && (!paragraphs[i - 1].keep_next || p.article_summary)
             && rows[start - 1].table.is_none()
             && (after_display || shaped[i - 1].edges[1] + 2. <= shaped[i].edges[0]);
         if continued {
@@ -448,7 +454,10 @@ fn display_skips(
         } else {
             medium
         };
-        if i + 1 < body && !paragraphs[i + 1].display_math {
+        if i + 1 < body
+            && !paragraphs[i + 1].display_math
+            && (!p.article_summary || paragraphs[i + 1].article_summary)
+        {
             let after = &mut rows[ranges[i + 1].start];
             if below != 0 && after.before <= below {
                 after.before = below;

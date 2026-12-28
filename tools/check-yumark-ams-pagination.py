@@ -144,6 +144,40 @@ def manual_list(tex, yu, explicit):
     return tex + "\\end{thebibliography}\n", yu
 
 
+def abstract_math(tex, yu, variant):
+    raw = r"We study an affine section of the cone. The induced metric $d$ satisfies"
+    body = "where the first term records the change in direction. This representation also controls convergence along rays and separates the two components."
+    display = r"d(x,y)=D(x,y)+\frac{1}{2}|\log(1-x^2)-\log(1-y^2)|,"
+    formula = 'd(x,y)=D(x,y)+frac(1,2)|op("log")(1-x^2)-op("log")(1-y^2)|,'
+    if variant == "short":
+        raw, display, formula = "We have", "x^2=y^2,", "x^2=y^2,"
+    if variant == "end":
+        body = ""
+    if variant == "wide":
+        tex = tex.replace(r"\begin{document}", r"""\setlength{\normalparindent}{19pt}
+\setlength{\parindent}{\normalparindent}
+\begin{document}""")
+        yu = yu.replace("amsart(", "amsart(indent=19, ")
+        raw += " the triangle inequality."
+        display = formula = ""
+    left, right = raw, raw.replace("$d$", "$ d $")
+    if display:
+        left += "\n\\[\n" + display + "\n\\]\n"
+        right += "\n\n    $$ " + formula + " $$\n\n    "
+    else:
+        left += "\n\n"
+        right += "\n\n    "
+    left += body
+    right += body
+    tex = tex.replace("We describe a map between two intervals.",left)
+    yu = yu.replace("abstract: We describe a map between two intervals.","abstract:\n    "+right)
+    for _ in range(2):
+        para = "The lines after the abstract use the full measure of the article. Their placement should be independent of the number of paragraphs in the summary.\n\n"
+        tex +=para
+        yu +=para
+    return tex,yu
+
+
 def line_costs(tex, yu, option):
     tex_option, yu_option = {
         "off": ("", ""),
@@ -594,7 +628,7 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
           inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
           multiline=False, quoted=False, authors=False, spacing=None, lmodern=False,
           no_abstract=False, extensions=False, runin=False, manual=False, relations=False,
-          paragraph=None):
+          paragraph=None, abstract=None):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -619,6 +653,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         tex, yu = definition_signs(tex, yu, lmodern)
     if paragraph:
         tex, yu = line_costs(tex, yu, paragraph)
+    if abstract:
+        tex, yu = abstract_math(tex, yu, abstract)
     if runin:
         tex, yu = runin_sections(tex, yu)
     if manual:
@@ -704,8 +740,10 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             expected = 3500
         if extensions:
             expected = 190
-        if multiline or quoted or authors or spacing or runin or manual or relations or paragraph:
-            if paragraph:
+        if multiline or quoted or authors or spacing or runin or manual or relations or paragraph or abstract:
+            if abstract:
+                expected = 350
+            elif paragraph:
                 expected = 2050
             elif relations:
                 expected = 820
@@ -783,6 +821,9 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
+        for mode in ("long", "short", "wide", "end"):
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, abstract=mode, optical=10)
         # The negative penalty splits INTERVALS between R and V. The
         # TeX width of that kern pair changes when the dash is selected.
         for mode in ("sloppy", "initial", "adjacent", "negative", "hyphen", "literal"):

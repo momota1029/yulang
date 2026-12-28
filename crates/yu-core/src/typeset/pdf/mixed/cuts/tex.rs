@@ -32,7 +32,7 @@ fn penalty(rows: &[Row], ps: &[Paragraph], first: usize, end: usize, ams: bool) 
         // penalties. Reject an isolated middle line and keep the AMS
         // abstract together as a single vtop.
         if end == first + 1 && first > 0 && rows[first - 1].paragraph == last.paragraph
-            || ams && p.article_skip == ArticleSkip::Abstract
+            || ams && p.article_summary
         {
             return None;
         }

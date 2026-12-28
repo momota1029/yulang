@@ -1011,9 +1011,9 @@ pub(super) fn reflow<'a>(
             down,
             baseline,
             area: band.map(|b| (b.left, b.units)),
-            // A list's local font selection also sets the distance
-            // from the preceding baseline to its first line.
-            pitch: if line_no > 0 || p.composition.local_first_pitch() {
+            // Lists and the AMS abstract keep their local baseline
+            // distance at the start of each paragraph and display.
+            pitch: if line_no > 0 || p.composition.local_first_pitch() || p.article_summary {
                 p.line_pitch
             } else {
                 None
