@@ -10,6 +10,20 @@ python3 -B tools/check-yumark-math-draft.py
 
 最後のコマンドは TeX から変換した原稿と、別に書いた Yumark 原稿を一時ディレクトリで組版し、結果を比較する。PDF が異なる場合は Poppler の `pdftoppm` で比較する。
 
+## 同じ原稿から PDF と LaTeX を書き出す
+
+`syntax,pdf` を有効にした CLI で、記事の書き出し先を `.tex` にすると、エディターと同じ
+LaTeX 出力を利用できる。文書の冒頭で `amsart` や `article` を呼んでいる原稿をそのまま使う。
+取り込み元の TeX は別に保管し、出力には別名を指定する。
+
+```sh
+yuami paper.yu -o paper.pdf
+yuami paper.yu -o for-coauthors.tex
+```
+
+TeX 出力には PDF 用のフォントを必要としない。元のプログラムに出力処理がなければファイルは作られない。
+LaTeX に対応していない描画処理だけを呼び出した場合はエラーになる。
+
 ## AMS の行分割と改ページを照合する
 
 同じ内容で独立に組版できる、信頼できる `amsart` の TeX と Yumark を用意する。

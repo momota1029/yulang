@@ -583,9 +583,24 @@ fn invoke(
             };
             let destination = output.clone().unwrap_or_else(|| source.with_extension("pdf").display().to_string());
             #[cfg(feature = "pdf")]
-            let renderer = pdf::Renderer::load(strings, &text);
+            let latex = Path::new(&destination).extension().is_some_and(|s| s.eq_ignore_ascii_case("tex"));
             #[cfg(feature = "pdf")]
-            let options = renderer.as_ref().map(|r| r.options.as_slice()).map_err(String::as_str);
+            let renderer = if latex {
+                // An explicit TeX destination uses the same structured
+                // writer as the editor and does not require PDF fonts.
+                // Never put PDF bytes under the name of a TeX source.
+                Err("the selected writer does not support LaTeX output".to_string())
+            } else {
+                pdf::Renderer::load(strings, &text)
+            };
+            #[cfg(feature = "pdf")]
+            let latex_options = ["--latex".to_owned()];
+            #[cfg(feature = "pdf")]
+            let options = if latex {
+                Ok(latex_options.as_slice())
+            } else {
+                renderer.as_ref().map(|r| r.options.as_slice()).map_err(String::as_str)
+            };
             #[cfg(not(feature = "pdf"))]
             let options = {
                 let _ = strings;

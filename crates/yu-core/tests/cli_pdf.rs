@@ -42,6 +42,36 @@ const PREAMBLE: &str =
     "use std::mark::format::*\nuse std::mark::typeset::*\nuse std::mark::article::*\n";
 const BODY: &str = "\n\n...\n\n式$x$の値。\n";
 
+#[cfg(feature = "pdf")]
+#[test]
+fn a_tex_destination_selects_structured_export_without_pdf_fonts() {
+    let book = Book::new("tex-output");
+    book.source(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(manuscript::get())
+
+...
+
+\title: A short note
+
+# Introduction
+
+The equation is $x=1$.
+"#,
+    );
+    let mut run = book.cli();
+    run.env("YUMARK_FONTS", book.0.join("missing"))
+        .args(["src/main.yu", "-o", "a note.TeX"]);
+    assert_eq!(stdout(run.output().unwrap()), "");
+    let tex = fs::read_to_string(book.0.join("a note.TeX")).unwrap();
+    assert!(tex.contains(r"\documentclass{amsart}"), "{tex}");
+    assert!(tex.contains(r"\section{Introduction}"), "{tex}");
+    assert!(tex.contains(r"\end{document}"), "{tex}");
+    assert!(!book.0.join("src/main.pdf").exists());
+}
+
 #[test]
 fn ordinary_files_ignore_the_proposal_and_keep_program_arguments() {
     let book = Book::new("ordinary");
