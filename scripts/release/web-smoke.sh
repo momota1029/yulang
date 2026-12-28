@@ -18,7 +18,7 @@ cp -R "$examples/paper" "$work/article"
 cd "$work"
 unset YULANG_ROOT WIZER MATH_PDF YUMARK_WEB_RUNTIME YUMARK_PAPER_RUNTIME
 export YULANG_CACHE=off
-PATH="$work/no-tools" "$bin" --help | grep -F 'yulang web' >/dev/null
+PATH="$work/no-tools" "$bin" --help | grep -F 'yuami web' >/dev/null
 # A bare copy must not run a different version from the search path.
 cp "$bin" "solo$ext"
 if PATH="$bin_dir" "$work/solo$ext" web --help >lookup.log 2>&1; then

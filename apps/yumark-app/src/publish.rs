@@ -59,12 +59,12 @@ pub(super) fn run(is_paper: bool, args: impl Iterator<Item = OsString>) -> Resul
     let mut args = args.peekable();
     let usage = if is_paper {
         concat!(
-            "usage: yulang paper [--external-js] [--strip-source] [--lazy-data] ARTICLE.yu [[-o] OUTPUT.html]\n",
-            "       yulang paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [-o] OUTPUT.html CHOICE ...\n",
-            "       yulang paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] OUTPUT.html]",
+            "usage: yuami paper [--external-js] [--strip-source] [--lazy-data] ARTICLE.yu [[-o] OUTPUT.html]\n",
+            "       yuami paper [--external-js] [--strip-source] [--slider INITIAL] ARTICLE.yu [-o] OUTPUT.html CHOICE ...\n",
+            "       yuami paper [--standalone | --external-js] [--strip-source] --input [LABEL=]NAME ... [--preset VALUES ...] ARTICLE.yu [[-o] OUTPUT.html]",
         )
     } else {
-        "usage: yulang web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] OUTPUT.html]"
+        "usage: yuami web [--standalone | [--external-js] [--precompute]] APP.yu [[-o] OUTPUT.html]"
     };
     if args.next_if(|s| s == "--help" || s == "-h").is_some() {
         ensure!(args.next().is_none(), usage);

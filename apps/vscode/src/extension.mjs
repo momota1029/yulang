@@ -37,11 +37,11 @@ export function activate(context) {
             return {...defaults, ...config};
         }
     }));
-    client = new LanguageClient(language, "Yulang", {command:executable(dir,"yulang-lsp")}, {
+    client = new LanguageClient(language, "Yuami", {command:executable(dir,"yuami-lsp")}, {
         initializationOptions:{manuscriptSync:false},
         documentSelector:[{language,scheme:"file"}, {scheme:"file",pattern:"**/*.bib"}],
     });
-    client.start().catch(e => vscode.window.showErrorMessage("Yulang LSP: " + e.message));
+    client.start().catch(e => vscode.window.showErrorMessage("Yuami LSP: " + e.message));
 }
 
 export async function deactivate() {

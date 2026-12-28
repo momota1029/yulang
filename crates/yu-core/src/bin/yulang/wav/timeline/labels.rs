@@ -17,7 +17,7 @@ impl Labels {
         if let Some(nonempty) = &mut self.block_has_effect {
             match name {
                 "pulse" | "shake" | "burst" | "ripple" | "hop" | "pop" => *nonempty = true,
-                "hit_sound" => return Err("external audio and speech require yulang movie".into()),
+                "hit_sound" => return Err("external audio and speech require yuami movie".into()),
                 "end_mark" if args.is_empty() && *nonempty => self.block_has_effect = None,
                 "end_mark" if !*nonempty => return Err("on or hits needs a hit effect".into()),
                 _ => return Err("expected a hit effect or end_mark inside on or hits".into()),
@@ -220,7 +220,7 @@ mod tests {
         assert!(
             apply(&mut labels, json!(["hit_sound", "tap.wav", 60]))
                 .unwrap_err()
-                .contains("yulang movie")
+                .contains("yuami movie")
         );
         apply(&mut labels, json!(["shake", 10])).unwrap();
         assert!(

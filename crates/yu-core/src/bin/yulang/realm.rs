@@ -4,7 +4,7 @@ use yu_core::effect::nominal::syntax::realm::{Lock, install, pack};
 
 pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
     let usage =
-        "usage: yulang realm install PATH [--version VERSION] | yulang realm pack PATH --out DIR";
+        "usage: yuami realm install PATH [--version VERSION] | yuami realm pack PATH --out DIR";
     let [_, op, dir, rest @ ..] = args else {
         return Err(usage.into());
     };

@@ -15,7 +15,7 @@ def build(output: Path):
         for file in (PLUGIN / directory).rglob("*" + suffix):
             assert file.is_file() and not file.is_symlink()
             names[file.relative_to(PLUGIN).as_posix()] = file
-    required = {"lua/yumark/init.lua", "plugin/yumark.lua", "lsp/yulang.lua", "doc/yumark.txt"}
+    required = {"lua/yumark/init.lua", "plugin/yumark.lua", "lsp/yulang.lua", "lsp/yuami.lua", "doc/yumark.txt"}
     if not required <= names.keys():
         raise SystemExit(f"Missing Neovim sources: {required - names.keys()}")
     output.parent.mkdir(parents=True, exist_ok=True)

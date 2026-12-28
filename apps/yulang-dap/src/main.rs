@@ -1,5 +1,5 @@
-//! Single launch per stdio connection. Wait for configuration before
-//! entering the VM so even the first initializer can have a breakpoint.
+// Single launch per stdio connection. Wait for configuration before
+// entering the VM so even the first initializer can have a breakpoint.
 mod inspect;
 mod session;
 mod source;
@@ -13,7 +13,7 @@ use wire::Connection;
 
 fn main() -> io::Result<()> {
     std::thread::Builder::new()
-        .name("yulang-dap".into())
+        .name("yuami-dap".into())
         .stack_size(32 * 1024 * 1024)
         .spawn(serve)?
         .join()
@@ -28,7 +28,7 @@ fn serve() -> io::Result<()> {
         match command(&request) {
             "initialize" if init.is_none() => {
                 if args["pathFormat"] == "uri" {
-                    wire.reply(&request, Err("Yulang requires native file paths".into()))?;
+                    wire.reply(&request, Err("Yuami requires native file paths".into()))?;
                     continue;
                 }
                 init = Some(args.clone());

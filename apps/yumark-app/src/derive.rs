@@ -85,7 +85,7 @@ impl Source {
             .or_else(|| map(&err.range));
         match position {
             Some(pos) => declaration::at(original, pos, &reason),
-            None => format!("generated Yulang · {reason}"),
+            None => format!("generated Yuami · {reason}"),
         }
     }
 }

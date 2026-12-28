@@ -141,6 +141,6 @@ my chart(dial:bool, title:str, colors:list rgb, parts:list score) =
                 for p in levels e:
                     my mid = y i p
                     fill c: rect(pt(x(e.start)+space,mid-half),pt(x(e.stop)-space,mid+half))
-        text_at(align="start",ink=gray,size=1310,pt(4160,30200),"Yulang   /   Yumark")
+        text_at(align="start",ink=gray,size=1310,pt(4160,30200),"Yuami   /   Yumark")
         text_at(align="end",ink=ivory,size=1550,pt(57800,30100),"%{n} 声   /   %{total} マス")
     score_view {art,guide}

@@ -4,7 +4,7 @@ role McpInput 'a:
     our a.mcp_values: () -> str
 
 mod mcp:
-    // Transport arguments are data, never Yulang source. The app host supplies
+    // Transport arguments are data, never Yuami source. The app host supplies
     // the operation name, its arity, the arguments and the last accepted state.
     pub integer(s: str) = case s.to_int:
         just n -> n

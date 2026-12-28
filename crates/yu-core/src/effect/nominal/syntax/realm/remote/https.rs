@@ -122,7 +122,7 @@ impl Resolver for Addresses {
         let addresses = DefaultResolver::default().resolve(uri, config, timeout)?;
         if !self.allows(uri) && addresses.iter().any(|addr| !public(addr.ip())) {
             return Err(io::Error::new(io::ErrorKind::PermissionDenied,
-                "non-public address blocked; authorize this host and port with YULANG_PRIVATE_HOSTS").into());
+                "non-public address blocked; authorize this host and port with YUAMI_PRIVATE_HOSTS").into());
         }
         Ok(addresses)
     }

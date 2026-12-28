@@ -13,7 +13,7 @@ use std::{
 };
 use synth::RATE;
 
-pub(super) const HELP: &str = "usage: yulang wav FILE [-o PATH.wav] [-- ARG...]
+pub(super) const HELP: &str = "usage: yuami wav FILE [-o PATH.wav] [-- ARG...]
 Render write_audio or an instrumental write_movie to stereo 48 kHz PCM16.
 The default output is FILE with its extension replaced by .wav.";
 

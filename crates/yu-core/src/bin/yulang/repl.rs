@@ -21,7 +21,7 @@ pub(super) fn command(args: &[String]) -> Result<ExitCode, String> {
     let mut editor = if interactive {
         let config = Config::builder().auto_add_history(true).build();
         let editor = DefaultEditor::with_config(config).map_err(|e| e.to_string())?;
-        output("Yulang REPL  ·  :help for commands  ·  :quit to exit\n")?;
+        output("Yuami REPL  ·  :help for commands  ·  :quit to exit\n")?;
         Some(editor)
     } else {
         None
@@ -125,7 +125,7 @@ fn output(text: &str) -> Result<(), String> {
         .map_err(|e| format!("stdout: {e}"))
 }
 
-const USAGE: &str = "usage: yulang repl [--depth N]";
+const USAGE: &str = "usage: yuami repl [--depth N]";
 const HELP: &str = "\
 Enter a definition or expression. Try `my twice x = x + x`, then `twice 21`.
 Start with { and enter the matching } to run a block with local definitions.

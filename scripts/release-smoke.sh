@@ -5,7 +5,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-archive="${1:?usage: scripts/release-smoke.sh dist/yulang-<target>.<tar.gz|zip>}"
+archive="${1:?usage: scripts/release-smoke.sh dist/yuami-<target>.<tar.gz|zip>}"
 [[ -f "$archive" ]] || { echo "release smoke: archive not found: $archive" >&2; exit 1; }
 
 python_bin="$(command -v python3 || command -v python || true)"
@@ -40,8 +40,8 @@ check_binary() {
     exit 1
   fi
   "$bin" check "$main" >/dev/null
-  lsp="$(dirname "$bin")/yulang-lsp"
-  dap="$(dirname "$bin")/yulang-dap"
+  lsp="$(dirname "$bin")/yuami-lsp"
+  dap="$(dirname "$bin")/yuami-dap"
   if [[ "$bin" == *.exe ]]; then lsp="$lsp.exe"; dap="$dap.exe"; fi
   "$python_bin" -B "$repo_root/scripts/dap-smoke.py" "$dap"
   (cd "$repo_root" && "$python_bin" -B scripts/lsp-smoke.py "$lsp" "$bin")
@@ -65,13 +65,13 @@ case "$archive" in
   *.zip) "$python_bin" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$archive" "$tmp/unpack" ;;
   *) echo "release smoke: unsupported archive: $archive" >&2; exit 1 ;;
 esac
-bin="$(find "$tmp/unpack" -type f \( -name yulang -o -name yulang.exe \) -path '*/bin/*' | head -n 1)"
-[[ -n "$bin" ]] || { echo "release smoke: yulang binary not found in archive" >&2; exit 1; }
+bin="$(find "$tmp/unpack" -type f \( -name yuami -o -name yuami.exe \) -path '*/bin/*' | head -n 1)"
+[[ -n "$bin" ]] || { echo "release smoke: yuami binary not found in archive" >&2; exit 1; }
 [[ "$bin" == *.exe ]] || chmod 755 "$bin"
 check_binary "$bin"
 examples="$(dirname "$bin")/../share/yulang/examples"
 "$repo_root/scripts/release/web-smoke.sh" "$bin" "$examples"
-if [[ "${archive##*/}" == yulang-with-fonts-* ]]; then
+if [[ "${archive##*/}" == yuami-with-fonts-* ]]; then
   # The portable archive must work without the workflow's TeX installation.
   unset YUMARK_FONTS
   fonts="$(dirname "$bin")/../share/yulang/fonts"
@@ -119,13 +119,13 @@ prefix="$tmp/prefix"
 YULANG_RELEASE_BASE_URL="http://127.0.0.1:$(cat "$port_file")" \
   "$repo_root/scripts/install.sh" --version smoke --prefix "$prefix" >"$tmp/install.log" 2>&1 \
   || { cat "$tmp/install.log" >&2; exit 1; }
-check_binary "$prefix/bin/yulang"
-"$repo_root/scripts/release/web-smoke.sh" "$prefix/bin/yulang" "$examples"
-env -i HOME="$HOME" PATH=/usr/bin:/bin sh -c '. "$HOME/.profile"; command -v yulang && command -v yulang-lsp && command -v yulang-dap' >/dev/null \
-  || { echo "release smoke: yulang is not on PATH after loading the profile" >&2; exit 1; }
+check_binary "$prefix/bin/yuami"
+"$repo_root/scripts/release/web-smoke.sh" "$prefix/bin/yuami" "$examples"
+env -i HOME="$HOME" PATH=/usr/bin:/bin sh -c '. "$HOME/.profile"; command -v yuami && command -v yuami-lsp && command -v yuami-dap && command -v yulang && command -v yulang-lsp && command -v yulang-dap' >/dev/null \
+  || { echo "release smoke: yuami is not on PATH after loading the profile" >&2; exit 1; }
 
 "$repo_root/scripts/uninstall.sh" --prefix "$prefix" >/dev/null
-for name in yulang yulang-lsp yulang-dap yumark-app math_pdf; do
+for name in yuami yuami-lsp yuami-dap yulang yulang-lsp yulang-dap yumark-app math_pdf; do
   [[ ! -e "$prefix/bin/$name" ]] || { echo "release smoke: uninstall left $name" >&2; exit 1; }
 done
 if grep -qF "$prefix/bin" "$HOME/.profile" 2>/dev/null; then

@@ -29,7 +29,7 @@ pub mark(name:str, song:performance) =
         tempos:song.tempos,marks:song.marks+[tag]
     }
 
-// The function sees phase 0..1. Sample it once in Yulang for all voices.
+// The function sees phase 0..1. Sample it once in Yuami for all voices.
 pub curve(n:int, shape:float -> float) =
     if n < 1: builtin::abort "curve needs a positive duration in beats"
     my steps = 8*n

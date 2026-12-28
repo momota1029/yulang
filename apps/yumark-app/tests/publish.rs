@@ -34,7 +34,7 @@ fn help_and_finite_pages_need_no_wasm_compiler_or_fonts() {
         let help = app(dir).args([mode, "--help"]).output().unwrap();
         assert!(help.status.success());
         let help = String::from_utf8(help.stdout).unwrap();
-        assert!(help.contains(&format!("yulang {mode}")));
+        assert!(help.contains(&format!("yuami {mode}")));
         assert_eq!(help.contains("--lazy-data"), mode == "paper");
     }
     fs::write(
@@ -83,7 +83,7 @@ fn lazy_data_is_only_for_manuscript_controls() {
         let result = app(dir).args(args).output().unwrap();
         assert!(!result.status.success(), "{args:?}");
         let error = String::from_utf8_lossy(&result.stderr);
-        assert!(error.contains("usage: yulang"), "{args:?}: {error}");
+        assert!(error.contains("usage: yuami"), "{args:?}: {error}");
         assert_eq!(
             fs::read_to_string(dir.join("page.html")).unwrap(),
             "published"

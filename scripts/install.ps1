@@ -1,7 +1,7 @@
 param(
-    [string]$Version = $env:YULANG_VERSION,
-    [string]$Prefix = $env:YULANG_INSTALL_DIR,
-    [string]$Repo = $env:YULANG_INSTALL_REPO,
+    [string]$Version = $(if ($env:YUAMI_VERSION) { $env:YUAMI_VERSION } else { $env:YULANG_VERSION }),
+    [string]$Prefix = $(if ($env:YUAMI_INSTALL_DIR) { $env:YUAMI_INSTALL_DIR } else { $env:YULANG_INSTALL_DIR }),
+    [string]$Repo = $(if ($env:YUAMI_INSTALL_REPO) { $env:YUAMI_INSTALL_REPO } else { $env:YULANG_INSTALL_REPO }),
     [switch]$NoModifyPath
 )
 
@@ -9,10 +9,12 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     $Version = "latest"
 }
 if ([string]::IsNullOrWhiteSpace($Prefix)) {
-    $Prefix = Join-Path $HOME ".yulang"
+    $Prefix = Join-Path $HOME ".yuami"
+    $legacy = Join-Path $HOME ".yulang"
+    if (Test-Path -LiteralPath $legacy -PathType Container) { $Prefix = $legacy }
 }
 if ([string]::IsNullOrWhiteSpace($Repo)) {
-    $Repo = "momota1029/yulang"
+    $Repo = "momota1029/yuami"
 }
 $Prefix = [System.IO.Path]::GetFullPath($Prefix)
 
@@ -25,7 +27,7 @@ function Resolve-YulangLatestReleaseTag {
         # first, so select its first non-draft release outside v0.1.*, which is Yulang2.
         # Invoke-RestMethod can send the entire JSON array as one
         # pipeline object. Enumerate its elements before filtering.
-        $releases = Invoke-RestMethod -Uri $releasesUrl -Headers @{ Accept = "application/vnd.github+json" } -UserAgent "yulang-installer" -ErrorAction Stop
+        $releases = Invoke-RestMethod -Uri $releasesUrl -Headers @{ Accept = "application/vnd.github+json" } -UserAgent "yuami-installer" -ErrorAction Stop
         $release = $releases |
             Where-Object { -not $_.draft -and -not $_.tag_name.StartsWith("v0.1.") } |
             Select-Object -First 1
@@ -71,7 +73,8 @@ function Test-YulangPathContains {
 
 function Add-YulangUserPath {
     param([string]$Entry)
-    if ($NoModifyPath -or $env:YULANG_NO_MODIFY_PATH -eq "1") {
+    $skipPath = if ($env:YUAMI_NO_MODIFY_PATH) { $env:YUAMI_NO_MODIFY_PATH } else { $env:YULANG_NO_MODIFY_PATH }
+    if ($NoModifyPath -or $skipPath -eq "1") {
         Write-Output "Skipped PATH update for $Entry"
         Write-Output "Add $Entry to PATH manually."
         return
@@ -97,7 +100,7 @@ function Add-YulangUserPath {
         $env:Path = "$entryFullName$([System.IO.Path]::PathSeparator)$env:Path"
     }
     Write-Output "Added $entryFullName to the user PATH"
-    Write-Output "Restart your terminal to use yulang from PATH."
+    Write-Output "Restart your terminal to use yuami from PATH."
 }
 
 $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
@@ -109,8 +112,8 @@ switch ($arch) {
     }
 }
 
-$archive = "yulang-$target.zip"
-$releaseBaseUrl = $env:YULANG_RELEASE_BASE_URL
+$archive = "yuami-$target.zip"
+$releaseBaseUrl = if ($env:YUAMI_RELEASE_BASE_URL) { $env:YUAMI_RELEASE_BASE_URL } else { $env:YULANG_RELEASE_BASE_URL }
 if (-not [string]::IsNullOrWhiteSpace($releaseBaseUrl)) {
     $baseUrl = $releaseBaseUrl.TrimEnd("/")
 } elseif ($Version -eq "latest") {
@@ -124,8 +127,15 @@ $tmp = Join-Path ([System.IO.Path]::GetTempPath()) "yulang-install-$([System.Gui
 New-Item -ItemType Directory -Path $tmp | Out-Null
 
 try {
-    $archivePath = Join-Path $tmp $archive
     $sumsPath = Join-Path $tmp "SHA256SUMS"
+    $skipChecksum = if ($env:YUAMI_SKIP_CHECKSUM) { $env:YUAMI_SKIP_CHECKSUM } else { $env:YULANG_SKIP_CHECKSUM }
+    if ($skipChecksum -ne "1") {
+        Invoke-WebRequest -Uri "$baseUrl/SHA256SUMS" -OutFile $sumsPath -ErrorAction Stop
+        if (-not (Select-String -LiteralPath $sumsPath -Pattern "\s$([regex]::Escape($archive))$" -Quiet)) {
+            $archive = "yulang-$target.zip"
+        }
+    }
+    $archivePath = Join-Path $tmp $archive
 
     try {
         Invoke-WebRequest -Uri "$baseUrl/$archive" -OutFile $archivePath
@@ -134,8 +144,7 @@ try {
         exit 1
     }
 
-    if ($env:YULANG_SKIP_CHECKSUM -ne "1") {
-        Invoke-WebRequest -Uri "$baseUrl/SHA256SUMS" -OutFile $sumsPath
+    if ($skipChecksum -ne "1") {
         $expectedLine = Get-Content $sumsPath | Where-Object { $_ -match "\s$([regex]::Escape($archive))$" } | Select-Object -First 1
         if ([string]::IsNullOrWhiteSpace($expectedLine)) {
             Write-Error "install.ps1: checksum entry not found for $archive"
@@ -152,7 +161,7 @@ try {
     }
 
     Expand-Archive -Path $archivePath -DestinationPath $tmp -Force
-    $packageRoot = Get-ChildItem -Path $tmp -Directory -Filter "yulang-*" | Sort-Object FullName | Select-Object -First 1
+    $packageRoot = Get-ChildItem -Path $tmp -Directory | Where-Object { $_.Name -match "^(yuami|yulang)-" } | Sort-Object FullName | Select-Object -First 1
     if ($null -eq $packageRoot) {
         Write-Error "install.ps1: package root not found in archive"
         exit 1
@@ -160,10 +169,13 @@ try {
 
     $binDir = Join-Path $Prefix "bin"
     New-Item -ItemType Directory -Path $binDir -Force | Out-Null
-    foreach ($name in @("yulang.exe", "yulang-lsp.exe", "yulang-dap.exe", "yumark-app.exe", "math_pdf.exe")) {
+    foreach ($name in @("yuami.exe", "yuami-lsp.exe", "yuami-dap.exe", "yulang.exe", "yulang-lsp.exe", "yulang-dap.exe", "yumark-app.exe", "math_pdf.exe")) {
         $source = Join-Path $packageRoot.FullName "bin/$name"
         # Older releases did not include all companion binaries.
-        if ($name -ne "yulang.exe" -and -not (Test-Path -LiteralPath $source)) { continue }
+        if ($name.StartsWith("yuami") -and -not (Test-Path -LiteralPath $source)) {
+            $source = Join-Path $packageRoot.FullName ("bin/" + $name.Replace("yuami", "yulang"))
+        }
+        if ($name -ne "yuami.exe" -and -not (Test-Path -LiteralPath $source)) { continue }
         $installed = Join-Path $binDir $name
         Copy-Item -LiteralPath $source -Destination $installed -Force -ErrorAction Stop
         Write-Output "Installed $name to $installed"

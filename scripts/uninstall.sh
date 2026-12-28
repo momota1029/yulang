@@ -1,7 +1,10 @@
 #!/usr/bin/env sh
 set -eu
 
-prefix="${YULANG_INSTALL_DIR:-$HOME/.yulang}"
+# Keep upgrades in place so existing PATH entries and libraries continue to work.
+default_prefix="$HOME/.yuami"
+if [ -d "$HOME/.yulang" ]; then default_prefix="$HOME/.yulang"; fi
+prefix="${YUAMI_INSTALL_DIR:-${YULANG_INSTALL_DIR:-$default_prefix}}"
 remove_all=0
 purge_cache=0
 modify_path=1
@@ -10,12 +13,12 @@ usage() {
   cat >&2 <<'EOF'
 usage: scripts/uninstall.sh [--prefix <dir>] [--all] [--purge-cache] [--no-modify-path]
 
-Environment:
-  YULANG_INSTALL_DIR   Install prefix. Defaults to ~/.yulang.
+Environment (legacy YULANG_ names are also accepted):
+  YUAMI_INSTALL_DIR   Install prefix. Defaults to ~/.yuami or an existing ~/.yulang.
 
 By default this removes the release-managed binary, and any versioned std roots
 left by a Yulang2 install:
-  <prefix>/bin/yulang
+  <prefix>/bin/{yuami,yulang} and companion binaries
   <prefix>/lib/yulang-*
 
 Options:
@@ -144,7 +147,7 @@ remove_yulang_path_block() {
 }
 
 remove_path_entries() {
-  if [ "${YULANG_NO_MODIFY_PATH:-0}" = "1" ] || [ "$modify_path" -eq 0 ]; then
+  if [ "${YUAMI_NO_MODIFY_PATH:-${YULANG_NO_MODIFY_PATH:-0}}" = "1" ] || [ "$modify_path" -eq 0 ]; then
     return
   fi
 
@@ -162,7 +165,7 @@ remove_path_entries() {
 if [ "$remove_all" -eq 1 ]; then
   remove_path "$prefix"
 else
-  for name in yulang yulang-lsp yulang-dap yumark-app math_pdf; do
+  for name in yuami yuami-lsp yuami-dap yulang yulang-lsp yulang-dap yumark-app math_pdf; do
     remove_path "$prefix/bin/$name"
     remove_path "$prefix/bin/$name.exe"
   done
@@ -181,4 +184,4 @@ if [ "$purge_cache" -eq 1 ]; then
 fi
 
 remove_path_entries
-echo "Uninstalled yulang from $prefix"
+echo "Uninstalled Yuami from $prefix"

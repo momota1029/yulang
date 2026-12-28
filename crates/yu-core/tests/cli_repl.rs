@@ -150,7 +150,7 @@ fn help_and_arguments_are_handled_before_reading_input() {
             .unwrap()
     };
     let out = run(&["--help"]);
-    assert!(String::from_utf8_lossy(&out.stdout).contains("yulang repl"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("yuami repl"));
     let out = run(&["repl", "--help"]);
     assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains(":type"));
     let out = run(&["repl", "--host", "native"]);

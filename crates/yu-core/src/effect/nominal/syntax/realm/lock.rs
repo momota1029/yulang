@@ -170,7 +170,11 @@ impl Lock {
     pub fn for_cli(file: &Path, update: bool, track: bool) -> Result<Self, Error> {
         let mut plan = Self::open(file, update)?;
         plan.full_check = track || plan.is_tracked();
-        if std::env::var_os("YULANG_OFFLINE").as_deref() != Some(std::ffi::OsStr::new("1")) {
+        if std::env::var_os("YUAMI_OFFLINE")
+            .or_else(|| std::env::var_os("YULANG_OFFLINE"))
+            .as_deref()
+            != Some(std::ffi::OsStr::new("1"))
+        {
             plan.access = if update {
                 Access::Refresh
             } else {

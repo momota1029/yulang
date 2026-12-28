@@ -131,7 +131,7 @@ impl<'a> Session<'a> {
                 };
                 Ok(json!({}))
             }
-            "threads" => Ok(json!({"threads":[{"id":1,"name":"Yulang"}]})),
+            "threads" => Ok(json!({"threads":[{"id":1,"name":"Yuami"}]})),
             "setBreakpoints" => self.source.set_breakpoints(args),
             "setExceptionBreakpoints" if args["filters"].as_array().is_some_and(Vec::is_empty) => {
                 Ok(json!({}))

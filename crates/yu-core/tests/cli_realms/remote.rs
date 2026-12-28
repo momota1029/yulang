@@ -121,12 +121,12 @@ fn file_checks_and_offline_runs_do_not_fetch_or_use_lexical_lookalikes() {
         "use 127.0.0.1:8443/nested/theme/colors::palette v1.9\nsay palette\n",
     );
     for (mode, hint) in [
-        ("check", "yulang fetch"),
-        ("test", "yulang fetch"),
-        ("wav", "yulang fetch"),
+        ("check", "yuami fetch"),
+        ("test", "yuami fetch"),
+        ("wav", "yuami fetch"),
         #[cfg(feature = "playback")]
-        ("play", "yulang fetch"),
-        ("run", "YULANG_PRIVATE_HOSTS"),
+        ("play", "yuami fetch"),
+        ("run", "YUAMI_PRIVATE_HOSTS"),
     ] {
         let out = p
             .command()
@@ -143,6 +143,15 @@ fn file_checks_and_offline_runs_do_not_fetch_or_use_lexical_lookalikes() {
         );
     }
     assert!(!p.root().join("paper.wav").exists());
+    let offline = p
+        .command()
+        .args(["run", "paper.yu"])
+        .env("YUAMI_OFFLINE", "1")
+        .env("YULANG_OFFLINE", "0")
+        .output()
+        .unwrap();
+    assert!(!offline.status.success());
+    assert!(String::from_utf8_lossy(&offline.stderr).contains("yuami fetch"));
     for args in [
         &["run", "paper.yu"][..],
         &["lock", "paper.yu"],
@@ -156,7 +165,7 @@ fn file_checks_and_offline_runs_do_not_fetch_or_use_lexical_lookalikes() {
             .output()
             .unwrap();
         assert!(
-            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("yulang fetch"),
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("yuami fetch"),
             "{out:?}"
         );
     }

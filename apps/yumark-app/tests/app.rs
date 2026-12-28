@@ -142,7 +142,7 @@ fn the_app_has_no_ambient_file_access() {
         let source = BOOK.replace("model.items.join \"\\n\"", "std::io::file::read_text(std::text::path::of_bytes:std::text::str::to_bytes \"Cargo.toml\")");
         let error = app.reload(&source).unwrap_err();
         assert!(
-            error.starts_with("Yulang execution:") && error.contains("std::io::file::file"),
+            error.starts_with("Yuami execution:") && error.contains("std::io::file::file"),
             "{error}"
         );
         assert_eq!(app.revision(), 1);

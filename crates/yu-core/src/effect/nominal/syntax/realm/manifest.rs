@@ -19,12 +19,20 @@ pub(super) fn storage(relative: &str, create: bool) -> Result<PathBuf, Error> {
 }
 
 pub(super) fn registry() -> PathBuf {
-    env::var_os("YULANG_LIB_DIR")
+    env::var_os("YUAMI_LIB_DIR")
+        .or_else(|| env::var_os("YULANG_LIB_DIR"))
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             std::env::home_dir()
-                .map(|d| d.join(".yulang"))
+                .map(|d| {
+                    let legacy = d.join(".yulang");
+                    if legacy.is_dir() {
+                        legacy
+                    } else {
+                        d.join(".yuami")
+                    }
+                })
                 .unwrap_or_else(|| env::temp_dir().join("yulang"))
                 .join("lib")
         })

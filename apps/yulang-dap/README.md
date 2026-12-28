@@ -1,4 +1,4 @@
-# Yulang デバッグサーバー
+# Yuami デバッグサーバー
 
 保存済みの `.yu` を開き、行にブレークポイントを置いて実行する。
 [言語サーバー](../yulang-lsp/README.md) と別に、デバッグ開始時に一つのプロセスを起動する。
@@ -9,7 +9,7 @@
 このソースからビルドした [VS Code 拡張](../vscode/README.md#development) を使う。
 信頼できるフォルダーを開き、次の内容を `main.yu` に保存する。
 
-```yulang
+```yuami
 my twice x =
     my y = x + x
     y
@@ -18,7 +18,7 @@ my answer = twice 21
 say answer
 ```
 
-1. 5 行目の左端をクリックし、F5 で **Yulang** を起動する。デバッグコンソールに「開始」が出て、呼び出しの直前で止まる。
+1. 5 行目の左端をクリックし、F5 で **Yuami** を起動する。デバッグコンソールに「開始」が出て、呼び出しの直前で止まる。
 2. F11 で関数に入る。2 行目に止まり、変数欄に `x` の値 `21` が見える。
 3. F10 で次の文に進む。`y` の値は `42`。ウォッチやデバッグコンソールでも変数名を指定できる。
 4. Shift+F11 で呼び出し元の 6 行目に戻る。F5 で再開すると `42` が一度だけ出る。
@@ -27,7 +27,7 @@ say answer
 
 ```json
 {
-  "name": "Yulang",
+  "name": "Yuami",
   "type": "yulang-yumark",
   "request": "launch",
   "program": "${file}",
@@ -42,7 +42,7 @@ say answer
 `name` と `scores` が見える。`scores` の `[1]` を開くと、タプルの要素は `3` と `4`。
 ウォッチに `&row` を追加して F10 で進むと、`name` が「東京」から「京都」に変わる。
 
-```yulang
+```yuami
 my $row = {name:"東京", scores:[(1,2), (3,4)]}
 &row = {name:"京都", scores:[(5,6)]}
 say $row
@@ -55,7 +55,7 @@ say $row
 ## ほかのエディターで使う
 
 リポジトリ直下で `cargo build --release --locked -p yulang-dap` を実行する。
-DAP クライアントの実行ファイルに `target/release/yulang-dap` の絶対パスを指定する。
+DAP クライアントの実行ファイルに `target/release/yuami-dap` の絶対パスを指定する。
 Windows では末尾に `.exe` が付く。サーバーの起動引数は不要。
 
 `initialize` の応答後に `launch` で `program` にファイルパスを渡す。
@@ -90,5 +90,5 @@ Windows では末尾に `.exe` が付く。サーバーの起動引数は不要�
 ```sh
 cargo test --locked -p yulang-dap
 cargo build --locked -p yulang-dap
-python3 -B scripts/dap-smoke.py "${CARGO_TARGET_DIR:-target}/debug/yulang-dap"
+python3 -B scripts/dap-smoke.py "${CARGO_TARGET_DIR:-target}/debug/yuami-dap"
 ```

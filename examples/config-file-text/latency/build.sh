@@ -2,10 +2,10 @@
 # Each input is folded once. Only the aggregate table reaches the typesetter.
 set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-bin="${YULANG_BIN:-yulang}"
+bin="${YUAMI_BIN:-${YULANG_BIN:-yuami}}"
 if [[ "$bin" != */* ]]; then bin="$(command -v "$bin")"; fi
 if [[ "$bin" != /* ]]; then bin="$PWD/$bin"; fi
-export YULANG_CACHE=off
+export YUAMI_CACHE=off YULANG_CACHE=off
 umask 077
 if (( $# == 0 )); then set -- "$here/a.txt" "$here/b.txt"; fi
 work="$(mktemp -d "${TMPDIR:-/tmp}/yumark-latency.XXXXXXXX")"

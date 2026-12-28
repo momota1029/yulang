@@ -35,7 +35,7 @@ def check_outputs(source, dest, folder, movie, sidecars=SIDECARS):
 
 
 def main():
-    cli = argparse.ArgumentParser(prog="yulang movie", description=__doc__)
+    cli = argparse.ArgumentParser(prog="yuami movie", description=__doc__)
     cli.add_argument("source", type=Path, help="Yumark .yu file using std::mark::movie")
     cli.add_argument(
         "-o", "--output", type=Path, help="output .mp4 (default: beside the source)"
@@ -171,7 +171,7 @@ if __name__ == "__main__":
         main()
     except ImportError as exc:
         sys.exit(
-            f"yulang movie: {exc}. Install the movie dependencies and set YUMARK_MOVIE_PYTHON."
+            f"yuami movie: {exc}. Install the movie dependencies and set YUMARK_MOVIE_PYTHON."
         )
     except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as exc:
-        sys.exit(f"yulang movie: {exc}")
+        sys.exit(f"yuami movie: {exc}")

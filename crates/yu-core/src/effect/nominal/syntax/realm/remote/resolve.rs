@@ -36,7 +36,10 @@ impl Session {
     fn client<'a>(&self, library: &'a str) -> Result<Client<'a>, Error> {
         let agent = self.agent.get_or_init(|| {
             Client::transport(
-                std::env::var("YULANG_PRIVATE_HOSTS").unwrap_or_default(),
+                std::env::var_os("YUAMI_PRIVATE_HOSTS")
+                    .or_else(|| std::env::var_os("YULANG_PRIVATE_HOSTS"))
+                    .and_then(|value| value.into_string().ok())
+                    .unwrap_or_default(),
                 ureq::tls::TlsConfig::default(),
             )
         });

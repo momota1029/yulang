@@ -293,4 +293,4 @@ if __name__ == "__main__":
         errors(path)
         preview(path)
         interrupt(path)
-    print("release smoke: Yulang debug adapter ok")
+    print("release smoke: Yuami debug adapter ok")

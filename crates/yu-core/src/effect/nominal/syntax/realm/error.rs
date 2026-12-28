@@ -63,7 +63,7 @@ impl fmt::Display for Error {
                 if let Some(v) = requested {
                     write!(f, " {v}")?;
                 }
-                write!(f, ". Install it with 'yulang realm install PATH'")
+                write!(f, ". Install it with 'yuami realm install PATH'")
             }
             Self::MissingPin { name, version } => write!(
                 f,
@@ -83,7 +83,7 @@ impl fmt::Display for Error {
             ),
             Self::Unavailable(request) => write!(
                 f,
-                "no matching remote release for {request}. Use 'yulang fetch FILE' with network access to install dependencies"
+                "no matching remote release for {request}. Use 'yuami fetch FILE' with network access to install dependencies"
             ),
             Self::Restore {
                 name,

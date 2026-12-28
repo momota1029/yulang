@@ -139,7 +139,7 @@ impl Session {
                 self.advance(beats)?;
             }
             ("speak" | "chant" | "clip" | "music" | "sfx" | "hit_sound" | "listen", _) => {
-                return Err("external audio and speech require yulang movie".into());
+                return Err("external audio and speech require yuami movie".into());
             }
             (
                 "guide" | "cover" | "chapter" | "portrait" | "duo" | "fade" | "wipe" | "zoom"
@@ -641,8 +641,8 @@ mod tests {
                 ]),
                 "Hz",
             ),
-            (json!(["clip", 0, 4, "external.wav", ""]), "yulang movie"),
-            (json!(["speak", 3, 2, 100, "text", ""]), "yulang movie"),
+            (json!(["clip", 0, 4, "external.wav", ""]), "yuami movie"),
+            (json!(["speak", 3, 2, 100, "text", ""]), "yuami movie"),
         ] {
             let err = score(&[header.clone(), item]).err().unwrap();
             assert!(err.contains(why), "{err}");

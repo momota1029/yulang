@@ -5,8 +5,22 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
+#[test]
+fn legacy_command_shares_the_yuami_cli() {
+    for args in [&["--help"][..], &["-e", "say: 6 * 7"]] {
+        let current = cli(args);
+        let legacy = Command::new(env!("CARGO_BIN_EXE_yulang"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(current.status.success() && legacy.status.success());
+        assert_eq!(current.stdout, legacy.stdout);
+        assert_eq!(current.stderr, legacy.stderr);
+    }
+}
+
 fn cli(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_yulang"))
+    Command::new(env!("CARGO_BIN_EXE_yuami"))
         .args(args)
         .output()
         .unwrap()
@@ -17,7 +31,7 @@ fn help_lists_publishers_and_accepts_a_closed_reader() {
     let out = cli(&["--help"]);
     assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
     let text = String::from_utf8(out.stdout).unwrap();
-    assert!(text.contains("yulang web") && text.contains("yulang paper"));
+    assert!(text.contains("yuami web") && text.contains("yuami paper"));
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
     let out = Command::new(env!("CARGO_BIN_EXE_yulang"))
@@ -140,7 +154,7 @@ fn a_missing_joined_tuple_position_is_checked_before_execution() {
         if arguments[0] == "run" {
             assert!(
                 String::from_utf8_lossy(&out.stderr)
-                    .contains("run `yulang check` to see source ranges")
+                    .contains("run `yuami check` to see source ranges")
             );
         }
     };

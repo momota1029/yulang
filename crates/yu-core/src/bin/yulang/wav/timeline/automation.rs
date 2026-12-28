@@ -183,7 +183,7 @@ impl Grid<'_> {
     }
 
     // Sample variable-speed transitions on the same eighth-beat grid as
-    // Yulang's curve, keeping the original knots and exact section cuts.
+    // Yuami's curve, keeping the original knots and exact section cuts.
     pub fn points(&self, origin: u64, duration: f64, values: &[f64]) -> Vec<(f64, f64)> {
         let start = origin as f64 / f64::from(self.division);
         let steps = values.len() - 1;

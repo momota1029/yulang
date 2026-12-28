@@ -1,11 +1,11 @@
 {
   "name": "yulang-yumark",
-  "displayName": "Yulang and Yumark",
-  "description": "Edit Yulang and typeset Yumark manuscripts with a live Canvas preview and PDF export.",
+  "displayName": "Yuami and Yumark",
+  "description": "Edit Yuami and typeset Yumark manuscripts with a live Canvas preview and PDF export.",
   "version": "0.3.25",
   "publisher": "momota1029",
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/momota1029/yulang", "directory": "apps/vscode" },
+  "repository": { "type": "git", "url": "https://github.com/momota1029/yuami", "directory": "apps/vscode" },
   "engines": { "vscode": "^1.90.0" },
   "categories": ["Programming Languages", "Visualization", "Debuggers"],
   "extensionKind": ["workspace"],
@@ -13,26 +13,26 @@
   "main": "./dist/extension.cjs",
   "activationEvents": ["onLanguage:latex", "onLanguage:tex", "onLanguage:yulang-yumark", "onDebugResolve:yulang-yumark"],
   "contributes": {
-    "languages": [{ "id": "yulang-yumark", "aliases": ["Yulang and Yumark", "Yulang", "Yumark"], "extensions": [".yu"], "configuration": "./language-configuration.json" }],
+    "languages": [{ "id": "yulang-yumark", "aliases": ["Yuami and Yumark", "Yuami", "Yumark", "Yulang"], "extensions": [".yu"], "configuration": "./language-configuration.json" }],
     "breakpoints": [{ "language": "yulang-yumark" }],
     "debuggers": [{
       "type": "yulang-yumark",
-      "label": "Yulang",
+      "label": "Yuami",
       "languages": ["yulang-yumark"],
-      "program": "./dist/yulang-dap",
-      "windows": { "program": "./dist/yulang-dap.exe" },
+      "program": "./dist/yuami-dap",
+      "windows": { "program": "./dist/yuami-dap.exe" },
       "configurationAttributes": {
         "launch": {
           "required": ["program"],
           "properties": {
-            "program": { "type": "string", "description": "Saved Yulang entry file.", "default": "${file}" },
+            "program": { "type": "string", "description": "Saved Yuami entry file.", "default": "${file}" },
             "args": { "type": "array", "items": { "type": "string" }, "description": "Arguments passed to the program.", "default": [] },
             "stopOnEntry": { "type": "boolean", "description": "Stop before the first executable statement.", "default": false }
           }
         }
       },
       "initialConfigurations": [{
-        "type": "yulang-yumark", "request": "launch", "name": "Yulang: Current file", "program": "${file}"
+        "type": "yulang-yumark", "request": "launch", "name": "Yuami: Current file", "program": "${file}"
       }]
     }],
     "commands": [

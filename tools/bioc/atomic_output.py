@@ -39,7 +39,7 @@ def run_converter(program, description, output_help, *, mate_program=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path, help=output_help)
-    parser.add_argument("--cli", default="yulang", help="Yulang executable")
+    parser.add_argument("--cli", default="yuami", help="Yuami executable")
     if mate_program is not None:
         parser.add_argument(
             "--mate", type=Path, metavar="R2",

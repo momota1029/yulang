@@ -3,7 +3,7 @@
 # in a different order under different names, including CRLF and an unterminated line.
 set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-bin="${YULANG_BIN:-yulang}"
+bin="${YUAMI_BIN:-${YULANG_BIN:-yuami}}"
 if [[ "$bin" != */* ]]; then bin="$(command -v "$bin")"; fi
 if [[ "$bin" != /* ]]; then bin="$PWD/$bin"; fi
 export YULANG_BIN="$bin" YULANG_CACHE=off

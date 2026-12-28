@@ -1,6 +1,6 @@
-// yulang run bins.yu -- a.txt b.txt > bins.txt
-// yulang paper --strip-source interval.yu -o interval.html
-// yulang run interval.yu -o interval.pdf
+// yuami run bins.yu -- a.txt b.txt > bins.txt
+// yuami paper --strip-source interval.yu -o interval.html
+// yuami run interval.yu -o interval.pdf
 use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::article::*

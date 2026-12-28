@@ -1,4 +1,4 @@
--- A local, one-request helper shared with VS Code and the Yulang LSP.
+-- A local, one-request helper shared with VS Code and the Yuami LSP.
 local M = {}
 local api, uv = vim.api, vim.uv
 local windows = vim.fn.has("win32") == 1

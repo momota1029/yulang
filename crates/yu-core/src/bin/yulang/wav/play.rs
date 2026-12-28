@@ -9,7 +9,7 @@ pub(in super::super) struct Take<'a> {
     pub commands: &'a mut Vec<Vec<u8>>,
 }
 
-const HELP: &str = "usage: yulang play FILE [--watch] [-- ARG...]
+const HELP: &str = "usage: yuami play FILE [--watch] [-- ARG...]
 Play once on the default audio output. With --watch, loop and re-evaluate
 the entry file when its contents change. Stop with Ctrl+C.";
 

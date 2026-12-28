@@ -29,6 +29,10 @@ impl Project {
     fn command(&self) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_yulang"));
         cmd.current_dir(self.root())
+            .env_remove("YUAMI_CACHE")
+            .env_remove("YUAMI_LIB_DIR")
+            .env_remove("YUAMI_OFFLINE")
+            .env_remove("YUAMI_PRIVATE_HOSTS")
             .env("YULANG_LIB_DIR", self.root().join("lib"))
             .env("YULANG_CACHE", "off")
             .env("HOME", self.root().join("cache"))

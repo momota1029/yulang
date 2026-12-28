@@ -107,7 +107,7 @@ pub(super) fn renderer() -> Result<(PathBuf, bool)> {
         .unwrap_or(&companion)
         .canonicalize()
         .context(
-            "Install the complete Yulang package, build math_pdf with syntax,pdf or set MATH_PDF.",
+            "Install the complete Yuami package, build math_pdf with syntax,pdf or set MATH_PDF.",
         )?;
     let bundled = custom.is_none() || companion.canonicalize().is_ok_and(|p| p == renderer);
     Ok((renderer, bundled))

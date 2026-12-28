@@ -45,7 +45,7 @@ pub(super) fn run(args: &[String]) -> Result<ExitCode, String> {
     }
     let status = child.status().map_err(|e| {
         format!(
-            "yulang movie: {}: {e} (set YUMARK_MOVIE_PYTHON)",
+            "yuami movie: {}: {e} (set YUMARK_MOVIE_PYTHON)",
             python.display()
         )
     })?;

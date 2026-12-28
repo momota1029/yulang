@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'momota1029/yulang' && github.ref == 'refs/heads/main'
+    if: github.repository == 'momota1029/yuami' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -43,7 +43,7 @@ jobs:
           sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '
             select(.path == ".github/workflows/release.yml" and
                    .event == "workflow_dispatch" and .head_branch == "main" and
-                   .head_repository.full_name == "momota1029/yulang" and
+                   .head_repository.full_name == "momota1029/yuami" and
                    .conclusion == "success") | .head_sha')
           if [[ ! "$sha" =~ ^[a-f0-9]{40}$ ]]; then
             echo "::error::Expected a successful manual release build on main"

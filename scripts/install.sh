@@ -1,22 +1,25 @@
 #!/usr/bin/env sh
 set -eu
 
-repo="${YULANG_INSTALL_REPO:-momota1029/yulang}"
-version="${YULANG_VERSION:-latest}"
-prefix="${YULANG_INSTALL_DIR:-$HOME/.yulang}"
+repo="${YUAMI_INSTALL_REPO:-${YULANG_INSTALL_REPO:-momota1029/yuami}}"
+version="${YUAMI_VERSION:-${YULANG_VERSION:-latest}}"
+# Keep upgrades in place so existing PATH entries and libraries continue to work.
+default_prefix="$HOME/.yuami"
+if [ -d "$HOME/.yulang" ]; then default_prefix="$HOME/.yulang"; fi
+prefix="${YUAMI_INSTALL_DIR:-${YULANG_INSTALL_DIR:-$default_prefix}}"
 modify_path=1
 
 usage() {
   cat >&2 <<'EOF'
 usage: scripts/install.sh [--version <tag|latest>] [--prefix <dir>] [--repo <owner/repo>] [--no-modify-path]
 
-Environment:
-  YULANG_VERSION       Release tag to install. Defaults to the newest published release that is not v0.1.* (Yulang2).
-  YULANG_INSTALL_DIR   Install prefix. Defaults to ~/.yulang.
-  YULANG_INSTALL_REPO  GitHub repository. Defaults to momota1029/yulang.
-  YULANG_RELEASE_BASE_URL
+Environment (legacy YULANG_ names are also accepted):
+  YUAMI_VERSION       Release tag to install. Defaults to the newest published release that is not v0.1.* (Yulang2).
+  YUAMI_INSTALL_DIR   Install prefix. Defaults to ~/.yuami or an existing ~/.yulang.
+  YUAMI_INSTALL_REPO  GitHub repository. Defaults to momota1029/yuami.
+  YUAMI_RELEASE_BASE_URL
                        Override release download base URL, mainly for CI smoke.
-  YULANG_NO_MODIFY_PATH
+  YUAMI_NO_MODIFY_PATH
                        Set to 1 to skip shell profile PATH edits.
 
 EOF
@@ -129,7 +132,7 @@ shell_profile_path() {
 }
 
 install_path_entry() {
-  if [ "${YULANG_NO_MODIFY_PATH:-0}" = "1" ] || [ "$modify_path" -eq 0 ]; then
+  if [ "${YUAMI_NO_MODIFY_PATH:-${YULANG_NO_MODIFY_PATH:-0}}" = "1" ] || [ "$modify_path" -eq 0 ]; then
     echo "Skipped PATH update for $bin_dir"
     echo "Add $bin_dir to PATH manually."
     return
@@ -147,13 +150,13 @@ install_path_entry() {
     fish_profile="$fish_dir/yulang.fish"
     mkdir -p "$fish_dir"
     cat >"$fish_profile" <<EOF
-# Added by yulang installer.
+# Added by Yuami installer.
 if not contains -- "$escaped_bin_dir" \$PATH
     set -gx PATH "$escaped_bin_dir" \$PATH
 end
 EOF
     echo "Added $bin_dir to PATH in $fish_profile"
-    echo "Restart your shell to use yulang from PATH."
+    echo "Restart your shell to use yuami from PATH."
     return
   fi
 
@@ -163,7 +166,7 @@ EOF
   remove_yulang_path_block "$profile"
   cat >>"$profile" <<EOF
 # >>> yulang path >>>
-# Added by yulang installer.
+# Added by Yuami installer.
 case ":\$PATH:" in
   *:"$escaped_bin_dir":*) ;;
   *) export PATH="$escaped_bin_dir:\$PATH" ;;
@@ -171,7 +174,7 @@ esac
 # <<< yulang path <<<
 EOF
   echo "Added $bin_dir to PATH in $profile"
-  echo "Restart your shell to use yulang from PATH."
+  echo "Restart your shell to use yuami from PATH."
 }
 
 
@@ -260,9 +263,10 @@ need tar
 need awk
 
 target="$(detect_target)"
-archive="yulang-${target}.tar.gz"
-if [ -n "${YULANG_RELEASE_BASE_URL:-}" ]; then
-  base_url="${YULANG_RELEASE_BASE_URL%/}"
+archive="yuami-${target}.tar.gz"
+base_url="${YUAMI_RELEASE_BASE_URL:-${YULANG_RELEASE_BASE_URL:-}}"
+if [ -n "$base_url" ]; then
+  base_url="${base_url%/}"
 elif [ "$version" = "latest" ]; then
   version="$(latest_release_tag)"
   base_url="https://github.com/${repo}/releases/download/${version}"
@@ -276,16 +280,23 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-archive_path="$tmp/$archive"
 sums_path="$tmp/SHA256SUMS"
+verify="${YUAMI_SKIP_CHECKSUM:-${YULANG_SKIP_CHECKSUM:-0}}"
+if [ "$verify" != 1 ]; then
+  curl -fsSL "$base_url/SHA256SUMS" -o "$sums_path"
+  # Old previews published only yulang-* artifacts.
+  if ! awk -v file="$archive" '$2 == file { found = 1 } END { exit !found }' "$sums_path"; then
+    archive="yulang-${target}.tar.gz"
+  fi
+fi
+archive_path="$tmp/$archive"
 
 if ! curl -fsSL "$base_url/$archive" -o "$archive_path"; then
   echo "install.sh: failed to download $archive from $base_url" >&2
   exit 1
 fi
 
-if [ "${YULANG_SKIP_CHECKSUM:-0}" != "1" ]; then
-  curl -fsSL "$base_url/SHA256SUMS" -o "$sums_path"
+if [ "$verify" != 1 ]; then
   expected="$(awk -v file="$archive" '$2 == file { print $1; exit }' "$sums_path")"
   if [ -z "$expected" ]; then
     echo "install.sh: checksum entry not found for $archive" >&2
@@ -301,7 +312,7 @@ if [ "${YULANG_SKIP_CHECKSUM:-0}" != "1" ]; then
 fi
 
 tar -xzf "$archive_path" -C "$tmp"
-package_root="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d -name 'yulang-*' | sort | head -n 1)"
+package_root="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d \( -name 'yuami-*' -o -name 'yulang-*' \) | sort | head -n 1)"
 if [ -z "$package_root" ]; then
   echo "install.sh: package root not found in archive" >&2
   exit 1
@@ -311,10 +322,16 @@ bin_dir="$prefix/bin"
 mkdir -p "$bin_dir"
 # Old releases only contained the CLI. Replace via rename so a running
 # language server can keep its executable open until the editor restarts.
-for name in yulang yulang-lsp yulang-dap yumark-app math_pdf; do
-  if [ "$name" != yulang ] && [ ! -f "$package_root/bin/$name" ]; then continue; fi
+for name in yuami yuami-lsp yuami-dap yulang yulang-lsp yulang-dap yumark-app math_pdf; do
+  source="$package_root/bin/$name"
+  if [ ! -f "$source" ]; then
+    case "$name" in
+      yuami*) source="$package_root/bin/yulang${name#yuami}" ;;
+    esac
+  fi
+  if [ "$name" != yuami ] && [ ! -f "$source" ]; then continue; fi
   staged="$(mktemp "$bin_dir/.$name.XXXXXX")"
-  cp "$package_root/bin/$name" "$staged"
+  cp "$source" "$staged"
   chmod 755 "$staged"
   mv "$staged" "$bin_dir/$name"
   echo "Installed $name to $bin_dir/$name"

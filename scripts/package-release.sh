@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Package one release archive for a target:
-#   yulang-<version>-<target>/bin/{yulang,yulang-lsp,yulang-dap,yumark-app,math_pdf}[.exe],
+#   yuami-<version>-<target>/bin/{yuami,yuami-lsp,yuami-dap,yumark-app,math_pdf}[.exe],
 #   share/yulang/examples, README.md, README.ja.md,
 #   LICENSE-APACHE, LICENSE-MIT
-# as dist/yulang-<target>.tar.gz (or .zip for Windows).
+# as dist/yuami-<target>.tar.gz (or .zip for Windows).
 # --fonts creates a separate portable archive with the VSIX fonts and notices.
 set -euo pipefail
 
@@ -31,9 +31,9 @@ done
 if [[ -z "$version" || -z "$target" || -z "$binary" ]]; then usage; exit 1; fi
 if [[ ! -f "$binary" ]]; then echo "package-release: binary not found: $binary" >&2; exit 1; fi
 
-edition=yulang
+edition=yuami
 if [[ -n "$fonts" ]]; then
-  edition=yulang-with-fonts
+  edition=yuami-with-fonts
   faces=(
     latinmodern-math.otf HaranoAjiMincho-Regular.otf HaranoAjiGothic-Medium.otf
     lmroman10-regular.otf lmroman10-bold.otf lmroman8-regular.otf
@@ -49,17 +49,17 @@ if [[ -n "$fonts" ]]; then
 fi
 package="${edition}-${version}-${target}"
 stage="$out_dir/$package"
-bin_name="yulang"
+bin_name="yuami"
 archive="$out_dir/${edition}-${target}.tar.gz"
 if [[ "$target" == *windows* ]]; then
-  bin_name="yulang.exe"
+  bin_name="yuami.exe"
   archive="$out_dir/${edition}-${target}.zip"
 fi
 
-ext="${bin_name#yulang}"
+ext="${bin_name#yuami}"
 bin_dir="$(dirname "$binary")"
-names=(yulang yulang-lsp yulang-dap yumark-app math_pdf)
-sources=("$binary" "${lsp:-$bin_dir/yulang-lsp$ext}" "${dap:-$bin_dir/yulang-dap$ext}" "${app:-$bin_dir/yumark-app$ext}" "${typesetter:-$bin_dir/examples/math_pdf$ext}")
+names=(yuami yuami-lsp yuami-dap yumark-app math_pdf)
+sources=("$binary" "${lsp:-$bin_dir/yuami-lsp$ext}" "${dap:-$bin_dir/yuami-dap$ext}" "${app:-$bin_dir/yumark-app$ext}" "${typesetter:-$bin_dir/examples/math_pdf$ext}")
 for path in "${sources[@]}"; do
   if [[ ! -s "$path" ]]; then echo "package-release: missing executable: $path" >&2; exit 1; fi
 done
@@ -70,6 +70,12 @@ for i in "${!names[@]}"; do
   dest="$stage/bin/${names[i]}$ext"
   cp "${sources[i]}" "$dest"
   [[ "$target" == *windows* ]] || chmod 755 "$dest"
+done
+# Keep both spellings usable in portable archives. Tar preserves hard links.
+for suffix in "" -lsp -dap; do
+  src="$stage/bin/yuami$suffix$ext"
+  legacy="$stage/bin/yulang$suffix$ext"
+  ln "$src" "$legacy" 2>/dev/null || cp "$src" "$legacy"
 done
 examples="$stage/share/yulang/examples"
 mkdir -p "$examples/web" "$examples/paper" "$examples/config-file-text/latency"

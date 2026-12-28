@@ -47,7 +47,7 @@ impl Diagnostic {
                 #[cfg(not(target_family = "wasm"))]
                 super::ModuleError::Realm(why) => why.to_string(),
                 super::ModuleError::RemoteNeedsFile(library) => format!(
-                    "remote library {library} needs a file on disk. Save the source and run 'yulang fetch FILE' with the native CLI"
+                    "remote library {library} needs a file on disk. Save the source and run 'yuami fetch FILE' with the native CLI"
                 ),
                 super::ModuleError::MissingBand(path) => {
                     format!("band source not found: {}", path.display())

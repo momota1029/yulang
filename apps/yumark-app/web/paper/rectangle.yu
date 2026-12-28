@@ -1,5 +1,5 @@
-// yulang paper --strip-source rectangle.yu -o rectangle.html
-// yulang run rectangle.yu -o rectangle.pdf
+// yuami paper --strip-source rectangle.yu -o rectangle.html
+// yuami run rectangle.yu -o rectangle.pdf
 use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::article::*

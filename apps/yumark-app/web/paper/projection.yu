@@ -1,5 +1,5 @@
-// yulang paper --strip-source projection.yu -o projection.html
-// yulang run projection.yu -o projection.pdf
+// yuami paper --strip-source projection.yu -o projection.html
+// yuami run projection.yu -o projection.pdf
 use std::mark::format::*
 use std::mark::typeset::*
 use std::mark::article::*

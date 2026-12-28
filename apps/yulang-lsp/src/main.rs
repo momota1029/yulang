@@ -1,5 +1,5 @@
-//! One stdio connection. Process requests and notifications in stream
-//! order so a query always observes the last accepted document version.
+// One stdio connection. Process requests and notifications in stream
+// order so a query always observes the last accepted document version.
 mod features;
 mod headings;
 mod positions;
@@ -11,7 +11,7 @@ use std::io::{self, BufRead, Write};
 
 fn main() -> io::Result<()> {
     std::thread::Builder::new()
-        .name("yulang-lsp".into())
+        .name("yuami-lsp".into())
         .stack_size(32 * 1024 * 1024)
         .spawn(|| serve(io::stdout().lock()))?
         .join()
@@ -92,7 +92,7 @@ fn serve(mut out: impl Write) -> io::Result<()> {
                         ["documentSymbol"]["hierarchicalDocumentSymbolSupport"]
                         .as_bool()
                         .unwrap_or(false);
-                    let mut info = json!({"serverInfo":{"name":"yulang-lsp","version":env!("CARGO_PKG_VERSION")},
+                    let mut info = json!({"serverInfo":{"name":"yuami-lsp","version":env!("CARGO_PKG_VERSION")},
                     "capabilities":{
                         "positionEncoding":"utf-16",
                         "textDocumentSync":{"openClose":true,"change":2,"save":true},

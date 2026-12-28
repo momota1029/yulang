@@ -2,7 +2,7 @@
 
 our id x = x
 pub answer = id 42
-pub name = id "Yulang"
+pub name = id "Yuami"
 pub pair = (answer, name)
 
 pair.say

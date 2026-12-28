@@ -17,7 +17,7 @@ pub struct Workspace {
     pub hierarchical_symbols: bool,
     open: BTreeMap<Url, Document>,
     // TeX belongs to the other editor. Its saved state is required for
-    // synchronization, but it never enters the Yulang analyzer.
+    // synchronization, but it never enters the Yuami analyzer.
     tex: BTreeMap<Url, (Arc<str>, i32)>,
     published: BTreeMap<Url, Value>,
     // Keep the exact snapshots used for chapter diagnostics until an edit.

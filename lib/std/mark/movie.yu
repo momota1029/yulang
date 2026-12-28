@@ -23,11 +23,11 @@ pub use wave_cycle
 pub use timbre_view
 
 // Begin an instrumental score without a manuscript or a page clock.
--- 毎分の拍数を指定して器楽曲を始める。yulang wav でWAVに書き出せる。
+-- 毎分の拍数を指定して器楽曲を始める。yuami wav でWAVに書き出せる。
 pub write_audio bpm = emit [string "audio", integer bpm]
 
 // A scene is a PDF page. The same evaluation emits the editing instructions.
--- 動画の原稿から各場面の紙面と編集指示を出力する。動画への変換には yulang movie を使う。
+-- 動画の原稿から各場面の紙面と編集指示を出力する。動画への変換には yuami movie を使う。
 pub write_movie {bpm=120, hosts=true} manuscript =
     emit [string "movie", integer bpm, boolean hosts]
     my base = change standard {size:10, fonts:faces(heavy=1, 0)}

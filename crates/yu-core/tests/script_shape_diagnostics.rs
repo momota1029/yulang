@@ -77,7 +77,7 @@ fn directed_argument_conflicts_reach_both_cli_renderers() {
                     "{stderr}"
                 );
             } else {
-                assert!(stderr.contains("run `yulang check`"), "{stderr}");
+                assert!(stderr.contains("run `yuami check`"), "{stderr}");
             }
         }
     }
@@ -131,7 +131,7 @@ fn scalar_field_demands_retain_their_name_and_required_record() {
         assert_eq!(
             String::from_utf8(report.stderr).unwrap(),
             format!(
-                "compile error [yulang.lowering]: source has lowering errors\n  detail: type shape `{actual}` is not compatible with required shape `record {{{field}}}`\n  hint: run `yulang check` to see source ranges before running\n"
+                "compile error [yulang.lowering]: source has lowering errors\n  detail: type shape `{actual}` is not compatible with required shape `record {{{field}}}`\n  hint: run `yuami check` to see source ranges before running\n"
             )
         );
     }

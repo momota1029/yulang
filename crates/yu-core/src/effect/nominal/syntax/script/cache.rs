@@ -26,7 +26,9 @@ const VERSION: &[u8] = concat!("YURUN03", env!("YULANG_IMAGE_BUILD")).as_bytes()
 const LIMIT: usize = 4 * 1024 * 1024;
 
 pub(super) fn enabled() -> bool {
-    std::env::var_os("YULANG_CACHE").is_none_or(|s| s != "off")
+    std::env::var_os("YUAMI_CACHE")
+        .or_else(|| std::env::var_os("YULANG_CACHE"))
+        .is_none_or(|s| s != "off")
 }
 
 fn absolute(path: &Path) -> Option<PathBuf> {

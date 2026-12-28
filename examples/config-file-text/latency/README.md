@@ -6,8 +6,8 @@
 
 ## 試す
 
-`yulang paper` と和文・数式のフォントを使える環境で、このディレクトリから実行する。
-[生成用スクリプト](build.sh)は Bash を使う。別の版を使うときは `YULANG_BIN` を指定する。
+`yuami paper` と和文・数式のフォントを使える環境で、このディレクトリから実行する。
+[生成用スクリプト](build.sh)は Bash を使う。別の版を使うときは `YUAMI_BIN` を指定する。旧名の `YULANG_BIN` も使える。
 
 ```bash
 site=$(bash build.sh)
@@ -35,9 +35,9 @@ printf '%s\n' "$site"
 上限を下限より小さくすると、下限もそこまで下がる。
 
 ```sh
-yulang run bins.yu -- a.txt b.txt > bins.txt
-yulang paper --strip-source interval.yu -o interval.html
-yulang run interval.yu -o interval.pdf
+yuami run bins.yu -- a.txt b.txt > bins.txt
+yuami paper --strip-source interval.yu -o interval.html
+yuami run interval.yu -o interval.pdf
 ```
 
 41〜45 ms なら 4 件で 168 ms。本文中の `(41,41)` を選ぶと 3 件で 123 ms、
@@ -50,7 +50,7 @@ yulang run interval.yu -o interval.pdf
 ## 手元のファイルを使う
 
 ```bash
-yulang run bins.yu -- a.txt b.txt
+yuami run bins.yu -- a.txt b.txt
 site=$(bash build.sh a.txt b.txt)
 printf '%s\n' "$site"
 ```

@@ -8,29 +8,29 @@ JavaScript を切っても初期値の紙面が読める。
 
 | 原稿と目的 | ビルド | ブラウザで行う処理 |
 | --- | --- | --- |
-| 組版済みの紙面で図や式を動かす | `yulang paper` | 事前に組んだ部分を差し替える |
-| 数値やログを編集して式と図を組み直す | `yulang paper --input` | 用意した例にない入力だけ Wasm で再計算する |
-| ボタンで操作する小さなアプリ | `yulang web --precompute` | 事前に計算した画面に切り替える |
-| 自由入力を処理するアプリ | `yulang web` | 最初の編集かクリックで Wasm を読み込む |
+| 組版済みの紙面で図や式を動かす | `yuami paper` | 事前に組んだ部分を差し替える |
+| 数値やログを編集して式と図を組み直す | `yuami paper --input` | 用意した例にない入力だけ Wasm で再計算する |
+| ボタンで操作する小さなアプリ | `yuami web --precompute` | 事前に計算した画面に切り替える |
+| 自由入力を処理するアプリ | `yuami web` | 最初の編集かクリックで Wasm を読み込む |
 
 ## 配布版で試す
 
 この版の配布アーカイブを展開し、そのディレクトリで実行する。
-`bin` の中の `yulang`、`yumark-app`、`math_pdf` は同じ場所に置く。
+`bin` の中の `yuami`、`yumark-app`、`math_pdf` は同じ場所に置く。
 自由入力用の Wasm は `yumark-app` に含まれ、原稿の処理に Rust、Python、Node.js は要らない。
-組版に必要な書体もまとめて用意するには `yulang-with-fonts` を使う。
+組版に必要な書体もまとめて用意するには `yuami-with-fonts` を使う。
 
 ```sh
 examples=share/yulang/examples
-bin/yulang web --precompute "$examples/web/variance.yu" -o sphere.html
-bin/yulang web "$examples/web/latency.yu" -o log.html
-bin/yulang web --standalone "$examples/web/book.yu" -o book.html
-bin/yulang paper "$examples/paper/panel.yu" panel.html "n = 2" "n = 100"
+bin/yuami web --precompute "$examples/web/variance.yu" -o sphere.html
+bin/yuami web "$examples/web/latency.yu" -o log.html
+bin/yuami web --standalone "$examples/web/book.yu" -o book.html
+bin/yuami paper "$examples/paper/panel.yu" panel.html "n = 2" "n = 100"
 ```
 
 出力先を省くと、入力と同じ場所に拡張子を `.html` に変えたファイルを作る。
 出力先は `-o` を省いても指定できる。紙面に候補を渡すときは出力先を明記する。
-`yulang web --help` と `yulang paper --help` で引数を確認できる。
+`yuami web --help` と `yuami paper --help` で引数を確認できる。
 
 ### 同じログの書式をファイルから読む
 
@@ -42,7 +42,7 @@ bin/yulang paper "$examples/paper/panel.yu" panel.html "n = 2" "n = 100"
 
 ```sh
 logs=share/yulang/examples/config-file-text
-bin/yulang run "$logs/slowest.yu" -- "$logs/access.txt"
+bin/yuami run "$logs/slowest.yu" -- "$logs/access.txt"
 ```
 
 見本では 3 件、合計 120 ms、最長は `/api/orders` の 72 ms になる。
@@ -54,7 +54,7 @@ bin/yulang run "$logs/slowest.yu" -- "$logs/access.txt"
 1 ミリ秒刻みで、棒の色、割合を表す分数、合計時間をあらかじめ計算する。
 
 ```bash
-bin/yulang paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
+bin/yuami paper --strip-source --slider "30 ms" share/yulang/examples/paper/threshold.yu \
     threshold.html {0..80}" ms"
 ```
 
@@ -68,18 +68,18 @@ POST の行を除いた 3 件のうち、41 ミリ秒以上は 2 件で合計 11
 
 ```bash
 article=share/yulang/examples/paper
-bin/yulang paper --strip-source --slider "n = 9" "$article/fourth.yu" fourth.html "n = "{1..60}
-bin/yulang run "$article/fourth.yu" -o fourth.pdf
+bin/yuami paper --strip-source --slider "n = 9" "$article/fourth.yu" fourth.html "n = "{1..60}
+bin/yuami run "$article/fourth.yu" -o fourth.pdf
 ```
 
 [フィボナッチ数の差](paper/cassini.yu)は、連続する 3 項を使った積の差を調べる。
-35〜45 番目まで、Yulang の任意精度整数で計算した結果と、二進で有効 53 桁に
+35〜45 番目まで、Yuami の任意精度整数で計算した結果と、二進で有効 53 桁に
 丸めた積を引いた結果を並べる。後者の計算も整数で行う。
 ブラウザでの[検査](check/numbers.js)では、JavaScript の `BigInt` と
 `Number` を使って独立に求めた値と照合する。
 
 ```bash
-bin/yulang paper --strip-source --slider "n = 40" share/yulang/examples/paper/cassini.yu \
+bin/yuami paper --strip-source --slider "n = 40" share/yulang/examples/paper/cassini.yu \
     cassini.html "n = "{35..45}
 ```
 
@@ -91,8 +91,8 @@ bin/yulang paper --strip-source --slider "n = 40" share/yulang/examples/paper/ca
 
 ```sh
 article=share/yulang/examples/paper/projection.yu
-bin/yulang paper --strip-source "$article" -o projection.html
-bin/yulang run "$article" -o projection.pdf
+bin/yuami paper --strip-source "$article" -o projection.html
+bin/yuami run "$article" -o projection.pdf
 ```
 
 原稿で [std::mark::inputs](../../../lib/std/mark/inputs.yu) を読み込む。
@@ -121,7 +121,7 @@ my a4 = formula:
 面積の式を残し、周の長さの式と図を差し替える。
 
 ```sh
-bin/yulang paper --strip-source share/yulang/examples/paper/rectangle.yu -o rectangle.html
+bin/yuami paper --strip-source share/yulang/examples/paper/rectangle.yu -o rectangle.html
 ```
 
 [応答時間の区間を選ぶ例](../../../examples/config-file-text/latency/README.md)では、
@@ -167,7 +167,7 @@ HTML の受信中でも曲線と分数が切り替わる。保存したファイ
 
 ```sh
 mkdir -p site
-bin/yulang paper --strip-source --external-js --lazy-data \
+bin/yuami paper --strip-source --external-js --lazy-data \
     share/yulang/examples/paper/projection.yu -o site/projection.html
 ```
 
@@ -199,9 +199,9 @@ bin/yulang paper --strip-source --external-js --lazy-data \
 
 ```sh
 article=share/yulang/examples/paper
-bin/yulang paper --strip-source --input "分子=p.txt" --input "分母=q.txt" \
+bin/yuami paper --strip-source --input "分子=p.txt" --input "分母=q.txt" \
     --preset 2,2 --preset 2,1 --preset 2,3 --preset 1,3 --preset 1,1 "$article/circle.yu" circle.html
-bin/yulang run "$article/circle.yu" -o circle.pdf
+bin/yuami run "$article/circle.yu" -o circle.pdf
 ```
 
 [ログに行を加える紙面](paper/response.yu)は下限とログの本文を受け取る。
@@ -213,7 +213,7 @@ bin/yulang run "$article/circle.yu" -o circle.pdf
 
 ```sh
 article=share/yulang/examples/paper
-bin/yulang paper --strip-source --input "下限（ms）=limit.txt" --input "アクセスログ=requests.txt" \
+bin/yuami paper --strip-source --input "下限（ms）=limit.txt" --input "アクセスログ=requests.txt" \
     --preset 42 --preset 50 "$article/response.yu" response.html
 ```
 
@@ -243,7 +243,7 @@ Wasm が要らない。ログを編集した後に下限を 42 にしても、�
 次のコマンドで説明そのものも 1 枚の HTML にできる。
 
 ```sh
-bin/yulang paper --strip-source share/yulang/examples/paper/mechanism.yu mechanism.html \
+bin/yuami paper --strip-source share/yulang/examples/paper/mechanism.yu mechanism.html \
     "読むだけ" "下限 42" "50 と一行" "再び 42" "下限 −1" "元に戻す"
 ```
 
@@ -285,7 +285,7 @@ bin/yulang paper --strip-source share/yulang/examples/paper/mechanism.yu mechani
 
 ```sh
 logs=share/yulang/examples/config-file-text
-bin/yulang run "$logs/errors.yu" -- "$logs/events.txt"
+bin/yuami run "$logs/errors.yu" -- "$logs/events.txt"
 ```
 
 ### 集計した結果を HTML にする
@@ -296,7 +296,7 @@ bin/yulang run "$logs/errors.yu" -- "$logs/events.txt"
 
 ```sh
 logs=share/yulang/examples/config-file-text
-bin/yulang run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > report.html
+bin/yuami run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > report.html
 ```
 
 この例では `fold_lines` で各ファイルを 1 回ずつ読む。
@@ -306,7 +306,7 @@ bin/yulang run "$logs/report.yu" -- "$logs/access.txt" "$logs/events.txt" > repo
 
 ## 同じ原稿から紙面を作る
 
-以下ではソースから組み立てるため、`yulang` が呼び出す `yumark-app` を直接使う。
+以下ではソースから組み立てるため、`yuami` が呼び出す `yumark-app` を直接使う。
 リポジトリのルートで実行する。HTML の作成と組版は Rust で行う。
 `math_pdf` は[組版用のフォント](../../../README.md#typeset-a-yumark-manuscript)を使う。
 フォント同梱版を展開した場合は、その中の `share/yulang/fonts` を
@@ -400,7 +400,7 @@ target/release/yumark-app web --precompute "$app/examples/variance.yu" "$out/var
 
 この出力方式では、編集可能な入力欄、実行に失敗するボタン、64 ページまたは合計 512 遷移を超える展開を検出すると、
 途中までの表を配らずビルドを中止する。表はプロセス内で直接 HTML に変換する。
-これらの制限は小さな例を事前計算するために設けたもので、Yulang の言語規則には含まれない。
+これらの制限は小さな例を事前計算するために設けたもので、Yuami の言語規則には含まれない。
 
 ## 自由入力を受けて再計算する
 
@@ -419,7 +419,7 @@ target_dir="$(cd "${CARGO_TARGET_DIR:-target}" && pwd)"
 export YUMARK_WEB_RUNTIME="$target_dir/wasm32-unknown-unknown/yumark-web/examples/yumark_web.wasm"
 export YUMARK_PAPER_RUNTIME="$target_dir/wasm32-unknown-unknown/yumark-web/examples/yumark_paper.wasm"
 cargo build --release --locked -p yu-core -p yumark-app --features yu-core/syntax,yu-core/pdf \
-    --bin yulang --bin yumark-app --example math_pdf
+    --bin yuami --bin yumark-app --example math_pdf
 ```
 
 開発中は `YUMARK_WEB_RUNTIME` と `YUMARK_PAPER_RUNTIME` を設定せずに `yumark-app` をビルドしてもよい。
@@ -458,9 +458,9 @@ target/release/yumark-app web --standalone "$app/examples/studio.yu" "$out/studi
 ```sh
 examples=share/yulang/examples
 mkdir -p site
-bin/yulang paper --external-js --strip-source --slider "41 ms" \
+bin/yuami paper --external-js --strip-source --slider "41 ms" \
     "$examples/paper/threshold.yu" site/index.html "30 ms" "41 ms" "42 ms" "80 ms"
-bin/yulang web --external-js --precompute "$examples/web/variance.yu" site/variance.html
+bin/yuami web --external-js --precompute "$examples/web/variance.yu" site/variance.html
 ```
 
 この二つは Wasm も Worker も使わない。最初の画面は HTML に残し、

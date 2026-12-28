@@ -30,7 +30,7 @@ pub(super) fn open(width: u16, height: u16, cx: &mut App) -> Result<WindowHandle
                 ..Default::default()
             },
             |window, cx| {
-                window.set_window_title("Yulang");
+                window.set_window_title("Yuami");
                 cx.new(|cx| {
                     let focus = cx.focus_handle();
                     focus.focus(window, cx);
