@@ -1220,25 +1220,76 @@ impl Instance<'_> {
     }
 
     // A positive record view can reopen just the original parameter.
-    // The negative view restores inputs to tuple and sequence elements,
-    // but can omit what the function writes into their list. Reconnect
-    // those lower bounds to the very same center, also under nested fields.
-    fn reference_writes(&mut self, g: &mut Graph, write: &Ty) {
-        let mut work = vec![write];
-        while let Some(ty) = work.pop() {
-            match ty {
-                Ty::Product(fields, _) => work.extend(fields.values()),
-                Ty::List(id, row, ..)
-                    if matches!(row.as_ref(), Ty::Product(fields, _) if product::tuple(fields))
-                        || matches!(row.as_ref(), Ty::List(..)) =>
-                {
-                    if let Some(&to) = self.lists.get(id) {
-                        let src = self.open(g, row, true);
-                        g.flow(src, to);
+    // The negative view restores each required field, but may omit the
+    // incoming lower bounds of the write. Reconnect them to the very
+    // same storage. Read-only fields keep their ordinary width edges.
+    fn reference_writes(&mut self, g: &mut Graph, write: &Ty, read: &Ty) -> bool {
+        match (write, read) {
+            (Ty::Product(w, _), Ty::Product(r, layout)) => {
+                let mut changed = false;
+                for (key, ty) in w {
+                    if let Some(view) = r.get(key) {
+                        changed |= self.reference_writes(g, ty, view);
                     }
                 }
-                _ => {}
+                if changed && let Some(&record) = self.records.get(&layout.id) {
+                    g.field_writes.insert(record);
+                }
+                changed
             }
+            (Ty::List(id, row, ..), Ty::List(_, view, ..)) => {
+                // A named record reopens its parameter above, so
+                // reconnect writes to the named fields themselves.
+                // Tuple and sequence rows also supply a complete row.
+                let record =
+                    matches!(row.as_ref(), Ty::Product(fields, _) if !product::tuple(fields));
+                if !record
+                    && matches!(row.as_ref(), Ty::Product(..) | Ty::List(..))
+                    && let Some(&to) = self.lists.get(id)
+                {
+                    let src = self.open(g, row, true);
+                    g.flow(src, to);
+                }
+                if record || matches!(row.as_ref(), Ty::List(..)) {
+                    self.reference_writes(g, row, view);
+                }
+                // List flow already relates the two item centers.
+                false
+            }
+            (Ty::Output(vars, lower), Ty::Input(i, _))
+                if *lower != Bound::NEVER || vars.iter().any(|x| x != i) =>
+            {
+                let to = self.value(g, *i);
+                g.field_writes.insert(to);
+                g.note_branch_join(to);
+                // The read of this same location already supplies itself.
+                // Routing it back through a join would impose the shape
+                // of a new source before a caller can supply any.
+                for &source in vars {
+                    let from = self.value(g, source);
+                    g.flow(from, to);
+                }
+                if *lower != Bound::NEVER {
+                    let from = g.literal(*lower);
+                    g.flow(from, to);
+                }
+                true
+            }
+            (Ty::Union(parts), Ty::Input(i, _)) => {
+                let to = self.value(g, *i);
+                g.field_writes.insert(to);
+                g.note_branch_join(to);
+                for part in parts {
+                    if matches!(part, Ty::Output(..)) {
+                        self.reference_writes(g, part, read);
+                    } else {
+                        let src = self.open(g, part, true);
+                        g.alternative(src, to);
+                    }
+                }
+                true
+            }
+            _ => false,
         }
     }
 
@@ -1257,9 +1308,10 @@ impl Instance<'_> {
                 };
                 if !pos
                     && head.owner == Nominal::Reference
-                    && let Ty::Arrow(write, _, _) = item.as_ref()
+                    && let Ty::Arrow(write, _, read) = item.as_ref()
+                    && matches!(read.as_ref(), Ty::List(..) | Ty::Product(..))
                 {
-                    self.reference_writes(g, write);
+                    self.reference_writes(g, write, read);
                 }
                 g.variant(head.clone(), value, pos)
             }
@@ -1269,6 +1321,9 @@ impl Instance<'_> {
                     // then in the result. Its negative view limits tags,
                     // but cannot supply untouched alternatives on return.
                     if matches!(&**item, Ty::List(..))
+                        || !pos
+                            && matches!(kind, ListHead::Indexed { .. })
+                            && matches!(&**item, Ty::Product(fields, _) if !product::tuple(fields))
                         || pos
                             && matches!(&**item, Ty::Enum(head, _) if head.owner == Nominal::Symbols)
                     {
@@ -1286,7 +1341,7 @@ impl Instance<'_> {
                     let structured_input = !pos
                         && (matches!(&**item, Ty::List(..))
                             || matches!(&**item, Ty::Enum(h, _) if h.list_input_payload())
-                            || matches!(&**item, Ty::Product(fields, _) if product::tuple(fields)));
+                            || matches!(&**item, Ty::Product(fields, _) if product::tuple(fields) || matches!(kind,ListHead::Indexed { .. })));
                     let id = self.open(g, item, !structured_input);
                     // A write can contribute a product directly or through
                     // a second input. Settle the destination's any slots
@@ -1360,9 +1415,9 @@ impl Instance<'_> {
                 let result = g.port();
                 for part in parts {
                     let lower = self.open(g, part, true);
-                    if matches!(part, Ty::List(..)) {
-                        g.structure_bound(result, lower);
-                    } else if matches!(part, Ty::Product(..)) {
+                    if matches!(part, Ty::List(..) | Ty::Product(..)) {
+                        // The caller may already demand a fixed shape.
+                        // Only a still-open output can defer this bound.
                         g.alternative(lower, result);
                     } else {
                         g.flow(lower, result);

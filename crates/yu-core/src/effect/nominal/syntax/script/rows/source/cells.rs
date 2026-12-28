@@ -406,7 +406,15 @@ impl Source<'_, '_> {
                     }
                     self.g.expected(rhs, current)
                 };
-            self.g.flow(checked, current);
+            if op.is_none()
+                && (self.g.products.contains_key(&checked) || self.g.list_center(checked).is_some())
+            {
+                // A replacement supplies a lower bound. Only a resolved
+                // storage demand can choose a structural layout for it.
+                self.g.alternative(checked, current);
+            } else {
+                self.g.flow(checked, current);
+            }
         } else {
             // A replacement contributes a lower bound. Let the reference
             // expose a declared any before fixing the shape of the value.

@@ -778,7 +778,14 @@ impl Graph {
                 && self.list_sites.get(&i) == Some(&false)
                 && self.list_sites.get(&origin) == Some(&true)
             {
-                connect(self.lists[&origin], self.lists[&i]);
+                // An indexed write supplies a value in the other
+                // direction (§4b.1). An ordinary read demand alone
+                // contributes no such producer to the diagnostic walk.
+                let (a, b) = (self.lists[&origin], self.lists[&i]);
+                connect(a, b);
+                if self.indexed_inputs.contains_key(&i) {
+                    connect(b, a);
+                }
             }
             // Projected structs carry an argument product; references
             // carry an arrow with the same center in both positions.
@@ -807,7 +814,12 @@ impl Graph {
                     {
                         #[cfg(test)]
                         linked.push((source, target));
-                        connect(source, target);
+                        if !self.ports[target].top {
+                            connect(source, target);
+                        }
+                        if self.field_writes.contains(&target) && !self.ports[source].top {
+                            connect(target, source);
+                        }
                     }
                 }
                 #[cfg(test)]

@@ -1297,6 +1297,13 @@ impl Graph {
                     checked,
                     read_tuple || tuple_reads.contains(&center),
                 );
+            } else if old.is_none()
+                && evidence.lists.contains_key(&rhs)
+                && evidence.free_leaf(center)
+            {
+                // A sequence also supplies a structural lower bound. Its
+                // caller may store the whole value in an any element.
+                self.structure_bound(item, checked);
             } else {
                 self.flow(checked, item);
             }

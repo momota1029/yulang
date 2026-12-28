@@ -1240,22 +1240,22 @@ impl Boundary {
                 && g.variants.get(&center).is_some_and(|(head, _)| {
                     head.owner == Nominal::Symbols || head.list_input_payload()
                 });
-            // Each component of an input tuple is also an independent
-            // argument. Export its input identity, so that reopening
-            // list (a, b) -> t a b keeps both links to the result.
-            let input_tuple = !pos
+            // Tuple components and the fields of an indexed record
+            // are independent inputs. Retain each identity for reads
+            // and for reconnecting writes to the same field.
+            let input_product = !pos
                 && g.required.contains_key(&center)
                 && !g.provided.contains(&center)
                 && g.products
                     .get(&center)
-                    .is_some_and(|fields| product::tuple(fields));
+                    .is_some_and(|fields| product::tuple(fields) || self.indexed.contains(&i));
             // An inner list still has the polarity of the outer reader.
             let nested_input = !pos && g.lists.contains_key(&center);
-            let mut item = self.read(g, center, !(input_variant || input_tuple || nested_input));
-            // A negative tuple normally exposes unrestricted inputs.
+            let mut item = self.read(g, center, !(input_variant || input_product || nested_input));
+            // A negative product normally exposes unrestricted inputs.
             // An invariant list also *supplies* each of these fields,
             // so preserve its fixed top slots when reopening the scheme.
-            if input_tuple && g.has_top {
+            if input_product && g.has_top {
                 let mut work = vec![(center, &mut item)];
                 while let Some((port, ty)) = work.pop() {
                     if g.ports[port].top {

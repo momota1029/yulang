@@ -1122,6 +1122,55 @@ relay &p (1,true)
 }
 
 #[test]
+fn indexed_writes_reopen_the_replacement_at_the_callers_element_type() {
+    for (target, initial, expected) in [
+        ("r[0]", "list any=[7]", "[[1, 2]]"),
+        (
+            "r[0].v[0]",
+            "list {v:list any}=[{v:[7],}]",
+            "[{v: [[1, 2]]}]",
+        ),
+    ] {
+        let put = format!("my put &r = &{target}=[1,2]");
+        let src = format!("{put}\nmy $p:{initial}\nput &p\n$p");
+        assert_eq!(run(&src).0, ["()", expected], "{src}");
+        let fixed = initial.replace(" any", " int");
+        let src = format!("{put}\nour bad () = {{my $p:{fixed}; put &p}}");
+        assert!(compile(&src).is_err(), "{src}");
+    }
+    for (initial, replacement) in [
+        ("list (list int)=[[1]]", "[false]"),
+        ("list (list int)=[[1]]", "(1,true)"),
+        ("array (list any)=[[1]]", "(1,true)"),
+    ] {
+        let src =
+            format!("my put &r = &r[0]={replacement}\nour bad () = {{my $p:{initial}; put &p}}");
+        assert!(compile(&src).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn indexed_record_fields_keep_the_write_and_the_fixed_siblings() {
+    let init = "my $p:list {x:any,y:int}=[{x:1,y:7}]";
+    for (writer, call) in [
+        (
+            "my put &r x = &r[0].x=x\nmy relay &r x = put &r x",
+            "relay &p (1,true)",
+        ),
+        ("my put &r = &r[0].x=(1,true)", "put &p"),
+    ] {
+        let src = format!("{writer}\n{init}\n{call}\n$p");
+        assert_eq!(run(&src).0, ["()", "[{x: (1, true), y: 7}]"], "{src}");
+        for value in ["false", "(1,true)", "[1,2]"] {
+            let src = format!("{writer}\nour bad () = {{{init}; {call}}}")
+                .replace("[0].x", "[0].y")
+                .replace("(1,true)", value);
+            assert!(compile(&src).is_err(), "{src}");
+        }
+    }
+}
+
+#[test]
 fn indexed_fields_check_the_key_and_item_even_in_unused_bodies() {
     let init = "my $p:{v:list (any,int),n:int}={v:[(7,1)],n:1,}";
     for write in [
