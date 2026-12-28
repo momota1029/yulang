@@ -1320,6 +1320,51 @@ f()"
 }
 
 #[test]
+fn declared_tuple_inputs_keep_their_arities_before_the_first_call() {
+    let lib = Prelude::standard().unwrap();
+    for (params, rows, call, ty) in [
+        (
+            "type pair = (int,int)\ntype triple = (int,int,int)\npub f(x:pair)(y:triple)",
+            "[x,y]",
+            "f (1,2) (3,4,5)",
+            "(int, int) -> (int, int, int) -> array ((int, int) | (int, int, int))",
+        ),
+        (
+            "pub f(x:list (int,int))(y:list (int,int,int))",
+            "[..x]+[..y]",
+            "f [(1,2)] [(3,4,5)]",
+            "list (int, int) -> list (int, int, int) -> list ((int, int) | (int, int, int))",
+        ),
+        (
+            "pub f(x:array (int,int))(y:array (int,int,int))",
+            "[x[0],y[0]]",
+            "f [(1,2)] [(3,4,5)]",
+            "array (int, int) -> array (int, int, int) -> array ((int, int) | (int, int, int))",
+        ),
+    ] {
+        let start = format!("{params}=\n    my xs={rows}\n    ");
+        let src = format!("{start}xs\n{call}");
+        let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+        assert_eq!(types, [("f".into(), Some(ty.into()))], "{src}");
+        assert_eq!(
+            script.run(&mut Vec::new(), 128).unwrap(),
+            ["[(1, 2), (3, 4, 5)]"],
+            "{src}"
+        );
+        for (expr, field) in [
+            ("xs[0].0", ".0"),
+            (r"xs.map (\v -> v.1)", ".1"),
+            ("case xs: [v,..] -> v.0, _ -> 0", ".0"),
+        ] {
+            let src = format!("{start}{expr}\n0");
+            let err = lib.compile_script(src.clone().into()).err().expect(&src);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+            assert_eq!(&src[err.range], field, "{src}");
+        }
+    }
+}
+
+#[test]
 fn tuple_patterns_and_mapped_reads_check_every_forwarded_arity() {
     for (rows, select) in [
         (

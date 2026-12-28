@@ -142,6 +142,17 @@ enum Mixed {
 }
 
 impl Graph {
+    // A written tuple contract supplies every position even if the
+    // function is never called. A product created by a pattern or a
+    // later field demand supplies no such witness. Record annotations
+    // remain open to additional fields from their actual producers.
+    pub(super) fn item_product(&self, id: Id) -> Option<&Product<Id>> {
+        let fields = self.products.get(&id)?;
+        (self.closed_product(id)
+            || self.declared_record_presence.contains_key(&id) && product::tuple(fields))
+        .then_some(fields)
+    }
+
     // §6.5. A literal contributes lower bounds to a fresh center. Keep
     // incompatible products separate until the consumer's demands are
     // known. Do not cut the invariant links of an existing list.
@@ -234,7 +245,7 @@ impl Graph {
         let mut shapes = self.initial_shapes();
         let links = self.pending.iter().copied().filter(|&(from, to)| {
             !targets.contains(&to)
-                && !(self.covariant_joins.contains(&to) && self.closed_product(from))
+                && !(self.covariant_joins.contains(&to) && self.item_product(from).is_some())
         });
         shapes.close_stream(links, &self.spreads)?;
         let origins: PortMap<_> = self
@@ -351,7 +362,7 @@ impl Graph {
             (self.ports[to].item_origin == ItemOrigin::Construction
                 || options.contains(&to)
                 || self.covariant_joins.contains(&to))
-                && (self.closed_product(from) || origin(from).is_some())
+                && (self.item_product(from).is_some() || origin(from).is_some())
         };
         if !self.pending.iter().copied().any(bound) {
             return;
@@ -531,13 +542,7 @@ impl Graph {
         *budget -= sources.len();
         let products = sources
             .iter()
-            .filter_map(|&i| {
-                self.products
-                    .get(&i)
-                    .filter(|_| self.closed_product(i))
-                    .map(|fields| &**fields)
-                    .or_else(|| aligned?.product(i))
-            })
+            .filter_map(|&i| self.item_product(i).or_else(|| aligned?.product(i)))
             .collect::<smallvec::SmallVec<[_; 2]>>();
         let Some((&first, others)) = products.split_first() else {
             return None;

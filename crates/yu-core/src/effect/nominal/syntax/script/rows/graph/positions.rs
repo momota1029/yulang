@@ -77,10 +77,9 @@ impl Graph {
     }
 
     fn supplied_tuple_width(&self, input: Id, budget: &mut usize) -> Option<usize> {
-        let fields = self.products.get(&input)?;
-        if !self.closed_product(input) || !product::tuple(fields) {
-            return None;
-        }
+        let fields = self
+            .item_product(input)
+            .filter(|fields| product::tuple(fields))?;
         *budget = budget.checked_sub(fields.len())?;
         (0..fields.len())
             .all(|i| fields.contains_key(&Field::Index(i)))
@@ -91,29 +90,21 @@ impl Graph {
     // A product lower bound may also meet a scalar on an ordinary edge.
     pub(in super::super) fn has_tuple_alternative(&self) -> bool {
         self.pending.iter().any(|&(from, to)| {
-            self.ports[to].literal_center
-                && self.closed_product(from)
-                && self.products.get(&from).is_some_and(|f| product::tuple(f))
+            self.ports[to].literal_center && self.item_product(from).is_some_and(product::tuple)
         }) || self.defaults.iter().any(|d| {
-            !d.thunk
-                && d.missing.is_none()
-                && self.closed_product(d.from)
-                && self
-                    .products
-                    .get(&d.from)
-                    .is_some_and(|fields| product::tuple(fields))
+            !d.thunk && d.missing.is_none() && self.item_product(d.from).is_some_and(product::tuple)
         })
     }
 
     pub(in super::super) fn mixed_supplied_tuple_widths(&self) -> bool {
         let mut width = None;
-        for &input in &self.provided {
-            let Some(fields) = self.products.get(&input).filter(|f| product::tuple(f)) else {
-                continue;
-            };
-            if !self.closed_product(input) {
-                continue;
-            }
+        for fields in self
+            .provided
+            .iter()
+            .chain(self.declared_record_presence.keys())
+            .filter_map(|&id| self.item_product(id))
+            .filter(|fields| product::tuple(fields))
+        {
             if width.is_some_and(|n| n != fields.len()) {
                 return true;
             }
