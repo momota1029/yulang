@@ -1,0 +1,106 @@
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+use std::mark::drawing::*
+use std::stats::numeric::root
+mod layout3;
+use layout3::*
+mod sweep;
+use sweep::*
+mod scalp;
+use scalp::*
+mod fringe;
+use fringe::*
+
+my read(body:[layout_error] _) = case (layout_error::wrap body):
+    ok value -> value
+    err e -> builtin::abort e.show
+
+my navy = ink 42 38 68
+my violet = ink 78 70 112
+my plum = ink 109 99 142
+my berry = ink 188 44 80
+my peach = ink 249 222 204
+my coral = ink 238 99 110
+my sea = ink 12 106 112
+my faint = ink 197 215 211
+
+// The patch between two longitudes of the exported sections.
+my strip(rows:list section3, project:point3 -> point, a:float, b:float) =
+    my last_index = builtin::length(rows)-1
+    my left = rows.map: \s -> project: rim3 s a
+    my right = (0..<(last_index+1)).map: \i -> project: rim3 rows[last_index-i] b
+    polygon: left+right
+
+my views = drawing 40800 24500:
+    my view(u:fringe3,x:float,y:float,label:str) =
+        my front(p:point3) = pt(x+86*p.x,y-86*p.z)
+        my left = (0..<51).map: \i -> front: surface3 u.head (2.2*i) (-90)
+        my right = (0..<51).map: \i -> front: surface3 u.head (110-2.2*i) 90
+        fill peach: polygon: left+right
+        paint pen(width=38,dash=190,gap=142,faint): line(pt(x-8730,y),pt(x+8730,y))
+        my middle = builtin::int_div(builtin::length(u.locks),2)
+        for i in 0..<builtin::length(u.locks):
+            my rows = u.locks[i].shape.sections
+            my base = if i == middle: berry else: navy
+            my glint = if i == middle: coral else: violet
+            fill base: strip rows front 0 180
+            fill glint: strip rows front 28 116
+        text_at(size=980,ink=navy,pt(x,y+3880),label)
+    view (read: bangs 158 9 114) 9950 6820 "Ａ　基準　158 mm・9 束・114 mm"
+    view (read: bangs 184 9 114) 30700 6820 "Ｂ　頭幅を 184 mm に"
+    view (read: bangs 158 13 114) 9950 19560 "Ｃ　13 束に分ける"
+    view (read: bangs 158 9 98) 30700 19560 "Ｄ　基準の長さを 98 mm に"
+
+my single = read: bangs 158 1 114
+my rows = single.locks[0].shape.sections
+my cutaway = drawing 40800 19100:
+    my side(p:point3) = pt(2000-156*p.y,15500-156*p.z)
+    my arc = (0..<51).map: \i -> side: surface3 single.head (2*i) 0
+    text_at(size=1100,ink=navy,align="start",pt(850,1250),"横から見た一束")
+    fill peach: polygon: arc+[pt(2000,17560)]
+    fill berry: strip rows side 90 270
+    my centre(s:section3) = side s.frame.position
+    paint pen(width=68,coral): polyline: rows.map centre
+    my mark(i:int,label:str) =
+        my o = centre rows[i]
+        my x = offset(o,1150,-860)
+        paint pen(width=60,sea): line(o,x)
+        fill sea: circle(o,188)
+        text_at(size=960,ink=sea,align="start",offset(x,125,125),label)
+    mark 0 "根元"
+    mark 14 "中ほど"
+    mark steps "毛先"
+    text_at(size=1100,ink=berry,pt(7900,12500),"中心線  114 mm")
+    text_at(size=1100,ink=navy,align="start",pt(20500,1250),"毛先側から見た断面")
+    my section(i:int,y:float,label:str) =
+        my row = rows[i]
+        my flat(p:point3) =
+            my q = apply3 (inverse3 row.frame) p
+            pt(33200+920*q.x,y-920*q.y)
+        my edge = (read: ring3 row sides).map flat
+        text_at(size=980,ink=sea,align="start",pt(20500,y),label)
+        paint pen(width=48,faint): line(pt(25900,y),pt(40500,y))
+        fill plum: polygon edge
+        for p in edge: fill navy: circle(p,80)
+        paint pen(width=72,coral): line(flat row.frame.position,edge[0])
+        fill coral: circle(edge[0],150)
+    section 0 4650 "根元"
+    section 14 10170 "中ほど"
+    section 26 15640 "毛先側"
+
+write_japanese(running="毛束と断面", manuscript::get())
+
+...
+
+\title: 曲面に前髪を並べる
+
+頭の幅、束の数、基準の長さを一つずつ変えた。頭の中心から左へ12 mmずらした分け目から、額に向かって扇状に毛束を並べる。
+
+\views;
+
+正面から見た各束の左右の縁を結び、中央の一束を赤で示した。頭を広げると束も広がり、同じ幅を細かく分けると一束ずつが細くなる。長さを変えても根元の位置は動かない。
+
+\cutaway;
+
+下の図では一束だけを長さ114 mmで作った。中心線に沿って29個の断面を置き、隣の断面の同じ番号の点を結ぶ。右図では三つの断面を同じ倍率で拡大し、それぞれの始点を赤で示した。

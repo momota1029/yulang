@@ -1,0 +1,102 @@
+// A lock grows along the support, then sweeps sideways and narrows.
+// Changing the cut never changes the coordinates of its root.
+pub struct cut3 {
+    name:str, polar:float, azimuth:float, pitch:float, length:float,
+    turn:float, curl:float, lift:float, fullness:float, taper:float
+}
+pub struct lock3 {cut:cut3, span:float, shape:sweep3}
+pub struct fringe3 {head:scalp3, locks:list lock3}
+
+pub steps = 28
+pub sides = 16
+my rad = 0.017453292519943295
+my smooth(u:float) =
+    if u < 0: 0.0
+    else if u > 1: 1.0
+    else: u*u*(3.0-2.0*u)
+
+my along(h:scalp3,c:cut3,span:float,t:float) =
+    my polar = c.polar+span*t
+    my swing = smooth(t/0.92)
+    my a = c.azimuth+c.turn*swing+c.curl*smooth((t-0.65)/0.35)
+    my p = surface3 h polar a
+    my lift = c.lift*smooth(t/0.44)*(1.0-0.54*smooth((t-0.74)/0.26))
+    my center = plus3 p: times3 lift: normal3 h p
+    my r = h.radii
+    my dx = r.x*cos_deg(a)
+    my dy = r.y*sin_deg(a)
+    my arc = rad*c.pitch*sin_deg(polar)*root(dx*dx+dy*dy)
+    my q = if t < c.taper: 0.0 else: (t-c.taper)/(1.0-c.taper)
+    my width = arc*(1.04+0.04*sin_deg(180*t))*(1.0-0.983*q*q)
+    my depth = c.fullness*(0.44+0.56*smooth(t/0.5))*(1.0-0.976*q*q)
+    station3 {position:center,width,thickness:depth}
+
+my samples(h:scalp3,c:cut3,span:float) =
+    (0..<(steps+1)).map: \i -> along h c span (1.0*i/steps)
+
+my length_of(stations:list station3) =
+    my $length = 0.0
+    for i in 1..<builtin::length(stations):
+        &length = $length+distance3(stations[i].position,stations[i-1].position)
+    $length
+
+// Fit the polar span to the length of the exported polyline, not to the
+// straight chord from the root to the tip.
+pub grow3(h:scalp3,c:cut3) =
+    if not (finite3(xyz c.turn c.curl c.lift) and finite3(xyz c.taper c.pitch c.fullness)):
+        fail layout_error::bad_size c.name
+    if not (c.taper > 0 and c.taper < 1 and c.fullness > 0 and c.pitch > 0 and c.lift > 0):
+        fail layout_error::bad_size c.name
+    if not (c.length > 0 and c.length-c.length == 0): fail layout_error::bad_size c.name
+    my start = mount3 c.name h c.polar c.azimuth
+    my limit = 180.0-c.polar
+    my clamp(x:float) = if x < limit: x else: limit*(1.0-1.0e-10)
+    my $span = clamp: c.length/(rad*h.radii.z)
+    my $line:list station3 = []
+    for _ in 0..<16:
+        if not ($span > 0 and c.polar+$span < 180):
+            fail layout_error::unreachable_length c.name
+        &line = samples h c $span
+        my measured = length_of $line
+        if abs3(measured-c.length) < 0.00001: last
+        if not (measured > 0 and measured-measured == 0):
+            fail layout_error::unreachable_length c.name
+        my next = clamp: $span*(c.length/measured)
+        if next == $span: fail layout_error::unreachable_length c.name
+        &span = next
+    if not (abs3(length_of($line)-c.length) < 0.001):
+        fail layout_error::unreachable_length c.name
+    my shape = loft3 c.name start $line
+    lock3 {cut:c,span:$span,shape}
+
+// Alternate the lengths from the middle outwards. With an odd number
+// of locks the central guide stays fixed when only the count changes.
+pub cut(h:scalp3,count:int,length:float,i:int) =
+    my pitch = if count == 1: 11.2 else: 100.0/count
+    my k = (2.0*i+1.0-count)/2.0
+    my lane = 2.0*k/count
+    my a = 50.0*lane
+    my wave = cos_deg(k*157-74)
+    my side = lane*lane
+    my edge = side*side
+    my variation = if count == 1: 0.0 else: 13.5*edge+wave*4.4-h.part*sin_deg(a)
+    cut3 {
+        name:"fringe/"+(i+1).show,
+        polar:12,azimuth:a+6.0,pitch,length:length+variation,
+        turn:-6.0+1.15*sin_deg(k*113+92),
+        curl:1.6*cos_deg(k*91+46),
+        lift:3.7+0.35*wave,fullness:3.6+0.34*wave,
+        taper:0.53+0.045*cos_deg(75*k-60)
+    }
+
+pub arrange3(h:scalp3,cuts:list cut3) =
+    if builtin::length cuts == 0: fail layout_error::empty_group
+    check_paths3: cuts.map: \c -> c.name
+    my locks = cuts.map: grow3 h
+    fringe3 {head:h,locks}
+
+pub bangs(width:float,count:int,length:float) =
+    if count < 1: fail layout_error::bad_size "count"
+    if not (length > 0): fail layout_error::bad_size "length"
+    my h = scalp width 148 152 (-12)
+    arrange3 h: (0..<count).map: cut h count length

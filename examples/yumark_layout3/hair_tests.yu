@@ -1,0 +1,169 @@
+use std::stats::numeric::root
+use std::mark::drawing::{cos_deg,sin_deg}
+use std::data::json::value::*
+mod hair3;
+use hair3::*
+
+
+mod test fibres:
+    my success(body:[layout_error] _) = case (layout_error::wrap body):
+        ok value -> value
+        err e -> builtin::abort e.show
+    my near(a:float,b:float) = assert (abs3(a-b) < 1.0e-7)
+    my same(a:point3,b:point3) = near (distance3 a b) 0
+    my origin() = xyz 0 0 0
+    my support() = success: scalp 158 148 152 (-12)
+    my section p = station3 {position:p,width:6,thickness:4}
+    my loft ps = loft3 "bang" (at3 origin()) (ps.map section)
+
+    my straight =
+        my u = success: loft [origin(),xyz 0 0 3, xyz 0 0 11]
+        near (measure3 u) 11
+        for s in u.sections:
+            assert (same_axes3 s.frame.axes world3)
+        my ring = success: ring3 u.sections[1] 4
+        same ring[0] (xyz 3 0 3)
+        same ring[1] (xyz 0 2 3)
+        same ring[2] (xyz (-3) 0 3)
+        same ring[3] (xyz 0 (-2) 3)
+
+    my inflection =
+        my u = success: loft [origin(),xyz 0 0 4,xyz 3 0 9,xyz 3 0 14,xyz 0 0 23]
+        for s in u.sections:
+            assert (orthonormal3 s.frame.axes)
+            same s.frame.axes.back world3.back
+
+    my bisect_unit_chords =
+        my u = success: loft [origin(),xyz 0 0 1,xyz 100 0 1]
+        same u.sections[1].frame.axes.up (success: unit3 "v": xyz 1 0 1)
+        same u.sections[2].frame.axes.up world3.right
+
+    my at_least_two = case (layout_error::wrap: loft [origin()]):
+        err (layout_error::bad_size name) -> "bang" assert_eq name
+        _ -> assert false
+
+    my stationary = case (layout_error::wrap: loft [origin(),origin()]):
+        err (layout_error::bad_direction name) -> "bang" assert_eq name
+        _ -> assert false
+
+    my u_turn = case (layout_error::wrap: loft [origin(),world3.up,origin()]):
+        err (layout_error::reversal name) -> "bang" assert_eq name
+        _ -> assert false
+
+    my reversed_at_root =
+        case (layout_error::wrap: loft [origin(),xyz 0 0 (-1),world3.right]):
+            err (layout_error::reversal name) -> "bang" assert_eq name
+            _ -> assert false
+
+    my antipodal = case (layout_error::wrap: carry3 "v" world3 (xyz 0 0 (-1))):
+        err (layout_error::reversal name) -> "v" assert_eq name
+        _ -> assert false
+
+    my not_a_polygon =
+        my u = success: loft [origin(),world3.up]
+        case (layout_error::wrap: ring3 u.sections[0] 2):
+            err (layout_error::bad_size name) -> "ring" assert_eq name
+            _ -> assert false
+
+    my crown_and_equator =
+        my h = support()
+        same (surface3 h 0 20) (xyz (-12) 0 76)
+        same (surface3 h 90 0) (xyz 0 (-74) 0)
+        same (surface3 h 90 90) (xyz 79 0 0)
+        same (surface3 h 180 90) (xyz 0 0 (-76))
+        my f = success: mount3 "front" h 90 0
+        same f.axes.up (xyz 0 0 (-1))
+        same f.axes.back (xyz 0 (-1) 0)
+
+    my meridian =
+        my h = support()
+        for angle in [(-35.0),0.0,75.0]:
+            for polar in [7.0,35.0,86.0,128.0]:
+                my f = success: mount3 "bang" h polar angle
+                my da = minus3 (surface3 h polar (angle+0.01)) (surface3 h polar (angle-0.01))
+                my dp = minus3 (surface3 h (polar+0.01) angle) (surface3 h (polar-0.01) angle)
+                near (level3 h f.position) 0
+                same f.axes.up (success: unit3 "meridian" dp)
+                same f.axes.back (success: unit3 "normal": cross3 dp da)
+
+    my pole =
+        for a in [0.0,180.0]:
+            case (layout_error::wrap: mount3 "bang" support() a 15):
+                err (layout_error::bad_direction name) -> "bang" assert_eq name
+                _ -> assert false
+
+    my lock_length_and_clearance =
+        my h = support()
+        my lock = success: grow3 h: cut h 1 114 0
+        assert (abs3(measure3(lock.shape)-114) < 0.001)
+        my rows = lock.shape.sections
+        (steps+1) assert_eq builtin::length rows
+        same rows[0].frame.position (surface3 h lock.cut.polar lock.cut.azimuth)
+        assert (level3(h,rim3 rows[0] 90) > 0)
+        assert (level3(h,rim3 rows[0] 270) < 0)
+        assert (rows[steps].width < rows[0].width)
+        for i in 7..<(steps+1):
+            for p in (success: ring3 rows[i] sides):
+                assert (level3 h p > 0)
+
+    my rotate_and_return =
+        my h = support()
+        my lock = (success: grow3 h: cut h 1 114 0).shape
+        my pose = success: facing3 "head" (xyz 55 (-6) 119) (xyz 3 (-4) 1) (xyz 1 0 4)
+        my moved = success: place_sweep3 pose lock
+        my back = success: place_sweep3 (inverse3 pose) moved
+        near (measure3 lock) (measure3 moved)
+        same (apply3 pose lock.sections[0].frame.position) moved.sections[0].frame.position
+        for i in 0..<(steps+1):
+            my a = lock.sections[i]
+            my b = back.sections[i]
+            same a.frame.position b.frame.position
+            same a.frame.axes.up b.frame.axes.up
+            same (rim3 a 20) (rim3 b 20)
+
+    my haircut =
+        my h = support()
+        my a = success: grow3 h: cut h 9 98 3
+        my b = success: grow3 h: cut h 9 114 3
+        same a.shape.sections[0].frame.position b.shape.sections[0].frame.position
+        assert (abs3(measure3(b.shape)-measure3(a.shape)-16) < 0.002)
+
+    my same_middle_guide =
+        my h = support()
+        my a = success: grow3 h: cut h 9 114 4
+        my b = success: grow3 h: cut h 13 114 6
+        near (measure3 a.shape) (measure3 b.shape)
+        for i in 0..<(steps+1):
+            my u = a.shape.sections[i]
+            my v = b.shape.sections[i]
+            same u.frame.position v.frame.position
+            near u.thickness v.thickness
+            near (u.width*9) (v.width*13)
+
+    my flat_support =
+        my h = success: scalp 158 220 132 (-12)
+        my a = success: grow3 h: cut h 1 211 0
+        assert (abs3(measure3(a.shape)-211) < 0.001)
+
+    my repeated_name =
+        my h = support()
+        my c = cut h 9 114 0
+        case (layout_error::wrap: arrange3 h [c,c]):
+            err (layout_error::duplicate name) -> "fringe/1" assert_eq name
+            _ -> assert false
+
+    my empty = case (layout_error::wrap: arrange3 support() []):
+        err layout_error::empty_group -> assert true
+        _ -> assert false
+
+    my invalid_count = case (layout_error::wrap: bangs 158 0 114):
+        err (layout_error::bad_size name) -> "count" assert_eq name
+        _ -> assert false
+
+    my invalid_support = case (layout_error::wrap: scalp 158 148 0 (-12)):
+        err (layout_error::bad_size name) -> "scalp" assert_eq name
+        _ -> assert false
+
+    my unreachable = case (layout_error::wrap: bangs 158 1 500):
+        err (layout_error::unreachable_length name) -> "fringe/1" assert_eq name
+        _ -> assert false

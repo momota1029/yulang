@@ -26,7 +26,7 @@ pub orthonormal3(a:basis3) =
         abs3(dot3 a.right a.back) < 1.0e-9 and dot3 delta delta < 1.0e-18
 
 // Scale first so both very long and very short reference vectors work.
-my unit(name:str, v:point3) =
+pub unit3(name:str, v:point3) =
     my bigger(a:float,b:float) = if a > b: a else: b
     my s = bigger(abs3 v.x,bigger(abs3 v.y,abs3 v.z))
     if not (finite3 v and s > 0): fail layout_error::bad_direction name
@@ -36,11 +36,11 @@ my unit(name:str, v:point3) =
 // Preserve front. Only the component of the up hint normal to front matters.
 pub facing3(name:str, position:point3, front:point3, up:point3) =
     if not finite3 position: fail layout_error::bad_position name
-    my f = unit name front
-    my side = cross3(unit name up,f)
+    my f = unit3 name front
+    my side = cross3(unit3 name up,f)
     if not (dot3 side side > 1.0e-18): fail layout_error::parallel name
     my back = times3 (-1) f
-    my normal = unit name: cross3 side back
+    my normal = unit3 name: cross3 side back
     my axes = basis3 {right:cross3 back normal,back,up:normal}
     frame3 {position,axes}
 

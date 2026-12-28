@@ -1,0 +1,19 @@
+use std::stats::numeric::root
+use std::mark::drawing::{cos_deg,sin_deg}
+use std::data::json::value::*
+mod hair3;
+use hair3::*
+
+my whole(s:str) = case s.to_int:
+    just n -> n
+    nil -> builtin::abort "expected an integer"
+my choose() = case args::get():
+    [] -> bangs 158 9 114
+    ["portrait"] -> portrait (scalp 158 148 152 (-12)) 114
+    [width,n,length] ->
+        my count = whole n
+        if count > 32: builtin::abort "this example exports up to 32 locks"
+        bangs(1.0*whole(width),count,1.0*whole(length))
+    _ -> builtin::abort "usage: yuami hair.yu [-- width count length | portrait]"
+
+emit: choose()

@@ -1,0 +1,42 @@
+// The cut for the portrait. Each column belongs to one guide, left to right.
+pub portrait(h:scalp3, length:float) =
+    my starts = [-44.0,-33.5,-23.0,-12.4,-0.8,11.2,22.8,33.0,44.0]
+    my ends = [-47.0,-33.5,-20.5,-14.6,-2.2,9.6,17.5,29.7,42.5]
+    my drop = [13.0,2.5,6.8,-2.8,4.4,-3.8,0.1,4.1,12.8]
+    my pitch = [11.8,11.5,10.9,10.0,12.8,12.3,11.1,11.9,12.5]
+    my wave = [-1.4,2.0,-1.8,0.9,1.9,2.1,-1.5,-1.4,1.7]
+    my volume = [4.4,4.5,4.1,5.2,4.8,4.2,5.5,4.6,4.2]
+    my taper = [0.55,0.47,0.56,0.47,0.48,0.52,0.465,0.54,0.53]
+    my size(a:float) = length+4.0-h.part*sin_deg(a)
+    my guide(i:int) =
+        my a = starts[i]
+        my end = ends[i]
+        cut3 {
+            name:"fringe/"+(i+1).show,
+            polar:9,azimuth:a+5,pitch:pitch[i],length:size(a)+drop[i],
+            turn:end-a-5-wave[i],curl:wave[i],lift:volume[i],
+            fullness:3.15,taper:taper[i]
+        }
+    my lean = [-2.2,1.2,-1.0,2.8,-2.0,1.5,1.5,-1.4]
+    my short = [0.2,-3.8,2.0,0.9,4.0,-4.0,3.0,-1.9]
+    my under(i:int) =
+        my a = (starts[i]+starts[i+1])/2
+        my end = (ends[i]+ends[i+1])/2+lean[i]
+        my curl = sin_deg(119*i)*1.9
+        cut3 {
+            name:"inner/"+(i+1).show,
+            polar:16,azimuth:a+5,pitch:11.7,length:size(a)-28+short[i],
+            turn:end-a-5-curl,curl,lift:1.75,fullness:1.94,taper:0.48
+        }
+    my accent(i:int) =
+        my side = [-1.0,1.0,-1.0,1.0,-1.0,1.0,1.0,-1.0,1.0][i]
+        my c = guide i
+        my a = starts[i]+2.0*side
+        my curl = 1.6*side
+        cut3 {
+            name:"sliver/"+(i+1).show,
+            polar:8,azimuth:a+5,pitch:pitch[i]*0.335,length:c.length-7.3+3.7*cos_deg(i*156),
+            turn:ends[i]+side*3.7-a-5-curl,curl,lift:c.lift+1.06,
+            fullness:1.42,taper:c.taper-0.02
+        }
+    arrange3 h: (0..<9).map(guide)+(0..<8).map(under)+(0..<9).map(accent)

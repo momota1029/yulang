@@ -9,6 +9,8 @@ pub error layout_error:
     bad_position str
     bad_direction str
     parallel str
+    reversal str
+    unreachable_length str
     missing str
     duplicate str
     occupied_group str
@@ -163,14 +165,17 @@ pub attach3 parent target child origin =
     assembly {lo:u.lo, hi:u.hi, parts:u.parts, anchors:u.anchors, links}
 
 // Check paths once at the output boundary, after instances have been named.
-pub check_names3(u:assembly) =
-    my names = u.parts.map(\p -> p.name) + u.anchors.map(\a -> a.name)
+pub check_paths3(names:list str) =
     my prefixes = names.map: \key -> key + "/"
     for i in 0..<builtin::length(names):
+        if names[i].trim == "": fail layout_error::bad_name names[i]
         for j in 0..<i:
             if names[i] == names[j]: fail layout_error::duplicate names[i]
             if names[i].starts_with prefixes[j]: fail layout_error::occupied_group names[j]
             if names[j].starts_with prefixes[i]: fail layout_error::occupied_group names[i]
+
+pub check_names3(u:assembly) =
+    check_paths3: u.parts.map(\p -> p.name) + u.anchors.map(\a -> a.name)
 
 pub struct clash3 {a:str, b:str, overlap:point3}
 

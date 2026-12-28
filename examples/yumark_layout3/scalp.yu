@@ -1,0 +1,53 @@
+// Angles in degrees. Polar angle goes from the crown towards the chin,
+// azimuth from the front (-Y) towards the right (+X).
+pub struct scalp3 {radii:point3, part:float}
+
+pub scalp(width:float,depth:float,height:float,part:float) =
+    my d = xyz width depth height
+    if not (finite3 d and width > 0 and depth > 0 and height > 0 and part-part == 0):
+        fail layout_error::bad_size "scalp"
+    scalp3 {radii:times3(0.5,d),part}
+
+// Offset the crown, easing the offset to zero at the equator.
+my north(x:float) = if x > 0: x else: 0.0
+pub surface3(h:scalp3,polar:float,azimuth:float) =
+    my r = h.radii
+    my s = sin_deg polar
+    my z = cos_deg polar
+    my a = north z
+    xyz(r.x*s*sin_deg(azimuth)+h.part*a*a,-r.y*s*cos_deg(azimuth),r.z*z)
+
+// Exclude the poles. Every parallel closes from its last point to its first.
+pub parallels3(h:scalp3,bands:int,sides:int) =
+    if bands < 2 or sides < 3: fail layout_error::bad_size "parallels"
+    (1..<bands).map: \i ->
+        (0..<sides).map: \j -> surface3 h (180.0*i/bands) (360.0*j/sides)
+
+my scaled(h:scalp3,p:point3) =
+    my r = h.radii
+    my z = p.z/r.z
+    my a = north z
+    xyz((p.x-h.part*a*a)/r.x,p.y/r.y,z)
+
+// Implicit level. Zero on the surface, negative inside, not a distance.
+pub level3(h:scalp3,p:point3) =
+    my v = scaled h p
+    dot3(v,v)-1
+
+pub normal3(h:scalp3,p:point3) =
+    my r = h.radii
+    my v = scaled h p
+    my dx = v.x/r.x
+    unit3 "scalp": xyz(dx,v.y/r.y,(v.z-2.0*h.part*north(v.z)*dx)/r.z)
+
+// The normal gives the thickness axis, the meridian the initial tangent.
+pub mount3(name:str,h:scalp3,polar:float,azimuth:float) =
+    if not (polar > 0 and polar < 180 and azimuth-azimuth == 0):
+        fail layout_error::bad_direction name
+    my p = surface3 h polar azimuth
+    my r = h.radii
+    my c = cos_deg polar
+    my s = sin_deg polar
+    my x = r.x*c*sin_deg(azimuth)-2.0*h.part*north(c)*s
+    my tangent = xyz(x,-r.y*c*cos_deg(azimuth),-r.z*s)
+    facing3 name p (times3 (-1) (normal3 h p)) tangent
