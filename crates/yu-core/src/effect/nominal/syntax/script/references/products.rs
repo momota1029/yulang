@@ -87,7 +87,7 @@ impl Driver<'_> {
                 if matches!(mode, CopyCell::Allocate)
                     && let Some(shape) = item.column_shape()
                     && shape != lists::RowShape::Leaf
-                    && (lists::has_optional_field(&shape)
+                    && (lists::has_record_view(&shape)
                         || matches!(value, Data::Sequence(i) if self.known_empty(*i))) =>
             {
                 let cols = self.column_view(value.clone(), &shape, site)?;

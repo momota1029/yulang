@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, rc::Weak};
 mod assignment;
 mod columns;
 mod products;
-pub(super) use assignment::{Access, Change};
+pub(super) use assignment::{Access, Change, Patch};
 pub(super) use columns::{ChildLayout, ItemShape, ItemShapes, Layouts, Planning};
 use products::CopyCell;
 
@@ -112,6 +112,18 @@ pub(super) struct Storage<'a> {
 }
 
 impl Reference {
+    pub(super) fn column_view(&self) -> lists::Completion {
+        if self
+            .targets
+            .values()
+            .all(|loc| loc.column_view() == lists::Completion::Annotated)
+        {
+            lists::Completion::Annotated
+        } else {
+            lists::Completion::Literal
+        }
+    }
+
     pub(super) fn single_storage(&self, site: &Node) -> Option<Storage<'_>> {
         if self.targets.len() != 1 {
             return None;
@@ -137,6 +149,16 @@ struct Location {
     // A written numeric center is a representation promise, unlike the
     // tag of the first value in an unannotated location.
     numeric_center: Option<Base>,
+}
+
+impl Location {
+    fn column_view(&self) -> lists::Completion {
+        if self.annotation.is_some() || self.projection.is_some() {
+            lists::Completion::Annotated
+        } else {
+            lists::Completion::Literal
+        }
+    }
 }
 
 fn tag(id: usize) -> Expr {
@@ -624,7 +646,8 @@ impl Driver<'_> {
         // at the storage boundary, including list versus array fields
         // and numeric widths, even for an inlined updater.
         if let Some(ty) = whole.and_then(|loc| loc.annotation.as_ref())
-            && matches!(dst, Data::Tuple(_) | Data::Record(None, _))
+            && (matches!(dst, Data::Tuple(_) | Data::Record(None, _))
+                || matches!(dst, Data::Columns(c) if lists::has_record_view(&c.shape)))
         {
             rhs = self.expect(rhs, ty, site)?;
         }
@@ -684,7 +707,7 @@ impl Driver<'_> {
                     return Err(mismatch(site));
                 }
                 let field = self.writable_field(dst, path, site)?;
-                self.write_item(field, i.clone(), rhs.clone(), site)?;
+                self.write_item(field, i.clone(), rhs.clone(), loc.column_view(), site)?;
             } else if let Data::Segments(parts) = dst {
                 self.write_boxed_list(parts, None, rhs.clone(), site)?;
             } else if gate.is_none() {

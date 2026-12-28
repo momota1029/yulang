@@ -53,7 +53,7 @@ pub(super) fn encode(
             };
         }
         (RowShape::List(child), Data::List(items))
-            if items.owner().is_none() && has_optional_field(child) =>
+            if items.owner().is_none() && has_record_view(child) =>
         {
             *value = Data::Columns(d.pack_as(child, &mut items.to_vec(), site)?);
         }

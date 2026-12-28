@@ -15,6 +15,13 @@ pub(in super::super) enum Change {
     Splice(flow::Range, Expr),
 }
 
+#[derive(Clone)]
+pub(in super::super) struct Patch {
+    pub path: Vec<Access>,
+    pub change: Change,
+    pub view: lists::Completion,
+}
+
 impl Driver<'_> {
     fn read_step(&mut self, value: &Data, step: &Access, site: &Node) -> Check<Data> {
         match step {
@@ -46,6 +53,7 @@ impl Driver<'_> {
         mut current: Data,
         path: &[Access],
         change: Change,
+        view: lists::Completion,
         site: &Node,
     ) -> Check<Data> {
         let mut parents = Vec::with_capacity(path.len());
@@ -57,12 +65,14 @@ impl Driver<'_> {
                     Change::Splice(range, insert) => {
                         self.splice_string(current, range, insert, site)?
                     }
-                    Change::Item(key, value) => self.replaced_item(&current, key, value, site)?,
+                    Change::Item(key, value) => {
+                        self.replaced_item(&current, key, value, view, site)?
+                    }
                 };
             };
             if let Data::Choice(slot) = current {
                 break self.dispatch(slot, site, |d, v| {
-                    d.apply_patch(v, &path[i..], change.clone(), site)
+                    d.apply_patch(v, &path[i..], change.clone(), view, site)
                 })?;
             }
             let child = self.read_step(&current, step, site)?;
@@ -71,7 +81,9 @@ impl Driver<'_> {
         };
         for (depth, (mut parent, step)) in parents.into_iter().rev().enumerate() {
             value = match step {
-                Access::Index(key) => self.replaced_item(&parent, key.clone(), value, site)?,
+                Access::Index(key) => {
+                    self.replaced_item(&parent, key.clone(), value, view, site)?
+                }
                 Access::Field(key) => {
                     let Data::Record(owner, fields) = &mut parent else {
                         return Err(mismatch(site));
@@ -97,7 +109,14 @@ impl Driver<'_> {
         Ok(value)
     }
 
-    fn replaced_item(&mut self, items: &Data, key: Expr, value: Data, site: &Node) -> Check<Data> {
+    fn replaced_item(
+        &mut self,
+        items: &Data,
+        key: Expr,
+        value: Data,
+        view: lists::Completion,
+        site: &Node,
+    ) -> Check<Data> {
         let copy = match items {
             Data::Segments(parts) => self.boxed_list_cell(
                 items,
@@ -109,7 +128,7 @@ impl Driver<'_> {
             }
             _ => self.snapshot_for_update(items, site)?,
         };
-        self.write_item(&copy, key, value, site)?;
+        self.write_item(&copy, key, value, view, site)?;
         Ok(copy)
     }
 
@@ -163,12 +182,13 @@ impl Driver<'_> {
         dst: &Data,
         key: Expr,
         value: Data,
+        view: lists::Completion,
         site: &Node,
     ) -> Check<()> {
         match self.list_input(dst.clone()) {
             Data::Segments(parts) => self.write_boxed_list(&parts, Some(key), value, site),
             Data::Sequence(xs) => self.list_update(xs, key, value, site),
-            Data::Columns(cols) => cols.update(self, key, &value, site),
+            Data::Columns(cols) => cols.update(self, key, &value, view, site),
             Data::List(items) => {
                 let Expr::Literal(Value::Num(pos)) = &key else {
                     return Err(unsupported(site));

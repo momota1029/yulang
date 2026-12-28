@@ -775,7 +775,18 @@ impl Graph {
         } else if let Some(&item) = self.lists.get(&id) {
             self.pinned_item(item, depth + 1, left, scalar)
         } else {
-            for &field in self.products.get(&id)?.values() {
+            let fields = self.products.get(&id)?;
+            // Common fields alone do not close a row. In particular,
+            // two disjoint records have no common keys, not an explicit
+            // demand for the empty record. Preserve the source layout.
+            if fields.is_empty()
+                || !product::tuple(fields)
+                    && !self.closed_product(id)
+                    && !self.fixed_record_sources(id)
+            {
+                return None;
+            }
+            for &field in fields.values() {
                 self.pinned_item(field, depth + 1, left, scalar)?;
             }
             Some(())

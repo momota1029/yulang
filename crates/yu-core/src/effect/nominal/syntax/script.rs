@@ -1754,7 +1754,7 @@ enum Data {
     SelectedRun(Rc<references::RunChoice>),
     CheckedUpdate(references::Center, Rc<Data>),
     ReadFirst(usize),
-    Patch(Rc<(Vec<references::Access>, references::Change)>),
+    Patch(Rc<references::Patch>),
     Lambda(Rc<Env>, Node, usize),
     Thunk(Rc<Env>, Rc<super::branch::condition::SavedGroup>, Node),
     Fold(Rc<fold::Partial>),

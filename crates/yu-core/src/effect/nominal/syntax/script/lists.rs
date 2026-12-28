@@ -125,7 +125,8 @@ pub(super) use packed::Packed;
 pub(super) use segments::{Run, Segment, length as segments_length};
 pub(super) mod pattern;
 pub(super) use columns::{
-    Columns, RecordLayout, has_optional_field, opaque_shape, shape as row_shape,
+    Columns, Completion, RecordLayout, has_optional_field, has_record_view, opaque_shape,
+    shape as row_shape,
 };
 
 // A monomorphic operation has already fixed the element representation.
@@ -761,6 +762,15 @@ impl Driver<'_> {
     // An unpinned literal [] can be instantiated independently at
     // each use. Never expand a computed list that happens to be empty.
     pub(super) fn align_columns(&mut self, a: &mut Data, b: &mut Data) {
+        self.align_selected_columns(a, b, None);
+    }
+
+    pub(super) fn align_selected_columns(
+        &mut self,
+        a: &mut Data,
+        b: &mut Data,
+        branch: Option<usize>,
+    ) {
         match (&mut *a, &mut *b) {
             (Data::Sequence(i), Data::Columns(xs)) if self.general_empty(*i) => {
                 *a = self.empty_columns(xs.shape.clone());
@@ -769,7 +779,7 @@ impl Driver<'_> {
                 *b = self.empty_columns(xs.shape.clone());
             }
             (Data::Columns(x), Data::Columns(y)) if x.shape != y.shape => {
-                let _ = Columns::align(self, x, y);
+                let _ = Columns::align(self, x, y, branch);
             }
             _ => (),
         }

@@ -3,8 +3,8 @@
 //! of payload representation.
 use super::*;
 
-#[derive(Clone, Copy)]
-pub(super) enum Completion {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in super::super::super) enum Completion {
     Literal,
     Annotated,
 }
@@ -39,6 +39,7 @@ pub(super) fn combine(left: &RowShape, right: &RowShape) -> Option<RowShape> {
                 .map(|(a, b)| combine(a, b))
                 .collect::<Option<_>>()?,
         ),
+        (Record(None, xs), Record(None, ys)) => Record(None, record_union(xs, ys)?),
         (Record(a, xs), Record(b, ys)) if a == b && xs.len() == ys.len() => Record(
             a.clone(),
             xs.iter()
@@ -51,6 +52,48 @@ pub(super) fn combine(left: &RowShape, right: &RowShape) -> Option<RowShape> {
         ),
         _ => return None,
     })
+}
+
+// Anonymous fields are sorted. A key seen on just one side needs a
+// presence column, including when a later row supplies it again. This
+// combines storage only. Keep every key and consult the declared view
+// separately at the type boundary.
+fn record_union(
+    left: &[(String, RowShape)],
+    right: &[(String, RowShape)],
+) -> Option<Rc<[(String, RowShape)]>> {
+    use RowShape::OptionalField;
+    let mut fields = Vec::with_capacity(left.len().max(right.len()));
+    let mut a = left.iter().peekable();
+    let mut b = right.iter().peekable();
+    while a.peek().is_some() || b.peek().is_some() {
+        let (name, field) = match (a.peek(), b.peek()) {
+            (Some((x, _)), Some((y, _))) if x == y => {
+                let (key, s) = a.next()?;
+                let (_, t) = b.next()?;
+                let child = match (s, t) {
+                    (OptionalField(x), OptionalField(y)) => OptionalField(Rc::new(combine(x, y)?)),
+                    (OptionalField(x), y) | (y, OptionalField(x)) => {
+                        OptionalField(Rc::new(combine(x, y)?))
+                    }
+                    _ => combine(s, t)?,
+                };
+                fields.push((key.clone(), child));
+                continue;
+            }
+            (Some((x, _)), Some((y, _))) if x < y => a.next()?,
+            (Some(_), None) => a.next()?,
+            _ => b.next()?,
+        };
+        fields.push((
+            name.clone(),
+            match field {
+                OptionalField(_) => field.clone(),
+                _ => OptionalField(Rc::new(field.clone())),
+            },
+        ));
+    }
+    Some(fields.into())
 }
 
 fn expand(
@@ -107,6 +150,9 @@ fn expand(
             let mut source = xs.iter().peekable();
             for (name, y) in ys.iter() {
                 while source.peek().is_some_and(|(key, _)| key < name) {
+                    if mode == Completion::Literal {
+                        return None;
+                    }
                     let (_, extra) = source.next()?;
                     slots.nth(extra.width().checked_sub(1)?)?;
                 }
@@ -133,6 +179,9 @@ fn expand(
                 } else {
                     expand(d, mode, x?, y, slots, out)?;
                 }
+            }
+            if mode == Completion::Literal && source.peek().is_some() {
+                return None;
             }
             for (_, extra) in source {
                 slots.nth(extra.width().checked_sub(1)?)?;
@@ -185,14 +234,40 @@ impl Columns {
         d: &mut Driver<'_>,
         a: &mut Self,
         b: &mut Self,
+        branch: Option<usize>,
     ) -> Option<()> {
         let target = combine(&a.shape, &b.shape)?;
-        a.complete(d, &target)?;
-        b.complete(d, &target)
+        let Some(branch) = branch.filter(|_| has_optional_field(&target)) else {
+            a.complete(d, &target)?;
+            return b.complete(d, &target);
+        };
+        // FieldPresence reads a parent length. Only the selected
+        // arm has populated that register. Reuse the saved test
+        // when constructing its presence and payload columns.
+        let Step::Unless { test, .. } = d.steps[branch] else {
+            unreachable!()
+        };
+        let gate = d.steps.len();
+        d.steps.push(Step::Unless {
+            test,
+            target: usize::MAX,
+        });
+        let left = a.complete(d, &target);
+        let done = d.steps.len();
+        d.steps.push(Step::Jump(usize::MAX));
+        d.patch(gate);
+        let right = b.complete(d, &target);
+        d.patch(done);
+        left.and(right)
     }
 }
 
-pub(super) fn complete_row(d: &mut Driver<'_>, tree: &RowShape, value: &mut Data) -> Option<()> {
+pub(super) fn complete_row(
+    d: &mut Driver<'_>,
+    tree: &RowShape,
+    value: &mut Data,
+    mode: Completion,
+) -> Option<()> {
     match (tree, &mut *value) {
         // §6.5. Construction casts have already run. Only an empty
         // column can acquire a layout here. A scalar beside a non-leaf
@@ -206,18 +281,26 @@ pub(super) fn complete_row(d: &mut Driver<'_>, tree: &RowShape, value: &mut Data
             d.general_empty(*i).then_some(())?;
             *value = d.empty_columns((**child).clone());
         }
-        (RowShape::List(child), Data::Columns(cols)) => cols.complete(d, child)?,
+        (RowShape::List(child), Data::Columns(cols)) => cols.complete_with(d, child, mode)?,
         (RowShape::Tuple(fields), Data::Tuple(xs)) => {
             for (field, x) in fields.iter().zip(Rc::make_mut(xs)) {
-                complete_row(d, field, x)?;
+                complete_row(d, field, x, mode)?;
             }
         }
         (RowShape::Record(_, fields), Data::Record(_, xs)) => {
             let xs = Rc::make_mut(xs);
             for (name, field) in fields.iter() {
-                // The zero-or-one payload is completed inside its presence gate.
-                if !matches!(field, RowShape::OptionalField(_)) {
-                    complete_row(d, field, xs.get_mut(name)?)?;
+                if let RowShape::OptionalField(child) = field {
+                    // Validate a present item before committing to the
+                    // shared column layout. A guarded payload can only
+                    // be touched inside its presence gate.
+                    if let Some(value) = xs.get_mut(name)
+                        && !matches!(value, Data::Optional(_))
+                    {
+                        complete_row(d, child, value, mode)?;
+                    }
+                } else {
+                    complete_row(d, field, xs.get_mut(name)?, mode)?;
                 }
             }
         }
@@ -238,7 +321,7 @@ pub(super) fn complete_rows(
         tree = combine(&tree, &super::shape(d, row, site)?)?;
     }
     for row in values {
-        complete_row(d, &tree, row)?;
+        complete_row(d, &tree, row, Completion::Literal)?;
     }
     Some(tree)
 }

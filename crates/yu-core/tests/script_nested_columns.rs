@@ -68,6 +68,41 @@ my old = $xs
 }
 
 #[test]
+fn disjoint_rows_keep_their_own_fields_without_a_declared_view() {
+    let source = r#"my id x = x
+my xs = [{x:1,}, {y:2,}, {x:3,y:4}].map id
+my get r = case r: {x=0,y=0} -> (x,y)
+(xs,xs.map get)"#;
+    assert_eq!(
+        run(source),
+        ["([{x: 1}, {y: 2}, {x: 3, y: 4}], [(1, 0), (0, 2), (3, 4)])"]
+    );
+
+    let changed = r#"my id x = x
+my $xs = [{x:1,}, {y:2,}, {x:3,y:4}].map id
+my before = $xs
+&xs[1] = {x:3,y:4}
+(before,$xs)"#;
+    assert_eq!(
+        run(changed),
+        [
+            "()",
+            "([{x: 1}, {y: 2}, {x: 3, y: 4}], [{x: 1}, {x: 3, y: 4}, {x: 3, y: 4}])"
+        ]
+    );
+
+    // A missing leaf cannot supply a representation for a later value.
+    assert_eq!(
+        run("[{x:1,}, {}, {x:(1,true),}]"),
+        ["[{x: 1}, {}, {x: (1, true)}]"]
+    );
+    assert_eq!(
+        run("[{x:1,}, {y:4,}, {x:[7],}]"),
+        ["[{x: 1}, {y: 4}, {x: [7]}]"]
+    );
+}
+
+#[test]
 fn prefixes_are_in_units_of_each_child_including_empty_rows() {
     let src = r#"pub pick(i:int, xs:list (list (list int))) = xs[i]
 my xs = [[[1,2],[],[3]],[],[[4],[5,6]]]

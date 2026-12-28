@@ -668,7 +668,11 @@ impl Driver<'_> {
         } else {
             Change::Replace(new)
         };
-        let patch = Data::Patch(Rc::new((path, change)));
+        let view = match &target {
+            Data::Cell(slot) => slot.column_view(),
+            _ => lists::Completion::Literal,
+        };
+        let patch = Data::Patch(Rc::new(references::Patch { path, change, view }));
         self.supply(env, Data::ReferenceRun(Rc::new(target)), patch, site)
     }
 }

@@ -227,7 +227,7 @@ impl Driver<'_> {
         if let Some(xs) = self.gather_children(&yes, &no, Some(branch), site)? {
             return Ok(xs);
         }
-        self.align_columns(&mut yes, &mut no);
+        self.align_selected_columns(&mut yes, &mut no, Some(branch));
         if matches!(yes, Data::Record(Some(_), _) | Data::Variant(..))
             && let Some(id) = self.tree_record_id(&yes)
             && self.tree_record_id(&no) == Some(id)
@@ -566,14 +566,23 @@ impl Driver<'_> {
                 self.write(target, empty, site)?;
             }
             (Data::Columns(to), Data::List(items))
-                if items.owner().is_none() && lists::has_optional_field(&to.shape) =>
+                if items.owner().is_none()
+                    && (lists::has_optional_field(&to.shape)
+                        || mode == Write::ProjectedCell && lists::has_record_view(&to.shape)) =>
             {
                 let from = self.pack_as(&to.shape, &mut items.to_vec(), site)?;
                 self.write_value(target, Data::Columns(from), site, mode)?;
             }
             (Data::Columns(to), Data::Columns(mut from)) => {
-                from.complete(self, &to.shape)
-                    .ok_or_else(|| mismatch(site))?;
+                if mode == Write::ProjectedCell
+                    && to.shape != from.shape
+                    && lists::has_record_view(&to.shape)
+                {
+                    from = self.column_view(Data::Columns(from), &to.shape, site)?;
+                } else {
+                    from.complete(self, &to.shape)
+                        .ok_or_else(|| mismatch(site))?;
+                }
                 for (&to, &from) in to.iter().zip(from.iter()) {
                     self.write_value(&Data::Sequence(to), Data::Sequence(from), site, mode)?;
                 }

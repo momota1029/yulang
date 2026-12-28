@@ -20,6 +20,41 @@ theorem field_at {Key : Type} (keys : List Key) (rows : List (Key → α)) (i j 
   simp only [List.getElem?_map]
   cases keys[j]? <;> cases hr : rows[i]? <;> simp [List.getElem?_map, hr]
 
+/-- §4.3, §4b.1. The original and replacement records can have
+different extra fields. Project each evaluated value onto the required
+keys. Updating the stored columns then agrees with selecting those
+columns after replacing a row in the common view. -/
+theorem field_view_update {Key Row New : Type} (keys : List Key)
+    (read : Row → Key → α) (supply : New → Key → α)
+    (rows : List Row) (i : Nat) (v : New) :
+    keys.map (fun k => (rows.map (fun r => read r k)).set i (supply v k)) =
+      keys.map (fun k => ((rows.map read).set i (supply v)).map (fun row => row k)) := by
+  simp [List.map_set, List.map_map, Function.comp_def]
+
+/-- A storage layout for an inferred row can reserve a presence
+column for every key of any producer. Assuming this coverage, every
+key reads back the new row exactly, even a key absent at allocation.
+The coverage check and the choice of representation are separate. -/
+theorem sparse_field_update {Key : Type} [DecidableEq Key] (keys : List Key)
+    (rows : List (Key → Option α)) (i : Nat) (new : Key → Option α)
+    (covers : ∀ row ∈ new :: rows, ∀ k, row k ≠ none → k ∈ keys) (k : Key) :
+    (if k ∈ keys then (rows.map (fun row => row k)).set i (new k)
+     else List.replicate rows.length none) =
+      (rows.set i new).map (fun row => row k) := by
+  split
+  · rw [List.map_set]
+  · rename_i missing
+    have absent : (rows.set i new).map (fun row => row k) =
+        (rows.set i new).map (fun _ => none) := by
+      apply List.map_congr_left
+      intro row member
+      have inRows : row ∈ new :: rows := by
+        rcases List.mem_or_eq_of_mem_set member with h | rfl <;> simp [*]
+      cases h : row k with
+      | none => rfl
+      | some a => exact (missing (covers row inRows k (by simp [h]))).elim
+    rw [absent, List.map_const', List.length_set]
+
 def window (start count : Nat) (xs : List α) : List α :=
   (xs.drop start).take count
 

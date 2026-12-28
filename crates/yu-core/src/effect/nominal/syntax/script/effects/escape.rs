@@ -729,8 +729,8 @@ fn relocate_product(
             }
         }
         Data::Range(r) => relocate_range(Rc::make_mut(r), site, map)?,
-        Data::Patch(pair) => {
-            let (path, change) = Rc::make_mut(pair);
+        Data::Patch(patch) => {
+            let references::Patch { path, change, .. } = Rc::make_mut(patch);
             for step in path {
                 if let references::Access::Index(key) = step {
                     relocate_expr(key, site, map)?;

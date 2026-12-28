@@ -1305,6 +1305,77 @@ relay &p (1,true)
 }
 
 #[test]
+fn stored_record_views_project_after_evaluating_every_field_once() {
+    let indexed = r#"my $xs:list {k:int} = [{k:1,x:{say "old";2}}, {k:2,}]
+my before = $xs
+&xs[1] = {x:{say "new";3},k:4}
+(before,$xs)"#;
+    let (roots, output) = run(indexed);
+    assert_eq!(roots, ["()", "([{k: 1}, {k: 2}], [{k: 1}, {k: 4}])"]);
+    assert_eq!(output, "old\nnew\n");
+
+    let replaced = r#"my $xs:list {k:int} = [{k:1,x:2}, {k:2,}]
+my before = $xs
+&xs = [{k:4,x:{say "a";2}}, {y:{say "b";5},k:5}]
+(before,$xs)"#;
+    let (roots, output) = run(replaced);
+    assert_eq!(roots, ["()", "([{k: 1}, {k: 2}], [{k: 4}, {k: 5}])"]);
+    assert_eq!(output, "a\nb\n");
+
+    let mapped = r#"my id x = x
+my $xs = [{k:1,x:2}, {k:3,}].map id
+my before:list {k:int} = $xs
+&xs[0] = {k:4,y:5}
+(before,$xs)"#;
+    assert_eq!(
+        run(mapped).0,
+        ["()", "([{k: 1}, {k: 3}], [{k: 4}, {k: 3}])"]
+    );
+    for bad in [
+        "my xs:list {k:int} = [{x:1,}]\nxs",
+        "my $xs:array {k:int} = [{k:1,x:2}]\n&xs[0] = {k:false,x:2}",
+        "my $xs:list {k:int} = [{k:1,}]\n&xs = [{k:2,},{x:3,}]",
+    ] {
+        assert!(compile(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_branch_builds_presence_columns_only_for_its_own_rows() {
+    for (choice, expected, effects) in [
+        ("true", "([{}], [{x: 7}])", "gate\nleft\n"),
+        ("false", "([{}], [{y: [4, 5]}, {y: []}])", "gate\n"),
+    ] {
+        for body in [
+            r#"if ({say "gate";flag}): [{x:{say "left";7},}] else: [{y:[4,5],},{y:[],}]"#,
+            r#"case ({say "gate";flag}): true -> [{x:{say "left";7},}], false -> [{y:[4,5],},{y:[],}]"#,
+        ] {
+            let src = format!(
+                "my flag = {choice}\nmy $rows:list {{x?:int,y?:list int}} = [{{}}]\n\
+                 my before = $rows\n&rows = {body}\n(before,$rows)"
+            );
+            let (roots, output) = run(&src);
+            assert_eq!(roots, ["()", expected], "{src}");
+            assert_eq!(output, effects, "{src}");
+        }
+    }
+}
+
+#[test]
+fn a_patch_through_a_reference_uses_the_stored_record_view() {
+    let src = r#"my set &p = &p[0].xs[0] = {x:{say "extra";4},k:3}
+my $rows:list {xs:list {k:int}} = [{xs:[{k:1,}],}]
+my before = $rows
+set &rows
+(before,$rows)"#;
+    let (roots, output) = run(src);
+    assert_eq!(roots, ["()", "([{xs: [{k: 1}]}], [{xs: [{k: 3}]}])"]);
+    assert_eq!(output, "extra\n");
+    // An unannotated row has no projection that can hide the new key.
+    assert!(compile(&src.replace(":list {xs:list {k:int}}", "")).is_err());
+}
+
+#[test]
 fn indexed_writes_contribute_lower_bounds_to_open_elements() {
     let src = r#"my $xs=[1,2]
 my before = $xs

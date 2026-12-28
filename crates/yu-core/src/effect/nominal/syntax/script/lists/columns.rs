@@ -4,6 +4,7 @@ use super::*;
 mod empty;
 mod optional;
 use crate::recursive::branch::lists::{LengthPath, RowWindow};
+pub(in super::super) use empty::Completion;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(in super::super) struct Columns {
@@ -110,7 +111,12 @@ fn octets<'a>(shape: &RowShape, value: &'a Data) -> Option<&'a Data> {
     (name == text::BYTES && matches!(data, Data::Sequence(_))).then_some(data)
 }
 
-fn visit(tree: &RowShape, value: &Data, f: &mut impl FnMut(Data)) -> Option<()> {
+fn visit(
+    tree: &RowShape,
+    value: &Data,
+    view: empty::Completion,
+    f: &mut impl FnMut(Data),
+) -> Option<()> {
     match (tree, value) {
         (
             RowShape::Leaf,
@@ -125,17 +131,19 @@ fn visit(tree: &RowShape, value: &Data, f: &mut impl FnMut(Data)) -> Option<()> 
         (ty @ (RowShape::Bytes | RowShape::Path), value) => f(octets(ty, value)?.clone()),
         (RowShape::Tuple(fields), Data::Tuple(xs)) if fields.len() == xs.len() => {
             for (field, item) in fields.iter().zip(xs.iter()) {
-                visit(field, item, f)?;
+                visit(field, item, view, f)?;
             }
         }
         (RowShape::Record(owner, fields), Data::Record(name, items))
-            if name == owner && items.len() == fields.len() =>
+            if name == owner
+                && (items.len() == fields.len()
+                    || owner.is_none() && matches!(view, empty::Completion::Annotated)) =>
         {
             if fields.is_empty() {
                 f(Data::literal(Value::Num(0.into())));
             }
             for (key, field) in fields.iter() {
-                visit(field, items.get(key)?, f)?;
+                visit(field, items.get(key)?, view, f)?;
             }
         }
         (
@@ -250,18 +258,21 @@ impl Columns {
         d: &mut Driver<'_>,
         index: Expr,
         row: &Data,
+        view: Completion,
         site: &Node,
     ) -> Check<()> {
         if self.shape.flat() {
             let mut leaves = Vec::with_capacity(self.len());
-            visit(&self.shape, row, &mut |v| leaves.push(v)).ok_or_else(|| mismatch(site))?;
+            // NestedColumns.field_view_update. Read one value for
+            // each stored key, including in a wider replacement.
+            visit(&self.shape, row, view, &mut |v| leaves.push(v)).ok_or_else(|| mismatch(site))?;
             let key = d.slot(index);
             for (&xs, v) in self.iter().zip(leaves) {
                 d.list_update(xs, Expr::Read(key + 1), v, site)?;
             }
             return Ok(());
         }
-        let replacement = if has_optional_field(&self.shape) {
+        let replacement = if view == Completion::Annotated && has_record_view(&self.shape) {
             d.pack_as(&self.shape, &mut [row.clone()], site)?
         } else {
             let mut cols = d
@@ -391,7 +402,7 @@ fn transpose(tree: &RowShape, values: &[Data]) -> Option<Vec<Vec<Data>>> {
     let mut columns = Vec::new();
     for value in values {
         let mut i = 0;
-        visit(tree, value, &mut |v| {
+        visit(tree, value, empty::Completion::Literal, &mut |v| {
             if i == columns.len() {
                 columns.push(Vec::with_capacity(values.len()));
             }
@@ -408,6 +419,18 @@ pub(in super::super) fn has_optional_field(tree: &RowShape) -> bool {
         RowShape::Tuple(fields) => fields.iter().any(has_optional_field),
         RowShape::Record(_, fields) => fields.iter().any(|(_, x)| has_optional_field(x)),
         RowShape::List(x) | RowShape::Opt(x) => has_optional_field(x),
+        _ => false,
+    }
+}
+
+// A known record layout may hide fields on any of its rows. This
+// applies at construction and replacement, after evaluating every field.
+pub(in super::super) fn has_record_view(tree: &RowShape) -> bool {
+    match tree {
+        RowShape::Record(None, _) | RowShape::OptionalField(_) => true,
+        RowShape::Tuple(fields) => fields.iter().any(has_record_view),
+        RowShape::Record(_, fields) => fields.iter().any(|(_, x)| has_record_view(x)),
+        RowShape::List(x) | RowShape::Opt(x) => has_record_view(x),
         _ => false,
     }
 }
@@ -459,7 +482,8 @@ impl Driver<'_> {
             return Ok(cols);
         }
         for value in values.iter_mut() {
-            empty::complete_row(self, tree, value).ok_or_else(|| mismatch(site))?;
+            empty::complete_row(self, tree, value, empty::Completion::Annotated)
+                .ok_or_else(|| mismatch(site))?;
             optional::encode(self, tree, value, site)?;
         }
         let columns = transpose(tree, values).ok_or_else(|| mismatch(site))?;
@@ -594,7 +618,7 @@ impl Driver<'_> {
         }
         if let Data::List(xs) = &value
             && xs.owner().is_none()
-            && has_optional_field(shape)
+            && has_record_view(shape)
         {
             value = Data::Columns(self.pack_as(shape, &mut xs.to_vec(), site)?);
         }

@@ -451,7 +451,7 @@ impl Graph {
     // An invariant element center receives records without being a
     // record literal itself. Width preserves only common fields. Accept
     // this layout only if every concrete producer has exactly these keys.
-    fn fixed_record_sources(&self, id: Id) -> bool {
+    pub(super) fn fixed_record_sources(&self, id: Id) -> bool {
         let mut witnessed = false;
         let mut agree = true;
         visit(

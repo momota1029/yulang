@@ -465,9 +465,9 @@ impl Driver<'_> {
                 }
                 self.leave(Some(id), arg, site)
             }
-            Data::Patch(pair) => {
-                let (path, change) = Rc::unwrap_or_clone(pair);
-                self.apply_patch(arg, &path, change, site)
+            Data::Patch(patch) => {
+                let patch = Rc::unwrap_or_clone(patch);
+                self.apply_patch(arg, &patch.path, patch.change, patch.view, site)
             }
             Data::Operation(id, ..) => self.perform(env, id, arg, site),
             Data::Resume(k) => self.resume(env, &k, arg, None, site),
