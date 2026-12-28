@@ -6,7 +6,7 @@ use super::*;
 mod count;
 #[cfg(target_arch = "x86_64")]
 mod wide;
-pub(super) use count::count;
+pub(super) use count::integer_sum;
 
 fn words<'a>(grid: &'a Grid, op: Expr) -> Option<&'a [i64]> {
     let xs = match op {

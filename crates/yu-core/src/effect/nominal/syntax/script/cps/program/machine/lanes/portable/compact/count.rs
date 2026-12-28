@@ -1,8 +1,8 @@
-//! Identity on one arm, a fixed integer increment on the other.
+//! Identity on one arm, an integer increment on the other.
 //! The test reads an independent bit or compares a column and a scalar.
 use super::*;
 
-pub(in super::super) fn count(
+pub(in super::super) fn integer_sum(
     code: &Kernel,
     grid: &Grid,
     env: &[i64; real::SLOTS],
@@ -26,17 +26,13 @@ pub(in super::super) fn count(
         Expr::Binary(Arithmetic::Sub, 0, x) => (x, true),
         _ => return None,
     };
-    let amount = match op(amount) {
-        Expr::Fixed(x) => x,
-        Expr::Capture(i) => env[i as usize],
+    let len = i64::try_from(grid.width).ok()?;
+    let fixed = match op(amount) {
+        Expr::Fixed(x) => Some(x),
+        Expr::Capture(i) => Some(env[i as usize]),
+        Expr::Item if matches!(grid.cols, Axis::Range(_)) => None,
         _ => return None,
     };
-    let delta = if sub { amount.checked_neg()? } else { amount };
-    // CountSteps.within: cover every prefix, including an update
-    // computed speculatively on a row that will discard it.
-    let len = i64::try_from(grid.width).ok()?;
-    seed.checked_add(delta.checked_mul(len)?)?;
-
     while let Expr::Not(bit) = op(cond) {
         cond = bit;
         invert = !invert;
@@ -55,54 +51,115 @@ pub(in super::super) fn count(
         }
     }
     let slice = |op| words(grid, op);
-    let selected = match op(cond) {
-        expr @ (Expr::Column(_) | Expr::Item) => slice(expr)?.iter().filter(|&&v| v != 0).count(),
+    let test = match op(cond) {
+        expr @ (Expr::Column(_) | Expr::Item) => Test::Bits(slice(expr)?),
         Expr::Binary(op @ (Arithmetic::Eq | Arithmetic::Less | Arithmetic::Greater), x, y) => {
             let a = &code.nodes[x as usize];
             let b = &code.nodes[y as usize];
-            Threshold::new(op, a, b, env, slice)?.hits()
+            Test::Threshold(Threshold::new(op, a, b, env, slice)?)
         }
         _ => return None,
     };
-    let selected = i64::try_from(selected).ok()?;
-    let n = if invert { len - selected } else { selected };
-    // CountSteps.steps. Each hit contributes the same signed value.
-    seed.checked_add(delta.checked_mul(n)?)
+    if let Some(amount) = fixed {
+        // CountSteps.within and steps. Cover all prefixes, then count
+        // the bits before applying the signed increment.
+        let delta = if sub { amount.checked_neg()? } else { amount };
+        seed.checked_add(delta.checked_mul(len)?)?;
+        let selected = test.sum::<false>(0, false);
+        let n = if invert { len - selected } else { selected };
+        return seed.checked_add(delta.checked_mul(n)?);
+    }
+    // IndexSum.total and within. Every partial sum, and the candidate
+    // on a row that discards it, has magnitude at most this distance
+    // from the seed. Either endpoint may have the largest magnitude.
+    let Axis::Range(first) = grid.cols else {
+        return None;
+    };
+    let last = first.checked_add(len - 1)?;
+    let bound = first.checked_abs()?.max(last.checked_abs()?);
+    let distance = len.checked_mul(bound)?;
+    seed.checked_add(distance)?;
+    seed.checked_sub(distance)?;
+    let total = test.sum::<true>(first, invert);
+    if sub {
+        seed.checked_sub(total)
+    } else {
+        seed.checked_add(total)
+    }
+}
+
+enum Test<'a> {
+    Bits(&'a [i64]),
+    Threshold(Threshold<'a>),
+}
+
+impl Test<'_> {
+    fn sum<const INDEX: bool>(&self, first: i64, invert: bool) -> i64 {
+        match self {
+            Self::Bits(xs) => collect::<INDEX>(xs, first, invert, |x| x != 0),
+            Self::Threshold(test) => {
+                #[cfg(target_arch = "x86_64")]
+                if test.xs.len() >= WIDTH && is_x86_feature_detected!("avx2") {
+                    // SAFETY: this CPU supports AVX2.
+                    return unsafe { test.wide_sum::<INDEX>(first, invert) };
+                }
+                test.scalar_sum::<INDEX>(first, invert)
+            }
+        }
+    }
+}
+
+#[inline(always)]
+fn collect<const INDEX: bool>(
+    xs: &[i64],
+    first: i64,
+    invert: bool,
+    test: impl Fn(i64) -> bool,
+) -> i64 {
+    if INDEX {
+        xs.iter()
+            .enumerate()
+            .map(|(i, &x)| {
+                if test(x) != invert {
+                    first + i as i64
+                } else {
+                    0
+                }
+            })
+            .sum()
+    } else {
+        xs.iter().filter(|&&x| test(x)).count() as i64
+    }
 }
 
 impl Threshold<'_> {
-    fn hits(&self) -> usize {
-        #[cfg(target_arch = "x86_64")]
-        if self.xs.len() >= WIDTH && is_x86_feature_detected!("avx2") {
-            // SAFETY: this CPU supports AVX2.
-            return unsafe { self.wide_hits() };
-        }
-        self.scalar_hits()
-    }
-
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2")]
-    fn wide_hits(&self) -> usize {
-        self.scalar_hits()
+    fn wide_sum<const INDEX: bool>(&self, first: i64, invert: bool) -> i64 {
+        self.scalar_sum::<INDEX>(first, invert)
     }
 
     #[inline(always)]
-    fn scalar_hits(&self) -> usize {
+    fn scalar_sum<const INDEX: bool>(&self, first: i64, invert: bool) -> i64 {
         match self.kind {
-            Kind::Real => self.compare_hits(|v| f64::from_bits(v as u64)),
-            Kind::Int => self.compare_hits(|v| v),
+            Kind::Real => self.compare_sum::<INDEX, _>(first, invert, |v| f64::from_bits(v as u64)),
+            Kind::Int => self.compare_sum::<INDEX, _>(first, invert, |v| v),
             Kind::Bit => unreachable!("numeric threshold"),
         }
     }
 
     #[inline(always)]
-    fn compare_hits<T: PartialOrd>(&self, read: impl Fn(i64) -> T) -> usize {
+    fn compare_sum<const INDEX: bool, T: PartialOrd>(
+        &self,
+        first: i64,
+        invert: bool,
+        read: impl Fn(i64) -> T,
+    ) -> i64 {
         let y = read(self.limit);
-        let xs = self.xs.iter().copied().map(read);
         match self.op {
-            Arithmetic::Eq => xs.filter(|x| *x == y).count(),
-            Arithmetic::Less => xs.filter(|x| *x < y).count(),
-            Arithmetic::Greater => xs.filter(|x| *x > y).count(),
+            Arithmetic::Eq => collect::<INDEX>(self.xs, first, invert, |x| read(x) == y),
+            Arithmetic::Less => collect::<INDEX>(self.xs, first, invert, |x| read(x) < y),
+            Arithmetic::Greater => collect::<INDEX>(self.xs, first, invert, |x| read(x) > y),
             _ => unreachable!("comparison"),
         }
     }

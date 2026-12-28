@@ -38,7 +38,7 @@ impl Workspace {
     ) -> Option<State> {
         if code.carried() == 1
             && code.result() == Kind::Int
-            && let Some(result) = compact::count(code, grid, env, acc[0])
+            && let Some(result) = compact::integer_sum(code, grid, env, acc[0])
         {
             acc[0] = result;
             return Some(acc);

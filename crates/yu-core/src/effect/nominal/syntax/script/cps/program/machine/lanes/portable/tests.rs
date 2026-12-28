@@ -608,7 +608,7 @@ fn a_count_checks_the_extreme_prefix_and_preserves_the_direction_of_comparisons(
                 let b = apply(Kind::Real, op, (-0.0f64).to_bits() as i64, x).unwrap();
                 if (b != 0) == choose { s + delta } else { s }
             });
-            let run = |k: &Kernel, seed| compact::count(k, &grid, &[0; real::SLOTS], seed);
+            let run = |k: &Kernel, seed| compact::integer_sum(k, &grid, &[0; real::SLOTS], seed);
             assert_eq!(run(&code, 17), Some(expected));
             let cap = if step == Add { i64::MAX } else { i64::MIN };
             let edge = cap - delta * n as i64;
@@ -750,4 +750,74 @@ fn masked_arithmetic_normalizes_only_an_updated_nan() {
         masked_integer(Arithmetic::Sub, true, i64::MIN, &[0], &[0], true),
         None
     );
+}
+
+#[test]
+fn index_sums_cover_both_offsets_and_the_speculative_candidate() {
+    use Arithmetic::*;
+    use real::{
+        Guarded, Op, Plan,
+        inputs::{Input, Kind::Column, Path},
+    };
+    for n in [1, 3, 4, 127, 128, 129, 257] {
+        let data: Vec<_> = [0.0_f64, -0.0, 1.5, -1.0, f64::NAN, f64::INFINITY]
+            .into_iter()
+            .cycle()
+            .take(n)
+            .map(|x| x.to_bits() as i64)
+            .collect();
+        for (op, choose, step) in [(Less, true, Add), (Eq, false, Add), (Greater, false, Sub)] {
+            let (yes, no) = if choose { (5, 0) } else { (0, 5) };
+            let plan = Guarded {
+                inputs: Box::new([Input {
+                    path: Path::Up(0),
+                    kind: Column(2, None),
+                }]),
+                code: Plan {
+                    ops: Box::new([
+                        Op::Literal(3, (-0.0_f64).to_bits()),
+                        Op::Binary(4, op, 3, 2),
+                        Op::Binary(5, step, 0, 1),
+                        Op::Unless(4, 6),
+                        Op::Copy(6, yes),
+                        Op::Jump(7),
+                        Op::Copy(6, no),
+                    ]),
+                    outputs: Box::new([6]),
+                    tuple: false,
+                },
+            };
+            let mut env = [Word::Unit; real::SLOTS];
+            env[2] = Word::Float(0);
+            let code = Kernel::lower(&plan, &env, Some(Kind::Int), Kind::Int, None).unwrap();
+            let run = |first, seed| {
+                let grid = Grid {
+                    columns: smallvec::smallvec![Cow::Borrowed(&data[..])],
+                    rows: Axis::Range(0),
+                    cols: Axis::Range(first),
+                    height: 1,
+                    width: n,
+                };
+                compact::integer_sum(&code, &grid, &[0; real::SLOTS], seed)
+            };
+            for first in [-300i64, -32, 0, 37] {
+                let expected = data.iter().enumerate().fold(13, |s, (i, &x)| {
+                    let hit = apply(Kind::Real, op, (-0.0_f64).to_bits() as i64, x).unwrap() != 0;
+                    if hit == choose {
+                        apply(Kind::Int, step, s, first + i as i64).unwrap()
+                    } else {
+                        s
+                    }
+                });
+                assert_eq!(run(first, 13), Some(expected));
+            }
+            assert_eq!(run(i64::MIN, 0), None);
+            assert_eq!(run(7, i64::MAX), None);
+            assert_eq!(run(-7, i64::MIN), None);
+            if n > 1 {
+                assert_eq!(run(i64::MAX, 0), None);
+                assert_eq!(run(i64::MAX / 2 + 1, 0), None);
+            }
+        }
+    }
 }
