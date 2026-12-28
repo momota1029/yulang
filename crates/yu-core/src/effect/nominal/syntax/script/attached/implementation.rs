@@ -205,7 +205,7 @@ impl Catalog {
     // Map the fresh variables by position, never by spelling.
     pub(in super::super) fn implement(
         &mut self,
-        shapes: &HashMap<String, Rc<Shape>>,
+        shapes: &Shapes,
         node: &Node,
         effects: &effects::Catalog,
     ) -> Check<()> {

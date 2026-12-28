@@ -140,7 +140,7 @@ impl TypeRoles {
 impl Catalog {
     pub(in super::super) fn finish_projections(
         &mut self,
-        shapes: &HashMap<String, Rc<Shape>>,
+        shapes: &Shapes,
         effects: &effects::Catalog,
     ) -> Check<()> {
         for (p, node) in std::mem::take(&mut self.type_roles.references) {

@@ -809,7 +809,7 @@ pub(super) fn abort_message(expr: &super::Node) -> Result<Arc<str>, Diagnostic> 
 pub(super) struct Escapes {
     pub owners: HashMap<u64, String>,
     pub operations: HashMap<String, crate::effect::Mark>,
-    pub handlers: HashMap<String, crate::effect::Mark>,
+    pub handlers: super::modules::NameMap<crate::effect::Mark>,
 }
 
 impl Escapes {

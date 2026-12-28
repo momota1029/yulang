@@ -6,6 +6,7 @@ use super::super::super::{
     branch::condition,
     children,
     expressions::strip,
+    modules::NameMap,
 };
 use super::*;
 use crate::effect::call::Permission;
@@ -18,7 +19,7 @@ pub(in super::super) struct Catalog {
     pub(super) errors: errors::Errors,
     names: HashMap<String, (u64, usize)>,
     // Keyed by spelling first so global lookups need no ancestor walk.
-    scoped: HashMap<String, rustc_hash::FxHashMap<Node, (u64, usize)>>,
+    scoped: NameMap<rustc_hash::FxHashMap<Node, (u64, usize)>>,
     // A manuscript anchor also declares a file-local operation family.
     references: std::collections::HashSet<u64>,
     // Declarations of a program of several modules, by the module that
@@ -26,7 +27,7 @@ pub(in super::super) struct Catalog {
     modules: Rc<EffectNames>,
     labels: HashMap<u64, String>,
     pub(super) methods: super::methods::Methods,
-    imports: HashMap<String, (Node, u64, usize)>,
+    imports: NameMap<(Node, u64, usize)>,
     operation_exports: HashMap<&'static str, HashMap<String, usize>>,
     // A library may expose the effect in a signature but keep the
     // operations implementing its public functions inside the module.
@@ -837,8 +838,13 @@ impl Catalog {
 
     // §2.2. Revisited annotations resolve in their declaring module, even
     // when instantiation or dispatch occurs in a different module.
-    fn scoped_family(&self, name: &str, site: &Node) -> Option<(u64, usize)> {
-        if let Some(EffectSlot::Known(key)) = self.modules.slot(name, site)
+    fn scoped_family(
+        &self,
+        name: &str,
+        site: &Node,
+        slot: Option<&EffectSlot>,
+    ) -> Option<(u64, usize)> {
+        if let Some(EffectSlot::Known(key)) = slot
             && let Some(entry) = self.names.get(key)
         {
             return Some(*entry);
@@ -911,12 +917,23 @@ impl Catalog {
     }
 
     pub(in super::super) fn family(&self, name: &str, site: &Node) -> Option<(u64, usize)> {
-        if let Some(entry) = self.scoped_family(name, site) {
+        self.family_at(name, site, self.modules.slot(name, site))
+    }
+
+    // The same lexical decision controls both the declared key and
+    // whether the unqualified host name is visible as a fallback.
+    fn family_at(
+        &self,
+        name: &str,
+        site: &Node,
+        slot: Option<&EffectSlot>,
+    ) -> Option<(u64, usize)> {
+        if let Some(entry) = self.scoped_family(name, site, slot) {
             return Some(entry);
         }
         // A host act of a bundled module has no name in the shared table.
         let own = |slot: &EffectSlot| matches!(slot, EffectSlot::Known(key) if key == name);
-        if !self.modules.slot(name, site).is_none_or(own) {
+        if !slot.is_none_or(own) {
             return None;
         }
         let local = self.names.get(name).copied();
@@ -939,7 +956,8 @@ impl Catalog {
 
     // An ambiguous name also denotes one, so its use reports that.
     pub(in super::super) fn names_effect(&self, name: &str, site: &Node) -> bool {
-        self.modules.names(name, site) || self.family(name, site).is_some()
+        let slot = self.modules.slot(name, site);
+        slot.is_some_and(EffectSlot::is_effect) || self.family_at(name, site, slot).is_some()
     }
 
     pub(super) fn has_operation(&self, parent: u64, key: &str) -> bool {
@@ -1083,7 +1101,7 @@ impl Catalog {
         let label = if let Some(path) = self.labels.get(&sig.mark.parent) {
             path
         } else if self
-            .scoped_family(short, site)
+            .scoped_family(short, site, self.modules.slot(short, site))
             .or_else(|| self.names.get(short).copied())
             .or_else(|| self.family(short, site))
             .is_some_and(|(id, _)| id == sig.mark.parent)

@@ -13,11 +13,18 @@ pub(in super::super) enum Slot {
     Hidden,
 }
 
+impl Slot {
+    /// An ambiguous spelling still denotes an effect.
+    pub fn is_effect(&self) -> bool {
+        !matches!(self, Self::Hidden)
+    }
+}
+
 /// Every spelling of an effect, by the module that sees it.
 #[derive(Debug, Default)]
 pub(in super::super) struct Names {
     // Keyed by spelling first, as most names belong to no module.
-    slots: HashMap<String, rustc_hash::FxHashMap<Node, Slot>>,
+    slots: NameMap<rustc_hash::FxHashMap<Node, Slot>>,
     // The module around each file. Their syntax trees are separate.
     outer: rustc_hash::FxHashMap<Node, Node>,
 }
@@ -40,7 +47,7 @@ impl Names {
 
     /// Whether the spelling denotes an effect, even an ambiguous one.
     pub fn names(&self, name: &str, site: &Node) -> bool {
-        !matches!(self.slot(name, site), None | Some(Slot::Hidden))
+        self.slot(name, site).is_some_and(Slot::is_effect)
     }
 }
 
@@ -166,7 +173,7 @@ impl Link {
             }
             // A nearer module hides the paths through an outer one.
             if frame.parent.is_some() {
-                for (name, owners) in &mut names.slots {
+                for (name, owners) in names.slots.iter_mut() {
                     if let Some((head, _)) = name.split_once("::")
                         && frame.children.contains_key(head)
                     {

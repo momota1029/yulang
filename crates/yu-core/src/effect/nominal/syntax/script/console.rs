@@ -39,7 +39,7 @@ impl Prelude {
             lambda_references: Default::default(),
             evidence: None,
             render_code: None,
-            shapes: HashMap::new(),
+            shapes: Shapes::default(),
             attached: attached::Catalog::default(),
             methods: bindings::Methods::default(),
             bundled: Default::default(),

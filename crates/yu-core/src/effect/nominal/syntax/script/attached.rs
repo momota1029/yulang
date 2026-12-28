@@ -69,7 +69,7 @@ pub(super) struct Catalog {
     layout_names: Vec<Arc<str>>,
     pub projected_fields: HashSet<String>,
     // None records a collision, to be diagnosed at the method use.
-    methods: HashMap<String, Option<String>>,
+    methods: super::super::modules::NameMap<Option<String>>,
     fold: bool,
     pub standard_display: bool,
     pub index: bool,

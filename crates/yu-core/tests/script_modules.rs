@@ -412,6 +412,51 @@ fn imports_preserve_identity_and_report_ambiguity_at_use() {
 }
 
 #[test]
+fn reexported_constructor_aliases_follow_the_lexical_scope() {
+    let src = r#"mod numbers:
+    pub struct cell {x: int}
+mod flags:
+    pub struct cell {y: bool}
+mod left:
+    pub use numbers::cell as item
+mod right:
+    pub use flags::cell as item
+mod a:
+    use left::*
+    pub read x = (item {x: x}).x
+    pub call item = item 40
+mod b:
+    use right::item as build
+    pub read y = (build {y: y}).y
+(a::read 42, b::read true, a::call (\x -> x + 1))"#;
+    assert_eq!(run(src), ["(42, true, 41)"]);
+}
+
+#[test]
+fn a_constructor_probe_preserves_an_ambiguous_value_at_its_use() {
+    let src = "mod one:
+    pub target x = x + 1
+mod two:
+    pub target x = x + 2
+struct unrelated {n: int}
+use one::*
+use two::*
+my sample () = target 0
+sample ()";
+    for import in ["", "use std::prelude::ref as pointer"] {
+        let text = format!("{import}\n{src}");
+        let err = compile(&text).err().unwrap();
+        let start = text.rfind("target").unwrap();
+        assert_eq!(err.cause, Cause::Ambiguous("target".into()));
+        assert_eq!(err.range, start..start + "target".len());
+        assert_eq!(
+            run(&text.replace("use one::*", "use one::{target, *}")),
+            ["1"]
+        );
+    }
+}
+
+#[test]
 fn grouped_star_prefers_only_the_explicit_destinations_in_either_order() {
     let modules = "mod a:\n    pub x=40\n    pub y=1\n    pub extra=1\nmod b:\n    pub x=0\n    pub y=7\n    pub z=8\n";
     for group in ["*, x, y as z", "x, *, y as z", "x, y as z, *"] {
