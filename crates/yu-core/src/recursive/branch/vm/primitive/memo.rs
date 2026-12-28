@@ -45,7 +45,7 @@ impl DecimalColumn {
     fn remember(items: &[Value], values: &List) -> Option<Self> {
         // At most 128 KiB of digit strings, with bounded integer sizes.
         // Empty output is the failure sentinel, not a reusable prefix.
-        if items.len() > 4096 || values.slice().is_empty() {
+        if items.len() > 4096 || values.len() == 0 {
             return None;
         }
         let fields = items

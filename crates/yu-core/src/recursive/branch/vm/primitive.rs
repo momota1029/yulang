@@ -243,22 +243,48 @@ fn long_decimal(s: &str) -> Option<BigInt> {
     s.parse().ok()
 }
 
-// Private to bundled Yulang programs. An invalid field discards the
-// entire prefix. The caller checks the length and owns the diagnostic.
+// Private to bundled Yulang programs. The column is all-or-nothing.
+// Keep a single packed prefix until the word parser asks for a retry.
 fn decimals(items: &[Value]) -> Option<List> {
-    let mut values = Vec::with_capacity(items.len());
-    for item in items {
-        let Value::Text(s) = item else { return None };
-        let n = match short_decimal(s) {
-            Some((valid, n)) => valid.then_some(n),
-            None => long_decimal(s),
-        };
-        let Some(n) = n else {
-            return Some(List::default());
-        };
-        values.push(Value::Num(n));
+    decimal_fields(items.iter().map(|v| match v {
+        Value::Text(s) => Some(s.as_ref()),
+        _ => None,
+    }))
+}
+
+fn decimal_fields<'a>(mut fields: impl ExactSizeIterator<Item = Option<&'a str>>) -> Option<List> {
+    let count = fields.len();
+    let mut words = Vec::with_capacity(count);
+    while let Some(item) = fields.next() {
+        let s = item?;
+        match decimal_word(s) {
+            Some((true, n)) => words.push(n),
+            Some((false, _)) => return Some(List::default()),
+            None => {
+                // The current field may overflow and still contain a bad
+                // digit. Validate the whole field before widening the prefix.
+                let Some(n) = long_decimal(s) else {
+                    return Some(List::default());
+                };
+                let mut values = Vec::with_capacity(count);
+                values.extend(words.into_iter().map(|x| Value::Num(x.into())));
+                values.push(Value::Num(n));
+                for item in fields {
+                    let s = item?;
+                    let n = match short_decimal(s) {
+                        Some((valid, n)) => valid.then_some(n),
+                        None => long_decimal(s),
+                    };
+                    let Some(n) = n else {
+                        return Some(List::default());
+                    };
+                    values.push(Value::Num(n));
+                }
+                return Some(List::leaf(values));
+            }
+        }
     }
-    Some(List::leaf(values))
+    Some(List::ints(words))
 }
 
 impl Call {
@@ -620,4 +646,32 @@ fn short_decimal_replies_match_full_width_even_with_memoization() {
     }
     assert_eq!(short_decimal("0.000000"), Some((false, 0.into())));
     assert_eq!(short_decimal("9223372036854775808"), None);
+}
+
+#[test]
+fn decimal_columns_preserve_order_across_a_late_wide_value_and_stop_at_the_first_error() {
+    let texts = ["+000", "9223372036854775807", "-9223372036854775808", "-23"];
+    let expected = [0, i64::MAX, i64::MIN, -23].map(|x| Value::Num(x.into()));
+    let words = decimal_fields(texts.into_iter().map(Some)).unwrap();
+    assert_eq!(words.slice(), expected);
+    for wide in [
+        "9223372036854775808",
+        "-9223372036854775809",
+        "+00000000000000000000000001",
+    ] {
+        for i in 0..=texts.len() {
+            let mut input: Vec<_> = texts.into_iter().map(Some).collect();
+            input.insert(i, Some(wide));
+            let mut full = expected.to_vec();
+            full.insert(i, Value::Num(long_decimal(wide).unwrap()));
+            assert_eq!(decimal_fields(input.iter().copied()).unwrap().slice(), full);
+            input.extend([Some("9999999999999999999z"), None]);
+            assert_eq!(decimal_fields(input.into_iter()).unwrap().len(), 0);
+        }
+    }
+    assert!(decimal_fields([Some("4"), None, Some("z")].into_iter()).is_none());
+    assert_eq!(
+        decimal_fields([Some("z"), None].into_iter()).unwrap().len(),
+        0
+    );
 }
