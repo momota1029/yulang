@@ -106,6 +106,20 @@ impl Elements {
     }
 
     pub fn add(&mut self, x: &V, empty: bool) {
+        // FixedElements.extend: a matching word is already fixed by
+        // V::widen. Preserve only a previously checked conversion.
+        if let Self::Numbers(base) = *self {
+            let same = match x {
+                V::Float(_) => base == Base::Float,
+                V::Small(_) => base == Base::Int,
+                V::Bit(_) => base == Base::Bool,
+                V::Scalar(v) => base == v.kind(),
+                _ => false,
+            };
+            if same {
+                return;
+            }
+        }
         let next = Self::of(x);
         *self = if empty { next } else { self.join(next) };
     }

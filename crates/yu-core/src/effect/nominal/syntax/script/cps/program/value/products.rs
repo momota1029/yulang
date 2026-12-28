@@ -231,10 +231,16 @@ impl V {
             };
             items.drain(..*skip as usize);
             *skip = 0;
-            *kind = left_kind.join(*kind);
             items.try_reserve(left_len).map_err(|_| Invalid)?;
-            for i in (0..left_len).rev() {
-                items.push_front(self.at(i)?);
+            if left_len == 1 && left_kind == Elements::Plain {
+                let v = self.at(0)?;
+                kind.add(&v, false);
+                items.push_front(v);
+            } else {
+                *kind = left_kind.join(*kind);
+                for i in (0..left_len).rev() {
+                    items.push_front(self.at(i)?);
+                }
             }
             return Ok(right);
         }
@@ -463,3 +469,6 @@ impl V {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
