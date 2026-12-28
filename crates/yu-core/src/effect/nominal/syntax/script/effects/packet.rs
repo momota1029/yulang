@@ -37,6 +37,7 @@ enum ColumnType {
     Top,
     StructuralList(Node),
     Opt(Node),
+    Nominal(Node),
     Open(Option<String>, Box<[product::Collection]>),
     Headers,
     Range,
@@ -108,6 +109,13 @@ impl Column {
             && let Some(group) = types.aliases.record(shape, false)
         {
             ColumnType::Nested(Rc::new(Payload::alias_product(&group, d)?))
+        } else if let Some(d) = context.driver()
+            && d.closed_record_owner(shape).is_some()
+        {
+            // An ordinary product may contain a declared structure.
+            // Keep its annotation so the graph and the emitter both
+            // check the owner, including inside a list element (§4.3).
+            ColumnType::Nominal(shape.clone())
         } else if tokens(shape).next().is_none()
             && let Ok(group) = single(shape)
             && (group.kind() == K::NamedRecordType
@@ -129,9 +137,11 @@ impl Column {
         matches!(self.ty, ColumnType::Top)
     }
 
-    pub(in super::super) fn collection_annotation(&self) -> Option<&Node> {
+    pub(in super::super) fn structural_annotation(&self) -> Option<&Node> {
         match &self.ty {
-            ColumnType::StructuralList(ty) | ColumnType::Opt(ty) => Some(ty),
+            ColumnType::StructuralList(ty) | ColumnType::Opt(ty) | ColumnType::Nominal(ty) => {
+                Some(ty)
+            }
             _ => None,
         }
     }
@@ -185,7 +195,9 @@ impl Column {
     ) -> Check<Data> {
         match &self.ty {
             ColumnType::Top => Ok(value),
-            ColumnType::StructuralList(ty) | ColumnType::Opt(ty) => d.expect(value, ty, site),
+            ColumnType::StructuralList(ty) | ColumnType::Opt(ty) | ColumnType::Nominal(ty) => {
+                d.expect(value, ty, site)
+            }
             ColumnType::Open(_, path) if path.is_empty() => Ok(value),
             ColumnType::Open(_, path) => d.checked_collection(value, path, site),
             ColumnType::Tags(tags) => d.symbol_argument(value, tags, site, caller),
@@ -221,7 +233,10 @@ impl Column {
     // tag sets have no canonical padding value.
     fn lacks_padding(&self) -> bool {
         match &self.ty {
-            ColumnType::Top | ColumnType::Tags(_) | ColumnType::Open(..) => true,
+            ColumnType::Top
+            | ColumnType::Tags(_)
+            | ColumnType::Open(..)
+            | ColumnType::Nominal(_) => true,
             ColumnType::Nested(p) => match p.as_ref() {
                 Payload::Tuple(fields) => fields.iter().any(Column::lacks_padding),
                 Payload::Record(fields) => fields.iter().any(|(_, t)| t.lacks_padding()),

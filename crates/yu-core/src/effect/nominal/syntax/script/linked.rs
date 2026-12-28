@@ -410,6 +410,21 @@ impl<'link> Driver<'link> {
             .then(|| owner.to_owned())
     }
 
+    // An unapplied alias and the direct spelling select the same
+    // structure. Resolve its name in the scope of the declaration.
+    pub(super) fn closed_record_owner(&self, ty: &Node) -> Option<String> {
+        if !super::super::aliases::atomic(ty) {
+            return None;
+        }
+        let declared = self.types_at(ty).aliases.plain_at(ty);
+        let ty = declared.as_ref().unwrap_or(ty);
+        if !super::super::aliases::atomic(ty) {
+            return None;
+        }
+        self.declared_structure(ty)
+            .filter(|name| self.attached.layouts[name].arity == 0)
+    }
+
     // The exact installed companion path names the Prelude enum, not a
     // separately declared type. Lexical std and custom preludes stay local.
     pub(super) fn qualified_opt_annotation(&self, ty: &Node) -> bool {

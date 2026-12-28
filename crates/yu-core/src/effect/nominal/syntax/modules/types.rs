@@ -1,6 +1,6 @@
 //! §2.4, §4.6. A transparent alias of a module. It names no value and has
 //! no position in the declaration stream, so its exports have own keys.
-use super::super::aliases::{self, Aliases, Frame, Target};
+use super::super::aliases::{self, Aliases, Binding, Frame, Target};
 use super::*;
 use std::collections::hash_map::Entry;
 
@@ -191,16 +191,16 @@ impl Link {
         &self,
         scope: &Scope,
         root: &Node,
-        names: &mut HashMap<String, Option<Target>>,
+        names: &mut HashMap<String, Option<Binding<Target>>>,
     ) {
         for spelled in scope.imports.spellings() {
             let (name, effect) = effects::spelling(spelled);
             let target = match scope.imports.lookup(spelled, root) {
                 Ok(Some(key)) => match self.exported_type(key) {
-                    Some(target) => Some(target.clone()),
-                    // A nominal type hides an alias. A value does not.
-                    None if self.structures.contains_key(key)
-                        || self.enums.contains_key(key)
+                    Some(target) => Some(Binding::Alias(target.clone())),
+                    None if self.structures.contains_key(key) => Some(Binding::Nominal),
+                    // Other nominal types hide an alias. A value does not.
+                    None if self.enums.contains_key(key)
                         || self.effects.get(key).is_some_and(|e| e.error)
                         || key == super::super::prelude::REFERENCE_KEY =>
                     {
@@ -228,15 +228,24 @@ impl Link {
         reader: usize,
         scope: usize,
         path: String,
-        names: &mut HashMap<String, Option<Target>>,
+        names: &mut HashMap<String, Option<Binding<Target>>>,
     ) {
         for name in self.exported_names(scope) {
             let mut origins = self.origins(scope, name, reader);
-            let first = origins.next();
-            if let Some(target) = first.and_then(|o| self.exported_type(&o.key)) {
-                let target = origins.next().is_none().then(|| target.clone());
-                names.insert(format!("{path}::{name}"), target);
-            }
+            let Some(first) = origins.next() else {
+                continue;
+            };
+            let target = if let Some(alias) = self.exported_type(&first.key) {
+                Binding::Alias(alias.clone())
+            } else if self.structures.contains_key(&first.key) {
+                Binding::Nominal
+            } else {
+                continue;
+            };
+            names.insert(
+                format!("{path}::{name}"),
+                origins.next().is_none().then_some(target),
+            );
         }
         for (name, &(child, exported)) in &self.scopes[scope].children {
             if exported {

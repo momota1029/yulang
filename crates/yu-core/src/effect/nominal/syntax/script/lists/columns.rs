@@ -775,19 +775,22 @@ fn annotation(
     if let Some(list) = d.declared_list(ty) {
         return annotation(d, &list, fields, seen, given);
     }
-    // An empty column has no runtime witness for the shape of a
-    // tuple alias. Use the declaration just as for a written tuple.
-    if let Some(tuple) = scope.aliases.plain_at(ty)
-        && one(&tuple, K::ParenthesizedTypeGroup).is_ok_and(|group| product::comma(&group))
-    {
-        let name = ty.to_string();
-        if seen.contains(&name) {
-            return Err(unsupported(ty));
+    // Empty columns have no runtime witness. A transparent alias
+    // needs the same fields as its written nominal or tuple target.
+    if let Some(declared) = scope.aliases.plain_at(ty) {
+        if let Some(owner) = d.closed_record_owner(&declared) {
+            return record_shape(d, ty, fields, seen, owner);
         }
-        seen.push(name);
-        let result = annotation(d, &tuple, fields, seen, given);
-        seen.pop();
-        return result;
+        if one(&declared, K::ParenthesizedTypeGroup).is_ok_and(|group| product::comma(&group)) {
+            let name = ty.to_string();
+            if seen.contains(&name) {
+                return Err(unsupported(ty));
+            }
+            seen.push(name);
+            let result = annotation(d, &declared, fields, seen, given);
+            seen.pop();
+            return result;
+        }
     }
     if let Some(record) = scope.aliases.record(ty, false) {
         // Paths of two modules can start with the same name.

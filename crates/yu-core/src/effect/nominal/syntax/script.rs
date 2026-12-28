@@ -807,14 +807,6 @@ impl Prelude {
         if let Some(link) = link {
             d.attached.annotations = link.annotations.clone();
         }
-        // Check even unused aliases in dependency order. Each direct
-        // record is still attached to its declaration's source.
-        for record in record_sources {
-            effects::packet::Payload::alias_product(&record, &d).map_err(|e| match link {
-                Some(link) => link.locate(&record, e),
-                None => e,
-            })?;
-        }
         // The suspended tail can affect arbitrary earlier roots. The
         // expression cache does not yet track this backwards dependency.
         let mut revision = revision.filter(|_| {
@@ -1270,6 +1262,14 @@ impl Prelude {
                 let repr = d.structure_header(node, name)?;
                 d.structure_members(node, &repr, name, *position)?;
             }
+        }
+        // Check even unused aliases in dependency order. Each direct
+        // record is still attached to its declaration's source.
+        for record in record_sources {
+            effects::packet::Payload::alias_product(&record, &d).map_err(|e| match link {
+                Some(link) => link.locate(&record, e),
+                None => e,
+            })?;
         }
         // All nominal identities are now available, even in a flat
         // script without the linked module annotation table. Check the

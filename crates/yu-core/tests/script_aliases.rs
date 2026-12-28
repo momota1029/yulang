@@ -824,6 +824,76 @@ fn a_conversion_sees_the_type_that_an_alias_names() {
 }
 
 #[test]
+fn nominal_fields_of_record_aliases_resolve_in_the_declaration_scope() {
+    let flat = "type payload={h:X}
+type X=H
+struct H {n:list int}
+struct B {n:list int}
+pub f(m:payload)=
+    my h=m.h
+    my g()=h.n[0]
+    g()
+f {h:H {n:[7],},}";
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(flat.into())
+        .unwrap();
+    assert_eq!(types, [("f".into(), Some("{h: H} -> int".into()))]);
+    assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["7"]);
+    assert!(compile(&flat.replace("h:H {", "h:B {")).is_err());
+
+    for owner in ["H", "model::H", "model::X"] {
+        for kind in ["list", "array"] {
+            let source = format!(
+                "mod model:
+    pub struct H {{n:list int}}
+    pub type X=H
+use model::*
+struct B {{n:list int}}
+type payload={{h:{kind} {owner}}}
+pub f(m:payload)=m.h[0].n[0]
+f {{h:[H {{n:[7],}}],}}"
+            );
+            assert_eq!(run(&source), ["7"]);
+            assert!(
+                compile(&source.replace("[H {", "[B {")).is_err(),
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn appending_anonymous_rows_checks_declared_nominal_columns_even_after_empty_lists() {
+    for init in ["", "{v:A {x:1,},}"] {
+        let source = format!(
+            "struct A {{x:int}}
+struct B {{x:int}}
+type row={{v:A}}
+my xs:list row=[{init}]
+xs+[{{v:A {{x:2,}},}}]"
+        );
+        assert!(compile(&source).is_ok(), "{source}");
+        assert!(
+            compile(&source.replace("A {x:2", "B {x:2")).is_err(),
+            "{source}"
+        );
+    }
+    for src in [
+        "type row={v:Missing}\n0",
+        "type row={v:list Missing}\n0",
+        "type row={v:A}\nstruct A 'x {x:'x}\n0",
+        "struct A {x:int}\ntype row={v:A}\nact X:\n    our take: row -> int\n0",
+    ] {
+        let issue = compile(src).err().expect(src);
+        assert!(
+            matches!(issue.cause, Cause::Unsupported(_)),
+            "{src}: {issue:?}"
+        );
+    }
+}
+
+#[test]
 fn an_alias_of_a_nominal_type_is_only_a_type() {
     for source in [
         "my d: u = 3",

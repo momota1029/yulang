@@ -314,7 +314,14 @@ pub(super) struct Frame {
     pub items: Vec<Node>,
     pub parent: Option<usize>,
     /// A spelling with no target hides an alias of a module around this one.
-    pub names: HashMap<String, Option<Target>>,
+    pub names: HashMap<String, Option<Binding<Target>>>,
+}
+
+/// An alias creates a dependency edge. A nominal declaration already
+/// supplies a name and keeps the identity chosen by the module linker.
+pub(super) enum Binding<T> {
+    Alias(T),
+    Nominal,
 }
 
 /// The module and the name of a declaration.
@@ -440,20 +447,28 @@ pub(super) fn collect_frames(
     for (index, frame) in frames.iter().enumerate() {
         names.push(declared_names(index, frame, records, &mut edges).map_err(|e| (index, e))?);
     }
-    let find = |mut frame: usize, name: &str| {
+    let lookup = |mut frame: usize, name: &str| {
         loop {
             if let Some(&edge) = names[frame].aliases.get(name) {
-                return Some(edge);
+                return Some(Binding::Alias(edge));
             }
             if names[frame].nominal.contains(name) {
-                return None;
+                return Some(Binding::Nominal);
             }
             if let Some(target) = frames[frame].names.get(name) {
-                let (frame, name) = target.as_ref()?;
-                return names[*frame].aliases.get(name).copied();
+                return match target.as_ref()? {
+                    Binding::Alias((frame, name)) => {
+                        names[*frame].aliases.get(name).copied().map(Binding::Alias)
+                    }
+                    Binding::Nominal => Some(Binding::Nominal),
+                };
             }
             frame = frames[frame].parent?;
         }
+    };
+    let find = |frame, name: &str| match lookup(frame, name) {
+        Some(Binding::Alias(index)) => Some(index),
+        _ => None,
     };
 
     // A name that no alias declares can be a nominal type. Its own lookup
@@ -474,14 +489,16 @@ pub(super) fn collect_frames(
     let mut missing = vec![0; edges.len()];
     let mut todo = Vec::new();
     for (index, edge) in edges.iter().enumerate() {
-        let mut add = |name: &str, required: bool| match find(edge.frame, name) {
-            Some(source) => {
+        let mut add = |name: &str, required: bool| match lookup(edge.frame, name) {
+            Some(Binding::Alias(source)) => {
                 users.entry(source).or_default().push(index);
                 missing[index] += 1;
             }
-            // No declaration completes this one.
-            None if required => missing[index] += 1,
-            None => (),
+            // The field checker verifies the nominal head after
+            // collecting structures in the declaring module.
+            Some(Binding::Nominal) if matches!(edge.source, Source::Record { .. }) => (),
+            _ if required => missing[index] += 1,
+            _ => (),
         };
         match &edge.source {
             Source::Name(name) if builtin(name).is_some() => (),
