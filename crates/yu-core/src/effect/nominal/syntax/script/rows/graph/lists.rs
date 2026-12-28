@@ -91,19 +91,29 @@ impl ItemCenter {
         Ok(())
     }
 
-    fn read(ty: &Ty) -> Option<Self> {
+    // The last parameter of a mapper can occur at several depths
+    // in its result. Substitute a closed item only for that exact
+    // dependency. A join or an independent variable stays unresolved.
+    pub(super) fn read(ty: &Ty, input: Option<(Id, &AnyPosition)>) -> Option<Self> {
         match ty {
             Ty::Top => Some(Self::Any),
-            // Only closed sequence constructors can cross graphs.
-            Ty::List(_, item, _, ListHead::Known(kind @ (Container::List | Container::Array))) => {
-                Some(Self::List(*kind, Rc::new(Self::read(item)?)))
+            Ty::Output(vars, Bound::NEVER)
+                if let Some((id, position)) = input
+                    && vars.as_slice() == [id] =>
+            {
+                position.center()
+            }
+            // The literal head is an array lower bound. Retain that
+            // direction without introducing a new array requirement.
+            Ty::List(_, item, _, ListHead::Known(kind)) if !kind.numeric() => {
+                Some(Self::List(*kind, Rc::new(Self::read(item, input)?)))
             }
             Ty::Output(vars, b) if vars.is_empty() && *b != Bound::NEVER => Some(Self::Fixed(*b)),
             Ty::Product(fields, layout) if !layout.open && layout.spread.is_none() => {
                 Some(Self::Product(
                     fields
                         .iter()
-                        .map(|(k, v)| Some((k.clone(), Self::read(v)?)))
+                        .map(|(k, v)| Some((k.clone(), Self::read(v, input)?)))
                         .collect::<Option<_>>()?,
                     layout.optional.clone(),
                 ))
@@ -216,6 +226,16 @@ impl ItemCenter {
 }
 
 impl AnyPosition {
+    pub(super) fn center(&self) -> Option<ItemCenter> {
+        Some(match self {
+            Self::Item => ItemCenter::Any,
+            Self::ProductFields { center, .. } => center.as_deref()?.clone(),
+            Self::ListElement { kind, element } => {
+                ItemCenter::List(*kind, Rc::new(element.center()?))
+            }
+        })
+    }
+
     pub(in super::super) fn bind_item(&self, g: &mut Graph) -> Option<Id> {
         Some(match self {
             Self::Item => ItemCenter::Any.bind(g),
@@ -410,7 +430,7 @@ impl Graph {
     // Joining inputs follows positive product fields only. Once the
     // centers are solved, storage can also descend into an invariant
     // list to find independently projected child rows.
-    fn top_paths_from(&self, roots: impl Iterator<Item = Id>, storage: bool) -> PortSet {
+    pub(super) fn top_paths_from(&self, roots: impl Iterator<Item = Id>, storage: bool) -> PortSet {
         let branch =
             |id| self.products.contains_key(&id) || storage && self.lists.contains_key(&id);
         let mut parents = PortMap::<ProductLinks>::default();
@@ -462,9 +482,9 @@ impl Graph {
         self.item_center(id)?.position()
     }
 
-    fn item_center(&self, root: Id) -> Option<Rc<ItemCenter>> {
+    pub(super) fn item_center(&self, root: Id) -> Option<Rc<ItemCenter>> {
         let types = self.selection_types(&[root])?;
-        ItemCenter::read(types.first()?).map(Rc::new)
+        ItemCenter::read(types.first()?, None).map(Rc::new)
     }
 
     fn top_paths(&self, root: Id, dynamic: &PortSet) -> Option<AnyPosition> {

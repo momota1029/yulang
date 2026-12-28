@@ -6,6 +6,9 @@ use yu_core::effect::nominal::syntax::{
     script::{RunError, Script},
 };
 
+#[path = "script_lists/boxed_folds.rs"]
+mod boxed_folds;
+
 const FLIP: &str = r#"act flip:
     our coin: () -> bool
     our reject: () -> never

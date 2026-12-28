@@ -265,6 +265,15 @@ impl Width {
                 || (g.provided.contains(&id) && !g.spreads.contains_key(&id))
             {
                 forwarded.extend(keys.iter().map(|key| (id, key.clone())));
+            } else if let Some(row) = g.declared_record_presence.get(&id) {
+                // A reopened cell can be the only source of a row. Its
+                // written optional keys still supply presence flags even
+                // with no literal producer in this graph.
+                forwarded.extend(
+                    keys.iter()
+                        .filter(|key| row.written.get(*key) == Some(&false))
+                        .map(|key| (id, key.clone())),
+                );
             }
         }
         // The preceding backward pass can already have marked an

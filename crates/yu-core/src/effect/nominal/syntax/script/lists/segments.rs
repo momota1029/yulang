@@ -40,6 +40,17 @@ impl Driver<'_> {
     ) -> Check<Data> {
         let mut parts = Vec::new();
         for value in [a, b] {
+            // Prefix ends are already in result coordinates. Retaining
+            // their slots also identifies an uncut accumulator prefix.
+            if parts.is_empty()
+                && let Data::Segments(xs) = value
+            {
+                parts.extend(xs.iter().cloned().map(|mut part| {
+                    part.top = top.clone();
+                    part
+                }));
+                continue;
+            }
             let base = length(&parts);
             let mut add = |d: &mut Self, source: Run, start: Option<usize>, size: Expr| {
                 let end = d.slot(Expr::Binary(

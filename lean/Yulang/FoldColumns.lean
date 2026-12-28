@@ -123,6 +123,37 @@ theorem fold_encoded {M : Type → Type} [Monad M] [LawfulMonad M]
   | cons x xs ih =>
     simp only [List.foldlM_cons, commutes, bind_map_left, ih, map_bind]
 
+-- §3c.1. An accumulator with heterogeneous elements is a list of
+-- packets. Unpacking its snapshot before the callback and packing the
+-- next list afterwards preserves the ordered monadic computation, even
+-- when a step drops, duplicates or permutes earlier items.
+theorem packed_fold {M : Type → Type} [Monad M] [LawfulMonad M] {X β γ : Type}
+    (pack : β → γ) (read : γ → β) (roundtrip : ∀ x, read (pack x) = x)
+    (xs : List X) (init : List β) (step : List β → X → M (List β)) :
+    xs.foldlM (fun packets x => do
+      let next ← step (packets.map read) x
+      pure (next.map pack)) (init.map pack) =
+    List.map pack <$> xs.foldlM step init := by
+  have inverse : read ∘ pack = id := funext roundtrip
+  apply fold_encoded (List.map pack) step
+  intro acc x
+  simp only [List.map_map, inverse, List.map_id, bind_pure_comp]
+
+-- The append case keeps the whole previous sequence of packets.
+-- A suffix may depend on the old accumulator and may perform effects.
+-- A slice of the old prefix would not satisfy this step equation.
+theorem packed_append_fold {M : Type → Type} [Monad M] [LawfulMonad M] {X β γ : Type}
+    (pack : β → γ) (read : γ → β) (roundtrip : ∀ x, read (pack x) = x)
+    (xs : List X) (init : List β) (suffix : List β → X → M (List β)) :
+    xs.foldlM (fun packets x => do
+      let more ← suffix (packets.map read) x
+      pure (packets ++ more.map pack)) (init.map pack) =
+    List.map pack <$> xs.foldlM (fun acc x => do pure (acc ++ (← suffix acc x))) init := by
+  have inverse : read ∘ pack = id := funext roundtrip
+  refine fold_encoded (List.map pack) _ _ ?_ xs init
+  intro acc x
+  simp [inverse]
+
 -- A resolved callback result supplies t before we see the first item.
 -- The encoded traversal evaluates f once per position, in the instance's
 -- order, including duplicates. Empty inputs just return blank columns.

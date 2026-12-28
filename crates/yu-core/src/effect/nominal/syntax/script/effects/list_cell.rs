@@ -101,6 +101,107 @@ impl Driver<'_> {
         Ok(list(array, end, top))
     }
 
+    // A fold owns its register. No step writes the accumulator until
+    // its callback has returned. Escaping values are captured as usual
+    // and retain their old item handle through copy-on-write.
+    pub(in super::super) fn fold_boxed_list(
+        &mut self,
+        source: Data,
+        seed: &Data,
+        top: rows::AnyPosition,
+        site: &Node,
+        mut step: impl FnMut(&mut Self, Data, Data) -> Check<Data>,
+    ) -> Check<Data> {
+        let state = self.boxed_list_cell(seed, top, site)?;
+        let Data::Segments(parts) = &state else {
+            unreachable!()
+        };
+        let (array, end) = location(parts, site)?;
+        let top = &parts[0].top;
+        self.traverse(source, site, |d, item, _| {
+            d.prepare_item_read(array, top, site)?;
+            let next = step(d, state.clone(), item)?;
+            if matches!(next, Data::Never(_)) {
+                return Ok(());
+            }
+            if let Data::Segments(result) = &next
+                && d.extend_accumulator(array, end, top, result, site)?
+            {
+                return Ok(());
+            }
+            d.write_boxed_list(parts, None, next, site)
+        })?;
+        self.snapshot_boxed_list(parts, site)
+    }
+
+    // FoldColumns.packed_append_fold. Only the exact uncut prefix can
+    // be retained. A window, a permutation or another item array takes
+    // the general replacement path, before any writes have been emitted.
+    fn extend_accumulator(
+        &mut self,
+        array: usize,
+        end: usize,
+        top: &rows::AnyPosition,
+        result: &[Segment],
+        site: &Node,
+    ) -> Check<bool> {
+        let Some((prefix, suffix)) = result.split_first() else {
+            return Ok(false);
+        };
+        if !matches!(prefix.source, Run::Items(i) if i == array)
+            || prefix.start.is_some()
+            || prefix.end != end
+            || &prefix.top != top
+        {
+            return Ok(false);
+        }
+        let Some(last) = suffix.last() else {
+            return Ok(true);
+        };
+        if let [
+            Segment {
+                source: Run::List(value @ (Data::Sequence(_) | Data::Columns(_))),
+                start: None,
+                ..
+            },
+        ] = suffix
+        {
+            // All columns of this run were frozen by the callback.
+            self.traverse(value.clone(), site, |d, v, _| {
+                d.store_item((array, top), array, None, v, site)
+            })?;
+        } else {
+            // A literal may mention the old accumulator more than once.
+            // Capture the entire suffix before extending the prefix.
+            let mut values = smallvec::SmallVec::<[&Data; 2]>::new();
+            for part in suffix {
+                let Run::List(Data::List(items)) = &part.source else {
+                    return Ok(false);
+                };
+                if part.start.is_some() || items.owner().is_some() {
+                    return Ok(false);
+                }
+                values.extend(items.iter());
+            }
+            let pending = values
+                .into_iter()
+                .map(|v| self.stored_item(array, top, v.clone(), site))
+                .collect::<Check<smallvec::SmallVec<[usize; 2]>>>()?;
+            for from in pending {
+                self.emit_control(Control::Closing(Closing::StoreItem {
+                    array,
+                    index: None,
+                    from,
+                }));
+            }
+        }
+        self.steps.push(Step::Set {
+            to: end,
+            from: last.end,
+        });
+        Ok(true)
+    }
+
     pub(in super::super) fn expect_boxed_items(
         &mut self,
         parts: Rc<[Segment]>,
@@ -137,7 +238,14 @@ impl Driver<'_> {
         let array = self.opaque(Kind::Closure);
         self.emit_control(Control::Closing(Closing::EmptyItems { to: array }));
         let mut arms = Vec::new();
-        if target.is_some() && matches!(value, Data::Sequence(i) if self.known_empty(*i)) {
+        if matches!(value, Data::Sequence(i) if self.known_empty(*i))
+            || matches!(value, Data::List(xs) if xs.is_empty())
+        {
+            // The empty seed contributes no payload layout. In particular
+            // it cannot introduce a scalar arm into a projected row.
+            if target.is_none() {
+                self.effects.closures.insert(array, Rc::new([]));
+            }
             return Ok((array, end));
         }
         self.traverse(value.clone(), site, |d, item, _| {
@@ -168,12 +276,15 @@ impl Driver<'_> {
         Ok((array, end))
     }
 
-    pub(in super::super) fn snapshot_item_slot(
+    fn prepare_item_read(
         &mut self,
         array: usize,
         top: &rows::AnyPosition,
         site: &Node,
-    ) -> Check<usize> {
+    ) -> Check<()> {
+        // An empty initial table still needs a decoding layout, e.g.
+        // for an index or traversal emitted before the first write.
+        let empty = self.effects.closures[&self.effects.origin(array)].is_empty();
         let lifetime = self
             .effects
             .item_cells
@@ -193,7 +304,8 @@ impl Driver<'_> {
                 }
             }
         } else if lifetime.recipes.is_empty()
-            && (lifetime.loop_read.is_some()
+            && (empty
+                || lifetime.loop_read.is_some()
                 || !self.effects.active.is_empty()
                 || !self.effects.tails.is_empty())
         {
@@ -203,6 +315,16 @@ impl Driver<'_> {
                 self.prepare_projected(array, top, site)?;
             }
         }
+        Ok(())
+    }
+
+    pub(in super::super) fn snapshot_item_slot(
+        &mut self,
+        array: usize,
+        top: &rows::AnyPosition,
+        site: &Node,
+    ) -> Check<usize> {
+        self.prepare_item_read(array, top, site)?;
         let to = self.copy_closure(array, site)?;
         self.steps.push(Step::Set { to, from: array });
         Ok(to)
@@ -266,9 +388,21 @@ impl Driver<'_> {
         (target, top): (usize, &rows::AnyPosition),
         array: usize,
         index: Option<usize>,
-        mut value: Data,
+        value: Data,
         site: &Node,
     ) -> Check<()> {
+        let from = self.stored_item(target, top, value, site)?;
+        self.emit_control(Control::Closing(Closing::StoreItem { array, index, from }));
+        Ok(())
+    }
+
+    fn stored_item(
+        &mut self,
+        target: usize,
+        top: &rows::AnyPosition,
+        mut value: Data,
+        site: &Node,
+    ) -> Check<usize> {
         if let rows::AnyPosition::ProductFields {
             center: Some(center),
             ..
@@ -277,9 +411,7 @@ impl Driver<'_> {
             center.check_write(&mut value, site)?;
         }
         let value = self.freeze_item(value, top, site)?;
-        let from = self.item_source(target, value, site)?;
-        self.emit_control(Control::Closing(Closing::StoreItem { array, index, from }));
-        Ok(())
+        self.item_source(target, value, site)
     }
 
     fn item_source(&mut self, target: usize, value: Data, site: &Node) -> Check<usize> {

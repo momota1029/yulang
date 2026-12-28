@@ -30,6 +30,55 @@ fn domain(function: &Data) -> Option<(&Node, Option<&Env>)> {
 }
 
 impl Driver<'_> {
+    fn callback_position(
+        &self,
+        f: &Data,
+        item: Option<&rows::AnyPosition>,
+    ) -> Option<rows::AnyPosition> {
+        match f {
+            Data::Callback(c) if self.converted_output(c).is_none() => {
+                self.callback_position(&c.callee, item)
+            }
+            Data::Restricted(_, f) => self.callback_position(f, item),
+            Data::Lambda(_, n, 0) => self.decisions.column_plans.get(n)?.reply_position(item),
+            _ => {
+                let (def, start) = f.definition()?;
+                if def.params.len() != start + 1 || def.receiver.is_some() {
+                    return None;
+                }
+                def.inferred
+                    .get()?
+                    .callback_position(def.params.len(), item)
+            }
+        }
+    }
+
+    fn fold_position(
+        &self,
+        source: &Data,
+        seed: &Data,
+        arg: &Data,
+        site: &Node,
+    ) -> Option<rows::AnyPosition> {
+        if !seed.is_sequence() {
+            return None;
+        }
+        if let Some(top) = seed.list_position() {
+            return Some(top.clone());
+        }
+        let item = source.list_position();
+        for (key, closure) in std::iter::once((site, None)).chain(domain(arg)) {
+            if let Some(plan) = self.decisions.column_plans.get(key)
+                && let Some(top) = plan.list_position(item, |name| {
+                    self.callback_position(closure?.get(name)?, item)
+                })
+            {
+                return Some(top);
+            }
+        }
+        None
+    }
+
     fn callback_row(&self, f: &Data, site: &Node) -> Option<lists::RowShape> {
         match f {
             // A boundary can convert the result of the function inside.
@@ -88,6 +137,11 @@ impl Driver<'_> {
             }
         {
             return Ok(seed);
+        }
+        if let Some(top) = self.fold_position(&source, &seed, &arg, site) {
+            return self.fold_boxed_list(source, &seed, top, site, |d, state, item| {
+                d.fold_step(env, &arg, state, item, site)
+            });
         }
         let (seed, start) = self.fold_initial(env, &mut source, &arg, seed, site)?;
         let mut state = self.snapshot_for_update(&seed, site)?;
