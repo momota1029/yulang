@@ -447,6 +447,31 @@ fn empty_rows_contribute_an_array_lower_bound_to_the_shared_element() {
 }
 
 #[test]
+fn declared_list_elements_keep_presence_under_aliases_and_products() {
+    conflict("my xs:list {x?:int}=[{}]\nmy ys:list {x:int}=xs");
+    conflict("my xs:array {x:int}=[{x:3,}]\nmy ys:list {x?:int}=xs");
+    conflict(
+        "my xs:list ({x:int},bool)=[({x:3,},true)]
+my ys:list ({x?:int},bool)=xs",
+    );
+    conflict(
+        "my $r:list {x:int,y?:bool}=[]
+my xs:list {x:int}=[{x:3,y:true}]
+{&r=xs; $r}",
+    );
+    let src = "our make():list {v:{x?:int},}=[{v:{x:3,},}]
+my ys:list {v:{y?:int},}=make()";
+    assert_eq!(compile(src).err().unwrap().cause, Cause::InconsistentTypes);
+
+    // Construction can still hide extra fields. Reopening does not
+    // infer a mandatory field from the one present row.
+    let src = "my xs:array {x?:int}=[{x:3,y:true}]
+my ys:list {x?:int}=xs
+case ys[0]: {x=0} -> x";
+    assert_eq!(run(src), ["3"]);
+}
+
+#[test]
 fn nested_literal_keeps_one_open_element_across_bindings() {
     let src = "my r=[[3,6]]\nmy alias=r\nmy f (x:list (list float))=x\nf alias\nr";
     assert_eq!(run(src), ["[[3.0, 6.0]]", "[[3.0, 6.0]]"]);

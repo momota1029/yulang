@@ -1251,17 +1251,23 @@ impl Boundary {
             // An inner list still has the polarity of the outer reader.
             let nested_input = !pos && g.lists.contains_key(&center);
             let mut item = self.read(g, center, !(input_variant || input_product || nested_input));
-            // A negative product normally exports its inputs. An
-            // invariant row also supplies fixed fields, including top
-            // and declared scalar components inside tuples. Retain
-            // the declaration only below the list boundary.
-            if !pos && matches!(item, Ty::Product(..)) {
+            // Carry declared presence through either side of the list
+            // boundary. A negative row also supplies fixed fields, including
+            // top and scalar components inside tuples. A positive literal
+            // can have a projected product without a corresponding row.
+            if matches!(item, Ty::Product(..))
+                && (!pos || g.declared_record_presence.contains_key(&center))
+            {
                 let mut work = vec![(center, &mut item)];
                 while let Some((port, ty)) = work.pop() {
                     let p = &g.ports[port];
-                    if p.top {
+                    if !pos && p.top {
                         *ty = Ty::Top;
-                    } else if p.annotated && p.lower != Bound::NEVER && p.upper == Some(p.lower) {
+                    } else if !pos
+                        && p.annotated
+                        && p.lower != Bound::NEVER
+                        && p.upper == Some(p.lower)
+                    {
                         *ty = Ty::Output(Vec::new(), p.lower);
                     } else if let Ty::List(inner, child, ..) = ty {
                         // A list field can itself carry a declared row.
@@ -1269,7 +1275,10 @@ impl Boundary {
                     } else if let Ty::Product(fields, layout) = ty {
                         layout.declaration = g.declared_record_presence.get(&port).cloned();
                         for (key, field) in fields {
-                            work.push((g.products[&port][key], field));
+                            if let Some(child) = g.products.get(&port).and_then(|row| row.get(key))
+                            {
+                                work.push((*child, field));
+                            }
                         }
                     }
                 }

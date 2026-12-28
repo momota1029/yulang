@@ -46,7 +46,12 @@ enum Shape {
         fixed: bool,
     },
     Variant(Head, Id),
-    Product(Product<Id>, BTreeSet<Field>, BTreeSet<Field>),
+    Product {
+        fields: Product<Id>,
+        required: BTreeSet<Field>,
+        optional: BTreeSet<Field>,
+        declaration: Option<Arc<defaults::RecordPresence>>,
+    },
 }
 
 impl Ports {
@@ -98,11 +103,12 @@ impl Ports {
                     .filter(|k| g.requires(i, k) || product::tuple(fields))
                     .cloned()
                     .collect();
-                Shape::Product(
-                    Product::clone(fields),
+                Shape::Product {
+                    fields: Product::clone(fields),
                     required,
-                    g.optional.get(&i).cloned().unwrap_or_default(),
-                )
+                    optional: g.optional.get(&i).cloned().unwrap_or_default(),
+                    declaration: g.declared_record_presence.get(&i).cloned(),
+                }
             } else {
                 ports.leaves.push(i);
                 continue;
@@ -275,7 +281,9 @@ impl Graph {
                 Shape::Variant(..) => {
                     self.enum_sites.entry(id).or_insert(true);
                 }
-                Shape::Product(fields, _, optional) => {
+                Shape::Product {
+                    fields, optional, ..
+                } => {
                     self.required
                         .entry(id)
                         .or_default()
@@ -435,7 +443,7 @@ impl Captures {
                     .variants
                     .get(&target)
                     .is_some_and(|(h, _)| h.owner == head.owner),
-                Shape::Product(..) => g.products.contains_key(&target),
+                Shape::Product { .. } => g.products.contains_key(&target),
             };
             if !compatible && !g.leaf(target) {
                 let witness = g.port();
@@ -502,7 +510,15 @@ impl Captures {
                     };
                     instance.bind_child(g, *local, item);
                 }
-                Shape::Product(fields, required, optional) => {
+                Shape::Product {
+                    fields,
+                    required,
+                    optional,
+                    declaration,
+                } => {
+                    if let Some(row) = declaration {
+                        g.declared_record_presence.insert(target, row.clone());
+                    }
                     let mut items = Product::new();
                     for (key, &local) in fields {
                         let address = (target, key.clone());

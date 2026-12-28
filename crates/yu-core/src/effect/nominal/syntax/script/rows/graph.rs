@@ -1608,7 +1608,9 @@ impl Graph {
             }
         }
         debug_assert_eq!(self.ports.len(), shapes.len() + expanded.len());
-        centers.finish(self);
+        if !centers.finish(self) {
+            return Some(false);
+        }
         self.equality_sites(shapes);
         if !self.resolve_families(sequence_edges) {
             return Some(false);

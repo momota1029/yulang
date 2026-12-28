@@ -828,11 +828,51 @@ impl Centers {
         Some(())
     }
 
-    pub(super) fn finish(mut self, g: &mut Graph) {
-        if !self.parent.is_empty() {
-            for item in g.lists.values_mut() {
-                *item = self.root(*item);
+    pub(super) fn finish(mut self, g: &mut Graph) -> bool {
+        if self.parent.is_empty() {
+            return true;
+        }
+        let mut rows = Vec::new();
+        for item in g.lists.values_mut() {
+            let root = self.root(*item);
+            if root != *item && g.declared_record_presence.contains_key(item) {
+                rows.push((*item, root));
+            }
+            *item = root;
+        }
+        // §4b.1. Width applies when constructing each item. Joining two
+        // declared element types must preserve every written key and
+        // its presence, through tuples and nested records alike.
+        let mut seen = HashSet::new();
+        while let Some((from, to)) = rows.pop() {
+            if from == to || !seen.insert((from, to)) {
+                continue;
+            }
+            let Some(row) = g.declared_record_presence.get(&from).cloned() else {
+                continue;
+            };
+            let declared = g
+                .declared_record_presence
+                .entry(to)
+                .or_insert_with(|| row.clone());
+            if !Arc::ptr_eq(declared, &row) && declared.written != row.written {
+                return false;
+            }
+            for key in row.written.keys() {
+                // Reopened weak rows own their fields separately from
+                // the structural ports allocated by width alignment.
+                let field = |id| {
+                    g.shared_fields
+                        .get(&(id, key.clone()))
+                        .or_else(|| g.products.get(&id)?.get(key))
+                };
+                if let (Some(&x), Some(&y)) = (field(from), field(to))
+                    && g.declared_record_presence.contains_key(&x)
+                {
+                    rows.push((x, y));
+                }
             }
         }
+        true
     }
 }
