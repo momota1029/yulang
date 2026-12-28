@@ -275,14 +275,15 @@ impl Graph {
     pub(in super::super) fn preview_uses<'s>(
         &mut self,
         d: &Driver<'_>,
-        bindings: &HashMap<String, Id>,
+        uses: ConstructionUses<'_>,
         subsequent: impl Iterator<Item = (usize, &'s Node)>,
     ) -> Option<bool> {
         self.result_calls = None;
+        let bindings = uses.bindings;
         let mut params = bindings.clone();
         let locals = HashMap::new();
         let mut schedule = Schedule::default();
-        let mut dots = Vec::new();
+        let mut dots = uses.dots.to_vec();
         let mut outer = Source {
             marker: None,
             d,
@@ -378,7 +379,17 @@ impl Graph {
         }
         let mut preview = self.clone();
         if let Some((link, i)) = d.link.zip(position) {
-            link.without_test_reads(|| preview.preview_uses(d, bindings, link.subsequent(i)));
+            link.without_test_reads(|| {
+                preview.preview_uses(
+                    d,
+                    ConstructionUses {
+                        position: i,
+                        bindings,
+                        dots: &[],
+                    },
+                    link.subsequent(i),
+                )
+            });
         }
         for call in self
             .result_calls

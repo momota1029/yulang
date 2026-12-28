@@ -74,6 +74,7 @@ pub(in super::super) struct Reentry {
     pub latent: Id,
 }
 
+#[derive(Clone)]
 pub(super) struct Dot {
     pub node: Node,
     pub key: Field,

@@ -511,6 +511,25 @@ fn an_empty_call_keeps_its_length_when_its_element_is_solved_later() {
 }
 
 #[test]
+fn an_inferred_cell_reuses_the_later_dynamic_field_through_a_mapped_constructor() {
+    for init in ["[(7,8)].map id", "get()"] {
+        let src = format!(
+            "my id x=x
+my get()=[(7,8)].map id
+my $xs = {init}
+my old:list (any,int) = $xs
+&xs[0]=((1,true),9)
+(old,$xs)"
+        );
+        assert_eq!(run(&src), ["()", "([(7, 8)], [((1, true), 9)])"]);
+        assert!(compile(&src.replace("any,int", "int,int")).is_err());
+        if init == "get()" {
+            assert!(compile(&src.replace("get()=", "get():list (int,int)=")).is_err());
+        }
+    }
+}
+
+#[test]
 fn a_mutable_sequence_has_one_weak_element_even_when_initially_empty() {
     for init in ["[]", "[7,8]", "[7]+[8]"] {
         let src = format!("my $a = {init}\nmy &alias = &a\nmy $p = $alias");

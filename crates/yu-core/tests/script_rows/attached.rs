@@ -1048,6 +1048,25 @@ fn a_list_method_can_use_evidence_from_a_range_or_a_mapped_division() {
 }
 
 #[test]
+fn a_mapped_list_cell_converts_writes_at_the_selected_element_type() {
+    let src = format!(
+        r"{FIRST}
+my $xs=[1,2].map: \x -> x/3
+&xs[0]=2
+f $xs"
+    );
+    let out = compile(&src).run(&mut Vec::new(), 32).unwrap();
+    assert_eq!(out, ["()", "2/1"]);
+    let bad = src.replace("[0]=2", "[0]=true");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(bad.into())
+            .is_err()
+    );
+}
+
+#[test]
 fn a_list_instance_must_agree_with_all_writes_even_if_the_body_ignores_the_list() {
     let methods = "role Read 'a:
     our a.read: int

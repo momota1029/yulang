@@ -216,11 +216,10 @@ impl Graph {
     fn later_constraints(
         &mut self,
         d: &Driver<'_>,
-        position: usize,
-        bindings: &HashMap<String, Id>,
+        uses: source::ConstructionUses<'_>,
     ) -> Option<Self> {
         let link = d.link?;
-        let users = link.construction_users(position);
+        let users = link.construction_users(uses.position);
         if users.is_empty() {
             return None;
         }
@@ -236,7 +235,7 @@ impl Graph {
                 } else {
                     self.probe()
                 };
-                let valid = graph.preview_uses(d, bindings, users[..end].iter().copied());
+                let valid = graph.preview_uses(d, uses, users[..end].iter().copied());
                 (valid == Some(true)).then_some(graph)
             };
             if let Some(solved) = preview(users.len()) {
@@ -260,17 +259,19 @@ impl Graph {
     pub(in super::super::super) fn plan_constructions(
         &mut self,
         d: &Driver<'_>,
-        binding: Option<(usize, &HashMap<String, Id>)>,
+        binding: Option<source::ConstructionUses<'_>>,
     ) {
         // A later use may pin the weak center before the binding is
         // captured. A mutable product column also needs its presence
         // flags up front, even if every field has a static type.
-        if let Some((position, bindings)) = binding
+        if let Some(uses) = binding
             && (d.may_use_any || self.inferred_cell.is_some())
         {
             let mut centers = self.construction_centers();
-            if !centers.is_empty()
-                && let Some(future) = self.later_constraints(d, position, bindings)
+            if (!centers.is_empty()
+                || self.structured_cell()
+                || self.inferred_cell.is_some() && uses.pending())
+                && let Some(future) = self.later_constraints(d, uses)
             {
                 self.restore_cell_row(&mut centers, &future);
                 self.apply_literal_tops(&centers, &future);
@@ -291,10 +292,10 @@ impl Graph {
         for part in &parts {
             let target = centers.entry(part.center).or_insert_with(|| {
                 let ty = probe.cast_term(part.center, None).or_else(|| {
-                    let (position, bindings) = binding?;
+                    let uses = binding?;
                     future
                         .get_or_insert_with(|| {
-                            let mut future = self.later_constraints(d, position, bindings)?;
+                            let mut future = self.later_constraints(d, uses)?;
                             future.align_constructions(&parts);
                             Some(future)
                         })

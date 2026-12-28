@@ -38,6 +38,21 @@ use super::super::product as syntax;
 pub(in super::super) use handler::{Arm, Clause, Handler, Queue};
 pub(super) use handler::{ListCase, Reentry};
 
+#[derive(Clone, Copy)]
+pub(super) struct ConstructionUses<'a> {
+    pub position: usize,
+    bindings: &'a HashMap<String, Id>,
+    // A method may introduce the result list itself. Keep the
+    // initializer's pending selections in the disposable solve.
+    dots: &'a [handler::Dot],
+}
+
+impl ConstructionUses<'_> {
+    pub fn pending(&self) -> bool {
+        !self.dots.is_empty()
+    }
+}
+
 impl Driver<'_> {
     // An open function may build heterogeneous rows before a caller
     // supplies the closed list annotation. Recover only the declared
@@ -216,7 +231,14 @@ impl Driver<'_> {
         }
         if item.kind() == K::BindingStatement && (!bindings.is_empty() || g.inferred_cell.is_some())
         {
-            g.plan_constructions(self, position.map(|i| (i, &bindings)));
+            g.plan_constructions(
+                self,
+                position.map(|position| ConstructionUses {
+                    position,
+                    bindings: &bindings,
+                    dots: &dots,
+                }),
+            );
         }
         let valid = handler::resolve(self, &locals, &mut g, dots, &mut schedule);
         if let Some(err) = schedule.invalid {

@@ -432,6 +432,18 @@ impl Graph {
             .collect()
     }
 
+    // A re-opened function can already expose the item structure
+    // without fixing its fields. Its existing shape has to be checked
+    // against the consumer rather than replaced with a fresh skeleton.
+    pub(super) fn structured_cell(&self) -> bool {
+        self.inferred_cell
+            .and_then(|i| self.lists.get(&self.list_constructions[i].1))
+            .is_some_and(|item| {
+                !self.declared_record_presence.contains_key(item)
+                    && (self.products.contains_key(item) || self.lists.contains_key(item))
+            })
+    }
+
     // Follow the same producers as scalar dictionary selection. A
     // method on an unrelated value cannot fix this cell's weak element.
     fn role_uses(&self, item: Id) -> bool {
@@ -467,28 +479,52 @@ impl Graph {
     // when the first rows omit a field.
     pub(super) fn restore_cell_row(&mut self, centers: &mut PortSet, probe: &Self) {
         let Some(i) = self.inferred_cell else { return };
-        let Some(&item) = probe.lists.get(&self.list_constructions[i].1) else {
+        let result = self.list_constructions[i].1;
+        let Some(&item) = probe.lists.get(&result) else {
             return;
         };
-        if !centers.contains(&item) {
+        // A call can return one of its arguments. The consumer's
+        // declaration may have become the representative in the
+        // probe, so recover a shared construction by its list head.
+        let open = centers.get(&item).copied().or_else(|| {
+            self.lists
+                .iter()
+                .filter_map(|(id, &slot)| {
+                    (centers.contains(&slot) && probe.lists.get(id) == Some(&item)).then_some(slot)
+                })
+                .min()
+        });
+        if self.lists.contains_key(&result) && open.is_none() && !self.structured_cell() {
             return;
         }
         let (leaf, _) = probe.list_tail(item);
         let role = probe.role_uses(item);
-        if probe.leaf(item)
-            && !probe.ports[item].top
+        let solved = if probe.ports[item].top {
+            Rc::new(ItemCenter::Any)
+        } else if probe.leaf(item)
             && let Some(key) = probe.fixed_scalar_reader(std::iter::empty())(item)
             && (matches!(key, Base::Float | Base::Rat) || role)
         {
-            self.annotate(item, Bound::scalar(key));
-            centers.remove(&item);
+            Rc::new(ItemCenter::Fixed(Bound::scalar(key)))
         } else if (probe.declared_record_presence.contains_key(&leaf)
             || item != leaf && probe.ports[leaf].top
             || role && !probe.leaf(item))
             && let Some(center) = probe.item_center(item)
         {
-            center.bind_to(self, item, true);
-            centers.remove(&item);
+            center
+        } else {
+            return;
+        };
+        // The probe can choose the annotation as its representative
+        // or acquire its first list witness through a pending method.
+        // Only bind directly to an open port in the original graph.
+        if let Some(id) = open {
+            solved.bind_to(self, id, true);
+            centers.remove(&id);
+        } else {
+            let center = solved.bind_at(self, true);
+            let expected = self.list(center, false);
+            self.flow(result, expected);
         }
     }
 
