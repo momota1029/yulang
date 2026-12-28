@@ -1,6 +1,23 @@
 //! §4.7. Open the quantified part of a local binding at each use.
 use super::*;
 use crate::inference::{Instantiation, ValuePrefix};
+use std::cell::OnceCell;
+
+// The declarations of one local group see the same enclosing
+// bindings. Share a private owner lookup across its components.
+type Owners = OnceCell<HashMap<Id, Head>>;
+
+fn capture_owner(g: &mut Graph, input: Id, owner: &Head) {
+    let Some(layout) = &owner.layout else {
+        return;
+    };
+    let shape = attached::OpenStructure {
+        name: owner.name.to_string(),
+        layout: layout.clone(),
+        args: vec![None; layout.arity],
+    };
+    annotate_structure(g, input, shape, &mut HashMap::new());
+}
 
 impl Source<'_, '_> {
     // Preserve the existing definition's quantifiers across a local
@@ -99,6 +116,55 @@ impl Source<'_, '_> {
         Some((template, call.arguments.into_iter()))
     }
 
+    // A projection or call in the enclosing body can supply a
+    // nominal head before its pending edges have been processed.
+    // Without that head, reading a declared field in the local body
+    // would impose a structural record on the original argument.
+    fn capture_shapes(&mut self, scope: &Scope, g: &mut Graph, owners: &Owners) -> Option<()> {
+        if scope.ports.is_empty() || !self.g.has_structures() {
+            return Some(());
+        }
+        // Rebuild parameter slots in the lexical order of the lift.
+        for (&(value, _), &input) in scope.arguments.iter().zip(&scope.inputs) {
+            if !g.unconstrained(input) {
+                continue;
+            }
+            if let Some(field) = self.g.field_uses.get(&value)
+                && let Some(dot) = self.dots.get(field.projection)
+                && dot.result == value
+                && let Some(ty) = dot.capture_type(self.d, self.g, self.schedule)
+            {
+                annotate_value(self.d, g, input, ty, true)?;
+            } else if let Some(owner) = owners
+                .get_or_init(|| self.capture_heads().unwrap_or_default())
+                .get(&value)
+            {
+                capture_owner(g, input, owner);
+            }
+        }
+        Some(())
+    }
+
+    fn capture_heads(&mut self) -> Option<HashMap<Id, Head>> {
+        // Only successful owner evidence crosses this boundary
+        // (RoleAtUse.declared_fields). Keep plans, failures and
+        // provisional choices private until the outer solve.
+        let mut probe = self.g.probe();
+        let mut schedule = Schedule {
+            shape_only: true,
+            frozen: self.schedule.frozen.clone(),
+            ..Schedule::default()
+        };
+        handler::solve_body(
+            self.d,
+            self.locals,
+            &mut probe,
+            self.dots.clone(),
+            &mut schedule,
+        )?
+        .then(|| probe.capture_heads())
+    }
+
     // Lambda lift lexical values into inputs of the same scheme used
     // for declarations. At every use the inputs are connected back
     // to the original outer ports, without running any outer code.
@@ -114,6 +180,7 @@ impl Source<'_, '_> {
             self.params,
             &self.d.lambda_references.get(self.d.link, node),
         )?;
+        self.capture_shapes(&scope, &mut g, &Owners::new())?;
         let mut dots = Vec::new();
         let locals = &scope.enclosing;
         let now = g.row();
@@ -188,6 +255,7 @@ impl Source<'_, '_> {
         env: &mut HashMap<String, Id>,
         group: &bindings::Group,
     ) -> Option<()> {
+        let owners = Owners::new();
         for component in &group.components {
             let mut g = Graph::with_casts(
                 self.d,
@@ -204,6 +272,7 @@ impl Source<'_, '_> {
             for f in &members {
                 self.capture_references(&mut g, &mut scope, env, &f.references)?;
             }
+            self.capture_shapes(&scope, &mut g, &owners)?;
             let Component::Exported(schemes) =
                 solve_component(self.d, &members, self.schedule, &mut g, Some(&scope))?
                     .map_err(|err| self.schedule.invalid = Some(err))
@@ -316,7 +385,9 @@ impl Scope {
             return Some(port);
         }
         let input = g.port();
-        g.capture_input(outer, value, input);
+        if let Some((target, owner)) = g.capture_input(outer, value, input) {
+            capture_owner(g, target, &owner);
+        }
         let row = outer.computations.get(&value).copied();
         if let Some(action) = row {
             // §5.4. A capture keeps the original grants, including the
@@ -443,6 +514,7 @@ impl Source<'_, '_> {
         let mut g = Graph::with_casts(self.d, &f.body);
         let mut scope = Scope::new(self.owner);
         self.capture_references(&mut g, &mut scope, self.params, &f.references)?;
+        self.capture_shapes(&scope, &mut g, &Owners::new())?;
         let Component::Exported(mut schemes) =
             solve_component(self.d, &[f], self.schedule, &mut g, Some(&scope))?.ok()?
         else {

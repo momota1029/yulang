@@ -132,7 +132,7 @@ impl Dot {
     // the receiver of another pending dot.
     fn share_field_uses(&self, g: &mut Graph) {
         if let Some(uses) = g.field_uses.remove(&self.result) {
-            for site in uses {
+            for site in uses.reads {
                 g.flow(self.result, site);
             }
         }
@@ -1673,7 +1673,7 @@ pub(super) fn solve_body(
                     let field = data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
                     if shape.quantified(ty) {
                         if let Some(uses) = g.field_uses.remove(&dot.result) {
-                            for target in uses {
+                            for target in uses.reads {
                                 let opened =
                                     data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
                                 g.flow(opened, target);
@@ -2074,7 +2074,7 @@ pub(super) fn solve_body(
         dots = pending;
     }
     for (field, uses) in std::mem::take(&mut g.field_uses) {
-        for target in uses {
+        for target in uses.reads {
             g.flow(field, target);
         }
     }

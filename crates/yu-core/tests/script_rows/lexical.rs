@@ -61,6 +61,45 @@ our local x = {my xs=[x]; my at i=xs[i]; at 0}
 }
 
 #[test]
+fn capturing_a_projected_structure_keeps_its_owner_before_indexing() {
+    let src = "struct H {n:list int}
+struct M {h:H}
+our f (m:M) =
+    my h=m.h
+    my g()=h.n[0]
+    g()
+f (M {h:H {n:[7]}})";
+    check(src, &[("f", "M -> int")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 64).unwrap(), ["7"]);
+    let unused = src.replace("g()\nf ", "7\nf ").replace("n[0]", "n[false]");
+    let error = Prelude::standard()
+        .unwrap()
+        .compile_script(unused.into())
+        .err()
+        .unwrap();
+    assert_eq!(error.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn lifted_field_slots_reconnect_to_each_enclosing_instantiation() {
+    let src = r#"struct H 'a {n:list 'a}
+struct M 'a {h:H 'a}
+my id x=x
+our read (m:M 'a) =
+    my h=id m.h
+    my g i=h.n[i]
+    g
+(read (M {h:H {n:[7]}}) 0, read (M {h:H {n:[true]}}) 0)"#;
+    for source in [src.to_owned(), src.replace("g i=", r"g=\i -> ")] {
+        check(&source, &[("read", "M 'a -> int -> 'a")]);
+        assert_eq!(
+            compile(&source).run(&mut Vec::new(), 64).unwrap(),
+            ["(7, true)"]
+        );
+    }
+}
+
+#[test]
 fn a_local_fold_step_can_index_its_captured_lists_before_any_call() {
     check(
         "pub shifted (x:list float) (v:list float) (step:float) =

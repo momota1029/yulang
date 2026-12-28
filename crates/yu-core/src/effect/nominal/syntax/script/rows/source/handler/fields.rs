@@ -53,7 +53,7 @@ impl<'a> Declared<'a> {
                 if !write {
                     if d.shapes.get(owner)?.quantified(ty) {
                         if let Some(uses) = g.field_uses.remove(&dot.result) {
-                            for target in uses {
+                            for target in uses.reads {
                                 let opened =
                                     data_fields::project(d, g, dot.value, owner, layout, ty, None)?;
                                 g.flow(opened, target);
@@ -86,6 +86,42 @@ impl<'a> Declared<'a> {
     }
 }
 
+impl Dot {
+    fn declared<'a>(
+        &self,
+        d: &'a Driver<'_>,
+        g: &Graph,
+        schedule: &Schedule,
+    ) -> Option<Declared<'a>> {
+        let Field::Name(name) = &self.key else {
+            return None;
+        };
+        if self.index.is_some()
+            || g.field_writes.contains(&self.result)
+            || schedule.frozen.contains_key(&self.site)
+            || g.products.contains_key(&self.value)
+            || g.is_reference(self.value)
+        {
+            return None;
+        }
+        Declared::read(d, g, self, name)
+    }
+
+    // A closed stored field already carries its declared type. Use
+    // exactly the same lookup as the ordinary projection wave.
+    pub(in super::super) fn capture_type<'a>(
+        &self,
+        d: &'a Driver<'_>,
+        g: &Graph,
+        schedule: &Schedule,
+    ) -> Option<&'a Node> {
+        let Declared::Typed(_, layout, ty) = self.declared(d, g, schedule)? else {
+            return None;
+        };
+        (layout.arity == 0 && !layout.arrows).then_some(ty)
+    }
+}
+
 // RoleAtUse.declared_fields. Alignment can add nominal heads, but
 // cannot replace an existing one in a successful solve. Only decide
 // a complete wave, before changing any of the graph's edges.
@@ -97,18 +133,7 @@ pub(super) fn wave<'a>(
 ) -> Option<smallvec::SmallVec<[Declared<'a>; 4]>> {
     let mut fields = smallvec::SmallVec::new();
     for dot in dots {
-        let Field::Name(name) = &dot.key else {
-            return None;
-        };
-        if dot.index.is_some()
-            || g.field_writes.contains(&dot.result)
-            || schedule.frozen.contains_key(&dot.site)
-            || g.products.contains_key(&dot.value)
-            || g.is_reference(dot.value)
-        {
-            return None;
-        }
-        fields.push(Declared::read(d, g, dot, name)?);
+        fields.push(dot.declared(d, g, schedule)?);
     }
     Some(fields)
 }

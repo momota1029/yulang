@@ -19,7 +19,12 @@ impl Graph {
     // Local indexing and comparisons need that evidence before the
     // scheme can be opened against the original capture. Leave open
     // centers fresh here: the application reconnects them invariantly.
-    pub(in super::super) fn capture_input(&mut self, outer: &Graph, mut value: Id, mut input: Id) {
+    pub(in super::super) fn capture_input(
+        &mut self,
+        outer: &Graph,
+        mut value: Id,
+        mut input: Id,
+    ) -> Option<(Id, Head)> {
         self.capture_callback(outer, value, input);
         while outer.list_sites.get(&value) == Some(&true) {
             let kind = outer.family(value);
@@ -43,6 +48,31 @@ impl Graph {
             // A producer alone contributes a lower bound, never a cap.
             self.supply(input, p.lower);
         }
+        Some((input, outer.captured_structure(value)?.clone()))
+    }
+
+    pub(in super::super) fn has_structures(&self) -> bool {
+        self.variants
+            .values()
+            .any(|(head, _)| matches!(head.owner, Nominal::Projected(_)))
+    }
+
+    // Import only the declaration. Its value and row slots need
+    // fresh ports in the lifted graph. Higher-kinded occurrences
+    // can have extra slots, outside the ordinary parameter product.
+    fn captured_structure(&self, value: Id) -> Option<&Head> {
+        let (head, params) = self.variants.get(&value)?;
+        let layout = head.layout.as_ref()?;
+        (matches!(head.owner, Nominal::Projected(_))
+            && self.products.get(params)?.len() == layout.arity)
+            .then_some(head)
+    }
+
+    pub(in super::super) fn capture_heads(&self) -> HashMap<Id, Head> {
+        self.variants
+            .keys()
+            .filter_map(|&i| Some((i, self.captured_structure(i)?.clone())))
+            .collect()
     }
 
     pub(in super::super) fn begin_lambda(&mut self) -> bool {

@@ -195,6 +195,14 @@ impl Buffers {
     }
 }
 
+#[derive(Clone)]
+pub(super) struct FieldUses {
+    // Stable until solving starts. A capture needs the declaration
+    // even when the local binding is subsequently read via an alias.
+    pub projection: usize,
+    pub reads: Vec<Id>,
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Graph {
     // Evaluation evidence attached to source occurrences, never ordinary
@@ -305,7 +313,7 @@ pub(super) struct Graph {
     pub closed_record_references: PortMap<Node>,
     pub field_limits: HashMap<Id, Id>,
     pub field_checks: Vec<Node>,
-    pub field_uses: HashMap<Id, Vec<Id>>,
+    pub field_uses: HashMap<Id, FieldUses>,
     pub reference_checks: Vec<Node>,
     // The element's invariant arguments were checked on the list edge.
     // Preserve the declaration, including for an empty list.

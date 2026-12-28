@@ -2219,7 +2219,13 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     Field::Index(_) => true,
                 }
         }) {
-            self.g.field_uses.entry(id).or_default();
+            self.g
+                .field_uses
+                .entry(id)
+                .or_insert_with(|| graph::FieldUses {
+                    projection: self.dots.len() - 1,
+                    reads: Vec::new(),
+                });
         }
         self.g.bind_value(id);
         if let Some(head) = head
@@ -2325,7 +2331,7 @@ impl<'a, 'lib> Source<'a, 'lib> {
         }
         if self.g.field_uses.contains_key(&p) {
             let use_site = self.g.port();
-            self.g.field_uses.get_mut(&p)?.push(use_site);
+            self.g.field_uses.get_mut(&p)?.reads.push(use_site);
             return Some(use_site);
         }
         if self.g.general_empty.contains(&p) {
