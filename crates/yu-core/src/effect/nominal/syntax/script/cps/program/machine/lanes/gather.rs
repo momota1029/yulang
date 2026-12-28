@@ -319,16 +319,17 @@ fn align<'a>(
         && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = source
     {
         let ids = ids.get(..n)?;
-        if offset == Offset::Forward(0) {
-            // No translation or overflow test for a direct permutation.
-            for &i in ids {
-                data.push(*xs.get(usize::try_from(i).ok()?)?);
-            }
-        } else {
-            for &i in ids {
-                data.push(*xs.get(offset.position(i)?)?);
-            }
-        }
+        match offset {
+            Offset::Forward(0) => gather(&mut data, ids, |i| {
+                xs.get(usize::try_from(i).ok()?).copied()
+            }),
+            Offset::Forward(delta) => gather(&mut data, ids, |i| {
+                xs.get(Offset::Forward(delta).position(i)?).copied()
+            }),
+            Offset::Backward(pivot) => gather(&mut data, ids, |i| {
+                xs.get(Offset::Backward(pivot).position(i)?).copied()
+            }),
+        }?;
     } else {
         for i in 0..n {
             data.push(kind.pack(source.word(index(i)?)?)?);
@@ -349,4 +350,53 @@ fn matching_endpoints_do_not_imply_contiguous_indices() {
     }
     assert_eq!(consecutive(&[i64::MAX, i64::MIN]), None);
     assert_eq!(consecutive(&[]), None);
+}
+
+// Keep input order and check each translated index, including
+// duplicates. A failed read discards the entire local result.
+fn gather(data: &mut Vec<i64>, ids: &[i64], read: impl Fn(i64) -> Option<i64>) -> Option<()> {
+    let (groups, rest) = ids.as_chunks::<4>();
+
+    let start = data.len();
+    let slots = data.spare_capacity_mut().get_mut(..ids.len())?;
+    let (blocks, tail) = slots.as_chunks_mut::<4>();
+    for (block, &[a, b, c, d]) in blocks.iter_mut().zip(groups) {
+        block.write_copy_of_slice(&[read(a)?, read(b)?, read(c)?, read(d)?]);
+    }
+    for (out, &i) in tail.iter_mut().zip(rest) {
+        out.write(read(i)?);
+    }
+    // SAFETY: ids and slots have the same length. Both complete
+    // groups and the remainder are initialized before committing.
+    // A failed read above leaves the original length unchanged.
+    unsafe { data.set_len(start + ids.len()) };
+    Some(())
+}
+
+#[test]
+fn grouped_index_reads_check_every_position_and_remainder() {
+    let input = [0, -11, i64::MAX, i64::MIN, 4, 55, 6];
+    let read = |i| input.get(usize::try_from(i).ok()?).copied();
+    for len in 0..=32 {
+        let mut indices = (0..len).map(|i| (3 * i % 7) as i64).collect::<Vec<_>>();
+        let mut data = vec![42];
+        data.reserve_exact(len);
+        assert_eq!(gather(&mut data, &indices, read), Some(()));
+        assert_eq!(data[0], 42);
+        assert_eq!(
+            data[1..],
+            indices
+                .iter()
+                .map(|&i| input[i as usize])
+                .collect::<Vec<_>>()
+        );
+        for at in 0..len {
+            let initial = indices[at];
+            for bad in [-1, 7, i64::MAX, i64::MIN] {
+                indices[at] = bad;
+                assert_eq!(gather(&mut Vec::with_capacity(len), &indices, read), None);
+            }
+            indices[at] = initial;
+        }
+    }
 }
