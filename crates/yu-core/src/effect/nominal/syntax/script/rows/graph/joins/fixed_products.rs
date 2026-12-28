@@ -301,8 +301,12 @@ impl Graph {
             })
             .map(|&i| root(i))
             .collect();
+        // The built-in option's payload is covariant even in a
+        // probe without general layout metadata. An enclosing fixed
+        // sequence or reference still visits it in the walk below.
         invariant_work.extend(self.variants.values().filter_map(|(head, item)| {
-            (head.owner == Nominal::Reference || !casts::covariant(head)).then_some(root(*item))
+            (head.owner == Nominal::Reference || !self.option_head(head) && !casts::covariant(head))
+                .then_some(root(*item))
         }));
         while let Some(i) = invariant_work.pop() {
             if std::mem::replace(&mut invariant[i], true) {

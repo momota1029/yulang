@@ -31,6 +31,9 @@ impl Graph {
             }
             shapes.close_stream(kept.into_iter(), &self.spreads)?;
         }
+        if cut_options {
+            self.restore_list_sources(shapes, joins)?;
+        }
         Some(())
     }
 
@@ -116,6 +119,19 @@ impl Graph {
                 && !(self.covariant_joins.contains(&to) && self.item_product(from).is_some())
         });
         shapes.close_stream(links, &self.spreads)?;
+        // Reopen homogeneous sources first. A read of a selected
+        // sequence supplies its element to this literal, not the
+        // sequence's invariant interval.
+        if !self.elements.is_empty() && self.lists.len() >= 2 {
+            let mut joins = vec![false; self.ports.len()];
+            for (&id, _) in candidates.clone() {
+                joins[id] = true;
+            }
+            if self.option_owner.is_some() && !self.variants.is_empty() {
+                self.option_sources(&mut shapes, &mut joins)?;
+            }
+            self.restore_list_sources(&mut shapes, &mut joins)?;
+        }
         let reads: PortMap<_> = self
             .elements
             .iter()
@@ -158,6 +174,9 @@ impl Graph {
                 .chain(copies),
             &self.spreads,
         )?;
+        if self.option_owner.is_some() && !self.variants.is_empty() {
+            self.selected_option_fields(&mut shapes, candidates.clone(), joined)?;
+        }
         // A callback can forward the item through a call or a local
         // binding. Only a producer or an explicit tuple annotation
         // can witness its width. A demand from a pattern cannot.
@@ -217,6 +236,55 @@ impl Graph {
             },
             origins,
         ))
+    }
+
+    // A case on a selected option can forward its payload to
+    // another element. Restore only the selected fields here:
+    // sibling fields may still hold unrelated computed inputs.
+    fn selected_option_fields<'a>(
+        &self,
+        shapes: &mut shape::Classes,
+        candidates: impl Iterator<Item = (&'a Id, &'a ProductLinks)>,
+        joined: PortSet,
+    ) -> Option<()> {
+        let joined: PortSet = joined
+            .into_iter()
+            .map(|i| shapes.representative(i))
+            .collect();
+        let mut seen = rustc_hash::FxHashSet::default();
+        let mut left = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        let option = |id| shapes.variant(id).is_some_and(|(h, _)| self.option_head(h));
+        let mut fields = Vec::new();
+        let mut work = Vec::new();
+        for (&id, edges) in candidates {
+            if shapes.product(id).is_none() || joined.contains(&shapes.representative(id)) {
+                continue;
+            }
+            work.extend(edges.iter().map(|&from| (from, id)));
+        }
+        while let Some((from, id)) = work.pop() {
+            let (Some(row), Some(demand)) = (self.item_product(from), shapes.product(id)) else {
+                continue;
+            };
+            if !seen.insert((from, shapes.representative(id))) {
+                continue;
+            }
+            left = left.checked_sub(row.len())?;
+            for (key, &field) in row {
+                let Some(&target) = demand.get(key) else {
+                    continue;
+                };
+                if option(field) && option(target) {
+                    fields.push((field, target));
+                } else if self.item_product(field).is_some() {
+                    work.push((field, target));
+                }
+            }
+        }
+        if !fields.is_empty() {
+            shapes.close_stream(fields.into_iter(), &self.spreads)?;
+        }
+        Some(())
     }
 
     // Skip the independent probe for already supplied literal

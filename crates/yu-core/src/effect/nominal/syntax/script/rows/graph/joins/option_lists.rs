@@ -3,6 +3,9 @@
 //! retain the sequence slots of any remaining mixed payloads.
 use super::*;
 
+#[cfg(test)]
+mod report;
+
 impl Graph {
     // When every arm constructs a sequence, its option payloads
     // meet at one invariant center, even across chained appends.
@@ -65,11 +68,108 @@ impl Graph {
         }
     }
 
+    // Pattern binders may acquire their list head only after the
+    // selected option has been opened. A branch, an index, or the
+    // identity callback of a map can forward that same sequence to
+    // a subsequent option. Keep the entire interval for that path.
+    pub(super) fn restore_list_sources<V: std::borrow::Borrow<(Head, Id)>>(
+        &self,
+        shapes: &mut shape::Classes<V>,
+        joins: &mut [bool],
+    ) -> Option<()> {
+        let root = |i| shapes.representative(i);
+        let mut need = PortMap::<usize>::default();
+        let mut uses = PortMap::<ProductLinks>::default();
+        for &(from, to) in &self.pending {
+            if joins[to] {
+                *need.entry(root(to)).or_default() += 1;
+                uses.entry(root(from)).or_default().push(root(to));
+            }
+        }
+        if need.is_empty() {
+            return Some(());
+        }
+        let mut reads = PortMap::<ProductLinks>::default();
+        for (source, key, item) in &self.elements {
+            if key.as_ref().is_none_or(|key| key.declaration.is_none())
+                && shapes.unstructured(*item)
+            {
+                reads.entry(root(*source)).or_default().push(root(*item));
+            }
+        }
+        let mut known = PortMap::default();
+        let mut waiting = PortMap::<ProductLinks>::default();
+        let mut work: Vec<_> = self
+            .lists
+            .keys()
+            .filter_map(|&id| Some((root(id), root(shapes.list(id)?))))
+            .collect();
+        #[cfg(test)]
+        let mut trace = report::start(self, shapes, joins, &work);
+        let mut kept = Vec::new();
+        // Queue a whole sequence when all inputs are sequences.
+        // A read waits for the stored element to be one as well.
+        // Each use and each read is visited at most once.
+        while let Some((id, item)) = work.pop() {
+            if known.contains_key(&id) {
+                continue;
+            }
+            known.insert(id, item);
+            #[cfg(test)]
+            if let Some(log) = &mut trace {
+                log.visit(id, item);
+            }
+            if let Some(targets) = uses.remove(&id) {
+                for t in targets {
+                    let n = need.get_mut(&t).unwrap();
+                    *n -= 1;
+                    if *n == 0 {
+                        work.push((t, item));
+                    }
+                }
+            }
+            if let Some(targets) = reads.remove(&id) {
+                if let Some(&child) = known.get(&item) {
+                    for to in targets {
+                        kept.push((item, to));
+                        work.push((to, child));
+                    }
+                } else {
+                    waiting.entry(item).or_default().extend(targets);
+                }
+            }
+            if let Some(targets) = waiting.remove(&id) {
+                for to in targets {
+                    kept.push((id, to));
+                    work.push((to, item));
+                }
+            }
+        }
+        let projections = kept.len();
+        kept.extend(
+            self.pending
+                .iter()
+                .copied()
+                .filter(|&(_, to)| joins[to] && need.get(&root(to)) == Some(&0)),
+        );
+        #[cfg(test)]
+        if let Some(log) = trace {
+            log.finish(&kept, root);
+        }
+        if kept.is_empty() {
+            return Some(());
+        }
+        for &(_, to) in &kept[projections..] {
+            joins[to] = false;
+        }
+        shapes.close_stream(kept.into_iter(), &self.spreads)
+    }
+
     // A nil supplies no item. Preserve a single structured payload,
     // and matching list payloads, for the next join or append.
-    pub(super) fn option_sources(
+    pub(super) fn option_sources<V: std::borrow::Borrow<(Head, Id)>>(
         &self,
-        shapes: &mut shape::JoinProbe<'_>,
+        shapes: &mut shape::Classes<V>,
         joins: &mut [bool],
     ) -> Option<()> {
         #[derive(Clone, Copy, PartialEq, Eq)]

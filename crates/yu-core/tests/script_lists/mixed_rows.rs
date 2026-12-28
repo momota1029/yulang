@@ -243,3 +243,110 @@ fn an_option_field_preserves_the_sequence_witness_at_a_position() {
     assert_eq!(err.cause, Cause::InconsistentTypes);
     assert_eq!(&source[err.range], ".0");
 }
+
+#[test]
+fn keeping_the_selected_list_and_reading_an_element_have_different_bounds() {
+    let lib = Prelude::standard().unwrap();
+    for selected in [
+        "v",
+        "[v,x][0]",
+        "[[v]][0][0]",
+        r"([v,x].map (\a -> a))[0]",
+        r"[v,x].fold x (\a t -> t)",
+    ] {
+        let prefix = format!(
+            "pub f(b:bool)(x:list (int,int))(y:list (int,int,int))=
+    my v=case (if b: just x else: nil): just a -> a, nil -> x
+    my z={selected}
+    "
+        );
+        for whole in [
+            "[just z,just y]",
+            "[just z]+[just y]",
+            "if b: [just z] else: [just y]",
+            "case b: true -> just z, false -> just y",
+        ] {
+            let src = format!("{prefix}{whole}\n0");
+            let err = lib.compile_script(src.clone().into()).err().expect(&src);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+        let src = format!("{prefix}[z[0],y[0]]");
+        let (_, types) = lib.inspect_script(format!("{src}\n0").into()).unwrap();
+        let expected = "bool -> list (int, int) -> list (int, int, int) -> array ((int, int) | (int, int, int))";
+        assert_eq!(types, [("f".into(), Some(expected.into()))], "{src}");
+        assert_eq!(
+            run(&format!(
+                "{src}\n(f true [(1,2)] [(3,4,5)],f false [(6,7)] [(8,9,10)])"
+            ))
+            .0,
+            ["([(1, 2), (3, 4, 5)], [(6, 7), (8, 9, 10)])"],
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn the_selected_list_retains_its_field_types_under_just() {
+    let lib = Prelude::standard().unwrap();
+    let selected = |ty: &str| {
+        format!(
+            "pub f(b:bool)(x:list (int,int))(y:list {ty})=
+    my v=case (if b: (1,just x) else: (1,nil)).1: just a -> a, nil -> x
+    [just v,just y]"
+        )
+    };
+    let invalid = format!("{}\n0", selected("(int,str)"));
+    let err = lib
+        .compile_script(invalid.clone().into())
+        .err()
+        .expect(&invalid);
+    assert_eq!(err.cause, Cause::InconsistentTypes);
+    let src = selected("(int,int)");
+    let (_, types) = lib.inspect_script(format!("{src}\n0").into()).unwrap();
+    assert_eq!(
+        types,
+        [(
+            "f".into(),
+            Some(
+                "bool -> list (int, int) -> list (int, int) -> array (opt list (int, int))".into()
+            )
+        )],
+    );
+    assert_eq!(
+        run(&format!("{src}\nf false [(1,2)] [(3,4)]")).0,
+        ["[opt::just [(1, 2)], opt::just [(3, 4)]]"]
+    );
+}
+
+#[test]
+fn selected_options_keep_their_payload_through_nested_products_and_new_arrays() {
+    let lib = Prelude::standard().unwrap();
+    let prefix = "pub f(b:bool)=
+    my v=case (if b: ((1,just (1,2)),2) else: ((1,nil),2)).0.1: just a -> a, nil -> (3,4,5)
+    ";
+    for (use_site, ty, result) in [
+        (
+            "[v]+[(1,2)]",
+            "list ((int, int) | (int, int, int))",
+            "([(1, 2), (1, 2)], [(3, 4, 5), (1, 2)])",
+        ),
+        (
+            "[just v]",
+            "array (opt ((int, int) | (int, int, int)))",
+            "([opt::just (1, 2)], [opt::just (3, 4, 5)])",
+        ),
+    ] {
+        let src = format!("{prefix}{use_site}");
+        let (_, types) = lib.inspect_script(format!("{src}\n0").into()).unwrap();
+        assert_eq!(
+            types,
+            [("f".into(), Some(format!("bool -> {ty}")))],
+            "{src}"
+        );
+        assert_eq!(
+            run(&format!("{src}\n(f true,f false)")).0,
+            [result],
+            "{src}"
+        );
+    }
+}
