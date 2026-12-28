@@ -14,6 +14,7 @@ pub(super) enum Mode {
     Collective,
 }
 
+#[derive(Clone)]
 pub(super) struct Frame {
     pub scope: HashMap<String, Id>,
     bound: Bindings,
@@ -270,15 +271,55 @@ impl Source<'_, '_> {
             );
         }
         if lists::pattern::projected_list(pat) {
-            let plan = lists::pattern::Plan::read(pat)
+            let plans = lists::pattern::Plan::choices(self.d, pat)
                 .map_err(|err| self.schedule.invalid = Some(self.d.locate(pat, err)))
                 .ok()?;
             let item = self.g.port();
             let demand = self.g.list(item, false);
             self.g.flow(id, demand);
-            return Some(
-                self.list_parts(&plan, id, demand, item, frame)? && plan.width() == (0, true),
-            );
+            if let [plan] = &plans[..] {
+                return Some(
+                    self.list_parts(plan, id, demand, item, frame)? && plan.width() == (0, true),
+                );
+            }
+            // §3b.6. Every alternative projects the same item type.
+            // It starts with the binders of earlier fields, then joins
+            // its own names before the single guard and body.
+            let mut joined = None;
+            let mut coverage = lists::pattern::Coverage::default();
+            let mut optional = std::mem::take(&mut frame.optional);
+            let mut open = std::mem::take(&mut frame.open);
+            for plan in plans {
+                let mut branch = frame.clone();
+                if branch.mode == Mode::Sole {
+                    branch.mode = Mode::Collective;
+                }
+                let total = self.list_parts(&plan, id, demand, item, &mut branch)?;
+                coverage.add(
+                    plan,
+                    total,
+                    (!branch.impossible).then_some(&branch.optional),
+                );
+                optional.append(&mut branch.optional);
+                open.append(&mut branch.open);
+                if branch.impossible {
+                    continue;
+                }
+                if let Some(previous) = &mut joined {
+                    self.join_case_choices(previous, branch, pat)?;
+                } else {
+                    joined = Some(branch);
+                }
+            }
+            if let Some(mut result) = joined {
+                result.mode = frame.mode;
+                *frame = result;
+            } else {
+                frame.impossible = true;
+            }
+            frame.optional = optional;
+            frame.open = open;
+            return Some(coverage.full(self.d, pat));
         }
         if let Some(Constructor {
             tag,

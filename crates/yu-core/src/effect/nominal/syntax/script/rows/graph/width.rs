@@ -475,7 +475,7 @@ impl Graph {
         }
     }
 
-    fn record_inputs(&self) -> HashSet<Id> {
+    pub(in super::super) fn record_inputs(&self) -> HashSet<Id> {
         let mut inputs = HashSet::new();
         self.mark_interface(self.members.iter().copied(), |id, pos| {
             if !pos && self.products.contains_key(&id) {
@@ -487,13 +487,16 @@ impl Graph {
 
     // §3b.4. A list arm cannot make a field required just to prove
     // exhaustiveness. Read the solved sources of its optional demand.
-    pub(in super::super) fn required_list_fields(&self, open: &[(Id, Field, u32)]) -> HashSet<u32> {
-        let inputs = self.record_inputs();
+    pub(in super::super) fn required_list_fields(
+        &self,
+        inputs: &HashSet<Id>,
+        open: &[(Id, Field, u32)],
+    ) -> HashSet<u32> {
         let no_lambda = HashMap::new();
         let no_strict = HashSet::new();
         open.iter()
             .filter_map(|(id, key, site)| {
-                self.binding_field_required(*id, key, &inputs, &no_lambda, &no_strict)
+                self.binding_field_required(*id, key, inputs, &no_lambda, &no_strict)
                     .then_some(*site)
             })
             .collect()

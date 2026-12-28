@@ -16,7 +16,7 @@ enum Values {
 
 pub(in super::super) struct ListCase {
     site: Node,
-    coverage: lists::pattern::Coverage,
+    coverage: patterns::Prepared,
     open: Vec<(Id, Field, u32)>,
 }
 
@@ -650,10 +650,10 @@ impl<'lib> Source<'_, 'lib> {
             // this list's element to its declared record shape.
             self.g.list_cases.push(Rc::new(ListCase {
                 site: block.clone(),
-                coverage,
+                coverage: coverage.matrix(self.d),
                 open,
             }));
-        } else if !coverage.full(self.d, block, &Default::default()) {
+        } else if !coverage.full(self.d, block) {
             self.schedule.invalid =
                 Some(self.d.locate(block, error(block, Cause::NonExhaustiveCase)));
             return None;
@@ -905,7 +905,20 @@ impl<'lib> Source<'_, 'lib> {
         if !covered {
             let first = arms.first()?.pattern.as_ref()?;
             let coverage = if structured {
-                candidates.infer(self.d, first, arms.len())
+                candidates
+                    .prepare(self.d, arms.len())
+                    .and_then(|(required, proof)| {
+                        if proof.pending() && !open.is_empty() && matches!(mode, Values::Case) {
+                            self.g.list_cases.push(Rc::new(ListCase {
+                                site: first.clone(),
+                                coverage: proof,
+                                open: open.clone(),
+                            }));
+                        } else {
+                            proof.check(first, &Default::default())?;
+                        }
+                        Ok(required)
+                    })
             } else {
                 pattern::cover(first, patterns.iter().map(|(p, g)| (p, *g)))
                     .map(|()| Default::default())
@@ -2075,12 +2088,14 @@ pub(super) fn solve_body(
     {
         return Some(false);
     }
-    for case in std::mem::take(&mut g.list_cases) {
-        let required = g.required_list_fields(&case.open);
-        if !case.coverage.full(d, &case.site, &required) {
-            schedule.invalid =
-                Some(d.locate(&case.site, error(&case.site, Cause::NonExhaustiveCase)));
-            return None;
+    if !g.list_cases.is_empty() {
+        let inputs = g.record_inputs();
+        for case in std::mem::take(&mut g.list_cases) {
+            let required = g.required_list_fields(&inputs, &case.open);
+            if let Err(e) = case.coverage.check(&case.site, &required) {
+                schedule.invalid = Some(d.locate(&case.site, e));
+                return None;
+            }
         }
     }
     g.positions = positions;

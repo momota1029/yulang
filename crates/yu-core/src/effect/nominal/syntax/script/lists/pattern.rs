@@ -41,12 +41,13 @@ pub(in super::super) fn root_list(pat: &Node) -> Option<Node> {
 }
 
 // A nested list is scrutinized only after its enclosing projection
-// succeeds. In a record, match_product checks presence or evaluates
-// the default before projecting a field's list (CasePatterns.field).
+// succeeds. match_product checks tuple arity or record presence
+// before projecting a list (CasePatterns.pair and .field).
 pub(in super::super) fn projected_list(pat: &Node) -> bool {
-    if !pat
-        .first_child()
-        .is_some_and(|n| n.kind() == K::ListPattern)
+    let Some(head) = pat.first_child() else {
+        return false;
+    };
+    if head.kind() != K::ListPattern && (head.next_sibling().is_none() || root_list(pat).is_none())
     {
         return false;
     }
@@ -54,7 +55,8 @@ pub(in super::super) fn projected_list(pat: &Node) -> bool {
         match node.kind() {
             K::Pattern => (),
             K::ParenthesizedPattern if !product::comma(&node) => (),
-            K::ListPattern
+            K::ParenthesizedPattern
+            | K::ListPattern
             | K::ListPatternSpreadItem
             | K::RecordPatternField
             | K::PatternCallTail
@@ -177,7 +179,7 @@ impl Plan {
         Self::from_list(&head, aliases)
     }
 
-    fn from_list(head: &Node, aliases: Vec<(String, Node)>) -> Check<Self> {
+    pub fn from_list(head: &Node, aliases: Vec<(String, Node)>) -> Check<Self> {
         let mut parts = Vec::new();
         let mut spread = None;
         for item in head.children() {
@@ -499,22 +501,13 @@ impl Coverage {
         }
     }
 
-    pub fn full(
-        &self,
-        d: &Driver<'_>,
-        site: &Node,
-        required: &std::collections::HashSet<u32>,
-    ) -> bool {
+    pub fn matrix(&self, d: &Driver<'_>) -> patterns::Prepared {
+        patterns::list_matrix(d, &self.partial, self.lengths.fixed(), self.lengths.open)
+    }
+
+    pub fn full(&self, d: &Driver<'_>, site: &Node) -> bool {
         self.lengths.full()
-            || !self.partial.is_empty()
-                && patterns::list_complete(
-                    d,
-                    site,
-                    &self.partial,
-                    required,
-                    self.lengths.fixed(),
-                    self.lengths.open,
-                )
+            || !self.partial.is_empty() && self.matrix(d).check(site, &Default::default()).is_ok()
     }
 }
 

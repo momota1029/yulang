@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod constructor;
 pub(super) use constructor::Constructor;
 mod coverage;
-pub(super) use coverage::{Candidates, list_complete};
+pub(super) use coverage::{Candidates, Prepared, list_matrix};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Missing {
@@ -531,16 +531,12 @@ impl Driver<'_> {
         names.and_then(|names| names.issue).map_or(Ok(()), Err)
     }
 
-    // A list arm is recognized only at the root by the ordinary case
-    // dispatcher. Use the same front, rest, and back subpatterns as the
-    // runtime, without pretending that a list nested in a product works.
-    fn ordinary_list_names(&self, plan: &Plan) -> Option<ChoiceNames> {
+    // Share projection order and the caller's remaining depth budget
+    // with lists nested inside another list, record or tuple.
+    fn ordinary_list_names(&self, plan: &Plan, depth: usize, in_tag: bool) -> Option<ChoiceNames> {
         let mut names = ChoiceNames::default();
         for (_, part) in &plan.parts {
-            names.include(
-                self.ordinary_choice_names(part, CHOICE_CHECK_DEPTH - 1, false)?,
-                part,
-            );
+            names.include(self.ordinary_choice_names(part, depth, in_tag)?, part);
         }
         for (alias, site) in &plan.aliases {
             names.bind(alias.clone(), site, false);
@@ -551,7 +547,7 @@ impl Driver<'_> {
     fn check_list_choices(&self, pat: &Node, plans: &[Plan]) -> Check<()> {
         let mut first = None;
         for plan in plans {
-            let Some(names) = self.ordinary_list_names(plan) else {
+            let Some(names) = self.ordinary_list_names(plan, CHOICE_CHECK_DEPTH - 1, false) else {
                 return Ok(());
             };
             if let Some(issue) = names.issue {
@@ -646,12 +642,25 @@ impl Driver<'_> {
             {
                 ()
             }
+            K::ListPattern => {
+                let plan = Plan::from_list(head, Vec::new()).ok()?;
+                return self.ordinary_list_names(&plan, depth, in_tag);
+            }
             K::ParenthesizedPattern => {
                 for part in head.children() {
                     if part.kind() != K::Pattern {
                         return None;
                     }
-                    names.include(self.ordinary_choice_names(&part, depth, in_tag)?, &part);
+                    let mut child = self.ordinary_choice_names(&part, depth, in_tag)?;
+                    // A tuple slot only supports a list projection with a
+                    // well-defined binding interface. Preserve the existing
+                    // diagnostic at the list boundary when that check fails.
+                    if child.issue.is_some()
+                        && let Ok(list) = one(&ungroup(&part), K::ListPattern)
+                    {
+                        child.issue = Some(unsupported(&list));
+                    }
+                    names.include(child, &part);
                 }
             }
             K::RecordPattern => {
@@ -1000,7 +1009,7 @@ impl Driver<'_> {
             rows.push((branch, skip, value));
         }
         if !covered && is_list && view.is_none() {
-            covered = coverage.full(self, block, &Default::default());
+            covered = coverage.full(self, block);
         }
         if !covered {
             // Projecting a tagged value also produces a one-column
@@ -1027,11 +1036,20 @@ impl Driver<'_> {
     pub(super) fn match_pattern(&mut self, env: &Env, subject: &Data, pat: &Node) -> Check<Match> {
         let pat = &ungroup(pat);
         if lists::pattern::projected_list(pat) {
-            let plan = Plan::read(pat)?;
-            let mut found = self.match_list(env, subject, &plan, pat)?;
-            // A nested list must cover every possible length. An outer
-            // list choice accounts for its own length separately.
-            found.total &= plan.width() == (0, true);
+            let plans = Plan::choices(self, pat)?;
+            if let [plan] = &plans[..] {
+                let mut found = self.match_list(env, subject, plan, pat)?;
+                // An outer list accounts for its own length separately.
+                found.total &= plan.width() == (0, true);
+                return Ok(found);
+            }
+            self.check_list_choices(pat, &plans)?;
+            let mut coverage = Coverage::default();
+            let (mut found, _) = self.first_choice(pat, plans, true, |d, plan, _| {
+                d.list_choice(env, subject, plan, pat, true, &mut coverage)
+                    .map(|m| (m, pat.clone()))
+            })?;
+            found.total = coverage.full(self, pat);
             return Ok(found);
         }
         if let Data::Range(r) = subject

@@ -203,6 +203,23 @@ say: same "POST color""##,
 }
 
 #[test]
+fn resumed_projected_list_guard_keeps_the_first_successful_projection() {
+    let report = check(
+        r#"act pick:
+    our get: () -> int
+my both(a:[pick] _) = catch a:
+    pick::get(), k -> (k 1) + (k 2)
+    v -> v
+say: both:
+    case ([1,2],7):
+        (([x,..] | [..,x]),n) if x == pick::get() -> n+x
+        _ -> 10"#,
+        "18\n",
+    );
+    assert_eq!((report.captures, report.resumes), (1, 2));
+}
+
+#[test]
 fn resumed_guards_see_the_selected_bindings() {
     let a = check(
         r#"act pick:

@@ -82,6 +82,11 @@ impl Builder {
     }
 
     fn check(&self, test: &Test, depth: usize, site: &Node) -> bool {
+        if let Some(branches) = &test.alternatives {
+            return branches
+                .iter()
+                .any(|case| case.iter().all(|t| self.check(t, depth, site)));
+        }
         let path = &test.path[depth..];
         let mut value = self;
         for (i, key) in path.iter().enumerate() {

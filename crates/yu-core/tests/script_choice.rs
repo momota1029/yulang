@@ -265,6 +265,62 @@ f([1,2])"#;
 }
 
 #[test]
+fn projected_list_choices_use_the_first_match_and_one_guard() {
+    let (roots, output) = run(r#"our pick(p:(list int,int))=case p:
+    (([x,..rs] | [..rs,x]),k) if {say (x,rs); x==k} -> 10+x
+    _ -> 0
+pick ([2,3],3)
+pick ([],7)
+pick ([2,3],2)
+case ([7], 0): ([(x | x)], k) -> x+k, _ -> 0
+case ([2,3], 4): (([x] | [x,..]) as xs, y) -> (x,xs,y), _ -> (0,[],0)"#);
+    assert_eq!(roots, ["0", "0", "12", "7", "(2, [2, 3], 4)"]);
+    assert_eq!(output, "(2, [3])\n(2, [3])\n");
+
+    for src in [
+        "pub f x=case x: {xs:[(y | z)]} -> 1, _ -> 9\n0",
+        "pub f x=case x: (([x] | []), _) -> 1, _ -> 9\n0",
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::AlternativeBindings,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn projected_list_coverage_keeps_lengths_fields_and_siblings_together() {
+    let (roots, _) = run(
+        r#"our f (r:{xs:list {w:int},n:int})=case r: {xs:([{w:_},..] | []),n} -> n
+f {xs:[{w:12,}],n:3}
+case ([false],true): (([true,..] | [false,..]),x) -> x, ([],_) -> false
+case {xs:[2,4],k:3}: {xs:([x] | [x,..]),k} -> x+k, {xs:[],k} -> k"#,
+    );
+    assert_eq!(roots, ["3", "true", "5"]);
+    for src in [
+        "our f (r:{xs:list {w?:int},n:int})=case r: {xs:([{w:_},..] | []),n} -> n",
+        "our f (r:(list {w?:int},int))=case r: (([{w:_},..] | [_,_,..]),n) -> 1, ([],n) -> 2",
+        "our f p=case p: (([] | [true,..]),true) -> 1, (([] | [false,..]),false) -> 2",
+        "our f p=case p: (([] | [_,..]),_) if true -> 1",
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::NonExhaustiveCase,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn independent_list_choices_share_the_remaining_tuple_columns() {
+    let input = ["[2]"; 32].join(",");
+    let pattern = ["([] | [_,..])"; 32].join(",");
+    let src = format!("case ({input}): ({pattern}) -> 42");
+    assert_eq!(run(&src).0, ["42"]);
+}
+
+#[test]
 fn list_patterns_in_record_fields_respect_presence_length_and_guards() {
     let src = r#"our take(r:{xs?:list int}) = case r:
     {xs:[x,..] = {say "default"; [4]}} -> x

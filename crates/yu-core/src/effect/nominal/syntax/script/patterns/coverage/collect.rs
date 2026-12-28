@@ -15,6 +15,30 @@ pub(super) fn tests(
     {
         return tests(d, &inner, path, row, case_payload_annotations);
     }
+    if lists::pattern::projected_list(pat) {
+        let plans = Plan::choices(d, pat)?;
+        if let [plan] = plans.as_slice() {
+            return list(d, plan, path, row);
+        }
+        let mut alternatives = Vec::new();
+        for plan in plans {
+            let mut branch = Vec::new();
+            if !list(d, &plan, path, &mut branch)? {
+                return Ok(false);
+            }
+            branch.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+            if branch.windows(2).any(|pair| pair[0].path == pair[1].path) {
+                return Ok(false);
+            }
+            alternatives.push(branch);
+        }
+        path.push(Field::Length);
+        let mut choice = Test::new(path, None);
+        choice.alternatives = Some(alternatives.into_boxed_slice());
+        row.push(choice);
+        path.pop();
+        return Ok(true);
+    }
     if let Some(Constructor {
         tag: constructor,
         payload,
@@ -76,9 +100,6 @@ pub(super) fn tests(
         .or_else(|| d.annotated_record_alias(pat).map(|(head, _)| head));
     if let Some(head) = direct {
         match head.kind() {
-            K::ListPattern if lists::pattern::projected_list(pat) => {
-                return list(d, &Plan::read(pat)?, path, row);
-            }
             K::ParenthesizedPattern if head.first_child().is_none() && !product::comma(&head) => {
                 // The pattern checker requires Unit at this port
                 // (rows::source::packets); its only inhabitant needs no
@@ -255,6 +276,7 @@ impl Test {
             pattern,
             site: None,
             absent: false,
+            alternatives: None,
         }
     }
 }
