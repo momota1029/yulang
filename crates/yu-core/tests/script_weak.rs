@@ -530,6 +530,19 @@ my old:list (any,int) = $xs
 }
 
 #[test]
+fn a_forwarded_row_uses_the_optional_field_layout_of_the_invariant_type() {
+    let src = "my id x=x
+my get()=[{k:7,}].map id
+my $xs=get()
+my old:list {k:int,x?:any} = $xs
+&xs[0]={k:9,x:(2,true)}
+(old,$xs)";
+    assert_eq!(run(src), ["()", "([{k: 7}], [{k: 9, x: (2, true)}])"]);
+    assert!(compile(&src.replace("get()=", "get():list {k:int}=")).is_err());
+    assert!(compile(&src.replace("k:9", "k:false")).is_err());
+}
+
+#[test]
 fn a_mutable_sequence_has_one_weak_element_even_when_initially_empty() {
     for init in ["[]", "[7,8]", "[7]+[8]"] {
         let src = format!("my $a = {init}\nmy &alias = &a\nmy $p = $alias");

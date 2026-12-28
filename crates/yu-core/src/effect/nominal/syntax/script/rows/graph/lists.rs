@@ -1135,7 +1135,13 @@ impl Centers {
             (Some(&a), Some(&b)) => {
                 let (x, y) = (self.root(a), self.root(b));
                 if x != y {
-                    self.parent.insert(x.max(y), x.min(y));
+                    // §4.3, §4b.1. A closed row supplies the layout of
+                    // the invariant item. An earlier producer can omit
+                    // optional fields or carry hidden ones. Forwarding
+                    // only the presence flags loses their payload ports.
+                    let order = |id| (!g.declared_record_presence.contains_key(&id), id);
+                    let (root, child) = if order(x) < order(y) { (x, y) } else { (y, x) };
+                    self.parent.insert(child, root);
                     // ListFlow.invariant. Upper bounds travel backwards
                     // through both endpoints, even after reopening.
                     let (forward, backward) =
