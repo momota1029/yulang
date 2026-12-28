@@ -1,0 +1,14 @@
+first-prepared	8.89	0
+first-all	8.22	0
+stream-prepared	9.64	0
+stream-all	10.73	0
+stream-blocks	29.24	0
+reverse-blocks	22.36	0
+control-variance-ir	3.57	0
+control-covariance-ir	3.64	0
+control-weighted-ir	3.47	0
+control-wvar-ir	3.43	0
+stream-variance-ir	3.90	0
+stream-covariance-ir	4.06	0
+stream-weighted-ir	3.97	0
+stream-wvar-ir	4.13	0

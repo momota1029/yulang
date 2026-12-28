@@ -1,0 +1,19 @@
+Python 3.14.4 NumPy 2.3.5
+R 4.5.2
+reciprocal baseline 0.160 (0.128–0.197) ms
+reciprocal NumPy 0.223 (0.162–0.224) ms
+reciprocal NumPy-inplace 0.150 (0.134–0.158) ms
+reciprocal R 0.402 (0.389–0.448) ms
+variance baseline 0.909 (0.652–0.962) ms
+variance NumPy 0.348 (0.323–0.386) ms
+variance NumPy-inplace 0.889 (0.854–1.037) ms
+variance R 0.714 (0.666–0.797) ms
+weighted baseline 0.989 (0.867–1.037) ms
+weighted NumPy 0.668 (0.398–0.752) ms
+weighted NumPy-inplace 1.164 (0.844–1.520) ms
+weighted R 2.884 (2.781–3.550) ms
+wvar baseline 3.127 (2.476–3.158) ms
+wvar NumPy 1.728 (1.306–2.029) ms
+wvar NumPy-inplace 1.785 (1.723–1.905) ms
+wvar R 3.408 (3.328–5.160) ms
+0.833 s wall time
