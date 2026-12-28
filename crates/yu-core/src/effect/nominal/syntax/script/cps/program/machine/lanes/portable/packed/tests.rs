@@ -256,3 +256,29 @@ fn successive_updates_keep_both_roundings_and_operand_orders() {
         }
     }
 }
+
+#[test]
+fn facing_columns_preserve_each_direction_and_operand_order() {
+    use Arithmetic::*;
+    let bits = |x: f64| x.to_bits() as i64;
+    let x: Vec<_> = (0..264).map(|i| bits((i as f64) - 122.0)).collect();
+    let mut y: Vec<_> = (0..264).map(|i| bits(2.0 * i as f64 - 53.5)).collect();
+    y[3] = bits(f64::INFINITY);
+    y[7] = bits(-0.0);
+    y[11] = bits(f64::from_bits(0xfff8_0000_0000_002a));
+    for op in [Add, Sub, Mul, Div] {
+        let code = kernel(op, None);
+        for n in [17, 127, 128, 129, 259] {
+            let (a, b) = (&x[2..2 + n], &y[3..3 + n]);
+            for order in 0..4 {
+                let result = facing(&code, &grid(a, b), order).unwrap();
+                let at = |i, bit| if order & bit == 0 { i } else { n - 1 - i };
+                let expected: Vec<_> = (0..n)
+                    .map(|i| real_word(op, a[at(i, 1)], b[at(i, 2)]))
+                    .collect();
+                assert_eq!(result, expected);
+            }
+            assert!(facing(&code, &grid(a, &b[..n - 1]), 2).is_none());
+        }
+    }
+}

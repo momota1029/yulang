@@ -112,6 +112,55 @@ fn successive(code: &Kernel, grid: &Grid, out: Slot, seed: i64) -> Option<i64> {
     .run(op, reverse, seed)
 }
 
+// Zip the actual logical operands without first materializing a
+// reversed column (FacingColumns.pair). Preserve left/right order.
+pub(in super::super) fn facing(code: &Kernel, grid: &Grid, backwards: u32) -> Option<Vec<i64>> {
+    if code.fold || code.mask().is_some() || code.result() != Kind::Real || grid.height != 1 {
+        return None;
+    }
+    let Expr::Binary(op, x, y) = code.nodes[code.outputs[0] as usize].op else {
+        return None;
+    };
+    let read = |i: Slot| {
+        let Expr::Column(k) = code.nodes[i as usize].op else {
+            return None;
+        };
+        Some((column(code, grid, i)?, backwards & (1 << k) != 0))
+    };
+    let (left, a) = read(x)?;
+    let (right, b) = read(y)?;
+    total(code)?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(grid.width).ok()?;
+    let n = grid.width;
+    #[cfg(target_arch = "x86_64")]
+    if n >= WIDTH && std::is_x86_feature_detected!("avx2") {
+        // SAFETY: the current CPU supports AVX2.
+        unsafe {
+            match (a, b) {
+                (true, false) => opposite::run::<true, false>(op, left, right, &mut out),
+                (false, true) => opposite::run::<false, true>(op, left, right, &mut out),
+                (true, true) => opposite::run::<true, true>(op, left, right, &mut out),
+                (false, false) => (),
+            }
+        }
+    }
+    // The full operands are checked by column. Use the same word
+    // operation for a short tail, or for every row without AVX2.
+    for i in out.len()..n {
+        let j = n - 1 - i;
+        out.push(real_word(
+            op,
+            left[if a { j } else { i }],
+            right[if b { j } else { i }],
+        ));
+    }
+    Some(out)
+}
+
+#[cfg(target_arch = "x86_64")]
+mod opposite;
+
 enum Input<'a> {
     One(i64),
     Many(&'a [i64]),

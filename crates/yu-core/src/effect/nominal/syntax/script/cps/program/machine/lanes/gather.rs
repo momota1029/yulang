@@ -110,6 +110,10 @@ impl Engine {
         if matches!(grid.cols, Axis::Values(Cow::Owned(_))) {
             budget = budget.checked_sub(len)?;
         }
+        const {
+            assert!(inputs::LIMIT <= u32::BITS as usize);
+        }
+        let mut backwards = 0u32;
         let mut checked = 0u64;
         let mut words = [Word::Unit; real::SLOTS];
         for (input, &v) in bound.plan.inputs.iter().zip(&bound.values) {
@@ -124,7 +128,10 @@ impl Engine {
                         grid.cols = Axis::Range(first);
                     }
                     let offset = Offset::resolve(bound, initial.len() as u8, index)?;
-                    let (first, xs) = align(v, &grid.cols, offset, len, &mut budget)?;
+                    let (first, xs, reverse) = align(v, &grid.cols, offset, len, &mut budget)?;
+                    if reverse {
+                        backwards |= 1 << grid.columns.len();
+                    }
                     if let Some(pos) = index
                         && pos as usize != initial.len()
                     {
@@ -155,6 +162,30 @@ impl Engine {
             return None;
         }
         let env = code.arguments(&words)?;
+        if backwards != 0 {
+            // A borrowed backwards slice is still in storage order.
+            // Neither native execution nor exact column descriptions
+            // may see it until its logical order has been restored.
+            if prefix.is_none()
+                && let Some(data) = portable::facing(&code, &grid, backwards)
+            {
+                return Some(Completed {
+                    result: V::packed(Base::Float, data, None),
+                    route: Route::Portable,
+                    calls: code.counts.0.checked_mul(len)?,
+                    tails: code.counts.1.checked_mul(len)?,
+                });
+            }
+            for (i, xs) in grid.columns.iter_mut().enumerate() {
+                if backwards & (1 << i) != 0 {
+                    budget = budget.checked_sub(len)?;
+                    let mut data = Vec::new();
+                    data.try_reserve_exact(len).ok()?;
+                    data.extend(xs.iter().rev().copied());
+                    *xs = Cow::Owned(data);
+                }
+            }
+        }
         // A projection is already materialized by the gather. Do not
         // elide a branch guard or checked arithmetic with an unused
         // result, even when the returned value is a bare column.
@@ -247,7 +278,7 @@ fn align<'a>(
     offset: Offset,
     n: usize,
     budget: &mut usize,
-) -> Option<(Word, Cow<'a, [i64]>)> {
+) -> Option<(Word, Cow<'a, [i64]>, bool)> {
     let (source, len) = Source::from(column)?;
     // Source::word requires a proven in-bounds index. In particular
     // never use a signed-to-unsigned cast to subslice a packed row.
@@ -268,17 +299,15 @@ fn align<'a>(
         // contains every position, including on an offset view.
         lo.checked_add(i64::try_from(n.checked_sub(1)?).ok()?)?;
         return match offset {
-            Offset::Forward(_) => {
-                Some((sample, Cow::Borrowed(xs.get(start..start.checked_add(n)?)?)))
-            }
+            Offset::Forward(_) => Some((
+                sample,
+                Cow::Borrowed(xs.get(start..start.checked_add(n)?)?),
+                false,
+            )),
             Offset::Backward(_) => {
                 let end = start.checked_add(1)?;
                 let slice = xs.get(end.checked_sub(n)?..end)?;
-                *budget = budget.checked_sub(n)?;
-                let mut data = Vec::new();
-                data.try_reserve_exact(n).ok()?;
-                data.extend(slice.iter().rev().copied());
-                Some((sample, Cow::Owned(data)))
+                Some((sample, Cow::Borrowed(slice), true))
             }
         };
     }
@@ -305,7 +334,7 @@ fn align<'a>(
             data.push(kind.pack(source.word(index(i)?)?)?);
         }
     }
-    Some((sample, Cow::Owned(data)))
+    Some((sample, Cow::Owned(data), false))
 }
 
 #[test]
