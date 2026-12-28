@@ -371,6 +371,21 @@ say $q"##,
 }
 
 #[test]
+fn nested_list_patterns_bind_the_selected_rows_after_writes() {
+    check(
+        r#"my $p:list {y:list {n:any,w:int},x:int}=[{y:[{n:1,w:5}],x:7}]
+my read p = case p: [{y:[{n,w}],x}] -> say (n,w+x), _ -> say "miss"
+for i in 0..<3: &p[0].y[0].n=($p[0].y[0].n,i)
+read $p
+&p[0].y=[]
+read $p
+&p[0].y=[{n:true,w:8}]
+read $p"#,
+        "((((1, 0), 1), 2), 12)\nmiss\n(true, 15)\n",
+    );
+}
+
+#[test]
 fn nested_index_writes_read_before_rhs_and_keep_live_siblings() {
     check(
         r#"my $p = {v:[{x:3,y:4},{x:5,y:6}],n:1,}

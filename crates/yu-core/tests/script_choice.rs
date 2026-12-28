@@ -265,6 +265,27 @@ f([1,2])"#;
 }
 
 #[test]
+fn list_patterns_in_record_fields_respect_presence_length_and_guards() {
+    let src = r#"our take(r:{xs?:list int}) = case r:
+    {xs:[x,..] = {say "default"; [4]}} -> x
+    _ -> 0
+(take {xs:[2,3],},take {xs:[],},take {})
+case {xs:[2,3],}: {xs:[a,b]} if a>3 -> b, {xs:[a,..]} -> a, _ -> 0
+case {xs:[2],}: {xs:[a,b],q:t={say a;a+b}} -> t, _ -> 0
+case {xs:[2,3],}: {xs:[x,..ys] as all} -> (x,ys,all), _ -> (0,[],[])"#;
+    let (roots, output) = run(src);
+    assert_eq!(roots, ["(2, 0, 4)", "2", "0", "(2, [3], [2, 3])"]);
+    assert_eq!(output, "default\n");
+    for bad in [
+        "our f (r:{xs:int}) = case r: {xs:[x,..]} -> x, _ -> 0",
+        "our f (r:{xs:list int}) = case r: {xs:[x,..]} -> if x: 1 else: 0, _ -> 0",
+        "our f (r:{xs:list int}) = case r: {xs:[x,..]} -> x",
+    ] {
+        assert!(compile(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn ordinary_list_patterns_bind_the_original_value() {
     let source = r#"my eval n = {say n; n}
 case (eval [1,2]):

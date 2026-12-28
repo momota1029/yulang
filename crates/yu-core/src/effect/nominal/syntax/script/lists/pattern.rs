@@ -40,9 +40,9 @@ pub(in super::super) fn root_list(pat: &Node) -> Option<Node> {
     None
 }
 
-// Only the list and constructor projections below have the enclosing
-// length/tag gate needed by a nested list. A product's own field
-// patterns still use the ordinary product checker.
+// A nested list is scrutinized only after its enclosing projection
+// succeeds. In a record, match_product checks presence or evaluates
+// the default before projecting a field's list (CasePatterns.field).
 pub(in super::super) fn projected_list(pat: &Node) -> bool {
     if !pat
         .first_child()
@@ -56,6 +56,7 @@ pub(in super::super) fn projected_list(pat: &Node) -> bool {
             K::ParenthesizedPattern if !product::comma(&node) => (),
             K::ListPattern
             | K::ListPatternSpreadItem
+            | K::RecordPatternField
             | K::PatternCallTail
             | K::PatternMlApplicationTail => return true,
             _ => return false,
