@@ -4,7 +4,7 @@ v=$(realpath notes/verification)
 d=$v/2026-12-29-prefix-types
 w=$(bash "$v/2026-12-29-branch-appends/versions.sh" "${1:?new workspace}")
 cp -a "$w/jump" "$w/scoped"
-git diff --binary af7bfbafa8^ af7bfbafa8 -- crates/yu-core/src \
+git diff --binary d5282a18d2^ d5282a18d2 -- crates/yu-core/src \
     | git -C "$w/scoped" apply --no-index
 cp -a "$w/scoped" "$w/retain"
 git -C "$w/retain" apply --no-index "$d/first.patch"

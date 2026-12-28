@@ -1,7 +1,7 @@
 # 引数と戻り値にリスト型を指定した折り畳み
 
 [前段](../2026-12-29-prefix-types/README.md)で見つけた再現例を
-[条件](plan.md)に沿って調べた。`58890f31ee` は呼び出し元と別の引数の値を保ったまま、
+[条件](plan.md)に沿って調べた。`3f48db17c8` は呼び出し元と別の引数の値を保ったまま、
 不要になった変換前の値を使い切る。リストを前後に伸ばす、またはすでに処理した列の前に
 `[x, ..a]` と展開するコードが対象となった。
 
@@ -121,7 +121,7 @@ python3 -B "$p/ir.py" "$w/"{scoped,move,chain,finish}"-ir"
 上記の `finish` までを単独で JIT 付きの既存テストにかけると、
 `rectangular` の 6 件で行列の一括処理件数が不足した。
 入れ子の反復を認識する箇所で、値を最後に読む `Take` も同じスロットの現在値を
-読むことを反映した（`27819858f1`）。計時はこの追加修正を含めていない。
+読むことを反映した（`769888dde5`）。計時はこの追加修正を含めていない。
 
 `f47a93fb2e` からの前段と本段を合わせ、追加修正後、期待値を変えずに
 `syntax,pdf,jit` の列処理単体 45 件、`cps_runtime` 503 件、`script_rows` 1,146 件が通った。
@@ -129,3 +129,10 @@ python3 -B "$p/ir.py" "$w/"{scoped,move,chain,finish}"-ir"
 参照フォントと LuaLaTeX のログを用意して 5 + 262 件通過。
 書式、依存関係、ワークスペース、最小構成、Playground と Yumark エディタの Wasm 検査も通過
 （Wasm では既存の `letter` 未使用警告あり）。
+
+その後の統合では `ba50c05a05` で `math_pdf` の 267 件と列・リスト等の
+1,913 件が通過。リストの型検査の変更を取り込んだ `058162da43` では
+`cargo fmt --check`、`cargo xtask check-graph`、`cargo check --workspace` と、
+`syntax,pdf` の列処理単体 36、`cps_runtime` 503、`script_lists` 158、
+`script_nested_columns` 75、`script_rows` 1,150 件が通過した。
+載せ直し前後の `crates/yu-core` の変更差分は同一。計時は上記の固定した比較版で行った。
