@@ -17,7 +17,7 @@ my take a i = if xs[i] > 750.0: a+[xs[i]] else: a
 [選択計画](../../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/real/lower/traversal.rs)
 が用いる仮の値である。
 
-`0723e88f9b` の [演算の型を決める処理](../../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/lower.rs)
+`7cf8ae8246` の [演算の型を決める処理](../../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/lower.rs)
 で、選択の最終出力から分岐の末尾にある対応する 2 個のコピーをたどる。
 一方の可否が定数の偽と確定するとき、他方の値だけを引き継ぐ。
 可否自体は元の条件から決まる。分岐の途中で使われる値、両方とも追加し得る場合、
@@ -35,7 +35,7 @@ my take a i = if xs[i] > 750.0: a+[xs[i]] else: a
 
 ## 変更前後
 
-[前の実験](../2026-12-29-selected-rows/README.md)の採用版を両方に使い、`0723e88f9b` を適用した。
+[前の実験](../2026-12-29-selected-rows/README.md)の採用版を両方に使い、`7cf8ae8246` を適用した。
 Core i7-12700、WSL2 Ubuntu 26.04.1、Rust 1.100.1、`--release --features syntax,pdf`、
 mimalloc、JIT 無効、CPU 8 固定。0 から始まる行番号 i に対して
 `x = 0.25*((7919*i) mod 16381)-1024` の規則で 20 万行を作り、
@@ -139,3 +139,7 @@ done
 列処理 43 件、`cps_runtime` 495 件、`script_rows` 1,144 件が成功した。
 整形、依存グラフ、ワークスペースの check、既定機能なしの check、Playground の
 Wasm 向け check も通した。いずれも Rust の変換全体の形式的な証明を与えるものではない。
+
+その後 `ad24ad3759` に載せ直し、Rust の差分が同一であることを照合した。
+整形、依存グラフ、ワークスペースの check と `syntax,pdf` の列処理 34 件、
+`cps_runtime` 495 件、`script_rows` 1,146 件を再確認した。
