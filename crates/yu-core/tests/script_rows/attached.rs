@@ -1038,6 +1038,16 @@ fn a_selected_list_method_sees_its_numeric_element_representation() {
 }
 
 #[test]
+fn a_list_method_can_use_evidence_from_a_range_or_a_mapped_division() {
+    let src = format!(
+        r"{FIRST}
+(f [..(1..2)], f ([1,2].map: \x -> x/3))"
+    );
+    let out = compile(&src).run(&mut Vec::new(), 32).unwrap();
+    assert_eq!(out, ["(1, 1/3)"]);
+}
+
+#[test]
 fn a_list_instance_must_agree_with_all_writes_even_if_the_body_ignores_the_list() {
     let methods = "role Read 'a:
     our a.read: int

@@ -1368,8 +1368,7 @@ impl Graph {
         Some(width.finish(self))
     }
 
-    pub(super) fn finish_values(&mut self) -> Option<bool> {
-        self.settle_projections();
+    fn resolve_dictionaries(&mut self) -> Option<bool> {
         let sent = self.operations.len();
         let mut divisions = divisions::Plan::new(self);
         loop {
@@ -1393,6 +1392,43 @@ impl Graph {
             // the first pass. Closed associated rows have no payload ports.
             self.propagate();
         }
+        Some(true)
+    }
+
+    pub(super) fn finish_values(&mut self) -> Option<bool> {
+        self.settle_projections();
+        let mut init = self.initializer;
+        loop {
+            if !self.resolve_dictionaries()? {
+                return Some(false);
+            }
+            let remaining = self.elements.len();
+            if !self.resolve_scalar_elements()? {
+                return Some(false);
+            }
+            // A range traversal can supply the first fixed key for a
+            // later dictionary. Retry only after consuming a demand.
+            if !self.elements.is_empty() && self.elements.len() < remaining {
+                continue;
+            }
+            // A binding can acquire its arrow only after calls are connected.
+            // Its remaining parameters are as open as a declared function's.
+            if let Some(root) = init
+                && self.is_arrow(root)
+            {
+                self.projections.push(root);
+                init = None;
+            }
+            // The operator solver can close a division behind a cycle
+            // of invariant list aliases that the acyclic wave left open.
+            let pending = self.operators.len();
+            if !self.resolve_operators()? {
+                return Some(false);
+            }
+            if self.elements.is_empty() || self.operators.len() >= pending {
+                break;
+            }
+        }
         if !self.check_locals() {
             return Some(false);
         }
@@ -1410,19 +1446,6 @@ impl Graph {
             {
                 return Some(false);
             }
-        }
-        if !self.resolve_scalar_elements()? {
-            return Some(false);
-        }
-        // A binding can acquire its arrow only after calls are connected.
-        // Its remaining parameters are as open as a declared function's.
-        if let Some(root) = self.initializer
-            && self.is_arrow(root)
-        {
-            self.projections.push(root);
-        }
-        if !self.resolve_operators()? {
-            return Some(false);
         }
         let ok = self.solve_bounds()? && self.numeric_elements();
         // Another default may have introduced a demand since the cut.
