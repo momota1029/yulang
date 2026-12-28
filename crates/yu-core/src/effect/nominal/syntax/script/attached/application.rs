@@ -279,6 +279,16 @@ impl Driver<'_> {
             Data::Record(Some(owner), _) => {
                 ReceiverKey::Nominal(self.attached.layouts.get(owner)?.id, owner.as_str().into())
             }
+            Data::Record(None, fields) => {
+                let mut names: Vec<_> = fields
+                    .iter()
+                    .filter_map(|(key, value)| {
+                        (!matches!(value, Data::Optional(_))).then_some(key.clone())
+                    })
+                    .collect();
+                names.sort_unstable();
+                ReceiverKey::Record(names.into())
+            }
             Data::Sequence(_) | Data::Columns(_) => {
                 ReceiverKey::List(self.list_element_key(value, site)?)
             }

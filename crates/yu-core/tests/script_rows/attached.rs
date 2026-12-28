@@ -44,6 +44,119 @@ impl Extract (Pair 'x 'y):
     );
 }
 
+const EXTRACT: &str = "role Extract 'a:
+    type out
+    our a.extract: out";
+const RECORD: &str = "impl Extract ({v:'x,a:'y,..'r}):
+    type out = 'x
+    our x.extract = x.v";
+
+#[test]
+fn an_open_record_receiver_preserves_the_selected_fields_whole_type() {
+    for head in [RECORD.to_owned(), RECORD.replace("v:'x,a:'y", "a:'y,v:'x")] {
+        let source = format!(
+            "{EXTRACT}
+{head}
+pub f r=r.extract
+my r={{v:5,a:true,extract:11}}
+(r.extract,f r,(f {{a:1,v:[2,3]}})[0],(f {{v:(4,7),a:true}}).1,(f {{a:0,v:{{k:9,}}}}).k)"
+        );
+        let lib = Prelude::standard().unwrap();
+        let (script, types) = lib.inspect_script(source.clone().into()).unwrap();
+        assert_eq!(
+            types,
+            [(
+                "f".into(),
+                Some("'a -> 'b where 'a: Extract(out = 'b)".into())
+            )],
+            "{source}"
+        );
+        assert_eq!(
+            script.run(&mut Vec::new(), 256).unwrap(),
+            ["(11, 5, 2, 7, 9)"]
+        );
+    }
+}
+
+#[test]
+fn required_record_fields_select_a_unique_impl_before_resolving_its_output() {
+    let lib = Prelude::standard().unwrap();
+    let fail = |src: String| lib.compile_script(src.clone().into()).err().expect(&src);
+    for (arg, receiver) in [("{v:5,}", "record"), ("(Box {v:5,a:true})", "Box")] {
+        let src = format!(
+            "{EXTRACT}
+{RECORD}
+struct Box {{v:int,a:bool}}
+pub f x=x.extract
+f {arg}"
+        );
+        let issue = fail(src.clone());
+        assert_eq!(&src[issue.range], "extract");
+        assert_eq!(
+            issue.cause,
+            Cause::MissingImpl {
+                method: "extract".into(),
+                receiver: receiver.into(),
+            }
+        );
+    }
+    let overlap = format!(
+        "{EXTRACT}
+{RECORD}
+impl Extract ({{a:'z,..'rest}}):
+    type out = 'z
+    our x.extract = x.a
+pub f x=x.extract
+f {{v:5,a:true}}"
+    );
+    assert!(
+        matches!(fail(overlap).cause, Cause::AmbiguousImpl {method,candidates}
+        if method == "extract" && candidates.len() == 2)
+    );
+    for wrong in ["x.a", "x.v.0", "x.other", "[x.v]"] {
+        let src = format!(
+            "{EXTRACT}\n{}\n0",
+            RECORD.replace("= x.v", &format!("= {wrong}"))
+        );
+        assert_eq!(fail(src.clone()).cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn a_record_impl_uses_only_keys_guaranteed_by_the_receivers_type() {
+    let entries = "impl Extract ({v:'x,..'r}):
+    type out='x
+    our x.extract=x.v
+impl Extract ({a:'x,..'r}):
+    type out='x
+    our x.extract=x.a
+pub f x=x.extract";
+    let source = format!(
+        "{EXTRACT}
+{entries}
+pub g(r:{{v:int,a?:bool}})=f r
+pub choose(b:bool)=f (if b: ({{v:3,a:true}}) else: ({{v:4,}}))
+(g {{v:1,a:true}},g {{v:2,}},choose true,choose false)"
+    );
+    assert_eq!(
+        compile(&source).run(&mut Vec::new(), 256).unwrap(),
+        ["(1, 2, 3, 4)"]
+    );
+    let source = format!(
+        "{EXTRACT}
+{RECORD}
+pub f x=x.extract
+pub g(r:{{v:int,a?:bool}})=f r
+g {{v:1,a:true}}"
+    );
+    let issue = Prelude::standard()
+        .unwrap()
+        .compile_script(source.into())
+        .err()
+        .unwrap();
+    assert!(matches!(issue.cause,Cause::MissingImpl {method,..} if method=="extract"));
+}
+
 #[test]
 fn the_declaration_survives_modules_currying_and_instantiation() {
     for body in ["at x k=x.pick k", "at x=x.pick"] {

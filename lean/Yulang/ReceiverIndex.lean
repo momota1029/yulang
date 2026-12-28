@@ -91,4 +91,47 @@ theorem exact_selection (env : Roles.AssocEnv) (g : Goal) :
   simp only [select, exact_candidates, Outputs.select]
   rfl
 
+/-! §4.3, §6.2. An open anonymous record head can bind each required
+field to a different variable, leaving the tail unused. Use the effective
+row after shadowing and optionality have been resolved. The list of keys
+gives the order of the parameter slots, independently of source order.
+There is no nominal-to-record coercion in this matcher. -/
+namespace RecordHead
+
+variable {α : Type} (row : Nat → Option α)
+
+/-- Bind the written fields, failing if any key is absent. -/
+def capture : List Nat → Option (List α)
+  | [] => some []
+  | k :: ks => do
+      let x ← row k
+      let xs ← capture ks
+      return x :: xs
+
+theorem matches_iff (keys : List Nat) :
+    (capture row keys).isSome = true ↔ ∀ k ∈ keys, (row k).isSome = true := by
+  induction keys with
+  | nil => simp [capture]
+  | cons k ks ih =>
+    simp only [List.forall_mem_cons, ← ih]
+    cases e : row k <;> cases f : capture row ks <;> simp [capture, e, f]
+
+/-- The selected output is the actual field type, including its entire
+structure. No choice of a row tail can change it. -/
+theorem projection (keys : List Nat) (values : List α) (h : capture row keys = some values)
+    (i : Nat) : values[i]? = keys[i]?.bind row := by
+  induction keys generalizing values i with
+  | nil =>
+    simp [capture] at h
+    subst values
+    simp
+  | cons k ks ih =>
+    cases e : row k <;> cases f : capture row ks <;> simp [capture, e, f] at h
+    subst values
+    cases i with
+    | zero => simp [e]
+    | succ j => simpa using ih _ f j
+
+end RecordHead
+
 end Yulang.UnifiedInference.QualifiedExecution.ReceiverIndex

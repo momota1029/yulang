@@ -259,11 +259,19 @@ impl Catalog {
                 Some(_) => return Err(unsupported(&head)),
                 None => roles::inputs(&head)?,
             };
-            let (mut ty, named) = inputs;
-            if let Ok(group) = one(&ty, K::ParenthesizedTypeGroup) {
-                ty = one(&group, K::TypeExpression)?;
+            let (ty, named) = inputs;
+            let ty = ungroup_source(ty);
+            let ty = self.aliases.declared_at(&ty).unwrap_or(ty);
+            if let Ok(row) = one(&ty, K::NamedRecordType) {
+                let (key, vars) = receivers::record_head(&row)?;
+                return self.install_unary(
+                    (&head, block.as_ref(), clauses),
+                    effects,
+                    key,
+                    &vars,
+                    named,
+                );
             }
-            ty = self.aliases.declared_at(&ty).unwrap_or(ty);
             let owner = self.owner_name(&ty)?;
             if self.standard_display && role == "Display" && !shapes.contains_key(&owner) {
                 return Err(unsupported(&ty));
@@ -770,6 +778,9 @@ impl Catalog {
         while let Some(c) = statements.next_if(|s| s.kind() == K::WhereClause) {
             clauses.push(c);
         }
+        if matches!(input, ReceiverKey::Record(_)) && !clauses.is_empty() {
+            return Err(unsupported(head));
+        }
         let conditions =
             conditions::Conditions::read(self, effects, vars, clauses.into_iter(), head, None)?;
         let role_name = identifier(head)?;
@@ -836,6 +847,11 @@ impl Catalog {
             }
             let site = MemberSite::read(&method).ok_or_else(|| unsupported(&method))?;
             methods.push((site, self.bodies.len()));
+            if matches!(input, ReceiverKey::Record(_))
+                && (declared.receiver_result || declared.receiver_input)
+            {
+                return Err(unsupported(head));
+            }
             let result = if declared.receiver_result {
                 match input {
                     ReceiverKey::Scalar(b) => Output::Direct(Column::Fixed(b)),
@@ -866,6 +882,7 @@ impl Catalog {
                 input: match input {
                     ReceiverKey::Scalar(b) => Input::Receiver(b),
                     ReceiverKey::List(element) => Input::List(element),
+                    ReceiverKey::Record(ref names) => Input::Record(names.clone()),
                     ReceiverKey::Nominal(..) => Input::Nominal,
                 },
                 wrapper: None,

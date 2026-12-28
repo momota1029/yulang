@@ -324,6 +324,27 @@ impl Graph {
                                 .closed_answer(&input)
                                 .inspect_err(|_| receiver = Some(input))?;
                             return Ok((answer.value, answer.rows));
+                        } else if let Some(fields) = self.products.get(&source)
+                            && !product::tuple(fields)
+                        {
+                            if !self.known_record_sources(source) {
+                                return Err(attached::Selection::Open);
+                            }
+                            let names = fields
+                                .keys()
+                                .filter(|key| !self.is_optional(source, key))
+                                .filter_map(|k| match k {
+                                    Field::Name(key) => Some(key.clone()),
+                                    _ => None,
+                                })
+                                .collect();
+                            let input = ReceiverKey::Record(names);
+                            let answer = role
+                                .field_answer(&input, |name| {
+                                    fields.get(&Field::Name(name.to_owned())).copied()
+                                })
+                                .inspect_err(|_| receiver = Some(input))?;
+                            return Ok((answer.value, answer.rows));
                         } else if self.leaf(source) {
                             let input = match weak.read(role.id, item) {
                                 Some(key) => InputKey::Fixed(key?),

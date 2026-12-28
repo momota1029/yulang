@@ -70,7 +70,7 @@ impl Catalog {
             };
         }
         if !matches!(
-            (body.input, &body.second),
+            (&body.input, &body.second),
             (Input::Key(InputKey::Fixed(Base::Str)), None) | (Input::Nominal, Some(_))
         ) || !matches!(body.output, Output::Direct(Column::Fixed(Base::Str)))
             || !body.needs.is_empty()

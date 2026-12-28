@@ -244,6 +244,19 @@ impl Driver<'_> {
                 }
                 (Vec::new(), Vec::new(), g.list(center, true))
             }
+            attached::Input::Record(ref keys) => {
+                let receiver = g.port();
+                let boundary = g.port();
+                let parameters: Vec<_> = keys.iter().map(|_| g.rigid(boundary)).collect();
+                let fields = keys
+                    .iter()
+                    .cloned()
+                    .map(Field::Name)
+                    .zip(parameters.iter().copied())
+                    .collect();
+                g.product(receiver, fields, true);
+                (parameters, Vec::new(), receiver)
+            }
             attached::Input::Nominal | attached::Input::Key(_) => {
                 let layout = &self.attached.layouts[&body.owner];
                 // Each type parameter can occur in several fields. Its output

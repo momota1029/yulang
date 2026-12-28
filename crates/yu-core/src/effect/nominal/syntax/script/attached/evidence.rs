@@ -100,8 +100,28 @@ impl Signature {
         &self,
         input: &ReceiverKey,
     ) -> Result<Answer<T>, Selection> {
+        self.field_answer(input, |_| None)
+    }
+
+    // RecordHead.projection. Select on the receiver alone. The selected
+    // parameter then denotes the actual type of that field.
+    pub(in super::super) fn field_answer<T>(
+        &self,
+        input: &ReceiverKey,
+        field: impl FnOnce(&str) -> Option<T>,
+    ) -> Result<Answer<T>, Selection> {
         let instance = self.unary_instance(input)?;
         let value = match instance.output {
+            Some(Output::Direct(Column::Parameter(i))) => {
+                let ReceiverKey::Record(keys) = &instance.input else {
+                    return Err(Selection::Conflict);
+                };
+                Some(ValueOf::Input(
+                    keys.get(i)
+                        .and_then(|k| field(k))
+                        .ok_or(Selection::Conflict)?,
+                ))
+            }
             Some(Output::Direct(Column::Fixed(b))) => Some(ValueOf::Fixed(b)),
             Some(Output::Sequence(kind, base)) => Some(ValueOf::Sequence(kind, base)),
             Some(Output::Nominal(id)) => Some(ValueOf::Nominal(id)),

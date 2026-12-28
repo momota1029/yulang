@@ -3326,6 +3326,18 @@ Rust では引数を持たない構造体の関連出力を宣言の識別子で
 単一 field の構造体では、その field を核の値に使う場合の比較を
 [照合器](../../tools/census/QualifiedExecution.lean)の `--nominal` で実行できる。
 
+§4.3、§6.2 の無名 record のうち、`impl R ({x:'a,y:'b,..'r})` のように
+必須 field が互いに異なる型変数を束縛し、残りを使わない場合を考える。
+先勝ちで同じ名前を取り除いてから、必要な名前を順に引く。
+[RecordHead.matches_iff と projection](../../lean/Yulang/ReceiverIndex.lean)
+は、すべての名前があるときに限り捕捉が成功し、対応する位置には元の
+field の型全体が入ることを扱う。型をスカラーに限らない。照合に使う名前は
+その場で存在が保証されたものに限る。分岐の片方だけにある field や、型注釈で
+省略可能とした field は、実行時に値があっても候補を増やさない。未決定の行を
+仮の field で埋めて辞書を選ばない。関連出力を決めるのは候補が一つに
+決まった後である。名義型の field はこの照合に加えない。必須 field から
+なる行への変換、候補集合の構成、Rust の本体検査はこの補題の範囲外である。
+
 単項 role の関連出力が具体的なスカラー型の `list` または `array` のときも、
 [ReceiverIndex.exact_selection](../../lean/Yulang/ReceiverIndex.lean) の通り、
 受け手を入力にして辞書を選ぶ。出力に使う並びの頭や要素を、候補を選ぶ

@@ -124,9 +124,10 @@ pub(super) enum PendingInput {
     Pair(Node, Option<Rc<Data>>),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) enum Input {
     Receiver(Base),
+    Record(Arc<[String]>),
     List(Upper),
     Nominal,
     Key(InputKey),
@@ -298,6 +299,8 @@ pub(super) enum Selection {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum ReceiverKey {
     Scalar(Base),
+    // Sorted names. The head binds one parameter per required field.
+    Record(Arc<[String]>),
     List(Upper),
     Nominal(usize, Arc<str>),
 }
@@ -307,6 +310,7 @@ impl ReceiverKey {
         match self {
             Self::Scalar(base) => base.name(),
             Self::List(_) => "list",
+            Self::Record(_) => "record",
             Self::Nominal(_, name) => name,
         }
     }
