@@ -76,6 +76,9 @@ struct Local {
 
 #[derive(PartialEq)]
 struct Measure {
+    // Page-only settings may change without changing a single line.
+    lines: super::book::BreakAlgorithm,
+    emergency_stretch: f32,
     columns: u32,
     list_inset: u32,
     size: f32,
@@ -104,6 +107,8 @@ impl Pass<'_> {
         rows: &mut Vec<Row>,
     ) -> Result<(Shaped, NonZeroU32), Error> {
         let measure = Measure {
+            lines: geo.breaks.lines,
+            emergency_stretch: geo.breaks.emergency_stretch,
             columns: geo.width.get(),
             list_inset: marker.map_or(0, |m| m.inset),
             size: geo.settings.size,
@@ -133,6 +138,12 @@ impl Pass<'_> {
             *budget -= local.pieces;
             rows.extend(local.rows.iter().cloned().map(|mut r| {
                 r.paragraph = index;
+                // Bind or release already-shaped word halves according to
+                // this revision. Preserve a paragraph's own keep constraint.
+                if r.divided_word {
+                    r.broken_penalty = geo.breaks.broken_penalty;
+                    r.locked = p.keep_whole || r.broken_penalty >= 10_000;
+                }
                 r
             }));
             let len = local.length;

@@ -497,6 +497,61 @@ publish manuscript::get()
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn changing_only_composition_settings_matches_reopening_the_document() {
+    const HEAD: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(margin=76.0, SETTINGmanuscript::get())
+
+...
+
+\title: Notes on intervals
+
+# Introduction
+
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let open = || Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let mut live = open();
+            // In this measure the last fitting line ends in a divided
+            // word. With zero penalty it stays on the first page.
+            let body = "The continuous representation of this sequence of approximations gives a compactification of a family of distributions. ".repeat(17);
+            let render = |s: &mut Session, rev, setting: &str| {
+                let text = HEAD.replace("SETTING", setting) + &body;
+                let files = [(PathBuf::from("main.yu"), Some(Arc::<str>::from(text)))];
+                let frame = s.build(rev, files, true, None).unwrap();
+                let (pages, hits) = (frame.count, frame.paragraphs);
+                let view = s.canvas(rev, 0..pages, None, &mut Default::default()).unwrap();
+                (view, s.pdf(rev).unwrap(), hits)
+            };
+            let (original, _, _) = render(&mut live, 0, "");
+            for (i, setting) in [
+                "hyphen_pages=true, ", "", "emergency_stretch=2, ",
+                "line_breaks=\"yumark\", ", "", "page_breaks=\"yumark\", ",
+            ].iter().enumerate() {
+                let (view, pdf, hits) = render(&mut live, (i+1) as u64, setting);
+                let (fresh, expected, _) = render(&mut open(), 0, setting);
+                assert!(view["view"] == fresh["view"], "view {setting}");
+                assert!(view["selection"] == fresh["selection"], "selection {setting}");
+                assert!(pdf == expected, "pdf {setting}");
+                if matches!(i, 0 | 1 | 5) {
+                    assert!(hits > 0, "lost prepared lines for {setting}");
+                }
+                if i == 0 {
+                    assert!(view["view"] != original["view"]);
+                }
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn ams_authors_share_the_byline_but_export_as_separate_fields() {
     use yu_core::typeset::pdf::mixed::measurement;
     const SOURCE: &str = r#"use std::mark::format::*

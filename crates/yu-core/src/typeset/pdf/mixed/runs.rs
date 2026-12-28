@@ -984,11 +984,11 @@ pub(super) fn reflow<'a>(
         skipped += below;
         // Carry the chosen line break across both page searches. A
         // synthetic hyphen isn't a text glyph and a dash isn't a split.
-        let broken_penalty = if line_no > 0
+        let divided_word = line_no > 0
             && p.slide.is_none()
             && (shaped.hyphens.binary_search_by_key(&a, |h| h.0).is_ok()
-                || continues_word(&p.text, line.source.start))
-        {
+                || continues_word(&p.text, line.source.start));
+        let broken_penalty = if divided_word {
             geo.breaks.broken_penalty
         } else {
             0
@@ -1021,6 +1021,7 @@ pub(super) fn reflow<'a>(
             // Bind only the two lines of the broken word. A manual
             // page break opens a paragraph and never reaches this case.
             locked: line_no > 0 && (p.keep_whole || broken_penalty >= 10_000),
+            divided_word,
             broken_penalty,
             note_rule: (0, 0),
             // Only a skip after the last line remains to be added to

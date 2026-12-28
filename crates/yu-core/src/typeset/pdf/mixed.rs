@@ -670,6 +670,8 @@ struct Row {
     // Absolute left edge in points and line measure in body font units.
     area: Option<(f32, u32)>,
     locked: bool,
+    // Retain the actual break even when the current page penalty is zero.
+    divided_word: bool,
     // Charge this if the page starts here, after a divided word.
     broken_penalty: i32,
     extra: u64,
@@ -2140,6 +2142,7 @@ mod tests {
             right: false,
             area: None,
             locked: false,
+            divided_word: false,
             broken_penalty: 0,
             extra: 0,
             note_rule: (0, 0),
