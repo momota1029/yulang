@@ -43,3 +43,17 @@ functions = ('my sum n = if n == 0: 0 else: n + (sum (n - 1))\n'
              'my count n = if n == 0: 0 else: 1 + (count (n - 1))\n')
 terms = ', '.join(f'{"sum" if i % 2 == 0 else "count"} {i}' for i in range(320))
 emit('alternating', functions + f'my sample () = [{terms}]\nsample ()')
+
+# Vary the visible requests in a branch-heavy handler action.
+header = "act ask:\n    our get: () -> int\nact poll:\n    our get: () -> int\n"
+for name, entry, last in [
+    ("plain", "3", "n"),
+    ("forward", "poll::get()", "n"),
+    ("resume", "ask::get()", "n"),
+    ("mixedarms", "ask::get()", "if n == 0: poll::get() else: n"),
+]:
+    terms = ", ".join(f"if n == {i}: n + {i} else: n - {i}" for i in range(128))
+    expr = f"{{my n = {entry}; my values = [{terms}]; {last}}}"
+    inner = f"(catch ({expr}): ask::get(), k -> k 7)"
+    src = header + f"catch {inner}: poll::get(), j -> j 11"
+    emit(name, src)

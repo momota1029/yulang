@@ -1,0 +1,20 @@
+{"task": "paths", "variant": "before", "residual_calls": 66, "residual_ir": 14753530, "reach_calls": 67, "reach_ir": 11781416, "edge_calls": 564839, "edge_ir": 16735605, "build_calls": 268, "build_ir": 35858193}
+{"task": "paths", "variant": "gate", "reach_calls": 67, "reach_ir": 11778247, "residual_calls": 66, "residual_ir": 14755147, "edge_calls": 345066, "edge_ir": 10328450, "build_calls": 81, "build_ir": 22200812}
+{"task": "paths", "variant": "inline", "build_calls": 81, "build_ir": 18996126, "reach_calls": 67, "reach_ir": 13566220, "residual_calls": 66, "residual_ir": 16542773}
+{"task": "paths", "variant": "reuse", "residual_calls": 66, "residual_ir": 7934656, "build_calls": 81, "build_ir": 19017309, "reach_calls": 1, "reach_ir": 1436}
+{"task": "graphics", "variant": "before", "residual_calls": 55, "residual_ir": 14557768, "reach_calls": 58, "reach_ir": 11598460, "edge_calls": 553248, "edge_ir": 16523188, "build_calls": 262, "build_ir": 35256344}
+{"task": "graphics", "variant": "gate", "build_calls": 65, "build_ir": 21257170, "reach_calls": 58, "reach_ir": 11600565, "residual_calls": 55, "residual_ir": 14561072, "edge_calls": 328497, "edge_ir": 9981285}
+{"task": "graphics", "variant": "inline", "build_calls": 65, "build_ir": 18246750, "reach_calls": 58, "reach_ir": 13348204, "residual_calls": 55, "residual_ir": 16309149}
+{"task": "graphics", "variant": "reuse", "residual_calls": 55, "residual_ir": 7584892, "build_calls": 65, "build_ir": 18267634, "reach_calls": 3, "reach_ir": 4308}
+{"task": "plain", "variant": "before", "residual_calls": 2, "residual_ir": 314}
+{"task": "plain", "variant": "gate"}
+{"task": "plain", "variant": "reuse"}
+{"task": "forward", "variant": "before", "residual_calls": 2, "residual_ir": 22049, "reach_calls": 1, "reach_ir": 20482, "edge_calls": 1800, "edge_ir": 51694, "build_calls": 2, "build_ir": 106821}
+{"task": "forward", "variant": "gate", "residual_calls": 1, "residual_ir": 21873, "reach_calls": 1, "reach_ir": 20482, "build_calls": 1, "build_ir": 54215, "edge_calls": 902, "edge_ir": 25948}
+{"task": "forward", "variant": "reuse", "build_calls": 1, "build_ir": 45970, "residual_calls": 1, "residual_ir": 21618}
+{"task": "resume", "variant": "before", "edge_calls": 898, "edge_ir": 25753, "build_calls": 1, "build_ir": 52515, "residual_calls": 2, "residual_ir": 21976, "reach_calls": 1, "reach_ir": 20428}
+{"task": "resume", "variant": "gate", "reach_calls": 1, "reach_ir": 20428, "edge_calls": 898, "edge_ir": 25753, "residual_calls": 1, "residual_ir": 21819, "build_calls": 1, "build_ir": 52515}
+{"task": "resume", "variant": "reuse", "residual_calls": 1, "residual_ir": 21565, "build_calls": 1, "build_ir": 44305}
+{"task": "mixedarms", "variant": "before", "reach_calls": 3, "reach_ir": 21796, "edge_calls": 1812, "edge_ir": 53601, "build_calls": 2, "build_ir": 109633, "residual_calls": 2, "residual_ir": 31534}
+{"task": "mixedarms", "variant": "gate", "build_calls": 2, "build_ir": 109633, "reach_calls": 3, "reach_ir": 21796, "edge_calls": 1812, "edge_ir": 53601, "residual_calls": 2, "residual_ir": 31528}
+{"task": "mixedarms", "variant": "reuse", "residual_calls": 2, "residual_ir": 31230, "build_calls": 2, "build_ir": 93070, "reach_calls": 1, "reach_ir": 246}
