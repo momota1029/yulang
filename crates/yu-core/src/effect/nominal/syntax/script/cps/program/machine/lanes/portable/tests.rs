@@ -465,3 +465,86 @@ fn streaming_a_predicate_preserves_the_prefix_and_each_selected_word() {
     assert!(compact::run(&code, &grid, &env, &mut out).is_none());
     assert_eq!(out, expected);
 }
+
+#[test]
+fn threshold_selection_keeps_unordered_results_and_original_payload_bits() {
+    use Arithmetic::*;
+    use Expr::*;
+    let node = |kind, op| Node {
+        kind,
+        op,
+        exposed: false,
+        uses: Uses {
+            seed: false,
+            row: false,
+            item: true,
+        },
+    };
+    let bits = |x: f64| x.to_bits() as i64;
+    let reals = [
+        bits(f64::NEG_INFINITY),
+        bits(-1.0),
+        bits(-0.0),
+        bits(0.0),
+        1,
+        bits(f64::INFINITY),
+        0x7ff8_0000_0000_1234,
+        -1,
+    ];
+    let integers = [i64::MIN, -1, 0, 1, i64::MAX];
+    for (kind, samples) in [(Kind::Int, &integers[..]), (Kind::Real, &reals[..])] {
+        let data: Vec<_> = samples
+            .iter()
+            .copied()
+            .cycle()
+            .take(2 * WIDTH + 1)
+            .collect();
+        let grid = Grid {
+            cols: Axis::Range(-125),
+            rows: Axis::Range(0),
+            columns: smallvec::smallvec![Cow::Borrowed(data.as_slice())],
+            height: 1,
+            width: data.len(),
+        };
+        for op in [Eq, Less, Greater] {
+            for swap in [false, true] {
+                let (a, b) = if swap { (2, 1) } else { (1, 2) };
+                for &bound in samples {
+                    let mut env = [0; real::SLOTS];
+                    env[0] = bound;
+                    for payload in [0, 1] {
+                        let limit = if swap { Fixed(bound) } else { Capture(0) };
+                        let mut code = Kernel {
+                            nodes: vec![
+                                node(Kind::Int, Item),
+                                node(kind, Column(0)),
+                                node(kind, limit),
+                                node(Kind::Bit, Binary(op, a, b)),
+                                node(Kind::Bit, Not(3)),
+                                node(Kind::Bit, Fixed(1)),
+                                node(Kind::Bit, Fixed(0)),
+                                node(Kind::Bit, Choose(4, 5, 6)),
+                            ],
+                            outputs: smallvec::smallvec![payload, 7],
+                            fold: false,
+                            counts: (0, 0),
+                        };
+                        let mut out = vec![-88, 9];
+                        let mut expected = out.clone();
+                        for (i, &v) in data.iter().enumerate() {
+                            let (x, y) = if swap { (bound, v) } else { (v, bound) };
+                            if apply(kind, op, x, y) == Some(0) {
+                                expected.push(if payload == 0 { i as i64 - 125 } else { v });
+                            }
+                        }
+                        compact::run(&code, &grid, &env, &mut out).unwrap();
+                        assert_eq!(out, expected);
+                        code.nodes.push(node(Kind::Bit, Check(3, true)));
+                        assert!(compact::run(&code, &grid, &env, &mut out).is_none());
+                        assert_eq!(out, expected);
+                    }
+                }
+            }
+        }
+    }
+}
