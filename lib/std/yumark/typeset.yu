@@ -3450,7 +3450,10 @@ my write_inline(font: style, body: int, source: str, scale: int, optical: int, a
     my pt = if scale > 0: formula_points font.size scale alphabet else: font.size
     my design = formula_points font.size optical alphabet
     my f = measured_face font.formula body font.fonts.regular pt design (scale > 0) alphabet
-    my (b,parts) = request_math f 1 source (f.tex and not english) 0
+    // TeX-style AMS paragraphs can justify at either side of an
+    // operator, but only break after it. Retain the whole alternative
+    // for ordinary Yumark lines and non-justified headings.
+    my (b,parts) = request_math f 1 source (f.tex and (not english or alphabet == "ams")) 0
     if parts == "": print_job::line: "inline " + dimensions b
     else: print_job::line: "inline wrap 0 " + dimensions b + " " + parts
 }

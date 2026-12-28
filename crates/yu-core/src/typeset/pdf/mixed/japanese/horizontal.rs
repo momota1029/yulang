@@ -648,12 +648,23 @@ pub(in super::super) fn layout(
                 }
                 // A single endline immediately following a display may
                 // arrive as ASCII whitespace. TeX ignores it in vertical mode.
-                if k == Space && text == " " && !p.article_title {
-                    if i == 0 {
+                // A TeX ~ inserts a penalty and ordinary interword glue.
+                // No break is allowed there, but justification still
+                // stretches or shrinks it. Like an explicit control space
+                // it does not take on the preceding sentence factor.
+                let tied = tex_paragraph && text == "\u{a0}";
+                if k == Space && (text == " " || tied) && !p.article_title {
+                    if i == 0 && !tied {
                         after.width = 0.;
-                    } else if let Some([stretch, shrink, _]) =
-                        super::super::latin::space(p, run.face, &p.text[..item.text_range.start])
-                    {
+                    } else if let Some([stretch, shrink, _]) = super::super::latin::space(
+                        p,
+                        run.face,
+                        if tied {
+                            ""
+                        } else {
+                            &p.text[..item.text_range.start]
+                        },
+                    ) {
                         after.stretch = unit * stretch;
                         after.shrink = unit * shrink;
                     } else {

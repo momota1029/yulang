@@ -697,6 +697,9 @@ pub(super) fn reflow<'a>(
     } else {
         None
     };
+    if horizontal.is_none() && p.article_ink && !p.inline_cuts.is_empty() {
+        super::glue::english::fixed_formula_spaces(p, g, &mut pieces, em)?;
+    }
     let mut slots = if p.glues.is_empty() || horizontal.is_some() {
         vec![]
     } else {

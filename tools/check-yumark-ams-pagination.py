@@ -126,7 +126,24 @@ All the other terms agree.
     return tex.replace("ID", str(index)), yu.replace("ID", str(index))
 
 
-def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False):
+def inline_formulas(tex):
+    # A nonbreaking space stretches with the line. The last expression
+    # needs a break after an operator at some of the five optical sizes.
+    text = (
+        "Section~2 describes the scales used below. Let $ x+y=z $ and $ a+b=c $ "
+        "be the endpoints of our intervals. The map $ f:A@B $ and the map "
+        "$ g:B@C $ have the same range. We obtain a limit by alternating "
+        "these arrows at regular intervals.\n\n"
+        "Whenever $ x+y=z $ we take the value $ z $ to be the new left side "
+        "of a longer interval. For each $ k=1,2,3 $ the width is still bounded "
+        "by $ t=1+a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r $.\n")
+    if tex:
+        return text.replace(":", "\\colon ").replace("@", "\\to ")
+    return text.replace("@", " arrow.r ").replace("~", "\u00a0")
+
+
+def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
+          inline=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -136,6 +153,9 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             "write_article manuscript::get()", f"amsart(size={optical}, manuscript::get())")
     if operators:
         yu = "use std::mark::ams::math::{*, align}\n" + yu
+    if inline:
+        tex += inline_formulas(True)
+        yu += inline_formulas(False)
     if custom:
         tex = tex.replace(r"\begin{document}", r"""\linespread{1.25}
 \setlength{\normalparindent}{0pt}
@@ -168,7 +188,7 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))
         rows = trace["pdf_rows"]
         summary = trace["compare"](rows(root / "ref.pdf"), rows(root / "article.pdf"), 0.5)
-        if summary["first"] or summary["compared"] < (350 if operators else 6000):
+        if summary["first"] or summary["compared"] < (350 if operators or inline else 6000):
             raise SystemExit(f"{optical} pt comparison failed: {summary}")
         print(f"{optical} pt, {summary['matching']} lines, {summary['compared']} letters "
               f"and digits, max difference {summary['maximum']:.3f} bp")
@@ -219,3 +239,5 @@ if __name__ == "__main__":
                 check(Path(tmp), Path(path).resolve(), 173, sections=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 3, operators=True, optical=size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, inline=True, optical=size)

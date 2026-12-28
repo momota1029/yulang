@@ -21,7 +21,7 @@ use super::{
 use yu_core::typeset::pdf::mixed::{
     Alignment, ArticleSkip, Block, Flex, FontPoints, Glue, Hyperlink, MathBreak, Object, PageSlot,
     Paragraph, QuarterEm, Spacing,
-    book::{Book, Columns, Heading, PageStyle},
+    book::{Book, BreakAlgorithm, Columns, Heading, PageStyle},
 };
 
 /// The scene parser only needs bounds for checked slot indices and
@@ -1352,6 +1352,12 @@ impl Scene {
                 }
                 observe(whole);
                 if line.starts_with("inline ") {
+                    let ams = article.is_some();
+                    let tex_lines = scene
+                        .book
+                        .as_ref()
+                        .and_then(|b| b.breaks)
+                        .is_none_or(|mode| mode.lines == BreakAlgorithm::Tex);
                     let slide_run = slide_formats
                         .last()
                         .is_some_and(|(i, _, _)| *i + 1 == paragraphs.len())
@@ -1360,13 +1366,18 @@ impl Scene {
                         .last_mut()
                         // A slide may carry only a background color. Its
                         // formulas still have a whole, unbroken alternative.
-                        .filter(|_| open && (layout.active() || beamer))
-                        .ok_or_else(|| fail("inline break outside Japanese paragraph"))?;
+                        .filter(|_| open && (layout.active() || beamer || ams))
+                        .ok_or_else(|| fail("inline break outside a supported paragraph"))?;
                     p.set_ink(ink);
-                    if beamer && !slide_run {
-                        p.styled_object(whole, size);
+                    if beamer && !slide_run
+                        || ams
+                            && (!tex_lines
+                                || p.english.is_none()
+                                || p.block.align != Alignment::Justify)
+                    {
+                        p.styled_object(whole, math_size);
                     } else {
-                        p.spaced_inline(whole, first, rest, size, &joined);
+                        p.spaced_inline(whole, first, rest, math_size, &joined);
                     }
                 } else {
                     let mut p =

@@ -92,6 +92,51 @@ fn discretionary_width_error_names_the_fragment_that_cannot_fit() {
 }
 
 #[test]
+fn a_formula_in_an_ordinary_list_keeps_its_operator_spaces() {
+    use super::super::super::{MathBreak::Relation, Object};
+    let object = |id, width| Object {
+        id,
+        width,
+        up: 1,
+        down: 0,
+    };
+    let mut p = Paragraph::default();
+    p.spaced_inline(
+        object(0, 1800),
+        object(1, 500),
+        vec![
+            (Relation(200), object(2, 400)),
+            (Relation(200), object(3, 500)),
+        ],
+        None,
+        &[0],
+    );
+    p.text("x");
+    let mut g = Glyphs {
+        items: vec![
+            glyph(0, 0..3),
+            glyph(0, 3..6),
+            glyph(0, 6..9),
+            glyph(1, 9..10),
+        ],
+        ends: vec![500, 900, 1400, 1500],
+        gaps: vec![spacing::Gap::Fixed; 4],
+        ..Glyphs::default()
+    };
+    let mut pieces = vec![
+        part(3, 0..500, false),
+        part(6, 500..900, false),
+        part(9, 900..1400, false),
+        part(10, 1400..1500, true),
+    ];
+    fixed_formula_spaces(&p, &mut g, &mut pieces, |_| 1000.).unwrap();
+    assert_eq!(g.ends, [700, 1300, 1800, 1900]);
+    assert_eq!(pieces.len(), 2);
+    assert_eq!(pieces[0].end_column, 1800);
+    assert_eq!((pieces[1].start_column, pieces[1].end_column), (1800, 1900));
+}
+
+#[test]
 fn discretionary_lines_keep_leading_stretch_after_a_glyphless_break() {
     let mut p = Paragraph::default();
     p.text("\n");

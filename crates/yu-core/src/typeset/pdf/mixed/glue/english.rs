@@ -105,6 +105,43 @@ impl Size {
 
 type Piece = typeset::Piece;
 
+// A list marker, a Japanese run or a shaped area can select the ordinary
+// wrapper after an AMS formula has been split. Keep its components on one
+// line, restoring the operator spaces in both the search and the drawing.
+pub(in super::super) fn fixed_formula_spaces(
+    p: &Paragraph,
+    g: &mut Glyphs,
+    pieces: &mut Vec<Piece>,
+    em: impl Fn(usize) -> f64,
+) -> Result<(), Error> {
+    super::join(pieces, |end| {
+        p.inline_cuts.binary_search_by_key(&end, |s| s.byte).is_ok()
+    });
+    let mut shift = 0u64;
+    let mut cuts = p.inline_cuts.iter().peekable();
+    let mut glyphs = g.items.iter().zip(&mut g.ends).enumerate().peekable();
+    for piece in pieces {
+        piece.start_column = piece
+            .start_column
+            .checked_add(shift)
+            .ok_or(Error::Overflow)?;
+        while let Some((i, (item, end))) =
+            glyphs.next_if(|(_, (item, _))| item.text_range.end <= piece.end)
+        {
+            if let Some(cut) = cuts.next_if(|c| c.byte == item.text_range.end) {
+                let width = (f64::from(cut.gap.space()) * em(i) / 1000.).round() as u64;
+                shift = shift.checked_add(width).ok_or(Error::Overflow)?;
+            }
+            *end = end.checked_add(shift).ok_or(Error::Overflow)?;
+        }
+        piece.end_column = piece.end_column.checked_add(shift).ok_or(Error::Overflow)?;
+    }
+    if cuts.next().is_some() {
+        return Err(Error::Geometry);
+    }
+    Ok(())
+}
+
 impl EnglishLines {
     pub(in super::super) fn new(
         p: &Paragraph,
