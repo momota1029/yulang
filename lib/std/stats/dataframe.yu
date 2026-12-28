@@ -339,19 +339,72 @@ my series_map f c =
         if c.present[i]: &out[i] = f c.values[i]
     $out
 
+// Work with the two columns of a series. An anonymous input may
+// have extra fields. A nominal series fixes both array element types.
+role SeriesValues 'c:
+    type column
+    our c.series_values: column
+
+role SeriesPresent 'c:
+    type column
+    our c.series_present: column
+
+impl SeriesValues int_series:
+    type column = array int
+    our c.series_values = c.values
+
+impl SeriesPresent int_series:
+    type column = array bool
+    our c.series_present = c.present
+
+impl SeriesValues float_series:
+    type column = array float
+    our c.series_values = c.values
+
+impl SeriesPresent float_series:
+    type column = array bool
+    our c.series_present = c.present
+
+impl SeriesValues bool_series:
+    type column = array bool
+    our c.series_values = c.values
+
+impl SeriesPresent bool_series:
+    type column = array bool
+    our c.series_present = c.present
+
+impl SeriesValues str_series:
+    type column = array str
+    our c.series_values = c.values
+
+impl SeriesPresent str_series:
+    type column = array bool
+    our c.series_present = c.present
+
+impl SeriesValues ({values:'v,..'r}):
+    type column = 'v
+    our c.series_values = c.values
+
+impl SeriesPresent ({present:'v,..'r}):
+    type column = 'v
+    our c.series_present = c.present
+
+my series_data c = {values:c.series_values,present:c.series_present}
+
 // The output type fixes the padding even for an empty column. Missing
 // inputs never reach the callback (Statistics.DataFrame.cell_map).
-my mapped_values pad c f =
+my mapped_values pad input f =
+    my c = series_data input
     my n = series_length c
     my mask = c.present
     my xs = c.values
     my read i = if mask[i]: f xs[i] else: pad
-    [..(0..<n).map read]
+    {values:[..(0..<n).map read],present:mask}
 
-pub map_int c f = int_series {values:mapped_values 0 c f,present:c.present}
-pub map_float c f = float_series {values:mapped_values 0.0 c f,present:c.present}
-pub map_bool c f = bool_series {values:mapped_values false c f,present:c.present}
-pub map_str c f = str_series {values:mapped_values "" c f,present:c.present}
+pub map_int c f = int_series: mapped_values 0 c f
+pub map_float c f = float_series: mapped_values 0.0 c f
+pub map_bool c f = bool_series: mapped_values false c f
+pub map_str c f = str_series: mapped_values "" c f
 
 my paired_length a b =
     my n = series_length a
@@ -361,7 +414,9 @@ my paired_length a b =
 
 // Position is shared by the two series. Validate both value arrays and
 // masks before invoking f. See Statistics.DataFrame.cell_zip.
-my zip_values pad a b f =
+my zip_values pad first second f =
+    my a = series_data first
+    my b = series_data second
     my n = paired_length a b
     my xs = a.values
     my ys = b.values

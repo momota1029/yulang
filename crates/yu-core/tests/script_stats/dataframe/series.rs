@@ -345,6 +345,44 @@ my fail _ _ = builtin::abort "called before validation""#,
 }
 
 #[test]
+fn map_and_zip_accept_anonymous_columns_alongside_nominal_series() {
+    let source = r#"use std::stats::dataframe::*
+my a=int_series {values:[2,3],present:[true,true]}
+my b={values:[7,9],present:[true,false],series_values:[99,99],series_present:[false,true]}
+my c={values:[true,false],present:[true,true]}
+my d={values:["one","four"],present:[true,true]}
+my inc x=map_int x (\v -> v+1)
+((inc a).options,(inc b).options)
+(zip_int b a (\i j -> i+j)).options
+(zip_int a b (\i j -> i+j)).options
+(zip_str c d (\k v -> if k: v else: "off")).options"#;
+    assert_eq!(
+        roots(source),
+        [
+            "([opt::just 3, opt::just 4], [opt::just 8, opt::nil])",
+            "[opt::just 9, opt::nil]",
+            "[opt::just 9, opt::nil]",
+            r#"[opt::just "one", opt::just "off"]"#,
+        ]
+    );
+    aborts(
+        r#"my a=int_series {values:[2,3],present:[true,true]}
+my b={values:[7,9],present:[true,false]}
+my fail _ _=builtin::abort "callback ran""#,
+        &[
+            (
+                "zip_int b {values:[7],present:[true]} fail",
+                "unequal column lengths",
+            ),
+            (
+                "zip_int a {values:[2,3],present:[true]} fail",
+                "unequal column lengths",
+            ),
+        ],
+    );
+}
+
+#[test]
 fn result_type_is_checked_even_when_all_inputs_are_missing() {
     use yu_core::effect::nominal::syntax::{Cause, Prelude};
     use yu_core::recursive::branch::Error;
