@@ -145,12 +145,13 @@ impl std::ops::Index<Id> for JoinGraph {
     }
 }
 
-// §4.7b. Matching tuple heads join one position at a time.
-// Defer only the fields where the supplied shapes actually diverge.
+// §4.7b, §6.5. Matching products join one field at a time.
+// Only the divergent fields receive a plan. A neighbouring sequence
+// still flows to the common slot, including its invariant bounds.
 #[derive(Clone)]
 enum Mixed {
     Whole,
-    Tuple(usize, Rc<Product<Mixed>>),
+    Fields(Rc<Product<Option<Mixed>>>),
 }
 
 // Shape closure does not store scalar bounds. For indirect tuple
@@ -177,12 +178,18 @@ impl Graph {
     // incompatible products separate until the consumer's demands are
     // known. Do not cut the invariant links of an existing list.
     pub(in super::super) fn literal_alternatives(&mut self) {
-        if self.products.is_empty() || self.lists.is_empty() || self.pending.len() < 2 {
+        if self.products.is_empty()
+            || self.pending.len() < 2
+            || self.lists.is_empty()
+                && (self.covariant_joins.is_empty() || self.declared_record_presence.is_empty())
+        {
             return;
         }
         let mut inputs = PortMap::<ProductLinks>::default();
         for &(from, to) in &self.pending {
-            if self.constructor_center(to) {
+            if self.constructor_center(to)
+                || self.covariant_joins.contains(&to) && self.free_leaf(to)
+            {
                 inputs.entry(to).or_default().push(from);
             }
         }
@@ -229,7 +236,7 @@ impl Graph {
             match &mixed[&to] {
                 Mixed::Whole => self.alternative(from, to),
                 plan => {
-                    let value = self.mixed_tuple(from, plan);
+                    let value = self.mixed_product(from, plan);
                     self.flow(value, to);
                 }
             }
@@ -244,11 +251,10 @@ impl Graph {
                 && self.covariant_joins.contains(&id)
     }
 
-    // DefaultTuple.both. Keep the common positional shape available to
-    // destructuring and named aliases. Each mixed component retains a
-    // separate lower bound, even if the pattern fixes its parent tuple.
-    fn mixed_tuple(&mut self, from: Id, plan: &Mixed) -> Id {
-        let Mixed::Tuple(width, parts) = plan else {
+    // DefaultTuple.both. Each mixed component retains a separate
+    // lower bound even if a pattern fixes the parent product.
+    fn mixed_product(&mut self, from: Id, plan: &Mixed) -> Id {
+        let Mixed::Fields(parts) = plan else {
             // A reopened field can acquire a product through an alias.
             // Include the lower bound only after solving those links.
             let child = self.port();
@@ -259,23 +265,23 @@ impl Graph {
             (**fields).clone()
         } else {
             // The spread still flows through its own Fold instance.
-            // Open only the common tuple fields, not a particular row.
-            let items: Product<_> = (0..*width)
-                .map(|i| (Field::Index(i), self.port()))
-                .collect();
+            // Demand exactly the fields supplied by every row.
+            let items: Product<_> = parts.keys().map(|key| (key.clone(), self.port())).collect();
             let demand = self.port();
             self.product(demand, items.clone(), false);
             self.flow(from, demand);
             items
         };
         for (key, part) in parts.iter() {
-            if let Some(input) = items.get_mut(key) {
-                *input = self.mixed_tuple(*input, part);
+            if let Some(part) = part
+                && let Some(input) = items.get_mut(key)
+            {
+                *input = self.mixed_product(*input, part);
             }
         }
-        let tuple = self.port();
-        self.product(tuple, items, true);
-        tuple
+        let value = self.port();
+        self.product(value, items, true);
+        value
     }
 
     pub(super) fn list_joins(&self) -> impl Iterator<Item = Id> + '_ {
@@ -350,6 +356,7 @@ impl Graph {
         let mut groups = PortMap::<ProductLinks>::default();
         for mut id in joins
             .filter_map(|join| shapes.list(join))
+            .chain(self.covariant_joins.iter().copied())
             .chain(nested)
             .chain(mixed.keys().copied())
         {
@@ -375,7 +382,10 @@ impl Graph {
                 && bound((from, to))
             {
                 inputs.push(origin(from).unwrap_or(from));
-                if !self.ports[to].literal_center && !self.covariant_joins.contains(&to) {
+                if !self.ports[to].literal_center
+                    && !self.covariant_joins.contains(&to)
+                    && !options.contains(&to)
+                {
                     reopened.insert(root(to));
                 }
             }
@@ -446,8 +456,19 @@ impl Graph {
             let values = self
                 .elements
                 .iter()
-                .filter(|&&(_, _, item)| writes || arms.contains(&item))
-                .filter_map(|&(source, _, item)| Some((shapes.list(source)?, item)))
+                .filter_map(|&(source, ref key, item)| {
+                    if key.as_ref().is_some_and(|s| s.declaration.is_some()) {
+                        return None;
+                    }
+                    let center = shapes.list(source)?;
+                    let option = |id| {
+                        shapes
+                            .variant(id)
+                            .is_some_and(|(head, _)| self.option_head(head))
+                    };
+                    (writes || arms.contains(&item) || option(center) && option(item))
+                        .then_some((center, item))
+                })
                 .collect::<Vec<_>>();
             if !values.is_empty() {
                 shapes.close_stream(values.into_iter(), &self.spreads)?;
@@ -530,11 +551,32 @@ impl Graph {
             }
             same_keys &= fields.keys().eq(first.keys());
         }
-        // Record width is handled by the ordinary width solver.
-        if !same_keys || others.is_empty() {
+        if others.is_empty() {
             return None;
         }
-        let componentwise = tuple && products.len() == sources.len();
+        if !same_keys {
+            // Keep the original rows for width alignment. A field
+            // absent from the first row can still have incompatible
+            // bounds in later rows. Visit only the written fields.
+            if !sources.iter().all(|&id| self.closed_product(id)) {
+                return None;
+            }
+            let mut columns = Product::<ProductLinks>::new();
+            for fields in products {
+                *budget = budget.checked_sub(fields.len())?;
+                for (key, &id) in fields {
+                    columns.entry(key.clone()).or_default().push(id);
+                }
+            }
+            let mut parts = Product::new();
+            for (key, ids) in columns {
+                if let Some(plan) = self.mixed_fields(&ids, depth - 1, budget, aligned) {
+                    parts.insert(key, Some(plan));
+                }
+            }
+            return (!parts.is_empty()).then(|| Mixed::Fields(Rc::new(parts)));
+        }
+        let componentwise = products.len() == sources.len();
         let mut parts = Product::new();
         for key in first.keys() {
             if *budget < sources.len() {
@@ -548,10 +590,16 @@ impl Graph {
                 if !componentwise {
                     return Some(Mixed::Whole);
                 }
-                parts.insert(key.clone(), plan);
+                parts.insert(key.clone(), Some(plan));
             }
         }
-        (!parts.is_empty()).then(|| Mixed::Tuple(first.len(), Rc::new(parts)))
+        if parts.is_empty() {
+            return None;
+        }
+        for key in first.keys() {
+            parts.entry(key.clone()).or_insert(None);
+        }
+        Some(Mixed::Fields(Rc::new(parts)))
     }
 
     pub(super) fn has_nominal_heads(&self) -> bool {
@@ -800,7 +848,7 @@ impl Graph {
             }
         }
         let mut shared = Vec::new();
-        if option_lists {
+        if nominal_heads && !self.lists.is_empty() {
             let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
             for (t, row) in edges.active() {
                 if nominal[t]
@@ -808,7 +856,7 @@ impl Graph {
                     && row.incoming.len() > 1
                     && !matches!(lower[slot(t)], Heads::One(_))
                     && self
-                        .option_lists(&shapes, &row.incoming, &mut budget, &mut shared)
+                        .shared_sequence_slots(&shapes, &row.incoming, &mut budget, &mut shared)
                         .is_none()
                 {
                     // Leave every equation in place on an incomplete probe.

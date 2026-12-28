@@ -1,0 +1,119 @@
+//! §4.7b and §6.5. An element read contributes a lower bound.
+//! A sequence kept in a sibling field retains its invariant interval.
+use super::*;
+
+#[test]
+fn indexed_branch_arms_keep_both_supplied_tuple_widths_before_a_call() {
+    let lib = Prelude::standard().unwrap();
+    for expr in [
+        "if b: x[0] else: y[0]",
+        "case b: true -> x[0], false -> y[0]",
+        "case just x[0]: just v -> v, nil -> y[0]",
+        "case [just x[0],just y[0]]: [just v,..] -> v, _ -> x[0]",
+    ] {
+        let source = format!("pub f(b:bool)(x:list (int,int))(y:list (int,int,int))={expr}\n0");
+        let (_, types) = lib.inspect_script(source.clone().into()).unwrap();
+        assert_eq!(types, [("f".into(), Some("bool -> list (int, int) -> list (int, int, int) -> ((int, int) | (int, int, int))".into()))], "{source}");
+    }
+}
+
+#[test]
+fn a_pattern_on_an_indexed_option_joins_the_payloads_once() {
+    let lib = Prelude::standard().unwrap();
+    for (source, ty, call, value) in [
+        (
+            "pub f(x:(int,int))(y:(int,str))=case [just x,just y][0]: just v -> v, nil -> x",
+            "(int, int) -> (int, str) -> (int, int | str)",
+            "f (1,2) (3,\"s\")",
+            "(1, 2)",
+        ),
+        (
+            "pub f(x:(int,int))(y:{n:int})=case [just x,just y]: [just v,..] -> v, _ -> x",
+            "(int, int) -> {n: int} -> ((int, int) | {n: int})",
+            "f (1,2) {n:3,}",
+            "(1, 2)",
+        ),
+    ] {
+        let (_, types) = lib.inspect_script(format!("{source}\n0").into()).unwrap();
+        assert_eq!(types, [("f".into(), Some(ty.into()))], "{source}");
+        assert_eq!(run(&format!("{source}\n{call}")).0, [value]);
+    }
+}
+
+#[test]
+fn a_divergent_sibling_cannot_hide_an_established_list_interval() {
+    let lib = Prelude::standard().unwrap();
+    for (left, right) in [("int", "float"), ("(int,int)", "(int,int,int)")] {
+        for expr in [
+            "[{n:x,a:(1,2)},{n:y,a:3}]",
+            "[{n:x,},{n:x,a:(1,2)},{n:y,a:3}]",
+            "[just (x,(1,2))]+[just (y,3)]",
+            "if b: [just {n:x,a:3}] else: [just {n:y,a:(1,2)}]",
+            "case b: true -> (x,just 3), false -> (y,(1,2))",
+            "if b: (x,just (1,2)) else: (y,3)",
+        ] {
+            let src = format!("pub f(b:bool)(x:list {left})(y:list {right})={expr}\n0");
+            let err = lib.compile_script(src.clone().into()).err().expect(&src);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}
+
+#[test]
+fn later_rows_can_supply_different_shapes_for_an_omitted_field() {
+    let lib = Prelude::standard().unwrap();
+    for (items, output) in [
+        (
+            "[{n:x,},{n:x,a:(1,2)},{n:y,a:3}]",
+            "[(1, 0), (1, (1, 2)), (2, 3)]",
+        ),
+        (
+            "[{n:y,a:3}]+[{n:x,}]+[{n:x,a:(1,2)}]",
+            "[(2, 3), (1, 0), (1, (1, 2))]",
+        ),
+    ] {
+        let src = format!(
+            "my get r=case r: {{n,a=0}} -> (n[0],a)
+pub f(x:list int)(y:list int)=
+    my rows={items}
+    rows.map get
+f [1] [2]"
+        );
+        let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+        assert_eq!(
+            types,
+            [(
+                "f".into(),
+                Some("list int -> list int -> list (int, (int | (int, int)))".into())
+            )],
+            "{src}"
+        );
+        assert_eq!(script.run(&mut vec![], 128).unwrap(), [output], "{src}");
+    }
+}
+
+#[test]
+fn selected_rows_keep_the_common_fields_and_only_run_the_chosen_arm() {
+    for expr in [
+        "if b: left() else: right()",
+        "case b: true -> left(), false -> right()",
+    ] {
+        let source = format!(
+            r#"my get r=case r: {{n,a=0}} -> (n[0],a)
+my f(b:bool)(x:list int)(y:list int)=
+    my left()={{say "L"; [{{n:x,}},{{n:x,a:(1,2)}}]}}
+    my right()={{say "R"; [{{n:y,a:3}}]}}
+    my rows={expr}
+    (rows[0].n[0],rows.map (\r -> r.n[0]),rows.map get)
+f true [1] [2]
+f false [1] [2]"#
+        );
+        let (values, printed) = run(&source);
+        assert_eq!(printed, "L\nR\n", "{source}");
+        assert_eq!(
+            values,
+            ["(1, [1, 1], [(1, 0), (1, (1, 2))])", "(2, [2], [(2, 3)])"],
+            "{source}"
+        );
+    }
+}

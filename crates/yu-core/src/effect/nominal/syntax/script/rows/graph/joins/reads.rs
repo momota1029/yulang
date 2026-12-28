@@ -94,7 +94,7 @@ impl Graph {
             .provided
             .iter()
             .chain(self.declared_record_presence.keys())
-            .filter(|&&id| self.item_product(id).is_some_and(product::tuple))
+            .filter(|&&id| self.item_product(id).is_some())
             .map(|&id| shapes.representative(id))
             .collect();
         let mut scalars = vec![false; shapes.len()];
@@ -109,7 +109,9 @@ impl Graph {
         for (_, edges) in candidates {
             for &input in edges {
                 if let Some(&center) = reads.get(&input) {
-                    origins.insert(input, center);
+                    if !shapes.unstructured(center) || scalars[shapes.representative(center)] {
+                        origins.insert(input, center);
+                    }
                 } else if supplied.contains(&shapes.representative(input)) {
                     origins.insert(input, input);
                 }
@@ -118,7 +120,7 @@ impl Graph {
         // An option wraps its payload with an ordinary incoming
         // edge, e.g. just xs[0]. The selection contributes a lower
         // bound to the fresh payload, not the whole list contract.
-        if !reads.is_empty() && !self.variants.is_empty() && self.option_owner.is_some() {
+        if !self.variants.is_empty() && self.option_owner.is_some() {
             let payloads: PortSet = self
                 .variants
                 .values()
@@ -158,7 +160,7 @@ impl Graph {
         }
         match self.item_product(id) {
             Some(row) => {
-                product::tuple(row)
+                (product::tuple(row) || !self.elements.is_empty())
                     && row.len() <= *left
                     && row
                         .values()
@@ -171,7 +173,8 @@ impl Graph {
                 !self.lists.contains_key(&id)
                     && self.ports[id].arrow.is_none()
                     && (!self.variants.contains_key(&id)
-                        || !self.elements.is_empty() && self.option_payload(id).is_some())
+                        || (!self.elements.is_empty() || !self.declared_record_presence.is_empty())
+                            && self.option_payload(id).is_some())
             }
         }
     }

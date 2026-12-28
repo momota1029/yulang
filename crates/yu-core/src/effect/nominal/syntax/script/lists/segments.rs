@@ -195,7 +195,7 @@ impl Driver<'_> {
                 None => offset,
             };
             let value = match &part.source {
-                Run::List(value) => self.read_run(value, offset, walk, site)?,
+                Run::List(value) => self.read_run(value, offset, walk, part.top.is_some(), site)?,
                 Run::Items(array) => self.read_boxed_item(*array, offset, site)?,
             };
             producers.push((Some(self.steps.len()), value));
@@ -212,7 +212,14 @@ impl Driver<'_> {
         self.join_items(producers, first.top.as_ref(), site)
     }
 
-    fn read_run(&mut self, source: &Data, offset: Expr, walk: bool, site: &Node) -> Check<Data> {
+    fn read_run(
+        &mut self,
+        source: &Data,
+        offset: Expr,
+        walk: bool,
+        opaque: bool,
+        site: &Node,
+    ) -> Check<Data> {
         match source {
             Data::Sequence(xs) if walk => Ok(self.list_step(*xs, offset)),
             Data::Sequence(xs) => Ok(self.list_index(*xs, offset)),
@@ -228,8 +235,15 @@ impl Driver<'_> {
                 if matches!(&value, Data::List(xs) if xs.is_empty()) {
                     return Ok(Data::Never(None));
                 }
-                let item = d.read_run(&value, offset.clone(), walk, site)?;
-                d.choice_value(item, site)
+                let item = d.read_run(&value, offset.clone(), walk, opaque, site)?;
+                // Dispatch can join the fields of ordinary products.
+                // An explicit any projection still needs the original
+                // alternatives until its path is applied by join_items.
+                if !opaque && matches!(item, Data::Record(None, _) | Data::Tuple(_)) {
+                    Ok(item)
+                } else {
+                    d.choice_value(item, site)
+                }
             }),
             _ => Err(mismatch(site)),
         }

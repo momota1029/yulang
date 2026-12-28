@@ -127,13 +127,24 @@ impl Graph {
                 .elements
                 .iter()
                 .filter_map(|(source, key, read)| {
-                    if !inputs.contains(&shapes.representative(*read))
-                        || !shapes.unstructured(*read)
-                        || key.as_ref().is_some_and(|s| s.declaration.is_some())
-                    {
+                    if key.as_ref().is_some_and(|s| s.declaration.is_some()) {
                         return None;
                     }
                     let item = shapes.list(*source)?;
+                    // A pattern on an indexed option demands its common
+                    // head before the individual payloads are separated.
+                    if joins[item]
+                        && shapes
+                            .variant(*read)
+                            .is_some_and(|(h, _)| self.option_head(h))
+                    {
+                        return Some((item, *read));
+                    }
+                    if !inputs.contains(&shapes.representative(*read))
+                        || !shapes.unstructured(*read)
+                    {
+                        return None;
+                    }
                     let (head, _) = shapes.variant(item)?;
                     self.option_head(head).then_some((item, *read))
                 })
@@ -145,10 +156,10 @@ impl Graph {
         Some(())
     }
 
-    // §6.5, ArrayVariance.shared_sequence_iff. Before deferring
-    // option lowers, retain the common list slots in their payloads.
-    // A nil supplies no slot. The rest of each arm stays independent.
-    pub(super) fn option_lists(
+    // §6.5, ArrayVariance.shared_sequence_iff. A nominal difference
+    // can separate a whole product. Retain each common sequence slot,
+    // including siblings outside the differing option.
+    pub(super) fn shared_sequence_slots(
         &self,
         shapes: &shape::JoinProbe<'_>,
         sources: &[Id],
@@ -159,11 +170,7 @@ impl Graph {
             let (head, item) = shapes.variant(id)?;
             self.option_head(head).then_some(*item)
         };
-        let first: ProductLinks = sources.iter().filter_map(payload).collect();
-        if first.len() < 2 {
-            return Some(());
-        }
-        let mut work = vec![first];
+        let mut work = vec![ProductLinks::from_slice(sources)];
         while let Some(ids) = work.pop() {
             *budget = budget.checked_sub(ids.len())?;
             let lists: ProductLinks = ids

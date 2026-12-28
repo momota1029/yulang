@@ -323,7 +323,10 @@ impl Driver<'_> {
             }
             (Data::Columns(a), Data::Columns(b)) => {
                 if a.shape != b.shape {
-                    return Err(mismatch(site));
+                    // Optional fields can have different payload layouts
+                    // in the two arms. Keep each set of columns together,
+                    // just as for an indexed selection of nested lists.
+                    return self.select_segments(branch, Data::Columns(a), Data::Columns(b), site);
                 }
                 let Step::Unless { test, .. } = self.steps[branch] else {
                     unreachable!()
