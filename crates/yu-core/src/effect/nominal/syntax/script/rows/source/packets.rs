@@ -657,6 +657,18 @@ impl Source<'_, '_> {
                     self.schedule.invalid = Some(self.d.locate(&field, mismatch(&field)));
                     return None;
                 }
+                if !known && frame.mode != Mode::Operation {
+                    // §3b.3. A pending projection can hide an already
+                    // required field. Check its source after solving,
+                    // before a call can specialize the pattern input.
+                    self.g.binding_defaults.push(defaults::BindingDefault {
+                        value: input,
+                        key: key.clone(),
+                        site: field.clone(),
+                        view: None,
+                        lambda_inputs: Vec::new(),
+                    });
+                }
                 let effects = self.g.row();
                 let mut nested = Source {
                     marker: None,

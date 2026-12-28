@@ -259,6 +259,30 @@ my {x = ({say 3;20}), y = x+b} : {x?:int} = {x:2,}
 }
 
 #[test]
+fn case_defaults_check_the_solved_input_of_each_projection() {
+    let lib = Prelude::standard().unwrap();
+    for src in [
+        "our f (p:{a:{w:int}})=case p.a: {w=4} -> w",
+        "our f (xs:list {w:int})=case xs[0]: {w=4} -> w",
+        "our f (xs:list {w:int})=case xs: [] -> 0, [{w=4},..] -> w",
+        "our f (p:list {a:array {w:int}})=case p[0].a: [..,{w=4}] if true -> w, _ -> 0",
+        "our f (p:(int,{w:int}))=case p.1: {w=4} -> w",
+    ] {
+        let err = lib
+            .inspect_script(src.into())
+            .err()
+            .unwrap_or_else(|| panic!("{src}"));
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        assert_eq!(&src[err.range], "w=4", "{src}");
+        for allowed in ["{w?:int}", "{n:int}"] {
+            let src = src.replace("{w:int}", allowed);
+            lib.inspect_script(src.clone().into())
+                .unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        }
+    }
+}
+
+#[test]
 fn declaration_defaults_reject_statically_required_fields() {
     for src in [
         "my {x=2} = {x:1,}\nx",
