@@ -400,6 +400,16 @@ fn transfers_preserve_tags_and_arbitrary_precision_values_across_slot_reuse() {
             tag: Some(tag),
             value: Value::Num((-9).into()),
         }),
+        Slot::scalar(Value::Bit(false)),
+        Slot::scalar(Value::Bit(true)),
+        Slot::scalar(Value::float(-0.0)),
+        Slot::scalar(Value::float(0.0)),
+        Slot::scalar(Value::Float(0x7ff8_0000_0000_0042)),
+        Slot::scalar(Value::Text("別の文".into())),
+        Slot::Atom(Atom {
+            tag: Some(tag),
+            value: Value::Text("原稿".into()),
+        }),
         Slot::scalar(Value::Text("原稿".into())),
         Slot::List(lists::List::one(Value::Num(big))),
     ];

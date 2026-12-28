@@ -41,14 +41,26 @@ impl Slot {
 
     #[cfg(feature = "syntax")]
     fn copy_scalar(&mut self, value: &Value) {
-        if let Value::Num(n) = value
-            && let Self::Atom(old) = self
-            && old.tag.is_none()
-            && let Value::Num(x) = &mut old.value
-        {
-            x.clone_from(n);
-        } else {
+        // The old scalar can stay in place only if it carries no tag.
+        // Use the raw floating bits and preserve the source text allocation.
+        let Self::Atom(Atom {
+            tag: None,
+            value: old,
+        }) = self
+        else {
             *self = Self::scalar(value.clone());
+            return;
+        };
+        match (old, value) {
+            (Value::Num(x), Value::Num(y)) => x.clone_from(y),
+            (Value::Bit(x), Value::Bit(y)) => *x = *y,
+            (Value::Float(x), Value::Float(y)) => *x = *y,
+            (Value::Text(x), Value::Text(y)) => {
+                if !std::sync::Arc::ptr_eq(x, y) {
+                    x.clone_from(y);
+                }
+            }
+            (x, y) => *x = y.clone(),
         }
     }
 
