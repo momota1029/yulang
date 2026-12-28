@@ -240,6 +240,9 @@ pub struct Paragraph {
     /// by the article at page breaks.
     pub article_ink: bool,
     pub article_skip: ArticleSkip,
+    /// Outgoing skip of a theorem or proof that may span several
+    /// paragraphs. Its flexibility survives an equal incoming skip.
+    pub article_after: ArticleSkip,
     // The optional families need not be installed in one fixed order.
     article_designs: [Option<usize>; 3],
     article_title: bool,
@@ -2323,6 +2326,55 @@ mod tests {
         assert_eq!(plan(&[], &[]), [3, 3, 3]);
         assert_eq!(plan(&[7], &[(2, 30_000)]), [2, 3, 2, 2]);
         assert_eq!(plan(&[], &[(1, 30_000)]), [3, 3, 3]);
+    }
+
+    #[test]
+    fn ams_keeps_the_first_skip_on_ties_and_the_fixed_proof_skip() {
+        use ArticleSkip::*;
+        use cuts::ams::Skips;
+        // A theorem can end with body text or a display. Its postskip
+        // survives both, including before a run-in subsection.
+        let ps = [
+            (Fixed, Fixed),
+            (Minor, Theorem),
+            (Proof, Theorem),
+            (Fixed, Proof),
+        ]
+        .map(|(article_skip, article_after)| Paragraph {
+            article_skip,
+            article_after,
+            ..Paragraph::default()
+        });
+        let mut rows = [row(1, 2), row(1, 2), row(1, 2), row(1, 2)];
+        let lead = tex_pitch(13_000);
+        for (i, r) in rows.iter_mut().enumerate() {
+            r.paragraph = i;
+            r.before = [0, 7_000, 7_000, 6_000][i];
+        }
+        let glue = Skips::measure(&ps, &mut rows, n(lead as u32), lead);
+        assert_eq!(
+            rows.clone().map(|r| r.before),
+            [0, lead.div_ceil(2), lead.div_ceil(2), tex_pitch(6000)]
+        );
+        // Both theorem skips shrink by .2 baselines. Proof glue has no shrink.
+        cuts::chain(&mut rows, n(100_000), n(lead as u32), 0).unwrap();
+        let natural = rows[3].baseline + rows[3].down;
+        let previous = rows.clone().map(|r| r.baseline);
+        glue.fit(&mut rows, 0, natural - 2_000, false);
+        assert_eq!(rows[1].baseline, previous[1] - 1_000);
+        assert_eq!(rows[2].baseline, previous[2] - 2_000);
+        assert_eq!(rows[3].baseline, previous[3] - 2_000);
+
+        // With a 12.5pt pitch the stream uses a nominal 13pt.
+        // A run-in heading after a theorem inherits the longer skip.
+        rows[1].before = 7_000;
+        Skips::measure(
+            &ps,
+            &mut rows,
+            n(tex_pitch(12_500) as u32),
+            tex_pitch(10_000),
+        );
+        assert_eq!(rows[1].before, tex_pitch(12_500).div_ceil(2));
     }
 
     #[test]

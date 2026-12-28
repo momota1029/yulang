@@ -56,9 +56,16 @@ impl Skips {
         // The stream rounds to whole TeX points *before* conversion
         // to PDF units. In particular, half of 13pt is encoded as 7,
         // even though half of its PDF pitch is less than 6.5bp.
-        let nominal = (lead * 7227 + 3_600_000) / 7_200_000;
+        // Test the halfway mark on the same grid. Converting 12.5pt
+        // back from 12.453bp first would round the stream down to 12.
+        let whole = lead * 7227 / 7_200_000;
+        let nominal = whole + u64::from(lead >= tex_pitch(whole * 1000 + 500));
         let half = 1000 * nominal.div_ceil(2);
         let big = 1000 * ((7 * nominal + 5) / 10);
+        // Round half-millibp up. At 10pt a 12pt baseline is 11955
+        // units, so its half must tie a proof's 6pt (5978 units).
+        let theorem = (lead.div_ceil(2), lead / 5, lead / 5);
+        let proof = (tex_pitch(6_000), tex_pitch(6_000), 0);
         let mut sums = Vec::with_capacity(rows.len());
         let mut sum = Flex::default();
         let mut previous = None;
@@ -72,7 +79,16 @@ impl Skips {
                 // The document stream rounds paragraph gaps to points.
                 // An explicit larger skip or a front-matter gap wins and
                 // must not acquire the elasticity of a class default.
-                let (natural, plus, minus) = match p.article_skip {
+                // LaTeX's \addvspace compares just the natural lengths.
+                // If they tie it retains the *earlier* skip, including
+                // that skip's stretch and shrink. A proof always uses
+                // 6pt plus 6pt, independent of size and linespread.
+                let (outgoing, rounded) = match p.article_after {
+                    ArticleSkip::Theorem => (theorem, half),
+                    ArticleSkip::Proof => (proof, 6_000),
+                    _ => ((0, 0, 0), 0),
+                };
+                let incoming = match p.article_skip {
                     // The contents have their own heading and final
                     // \addvspace, and a zero skip between entries.
                     ArticleSkip::Contents if before == nominal * 1000 => {
@@ -89,12 +105,15 @@ impl Skips {
                     // amsart captures \linespacing when the point-size
                     // option is loaded. Later \linespread changes the
                     // baseline and theorem skips, not \section's glue.
-                    ArticleSkip::Section if before == big => (7 * class_pitch / 10, class_pitch, 0),
-                    ArticleSkip::Minor if before == half => {
-                        (class_pitch / 2, 7 * class_pitch / 10, 0)
+                    ArticleSkip::Section if before == big.max(rounded) => {
+                        (7 * class_pitch / 10, class_pitch, 0)
                     }
-                    ArticleSkip::Theorem if before == half => (lead / 2, lead / 5, lead / 5),
-                    ArticleSkip::Proof if before == half => (lead / 2, lead / 2, 0),
+                    ArticleSkip::Minor if before == half.max(rounded) => {
+                        (class_pitch.div_ceil(2), 7 * class_pitch / 10, 0)
+                    }
+                    ArticleSkip::Theorem if before == half.max(rounded) => theorem,
+                    ArticleSkip::Proof if before == 6_000.max(rounded) => proof,
+                    ArticleSkip::Fixed if before == rounded => outgoing,
                     ArticleSkip::Fixed
                         if before == half
                             && previous.is_some_and(|i| {
@@ -112,6 +131,11 @@ impl Skips {
                         (before, before, 0)
                     }
                     _ => (before, 0, 0),
+                };
+                let (natural, plus, minus) = if outgoing.0 >= incoming.0 {
+                    outgoing
+                } else {
+                    incoming
                 };
                 row.before = natural;
                 sum.plus += plus;

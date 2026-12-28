@@ -93,6 +93,7 @@ pub(super) struct Article<'a> {
     notes: usize,
     role: &'a str,
     next: &'a str,
+    after: ArticleSkip,
 }
 
 impl<'a> Article<'a> {
@@ -122,6 +123,7 @@ impl<'a> Article<'a> {
             notes: 0,
             role: "",
             next: "",
+            after: ArticleSkip::Fixed,
         }
     }
 
@@ -217,6 +219,10 @@ impl<'a> Article<'a> {
             self.left_tags = true;
         } else if name == "body" {
             self.role = "";
+        } else if name == "after-proof" {
+            self.after = ArticleSkip::Proof;
+        } else if name == "after-theorem" {
+            self.after = ArticleSkip::Theorem;
         } else {
             self.next = name;
         }
@@ -225,6 +231,7 @@ impl<'a> Article<'a> {
     pub fn start(&mut self, index: usize, p: &mut Paragraph) {
         let first_work = self.role == "references";
         self.role = std::mem::take(&mut self.next);
+        p.article_after = std::mem::take(&mut self.after);
         p.article_fonts(self.optical, self.role == "title");
         if let Some(label) = self.role.strip_prefix("work ") {
             p.block.align = Alignment::Justify;

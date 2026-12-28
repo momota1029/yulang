@@ -62,6 +62,7 @@ fn penalty(rows: &[Row], ps: &[Paragraph], first: usize, end: usize, ams: bool) 
         | ArticleSkip::TocEntry => -300,
         ArticleSkip::Theorem | ArticleSkip::Proof => -51,
         _ if p.heading.is_some() => -300,
+        _ if matches!(p.article_after, ArticleSkip::Theorem | ArticleSkip::Proof) => -51,
         _ => 0,
     })
 }
