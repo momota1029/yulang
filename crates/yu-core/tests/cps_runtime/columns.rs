@@ -551,3 +551,19 @@ run 521: (0..<522).map: \i -> i+17"#,
     );
     assert_eq!(t.reduced, 521);
 }
+
+#[test]
+fn reverse_selections_group_either_branch_and_preserve_the_initial_list() {
+    let t = check(
+        r#"my collect (xs:list float) =
+    my first a i = if i<5: a+[xs[520-i]] else: a
+    my last_ a i = if not (i<5): a else: a+[xs[520-i]]
+    my initial = (0..<1).map: \i -> xs[520-i]
+    say: (0..<521).fold [] first
+    say: (1..<521).fold initial last_
+    say initial
+collect: (0..<521).map: \i -> 0.5*i"#,
+        "[260.0, 259.5, 259.0, 258.5, 258.0]\n[260.0, 259.5, 259.0, 258.5, 258.0]\n[260.0]\n",
+    );
+    assert_eq!(t.reduced, 521 + 520);
+}
