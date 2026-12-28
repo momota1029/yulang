@@ -1843,6 +1843,10 @@ fn a_fixed_append_checks_structural_operands_before_the_function_is_called() {
         "our add (x:list {x:(int,int)}) (y:list {x:list int}) = x+y\n7",
         "my x:list (list int) = [[3]]\nmy y:list (int,int) = [(1,2)]\nour add() = x+y\n7",
         "my join x y = x+y\nour add (x:list {x:int}) (y:list (int,int)) = join x y\n7",
+        "our add (x:list (opt (int,int))) (y:list (opt (int,int,int))) = x+y\n7",
+        "our add (x:list (opt (int,int))) = [just (3,4,5)]+x\n7",
+        "my join x y=x+y\nour add (x:list (opt (int,int))) (y:list (opt (int,int,int)))=join x y\n7",
+        "my want (x:list (opt (int,int)))=0\nour bad()=want ([just (1,2)]+[just (3,4,5)])\n7",
     ] {
         assert_eq!(
             compile(bad).err().expect(bad).cause,
@@ -1853,6 +1857,11 @@ fn a_fixed_append_checks_structural_operands_before_the_function_is_called() {
 
     let valid = "my join x y = x+y\nour add (x:array {a:int}) (y:list {a:int}) = join x y\nadd [{a:1,}] [{a:2,}]";
     assert_eq!(run(valid).0, ["[{a: 1}, {a: 2}]"]);
+    let valid = "our add (x:list (opt (int,int))) = x+[just (3,4)]\nadd [nil,just (1,2)]";
+    assert_eq!(
+        run(valid).0,
+        ["[opt::nil, opt::just (1, 2), opt::just (3, 4)]"]
+    );
 }
 
 #[test]

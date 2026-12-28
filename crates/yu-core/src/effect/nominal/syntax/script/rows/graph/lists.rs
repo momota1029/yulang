@@ -807,6 +807,10 @@ impl Graph {
             }
             if let Some(&child) = self.lists.get(&item) {
                 todo.push(child);
+            } else if let Some((head, child)) = self.variants.get(&item)
+                && self.option_head(head)
+            {
+                todo.push(*child);
             }
         }
         false
@@ -843,6 +847,10 @@ impl Graph {
             Some(())
         } else if let Some(&item) = self.lists.get(&id) {
             self.pinned_item(item, depth + 1, left, scalar)
+        } else if let Some((head, item)) = self.variants.get(&id)
+            && self.option_head(head)
+        {
+            self.pinned_item(*item, depth + 1, left, scalar)
         } else {
             let fields = self.products.get(&id)?;
             // Common fields alone do not close a row. In particular,

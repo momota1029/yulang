@@ -899,13 +899,14 @@ impl Graph {
                     connect(b, a);
                 }
             }
-            // Projected structs carry an argument product; references
-            // carry an arrow with the same center in both positions.
-            // Diagnose child constraints only at a directed use of that head.
+            // A projected struct carries an argument product, a reference
+            // carries an arrow and an option carries its possible value.
+            // Diagnose children only at a directed use of that same head.
             if self.enum_sites.get(&i) == Some(&false)
                 && let (Some((lower, args)), Some((upper, expected))) =
                     (self.variants.get(&origin), self.variants.get(&i))
-                && matches!(lower.owner, Nominal::Projected(_) | Nominal::Reference)
+                && (matches!(lower.owner, Nominal::Projected(_) | Nominal::Reference)
+                    || self.option_head(lower))
                 && lower.owner == upper.owner
             {
                 connect(*args, *expected);
