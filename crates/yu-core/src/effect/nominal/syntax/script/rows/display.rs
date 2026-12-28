@@ -87,8 +87,10 @@ impl Scheme {
                     }
                 }
             }
-            if let Some(ItemBound::Sequence(view)) = &demand.upper {
-                names.observe(view);
+            if let Some(ItemBound::Views(views)) = &demand.upper {
+                for view in views {
+                    names.observe(view);
+                }
             }
             if let Some(ItemBound::Nominal(h)) = &demand.upper {
                 names.nominals.insert(demand.item, h.name.clone());
@@ -221,17 +223,8 @@ impl fmt::Display for Scheme {
             } else {
                 write!(f, "{receiver}: Fold(item = ")?;
             }
-            let upper = match demand.upper {
-                Some(ItemBound::Scalar(b)) => Some(b),
-                _ => None,
-            };
-            let variable = Ty::Input(demand.item, upper);
-            let value = match &demand.upper {
-                Some(ItemBound::Sequence(view)) => view.as_ref(),
-                _ => &variable,
-            };
             if has_value {
-                f.write_str(&names.ty(value))?;
+                f.write_str(&names.associated(demand))?;
             }
             if let Some(key) = &demand.key
                 && let Some(role) = &key.declaration
@@ -250,7 +243,7 @@ impl fmt::Display for Scheme {
                 && let Some(p) = &role.projection
                 && projected.insert((p, demand.item))
             {
-                let result = names.ty(value);
+                let result = names.associated(demand);
                 write!(f, ", {receiver}: {}({} = {result})", p.parent, p.field)?;
             }
         }
@@ -698,6 +691,21 @@ impl Names {
                 }
             })
             .collect()
+    }
+
+    fn associated(&mut self, demand: &Element) -> String {
+        let upper = match &demand.upper {
+            Some(ItemBound::Scalar(b)) => Some(*b),
+            Some(ItemBound::Views(views)) => {
+                if let [only] = views.as_slice() {
+                    return self.ty(only);
+                }
+                let parts = views.iter().map(|view| self.ty(view)).collect::<Vec<_>>();
+                return format!("({})", parts.join(" & "));
+            }
+            _ => None,
+        };
+        self.ty(&Ty::Input(demand.item, upper))
     }
 
     fn ty(&mut self, t: &Ty) -> String {

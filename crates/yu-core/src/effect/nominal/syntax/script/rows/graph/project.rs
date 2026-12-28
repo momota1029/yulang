@@ -643,7 +643,9 @@ impl Boundary {
         }
         let requests = || (0..len).map(|i| &g.elements[keep.map_or(i, |indices| indices[i])]);
         for &(_, _, item) in requests() {
-            if g.indexed_inputs.contains_key(&item) {
+            if g.indexed_inputs.contains_key(&item)
+                || g.products.contains_key(&item) && g.required.contains_key(&item)
+            {
                 // An unresolved Index or Fold can supply a whole row.
                 // Keep its relation to the indexed receiver in the
                 // signature until the caller supplies the actual source.
@@ -740,8 +742,10 @@ impl Boundary {
                 item,
                 upper: if g.leaf(item) {
                     g.ports[item].upper.map(ItemBound::Scalar)
-                } else if self.indexed.contains(&item) {
-                    Some(ItemBound::Sequence(Arc::new(self.read(g, item, false))))
+                } else if self.indexed.contains(&item) || g.products.contains_key(&item) {
+                    Some(ItemBound::Views(smallvec::smallvec![Arc::new(
+                        self.read(g, item, false)
+                    )]))
                 } else {
                     let (head, _) = g.variants.get(&item)?;
                     if key.is_none()

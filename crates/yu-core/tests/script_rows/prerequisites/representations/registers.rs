@@ -312,6 +312,40 @@ my names=[\"keys\",\"tines\"]
 }
 
 #[test]
+fn a_shared_index_keeps_all_field_demands_on_one_item() {
+    let src = format!(
+        "use std::list::*
+{INPUT}
+impl Input int {{our x.src=8}}
+my f x=x.src
+our pick ys i=(f ys[i].a,ys[i].b)
+my xs=[{{a:\"k\",b:42}}]
+(pick xs 0, pick [{{a:1,b:true,c:2}}] 0)"
+    );
+    check(
+        &src,
+        &[(
+            "pick",
+            "'a -> 'b -> (int, 'c) where 'd: Input, 'a: Index('b, value = ({a: 'd} & {b: 'c}))",
+        )],
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["((7, 42), (8, true))"]
+    );
+    for row in ["a:1,", "b:true,", "a:false,b:1"] {
+        let bad = src.replace("a:1,b:true,c:2", row);
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(bad.clone().into())
+                .is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn a_reopened_keyed_method_selects_on_its_argument() {
     let src = "role Pick 'a 'k:
     type v

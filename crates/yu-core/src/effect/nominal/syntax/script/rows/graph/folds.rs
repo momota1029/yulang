@@ -265,6 +265,7 @@ pub(super) fn group(
                 (None, b) => upper = Some(b.clone()),
                 (Some(ItemBound::Scalar(a)), ItemBound::Scalar(b)) => *a = a.meet(*b),
                 (Some(ItemBound::Nominal(a)), ItemBound::Nominal(b)) if a.owner == b.owner => (),
+                (Some(ItemBound::Views(a)), ItemBound::Views(b)) => a.extend(b.iter().cloned()),
                 _ => return None,
             }
         }

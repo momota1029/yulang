@@ -308,7 +308,9 @@ struct Element {
 enum ItemBound {
     Scalar(Bound),
     Nominal(Box<Head>),
-    Sequence(Arc<Ty>),
+    // Structural demands on one associated output form an
+    // intersection, even when each occurrence observes different fields.
+    Views(smallvec::SmallVec<[Arc<Ty>; 1]>),
 }
 
 #[derive(Debug, Default)]
@@ -1047,9 +1049,11 @@ impl Scheme {
             let element = instance.value(g, demand.item);
             match &demand.upper {
                 Some(ItemBound::Scalar(b)) => g.require(element, *b),
-                Some(ItemBound::Sequence(view)) => {
-                    let required = instance.open(g, view, false);
-                    g.flow(element, required);
+                Some(ItemBound::Views(views)) => {
+                    for view in views {
+                        let required = instance.open(g, view, false);
+                        g.flow(element, required);
+                    }
                 }
                 Some(ItemBound::Nominal(head)) => {
                     let args = g.port();
