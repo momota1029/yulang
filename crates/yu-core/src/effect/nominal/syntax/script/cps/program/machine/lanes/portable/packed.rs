@@ -56,10 +56,12 @@ pub(super) fn run(
     }
     total(code)?;
     if code.fold {
-        let (op, reverse, scans::Input::Direct(x)) = code.update(0, code.outputs[0])? else {
-            return None;
+        let result = code.outputs[0];
+        acc[0] = if let Some((op, reverse, scans::Input::Direct(x))) = code.update(0, result) {
+            term(code, grid, x)?.run(op, reverse, acc[0])?
+        } else {
+            successive(code, grid, result, acc[0])?
         };
-        acc[0] = term(code, grid, x)?.run(op, reverse, acc[0])?;
         return Some(acc);
     }
     let Expr::Binary(op, x, y) = code.nodes[code.outputs[0] as usize].op else {
@@ -85,6 +87,29 @@ pub(super) fn run(
         _ => return None,
     }
     Some(acc)
+}
+
+// A row can update the seed twice. Keep both source operand
+// orders, even when the new running value is on the right.
+fn successive(code: &Kernel, grid: &Grid, out: Slot, seed: i64) -> Option<i64> {
+    let Expr::Binary(op, x, y) = code.nodes[out as usize].op else {
+        return None;
+    };
+    let (mid, last, reverse) = if code.nodes[x as usize].uses.seed {
+        (x, y, false)
+    } else {
+        (y, x, true)
+    };
+    let (inner, flip, scans::Input::Direct(first)) = code.update(0, mid)? else {
+        return None;
+    };
+    ordered::Real::Updates {
+        inner,
+        flip,
+        first: column(code, grid, first)?,
+        last: column(code, grid, last)?,
+    }
+    .run(op, reverse, seed)
 }
 
 enum Input<'a> {

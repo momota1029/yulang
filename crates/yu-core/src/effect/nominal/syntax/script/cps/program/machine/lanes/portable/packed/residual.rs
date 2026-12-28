@@ -77,7 +77,7 @@ fn add<const COMPENSATE: bool>(
                 _ => return None,
             }
         }
-        ordered::Real::History { .. } => return None,
+        ordered::Real::History { .. } | ordered::Real::Updates { .. } => return None,
     })
 }
 

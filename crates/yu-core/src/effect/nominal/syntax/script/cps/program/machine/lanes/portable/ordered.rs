@@ -12,6 +12,12 @@ pub(super) enum Real<'a> {
         left: &'a [i64],
         right: &'a [i64],
     },
+    Updates {
+        inner: Arithmetic,
+        flip: bool,
+        first: &'a [i64],
+        last: &'a [i64],
+    },
     History {
         old: &'a mut [i64],
         data: &'a mut [i64],
@@ -51,6 +57,28 @@ impl Real<'_> {
                     Sub => pairs.fold(a, |s, (x, y)| op(s, x - y)),
                     Mul => pairs.fold(a, |s, (x, y)| op(s, x * y)),
                     Div => pairs.fold(a, |s, (x, y)| op(s, x / y)),
+                    _ => unreachable!("a comparison returns a bit"),
+                })
+            }
+            Self::Updates {
+                inner,
+                flip,
+                first,
+                last,
+            } => {
+                // OrderedRows.pair and exposed. Round the first
+                // operation before using its result in the second.
+                let pairs = first.iter().zip(last).map(|(&x, &y)| (real(x), real(y)));
+                use Arithmetic::*;
+                word(match (inner, flip) {
+                    (Add, false) => pairs.fold(a, |s, (x, y)| op(s + x, y)),
+                    (Sub, false) => pairs.fold(a, |s, (x, y)| op(s - x, y)),
+                    (Mul, false) => pairs.fold(a, |s, (x, y)| op(s * x, y)),
+                    (Div, false) => pairs.fold(a, |s, (x, y)| op(s / x, y)),
+                    (Add, true) => pairs.fold(a, |s, (x, y)| op(x + s, y)),
+                    (Sub, true) => pairs.fold(a, |s, (x, y)| op(x - s, y)),
+                    (Mul, true) => pairs.fold(a, |s, (x, y)| op(x * s, y)),
+                    (Div, true) => pairs.fold(a, |s, (x, y)| op(x / s, y)),
                     _ => unreachable!("a comparison returns a bit"),
                 })
             }
