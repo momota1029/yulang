@@ -96,6 +96,9 @@ pub(crate) enum RowShape {
     List(Rc<RowShape>),
     // The same offsets as a list, but the length is the tag (0 or 1).
     Opt(Rc<RowShape>),
+    // Only in a record. Absent fields own no payload and are omitted
+    // from rendering, including the separator before the next key.
+    OptionalField(Rc<RowShape>),
 }
 
 impl RowShape {
@@ -105,7 +108,7 @@ impl RowShape {
             Self::Bytes | Self::Path => 2,
             Self::Tuple(xs) => xs.iter().map(Self::width).sum(),
             Self::Record(_, xs) => xs.iter().map(|(_, x)| x.width()).sum(),
-            Self::List(inner) | Self::Opt(inner) => 1 + inner.width(),
+            Self::List(inner) | Self::Opt(inner) | Self::OptionalField(inner) => 1 + inner.width(),
         }
     }
 
@@ -114,7 +117,9 @@ impl RowShape {
             Self::Leaf | Self::Unit | Self::Char => true,
             Self::Tuple(xs) => xs.iter().all(Self::flat),
             Self::Record(_, xs) => xs.iter().all(|(_, x)| x.flat()),
-            Self::List(_) | Self::Opt(_) | Self::Bytes | Self::Path => false,
+            Self::List(_) | Self::Opt(_) | Self::OptionalField(_) | Self::Bytes | Self::Path => {
+                false
+            }
         }
     }
 
@@ -124,7 +129,7 @@ impl RowShape {
             Self::Path => mode != Rendering::Display,
             Self::Leaf | Self::Unit => true,
             Self::List(item) => item.renderable(mode),
-            Self::Opt(item) => item.renderable(mode.argument()),
+            Self::Opt(item) | Self::OptionalField(item) => item.renderable(mode.argument()),
             Self::Tuple(items) => items.iter().all(|x| x.renderable(mode)),
             Self::Record(_, fields) => fields.iter().all(|(_, x)| x.renderable(mode)),
         }
@@ -141,7 +146,7 @@ impl RowShape {
     ) -> Option<bool> {
         let mut row = columns;
         match self {
-            Self::Bytes | Self::Char => None,
+            Self::Bytes | Self::Char | Self::OptionalField(_) => None,
             Self::Path => {
                 let (lengths, items) = row.split_first_mut()?;
                 let size = lengths.next()?;
@@ -223,12 +228,29 @@ impl RowShape {
                 } else {
                     out.push('{');
                 }
-                for (i, (key, x)) in fields.iter().enumerate() {
-                    if i > 0 {
+                let mut first = true;
+                for (key, x) in fields.iter() {
+                    let (field, rest) = row.split_at_mut_checked(x.width())?;
+                    row = rest;
+                    let (x, field) = if let Self::OptionalField(child) = x {
+                        let (presence, values) = field.split_first_mut()?;
+                        let count = presence.next()?;
+                        let Value::Num(n) = count.as_ref() else {
+                            return None;
+                        };
+                        match usize::try_from(n).ok()? {
+                            0 => continue,
+                            1 => (child.as_ref(), values),
+                            _ => return None,
+                        }
+                    } else {
+                        (x, field)
+                    };
+                    if !first {
                         out.push_str(", ");
                     }
+                    first = false;
                     write!(out, "{key}: ").ok()?;
-                    let (field, rest) = row.split_at_mut_checked(x.width())?;
                     // Anonymous fields use the quoted argument form,
                     // even when the surrounding list uses Display.
                     x.show(
@@ -240,7 +262,6 @@ impl RowShape {
                             mode
                         },
                     )?;
-                    row = rest;
                 }
                 out.push_str(if owner.is_some() { " }" } else { "}" });
                 Some(owner.is_some())
@@ -313,6 +334,12 @@ pub(crate) enum Op {
     Append(usize, usize),
     Concat(Vec<usize>),
     Lengths(Vec<usize>),
+    // Viewing a homogeneous record column at an optional-field
+    // annotation gives one zero or one per row of its parent.
+    FieldPresence {
+        source: usize,
+        present: bool,
+    },
     Select {
         test: usize,
         yes: usize,
@@ -462,6 +489,7 @@ impl Instruction {
             Op::Append(a, b) => feeds(*a, true) && feeds(*b, true),
             Op::Concat(ids) => ids.iter().all(|&i| feeds(i, true)),
             Op::Lengths(ids) => fits(int) && ids.iter().copied().all(sequence),
+            Op::FieldPresence { source, .. } => fits(int) && sequence(*source),
             Op::Select { test, yes, no } => {
                 input(*test, Union::atom(Base::Bool)) && feeds(*yes, true) && feeds(*no, true)
             }
@@ -713,6 +741,12 @@ impl Instruction {
                 }))
             }
             Op::Length(xs) => Slot::scalar(Value::Num(BigInt::from(list(*xs)?.len()))),
+            Op::FieldPresence { source, present } => {
+                Slot::List(List::leaf(vec![
+                    Value::Num(BigInt::from(u8::from(*present)));
+                    list(*source)?.len()
+                ]))
+            }
             Op::Lengths(ids) => Slot::List(List::leaf(
                 ids.iter()
                     .map(|&i| Some(Value::Num(BigInt::from(list(i)?.len()))))

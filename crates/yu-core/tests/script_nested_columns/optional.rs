@@ -8,6 +8,77 @@ fn output(src: &str) -> String {
 }
 
 #[test]
+fn optional_record_fields_survive_updates_without_shifting_other_rows() {
+    let src = r#"my $xs:array {k:int,v?:list int}=[{k:1,}, {k:2,v:[]}, {k:3,v:[4,5]}]
+my old = $xs
+&xs[0]={k:5,v:[8]}
+&xs[2]={k:4,}
+say (old,$xs)
+say ($xs[1],$xs[0],$xs[2])"#;
+    assert_eq!(
+        output(src),
+        "([{k: 1}, {k: 2, v: []}, {k: 3, v: [4, 5]}], [{k: 5, v: [8]}, {k: 2, v: []}, {k: 4}])\n\
+         ({k: 2, v: []}, {k: 5, v: [8]}, {k: 4})\n"
+    );
+}
+
+#[test]
+fn replacement_rows_can_all_have_a_field_or_all_omit_it() {
+    let src = r#"my $xs:list {x?:int}=[{}]
+&xs=[{x:7,}]
+say $xs
+&xs=[{}, {x:9,}]
+say $xs
+&xs=[{}]
+say $xs"#;
+    assert_eq!(output(src), "[{x: 7}]\n[{}, {x: 9}]\n[{}]\n");
+}
+
+#[test]
+fn optional_field_checks_keep_types_and_require_an_exhaustive_match() {
+    use yu_core::effect::nominal::syntax::Cause;
+    use yu_core::recursive::branch::Error;
+    let lib = Prelude::standard().unwrap();
+    for (src, expected) in [
+        (
+            "my xs:list {x?:int}=[{},{x:true,}]",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "my $xs:list {x?:int}=[{}]\n&xs[0]={x:true,}",
+            Cause::InconsistentTypes,
+        ),
+        (
+            "my xs:list {x?:int}=[{x:3,}]\nxs[0].x",
+            Cause::Branch(Error::Inconsistent),
+        ),
+        (
+            "my xs:list {x?:int}=[{x:3,}]\ncase xs: [] -> 0, [{x},..] -> x",
+            Cause::NonExhaustiveCase,
+        ),
+        (
+            "my xs:list {x:int}=[{x:3,}]\ncase xs[0]: {x=4} -> x",
+            Cause::InconsistentTypes,
+        ),
+    ] {
+        let issue = lib.compile_script(src.into()).err().expect(src);
+        assert_eq!(issue.cause, expected, "{src}: {issue:?}");
+    }
+    for src in [
+        "my xs:list {x?:int}=[{}]\ncase xs[1]: {x=1} -> x",
+        "my $xs:array {x?:int}=[{}]\n&xs[1]={x:4,}",
+    ] {
+        assert!(
+            matches!(
+                compile(src).run(&mut Vec::new(), 64),
+                Err(RunError::Abort(_))
+            ),
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn map_and_fold_keep_missing_numeric_fields_in_their_original_rows() {
     let src = r#"my text = ["","0","-2","1.5","","100"]
 my data = text.map: \s -> s.to_int

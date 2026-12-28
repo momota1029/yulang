@@ -62,12 +62,20 @@ pub(in super::super) fn shape(driver: &Driver<'_>, value: &Data, site: &Node) ->
         }
         Data::Record(None, fields) if !fields.is_empty() => {
             // The written order is not part of a structural type. A
-            // partial field (Optional) has no column of ordinary values.
+            // projected optional field keeps its zero-or-one layout.
             let mut keys: Vec<_> = fields.keys().collect();
             keys.sort_unstable();
             let columns = keys
                 .into_iter()
-                .map(|k| Some((k.clone(), shape(driver, &fields[k], site)?)))
+                .map(|k| {
+                    let layout = match &fields[k] {
+                        Data::Optional(pair) => {
+                            RowShape::OptionalField(Rc::new(shape(driver, &pair.1, site)?))
+                        }
+                        value => shape(driver, value, site)?,
+                    };
+                    Some((k.clone(), layout))
+                })
                 .collect::<Option<_>>()?;
             Some(RowShape::Record(None, columns))
         }
@@ -127,16 +135,14 @@ fn visit(tree: &RowShape, value: &Data, f: &mut impl FnMut(Data)) -> Option<()> 
                 visit(field, items.get(key)?, f)?;
             }
         }
-        (RowShape::List(child) | RowShape::Opt(child), Data::Columns(cols))
-            if child.as_ref() == &cols.shape =>
-        {
-            f(value.clone())
-        }
-        (RowShape::List(child) | RowShape::Opt(child), Data::Sequence(_))
-            if **child == RowShape::Leaf =>
-        {
-            f(value.clone())
-        }
+        (
+            RowShape::List(child) | RowShape::Opt(child) | RowShape::OptionalField(child),
+            Data::Columns(cols),
+        ) if child.as_ref() == &cols.shape => f(value.clone()),
+        (
+            RowShape::List(child) | RowShape::Opt(child) | RowShape::OptionalField(child),
+            Data::Sequence(_),
+        ) if **child == RowShape::Leaf => f(value.clone()),
         _ => return None,
     }
     Some(())
@@ -165,12 +171,18 @@ fn visit_slots(
                 visit_slots(field, slots, path, f);
             }
         }
-        RowShape::Bytes | RowShape::Path | RowShape::List(_) | RowShape::Opt(_) => {
+        RowShape::Bytes
+        | RowShape::Path
+        | RowShape::List(_)
+        | RowShape::Opt(_)
+        | RowShape::OptionalField(_) => {
             let lengths = slots.next().expect("one length per list");
             f(path, lengths);
             path.push(lengths);
             let inner = match tree {
-                RowShape::List(inner) | RowShape::Opt(inner) => inner.as_ref(),
+                RowShape::List(inner) | RowShape::Opt(inner) | RowShape::OptionalField(inner) => {
+                    inner.as_ref()
+                }
                 _ => &RowShape::Leaf,
             };
             visit_slots(inner, slots, path, f);
@@ -243,12 +255,16 @@ impl Columns {
             }
             return Ok(());
         }
-        let mut replacement = d
-            .pack_columns(&mut [row.clone()], site)?
-            .ok_or_else(|| mismatch(site))?;
-        replacement
-            .complete(d, &self.shape)
-            .ok_or_else(|| mismatch(site))?;
+        let replacement = if has_optional_field(&self.shape) {
+            d.pack_as(&self.shape, &mut [row.clone()], site)?
+        } else {
+            let mut cols = d
+                .pack_columns(&mut [row.clone()], site)?
+                .ok_or_else(|| mismatch(site))?;
+            cols.complete(d, &self.shape)
+                .ok_or_else(|| mismatch(site))?;
+            cols
+        };
         let index = d.slot(index);
         let result = self.projected(|path, source, i| {
             project(
@@ -322,7 +338,7 @@ impl Columns {
                         effects::bytes(source)
                     }
                 }
-                RowShape::List(inner) | RowShape::Opt(inner) => {
+                RowShape::List(inner) | RowShape::Opt(inner) | RowShape::OptionalField(inner) => {
                     let mut path = LengthPath::from_slice(&[slot(slots)]);
                     let window = RowWindow::Item(key);
                     let segment = if **inner == RowShape::Leaf {
@@ -340,6 +356,9 @@ impl Columns {
                     if matches!(tree, RowShape::Opt(_)) {
                         return optional::decode(driver, segment, site);
                     }
+                    if matches!(tree, RowShape::OptionalField(_)) {
+                        return optional::decode_field(driver, segment, site);
+                    }
                     segment
                 }
             })
@@ -355,6 +374,32 @@ impl Columns {
     }
 }
 
+// Transpose after evaluating all expressions exactly once.
+fn transpose(tree: &RowShape, values: &[Data]) -> Option<Vec<Vec<Data>>> {
+    let mut columns = Vec::new();
+    for value in values {
+        let mut i = 0;
+        visit(tree, value, &mut |v| {
+            if i == columns.len() {
+                columns.push(Vec::with_capacity(values.len()));
+            }
+            columns[i].push(v);
+            i += 1;
+        })?;
+    }
+    Some(columns)
+}
+
+pub(in super::super) fn has_optional_field(tree: &RowShape) -> bool {
+    match tree {
+        RowShape::OptionalField(_) => true,
+        RowShape::Tuple(fields) => fields.iter().any(has_optional_field),
+        RowShape::Record(_, fields) => fields.iter().any(|(_, x)| has_optional_field(x)),
+        RowShape::List(x) | RowShape::Opt(x) => has_optional_field(x),
+        _ => false,
+    }
+}
+
 impl Driver<'_> {
     pub(in super::super) fn pack_columns(
         &mut self,
@@ -366,21 +411,6 @@ impl Driver<'_> {
         };
         if tree == RowShape::Leaf {
             return Ok(None);
-        }
-        // Transpose after evaluating all expressions exactly once.
-        fn transpose(tree: &RowShape, values: &[Data]) -> Option<Vec<Vec<Data>>> {
-            let mut columns = Vec::new();
-            for value in values {
-                let mut i = 0;
-                visit(tree, value, &mut |v| {
-                    if i == columns.len() {
-                        columns.push(Vec::with_capacity(values.len()));
-                    }
-                    columns[i].push(v);
-                    i += 1;
-                })?;
-            }
-            Some(columns)
         }
         let (tree, columns) = if let Some(cols) = transpose(&tree, values) {
             (tree, cols)
@@ -399,6 +429,37 @@ impl Driver<'_> {
             let columns = transpose(&tree, values).ok_or_else(|| mismatch(site))?;
             (tree, columns)
         };
+        self.store_columns(tree, columns, site).map(Some)
+    }
+
+    // A declared record may supply the layout of values whose keys
+    // differ. Pack each item against that layout before transposition.
+    pub(in super::super) fn pack_as(
+        &mut self,
+        tree: &RowShape,
+        values: &mut [Data],
+        site: &Node,
+    ) -> Check<Columns> {
+        if values.is_empty() {
+            let Data::Columns(cols) = self.empty_columns(tree.clone()) else {
+                unreachable!()
+            };
+            return Ok(cols);
+        }
+        for value in values.iter_mut() {
+            empty::complete_row(self, tree, value).ok_or_else(|| mismatch(site))?;
+            optional::encode(self, tree, value, site)?;
+        }
+        let columns = transpose(tree, values).ok_or_else(|| mismatch(site))?;
+        self.store_columns(tree.clone(), columns, site)
+    }
+
+    fn store_columns(
+        &mut self,
+        tree: RowShape,
+        columns: Vec<Vec<Data>>,
+        site: &Node,
+    ) -> Check<Columns> {
         let mut slots = Vec::with_capacity(tree.width());
         for column in columns {
             if !matches!(column.first(), Some(Data::Sequence(_) | Data::Columns(_))) {
@@ -433,10 +494,10 @@ impl Driver<'_> {
                 });
             }
         }
-        Ok(Some(Columns {
+        Ok(Columns {
             shape: tree,
             slots: slots.into(),
-        }))
+        })
     }
 
     fn concat_column(&mut self, sources: Vec<usize>) -> usize {
@@ -519,6 +580,12 @@ impl Driver<'_> {
             && mode.accepts(self, i)
         {
             value = self.empty_columns(shape.clone());
+        }
+        if let Data::List(xs) = &value
+            && xs.owner().is_none()
+            && has_optional_field(&shape)
+        {
+            value = Data::Columns(self.pack_as(&shape, &mut xs.to_vec(), site)?);
         }
         let Data::Columns(mut cols) = value else {
             return Err(mismatch(site));
@@ -737,11 +804,8 @@ fn anonymous_shape(
             return Err(unsupported(&field));
         }
         let (name, optional) = product::field_name(&field)?;
-        if optional {
-            return Err(unsupported(&field));
-        }
         if by_name
-            .insert(name.clone(), one(&field, K::TypeExpression)?)
+            .insert(name.clone(), (one(&field, K::TypeExpression)?, optional))
             .is_some()
         {
             return Err(error(&field, Cause::Duplicate(name)));
@@ -754,7 +818,7 @@ fn anonymous_shape(
     let items = by_name
         .into_iter()
         .enumerate()
-        .map(|(i, (key, ty))| {
+        .map(|(i, (key, (ty, optional)))| {
             let actual = match given {
                 Some(RowShape::Record(None, items)) => {
                     // Hidden fields can precede a requested one. Match
@@ -772,7 +836,17 @@ fn anonymous_shape(
                 }
                 _ => None,
             };
-            Ok((key, annotation(d, &ty, fields, seen, actual)?))
+            if optional {
+                fields.push(None);
+                let inner = match actual {
+                    Some(RowShape::OptionalField(child)) => Some(child.as_ref()),
+                    value => value,
+                };
+                let payload = annotation(d, &ty, fields, seen, inner)?;
+                Ok((key, RowShape::OptionalField(Rc::new(payload))))
+            } else {
+                Ok((key, annotation(d, &ty, fields, seen, actual)?))
+            }
         })
         .collect::<Check<_>>()?;
     Ok(RowShape::Record(None, items))

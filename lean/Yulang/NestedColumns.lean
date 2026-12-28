@@ -148,6 +148,34 @@ theorem optional_replace (xs ys : List (Option α)) (x y : Option α) :
   rw [e]
   simp [optionalRows]
 
+-- §4.3, §3b.3. An optional record field uses the same zero-or-one
+-- storage internally. The key stays part of the record layout.
+-- Inserting or deleting it changes both the presence column and the
+-- child window. A read uses the NEW lengths and returns absence or the
+-- new field, even when its payload is itself an empty list.
+theorem optional_field_update (xs ys : List (Option α)) (old new : Option α) :
+    let rows := optionalRows xs ++ [old.toList] ++ optionalRows ys
+    let first := descend (sizes rows) xs.length 1
+    let payloads := splice first.1 first.2 new.toList rows.flatten
+    let lengths := splice xs.length 1 [new.toList.length] (sizes rows)
+    let next := descend lengths xs.length 1
+    (window next.1 next.2 payloads).head? = new := by
+  have mask (a b : List Nat) (m n : Nat) :
+      splice a.length 1 [n] (a ++ [m] ++ b) = a ++ [n] ++ b := by
+    have endpos : a.length + 1 = (a ++ [m]).length := by simp
+    unfold splice
+    rw [endpos, List.drop_left, List.append_assoc a [m], List.take_left]
+  have change :
+      splice xs.length 1 [new.toList.length]
+          (sizes (optionalRows xs ++ [old.toList] ++ optionalRows ys)) =
+        sizes (optionalRows xs ++ [new.toList] ++ optionalRows ys) := by
+    simpa [sizes, optionalRows] using mask (sizes (optionalRows xs)) (sizes (optionalRows ys))
+      old.toList.length new.toList.length
+  have payload := optional_replace xs ys old new
+  dsimp only at payload ⊢
+  rw [change, payload]
+  simpa [optionalRows] using optional_read xs ys new
+
 -- A structural item may first determine the representation of the
 -- accumulator in the callback. Specializing the first call consumes
 -- exactly one item, including for a monadic step with visible effects.

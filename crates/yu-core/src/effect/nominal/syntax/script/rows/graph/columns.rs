@@ -547,10 +547,7 @@ fn projected_value(
             RowShape::Tuple(rows)
         }
         Ty::Product(fields, layout)
-            if !fields.is_empty()
-                && !layout.open
-                && layout.optional.is_empty()
-                && layout.spread.is_none() =>
+            if !fields.is_empty() && !layout.open && layout.spread.is_none() =>
         {
             let rows = fields
                 .iter()
@@ -558,10 +555,11 @@ fn projected_value(
                     let product::Field::Name(name) = key else {
                         return None;
                     };
-                    Some((
-                        name.clone(),
-                        projected_value(d, ty, depth + 1, left, allow_leaf)?,
-                    ))
+                    let mut field = projected_value(d, ty, depth + 1, left, allow_leaf)?;
+                    if layout.optional.contains(key) {
+                        field = RowShape::OptionalField(Rc::new(field));
+                    }
+                    Some((name.clone(), field))
                 })
                 .collect::<Option<_>>()?;
             RowShape::Record(None, rows)

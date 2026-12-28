@@ -32,6 +32,7 @@ pub(super) fn combine(left: &RowShape, right: &RowShape) -> Option<RowShape> {
         (Char, Char) => Char,
         (List(a), List(b)) => List(Rc::new(combine(a, b)?)),
         (Opt(a), Opt(b)) => Opt(Rc::new(combine(a, b)?)),
+        (OptionalField(a), OptionalField(b)) => OptionalField(Rc::new(combine(a, b)?)),
         (Tuple(a), Tuple(b)) if a.len() == b.len() => Tuple(
             a.iter()
                 .zip(b.iter())
@@ -57,7 +58,7 @@ fn expand(
     mode: Completion,
     source: &RowShape,
     target: &RowShape,
-    slots: &mut impl Iterator<Item = usize>,
+    slots: &mut (impl Iterator<Item = usize> + Clone),
     out: &mut Vec<usize>,
 ) -> Option<()> {
     use RowShape::*;
@@ -69,7 +70,7 @@ fn expand(
                 (0..target.width()).map(|_| d.emit_list(ListOp::Pack(Vec::new()), center(&[]))),
             );
         }
-        (List(x), List(y)) | (Opt(x), Opt(y)) => {
+        (List(x), List(y)) | (Opt(x), Opt(y)) | (OptionalField(x), OptionalField(y)) => {
             out.push(slots.next()?);
             expand(d, mode, x, y, slots, out)?;
         }
@@ -78,26 +79,49 @@ fn expand(
                 expand(d, mode, x, y, slots, out)?;
             }
         }
-        // §4.3. A written anonymous record can hide fields of the
-        // supplied value. The source solver checks invariant centers;
-        // neither joining literals nor nominal layout uses this view.
+        // §4.3. An anonymous annotation can hide keys and request
+        // optional keys. The source solver still checks both invariant
+        // element bounds. All parent columns have the same row count.
         (Record(None, xs), Record(None, ys))
-            if matches!(mode, Completion::Annotated) && xs.len() > ys.len() =>
+            if matches!(mode, Completion::Annotated)
+                || ys
+                    .iter()
+                    .any(|(_, field)| matches!(field, OptionalField(_))) =>
         {
-            let mut target = ys.iter().peekable();
-            for (key, x) in xs.iter() {
-                if let Some((name, y)) = target.peek()
-                    && key == name
+            let parent = slots.clone().next()?;
+            let mut source = xs.iter().peekable();
+            for (name, y) in ys.iter() {
+                while source.peek().is_some_and(|(key, _)| key < name) {
+                    let (_, extra) = source.next()?;
+                    slots.nth(extra.width().checked_sub(1)?)?;
+                }
+                let x = source.next_if(|(key, _)| key == name).map(|(_, x)| x);
+                if let OptionalField(payload) = y
+                    && !matches!(x, Some(OptionalField(_)))
                 {
-                    expand(d, mode, x, y, slots, out)?;
-                    target.next();
-                } else {
-                    for _ in 0..x.width() {
-                        slots.next()?;
+                    let present = x.is_some();
+                    out.push(d.emit_list(
+                        ListOp::FieldPresence {
+                            source: parent,
+                            present,
+                        },
+                        Expr::Literal(Value::Num(0.into())),
+                    ));
+                    if let Some(x) = x {
+                        expand(d, mode, x, payload, slots, out)?;
+                    } else {
+                        out.extend(
+                            (0..payload.width())
+                                .map(|_| d.emit_list(ListOp::Pack(Vec::new()), center(&[]))),
+                        );
                     }
+                } else {
+                    expand(d, mode, x?, y, slots, out)?;
                 }
             }
-            target.next().is_none().then_some(())?;
+            for (_, extra) in source {
+                slots.nth(extra.width().checked_sub(1)?)?;
+            }
         }
         (Record(a, xs), Record(b, ys)) if a == b && xs.len() == ys.len() => {
             for ((k, x), (l, y)) in xs.iter().zip(ys.iter()) {
@@ -153,7 +177,7 @@ impl Columns {
     }
 }
 
-fn complete_row(d: &mut Driver<'_>, tree: &RowShape, value: &mut Data) -> Option<()> {
+pub(super) fn complete_row(d: &mut Driver<'_>, tree: &RowShape, value: &mut Data) -> Option<()> {
     match (tree, &mut *value) {
         // §6.5. Construction casts have already run. Only an empty
         // column can acquire a layout here. A scalar beside a non-leaf
@@ -176,7 +200,10 @@ fn complete_row(d: &mut Driver<'_>, tree: &RowShape, value: &mut Data) -> Option
         (RowShape::Record(_, fields), Data::Record(_, xs)) => {
             let xs = Rc::make_mut(xs);
             for (name, field) in fields.iter() {
-                complete_row(d, field, xs.get_mut(name)?)?;
+                // The zero-or-one payload is completed inside its presence gate.
+                if !matches!(field, RowShape::OptionalField(_)) {
+                    complete_row(d, field, xs.get_mut(name)?)?;
+                }
             }
         }
         _ => (),

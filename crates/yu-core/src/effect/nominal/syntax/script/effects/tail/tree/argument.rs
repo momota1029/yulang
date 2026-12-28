@@ -62,6 +62,10 @@ impl Argument {
                 }
                 Data::Variant(slot, None)
             }
+            Self::OptionalField(child) => Data::optional(
+                Self::Leaf.tree_template(d, source, choices),
+                child.tree_template(d, source, choices),
+            ),
             Self::Unit => Data::unit(),
             Self::Leaf | Self::List(_) | Self::Bytes | Self::Path | Self::Char => {
                 let mut allocate = || {
@@ -157,6 +161,10 @@ impl Argument {
         match (self, x) {
             (Self::Leaf, x) => cell(x, false)?,
             (Self::Opt(_), x) => cell(x, true)?,
+            (Self::OptionalField(child), Data::Optional(pair)) => {
+                cell(&pair.0, false)?;
+                child.tree_visit(&pair.1, site, cell)?;
+            }
             (Self::Unit, Data::Tuple(xs)) if xs.is_empty() => (),
             (Self::List(row), Data::Sequence(_) | Data::Pending(_)) if **row == Self::Leaf => {
                 cell(x, false)?

@@ -536,6 +536,12 @@ impl Driver<'_> {
                 let empty = self.empty_columns(to.shape.clone());
                 self.write(target, empty, site)?;
             }
+            (Data::Columns(to), Data::List(items))
+                if items.owner().is_none() && lists::has_optional_field(&to.shape) =>
+            {
+                let from = self.pack_as(&to.shape, &mut items.to_vec(), site)?;
+                self.write_value(target, Data::Columns(from), site, mode)?;
+            }
             (Data::Columns(to), Data::Columns(mut from)) => {
                 from.complete(self, &to.shape)
                     .ok_or_else(|| mismatch(site))?;

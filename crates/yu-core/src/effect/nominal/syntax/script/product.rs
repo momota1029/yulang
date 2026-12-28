@@ -828,12 +828,45 @@ impl Driver<'_> {
             Some(name) => text(&format!("{name} {{ ")),
             None => text("{"),
         }];
-        for (i, label) in labels.into_iter().enumerate() {
-            if i > 0 {
-                parts.push(text(", "));
+        // §7.6. A skipped field contributes neither text nor a comma.
+        // The payload can be uninitialized, including nested list reads
+        // and constructor dispatch, so guard the render steps as well.
+        let mut separator = None;
+        for label in labels {
+            let prefix = text(&format!("{label}: "));
+            let value = match &fields[label] {
+                Data::Optional(pair) => match &pair.0 {
+                    Data::Scalar(_, Expr::Literal(Value::Bit(false))) => continue,
+                    Data::Scalar(_, Expr::Literal(Value::Bit(true))) => &pair.1,
+                    flag => {
+                        let gate = self.unless(flag.clone(), site)?;
+                        let sep = separator.take().unwrap_or_else(|| text(""));
+                        let item = self.render(&pair.1, site, mode)?;
+                        let shown = append(sep.clone(), append(prefix, item));
+                        self.patch(gate);
+                        let Step::Unless { test, .. } = self.steps[gate] else {
+                            unreachable!()
+                        };
+                        let choose = |yes, no| {
+                            Expr::Branch(
+                                Box::new(Expr::Read(test + 1)),
+                                Box::new(yes),
+                                Box::new(no),
+                            )
+                        };
+                        parts.push(choose(shown, text("")));
+                        let next = self.slot(choose(text(", "), sep));
+                        separator = Some(Expr::Read(next + 1));
+                        continue;
+                    }
+                },
+                value => value,
+            };
+            if let Some(sep) = separator.replace(text(", ")) {
+                parts.push(sep);
             }
-            parts.push(text(&format!("{label}: ")));
-            parts.push(self.render(&fields[label], site, mode)?);
+            parts.push(prefix);
+            parts.push(self.render(value, site, mode)?);
         }
         parts.push(text(if name.is_some() && !fields.is_empty() {
             " }"

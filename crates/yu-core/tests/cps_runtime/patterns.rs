@@ -203,6 +203,28 @@ say: same "POST color""##,
 }
 
 #[test]
+fn optional_record_columns_only_evaluate_the_selected_default() {
+    check(
+        r#"my xs:list {x?:int}=[{x:3,},{},{x:7,}]
+my get i = case xs[i]: {x={say i;9}} -> x
+say (get 0,get 1,get 2)
+say: xs.map: \r -> r"#,
+        "1\n(3, 9, 7)\n[{x: 3}, {}, {x: 7}]\n",
+    );
+}
+
+#[test]
+fn projected_records_print_only_present_fields_in_name_order() {
+    check(
+        r#"my xs:list {n:int,x?:str,y?:bool}=[{n:1,y:false},{n:2,x:"hi"},{n:3,}]
+say (xs[0],xs[1],xs[2])
+say xs"#,
+        "({n: 1, y: false}, {n: 2, x: \"hi\"}, {n: 3})\n\
+         [{n: 1, y: false}, {n: 2, x: \"hi\"}, {n: 3}]\n",
+    );
+}
+
+#[test]
 fn resumed_projected_list_guard_keeps_the_first_successful_projection() {
     let report = check(
         r#"act pick:

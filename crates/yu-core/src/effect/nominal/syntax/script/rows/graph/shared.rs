@@ -532,6 +532,12 @@ impl Captures {
                     g.flow(target, demand);
                     g.declared_input(target, demand);
                     let witness = g.port();
+                    // An optional field is a possible value on both sides
+                    // of the reopened row. The witness cannot promise that
+                    // every producer supplies it (§3b.3).
+                    if !optional.is_empty() {
+                        g.optional.insert(witness, optional.clone());
+                    }
                     g.product(witness, items, true);
                     g.flow(witness, target);
                 }

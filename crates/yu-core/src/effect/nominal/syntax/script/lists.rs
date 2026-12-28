@@ -124,7 +124,7 @@ pub(super) use items::{Entry, Items};
 pub(super) use packed::Packed;
 pub(super) use segments::{Run, Segment, length as segments_length};
 pub(super) mod pattern;
-pub(super) use columns::{Columns, opaque_shape, shape as row_shape};
+pub(super) use columns::{Columns, has_optional_field, opaque_shape, shape as row_shape};
 
 // A monomorphic operation has already fixed the element representation.
 // A builder can instead select it once, before its first use (§6.5).
@@ -339,7 +339,7 @@ impl Driver<'_> {
                     merge(tag(*a), tag(*b))
                 }
                 ListOp::Concat(ids) => ids.iter().copied().map(tag).fold(None, merge),
-                ListOp::Lengths(_) => Some(Base::Int),
+                ListOp::Lengths(_) | ListOp::FieldPresence { .. } => Some(Base::Int),
                 _ => None,
             }
         } else {
@@ -521,7 +521,9 @@ impl Driver<'_> {
     // on a later iteration. Such a slot cannot inherit this fact.
     fn empty_result(&self, op: &ListOp) -> bool {
         match op {
-            ListOp::Half { source: i, .. } | ListOp::Trim { source: i, .. } => self.known_empty(*i),
+            ListOp::FieldPresence { source: i, .. }
+            | ListOp::Half { source: i, .. }
+            | ListOp::Trim { source: i, .. } => self.known_empty(*i),
             ListOp::Append(a, b) | ListOp::Select { yes: a, no: b, .. } => {
                 self.known_empty(*a) && self.known_empty(*b)
             }

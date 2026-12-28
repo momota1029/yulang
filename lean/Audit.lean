@@ -3383,6 +3383,7 @@ run_cmd do
 #print axioms Yulang.NestedColumns.opaque_row
 #print axioms Yulang.NestedColumns.optional_read
 #print axioms Yulang.NestedColumns.optional_replace
+#print axioms Yulang.NestedColumns.optional_field_update
 #print axioms Yulang.NestedColumns.specializeFirst
 #print axioms Yulang.CollectionEquality.optional_iff
 #print axioms Yulang.CollectionEquality.list_iff
