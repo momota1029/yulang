@@ -277,11 +277,11 @@ fn imported_columns_are_checked_and_reloaded_on_each_entry() {
         inputs: Box::new([
             Input {
                 path: Path::Global(0),
-                kind: Binding::Column(1),
+                kind: Binding::Column(1, None),
             },
             Input {
                 path: Path::Up(0),
-                kind: Binding::Column(2),
+                kind: Binding::Column(2, None),
             },
         ]),
     };
