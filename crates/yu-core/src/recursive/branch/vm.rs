@@ -758,7 +758,7 @@ impl<'a> Machine<'a> {
             }
             [x, I::Display, I::Return] => match read(x)? {
                 text @ Value::Text(_) => text,
-                value => return Some(Exit::Return(Value::Text(value.to_string().into()))),
+                value => return Some(Exit::Return(value.display_text())),
             },
             [x, I::Format(spec), I::Return] => return Some(Exit::Return(spec.render(read(x)?)?)),
             [x, I::Cast(to), I::Return] => {
@@ -915,7 +915,7 @@ impl<'a> Machine<'a> {
                     let value = stack.pop()?.take()?.value;
                     stack.push(Slot::scalar(match value {
                         Value::Text(_) => value,
-                        _ => Value::Text(value.to_string().into()),
+                        _ => value.display_text(),
                     }));
                 }
                 I::Index(span) | I::CapturedIndex(span) => {

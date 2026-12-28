@@ -193,7 +193,7 @@ impl Machine<'_> {
                     let v = stack.pop().ok_or(Fault::Invalid)?.unpack();
                     stack.push(Word::pack(match v {
                         Value::Text(_) => v,
-                        _ => Value::Text(v.to_string().into()),
+                        _ => v.display_text(),
                     }));
                 }
                 Cmd::Stop => {

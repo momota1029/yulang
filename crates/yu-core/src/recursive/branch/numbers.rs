@@ -23,19 +23,29 @@ pub(super) fn display(x: f64, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     };
     let zeros = significand.trailing_zeros();
     let power = shift + zeros as i32;
-    // Render short exact decimals with integer operations. shift <= 11
-    // keeps the whole part below 2^64. For k fractional bits the
-    // remainder times 5^k is strictly below 10^k, which fits up to k=19.
-    if power >= -19 && shift <= 11 {
+    // shift <= 11 keeps the whole part below 2^64. For a reduced
+    // fraction r / 2^k, each block of 19 digits absorbs 19 factors of
+    // two. Split r * 5^19 at bit k-19 for the block and next remainder.
+    if power >= -63 && shift <= 11 {
         let odd = significand >> zeros;
         let sign = if x.is_sign_negative() { "-" } else { "" };
         if power >= 0 {
             return write!(f, "{sign}{}.0", odd << power);
         }
-        let k = (-power) as usize;
+        let mut k = (-power) as usize;
         let whole = odd >> k;
-        let digits = (odd & ((1 << k) - 1)) * 5u64.pow(k as u32);
-        return write!(f, "{sign}{whole}.{digits:0k$}");
+        let mut r = odd & ((1 << k) - 1);
+        write!(f, "{sign}{whole}.")?;
+        while k > 19 {
+            k -= 19;
+            let product = u128::from(r) * 5_u128.pow(19);
+            let digits = (product >> k) as u64;
+            r = product as u64 & ((1 << k) - 1);
+            write!(f, "{digits:019}")?;
+        }
+        // The last product is below 10^k <= 10^19 < 2^64.
+        let digits = r * 5u64.pow(k as u32);
+        return write!(f, "{digits:0k$}");
     }
     let places = (-power).max(1) as usize;
     write!(f, "{x:.places$}")
@@ -69,6 +79,24 @@ impl Union {
 impl Value {
     pub fn float(x: f64) -> Self {
         Self::Float(x.to_bits())
+    }
+
+    /// Form the display payload without a temporary heap string on the
+    /// common fixed-point path. Keep unbounded output for extreme values.
+    pub(super) fn display_text(&self) -> Self {
+        #[cfg(feature = "syntax")]
+        if let Self::Float(bits) = self {
+            use fmt::Write;
+            // All exponents from -11 through 63 fit the block renderer:
+            // at most 63 fractional digits, or a 20-digit integer.
+            if (1012..=1086).contains(&((bits >> 52) & 0x7ff)) {
+                let mut text = arrayvec::ArrayString::<68>::new();
+                if write!(text, "{self}").is_ok() {
+                    return Self::Text(text.as_str().into());
+                }
+            }
+        }
+        Self::Text(self.to_string().into())
     }
 
     fn rational(self) -> Option<BigRational> {
@@ -270,6 +298,10 @@ fn binary64_display_matches_the_full_decimal_expansion() {
                 x.to_string()
             };
             assert_eq!(
+                Value::float(x).display_text(),
+                Value::Text(expected.as_str().into())
+            );
+            assert_eq!(
                 Value::float(x).to_string(),
                 expected,
                 "{:016x}",
@@ -290,10 +322,17 @@ fn binary64_display_matches_the_full_decimal_expansion() {
             check((e << 52) | fraction);
         }
     }
-    // Fractional output includes leading zeroes and 19-digit products.
-    for k in 1..=20 {
-        let scale = (1u64 << k) as f64;
-        for n in [1.0, scale - 1.0, 5.0 * scale + 1.0] {
+    // Check block boundaries and the first fallback, including long runs
+    // of zeros both before and after a nonzero block.
+    for k in 1..=64 {
+        let scale = 2f64.powi(k);
+        for n in [
+            1.0,
+            3.0,
+            (1u64 << 53) as f64 - 1.0,
+            scale - 1.0,
+            5.0 * scale + 1.0,
+        ] {
             check((n / scale).to_bits());
         }
     }
