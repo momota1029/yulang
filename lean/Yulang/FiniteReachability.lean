@@ -265,4 +265,28 @@ theorem closure_congr {adj other : Adj n} {seeds initial : List (Fin n)}
   cases left : closure adj seeds vertex <;> cases right : closure other initial vertex <;>
     simp_all
 
+/-- Reachable replacements for all starting vertices suffice to replay a path. -/
+theorem Reach.from_seeds {adj : Adj n} {xs ys : List (Fin n)}
+    (start : ∀ s ∈ xs, Reach adj ys s)
+    {v : Fin n} (h : Reach adj xs v) : Reach adj ys v := by
+  induction h with
+  | seed m => exact start _ m
+  | step _ e ih => exact .step ih e
+
+/-- Every new start was visited before. The new traversal just reached a
+    vertex from which every old start was reached. No cycle or acyclicity
+    assumption is needed. The vertices reached in the two traversals agree. -/
+theorem closure_reuse {adj : Adj n} {old fresh : List (Fin n)} {root : Fin n}
+    (covers : ∀ s ∈ old, Reach adj [root] s)
+    (inside : ∀ s ∈ fresh, Reach adj old s)
+    (hit : Reach adj fresh root) :
+    closure adj fresh = closure adj old := by
+  have back : ∀ s ∈ old, Reach adj fresh s :=
+    fun s mem => hit.append (covers s mem)
+  funext v
+  have eq : closure adj fresh v = true ↔ closure adj old v = true := by
+    rw [closure_exact, closure_exact]
+    exact ⟨Reach.from_seeds inside, Reach.from_seeds back⟩
+  cases a : closure adj fresh v <;> cases b : closure adj old v <;> simp_all
+
 end Yulang.FiniteReachability

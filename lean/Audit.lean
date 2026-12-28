@@ -4641,6 +4641,8 @@ run_cmd do
 #print axioms Yulang.FiniteReachability.Reach.append
 #print axioms Yulang.FiniteReachability.closure_empty
 #print axioms Yulang.FiniteReachability.closure_congr
+#print axioms Yulang.FiniteReachability.Reach.from_seeds
+#print axioms Yulang.FiniteReachability.closure_reuse
 #print axioms Yulang.EvaluationOrder.references_exact
 #print axioms Yulang.EvaluationOrder.invokedReferences_exact
 #print axioms Yulang.EvaluationOrder.InvokedUses.of_uses
