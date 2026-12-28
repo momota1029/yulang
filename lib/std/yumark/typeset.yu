@@ -435,28 +435,58 @@ my kern(f: metrics, base: edge, script: edge, upper) = {
 
 // Simultaneous scripts share a nucleus. Resolve both baselines before
 // sampling the four corners. Only the superscript gets italic correction.
-my scripts(f: metrics, size, small, display, tight, italic, tall, a: box, sub: box, sup: box) = {
+// cmsy5..10 fontdimens 13..19, in thousandths of the design em.
+// The first five shifts use the nucleus size. The two drop parameters
+// use the independently selected script font (tex.web, make_scripts).
+my cm_script(pt: int) =
+    if pt < 5500: [504,404,294,200,400,494,100]
+    else if pt < 6500: [503,420,287,167,333,412,83]
+    else if pt < 7500: [503,431,286,143,286,353,71]
+    else if pt < 8500: [415,353,285,125,250,396,62]
+    else if pt < 9500: [480,425,287,111,176,352,56]
+    else: [413,363,289,150,247,386,50]
+// cmex7..10 fontdimens 8, 12 and 13. amsfonts uses cmex7 below 7.5pt.
+my cm_extension(pt: int) =
+    if pt < 7500: (49,611,143)
+    else if pt < 8500: (45,608,125)
+    else if pt < 9500: (42,605,111)
+    else: (40,600,100)
+my scripts(f: metrics, size, small, level, tight, italic, tall, a: box, sub: box, sup: box) = {
+    my display = level == 0
     my both = sub.id > (-1) and sup.id > (-1)
+    my ams = f.tex and f.alphabet == "ams"
+    my pt = if ams: tex_points f.design (maximum 0 (level-1)) else: 0
+    my shifts = if ams: cm_script pt else: []
+    my drops = if ams and tall: cm_script (tex_points f.design (maximum 1 level)) else: []
     my shift = metric f size: if tight: 25 else: 8
     // TeX's make_scripts uses the symbol font's sup1, sup2, sup3,
     // sub1 and sub2. A single character has no nucleus box to drop.
     my rise = if f.tex:
-        my minimum = scaled size: if size < 600: if tight: 294 else: 404
+        my minimum = scaled size: if ams: shifts[if tight: 2 else if display: 0 else: 1]
+            else if size < 600: if tight: 294 else: 404
             else if size < 900: if tight: 286 else: 431
             else if tight: 289 else if display: 413 else: 363
-        my initial = if tall: a.up - scaled(small, if small < 600: 494 else: 353) else: 0
+        my initial = if tall: a.up - scaled(small, if ams: drops[5] else if small < 600: 494 else: 353) else: 0
         maximum minimum: maximum initial: sup.down + scaled size 108
     else: maximum shift: maximum(metric f size 9 + sup.down, a.up - metric f size 10)
     my drop = if f.tex:
-        my minimum = scaled size: if size < 600: if both: 400 else: 200
+        my minimum = scaled size: if ams: shifts[if both: 4 else: 3]
+            else if size < 600: if both: 400 else: 200
             else if size < 900: if both: 286 else: 143
             else if both: 247 else: 150
-        my initial = if tall: a.down + scaled(small, if small < 600: 100 else: 71) else: 0
+        my initial = if tall: a.down + scaled(small, if ams: drops[6] else if small < 600: 100 else: 71) else: 0
         maximum initial: maximum minimum: if both: 0 else: sub.up - scaled size 344
     else: maximum(metric f size 15, maximum(sub.up - metric f size 16, a.down + metric f size 17))
-    my extra = if both: maximum 0: metric f size 26 + sup.down + sub.up - rise - drop else: 0
-    my lift = if both: maximum 0: metric f size 27 + sup.down - rise else: 0
-    my add = if lift < extra: lift else: extra
+    my extra = if both:
+        my (weight,_,_) = cm_extension pt
+        my clearance = if ams: scaled size (4*weight) else: metric f size 26
+        maximum 0: clearance + sup.down + sub.up - rise - drop
+    else: 0
+    my lift = if extra > 0:
+        my bottom = if ams: scaled size 344 else: metric f size 27
+        maximum 0: bottom + sup.down - rise
+    else: 0
+    my add = if ams or lift < extra: lift else: extra
     my u = rise + add
     my d = drop + extra - add
     my base = edge_of f size a 0
@@ -857,7 +887,8 @@ my limits(f: metrics, size, italic, a: box, sub: box, sup: box) = {
     // and a minimum offset relative to the operator, plus outer padding.
     my rise = if f.tex: a.up + maximum(scaled size 200, scaled size 111 + sup.down)
         else: maximum(metric f size 30, a.up + metric f size 29 + sup.down)
-    my drop = if f.tex: a.down + maximum(scaled size 600, scaled size 167 + sub.up)
+    my (_,minimum,padding) = if f.alphabet == "ams": cm_extension f.design else: (40,600,100)
+    my drop = if f.tex: a.down + maximum(scaled size minimum, scaled size 167 + sub.up)
         else: maximum(metric f size 32, a.down + metric f size 31 + sub.up)
     my left = half: maximum a.width maximum(sub.width+italic, sup.width-italic) + 1
     my x = left - half a.width
@@ -866,7 +897,7 @@ my limits(f: metrics, size, italic, a: box, sub: box, sup: box) = {
     my top = if sup.id < 0: pair a.id x 0 sub.id d drop else: pair a.id x 0 sup.id u: 0-rise
     my id = if sub.id < 0 or sup.id < 0: top else: pair top 0 0 sub.id d drop
     my w = maximum(x+a.width, maximum(u+sup.width, d+sub.width))
-    my pad = if f.tex: scaled size 100 else: 0
+    my pad = if f.tex: scaled size padding else: 0
     my up = if sup.id < 0: a.up else: rise+sup.up+pad
     my down = if sub.id < 0: a.down else: drop+sub.down+pad
     box {id:id,width:w,up:up,down:down,slot:(-1)}
@@ -883,7 +914,7 @@ my attach(f: metrics, p: frame, sub: box, sup: box) = {
     my op = p.atom == "op" or p.atom == "limits" or integral_count p.mark > 0
     my tall = slot == (-1) or (op and (f.tex or p.a.up + p.a.down > scaled size 1100))
     if p.level == 0 and p.atom == "limits": limits f size italic p.a sub sup
-    else: scripts(f, size, em_at f next_level(p), p.level == 0, p.tight, italic, tall, p.a, sub, sup)
+    else: scripts(f, size, em_at f next_level(p), p.level, p.tight, italic, tall, p.a, sub, sup)
 }
 
 my matches(l: str, r: str) = case l:
@@ -1292,6 +1323,14 @@ my literal_box(f: metrics, level, text: str) =
 my operator_box(f: metrics, level, text: str) =
     my size = em_at f level
     if f.tex and tex_word text: token f level "mn" text
+    // amsopn uses two upright math words separated by \, (3 mu).
+    // A text run here would change both the width and the depth used
+    // to place the subscript and the next alignment row.
+    else if f.tex and text == any ["lim inf","lim sup","inj lim","proj lim"]:
+        my (_,left,right) = builtin::str_partition text " "
+        my pt = tex_points f.design: maximum 0: level-1
+        my gap = std::int::div(scaled size (tex_quad pt) + 3, 6)
+        beside (token f level "mn" left) gap (token f level "mn" right)
     else:
         my extra = if f.tex:
             my pt = tex_points f.design: maximum 0 (level-1)

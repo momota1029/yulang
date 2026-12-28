@@ -267,6 +267,27 @@ Also \cite[\unknown{$z$}]{abc}.",
 }
 
 #[test]
+fn ams_limit_names_use_the_same_operator_on_both_sides() {
+    let d = draft(
+        r"\documentclass{amsart}
+\begin{document}
+\section{Test}
+\[\liminf_{n\to\infty} x_n \leq \limsup_{n\to\infty} x_n\]
+Also $\injlim_i A_i$ and $\projlim_i B_i$.",
+    );
+    let yu = d["source"].as_str().unwrap();
+    let tex = render_latex(yu);
+    for name in ["lim inf", "lim sup", "inj lim", "proj lim"] {
+        assert!(yu.contains(&format!("limits(\"{name}\")")), "{yu}");
+        assert!(
+            tex.contains(&format!("\\{}_", name.replace(' ', ""))),
+            "{tex}"
+        );
+    }
+    assert!(!tex.contains(r"\operatorname"), "{tex}");
+}
+
+#[test]
 fn punctuation_after_a_citation_never_opens_an_indented_argument() {
     let tex = r"\documentclass[11pt]{article}
 \begin{document}

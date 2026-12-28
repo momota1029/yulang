@@ -278,6 +278,8 @@ pub(crate) fn atom(name: &str) -> Option<&'static str> {
         "gcd" => "limits(\"gcd\")",
         "limsup" => "limits(\"lim sup\")",
         "liminf" => "limits(\"lim inf\")",
+        "injlim" => "limits(\"inj lim\")",
+        "projlim" => "limits(\"proj lim\")",
         "log" => "op(\"log\")",
         "ln" => "op(\"ln\")",
         "sin" => "op(\"sin\")",

@@ -31,6 +31,9 @@ pub(super) fn token(n: Element<'_>, text: &str) -> Tex {
         } else {
             ""
         };
+        if star == "*" && matches!(text, "lim inf" | "lim sup" | "inj lim" | "proj lim") {
+            return Ok(format!("\\{}", text.replace(' ', "")));
+        }
         if text.bytes().all(|b| b.is_ascii_alphabetic()) {
             let standard = if star.is_empty() {
                 matches!(

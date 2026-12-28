@@ -91,7 +91,42 @@ def measure(root, filename, labels):
     return len(pages), found
 
 
-def check(root, yulang, count, *, sections=False, custom=False, optical=None):
+def limits(index):
+    # Short rows with repeated operators make accumulated script and jot
+    # errors visible well before a page boundary.
+    tex = r"""We can write each of the following limits.
+\begin{align}
+  a &= \liminf_{n\to m} x_n \notag \\
+    &= \limsup_{n\to m} x_n, \label{aID}\\
+  B &= \injlim_{i} A_i \notag \\
+    &= \projlim_{i} C_i. \label{bID}
+\end{align}
+All the other terms agree.
+
+"""
+    yu = r"""We can write each of the following limits.
+
+\align:
+    $$
+        a & =limits("lim inf")_(n -> m) x_n
+    $$
+    $$:aID
+        & =limits("lim sup")_(n -> m) x_n,
+    $$
+    $$
+        B & =limits("inj lim")_i A_i
+    $$
+    $$:bID
+        & =limits("proj lim")_i C_i.
+    $$
+
+All the other terms agree.
+
+"""
+    return tex.replace("ID", str(index)), yu.replace("ID", str(index))
+
+
+def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -99,6 +134,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None):
         tex = tex.replace("10pt", f"{optical}pt")
         yu = yu.replace("std::mark::ams::*", "std::mark::ams::article::*").replace(
             "write_article manuscript::get()", f"amsart(size={optical}, manuscript::get())")
+    if operators:
+        yu = "use std::mark::ams::math::{*, align}\n" + yu
     if custom:
         tex = tex.replace(r"\begin{document}", r"""\linespread{1.25}
 \setlength{\normalparindent}{0pt}
@@ -111,6 +148,11 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None):
             'amsart(layout="yumark", page_breaks="tex", leading=15, indent=0, '
             'ragged_bottom=true, emergency_stretch=1.5, manuscript::get())')
     for number, label in enumerate(labels):
+        if operators:
+            formula, source = limits(number)
+            tex += formula
+            yu += source
+            continue
         if sections and number and number % (13 if optical else 40) == 0:
             tex += "\\section{Auxiliary section " + str(number) + "}\n"
             yu += "# Auxiliary section " + str(number) + "\n\n"
@@ -126,7 +168,7 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None):
         trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))
         rows = trace["pdf_rows"]
         summary = trace["compare"](rows(root / "ref.pdf"), rows(root / "article.pdf"), 0.5)
-        if summary["first"] or summary["compared"] < 6000:
+        if summary["first"] or summary["compared"] < (350 if operators else 6000):
             raise SystemExit(f"{optical} pt comparison failed: {summary}")
         print(f"{optical} pt, {summary['matching']} lines, {summary['compared']} letters "
               f"and digits, max difference {summary['maximum']:.3f} bp")
@@ -175,3 +217,5 @@ if __name__ == "__main__":
         for size in range(8, 13):
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 173, sections=True, optical=size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 3, operators=True, optical=size)
