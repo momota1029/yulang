@@ -480,3 +480,69 @@ fn parked_history_and_active_history_survive_separate_conflicts() {
     check(&cells[12..15], &[55; 3]);
     check(&other[12..15], &[55; 3]);
 }
+
+#[test]
+fn repeated_writes_forget_marks_at_restore_and_at_each_new_capture() {
+    let frame = Code {
+        first: 3,
+        body_end: 135,
+        limit: 136,
+        extent: 136,
+        ..code()
+    };
+    let mut cells = vec![slot(0); 136];
+    let mut choices = Choices::default();
+    let old = Locals::capture(&frame, &cells, &mut choices).unwrap();
+    let write = |cells: &mut [Slot], choices: &mut Choices, n| {
+        for i in [3, 66, 67, 131, 134, 3, 66, 67, 131, 134] {
+            *choices.destination(cells, i).unwrap() = slot(n);
+        }
+        assert!(!choices.watch.written.is_empty());
+        assert_eq!(choices.watch.undo.len(), 5);
+    };
+    write(&mut cells, &mut choices, 1);
+    old.restore(&mut cells, &mut choices);
+    check(&cells, &[0; 136]);
+    write(&mut cells, &mut choices, 2);
+    let second = Locals::capture(&frame, &cells, &mut choices).unwrap();
+    write(&mut cells, &mut choices, 3);
+    let third = Locals::capture(&frame, &cells, &mut choices).unwrap();
+    write(&mut cells, &mut choices, 4);
+    drop(third);
+    choices.before_writes(&cells, 3..68);
+    cells[3..68].fill(slot(5));
+    second.restore(&mut cells, &mut choices);
+    let mut expected = [0; 136];
+    for i in [3, 66, 67, 131, 134] {
+        expected[i] = 2;
+    }
+    check(&cells, &expected);
+    old.restore(&mut cells, &mut choices);
+    check(&cells, &[0; 136]);
+    second.restore(&mut cells, &mut choices);
+    check(&cells, &expected);
+}
+
+#[test]
+fn sparse_or_single_writes_keep_only_the_first_write_log() {
+    let frame = Code {
+        first: 0,
+        body_end: 512,
+        limit: 512,
+        extent: 512,
+        ..code()
+    };
+    let mut cells = vec![slot(0); 512];
+    let mut choices = Choices::default();
+    let k = Locals::capture(&frame, &cells, &mut choices).unwrap();
+    for _ in 0..5 {
+        *choices.destination(&mut cells, 510).unwrap() = slot(1);
+    }
+    assert!(choices.watch.written.is_empty());
+    k.restore(&mut cells, &mut choices);
+    choices.before_writes(&cells, 1..90);
+    cells[1..90].fill(slot(3));
+    assert!(choices.watch.written.is_empty());
+    k.restore(&mut cells, &mut choices);
+    check(&cells, &[0; 512]);
+}

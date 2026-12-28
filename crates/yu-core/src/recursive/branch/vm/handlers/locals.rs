@@ -44,7 +44,7 @@ impl Locals {
                     debug_assert!(watch.saved.ptr_eq(&Rc::downgrade(saved)));
                     // Every key is unique. Once restored, live registers
                     // again hold the original values for the next shot.
-                    for (i, slot) in std::mem::take(&mut watch.undo) {
+                    for (i, slot) in watch.take_log() {
                         cells[i] = slot;
                     }
                 }
@@ -64,6 +64,9 @@ pub(in super::super) struct Watch {
     // Keys are VM register indices. DeferredRegisters.replay admits any
     // enumeration of these distinct first writes.
     undo: FxHashMap<usize, Slot>,
+    // A mark implies the current log already owns the original value.
+    // Missing marks always consult the log, including after a rewind.
+    written: Vec<u64>,
     earlier: Vec<Layer>,
     parked: Option<Box<Watch>>,
 }
@@ -87,9 +90,10 @@ impl Watch {
             // Allow four slots of overhead for the log and its keys.
             if self.undo.capacity() + 4 < span.len() && self.earlier.len() + 1 < Self::MAX_VERSIONS
             {
+                let undo = self.take_log();
                 self.earlier.push(Layer {
                     saved: std::mem::replace(&mut self.saved, saved),
-                    undo: std::mem::take(&mut self.undo),
+                    undo,
                 });
                 return;
             }
@@ -111,13 +115,20 @@ impl Watch {
     #[inline]
     pub(in super::super) fn before_write(&mut self, cells: &[Slot], i: usize) {
         if self.covered.contains(&i) {
-            self.prune();
-            if self.parked.as_ref().is_some_and(|p| p.span.contains(&i)) {
-                self.freeze_parked(cells);
-            }
-            if self.span.contains(&i) {
-                self.remember(cells, i);
-            }
+            self.before_covered(cells, i);
+        }
+    }
+
+    // Keep ordinary writes down to a bounds test even when saving
+    // a continuation needs to inspect several generations of the log.
+    #[inline(never)]
+    fn before_covered(&mut self, cells: &[Slot], i: usize) {
+        self.prune();
+        if self.parked.as_ref().is_some_and(|p| p.span.contains(&i)) {
+            self.freeze_parked(cells);
+        }
+        if self.span.contains(&i) {
+            self.remember(cells, i);
         }
     }
 
@@ -149,8 +160,44 @@ impl Watch {
         true
     }
 
+    fn take_log(&mut self) -> FxHashMap<usize, Slot> {
+        self.written.clear();
+        std::mem::take(&mut self.undo)
+    }
+
+    #[inline]
     fn remember(&mut self, cells: &[Slot], i: usize) {
-        self.undo.entry(i).or_insert_with(|| cells[i].clone());
+        let offset = i - self.span.start;
+        if let Some(word) = self.written.get_mut(offset / 64) {
+            let bit = 1u64 << (offset % 64);
+            if *word & bit != 0 {
+                debug_assert!(self.undo.contains_key(&i));
+                return;
+            }
+            *word |= bit;
+        }
+        self.save_first(cells, i);
+    }
+
+    fn save_first(&mut self, cells: &[Slot], i: usize) {
+        use std::collections::hash_map::Entry;
+        match self.undo.entry(i) {
+            Entry::Vacant(entry) => {
+                entry.insert(cells[i].clone());
+            }
+            Entry::Occupied(_) => {
+                // Allocate only on a repeat, and at most one word per
+                // saved register. Large, sparse captures stay sparse.
+                let words = self.span.len().div_ceil(64);
+                if self.written.is_empty() && words <= self.undo.len() {
+                    self.written.resize(words, 0);
+                    for &saved in self.undo.keys() {
+                        let offset = saved - self.span.start;
+                        self.written[offset / 64] |= 1u64 << (offset % 64);
+                    }
+                }
+            }
+        }
     }
 
     pub(in super::super) fn before_range(&mut self, cells: &[Slot], range: Range<usize>) {
@@ -201,7 +248,7 @@ impl Watch {
                 });
                 if !watch.undo.is_empty() {
                     let data = Rc::make_mut(&mut snap.data);
-                    for (i, old) in std::mem::take(&mut watch.undo) {
+                    for (i, old) in watch.take_log() {
                         data[i - snap.first] = old;
                     }
                 }
