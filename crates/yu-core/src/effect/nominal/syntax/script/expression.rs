@@ -143,8 +143,8 @@ impl Driver<'_> {
     }
 
     pub(super) fn expr(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
-        let value = self.emit_expression(env, n)?;
-        self.finish_expression(env, n, value)
+        self.emit_expression(env, n)
+            .and_then(|value| self.finish_expression(env, n, value))
     }
 
     fn finish_expression(&mut self, env: &Env, n: &Node, mut value: Data) -> Check<Data> {
@@ -182,7 +182,10 @@ impl Driver<'_> {
         let mut n = n;
         loop {
             inner = match n.kind() {
-                K::MlArgument => single(n)?,
+                K::MlArgument => match single(n) {
+                    Ok(child) => child,
+                    Err(error) => return Err(error),
+                },
                 K::ParenthesizedExpression if !product::comma(n) => {
                     let mut children = n.children();
                     let Some(child) = children.next() else { break };
@@ -241,22 +244,11 @@ impl Driver<'_> {
     // are unnecessary on the path through an application or operator.
     fn emit_value(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         match n.kind() {
-            K::LambdaExpression => {
-                lambda::validate(n)?;
-                let mut closure = env.clone();
-                if closure.numeric.is_some()
-                    && n.last_child()
-                        .is_some_and(|body| self.decisions.numbers.contains_key(&body))
-                {
-                    // A generalized lambda has its own dictionary slots.
-                    closure.numeric = None;
-                }
-                Ok(Data::Lambda(Rc::new(closure), n.clone(), 0))
-            }
+            K::LambdaExpression => self.emit_lambda(env, n),
             K::YmListMarker => render::list_info(n).ok_or_else(|| unsupported(n)),
-            K::IntegerLiteral => Ok(Data::literal(Value::Num(number(n)?))),
-            K::FloatLiteral => Ok(Data::literal(Value::float(list::float(n)?))),
-            K::SymbolExpression => Ok(Data::Symbol(Tag::Symbol(identifier(n)?), None)),
+            K::IntegerLiteral => number(n).map(|v| Data::literal(Value::Num(v))),
+            K::FloatLiteral => list::float(n).map(|v| Data::literal(Value::float(v))),
+            K::SymbolExpression => identifier(n).map(|v| Data::Symbol(Tag::Symbol(v), None)),
             K::ParenthesizedExpression => {
                 let mut xs = Vec::new();
                 for child in n.children() {
@@ -271,31 +263,60 @@ impl Driver<'_> {
         }
     }
 
+    fn emit_lambda(&self, env: &Env, n: &Node) -> Check<Data> {
+        lambda::validate(n)?;
+        let mut closure = env.clone();
+        if closure.numeric.is_some()
+            && n.last_child()
+                .is_some_and(|body| self.decisions.numbers.contains_key(&body))
+        {
+            // A generalized lambda has its own dictionary slots.
+            closure.numeric = None;
+        }
+        Ok(Data::Lambda(Rc::new(closure), n.clone(), 0))
+    }
+
     // Resolving a with scope, an escape or an ascription requires
     // temporary environments. Do not retain them on every cached call.
     fn uncached_chain(&mut self, env: &mut Env, n: &Node) -> Check<Data> {
         let mut nodes: smallvec::SmallVec<[Node; 2]> = n.children().collect();
-        let mut reusable = self.depth != 0;
-        let mut local;
-        let env = if nodes.last().is_some_and(|t| t.kind() == K::WithBodyTail) {
+        if nodes.last().is_some_and(|t| t.kind() == K::WithBodyTail) {
             let tail = nodes.pop().unwrap();
-            use bindings::with_scope::Step;
-            reusable = false;
-            let plan = self.with_plan(env.position, &tail, &|key| {
-                !matches!(env.get(key), Some(Data::Computation(_)))
-            })?;
-            local = env.clone();
-            for step in &plan.steps {
-                match step {
-                    Step::Value(item) => self.statement(&mut local, item)?,
-                    Step::Functions(group) => group.install(&mut local),
-                }
+            return self.with_chain(env, n, nodes, &tail);
+        }
+        self.operator_chain(env, n, nodes, self.depth != 0)
+    }
+
+    // Only a chain ending in a with clause needs a second environment.
+    fn with_chain(
+        &mut self,
+        env: &mut Env,
+        n: &Node,
+        nodes: smallvec::SmallVec<[Node; 2]>,
+        tail: &Node,
+    ) -> Check<Data> {
+        use bindings::with_scope::Step;
+        let plan = self.with_plan(env.position, tail, &|key| {
+            !matches!(env.get(key), Some(Data::Computation(_)))
+        })?;
+        let mut local = env.clone();
+        for step in &plan.steps {
+            match step {
+                Step::Value(item) => self.statement(&mut local, item)?,
+                Step::Functions(group) => group.install(&mut local),
             }
-            plan.restore_locals(env, &mut local);
-            &mut local
-        } else {
-            env
-        };
+        }
+        plan.restore_locals(env, &mut local);
+        self.operator_chain(&mut local, n, nodes, false)
+    }
+
+    fn operator_chain(
+        &mut self,
+        env: &mut Env,
+        n: &Node,
+        nodes: smallvec::SmallVec<[Node; 2]>,
+        mut reusable: bool,
+    ) -> Check<Data> {
         if let Some((operand, ty)) = ascription(&nodes)? {
             let group = condition::parse_in(self.lib, self.link, operand, n)?;
             let value = self.group(env, &group, n)?;
@@ -1141,8 +1162,9 @@ impl Driver<'_> {
         if let [first] = nodes
             && !matches!(first.kind(), K::NullfixOperatorUse | K::FieldTail)
         {
-            let value = self.expr(env, first)?;
-            return self.constructor_payload(env, value, &mut &[][..], site);
+            return self
+                .expr(env, first)
+                .and_then(|value| self.constructor_payload(env, value, &mut &[][..], site));
         }
         self.apply_chain(env, nodes, site)
     }
@@ -1162,34 +1184,22 @@ impl Driver<'_> {
         self.constructor_payload(env, value, &mut &[][..], site)
     }
 
+    // The caller stays on the stack through every argument. Join the
+    // tail results before propagating their common diagnostic.
     fn apply_chain(&mut self, env: &mut Env, nodes: &[Node], site: &Node) -> Check<Data> {
         let Some((first, rest)) = nodes.split_first() else {
             return Err(unsupported(site));
         };
         if first.kind() == K::NullfixOperatorUse
             && let Some((_, op)) = spellings(&first.green()).next()
-            && env.get(op).is_none()
-            && self.lookup_global(env, op, first)?.is_none()
+            && self.is_loop_transfer(env, first, op)?
         {
             return self.loop_transfer(env, first, rest, site, op);
         }
         let mut receivers = self.receivers(env, nodes)?;
         let (mut v, mut rest) = self.application_head(env, nodes, first, rest, site)?;
-        // Identify a saturated constructor before lowering any of its
-        // arguments. The first arm may itself construct recursive children.
-        if let Data::Constructor(key, prior) = &v
-            && let Some(last) = rest.last()
-            && rest.iter().all(|arg| arg.kind() == K::MlArgument)
-        {
-            let shape = &self.shapes[&self.attached.variants[&Tag::Enum(*key)]];
-            let arity = if shape.positional {
-                shape.ordered.len()
-            } else {
-                1
-            };
-            if prior.len() + rest.len() == arity {
-                self.recursive_constructor(TreeFamily::Enum(key.owner), last)?;
-            }
+        if let Data::Constructor(key, prior) = &v {
+            self.prepare_constructor(*key, prior.len(), rest)?;
         }
         while let Some(t) = rest.first() {
             if let Data::Handler(spec, bound) = &v
@@ -1204,29 +1214,57 @@ impl Driver<'_> {
             v = match t.kind() {
                 K::CallTail => {
                     rest = &rest[1..];
-                    self.c_call(env, v, t)?
+                    self.c_call(env, v, t)
                 }
                 K::MlArgument | K::ColonApplicationTail => {
                     rest = &rest[1..];
-                    self.single_call(env, v, t)?
+                    self.single_call(env, v, t)
                 }
                 K::IndexTail => {
                     rest = &rest[1..];
-                    self.index_tail(env, v, t)?
+                    self.index_tail(env, v, t)
                 }
                 K::SuffixOperatorUse => {
                     rest = &rest[1..];
-                    self.open_range(v, t)?
+                    self.open_range(v, t)
                 }
                 K::ProjectionTupleTail | K::ProjectionRecordTail => {
                     rest = &rest[1..];
-                    self.projection_product(env, v, t)?
+                    self.projection_product(env, v, t)
                 }
-                K::FieldTail => self.select_tail(env, v, t, &mut receivers, &mut rest)?,
-                _ => return Err(unsupported(t)),
-            };
+                K::FieldTail => self.select_tail(env, v, t, &mut receivers, &mut rest),
+                _ => Err(unsupported(t)),
+            }?;
         }
         Ok(v)
+    }
+
+    fn is_loop_transfer(&self, env: &Env, first: &Node, op: &str) -> Check<bool> {
+        Ok(env.get(op).is_none() && self.lookup_global(env, op, first)?.is_none())
+    }
+
+    fn prepare_constructor(
+        &mut self,
+        key: crate::effect::nominal::Key,
+        prior: usize,
+        rest: &[Node],
+    ) -> Check<()> {
+        // Identify a saturated constructor before lowering any of its
+        // arguments. The first arm may itself construct recursive children.
+        if let Some(last) = rest.last()
+            && rest.iter().all(|arg| arg.kind() == K::MlArgument)
+        {
+            let shape = &self.shapes[&self.attached.variants[&Tag::Enum(key)]];
+            let arity = if shape.positional {
+                shape.ordered.len()
+            } else {
+                1
+            };
+            if prior + rest.len() == arity {
+                self.recursive_constructor(TreeFamily::Enum(key.owner), last)?;
+            }
+        }
+        Ok(())
     }
 
     fn loop_transfer(

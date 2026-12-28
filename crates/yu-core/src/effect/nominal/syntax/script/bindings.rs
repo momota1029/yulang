@@ -1347,49 +1347,71 @@ impl Driver<'_> {
             if stmt.kind() == K::BlockStatementSeparator {
                 continue;
             }
-            let step = if self.depth == 0 {
-                LocalStep::read(&stmt)?
-            } else if let Some(step) = self.statements.get(&stmt) {
-                step.clone()
-            } else {
-                let step = LocalStep::read(&stmt)?;
-                self.statements.insert(stmt.clone(), step.clone());
-                step
-            };
-            value = match step {
+            value = match self.local_step(&stmt)? {
                 LocalStep::Functions(item) => {
-                    let group = if let Some(group) = self.decisions.local_groups.get(&item) {
-                        group.clone()
-                    } else {
-                        let group = Group::read(self, local.position, &item)?;
-                        // An unsupported enclosing graph has no checked
-                        // local scheme. Never erase an unchecked preamble.
-                        if let Some(clause) = group
-                            .functions
-                            .iter()
-                            .find_map(|(_, v)| v.row_definition()?.clauses.first())
-                        {
-                            return Err(unsupported(clause));
-                        }
-                        group
-                    };
+                    let group = self.local_functions(local.position, &item)?;
                     next = group.after.clone();
                     group.install(&mut local);
                     Data::unit()
                 }
                 LocalStep::Continue(pat, rhs, marker) => {
-                    let k = Data::Continuation(Rc::new(local.clone()), pat, stmt);
-                    local.marker = Some((marker, k));
+                    local.install_continuation(marker, pat, stmt);
                     return self.expr(&mut local, &rhs);
                 }
                 LocalStep::Value(item, pat, rhs) => {
-                    self.statement_syntax(&mut local, BindingSyntax::local(&item, pat, rhs)?)?;
+                    self.bind_local_value(&mut local, &item, pat, rhs)?;
                     Data::unit()
                 }
                 LocalStep::Expr(item) => self.expr(&mut local, &item)?,
             };
         }
         Ok(value)
+    }
+
+    fn local_step(&mut self, stmt: &Node) -> Check<LocalStep> {
+        if self.depth == 0 {
+            return LocalStep::read(stmt);
+        }
+        if let Some(step) = self.statements.get(stmt) {
+            return Ok(step.clone());
+        }
+        let step = LocalStep::read(stmt)?;
+        self.statements.insert(stmt.clone(), step.clone());
+        Ok(step)
+    }
+
+    fn local_functions(&self, position: Option<usize>, item: &Node) -> Check<Rc<Group>> {
+        if let Some(group) = self.decisions.local_groups.get(item) {
+            return Ok(group.clone());
+        }
+        let group = Group::read(self, position, item)?;
+        // An unsupported enclosing graph has no checked local scheme.
+        // Never erase an unchecked preamble.
+        if let Some(clause) = group
+            .functions
+            .iter()
+            .find_map(|(_, v)| v.row_definition()?.clauses.first())
+        {
+            return Err(unsupported(clause));
+        }
+        Ok(group)
+    }
+
+    fn bind_local_value(
+        &mut self,
+        local: &mut Env,
+        item: &Node,
+        pat: Node,
+        rhs: Node,
+    ) -> Check<()> {
+        self.statement_syntax(local, BindingSyntax::local(item, pat, rhs)?)
+    }
+}
+
+impl Env {
+    fn install_continuation(&mut self, marker: Node, pat: Node, stmt: Node) {
+        let k = Data::Continuation(Rc::new(self.clone()), pat, stmt);
+        self.marker = Some((marker, k));
     }
 }
 

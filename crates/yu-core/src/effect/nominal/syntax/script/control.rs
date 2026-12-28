@@ -163,13 +163,23 @@ impl Driver<'_> {
             let bit = d.condition_expr(env, condition)?;
             d.begin_choice(bit, n, |d| d.expr(env, body))
         })?;
-        let (just, mut value) = match fallback {
+        let (just, value) = match fallback {
             Some(other) => (None, self.expr(env, &other)?),
             None => {
                 let [just, nil] = self.lib.option_tags().ok_or_else(|| unsupported(n))?;
                 (Some(just), Data::Symbol(Tag::Enum(nil), None))
             }
         };
+        self.join_conditional(n, pending, just, value)
+    }
+
+    fn join_conditional(
+        &mut self,
+        n: &Node,
+        pending: Arms<(usize, usize, Data)>,
+        just: Option<crate::effect::nominal::Key>,
+        mut value: Data,
+    ) -> Check<Data> {
         // Join a flat reference chain once. Repeated binary closure joins
         // would copy the alternatives of every suffix of the chain.
         if just.is_none()

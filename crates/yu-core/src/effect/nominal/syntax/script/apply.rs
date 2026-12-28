@@ -267,12 +267,13 @@ impl Driver<'_> {
             return self.invoke_targets(slot, env, &f, tail, effects::Invocation::Single(node));
         }
         let arg = if matches!(f, Data::Symbol(Tag::Err, None)) {
-            self.error_constructor(env, &node, None)?.protected(env)
+            self.error_constructor(env, &node, None)
+                .map(|v| v.protected(env))
         } else if let Some(ann) = f.computation(0) {
-            self.defer_argument(env, node, &ann)?
+            self.defer_argument(env, node, &ann)
         } else {
-            self.argument_value(env, node)?
-        };
+            self.argument_value(env, node)
+        }?;
         self.supply(env, f, arg, tail)
     }
 
@@ -626,6 +627,29 @@ impl Driver<'_> {
         }
         let entered = self.effects.crossings;
         let release = part.local.visible.returning_to(&env.visible, entered);
+        self.bind_supplied(scope, &mut part, arg, site)?;
+        let f = &part.def;
+        part.local
+            .visible
+            .enter_parameters(entered, self.effects.crossings);
+        part.next += 1;
+        if part.next < f.params.len() {
+            part.bound_at.bind(self, site);
+            return Ok(Data::Partial(Rc::new(part)));
+        }
+        self.finish(f, part.local, part.bound_at, site).map(release)
+    }
+
+    // Parameter matching may itself drive inference. Let its working
+    // storage go before compiling the next function body.
+    fn bind_supplied(
+        &mut self,
+        scope: CallScope<'_>,
+        part: &mut Partial,
+        arg: Data,
+        site: &Node,
+    ) -> Check<()> {
+        let f = &part.def;
         let param = f
             .params
             .get(part.next)
@@ -666,15 +690,7 @@ impl Driver<'_> {
                 self.parameter(&mut part.local, scope.argument, node, arg, site)?
             }
         }
-        part.local
-            .visible
-            .enter_parameters(entered, self.effects.crossings);
-        part.next += 1;
-        if part.next < f.params.len() {
-            part.bound_at.bind(self, site);
-            return Ok(Data::Partial(Rc::new(part)));
-        }
-        self.finish(f, part.local, part.bound_at, site).map(release)
+        Ok(())
     }
 
     pub(super) fn receiver(
@@ -756,7 +772,15 @@ impl Driver<'_> {
             diagnostic
         })?;
         self.effects.locate_sends(first, &f.body, site);
-        let result = match &f.result {
+        let result = self.check_return(f, site, first, v)?;
+        Ok(match pending {
+            Some(start) => start.finish(self, f, result),
+            None => result,
+        })
+    }
+
+    fn check_return(&mut self, f: &Definition, site: &Node, first: usize, v: Data) -> Check<Data> {
+        match &f.result {
             Some(t) if f.inferred.get().is_some() && product::value_variable(t).is_some() => Ok(v),
             Some(t) if f.inferred.get().is_some() && rows::annotation(t).is_some() => {
                 self.writes(t, site, &f.body, |d| d.checked_result(v, t, site, true))
@@ -774,11 +798,7 @@ impl Driver<'_> {
                 d.expect_in(v, t, site, f.inferred.get().is_some())
             }),
             None => Ok(v),
-        }?;
-        Ok(match pending {
-            Some(start) => start.finish(self, f, result),
-            None => result,
-        })
+        }
     }
 
     pub(super) fn argument(
