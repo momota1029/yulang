@@ -897,6 +897,31 @@ jsarticle(size=11, manuscript::get())
 }
 
 #[test]
+fn jsbook_keeps_the_class_abstract_list_and_following_paragraph_boundary() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+jsbook(size=11, manuscript::get())
+...
+
+前置き。
+
+\abstract(name=""):
+    本文をまとめる。
+
+解説を始める。"#;
+    let tex = render_latex(source);
+    assert!(tex.contains("前置き。\n\\begin{abstract}"), "{tex}");
+    assert!(tex.contains("\\end{abstract}\n解説"), "{tex}");
+    assert!(!tex.contains(r"\newenvironment{abstract}"));
+    assert!(!tex.contains(r"\abstractname"));
+    let next = source.replace("解説", "\\new_paragraph()\n\n解説");
+    let tex = render_latex(&next);
+    assert!(tex.contains("\\end{abstract}\n\n解説"), "{tex}");
+}
+
+#[test]
 fn lecture_index_shares_widths_and_keeps_the_link_on_its_original_field() {
     let yu = r#"use std::mark::format::*
 use std::mark::typeset::*

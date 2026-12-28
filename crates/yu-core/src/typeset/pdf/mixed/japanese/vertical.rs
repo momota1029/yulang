@@ -675,6 +675,14 @@ impl PageStyle {
                     // inserts -.5em in the optical 9 pt Roman font.
                     v = 0.5 * self.cv - 0.45 * em * 1.027771;
                 }
+                if self.book && self.xe == 0 {
+                    if role == Summary && before != Summary {
+                        v += self.cv * 0.5;
+                    } else if before == Summary && role != Summary {
+                        // topsep of the closing list plus \baselineskip.
+                        v += self.cv * 1.5;
+                    }
+                }
                 if before == Chapter {
                     v = 3. * self.cv;
                 }

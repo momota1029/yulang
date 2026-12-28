@@ -1716,6 +1716,9 @@ LaTeX の出力先は同名のクラスとなる。upLaTeX で組んだあと dv
 一段組では表題より先に書いた要旨を LaTeX でも `\maketitle` の前に置く。
 二段組の全幅の要旨は表題に組み込む。表題の後の一段目だけに入れるときは
 `\abstract(name="概要", column=true):` と書く。いずれも `abstract` 環境を出力する。
+`jsbook` と `ltjsbook` の見出しのない要旨は `\abstract(name=""):` と書く。
+本文と同じ大きさの文字を使い、左端を全角 5 字分、段落の先頭をさらに 1 字分下げる。
+その直後で新しい段落を始めるには `\new_paragraph()` を置く。
 出典　[和文要旨の検査原稿](../crates/yu-core/tests/tex_draft_math.rs) と
 [和文クラスの要旨](../lib/std/mark/js.yu)。
 

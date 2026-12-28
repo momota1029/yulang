@@ -493,9 +493,6 @@ impl ArticlePage {
         if document.contains(r"\begin{yuClaim}") {
             out.push_str("\\newcommand{\\yuHeadingFont}{\\headfont}\n");
         }
-        if self.class == Class::Book && document.contains(r"\begin{abstract}") {
-            out.push_str("\\providecommand{\\abstractname}{Abstract}\n\\newenvironment{abstract}{\\begin{quotation}\\noindent\\textbf{\\abstractname}\\par}{\\end{quotation}}\n");
-        }
         Some(out)
     }
 }

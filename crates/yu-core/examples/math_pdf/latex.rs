@@ -968,6 +968,22 @@ fn start_line(body: &mut String) {
     }
 }
 
+// A paragraph boundary following an abstract needs just the blank
+// line the next paragraph already supplies. A display has its own
+// paragraph-spacing policy and still uses the explicit marker.
+fn continues_after_abstract(spans: &mut &[Span]) -> bool {
+    if let [gap, next, ..] = *spans
+        && gap.kind == "statement-end"
+        && gap.family == "layout"
+        && gap.name == "new-par"
+        && next.kind == "paragraph"
+    {
+        *spans = &spans[1..];
+        return false;
+    }
+    true
+}
+
 fn close_lists(lists: &mut Vec<&str>, depth: usize, body: &mut String) {
     while lists.len() > depth {
         start_line(body);
@@ -1004,7 +1020,7 @@ impl Paper {
         let mut list_style = None;
         let mut heading = None;
         let mut noindent = false;
-        let mut after_display = false;
+        let mut continue_prose = false;
         let mut after_run_in = false;
         let mut lesson_end: Option<usize> = None;
         let mut local_heading = None;
@@ -1056,11 +1072,11 @@ impl Paper {
             let data = &part.text;
             let kind = part.kind;
             let follows_title = std::mem::take(&mut after_run_in);
-            // In jsclasses and amsart a display can occur mid-paragraph.
+            // Displays and jsclasses lists can occur mid-paragraph.
             // The explicit new-par or paragraph-start marker below records
             // a genuine break before the next line of prose.
             let continued = std::mem::replace(
-                &mut after_display,
+                &mut continue_prose,
                 kind == "display" && (page.is_some() || structure.ams.is_some()),
             );
             // The jsclasses importer also uses statement-end as a
@@ -1353,13 +1369,17 @@ impl Paper {
                         if !column && page.abstract_before_title(title.is_empty(), body) {
                             &mut *title_abstract
                         } else {
+                            continue_prose = !column && continues_after_abstract(&mut spans);
                             &mut *body
                         }
                     } else {
                         &mut *front
                     };
-                    if !name.is_empty() && page.as_ref().is_some_and(|p| name != p.abstract_name())
-                    {
+                    start_line(target);
+                    let book = page
+                        .as_ref()
+                        .is_some_and(|p| p.is_native() && p.class == Class::Book);
+                    if !book && page.as_ref().is_some_and(|p| name != p.abstract_name()) {
                         writeln!(
                             target,
                             r"\renewcommand{{\abstractname}}{{{}}}",
@@ -1367,12 +1387,11 @@ impl Paper {
                         )
                         .unwrap();
                     }
-                    writeln!(
-                        target,
-                        "\\begin{{abstract}}\n{}\n\\end{{abstract}}",
-                        text.trim()
-                    )
-                    .unwrap();
+                    target.push_str("\\begin{abstract}\n");
+                    if book && !name.is_empty() {
+                        writeln!(target, r"\textbf{{{}}}\par", escape(name)?).unwrap();
+                    }
+                    writeln!(target, "{}\n\\end{{abstract}}", text.trim()).unwrap();
                 }
                 "claim-number" => claim_number = Some(data),
                 "theorem-start" => {
@@ -1653,8 +1672,11 @@ impl Paper {
                         {
                             &mut *title_abstract
                         } else {
+                            continue_prose =
+                                part.name != "section-star" && continues_after_abstract(&mut spans);
                             &mut *body
                         };
+                        start_line(target);
                         writeln!(
                             target,
                             "\\begin{{abstract}}\n{}\n\\end{{abstract}}",

@@ -1403,7 +1403,14 @@ impl Layout {
                     js.indent
                 });
             }
-            if b.role == Role::Summary {
+            if b.role == Role::Summary && js.book && js.xe == 0 {
+                // jsbook/ltjsbook use an ordinary list with a 5zw left
+                // margin and a 1zw indent for each paragraph.
+                b.side = Some((5. * js.zw).min(js.width * 0.8));
+                b.left_only = true;
+                b.indent = (!b.noindent).then_some(js.zw);
+                p.block.indent = 0;
+            } else if b.role == Role::Summary {
                 b.size = 9;
                 if js.xe > 0 {
                     // article.cls uses a \small quotation with \leftmargini

@@ -611,7 +611,8 @@ pub abstract({name = "Abstract", column = false}, d: _ -> [typography] _) =
         my text = if column: content else: paragraph(content,para {align:"auto",indent:0,before:0})
         my title = styled_block (if column: "section-star" else: "summary-title") heading
         my body = styled_block (if column: "summary-column" else: "summary") text
-        rows {items:title.items+body.items,}
+        if name == "": body
+        else: rows {items:title.items+body.items,}
 pub front_line(tag: str, d: _ -> [typography] rows) = styled_block tag: fragment d
 pub authors(d: _ -> [typography] rows) =
     my body = fragment d
