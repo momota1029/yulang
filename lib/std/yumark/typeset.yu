@@ -3983,6 +3983,9 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     my body_em = if print_article: em else: 0
     my $after = 0
     my $listing = false
+    // Only numbered lists advance the nested AMS counter. Keep the
+    // original style for LaTeX, which manages these counters itself.
+    my $enumerations = [0]
     my $after_statement = ""
     my $after_display = false
     my $continuation = -1
@@ -4120,8 +4123,17 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                     ["table", "measured", _, _, pt, .._] -> &table_em = number pt
                     ["endtable"] -> &table_em = 0
                     _ -> ()
-        if kind == "statement-end" and part.target.family == "list" and not web:
-            print_command: "layout sequence " + field part.target.name
+        if kind == "statement-end" and part.target.family == "list":
+            if english:
+                my group = part.target.name
+                if group == "end":
+                    case $enumerations:
+                        [_,..rest] -> &enumerations = rest
+                        _ -> builtin::abort "end outside list"
+                else:
+                    my delta = if group.starts_with "bullet " or group.starts_with "description ": 0 else: 1
+                    &enumerations = [$enumerations[0] + delta] + $enumerations
+            if not web: print_command: "layout sequence " + field part.target.name
         if kind == "statement-end" and part.target.family == "paragraph-start":
             &after_display = false
         if kind == "statement-end" and part.target.family == "" and english and print_article:
@@ -4166,7 +4178,12 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             if web and is_heading first.kind:
                 print_job::line: "section-level " + first.target.level.show
         if item:
-            my marker = if part.target.family == "sequence": " " + field part.target.name else: ""
+            my marker =
+                if not (part.target.family == "sequence"): ""
+                else if english and part.target.name == "ams" and $enumerations[0] == 2: " (a)"
+                else if english and part.target.name == "ams" and $enumerations[0] == 3: " (i)"
+                else if english and part.target.name == "ams" and $enumerations[0] == 4: " (A)"
+                else: " " + field part.target.name
             print_job::line: "item " + field part.content + marker
             &listing = true
         if print_article and kind == "work":
@@ -4436,6 +4453,7 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         my english = kind == "english-article" and (flow or web)
         if english and flow:
             print_job::line "english-article"
+            if not (base.paragraph.indent == 12): print_job::line: "layout ams-indent " + base.paragraph.indent.show
             if left: print_job::line "article-part left-tags"
         if english: print_job::line "language-start en"
         my refs = if flow: math_references doc continuous else: []

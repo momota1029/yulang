@@ -435,6 +435,7 @@ pub struct Layout {
     pairs: Vec<parallel::Pair>,
     groups: Vec<(usize, ParagraphGroup)>,
     sequences: Vec<(usize, items::Sequence)>,
+    article_indent: Option<u32>,
     blocks: BTreeMap<usize, BlockStyle>,
     open_lines: Vec<(usize, usize, marks::Line)>,
 }
@@ -525,6 +526,8 @@ impl Layout {
                     | "clear"
                     | "center"
                     | "noindent"
+                    | "sequence"
+                    | "ams-indent"
                     | "qed-line"
                     | "graph"
                     | "node"
@@ -674,6 +677,15 @@ impl Layout {
                     &mut self.blocks,
                 );
             }
+            "ams-indent" => {
+                self.article_indent = Some(
+                    text.parse::<u32>()
+                        .ok()
+                        .filter(|&n| n <= 120)
+                        .ok_or("invalid article indent")?,
+                );
+                return Ok(());
+            }
             "sequence" => {
                 if text == "end" {
                     let (start, group) = self.sequences.pop().ok_or("end outside list")?;
@@ -689,13 +701,21 @@ impl Layout {
                     for i in start..index {
                         let b = self.blocks.entry(i).or_default();
                         // Inner lists close first and own their own markers.
-                        b.sequence.get_or_insert(items::Member {
+                        let depth = self.sequences.len() as u8;
+                        let seq = b.sequence.get_or_insert(items::Member {
                             group,
                             outer,
                             outer_default,
+                            depth,
+                            closing: None,
                             first: i == start,
                             last: i + 1 == index,
                         });
+                        // A nested list can end on the same paragraph as
+                        // its parent. Both own a closing topsep.
+                        if i + 1 == index {
+                            seq.closing = Some(depth);
+                        }
                     }
                 } else {
                     if self.sequences.len() >= 32 {
@@ -1125,6 +1145,13 @@ impl Layout {
         lookup: impl Fn(&str) -> Option<usize>,
     ) -> Result<(), String> {
         let Some(mut js) = self.style.take() else {
+            let mut lists = book
+                .as_deref()
+                .filter(|b| b.style == super::book::PageStyle::AmsArticle)
+                .map(|b| items::article(b, roman, fonts, self.article_indent.unwrap_or(12)));
+            if lists.is_some() && !self.sequences.is_empty() {
+                return Err("unclosed article list".into());
+            }
             for (at, mut style) in self.blocks {
                 if let Some(p) = paragraphs.get_mut(at) {
                     // Slide shaping already selected a local em, font
@@ -1135,6 +1162,11 @@ impl Layout {
                         style.ink_metrics = p.composition.ink_metrics;
                         style.xe = p.composition.xe;
                         style.quad = p.composition.quad;
+                    }
+                    if p.article_ink {
+                        style.italic = p.composition.italic;
+                    }
+                    if p.slide_format.is_some() || p.article_ink {
                         style.side = style.side.or(p.composition.side);
                         style.left_only |= p.composition.left_only;
                     }
@@ -1200,6 +1232,9 @@ impl Layout {
                         p.line_pitch = NonZeroU32::new((pitch * 1000.).round() as u32);
                     }
                     p.composition = style;
+                    if let (Some(resolve), Some(seq)) = (&mut lists, p.composition.sequence) {
+                        resolve(p, seq);
+                    }
                 }
             }
             return Ok(());

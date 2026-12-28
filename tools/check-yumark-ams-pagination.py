@@ -207,6 +207,58 @@ Again the reasoning applies.
     return tex + source, yu + native
 
 
+def list_article(tex, yu, custom):
+    # Class defaults measure (13) once in the upright text face. An
+    # explicit em is local to the list, including the theorem's italics.
+    options = r"\newtheorem{result}{Result}" + "\n"
+    if custom:
+        options += r"""\usepackage{enumitem}
+\setlist[enumerate]{leftmargin=2em,itemsep=0.25em,topsep=0.25em}
+"""
+    tex = tex.replace(r"\begin{document}", options + r"\begin{document}")
+    yu = "use std::mark::ams::theorem::*\n" + yu.replace(
+        "amsart(", 'my result = newtheorem("Result", "result", "document")\namsart(')
+    body = (
+        "The first value is positive and the second one is negative. These inequalities "
+        "are stable under taking limits whenever all the maps are continuous.",
+        "On every interval the value lies in the same range.",
+        "There is a unique local minimum.",
+        "The inequality holds for all $ x+y=z $ in the interval, and is strict at the two endpoints.",
+    )
+    for italic in (False, True):
+        indent = "    " if italic else ""
+        if italic:
+            tex += "\\begin{result}\n"
+            yu += "\\result:\n"
+        intro = "Each function satisfies all the following conditions."
+        tex += intro + "\n" + r"\begin{enumerate}"
+        yu += indent + intro + "\n\n" + indent + r"\enumerate"
+        if custom:
+            tex += r"[label=\textup{(\roman*)}]"
+            yu += '(spacing=0.25, label="(i)", margin=2, around=0.25)'
+        tex += "\n"
+        yu += ":\n"
+        for i, item in enumerate(body, 1):
+            tex += "\\item " + item + "\n"
+            yu += f"{indent}    {i}. {item}\n\n"
+        if not (custom or italic):
+            # The last item ends both lists. Check label (a), the
+            # accumulated margin and the space after the outer list.
+            tex += "\\begin{enumerate}\n"
+            yu += "    \\enumerate:\n"
+            for i, item in enumerate(("Use the upper bound.", "Repeat for the lower bound."), 1):
+                tex += "\\item " + item + "\n"
+                yu += f"        {i}. {item}\n\n"
+            tex += "\\end{enumerate}\n"
+        tex += "\\end{enumerate}\n"
+        if italic:
+            tex += "\\end{result}\n"
+        ending = "\nThis argument is independent of the choice of interval.\n\n"
+        tex += ending
+        yu += ending
+    return tex, yu
+
+
 def proof_marks(root, file):
     xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", file)
     return [(i, float(ch.get("x")), float(ch.get("y")))
@@ -215,7 +267,7 @@ def proof_marks(root, file):
 
 
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
-          inline=False, statements=False, rich=False):
+          inline=False, statements=False, rich=False, lists=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -230,6 +282,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         yu += inline_formulas(False)
     if statements:
         tex, yu = theorem_article(tex, yu, optical, rich)
+    if lists:
+        tex, yu = list_article(tex, yu, rich)
     if custom:
         tex = tex.replace(r"\begin{document}", r"""\linespread{1.25}
 \setlength{\normalparindent}{0pt}
@@ -270,6 +324,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
                            for (i, x, y), (j, u, v) in zip(marks, actual))):
                 raise SystemExit(f"{optical} pt proof end marks differ: {marks} vs {actual}")
         expected = (310 if rich else 3000) if statements else (350 if operators or inline else 6000)
+        if lists:
+            expected = 700
         if summary["first"] or summary["compared"] < expected:
             raise SystemExit(f"{optical} pt comparison failed: {summary}")
         print(f"{optical} pt, {summary['matching']} lines, {summary['compared']} letters "
@@ -326,3 +382,5 @@ if __name__ == "__main__":
             for rich in (False, True):
                 with tempfile.TemporaryDirectory() as tmp:
                     check(Path(tmp), Path(path).resolve(), 0, statements=True, rich=rich, optical=size)
+                with tempfile.TemporaryDirectory() as tmp:
+                    check(Path(tmp), Path(path).resolve(), 0, lists=True, rich=rich, optical=size)

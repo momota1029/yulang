@@ -1,5 +1,7 @@
 //! enumitem label formats on native list items. The numbers are computed
 //! after edits, and the marker is outside the text measure.
+use super::super::{SlideFonts, latin, list};
+use super::{Alignment, Book, Content, PT, Paragraph};
 #[derive(Clone, PartialEq)]
 pub(super) struct Item {
     pub first: bool,
@@ -73,6 +75,8 @@ pub(super) struct Member {
     pub group: Sequence,
     pub outer: f32,
     pub outer_default: u8,
+    pub depth: u8,
+    pub closing: Option<u8>,
     pub first: bool,
     pub last: bool,
 }
@@ -104,6 +108,109 @@ impl Member {
             style: String::new(),
             start: 1,
         }
+    }
+}
+
+/// In amsart the four left margins are measured in the upright text
+/// face once, using counter 13. Local enumitem overrides in em use
+/// the current font's quad (including the italic face of a theorem).
+pub(super) fn article(
+    book: &Book,
+    roman: bool,
+    fonts: SlideFonts,
+    indent: u32,
+) -> impl FnMut(&mut Paragraph, Member) + use<> {
+    let design = book.settings.size.round() as u8;
+    let (size, pitch) = super::table::ams_dimensions(design, 10);
+    let face = match design {
+        _ if !roman => 0,
+        8 => 4,
+        9 if fonts.extra => 13,
+        12 if fonts.extra => 12,
+        _ => 2,
+    };
+    let margins = ["(13)", "(m)", "(xiii)", "(M)"]
+        .map(|s| latin::marker_width(face, s).unwrap_or(1.78) * size + 5. * PT);
+    #[derive(Clone, Copy, Default)]
+    struct Level {
+        em: f32,
+        left: f32,
+        top: (u64, u64),
+    }
+    let mut levels = [Level::default(); 32];
+    move |p, seq| {
+        let level = usize::from(seq.depth);
+        if seq.first {
+            let italic = p
+                .runs
+                .iter()
+                .find(|r| matches!(r.content, Content::Text))
+                .is_some_and(|r| fonts.italic.is_some_and(|s| (s..s + 5).contains(&r.face)));
+            let em = size
+                * match (italic, design) {
+                    (true, 8) => 1.097225,
+                    (true, 9) => 1.049397,
+                    (true, 10 | 11) => 1.022217,
+                    (false, 8) => 1.062515,
+                    (false, 9) => 1.027771,
+                    (false, 12) => 0.9791565,
+                    _ => 1.,
+                };
+            let outer = level.checked_sub(1).map_or(0., |i| levels[i].left);
+            let left = outer
+                + if seq.group.margin > 0. {
+                    seq.group.margin * em
+                } else {
+                    margins.get(level).copied().unwrap_or(10. * PT)
+                        + if level == 0 { indent as f32 * PT } else { 0. }
+                };
+            let top = seq
+                .group
+                .top(em, if level == 0 { pitch * 0.175 } else { 0. });
+            let gap = (top * 1000.).round() as u64;
+            let plus = if seq.group.around < 0. && !seq.group.compact {
+                gap
+            } else {
+                0
+            };
+            levels[level] = Level {
+                em,
+                left,
+                top: (gap, plus),
+            };
+        }
+        let Level { em, left, top } = levels[level];
+        p.composition.side = Some(left);
+        p.composition.left_only = true;
+        if p.item.is_some() {
+            p.block.indent = 0;
+            p.block.align = Alignment::Justify;
+        }
+        let before = if seq.first {
+            top
+        } else if p.item.is_some() {
+            ((seq.group.spacing.max(0.) * em * 1000.).round() as u64, 0)
+        } else {
+            (0, 0)
+        };
+        // LaTeX closes the inner list first and retains the largest
+        // intervening skip, preferring the first on ties.
+        let mut after = (0, 0);
+        if let Some(end) = seq.closing {
+            for state in levels[usize::from(end)..=level].iter().rev() {
+                if state.top.0 > after.0 {
+                    after = state.top;
+                }
+            }
+        }
+        p.article_list = Some(Box::new(list::Article {
+            face,
+            size,
+            left,
+            before,
+            after,
+            last: seq.last,
+        }));
     }
 }
 

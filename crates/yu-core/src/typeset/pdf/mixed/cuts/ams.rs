@@ -73,7 +73,7 @@ impl Skips {
         for row in rows {
             let p = &paragraphs[row.paragraph];
             let before = row.before;
-            if before > 0 && row.table.is_none() && previous != Some(row.paragraph) {
+            if row.table.is_none() && previous != Some(row.paragraph) {
                 let display =
                     p.display_math || previous.is_some_and(|i: usize| paragraphs[i].display_math);
                 // The document stream rounds paragraph gaps to points.
@@ -132,11 +132,22 @@ impl Skips {
                     }
                     _ => (before, 0, 0),
                 };
-                let (natural, plus, minus) = if outgoing.0 >= incoming.0 {
+                let mut skip = if outgoing.0 >= incoming.0 {
                     outgoing
                 } else {
                     incoming
                 };
+                if let Some(list) = previous.and_then(|i| paragraphs[i].article_list.as_ref())
+                    && list.after.0 > skip.0
+                {
+                    skip = (list.after.0, list.after.1, 0);
+                }
+                if let Some(list) = &p.article_list
+                    && list.before.0 > skip.0
+                {
+                    skip = (list.before.0, list.before.1, 0);
+                }
+                let (natural, plus, minus) = skip;
                 row.before = natural;
                 sum.plus += plus;
                 sum.minus += minus;

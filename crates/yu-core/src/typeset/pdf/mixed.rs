@@ -252,6 +252,7 @@ pub struct Paragraph {
     marks: Option<Box<footnotes::Marks>>,
     text: String,
     item: Option<Box<list::Item>>,
+    article_list: Option<Box<list::Article>>,
     runs: Vec<Run>,
     /// An explicit point size is independent of class-defined design steps.
     pub font_points: Option<FontPoints>,
@@ -990,7 +991,7 @@ pub fn layout_book_deferred<T: BookTarget>(
     let mut ranges = Vec::new();
     let mut shaped = Vec::new();
     let mut budget = max_pieces;
-    let markers = list::measure(paragraphs, &shapers[0], &mut budget)?;
+    let markers = list::measure(paragraphs, &shapers, geo.scale, s.size, &mut budget)?;
     let marker = |i: usize| markers.get(i).and_then(Option::as_deref);
     let mut automatic = Vec::new();
     let mut slides = slides::Flow::new(paragraphs, book, min_gap)?;
@@ -1827,13 +1828,13 @@ pub fn layout_book_deferred<T: BookTarget>(
                     && let Some(mark) = marker(row.paragraph)
                     && !mark.glyphs.is_empty()
                 {
-                    let x = origin + mark.left as f32 * geo.scale;
+                    let x = origin + mark.left * geo.scale;
                     canvas.text(
                         Point::from_xy(x, y),
                         &mark.glyphs,
-                        0,
+                        mark.face,
                         mark.text,
-                        s.size,
+                        mark.size,
                         [0; 3],
                     );
                 }

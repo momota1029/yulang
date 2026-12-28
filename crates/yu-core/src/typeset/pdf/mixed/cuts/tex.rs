@@ -63,6 +63,14 @@ fn penalty(rows: &[Row], ps: &[Paragraph], first: usize, end: usize, ams: bool) 
         ArticleSkip::Theorem | ArticleSkip::Proof => -51,
         _ if p.heading.is_some() => -300,
         _ if matches!(p.article_after, ArticleSkip::Theorem | ArticleSkip::Proof) => -51,
+        _ if p.article_list.is_some() && p.item.is_some()
+            || ps[last.paragraph]
+                .article_list
+                .as_ref()
+                .is_some_and(|v| v.last) =>
+        {
+            -51
+        }
         _ => 0,
     })
 }

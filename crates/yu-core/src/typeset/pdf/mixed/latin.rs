@@ -81,6 +81,16 @@ fn metric(face: usize, n: u8) -> Option<[i32; 3]> {
     (entry[0] > 0).then_some(entry)
 }
 
+/// amsart measures the list indent once, at the start of the document.
+/// All markers used for that measurement consist of upright ASCII.
+pub(super) fn marker_width(face: usize, text: &str) -> Option<f32> {
+    let mut total = 0.;
+    for c in text.bytes().filter(u8::is_ascii_graphic) {
+        total += f64::from(metric(face, c)?[0]) / EM;
+    }
+    Some(total as f32)
+}
+
 // Optional font families may be omitted independently. Translate only known
 // slots so IPA, Beamer and symbol fonts never pick up a cmti metric.
 fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {
@@ -123,6 +133,7 @@ pub(super) fn running(
         (6, _) | (4, _) | (13, _) => slot,
         (_, 5) => SMALL_ROMAN,
         (_, 6) => SMALL_ROMAN + 1,
+        (2 | 12, _) => slot,
         _ => return None,
     };
     let code_at = |g: &super::KrillaGlyph| code(face, &text[g.text_range.clone()]);

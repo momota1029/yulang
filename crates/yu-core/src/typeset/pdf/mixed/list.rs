@@ -2,6 +2,19 @@
 //! Paragraph text and all byte-based links retain their original offsets.
 use super::{Error, KrillaGlyph, Paragraph, Shaper};
 
+/// An AMS list has a prescribed margin and label separation. The body
+/// measure also applies to continuations (including equations) without
+/// a marker. Vertical skips are in thousandths of a PDF point.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Article {
+    pub face: usize,
+    pub size: f32,
+    pub left: f32,
+    pub before: (u64, u64),
+    pub after: (u64, u64),
+    pub last: bool,
+}
+
 #[derive(Clone, PartialEq)]
 pub(super) struct Item {
     depth: usize,
@@ -26,7 +39,9 @@ impl Paragraph {
 pub(super) struct Marker<'a> {
     pub text: &'a str,
     pub glyphs: Vec<KrillaGlyph>,
-    pub left: u32,
+    pub face: usize,
+    pub size: f32,
+    pub left: f32,
     pub inset: u32,
 }
 
@@ -40,19 +55,53 @@ struct Group {
 /// when a later, wider number moves an entire earlier subtree.
 pub(super) fn measure<'a>(
     paragraphs: &'a [Paragraph],
-    face: &Shaper<'_, '_>,
+    shapers: &[Shaper<'_, '_>],
+    scale: f32,
+    size: f32,
     budget: &mut usize,
 ) -> Result<Vec<Option<Box<Marker<'a>>>>, Error> {
+    let face = &shapers[0];
     let mut groups: Vec<Group> = Vec::new();
     let mut levels = Vec::new();
     let mut marks = Vec::new();
     let em = face.face.units_per_em() as u32;
     let gap = em.div_ceil(2);
+    let mut resolved = Vec::new();
     for (i, p) in paragraphs.iter().enumerate() {
         let Some(item) = &p.item else {
             levels.clear();
             continue;
         };
+        *budget = budget
+            .checked_sub(item.text.chars().count())
+            .ok_or(crate::typeset::Error::PieceLimit)?;
+        if let Some(list) = &p.article_list {
+            levels.clear();
+            let face = shapers
+                .get(list.face)
+                .filter(|s| item.text.chars().all(|c| s.face.glyph_index(c).is_some()))
+                .map_or(0, |_| list.face);
+            let shaper = &shapers[face];
+            let (mut glyphs, advance) = if item.text.is_empty() {
+                (Vec::new(), 0)
+            } else {
+                shaper.label(&item.text)?
+            };
+            let em = super::latin::running(&mut glyphs, &item.text, face, 10, false)
+                .unwrap_or_else(|| advance as f32 / shaper.face.units_per_em() as f32);
+            // A wide Roman numeral can extend slightly into the margin.
+            let left = (list.left - 5. * (72. / 72.27) - em * list.size) / scale;
+            resolved.resize_with(paragraphs.len(), || None);
+            resolved[i] = Some(Box::new(Marker {
+                text: &item.text,
+                glyphs,
+                face,
+                size: list.size,
+                left,
+                inset: 0,
+            }));
+            continue;
+        }
         if item.depth > levels.len() {
             return Err(Error::Furniture(format!(
                 "paragraph {}: invalid list item",
@@ -68,9 +117,6 @@ pub(super) fn measure<'a>(
             levels.truncate(item.depth + 1);
         }
         let group = *levels.get(item.depth).ok_or(Error::Geometry)?;
-        *budget = budget
-            .checked_sub(item.text.chars().count())
-            .ok_or(crate::typeset::Error::PieceLimit)?;
         let (glyphs, advance) = if item.text.is_empty() {
             (Vec::new(), 0)
         } else {
@@ -80,7 +126,6 @@ pub(super) fn measure<'a>(
         groups[group].width = groups[group].width.max(width);
         marks.push((i, group, item.text.as_str(), glyphs, width));
     }
-    let mut resolved = Vec::new();
     if marks.is_empty() {
         return Ok(resolved);
     }
@@ -98,7 +143,9 @@ pub(super) fn measure<'a>(
         resolved[i] = Some(Box::new(Marker {
             text,
             glyphs,
-            left: inset - gap - width,
+            face: 0,
+            size,
+            left: (inset - gap - width) as f32,
             inset,
         }));
     }

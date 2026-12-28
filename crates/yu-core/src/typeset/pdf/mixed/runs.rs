@@ -674,7 +674,7 @@ pub(super) fn reflow<'a>(
         }));
     }
     let horizontal = if (area.is_none() || p.slide_format.is_some())
-        && marker.is_none()
+        && (marker.is_none() || tex_lines && p.article_list.is_some())
         && !p.display_math
         && (p.composition.enabled || tex_lines)
     {
@@ -738,7 +738,7 @@ pub(super) fn reflow<'a>(
         };
         if first && let Some(mark) = marker {
             for glyph in &mark.glyphs {
-                let (u, d) = shapers[0].ink(glyph, geo.settings.size);
+                let (u, d) = shapers[mark.face].ink(glyph, mark.size);
                 up = up.max(u);
                 down = down.max(d);
             }
