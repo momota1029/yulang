@@ -1,4 +1,4 @@
-//! Horizontal JFM composition for mixed Japanese and Latin paragraphs.
+//! TeX paragraph composition for AMS, mixed Japanese and Latin paragraphs.
 //!
 //! upjisr-h/uprml-h use half-width punctuation with inter-character
 //! glue, not the font's optional proportional kerning. In particular
@@ -353,9 +353,11 @@ fn choose(
     // Paragraph columns with explicit left, right or center alignment
     // use infinite margin stretch too. A short line costs less than
     // splitting an inline formula at a relation to fill that margin.
-    let ragged =
-        (p.slide_format.is_some() || p.composition.cell.is_some() || p.composition.hanging)
-            && !justify;
+    let ragged = (p.slide_format.is_some()
+        || p.composition.cell.is_some()
+        || p.composition.hanging
+        || p.article_ink)
+        && !justify;
     let n = points.len() - 1;
     let mut choices = vec![
         Choice {
@@ -522,8 +524,8 @@ fn choose(
     choices[0].cost.is_finite().then_some(choices)
 }
 
-/// Return None before changing any glyph in the generic typesetter if this
-/// paragraph needs discretionary hyphenation, stretch orders or a grid.
+/// Return None before changing any glyph if a paragraph needs another
+/// stretch order, a grid or a break that cannot be represented here.
 #[allow(clippy::too_many_arguments)]
 pub(in super::super) fn layout(
     p: &Paragraph,
@@ -542,7 +544,7 @@ pub(in super::super) fn layout(
         || first == 0
         || g.items.len() > 100_000
         || g.items.len() != owners.len()
-        || p.text.is_ascii()
+        || !p.article_ink && p.text.is_ascii()
     {
         return None;
     }
@@ -614,6 +616,11 @@ pub(in super::super) fn layout(
                 } else {
                     kind(text)
                 };
+                if p.article_ink && k.japanese() {
+                    // AMS uses the original glyph bearings. Japanese
+                    // intercharacter spacing needs a configured JFM.
+                    return None;
+                }
                 any |= k.japanese();
                 after.width = unit
                     * match k {
@@ -637,7 +644,7 @@ pub(in super::super) fn layout(
                 }
                 // A single endline immediately following a display may
                 // arrive as ASCII whitespace. TeX ignores it in vertical mode.
-                if k == Space && text == " " {
+                if k == Space && text == " " && !p.article_title {
                     if i == 0 {
                         after.width = 0.;
                     } else if let Some([stretch, shrink, _]) =
@@ -914,7 +921,7 @@ pub(in super::super) fn layout(
         });
         prev = class;
     }
-    if !any && p.inline_cuts.is_empty() {
+    if !any && p.inline_cuts.is_empty() && !p.article_ink {
         return None;
     }
     if p.composition.tabs.is_some()
@@ -1020,7 +1027,12 @@ pub(in super::super) fn layout(
         Some(ordinary(f64::INFINITY)),
     ];
     let choices = passes.into_iter().flatten().find_map(|pass| {
-        if pass.tolerance == 200. && pass.extra == 0. && !any && extra > 0. && checks > 0 {
+        if pass.tolerance == 200.
+            && pass.extra == 0.
+            && !any
+            && (extra > 0. || p.article_ink)
+            && checks > 0
+        {
             let default = Hyphenation::default();
             let patterns = match &p.english {
                 Some(lang) => lang.hyphenation.as_ref(),

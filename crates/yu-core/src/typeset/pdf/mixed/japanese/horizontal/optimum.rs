@@ -105,6 +105,69 @@ impl Paths {
 mod tests {
     use super::*;
 
+    fn ams(text: &str, room: u32, title: bool) -> (Vec<usize>, Vec<u64>) {
+        use super::super::{Alignment, Glyphs, KrillaGlyph, Paragraph, layout, typeset};
+        use crate::typeset::pdf::mixed::English;
+        use krilla::text::GlyphId;
+        let mut p = Paragraph::default();
+        p.article_metrics(None, title);
+        p.block.align = if title {
+            Alignment::Center
+        } else {
+            Alignment::Justify
+        };
+        p.english = Some(English { hyphenation: None }.into());
+        p.styled_text(text, 2, None);
+        let mut g = Glyphs::default();
+        let pieces = typeset::measure(text, 0, 10000, 50, true, &mut |_, start, s| {
+            for i in start..start + s.len() {
+                g.items.push(KrillaGlyph::new(
+                    GlyphId::new(1),
+                    1.,
+                    0.,
+                    0.,
+                    0.,
+                    i..i + 1,
+                    None,
+                ));
+                g.ends.push(100 * (i + 1) as u64);
+            }
+            Ok::<_, typeset::Error>(typeset::Advance::plain(s.len() * 100))
+        })
+        .unwrap();
+        let rows = layout(
+            &p,
+            &[],
+            &mut g,
+            &vec![0; text.len()],
+            &mut [],
+            &mut vec![],
+            |_| 100.,
+            &pieces,
+            room,
+            room,
+            1.,
+        )
+        .unwrap();
+        (rows.lines.iter().map(|l| l.visible_end).collect(), g.ends)
+    }
+
+    #[test]
+    fn ams_centering_prefers_the_last_word_that_fits_but_penalizes_hyphens() {
+        assert_eq!(ams("AA BB CC DD", 800, true).0, [8, 11]);
+        assert_eq!(ams("AA BB C-DD", 800, true).0, [5, 10]);
+        assert_eq!(ams("AA BB CC DD", 790, true).0, [5, 11]);
+    }
+
+    #[test]
+    fn ams_justification_uses_the_sentence_space_factor() {
+        // The sentence space has three times the normal stretch. At
+        // 40 units of slack the two spaces therefore take 30 and 10.
+        let (breaks, ends) = ams("a. b c ddd", 640, false);
+        assert_eq!(breaks, [6, 10]);
+        assert_eq!((ends[2] - ends[1], ends[4] - ends[3]), (130, 110));
+    }
+
     #[test]
     fn tex_badness_changes_the_winning_line_count() {
         // Two viable endings of a paragraph with inline mathematics.

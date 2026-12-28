@@ -620,10 +620,18 @@ pub(super) fn reflow<'a>(
         measured = super::text_box::place(p, g, &mut pieces, em, geo.scale, text_width)?;
         &measured
     };
-    let japanese = if (area.is_none() || p.slide_format.is_some())
+    // Justified AMS paragraphs share the TeX glue and line fitness
+    // calculation with jsclasses. The title and author list use
+    // infinite side skips but still pay for a break at a hyphen.
+    let article = p.article_ink
+        && p.english.is_some()
+        && (p.block.align == Alignment::Justify
+            || p.article_title
+            || p.article_skip == super::ArticleSkip::Author);
+    let horizontal = if (area.is_none() || p.slide_format.is_some())
         && marker.is_none()
         && !p.display_math
-        && p.composition.enabled
+        && (p.composition.enabled || article)
     {
         super::japanese::horizontal::layout(
             p,
@@ -641,12 +649,12 @@ pub(super) fn reflow<'a>(
     } else {
         None
     };
-    let mut slots = if p.glues.is_empty() || japanese.is_some() {
+    let mut slots = if p.glues.is_empty() || horizontal.is_some() {
         vec![]
     } else {
         super::glue::slots(p, g, em, &mut pieces)?
     };
-    let english = if p.english.is_some() && japanese.is_none() {
+    let english = if p.english.is_some() && horizontal.is_none() {
         Some(super::glue::english::EnglishLines::new(
             p,
             g,
@@ -783,7 +791,7 @@ pub(super) fn reflow<'a>(
             bands.get(i).map_or(full, |b| b.units) - inset(i)
         }
     };
-    let para = if let Some(para) = japanese {
+    let para = if let Some(para) = horizontal {
         para
     } else if let Some(plan) = english {
         plan.layout(
