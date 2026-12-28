@@ -503,6 +503,14 @@ fn inferred_aliases_keep_the_invariant_presence_of_a_list_item() {
 }
 
 #[test]
+fn an_empty_call_keeps_its_length_when_its_element_is_solved_later() {
+    let src = "my empty () = []\nmy x = empty()\nmy y:list (int,int) = x\ny";
+    assert_eq!(run(src), ["[]"]);
+    let src = "my empty () = []\nmy $xs:list (int,float) = empty()\n&xs=[(7,1)]\n$xs";
+    assert_eq!(run(src), ["()", "[(7, 1.0)]"]);
+}
+
+#[test]
 fn a_mutable_sequence_has_one_weak_element_even_when_initially_empty() {
     for init in ["[]", "[7,8]", "[7]+[8]"] {
         let src = format!("my $a = {init}\nmy &alias = &a\nmy $p = $alias");

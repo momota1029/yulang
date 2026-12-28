@@ -579,7 +579,17 @@ impl Driver<'_> {
             .is_ok_and(|n| matches!(n.kind(), K::ListExpression | K::IdentifierExpression));
         // Bare [] and its aliases remain schemes. An application returning
         // an empty list has its own single weak center (§4.7).
-        if self.list_writer(i).is_none() || (!literal && self.general_empty(i)) {
+        if !literal && self.general_empty(i) {
+            // The new binding is monomorphic, but it still has length
+            // zero. Set the fact here, before any subsequent allocation
+            // of mutable slots by copy_list.
+            let pc = self.steps.len();
+            let to = self.copy_list(i);
+            if let Event::List { writer, .. } = &mut self.publish[to] {
+                *writer = Some(Writer::EmptyBuild(pc));
+            }
+            Data::Sequence(to)
+        } else if self.list_writer(i).is_none() {
             Data::Sequence(self.copy_list(i))
         } else {
             Data::Sequence(i)
