@@ -56,15 +56,19 @@ struct Executable {
 
 impl Executable {
     fn new<const TRACE: bool>(plan: &Plan) -> Option<Self> {
+        if plan.vectors.len() > 1 {
+            return None;
+        }
         let writes = plan.exits.iter().any(|e| e.indexed.is_some());
         let function = Function::new(|module| compile::<TRACE>(module, plan))?;
         Some(Self { function, writes })
     }
 
     fn run(&self, window: &mut Window, memory: &mut Memory<'_>) -> Option<usize> {
-        let (xs, len) = match memory {
-            Memory::Read(xs) if !self.writes => (xs.as_ptr().cast_mut(), xs.len()),
-            Memory::Write(xs) => (xs.as_mut_ptr(), xs.len()),
+        let (xs, len) = match memory.as_mut_slice() {
+            [] if !self.writes => (std::ptr::null_mut(), 0),
+            [memory::Column::Read(xs)] if !self.writes => (xs.as_ptr().cast_mut(), xs.len()),
+            [memory::Column::Write(xs)] => (xs.as_mut_ptr(), xs.len()),
             _ => return None,
         };
         let ptr = self.function.pointer()?;
@@ -195,7 +199,8 @@ impl Body<'_> {
                     slots[dst as usize] = Some(emit::divide(f, self.done, op, reg(x)?, reg(y)?));
                 }
                 Op::Not(dst, x) => slots[dst as usize] = Some(f.ins().bxor_imm_u(reg(x)?, 1)),
-                Op::Lookup(dst, i) => {
+                Op::CompareReal(..) => return None,
+                Op::Lookup(dst, _, i) => {
                     let at = self.checked(f, reg(i)?);
                     slots[dst as usize] = Some(f.ins().load(I64, MemFlagsData::new(), at, 0));
                 }
@@ -244,7 +249,7 @@ impl Body<'_> {
             };
             args.push(value.into());
         }
-        if let Some((i, x)) = exit.indexed {
+        if let Some((_, i, x)) = exit.indexed {
             let at = self.checked(f, slots[i as usize]?);
             // No guard or effect can intervene between this store and
             // the publication of the next iteration's scalar values.

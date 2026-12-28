@@ -9,7 +9,7 @@ const MAX_BRANCHES: usize = 12;
 #[derive(Clone, Copy)]
 enum Name {
     Number(Slot, Kind),
-    Array(Kind),
+    Array(Slot, Kind),
     Unused,
 }
 
@@ -32,7 +32,8 @@ struct Path {
     // may overwrite a pre-existing register or extend the live prefix.
     locals: SmallVec<[Name; 8]>,
     stores: SmallVec<[(Slot, Slot); MAX_FIELDS]>,
-    indexed: Option<(Slot, Slot)>,
+    indexed: Option<(Slot, Slot, Slot)>,
+    facts: [u64; 2],
     calls: usize,
 }
 
@@ -74,7 +75,7 @@ pub(super) fn build(
         slots: 2,
         plan: Plan {
             inputs: vec![],
-            vector: None,
+            vectors: SmallVec::new(),
             literals: vec![],
             code: vec![],
             exits: vec![],
@@ -84,6 +85,7 @@ pub(super) fn build(
         locals: smallvec::smallvec![Name::Number(ITEM, Kind::Int)],
         stores: SmallVec::new(),
         indexed: None,
+        facts: [0; 2],
         calls: 0,
     };
     b.path(pc, path, 0)?;
@@ -92,7 +94,7 @@ pub(super) fn build(
     // loops without local state or indexed operands.
     let plan = b.plan;
     (!plan.exits.is_empty()
-        && (plan.vector.is_some()
+        && (!plan.vectors.is_empty()
             || plan
                 .inputs
                 .iter()
@@ -113,10 +115,8 @@ impl Builder<'_> {
         if let Some(input) = self.plan.inputs.iter().find(|v| v.place == place) {
             return Some(Name::Number(input.slot, input.kind));
         }
-        if let Some(v) = self.plan.vector
-            && v.place == place
-        {
-            return Some(Name::Array(v.kind));
+        if let Some(i) = self.plan.vectors.iter().position(|v| v.place == place) {
+            return Some(Name::Array(i as Slot, self.plan.vectors[i].kind));
         }
         match (self.resolve)(place)? {
             Repr::Word(kind) => {
@@ -124,13 +124,14 @@ impl Builder<'_> {
                 self.plan.inputs.push(Input { place, slot, kind });
                 Some(Name::Number(slot, kind))
             }
-            Repr::Vector(kind) if self.plan.vector.is_none() => {
-                self.plan.vector = Some(Vector {
+            Repr::Vector(kind) if self.plan.vectors.len() < MAX_ARRAYS => {
+                let id = self.plan.vectors.len() as Slot;
+                self.plan.vectors.push(Vector {
                     place,
                     kind,
                     written: false,
                 });
-                Some(Name::Array(kind))
+                Some(Name::Array(id, kind))
             }
             _ => None,
         }
@@ -156,8 +157,12 @@ impl Builder<'_> {
             Src::Global(_) | Src::Up(_) | Src::Const(_) => return self.input(Place::Value(src)),
             Src::Small(i) => (Kind::Int, i64::from(i)),
             Src::Bit(bit) => (Kind::Bit, i64::from(bit)),
+            Src::Unit => return Some(Name::Unused),
             _ => return None,
         };
+        if let Some(&(slot, _)) = self.plan.literals.iter().find(|&&(_, val)| val == x) {
+            return Some(Name::Number(slot, kind));
+        }
         let slot = self.slot()?;
         self.plan.literals.push((slot, x));
         Some(Name::Number(slot, kind))
@@ -177,10 +182,10 @@ impl Builder<'_> {
                     path.stores.push((dst, src));
                 }
             }
-            (Name::Array(k), [PathItem::Index(at)]) if t == k && path.indexed.is_none() => {
+            (Name::Array(id, k), [PathItem::Index(at)]) if t == k && path.indexed.is_none() => {
                 let index = self.read(path, *at)?.at(Kind::Int)?;
-                self.plan.vector.as_mut()?.written = true;
-                path.indexed = Some((index, src));
+                self.plan.vectors[id as usize].written = true;
+                path.indexed = Some((id, index, src));
             }
             _ => return None,
         }
@@ -192,13 +197,33 @@ impl Builder<'_> {
         let b = self.read(path, y)?.at(t)?;
         let kind = match op {
             Arithmetic::Eq => Kind::Bit,
-            Arithmetic::Less | Arithmetic::Greater if t == Kind::Int => Kind::Bit,
+            Arithmetic::Less | Arithmetic::Greater if t != Kind::Bit => Kind::Bit,
             Arithmetic::Add | Arithmetic::Sub | Arithmetic::Mul if t == Kind::Int => Kind::Int,
             _ => return None,
         };
         let dst = self.slot()?;
-        self.plan.code.push(Op::Binary(dst, op, a, b));
+        self.plan.code.push(if t == Kind::Real {
+            Op::CompareReal(dst, op, a, b)
+        } else {
+            Op::Binary(dst, op, a, b)
+        });
         Some(Name::Number(dst, kind))
+    }
+
+    // Word slots have one definition along a path. After a short
+    // circuit, a later test of that bit has only one successor.
+    fn known(&self, path: &Path, bit: Slot) -> Option<bool> {
+        const { assert!(real::SLOTS <= u64::BITS as usize) };
+        for val in [false, true] {
+            if path.facts[val as usize] & (1 << bit) != 0 {
+                return Some(val);
+            }
+        }
+        self.plan
+            .literals
+            .iter()
+            .find(|&&(i, _)| i == bit)
+            .map(|&(_, x)| x != 0)
     }
 
     fn path(&mut self, mut pc: usize, mut path: Path, depth: usize) -> Option<()> {
@@ -246,17 +271,20 @@ impl Builder<'_> {
                     (dst, Name::Number(out, Kind::Int))
                 }
                 Instr::Index(dst, x, i) if path.indexed.is_none() => {
-                    let Name::Array(kind) = self.read(&path, x)? else {
+                    let Name::Array(id, kind) = self.read(&path, x)? else {
                         return None;
                     };
                     let index = self.read(&path, i)?.at(Kind::Int)?;
                     let out = self.slot()?;
-                    self.plan.code.push(Op::Lookup(out, index));
+                    self.plan.code.push(Op::Lookup(out, id, index));
                     (dst, Name::Number(out, kind))
                 }
                 Instr::Not(dst, x) => {
                     let a = self.read(&path, x)?.at(Kind::Bit)?;
                     let out = self.slot()?;
+                    if let Some(x) = self.known(&path, a) {
+                        path.facts[(!x) as usize] |= 1 << out;
+                    }
                     self.plan.code.push(Op::Not(out, a));
                     (dst, Name::Number(out, Kind::Bit))
                 }
@@ -265,9 +293,18 @@ impl Builder<'_> {
                 Instr::Tag(dst, _, None) => (dst, Name::Unused),
                 Instr::Unless(x, target) if target >= pc && target < self.end => {
                     let flag = self.read(&path, x)?.at(Kind::Bit)?;
+                    if let Some(yes) = self.known(&path, flag) {
+                        if !yes {
+                            pc = target;
+                        }
+                        continue;
+                    }
                     let branch = self.plan.code.len();
                     self.plan.code.push(Op::Stop);
-                    self.path(pc, path.clone(), depth + 1)?;
+                    let mut yes = path.clone();
+                    yes.facts[1] |= 1 << flag;
+                    self.path(pc, yes, depth + 1)?;
+                    path.facts[0] |= 1 << flag;
                     self.plan.code[branch] = Op::Unless(flag, self.plan.code.len() as u16);
                     pc = target;
                     continue;

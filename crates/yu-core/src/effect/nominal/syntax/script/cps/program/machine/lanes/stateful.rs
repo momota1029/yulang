@@ -6,10 +6,13 @@ use real::IntegerDivision;
 use smallvec::SmallVec;
 
 mod lower;
+mod memory;
+use memory::Memory;
 #[cfg(all(feature = "jit", target_pointer_width = "64"))]
 mod native;
 mod portable;
 
+const MAX_ARRAYS: usize = 4;
 const ITEM: Slot = 0;
 const PRIMITIVES: Slot = 1;
 type Bank = [i64; real::SLOTS];
@@ -45,7 +48,8 @@ enum Op {
     Binary(Slot, Arithmetic, Slot, Slot),
     Division(Slot, IntegerDivision, Slot, Slot),
     Not(Slot, Slot),
-    Lookup(Slot, Slot),
+    CompareReal(Slot, Arithmetic, Slot, Slot),
+    Lookup(Slot, Slot, Slot),
     Unless(Slot, u16),
     Commit(u16),
     Stop,
@@ -55,13 +59,13 @@ enum Op {
 // swaps still refer to the input bank. Publish them simultaneously.
 struct Exit {
     writes: SmallVec<[(Slot, Slot); MAX_FIELDS]>,
-    indexed: Option<(Slot, Slot)>,
+    indexed: Option<(Slot, Slot, Slot)>,
     calls: usize,
 }
 
 struct Plan {
     inputs: Vec<Input>,
-    vector: Option<Vector>,
+    vectors: SmallVec<[Vector; MAX_ARRAYS]>,
     literals: Vec<(Slot, i64)>,
     code: Vec<Op>,
     exits: Vec<Exit>,
@@ -109,20 +113,6 @@ impl Cache {
             _ => return None,
         };
         self.sites[i].1.as_mut()
-    }
-}
-
-enum Memory<'a> {
-    Read(&'a [i64]),
-    Write(&'a mut [i64]),
-}
-
-impl Memory<'_> {
-    fn view(&self) -> &[i64] {
-        match self {
-            Self::Read(xs) => xs,
-            Self::Write(xs) => xs,
-        }
     }
 }
 
@@ -178,11 +168,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             let kind = Kind::of(word)?;
             return (kind != Kind::Real).then_some(Repr::Word(kind));
         }
-        match Source::from(self.regs.get(self.location(place)?)?)?.0 {
-            Source::Bits(_) => Some(Repr::Vector(Kind::Bit)),
-            Source::Words(_) => Some(Repr::Vector(Kind::Int)),
-            _ => None,
-        }
+        memory::kind(self.regs.get(self.location(place)?)?).map(Repr::Vector)
     }
 
     pub(in super::super) fn local_range(
@@ -263,27 +249,19 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             }
         }
 
-        // No fallible binding or guard remains after invoking the runner.
-        let memory = match plan.vector {
-            None => Memory::Read(&[]),
-            Some(v) => {
-                let i = self.location(v.place)?;
-                if cells.iter().any(|&(p, ..)| p == i) {
-                    return None;
-                }
-                if v.written {
-                    if !matches!(v.place, Place::Cell(_)) {
-                        return None;
-                    }
-                    Memory::Write(self.regs.get_mut(i)?.writable_words(v.kind.base())?)
-                } else {
-                    Memory::Read(match (v.kind, Source::from(self.regs.get(i)?)?.0) {
-                        (Kind::Int, Source::Words(xs)) | (Kind::Bit, Source::Bits(xs)) => xs,
-                        _ => return None,
-                    })
-                }
+        // Resolve locations on each invocation. A plan never owns an
+        // address, an array length or a copy of a register value.
+        let mut indices = SmallVec::<[usize; MAX_ARRAYS]>::new();
+        for v in &plan.vectors {
+            let i = self.location(v.place)?;
+            if cells.iter().any(|&(p, ..)| p == i) {
+                return None;
             }
-        };
+            indices.push(i);
+        }
+        let memory = memory::bind(&mut self.regs, &indices, &plan.vectors)?;
+        // All cells are now disjoint. Only a complete iteration can
+        // publish a write, even if a later iteration has to resume.
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         let done = runner.site.run::<TRACE>(plan, window, memory, self.report);
         #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]

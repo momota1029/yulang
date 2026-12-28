@@ -37,11 +37,18 @@ pub(super) fn run<const TRACE: bool>(
                     };
                     bank[dst as usize] = v;
                 }
-                Op::Lookup(dst, i) => {
-                    let Some(x) = index(bank[i as usize], memory.view().len()) else {
+                Op::CompareReal(dst, op, x, y) => {
+                    let (a, b) = (bank[x as usize], bank[y as usize]);
+                    let Some(v) = super::super::portable::apply(Kind::Real, op, a, b) else {
                         return done;
                     };
-                    bank[dst as usize] = memory.view()[x];
+                    bank[dst as usize] = v;
+                }
+                Op::Lookup(dst, which, i) => {
+                    let Some(word) = memory[which as usize].get(bank[i as usize]) else {
+                        return done;
+                    };
+                    bank[dst as usize] = word;
                 }
                 Op::Not(dst, bit) => bank[dst as usize] = bank[bit as usize] ^ 1,
                 Op::Unless(c, no) => {
@@ -52,14 +59,12 @@ pub(super) fn run<const TRACE: bool>(
                 Op::Stop => return done,
                 Op::Commit(exit) => {
                     let exit = &plan.exits[exit as usize];
-                    if let Some((i, x)) = exit.indexed {
-                        let Memory::Write(xs) = &mut memory else {
-                            return done;
-                        };
-                        let Some(index) = index(bank[i as usize], xs.len()) else {
-                            return done;
-                        };
-                        xs[index] = bank[x as usize];
+                    if let Some((which, i, x)) = exit.indexed
+                        && memory[which as usize]
+                            .write(bank[i as usize], bank[x as usize])
+                            .is_none()
+                    {
+                        return done;
                     }
                     if TRACE {
                         bank[PRIMITIVES as usize] += exit.calls as i64;
@@ -88,9 +93,4 @@ pub(super) fn run<const TRACE: bool>(
         }
     }
     window.len
-}
-
-#[inline]
-fn index(i: i64, n: usize) -> Option<usize> {
-    usize::try_from(i).ok().filter(|&i| i < n)
 }
