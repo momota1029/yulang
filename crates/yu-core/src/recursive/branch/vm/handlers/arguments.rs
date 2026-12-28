@@ -10,6 +10,11 @@ impl Arguments {
         const MAX_ITEMS: usize = 4096;
         const MAX_BYTES: usize = 128 * 1024;
         let make = || {
+            if args.len() > MAX_ITEMS
+                && let Some(column) = List::arguments(args)
+            {
+                return Self(column);
+            }
             Self(List::leaf(
                 args.iter()
                     .map(|s| Value::Text(s.as_str().into()))
@@ -68,6 +73,51 @@ mod tests {
         assert_eq!(
             first.0.slice(),
             Arguments::materialize(&args, None).0.slice()
+        );
+    }
+
+    #[test]
+    fn long_argument_lists_preserve_bytes_empty_fields_and_independent_replies() {
+        let mut last = Arguments::default();
+        let mut words: Vec<_> = (0..4097)
+            .map(|i| ["", " -- ", "a\nb", "☁", "\r\n", "a\0z", "e\u{301}"][i % 7].to_owned())
+            .collect();
+        let _ = Arguments::materialize(&["small".into()], Some(&mut last));
+        let first = Arguments::materialize(&words, Some(&mut last));
+        assert!(last.0.slice().is_empty());
+        assert!(
+            first
+                .0
+                .fields()
+                .unwrap()
+                .eq(words.iter().map(String::as_str))
+        );
+        words[4096] = "changed".into();
+        let second = Arguments::materialize(&words, None);
+        assert!(
+            second
+                .0
+                .fields()
+                .unwrap()
+                .eq(words.iter().map(String::as_str))
+        );
+        assert_ne!(first.0.slice(), second.0.slice());
+        let expected = words
+            .iter()
+            .map(|s| Value::Text(s.as_str().into()))
+            .collect::<Vec<_>>();
+        assert_eq!(second.0.slice(), expected);
+
+        let long = vec!["語".repeat(32); 4097];
+        let wide = Arguments::materialize(&long, Some(&mut last));
+        assert!(wide.0.fields().is_none());
+        assert!(last.0.slice().is_empty());
+        assert!(
+            wide.0
+                .slice()
+                .iter()
+                .zip(&long)
+                .all(|(v, s)| matches!(v, Value::Text(t) if **t == **s))
         );
     }
 

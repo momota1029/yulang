@@ -90,6 +90,37 @@ impl Fields {
 
 #[cfg(feature = "syntax")]
 impl List {
+    // An argument may contain any separator and may be empty. Record
+    // validated byte endpoints, never split the concatenation again.
+    pub(in super::super) fn arguments(args: &[String]) -> Option<Self> {
+        let bytes = args
+            .iter()
+            .try_fold(0usize, |n, s| n.checked_add(s.len()))?;
+        // The temporary string must fit within the per-value storage
+        // saved by the indices, even if every argument is different.
+        let saved = size_of::<Value>() - size_of::<Range<u32>>();
+        if bytes > args.len().saturating_mul(saved) || u32::try_from(bytes).is_err() {
+            return None;
+        }
+        let mut text = String::with_capacity(bytes);
+        let mut ranges = Vec::with_capacity(args.len());
+        for s in args {
+            let start = text.len() as u32;
+            text.push_str(s);
+            ranges.push(start..text.len() as u32);
+        }
+        let fields = Fields {
+            text: text.into(),
+            cells: Rc::new(FieldRanges::Compact(ranges)),
+            widths: std::rc::Weak::new(),
+            start: 0,
+            stride: 1,
+            len: args.len(),
+            flat: OnceCell::new(),
+        };
+        Some(Self(Some(Rc::new(Node::Fields(Box::new(fields))))))
+    }
+
     pub(in super::super) fn table(text: &Arc<str>, sep: &str) -> Option<(Self, Self)> {
         let data = super::super::primitive::columns::rectangle(text, sep)?;
         let len = data.cells.len();

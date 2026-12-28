@@ -489,7 +489,12 @@ impl Call {
                 let Slot::List(list) = inputs.get(self.args[0])? else {
                     return None;
                 };
-                put(0, Slot::List(decimals(list.slice())?))?;
+                let values = if let Some(fields) = list.fields() {
+                    decimal_fields(fields.map(Some))?
+                } else {
+                    decimals(list.slice())?
+                };
+                put(0, Slot::List(values))?;
                 return Some(Ok(()));
             }
             op => match op.scalar(val, |i, v| put(i, Slot::scalar(v)))? {
