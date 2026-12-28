@@ -757,6 +757,20 @@ impl Graph {
         self.spreads.get(&id).is_some_and(|s| !s.fixed.contains(k))
     }
 
+    // A closed type fixes both the set of fields and their presence.
+    // A tuple carries the nested types without demanding named fields.
+    pub(in super::super) fn record_presence(&mut self, id: Id, fields: &Product<Id>) {
+        let written = fields
+            .keys()
+            .map(|key| {
+                let required = matches!(key, Field::Name(_)) && !self.is_optional(id, key);
+                (key.clone(), required)
+            })
+            .collect();
+        self.declared_record_presence
+            .insert(id, Arc::new(defaults::RecordPresence { written }));
+    }
+
     // §4b.1. A declared list element both supplies and requires
     // its written fields even if a caller only forwards the list.
     pub(in super::super) fn invariant_record(

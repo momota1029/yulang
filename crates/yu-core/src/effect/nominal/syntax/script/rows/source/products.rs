@@ -516,15 +516,7 @@ fn columns(
         _ => return None,
     }
     if matches!(mode, Mode::Annotation { .. }) {
-        let written = fields
-            .keys()
-            .map(|key| {
-                let required = matches!(key, Field::Name(_)) && !g.is_optional(id, key);
-                (key.clone(), required)
-            })
-            .collect();
-        g.declared_record_presence
-            .insert(id, Arc::new(defaults::RecordPresence { written }));
+        g.record_presence(id, &fields);
     }
     g.product(id, fields, provided);
     Some(())
@@ -893,6 +885,7 @@ impl Source<'_, '_> {
                     self.g.list_constructions.push((head, center));
                 }
             } else {
+                self.g.inferred_cell = Some(self.g.list_constructions.len());
                 self.g.list_constructions.push((head, value));
             }
             return;

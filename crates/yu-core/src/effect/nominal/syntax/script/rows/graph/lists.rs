@@ -204,19 +204,31 @@ impl ItemCenter {
     }
 
     pub(in super::super) fn bind(&self, g: &mut Graph) -> Id {
+        self.bind_at(g, false)
+    }
+
+    fn bind_at(&self, g: &mut Graph, invariant: bool) -> Id {
         let id = g.port();
         match self {
             Self::Any => g.annotate_top(id),
             Self::Fixed(b) => g.annotate(id, *b),
             Self::List(kind, element) => {
-                let item = element.bind(g);
+                let item = element.bind_at(g, true);
                 g.bind_list(id, item, true);
                 g.containers.insert(id, *kind);
             }
             Self::Product(fields, optional) => {
-                let fields = fields.iter().map(|(k, v)| (k.clone(), v.bind(g))).collect();
+                let fields = fields
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.bind_at(g, invariant)))
+                    .collect();
                 if !optional.is_empty() {
                     g.optional.insert(id, optional.clone());
+                }
+                // A copied list reopens with exactly the same item
+                // fields, including the flags for optional values.
+                if invariant {
+                    g.record_presence(id, &fields);
                 }
                 g.product(id, fields, false);
             }
@@ -239,7 +251,7 @@ impl AnyPosition {
     pub(in super::super) fn bind_item(&self, g: &mut Graph) -> Option<Id> {
         Some(match self {
             Self::Item => ItemCenter::Any.bind(g),
-            Self::ProductFields { center, .. } => center.as_ref()?.bind(g),
+            Self::ProductFields { center, .. } => center.as_ref()?.bind_at(g, true),
             Self::ListElement { kind, element } => {
                 let inner = element.bind_item(g)?;
                 g.sequence(inner, true, *kind)
@@ -537,10 +549,74 @@ impl Graph {
         (item, kinds)
     }
 
+    fn pinned_item(&self, id: Id, depth: usize, left: &mut usize) -> Option<()> {
+        if depth > 128 {
+            return None;
+        }
+        *left = left.checked_sub(1)?;
+        let p = &self.ports[id];
+        if p.top || (p.upper == Some(p.lower) && p.lower != Bound::NEVER) {
+            Some(())
+        } else if let Some(&item) = self.lists.get(&id) {
+            self.pinned_item(item, depth + 1, left)
+        } else {
+            for &field in self.products.get(&id)?.values() {
+                self.pinned_item(field, depth + 1, left)?;
+            }
+            Some(())
+        }
+    }
+
+    // §4b.1, ArrayVariance.reopen. A fresh mutable binding can keep
+    // an established element type across roots. The source constructor
+    // remains only a lower bound. Never seal a literal's weak variable
+    // just because the initializer has a concrete scalar tag.
+    fn copied_sequence(&self, id: Id) -> Option<Rc<ItemCenter>> {
+        let item = *self.lists.get(&id)?;
+        let kind = self.family(id);
+        let kind = match kind {
+            Container::List => kind,
+            Container::Literal | Container::Array => Container::Literal,
+            _ => return None,
+        };
+        let p = &self.ports[item];
+        let center = if p.top {
+            Rc::new(ItemCenter::Any)
+        } else if let Some(b) = p.upper
+            && b != Bound::NEVER
+            && p.lower == b
+        {
+            Rc::new(ItemCenter::Fixed(b))
+        } else if self.products.contains_key(&item) || self.lists.contains_key(&item) {
+            let mut left = TREE_LIMIT;
+            let pinned = self.declared_record_presence.contains_key(&item)
+                || self.pinned_item(item, 0, &mut left).is_some();
+            if !pinned && !self.has_top {
+                return None;
+            }
+            let center = self.item_center(item)?;
+            if !pinned {
+                center.position()?;
+            }
+            center
+        } else {
+            return None;
+        };
+        Some(Rc::new(ItemCenter::List(kind, center)))
+    }
+
     // Only a solved invariant center licenses heterogeneous storage.
     // Seeing an unrelated any elsewhere in the file is insufficient.
     pub(in super::super) fn take_top_lists(&mut self) -> Vec<(Node, AnyPosition)> {
         let mut sites = std::mem::take(&mut self.top_lists);
+        if let Some(i) = self.inferred_cell.take()
+            && let Some(&(_, id)) = self.list_constructions.get(i)
+            && Some(id) == self.initializer
+            && let Some(center) = self.copied_sequence(id)
+        {
+            let (head, _) = self.list_constructions.swap_remove(i);
+            self.top_cells.push((head, center));
+        }
         if !self.has_top {
             self.list_constructions.clear();
             return sites;

@@ -415,7 +415,16 @@ impl Driver<'_> {
         let mut flatten = |i| self.emit_list(ListOp::Flatten(i), Expr::Read(i + 1));
         match result {
             Data::List(items) => Ok(Data::List(items.rebuild(items.to_vec()))),
-            Data::Segments(_) => Ok(result),
+            Data::Segments(mut parts) => {
+                // A spread constructs a fresh outer array even with
+                // just one boxed source. Start its length provenance
+                // here, as Flatten does for scalar and product columns.
+                if let Some(last) = Rc::make_mut(&mut parts).last_mut() {
+                    let end = self.push(Expr::Read(last.end + 1), Event::Private);
+                    last.end = self.slot(end);
+                }
+                Ok(Data::Segments(parts))
+            }
             Data::Sequence(i) => Ok(Data::Sequence(flatten(i))),
             Data::Columns(cols) => {
                 let slots: Rc<[usize]> = cols.iter().copied().map(flatten).collect();

@@ -273,6 +273,9 @@ pub(super) struct Graph {
     // supplies shape equalities, never evidence that the shape is list.
     lists: PortMap<Id>,
     containers: PortMap<Container>,
+    // The local port, live sequence slot and source occurrence. Publish
+    // bounds only after solving the complete statement.
+    sequence_cells: Vec<arrays::SequenceCell>,
     pub(super) dense_ops: Vec<(Id, Id, Id, Arithmetic)>,
     variants: PortMap<(Head, Id)>,
     // Receivers.construct_valid. A projected constructor whose entire
@@ -304,6 +307,8 @@ pub(super) struct Graph {
     // Preserve the declaration, including for an empty list.
     pub enum_lists: Vec<(Node, usize)>,
     pub list_constructions: Vec<(Node, Id)>,
+    // Index into list_constructions for an unannotated mutable binding.
+    pub inferred_cell: Option<usize>,
     pub top_lists: Vec<(Node, AnyPosition)>,
     pub top_cells: Vec<(Node, Rc<ItemCenter>)>,
     pub binding_arrows: Vec<Node>,

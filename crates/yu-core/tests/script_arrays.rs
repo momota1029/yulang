@@ -413,6 +413,81 @@ take $xs"
 }
 
 #[test]
+fn copied_cells_keep_the_element_type_and_the_array_lower_bound() {
+    for (item, values, replacement, expected) in [
+        ("int", "[7,8]", "9", "9"),
+        ("any", "[7,(8,9)]", "true", "true"),
+        ("(any,int)", "[(7,8),(false,9)]", "((1,2),3)", "((1, 2), 3)"),
+        ("(list any)", "[[7],[(8,9)]]", "[false]", "[false]"),
+    ] {
+        let setup = format!(
+            "our take (q:array {item})=q[0]
+my $a:array {item}={values}
+my $xs = $a"
+        );
+        let store = format!(
+            "{setup}
+my v:list {item} = $xs
+my put &p = &p[0]={replacement}
+put &xs
+my $ys = $xs
+take $ys"
+        );
+        assert_eq!(roots(&store), ["()", expected]);
+        let append = "&xs=$xs+$xs";
+        assert_eq!(
+            roots(&format!("{setup}\n{append}\nbuiltin::length $xs")),
+            ["()", "4"]
+        );
+        rejects(&[
+            &format!("{setup}\n{append}\ntake $xs"),
+            &format!("{setup}\ntake $xs\n{append}"),
+            &format!("{setup}\nmy $ys = $xs\n{append}\ntake $ys"),
+            &format!("{setup}\nmy put &p = &p=$p+$p\nput &xs\ntake $xs"),
+        ]);
+    }
+    rejects(&[
+        "our take (a:list any)=a[0]\nmy a:list int=[7]\nmy $p=a\ntake $p",
+        "our take (a:list int)=a[0]\nmy a:list any=[7]\nmy $p=a\ntake $p",
+        "our take (a:array any)=a[0]\nmy a:list any=[7]\nmy $p=a\ntake $p",
+    ]);
+}
+
+#[test]
+fn spreading_a_packet_list_builds_a_fresh_array() {
+    assert_eq!(
+        roots(
+            "our take (q:array any)=q[1]
+my $a:list any=[7,(8,9)]
+my $xs = [..($a)]
+&a=$a+$a
+take $xs
+builtin::length $xs"
+        ),
+        ["()", "(8, 9)", "2"]
+    );
+}
+
+#[test]
+fn copying_optional_items_keeps_the_presence_flags_and_the_declared_width() {
+    for kind in ["array", "list"] {
+        let setup = format!(
+            "my $a:{kind} {{x?:any}}=[{{x:7,}},{{}}]
+my $xs = $a
+my $ys = $xs"
+        );
+        for read in [r"$ys.map: \x -> x", r"$ys.fold []: \a x -> a+[x]"] {
+            assert_eq!(roots(&format!("{setup}\n{read}")), ["[{x: 7}, {}]"]);
+        }
+        rejects(&[
+            &format!("{setup}\nmy w:list {{x:any}} = $ys"),
+            &format!("{setup}\nmy w:list {{x?:any,y?:int}} = $ys"),
+            &format!("{setup}\nmy v = $ys\nmy w:list {{x?:any,y?:int}} = v"),
+        ]);
+    }
+}
+
+#[test]
 fn demands_on_a_mutable_array_check_every_write() {
     assert_eq!(
         roots("my f(x:array int)=x\nmy $xs=[1,2]\n&xs[0]=3\nf $xs"),

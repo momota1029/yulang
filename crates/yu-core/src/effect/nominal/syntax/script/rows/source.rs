@@ -331,6 +331,7 @@ impl Driver<'_> {
     // arguments or method candidates must not alter evaluation order.
     fn publish_plans(&mut self, g: &mut Graph) {
         g.publish_constructions(&mut self.decisions);
+        g.publish_sequence_cells(&mut self.arrays);
         self.uses.extend(g.uses());
         self.publish_results(g);
         self.decisions

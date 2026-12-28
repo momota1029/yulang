@@ -4,6 +4,14 @@
 use super::super::super::dense::Function;
 use super::*;
 
+#[derive(Clone)]
+pub(super) struct SequenceCell {
+    id: Id,
+    slot: usize,
+    site: Node,
+    supplied_list: bool,
+}
+
 impl Graph {
     pub(in super::super) fn sequence(&mut self, item: Id, provided: bool, kind: Container) -> Id {
         let id = self.list(item, provided);
@@ -39,6 +47,29 @@ impl Graph {
     pub(in super::super) fn pin_array(&mut self, id: Id, item: Bound, provided: bool) {
         self.pin_list(id, item, provided);
         self.containers.insert(id, Container::Array);
+    }
+
+    pub(in super::super) fn sequence_cell(&mut self, id: Id, slot: usize, site: &Node) {
+        self.sequence_cells.push(SequenceCell {
+            id,
+            slot,
+            site: site.clone(),
+            supplied_list: false,
+        });
+    }
+
+    pub(in super::super) fn publish_sequence_cells(
+        &mut self,
+        uses: &mut super::super::super::arrays::Uses,
+    ) {
+        for cell in self.sequence_cells.drain(..) {
+            uses.observe(
+                cell.slot,
+                cell.site,
+                cell.supplied_list,
+                self.ports[cell.id].array_required,
+            );
+        }
     }
 
     pub(super) fn family(&self, id: Id) -> Container {
@@ -292,11 +323,15 @@ impl Graph {
             fixed: Option<Container>,
             required: Option<Container>,
             resolved: Option<Container>,
+            // A list *producer*, as distinct from the default List
+            // interface of an open reader on a reference back edge.
+            supplied_list: bool,
         }
         let mut bounds = vec![Bounds::default(); self.ports.len()];
         for (&id, &kind) in &self.containers {
             let b = &mut bounds[id];
             b.resolved = Some(kind);
+            b.supplied_list = kind == Container::List;
             if kind != Container::Literal {
                 b.fixed = Some(kind);
                 b.required = Some(kind);
@@ -348,6 +383,7 @@ impl Graph {
         }
         while let Some(a) = todo.pop() {
             let src = bounds[a].resolved.unwrap();
+            let supplied = bounds[a].supplied_list;
             for &b in after(a) {
                 let entry = &mut bounds[b];
                 if let Some(required) = entry.fixed {
@@ -356,13 +392,17 @@ impl Graph {
                     }
                     continue;
                 }
+                // A later producer can make an existing list demand
+                // into a lower bound without changing its resolved head.
+                let new_list = supplied && !entry.supplied_list;
+                entry.supplied_list |= supplied;
                 entry.resolved = Some(match entry.resolved {
                     None => src,
                     Some(old) => {
                         let Some(joined) = old.join(src) else {
                             return false;
                         };
-                        if joined == old {
+                        if joined == old && !new_list {
                             continue;
                         }
                         joined
@@ -378,6 +418,9 @@ impl Graph {
                     return false;
                 }
             }
+        }
+        for cell in &mut self.sequence_cells {
+            cell.supplied_list = bounds[cell.id].supplied_list;
         }
         for (id, b) in bounds.into_iter().enumerate() {
             if b.fixed.is_none()

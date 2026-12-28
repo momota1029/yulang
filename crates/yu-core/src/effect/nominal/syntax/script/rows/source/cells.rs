@@ -175,6 +175,11 @@ impl Source<'_, '_> {
         // center, including the fixed siblings of any fields.
         if let Some(top) = projection {
             let center = top.bind(self.g);
+            if matches!(top, ItemCenter::List(Container::Literal, _))
+                && let Data::Segments(parts) = slots
+            {
+                self.g.sequence_cell(center, parts.last()?.end, site);
+            }
             let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
             return Some(reference);
         }

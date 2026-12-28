@@ -675,7 +675,12 @@ impl Driver<'_> {
                 .then(|| self.selected(place, key, site))
                 .transpose()?;
             if let Some((path, i)) = &index {
-                if path.is_empty() && loc.projection.is_some() {
+                if path.is_empty()
+                    && matches!(
+                        loc.projection.as_deref(),
+                        Some(rows::ItemCenter::Any | rows::ItemCenter::Product(..))
+                    )
+                {
                     return Err(mismatch(site));
                 }
                 let field = self.writable_field(dst, path, site)?;
