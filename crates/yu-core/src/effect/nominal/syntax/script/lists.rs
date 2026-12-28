@@ -158,7 +158,7 @@ impl Writer {
 pub(super) fn ungroup_element(item: Node) -> Check<Node> {
     let mut arg = item;
     while let Ok(group) = one(&arg, K::ParenthesizedTypeGroup) {
-        if product::comma(&group) {
+        if group.first_child().is_none() || product::comma(&group) {
             break;
         }
         arg = one(&group, K::TypeExpression)?;
@@ -235,14 +235,16 @@ impl Driver<'_> {
         list_argument(self.lib, self.link, ty, true).ok_or_else(|| unsupported(ty))
     }
 
-    // Resolve a whole, parameterless list or array alias before reading
-    // the column. Keep the original scope for its element annotation.
-    pub(super) fn declared_list(&self, ty: &Node) -> Option<Node> {
+    // Resolve a parameterless list, array or option alias in the
+    // declaration's scope before reading the item or the payload.
+    pub(super) fn declared_column(&self, ty: &Node) -> Option<Node> {
         if !super::super::aliases::atomic(ty) {
             return None;
         }
         let declared = self.types_at(ty).aliases.declared_at(ty)?;
-        list_argument(self.lib, self.link, &declared, false)?;
+        if list_argument(self.lib, self.link, &declared, false).is_none() {
+            self.option_column_argument(&declared)?;
+        }
         Some(declared)
     }
 
@@ -264,9 +266,10 @@ impl Driver<'_> {
         };
         let aliases = &self.types_at(&item).aliases;
         self.denotes_top(&item)
+            || aliases.unit(&item)
             // A nested list has a full element annotation, not a scalar tag.
             || self.is_list_annotation(&item)
-            || self.declared_list(&item).is_some()
+            || self.declared_column(&item).is_some()
             || self.closed_record_owner(&item).is_some()
             || self.option_column_argument(&item).is_some()
             || aliases.record(&item, false).is_some()

@@ -614,7 +614,7 @@ impl Driver<'_> {
         let mut ty = ty.clone();
         for step in path {
             if step.kind() == K::IndexTail {
-                let declared = self.declared_list(&ty);
+                let declared = self.declared_column(&ty);
                 let arg = self
                     .annotation_list_argument(declared.as_ref().unwrap_or(&ty))
                     .ok()?;

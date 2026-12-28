@@ -20,6 +20,7 @@ pub(in super::super) struct Column {
 enum ProductContext<'a, 'd> {
     Packet,
     Alias(&'a Driver<'d>),
+    Declaration(&'a Driver<'d>),
     Value(&'a Driver<'d>),
     Header(&'a Driver<'d>),
 }
@@ -28,7 +29,7 @@ impl<'a, 'd> ProductContext<'a, 'd> {
     fn driver(self) -> Option<&'a Driver<'d>> {
         match self {
             Self::Packet => None,
-            Self::Alias(d) | Self::Value(d) | Self::Header(d) => Some(d),
+            Self::Alias(d) | Self::Declaration(d) | Self::Value(d) | Self::Header(d) => Some(d),
         }
     }
 }
@@ -63,10 +64,10 @@ impl Column {
             .flatten();
         let shape = inner.as_ref().unwrap_or(&node);
         if let Some(d) = context.driver()
-            && let Some(list) = d.declared_list(shape)
+            && let Some(declared) = types.aliases.plain_at(shape)
         {
-            let scope = d.types_at(&list);
-            return Self::read(list, optional, scope, context);
+            let scope = d.types_at(&declared);
+            return Self::read(declared, optional, scope, context);
         }
         let ty = if context.driver().is_some_and(|d| d.denotes_top(shape)) {
             ColumnType::Top
@@ -75,6 +76,10 @@ impl Column {
         {
             // Keep the element annotation for ordinary products. A scalar
             // tag cannot describe a tuple, record or any. Packets stay closed.
+            if let ProductContext::Declaration(d) = context {
+                let arg = d.annotation_list_argument(shape)?;
+                Self::check_argument(d, one(&arg, K::TypeExpression)?)?;
+            }
             ColumnType::StructuralList(shape.clone())
         } else if matches!(
             context,
@@ -87,10 +92,14 @@ impl Column {
             && let Some((path, name)) = d.open_collection(shape)
         {
             ColumnType::Open(name, path.into())
-        } else if let ProductContext::Value(d) | ProductContext::Header(d) = context
+        } else if let Some(d) = context.driver()
             && shape.first_child().is_some()
-            && d.option_column_argument(shape).is_some()
+            && let Some(payload) = d.option_column_argument(shape)
         {
+            // Even an unused alias must have a well-formed payload.
+            if let ProductContext::Declaration(d) = context {
+                Self::check_argument(d, payload)?;
+            }
             // An option field has its own constructor and payload type,
             // independently of the enclosing key's optional presence.
             ColumnType::Opt(shape.clone())
@@ -131,6 +140,26 @@ impl Column {
             }
         };
         Ok(Self { node, ty, optional })
+    }
+
+    // Structural columns defer layout until a value arrives. Check
+    // the entire annotation once at declaration time, including the
+    // arity of the innermost name. Alias dependencies are acyclic.
+    fn check_argument(d: &Driver<'_>, mut ty: Node) -> Check<()> {
+        loop {
+            ty = super::super::super::aliases::ungroup_source(ty);
+            if let Some(declared) = d.types_at(&ty).aliases.plain_at(&ty) {
+                ty = declared;
+            } else if d.is_list_annotation(&ty) {
+                ty = one(&d.annotation_list_argument(&ty)?, K::TypeExpression)?;
+            } else if let Some(payload) = d.option_column_argument(&ty) {
+                ty = payload;
+            } else {
+                let types = d.types_at(&ty);
+                Self::read(ty, false, types, ProductContext::Declaration(d))?;
+                return Ok(());
+            }
+        }
     }
 
     pub(in super::super) fn top(&self) -> bool {
@@ -395,6 +424,14 @@ impl Payload {
 
     pub(super) fn product(group: &Node, types: &declarations::Scope) -> Check<Self> {
         Self::product_in(group, types, ProductContext::Packet)
+    }
+
+    pub(in super::super) fn check_alias(group: &Node, d: &Driver<'_>) -> Check<()> {
+        if group.kind() == K::TypeExpression {
+            return Column::check_argument(d, group.clone());
+        }
+        Self::product_in(group, d.types_at(group), ProductContext::Declaration(d))?;
+        Ok(())
     }
 
     pub(in super::super) fn alias_product(group: &Node, d: &Driver<'_>) -> Check<Self> {

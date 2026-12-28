@@ -743,11 +743,11 @@ fn annotation(
             return Err(unsupported(ty));
         }
     }
+    if scope.aliases.unit(ty) {
+        fields.push(None);
+        return Ok(RowShape::Unit);
+    }
     if let Ok(group) = one(ty, K::ParenthesizedTypeGroup) {
-        if group.first_child().is_none() {
-            fields.push(None);
-            return Ok(RowShape::Unit);
-        }
         if !product::comma(&group) {
             return annotation(d, &single(&group)?, fields, seen, given);
         }
@@ -772,8 +772,8 @@ fn annotation(
     if let Ok(record) = one(ty, K::NamedRecordType) {
         return anonymous_shape(d, &record, fields, seen, given);
     }
-    if let Some(list) = d.declared_list(ty) {
-        return annotation(d, &list, fields, seen, given);
+    if let Some(declared) = d.declared_column(ty) {
+        return annotation(d, &declared, fields, seen, given);
     }
     // Empty columns have no runtime witness. A transparent alias
     // needs the same fields as its written nominal or tuple target.

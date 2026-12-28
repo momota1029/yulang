@@ -1266,7 +1266,7 @@ impl Prelude {
         // Check even unused aliases in dependency order. Each direct
         // record is still attached to its declaration's source.
         for record in record_sources {
-            effects::packet::Payload::alias_product(&record, &d).map_err(|e| match link {
+            effects::packet::Payload::check_alias(&record, &d).map_err(|e| match link {
                 Some(link) => link.locate(&record, e),
                 None => e,
             })?;

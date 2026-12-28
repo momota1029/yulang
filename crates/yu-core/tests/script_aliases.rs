@@ -182,6 +182,141 @@ fn nested_sequence_fields_are_transparent_through_record_aliases() {
 }
 
 #[test]
+fn option_fields_keep_the_payload_in_aliases_and_updates() {
+    for head in ["opt", "std::data::opt::opt"] {
+        let src = format!(
+            "type row={{p:{head} int}}
+my f(a:row)=case a.p: just y -> y+1, nil -> 0
+my $a:row={{p:nil,}}
+f $a
+&a.p=just 4
+f $a"
+        );
+        assert_eq!(run(&src), ["0", "()", "5"]);
+        assert!(compile(&src.replace("just 4", "just true")).is_err());
+    }
+    let src = "type row={p:opt (list int)}
+my a:list row=[]
+a+[{p:just [2],}]";
+    assert_eq!(run(src), ["[{p: opt::just [2]}]"]);
+    assert!(compile(&src.replace("[2]", "[false]")).is_err());
+}
+
+#[test]
+fn aliases_keep_the_declaration_scope_under_option_constructors() {
+    let lib = Prelude::standard().unwrap();
+    for (payload, value, ty) in [
+        ("item", "{x:7,}", "{x: int}"),
+        ("{x:int}", "{x:7,}", "{x: int}"),
+        ("unit", "()", "()"),
+    ] {
+        let src = format!(
+            "mod data:
+    pub type bag={{v:maybe}}
+    my type maybe=opt {payload}
+    my type item={{x:int}}
+type item={{x:str}}
+type maybe=str
+pub take(x:data::bag)=x.v
+take {{v:just {value},}}"
+        );
+        let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+        assert_eq!(
+            types,
+            [("take".into(), Some(format!("{{v: opt {ty}}} -> opt {ty}")))]
+        );
+        assert!(script.run(&mut Vec::new(), 128).is_ok());
+        assert!(compile(&src.replace(value, "true")).is_err());
+    }
+    let src = "type it=opt item
+type item={x:int}
+my $cell:it=nil
+&cell=just {x:7,}
+case $cell: just r -> r.x, nil -> 0";
+    assert_eq!(run(src), ["()", "7"]);
+    assert!(compile(&src.replace("x:7", "x:false")).is_err());
+}
+
+#[test]
+fn an_alias_path_respects_a_lexical_std_module() {
+    let shadow = r#"mod std:
+    pub mod data:
+        pub mod opt:
+            pub type opt 'a with:
+                struct self:
+                    value: 'a"#;
+    let src = format!(
+        "{shadow}
+type it=std::data::opt::opt int
+pub f(x:it)=x.value
+f (std::data::opt::opt {{value:17}})"
+    );
+    assert_eq!(run(&src), ["17"]);
+    for alias in [
+        "type it=std::data::opt::opt int\nmy x:it=nil",
+        "type it=std::data::opt::opt {x:int}\nmy x:it=nil",
+        "type row={p:std::data::opt::opt int}\nmy x:row={p:nil,}",
+    ] {
+        assert!(
+            compile(&format!("{shadow}\n{alias}\nx")).is_err(),
+            "{alias}"
+        );
+    }
+}
+
+#[test]
+fn empty_lists_and_absent_options_recover_unit_columns() {
+    for name in ["()", "unit", "token"] {
+        let src = format!(
+            "type token=unit
+type batch={{items:list {name},head:opt {name}}}
+my $b:batch={{items:[],head:nil}}
+&b.items=[()]
+&b.head=just ()
+($b.items,$b.head)"
+        );
+        assert_eq!(run(&src), ["()", "()", "([()], opt::just ())"]);
+        for bad in [
+            src.replace("[()]", "[false]"),
+            src.replace("just ()", "just false"),
+        ] {
+            assert!(compile(&bad).is_err(), "{bad}");
+        }
+    }
+    let src = "type pair=(unit,int)
+type packet={entry:opt pair}
+my $p:packet={entry:nil,}
+&p.entry=just ((),7)
+$p.entry";
+    assert_eq!(run(src), ["()", "opt::just ((), 7)"]);
+    assert!(compile(&src.replace("(),7", "false,7")).is_err());
+}
+
+#[test]
+fn unused_structural_aliases_check_every_constructor_argument() {
+    for ty in [
+        "list (list H)",
+        "array (opt H)",
+        "opt (list H)",
+        "list (opt H)",
+    ] {
+        let src = format!("struct H 'a {{v:'a}}\ntype row={{x:{ty}}}");
+        let issue = compile(&src).err().expect(&src);
+        assert_eq!(&src[issue.range], "H", "{src}");
+    }
+    for src in [
+        "type row={v:opt row}",
+        "type cell=opt row\ntype row={child:cell}",
+        "type cell=opt {child:cell}",
+        "type cell=opt {v:missing}",
+        "type row={v:opt int bool}",
+        "type row={v:std::data::opt::opt int bool}",
+    ] {
+        assert!(compile(src).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn grouped_value_record_columns_preserve_the_ordinary_shape() {
     let declarations = r#"type item = int
 DECLpub keep(p:SHAPE): [out] SHAPE = {say "seen"; p}

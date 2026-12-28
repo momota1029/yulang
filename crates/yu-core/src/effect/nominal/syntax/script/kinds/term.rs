@@ -49,6 +49,12 @@ impl Constructor {
         if d.is_list_annotation(ty) {
             return Some(Self::List);
         }
+        if scope.aliases.unit(ty) {
+            return Some(Self::Unit);
+        }
+        if d.qualified_opt_annotation(ty) {
+            return d.lib.exports.owner("opt").map(Self::Enum);
+        }
         for part in ty.children().filter(|p| p.kind() == K::TypePathTail) {
             key.push_str("::");
             key.push_str(&identifier(&part).ok()?);

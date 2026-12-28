@@ -108,16 +108,35 @@ impl Link {
     /// Find the structures that the right-hand sides name. An alias has no
     /// position, so its module alone determines the scope.
     pub(super) fn link_alias_types(&mut self) -> Result<(), Diagnostic> {
-        if self.structures.is_empty() {
+        let has_structures = !self.structures.is_empty();
+        if !has_structures && !self.scopes.iter().any(|s| s.children.contains_key("std")) {
             return Ok(());
         }
         let mut found = Vec::new();
         for (owner, scope) in self.scopes.iter().enumerate() {
+            if scope.types.is_empty() {
+                continue;
+            }
+            let shadows_std = self.lexical_module(owner, "std").is_some();
+            if !has_structures && !shadows_std {
+                continue;
+            }
             for decl in scope.type_scope_root.iter().flat_map(statements) {
                 if !aliases::declaration(&decl) {
                     continue;
                 }
                 for ty in decl.descendants().filter(|n| n.kind() == K::TypeExpression) {
+                    // Alias declarations have no initializer position.
+                    // Remember the same lexical choice as resolve_annotation
+                    // before the RHS is opened from another module.
+                    if shadows_std
+                        && aliases::has_path(&ty)
+                        && identifier(&ty).is_ok_and(|name| name == "std")
+                    {
+                        self.shadowed_std_types.insert(ty.clone());
+                    } else if !has_structures {
+                        continue;
+                    }
                     let annotation = self
                         .alias_structure(owner, &ty)
                         .map_err(|e| self.locate(&ty, e))?;
