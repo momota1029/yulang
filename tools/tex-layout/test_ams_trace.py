@@ -4,10 +4,17 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from ams_trace import PT, compare, native_log, tex_log
+from ams_trace import PT, compare, native_log, overprint, tex_log
 
 
 class Trace(unittest.TestCase):
+    def test_overprint_joins_the_accent_only_over_its_base(self):
+        marks = [[100, 10, "´", 15.5]]
+        self.assertEqual(overprint(marks, 15.5, 100, 20, "e"), "e")
+        self.assertEqual(overprint(marks, 10.3, 102, 15.2, "e"), "e")
+        self.assertEqual(overprint(marks, 10.3, 100, 15.2, "e"), "e\u0301")
+        self.assertEqual(marks, [])
+
     def test_shipout_only_and_later_tie(self):
         data = r"""AMSREF baselineskip=12.0pt
 %% goal height=100.0, max depth=4.0

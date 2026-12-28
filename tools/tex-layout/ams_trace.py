@@ -193,6 +193,24 @@ def sources(recorder):
     return [{"name": name, "sha256": digest(p)} for p, name in files.items()]
 
 
+# In OT1, TeX may paint an accent, kern backwards and paint the letter
+# beneath it. Join only overprinted marks. Removing all accents would
+# also hide a real change to the spelling of a name.
+ACCENTS = dict(zip("´\x60^¨~ˇ˘¯˚˙˝¸", "\u0301\u0300\u0302\u0308\u0303\u030c\u0306\u0304\u030a\u0307\u030b\u0327"))
+
+
+def overprint(points, x, y, right, value):
+    if not points or not value.isalpha():
+        return value
+    py, px, mark, pr = points[-1]
+    if mark not in ACCENTS or abs(y - py) > .1:
+        return value
+    if min(right - x, pr - px) <= 0 or abs(x + right - px - pr) > .25 * min(right - x, pr - px):
+        return value
+    points.pop()
+    return value + ACCENTS[mark]
+
+
 def pdf_rows(file):
     # Keep the visible runs within one tenth of a point on the same baseline.
     xml = run(file.parent, "mutool", "draw", "-q", "-F", "stext", "-o", "-", file.name).stdout
@@ -209,6 +227,7 @@ def pdf_rows(file):
             value = ch.get("c", "")
             if not value.strip():
                 continue
+            value = overprint(points, x, y, float(quad[2]), value)
             if points and quad[0] == quad[2] and abs(y-points[-1][0]) < .01 and abs(x-points[-1][3]) < .05:
                 points[-1][2] += value
             else:
