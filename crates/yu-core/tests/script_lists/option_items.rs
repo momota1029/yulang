@@ -155,6 +155,52 @@ xs.map (\x -> case x: just v -> v, nil -> 0)"#)
 }
 
 #[test]
+fn a_written_option_does_not_require_its_arity_of_earlier_roots() {
+    let lib = Prelude::standard().unwrap();
+    for copy in ["xs", r"xs.map (\v -> v)", r"xs.fold [] (\r v -> r+[v])"] {
+        let start = format!(
+            "my xs=[just (1,2)] + [just (3,4,5)]
+my $a={copy}
+my before = $a
+&a[0]=just (3,4,5)
+"
+        );
+        let src = format!("{start}(before,$a)");
+        let script = lib.compile_script(src.clone().into()).unwrap();
+        assert_eq!(
+            script.run(&mut Vec::new(), 128).unwrap(),
+            [
+                "()",
+                "([opt::just (1, 2), opt::just (3, 4, 5)], [opt::just (3, 4, 5), opt::just (3, 4, 5)])"
+            ],
+            "{src}"
+        );
+        let read = format!("{start}case $a[0]: just t -> t.0, nil -> 0");
+        let err = lib.compile_script(read.clone().into()).err().expect(&read);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{read}");
+    }
+
+    let pinned = "my $a:list (opt (int,int))=[just (1,2)]\n&a[0]=just (3,4,5)\n$a";
+    assert!(lib.compile_script(pinned.into()).is_err());
+}
+
+#[test]
+fn nested_options_keep_the_payload_bounds_across_top_level_writes() {
+    let src = "my xs=[[just (1,2)]]+[[just (3,4,5)]]
+my $a=xs
+my before = $a
+&a[0]=[just (3,4,5)]
+(before,$a)";
+    assert_eq!(
+        run(src).0,
+        [
+            "()",
+            "([[opt::just (1, 2)], [opt::just (3, 4, 5)]], [[opt::just (3, 4, 5)], [opt::just (3, 4, 5)]])"
+        ]
+    );
+}
+
+#[test]
 fn an_option_reopens_only_the_dynamic_positions_inside_its_payload() {
     assert_eq!(
         run("my $xs:list (opt {id:int,v:any})=[nil]

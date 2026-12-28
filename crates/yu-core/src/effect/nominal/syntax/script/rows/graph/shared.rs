@@ -73,13 +73,25 @@ impl Ports {
             .filter(|&i| g.ports[i].item_origin == ItemOrigin::Construction)
             .collect();
         while let Some(i) = open.pop() {
+            if g.ports[i].item_origin == ItemOrigin::Declaration
+                || g.ports[i].annotated
+                || !literals.insert(i)
+            {
+                continue;
+            }
+            // A write of just (a, b) supplies its payload. Preserve
+            // that lower bound through an outer list or option, even
+            // when a later root reopens the same mutable binding.
             if let Some(fields) = g.products.get(&i)
                 && product::tuple(fields)
-                && g.ports[i].item_origin != ItemOrigin::Declaration
-                && !g.ports[i].annotated
-                && literals.insert(i)
             {
                 open.extend(fields.values().copied());
+            } else if let Some((head, item)) = g.variants.get(&i)
+                && g.option_head(head)
+            {
+                open.push(*item);
+            } else if let Some(&item) = g.lists.get(&i) {
+                open.push(item);
             }
         }
         let mut seen = HashSet::new();
