@@ -87,7 +87,7 @@ fn initializer(
                     .map(|_| Some(Mask::Scalar(result).entry(Vec::new())))
                     .into()
             } else {
-                Entries::Boolean(Some(Mask::Scalar(result).entry(Vec::new())))
+                Entries::scalar(result)
             },
         })
     };

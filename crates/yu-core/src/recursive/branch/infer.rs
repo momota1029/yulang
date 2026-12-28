@@ -24,6 +24,17 @@ impl Union {
     pub const NEVER: Self = Self(0);
     pub const ALL: Self = Self((1 << ATOMS.len()) - 1);
 
+    // The private entry table is indexed by the raw set of result tags.
+    // Downward closure and canonicalization would conflate distinct images.
+    pub(super) const fn mask_index(self) -> usize {
+        self.0 as usize
+    }
+
+    pub(super) const fn from_mask_index(i: usize) -> Self {
+        assert!(i <= Self::ALL.mask_index());
+        Self(i as u8)
+    }
+
     pub const fn atom(a: Base) -> Self {
         Self(1 << a as u8)
     }

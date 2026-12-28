@@ -77,10 +77,10 @@ pub(super) fn link(
                         && entry.nominal.is_none()
                         && entry.calls.is_empty())
                 );
-                Entries::Boolean(Some(Mask::Scalar(lower).entry(Vec::new())))
+                Entries::scalar(lower)
             } else {
                 // Private initializers have exactly one input kind.
-                Entries::Boolean(specialize(Base::Bool))
+                Entries::boolean(specialize(Base::Bool))
             };
             let mut body = Body { code, entries };
             if check.has_stop {
@@ -119,11 +119,12 @@ pub(super) fn scalars(
     let mut bodies = Vec::with_capacity(code.len());
     for (i, code) in code.into_iter().enumerate() {
         let lower = signatures[i].scalar().unwrap().lower;
-        let entry = || Some(Mask::Scalar(lower).entry(Vec::new()));
         let entries = if i == 0 {
-            KINDS.map(|_| entry()).into()
+            KINDS
+                .map(|_| Some(Mask::Scalar(lower).entry(Vec::new())))
+                .into()
         } else {
-            Entries::Boolean(entry())
+            Entries::scalar(lower)
         };
         let mut body = Body { code, entries };
         if stops.next_if_eq(&i).is_some() {
