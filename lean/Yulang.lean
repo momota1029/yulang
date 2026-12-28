@@ -2080,4 +2080,5 @@ import Yulang.FiniteBehaviorKeyGraph
 import Yulang.FiniteBehaviorCheckedRun
 
 import Yulang.ArrayVariance
+import Yulang.SequenceBounds
 import Yulang.DenseArithmetic
