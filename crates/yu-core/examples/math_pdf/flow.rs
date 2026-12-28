@@ -162,6 +162,7 @@ pub(super) fn flow_pdf(
     if invalid {
         return Err("invalid line segment".into());
     }
+    scene.math_samples = labels.math_samples();
     Ok((scene, bytes))
 }
 

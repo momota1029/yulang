@@ -188,6 +188,23 @@ fn build(
     args: &[std::ffi::OsString],
     mut session: Option<&mut session::Editor>,
 ) -> Result<(), String> {
+    let mut samples = String::new();
+    for pass in 0..3 {
+        if let Some(next) = build_pass(args, session.as_deref_mut(), &samples, pass == 2)? {
+            samples = next;
+        } else {
+            return Ok(());
+        }
+    }
+    unreachable!()
+}
+
+fn build_pass(
+    args: &[std::ffi::OsString],
+    mut session: Option<&mut session::Editor>,
+    samples: &str,
+    last: bool,
+) -> Result<Option<String>, String> {
     let mut single = None;
     if let [mode, source, output] = args
         && (mode == "--html" || mode == "--html-paper")
@@ -217,7 +234,7 @@ fn build(
         if let Some(editor) = session {
             editor.done(None)?;
         }
-        return Ok(());
+        return Ok(None);
     }
     let timed = args.first().is_some_and(|arg| arg == "--timings");
     let args = &args[usize::from(timed)..];
@@ -313,6 +330,9 @@ fn build(
     args.extend(tables.iter().flat_map(Table::values).map(|n| n.to_string()));
     if flow {
         args.insert(0, "--flow".to_owned());
+        if !samples.is_empty() {
+            args.splice(1..1, ["--mpages".into(), samples.to_owned()]);
+        }
     }
     timing.end("input");
     let mut bodies = bodies
@@ -360,6 +380,9 @@ fn build(
         let pdf = paint(&scene, fonts, tables)?;
         (scene, pdf)
     };
+    if flow && !last && scene.math_samples != samples {
+        return Ok(Some(scene.math_samples));
+    }
     fs::write(output, pdf).map_err(|e| e.to_string())?;
     if let Some(editor) = session {
         editor.done(mapping.then_some(map))?;
@@ -372,5 +395,5 @@ fn build(
         scene.node_count(),
         scene.leaves
     );
-    Ok(())
+    Ok(None)
 }

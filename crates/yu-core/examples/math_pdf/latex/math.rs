@@ -101,7 +101,11 @@ fn validate(n: Element<'_>) -> Result<(), String> {
             ("mover", "data-yu", _) if !n.has_attribute("accent") => (),
             ("menclose", "notation", "updiagonalstrike" | "box") => (),
             ("mo", "form", "prefix")
-            | ("mtext", "data-ref", "ref" | "ref*" | "eqref" | "text-ref" | "text-ref*")
+            | (
+                "mtext",
+                "data-ref",
+                "ref" | "ref*" | "eqref" | "text-ref" | "text-ref*" | "link" | "link-page",
+            )
             | ("mo", "movablelimits" | "stretchy", "true" | "false")
             | ("mo", "class", "brace" | "wide")
             | ("mi", "mathvariant", "script")
@@ -170,6 +174,23 @@ fn render(n: Element<'_>) -> Tex {
         "mspace" => space(n).map(str::to_owned),
         "mtext" if n.has_attribute("data-ref") => {
             let command = n.attribute("data-ref").unwrap();
+            if matches!(command, "link" | "link-page") {
+                let (key, caption) = text.split_once(' ').ok_or("missing math link caption")?;
+                if key.is_empty() || key.contains(char::is_whitespace) || caption.trim().is_empty()
+                {
+                    return Err("invalid math link".into());
+                }
+                let label = format!("\0math:label:{key}\0");
+                let page = if command == "link-page" {
+                    format!(r"\,{{\scriptsize p.\pageref*{{{label}}}}}")
+                } else {
+                    String::new()
+                };
+                return Ok(format!(
+                    r"\text{{\hyperref[{label}]{{{}}}{page}}}",
+                    human_text(caption)?
+                ));
+            }
             if text.is_empty() || text.contains(char::is_whitespace) {
                 return Err("invalid math reference".into());
             }

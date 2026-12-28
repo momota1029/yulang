@@ -1268,6 +1268,16 @@ $$ A xrightarrow(\refnum("intro") ", " \eqnum("later")) B $$
 
 前方参照は参照先を組むときと同じカウンターで解決する。採番を変えると注記の幅と位置も変わる。
 LaTeX への出力は `\ref{intro}`、`\eqref{later}` になる。登録されていない名前は診断する。
+
+注記に自分の言葉を置く場合は `\mathlink("later", "比較")` を使う。
+たとえば `$$ A xrightarrow(\mathlink(page=true, "later", "比較")) B $$` は、矢印の上に
+「比較」と参照先のページを置く。リンクの範囲は「比較」だけである。
+ページ番号は組版後のノンブルから得る。桁数が変わった場合は注記の幅を更新する。
+HTML ではリンクの文字列だけを置く。LaTeX では
+`\text{\hyperref[later]{比較}\,{\scriptsize p.\pageref*{later}}}` に対応する。
+本文中では `\plain_ref:later;` と `\page_number:later;` がリンクのない番号とページを表す。
+参照番号を別の場所に向かうリンクの文言に含める場合にも使える。
+
 式の外で使う `\eqref` については次節を参照。
 
 出典　TeX と Yumark の間で文書構造と意味のある変更を保つという利用者の要望。

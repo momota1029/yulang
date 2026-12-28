@@ -74,6 +74,7 @@ pub(crate) struct Label<'a> {
 
 pub(crate) struct Index<'a> {
     pub(super) math: super::math_links::Links,
+    folios: std::cell::RefCell<BTreeMap<usize, String>>,
     entries: BTreeMap<&'a str, Label<'a>>,
     works: BTreeMap<&'a str, Label<'a>>,
     pub paragraphs: usize,
@@ -228,6 +229,7 @@ impl<'a> Index<'a> {
             entries,
             works,
             math: Default::default(),
+            folios: Default::default(),
             paragraphs: count,
             colors,
             names,
@@ -315,6 +317,26 @@ impl<'a> Index<'a> {
         Ok((text.to_owned(), target))
     }
 
+    pub(crate) fn math_samples(&self) -> String {
+        let slots = self.folios.borrow();
+        if slots.is_empty() {
+            return String::new();
+        }
+        let mut out = String::new();
+        for (&key, label) in &self.entries {
+            if let Some(sample) = slots.get(&label.paragraph)
+                && !key.contains(char::is_whitespace)
+                && out.len() + key.len() + sample.len() < 1 << 20
+            {
+                out.push_str(key);
+                out.push('\t');
+                out.push_str(sample);
+                out.push('\n');
+            }
+        }
+        out
+    }
+
     pub fn named(&self, name: &str) -> Result<&Label<'a>, String> {
         self.entries
             .get(name)
@@ -335,6 +357,25 @@ impl<'a> Index<'a> {
 }
 
 impl yu_core::typeset::pdf::mixed::Labels for Index<'_> {
+    fn math_folio(&self, paragraph: usize, label: &str) {
+        // Decimal digits have identical advances. A change from 11
+        // to 12 needs no second pass and the drawing remains reusable.
+        if label.is_empty() || label.len() > 24 {
+            return;
+        }
+        let sample = if label.bytes().all(|b| b.is_ascii_digit()) {
+            if label.len() == 1 {
+                return;
+            }
+            "8".repeat(label.len())
+        } else if label.bytes().all(|b| b"ivxlcdmIVXLCDM".contains(&b)) {
+            label.to_owned()
+        } else {
+            return;
+        };
+        self.folios.borrow_mut().insert(paragraph, sample);
+    }
+
     fn object_links(&self, id: usize) -> Vec<yu_core::typeset::pdf::mixed::ObjectLink> {
         self.math.placed(id)
     }

@@ -390,6 +390,7 @@ impl Index {
         Ok(match (s.kind, family) {
             // In migrated TeX the author supplies any surrounding words.
             ("auto-ref", _) if s.family == "tex-number" => format!(r"\ref{{{id}}}"),
+            ("auto-ref", _) if s.family == "tex-plain-number" => format!(r"\ref*{{{id}}}"),
             ("auto-ref", _) if s.family == "tex-paren" => format!(r"\eqref{{{id}}}"),
             ("page", _) if s.family == "page-number" => format!(r"\pageref*{{{id}}}"),
             ("page", _) => format!(r"\pageref{{{id}}}"),
@@ -517,7 +518,7 @@ impl Index {
         // once, after all names have been registered.
         let resolve = |key: &str| -> Tex {
             if let Some(pair) = key.strip_prefix("math:") {
-                let (cmd @ ("ref" | "ref*" | "eqref"), name) =
+                let (cmd @ ("ref" | "ref*" | "eqref" | "label"), name) =
                     pair.split_once(':').ok_or("invalid math reference")?
                 else {
                     return Err("invalid math reference".into());
@@ -525,7 +526,11 @@ impl Index {
                 if !self.labels.contains_key(name) {
                     return Err(format!("unknown label {name:?}"));
                 }
-                return Ok(format!("\\{cmd}{{{}}}", self.label_key(name)));
+                return Ok(if cmd == "label" {
+                    self.label_key(name)
+                } else {
+                    format!("\\{cmd}{{{}}}", self.label_key(name))
+                });
             }
             key.parse::<usize>()
                 .ok()
@@ -798,6 +803,9 @@ fn inline_fragment(
         ("text" | "inline", "text-link") => {
             format!(r"\hyperref[{}]{{{body}}}", index.label_key(s.name))
         }
+        ("auto-ref", "tex-plain-number") if !s.name.is_empty() => {
+            format!(r"\hyperref[{}]{{{body}}}", index.label_key(s.name))
+        }
         ("text" | "inline", "tex-italic") => format!(r"\textit{{{body}}}"),
         ("text" | "inline", "tex-emph") => format!(r"\emph{{{body}}}"),
         ("text" | "inline", "tex-strong") => format!(r"\textbf{{{body}}}"),
@@ -832,7 +840,8 @@ fn inline_fragment(
     Ok(Some(body))
 }
 fn named_size(s: &Span, index: &Index) -> Option<&'static str> {
-    if !matches!(s.kind, "text" | "inline" | "page")
+    if !(matches!(s.kind, "text" | "inline" | "page")
+        || s.kind == "auto-ref" && s.family == "tex-plain-number")
         || s.points.is_some()
         || index.class_front
         || index.metrics.is_some_and(|m| m.native_mag.is_none())
@@ -850,6 +859,37 @@ fn inline_run(
     tail: &mut &[Span],
     index: &mut Index,
 ) -> Result<Option<String>, String> {
+    // \hyperref[sec:proof]{Lemma \ref*{lem:key} and $x$} has one
+    // destination. Keep the unlinked number and the formula inside
+    // the original caption. A later ordinary \ref owns its own link.
+    let same = |s: &Span| {
+        s.name == first.name
+            && matches!(
+                (s.kind, s.family),
+                ("text" | "inline", "text-link") | ("auto-ref", "tex-plain-number")
+            )
+    };
+    if !first.name.is_empty() && same(first) && tail.first().is_some_and(same) {
+        let n = tail.iter().take_while(|s| same(s)).count();
+        let parts = std::iter::once(first)
+            .chain(&tail[..n])
+            .map(|s| Span {
+                family: if s.kind == "auto-ref" { s.family } else { "" },
+                name: "",
+                ..s.clone()
+            })
+            .collect::<Vec<_>>();
+        let mut remaining = parts.as_slice();
+        let caption = take_text(&mut remaining, index)?;
+        if !remaining.is_empty() {
+            return Err("unexpected span in internal link".into());
+        }
+        *tail = &tail[n..];
+        return Ok(Some(format!(
+            r"\hyperref[{}]{{{caption}}}",
+            index.label_key(first.name)
+        )));
+    }
     if first.kind == "footnote-start" {
         let mark = if first.text.is_empty() {
             String::new()
@@ -932,7 +972,8 @@ fn push_inline(out: &mut String, s: &Span, next: &[Span], part: &str, index: &In
     // Hyperref wraps a number in link nodes. XeCJK cannot see the
     // script change at either end. Restore pTeX's inter-script glue
     // at Japanese letters only. Keep punctuation and explicit spaces.
-    let number = (s.kind == "page" || (s.kind == "auto-ref" && s.family == "tex-number"))
+    let number = (s.kind == "page"
+        || (s.kind == "auto-ref" && matches!(s.family, "tex-number" | "tex-plain-number")))
         && index.metrics.is_some_and(article::Metrics::jsclasses);
     if number && out.ends_with(japanese_letter) {
         out.push_str(r"\CJKecglue{}");
@@ -2346,6 +2387,17 @@ impl Paper {
                     class.preamble(ja, self.page.as_ref(), self.structure.document_equations),
             )
         };
+        // mathtools changes the vertical dimensions of plain LaTeX
+        // braces. Load it only for commands that depend on the package.
+        if slides.is_none()
+            && !out.contains(r"\newtagform")
+            && ![r"\coloneqq", r"\eqqcolon", r"\xmapsto"]
+                .iter()
+                .any(|cmd| document.contains(cmd) || self.front.contains(cmd))
+            && let Some(i) = out.find(",mathtools,bm}")
+        {
+            out.replace_range(i..i + ",mathtools".len(), "");
+        }
         if slides.is_none() && self.structure.ams.is_none() {
             if self.statements.needs_counter() {
                 writeln!(

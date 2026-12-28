@@ -172,7 +172,12 @@ fn with_images(
         };
         let (op, value) = cmd.split_once(' ').unwrap_or((cmd, ""));
         let fail = || format!("invalid HTML command {} ({op})", line + 1);
-        if linked && !matches!(op, "text" | "inline" | "newline" | "end-link") {
+        if linked
+            && !matches!(
+                op,
+                "text" | "inline" | "plain-number" | "newline" | "end-link"
+            )
+        {
             return Err(fail());
         }
         let starts_block = matches!(
@@ -405,6 +410,11 @@ fn with_images(
                 write!(out, "<a href='{uri}'>").unwrap();
                 linked = true;
             }
+            "text-link" if open.is_some() => {
+                let label = labels.named(value)?;
+                write!(out, "<a href='#p{}'>", label.command).unwrap();
+                linked = true;
+            }
             "end-link" if linked => {
                 out.push_str("</a>");
                 linked = false;
@@ -476,7 +486,7 @@ fn with_images(
             }
             "newline" if open.is_some() => out.push_str("<br>"),
             "ref" | "named" | "citation" | "prefix-ref" | "auto-ref" | "number-ref"
-            | "paren-ref" | "Cref" | "cref"
+            | "plain-number" | "paren-ref" | "Cref" | "cref"
                 if open.is_some() =>
             {
                 for (text, target) in labels.parts(op, value)? {
@@ -818,6 +828,23 @@ fn linked_math(mut content: &str, labels: &Index<'_>) -> Result<String, String> 
         let (name, tail) = rest
             .split_once("</mtext>")
             .ok_or("unclosed math reference")?;
+        if matches!(kind, "link" | "link-page") {
+            let (key, caption) = name.split_once(' ').ok_or("missing math link caption")?;
+            if caption.trim().is_empty() || caption.contains('<') {
+                return Err("invalid math link caption".into());
+            }
+            let target = labels.named(key)?;
+            // The caption is already escaped MathML text. The browser has
+            // no paper folios and only the caption carries the destination.
+            write!(
+                out,
+                "{before}<mtext><a href='#p{}'>{caption}</a></mtext>",
+                target.command
+            )
+            .unwrap();
+            content = tail;
+            continue;
+        }
         let op = match kind {
             "ref" | "ref*" | "text-ref" | "text-ref*" => "number-ref",
             "eqref" => "paren-ref",
@@ -985,6 +1012,8 @@ fn validate(fragment: &str) -> Result<(), String> {
                 | "mtext data-ref='ref*'"
                 | "mtext data-ref='text-ref'"
                 | "mtext data-ref='text-ref*'"
+                | "mtext data-ref='link'"
+                | "mtext data-ref='link-page'"
                 | "mtext data-ref='eqref'"
                 | "mtable"
                 | "mtable columnalign='left'"
@@ -1064,6 +1093,15 @@ fn formula_links_point_at_independent_forward_labels_without_copying_markup() {
         "<mtext><a href='#p2'>1</a></mtext><mo>,</mo><mtext><a href='#p4'>(10)</a></mtext>"
     );
     assert!(linked_math("<mtext data-ref='ref'>missing</mtext>", &labels).is_err());
+    assert_eq!(
+        linked_math(
+            "<mtext data-ref='link-page'>later A &amp; B</mtext>",
+            &labels
+        )
+        .unwrap(),
+        "<mtext><a href='#p4'>A &amp; B</a></mtext>"
+    );
+    assert!(linked_math("<mtext data-ref='link'>sec <mi>x</mi></mtext>", &labels).is_err());
     assert_eq!(
         linked_math("<mtext data-ref='text-ref*'>sec</mtext>", &labels).unwrap(),
         "<mtext>1</mtext>"

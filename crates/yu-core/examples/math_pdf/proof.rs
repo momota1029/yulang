@@ -98,6 +98,7 @@ pub struct Preview {
     fonts: print::Faces,
     tables: Rc<[measure::Table; 1]>,
     arguments: Vec<String>,
+    math_samples: String,
     editing: bool,
     #[cfg(not(target_arch = "wasm32"))]
     saved: Option<Saved>,
@@ -411,6 +412,7 @@ impl Preview {
             fonts: self.fonts.clone(),
             tables: self.tables.clone(),
             arguments: self.arguments.clone(),
+            math_samples: self.math_samples.clone(),
             editing: true,
             #[cfg(not(target_arch = "wasm32"))]
             saved: None,
@@ -448,6 +450,7 @@ impl Preview {
             },
             tables: Rc::new([table]),
             arguments,
+            math_samples: String::new(),
             editing: false,
             #[cfg(not(target_arch = "wasm32"))]
             saved: None,
@@ -459,6 +462,24 @@ impl Preview {
     }
 
     pub fn compose(
+        &mut self,
+        files: &HashMap<PathBuf, Arc<str>>,
+        english: bool,
+    ) -> Result<Proof, Problem> {
+        // Only retry when a page suffix inside a formula needs a
+        // different measure. Keep the preceding revision's samples.
+        for pass in 0..3 {
+            let proof = self.compose_pass(files, english)?;
+            let samples = &proof.edition.scene.math_samples;
+            if self.math_samples == *samples || pass == 2 {
+                return Ok(proof);
+            }
+            self.math_samples.clone_from(samples);
+        }
+        unreachable!()
+    }
+
+    fn compose_pass(
         &mut self,
         files: &HashMap<PathBuf, Arc<str>>,
         english: bool,
@@ -518,6 +539,10 @@ impl Preview {
             &self.fonts.bodies[..2]
         };
         let mut args = std::borrow::Cow::Borrowed(&self.arguments);
+        if !self.math_samples.is_empty() {
+            args.to_mut()
+                .splice(1..1, ["--mpages".into(), self.math_samples.clone()]);
+        }
         let texts = if literals.is_empty() && !slides {
             texts::Texts::default()
         } else {
@@ -923,6 +948,7 @@ impl Layout<'_> {
             },
             slides,
         };
+        scene.math_samples = labels.math_samples();
         Ok(Proof {
             #[cfg(any(target_arch = "wasm32", test))]
             captured: None,

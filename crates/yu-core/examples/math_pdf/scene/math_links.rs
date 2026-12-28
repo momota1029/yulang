@@ -3,7 +3,7 @@
 //! and enumerate hit rectangles only for the boxes that reach the page.
 use super::{Item, Node, Placement};
 use std::collections::BTreeMap;
-use yu_core::typeset::pdf::mixed::ObjectLink;
+use yu_core::typeset::pdf::mixed::{ObjectFolio, ObjectLink};
 
 enum Link {
     Number(ObjectLink),
@@ -14,12 +14,13 @@ enum Link {
 pub(super) struct Links(BTreeMap<usize, Link>);
 
 impl Links {
-    pub(super) fn number(
+    pub(super) fn linked_box(
         &mut self,
         nodes: &mut Vec<Node>,
         spec: &str,
         paragraph: usize,
         color: Option<[u8; 3]>,
+        folio_face: Option<usize>,
     ) -> Result<(), &'static str> {
         let mut fields = spec.split_whitespace();
         let id: usize = fields
@@ -34,6 +35,22 @@ impl Links {
                 .ok_or("invalid link dimensions")
         };
         let (width, up, down) = (metric()?, metric()?, metric()?);
+        let folio = if let Some(face) = folio_face {
+            let (size, gap, reserve) = (metric()?, metric()?, metric()?);
+            if !(1..=2000).contains(&size) || gap > 1000 || !(1..=10000).contains(&reserve) {
+                return Err("invalid math page slot");
+            }
+            Some(ObjectFolio {
+                face,
+                size: size as f32,
+                gap: gap as f32,
+                width: reserve as f32,
+                baseline: up as f32,
+                ink: color,
+            })
+        } else {
+            None
+        };
         if fields.next().is_some()
             || width == 0
             || up.saturating_add(down) == 0
@@ -47,6 +64,7 @@ impl Links {
             y: -(up as f32),
             width: width as f32,
             height: up as f32 + down as f32,
+            folio,
         };
         self.0.insert(nodes.len(), Link::Number(link));
         nodes.push(Node {
@@ -113,7 +131,7 @@ fn a_shared_number_follows_each_placement_and_inherits_the_link_ink() {
     }];
     let mut links = Links::default();
     links
-        .number(&mut nodes, "0 400 450 130", 7, Some([20, 50, 100]))
+        .linked_box(&mut nodes, "0 400 450 130", 7, Some([20, 50, 100]), None)
         .unwrap();
     assert!(matches!(nodes[1].item, Item::Paint(0, [20, 50, 100])));
     nodes.push(Node {
@@ -169,10 +187,34 @@ fn malformed_and_nested_areas_cannot_enter_the_drawing() {
         "0 10 5",
         "0 20 15 0 extra",
     ] {
-        assert!(links.number(&mut nodes, spec, 4, None).is_err(), "{spec}");
+        assert!(
+            links.linked_box(&mut nodes, spec, 4, None, None).is_err(),
+            "{spec}"
+        );
     }
     assert_eq!(nodes.len(), 1);
-    links.number(&mut nodes, "0 10 5 0", 4, None).unwrap();
-    assert!(links.number(&mut nodes, "1 10 5 0", 5, None).is_err());
+    links
+        .linked_box(&mut nodes, "0 10 5 0", 4, None, None)
+        .unwrap();
+    assert!(
+        links
+            .linked_box(&mut nodes, "1 10 5 0", 5, None, None)
+            .is_err()
+    );
+    for spec in ["0 10 5 0", "0 10 5 0 0 100 1500", "0 10 5 0 700 100 0"] {
+        assert!(
+            links
+                .linked_box(&mut nodes, spec, 4, None, Some(6))
+                .is_err()
+        );
+    }
+    links
+        .linked_box(&mut nodes, "0 10 5 1 700 100 1500", 4, None, Some(6))
+        .unwrap();
+    let note = links.placed(2)[0].folio.unwrap();
+    assert_eq!(
+        (note.face, note.size, note.gap, note.baseline),
+        (6, 700., 100., 5.)
+    );
     assert_eq!(nodes.len(), 2);
 }

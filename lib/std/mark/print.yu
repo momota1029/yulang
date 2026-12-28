@@ -108,6 +108,8 @@ pub newline() =
 my linked(family:str,address:str,p:span) =
     if p.kind == "text" or p.kind == "inline":
         span {font:p.font,kind:p.kind,content:p.content,target:cite family address}
+    else if family == "text-link" and p.kind == "auto-ref" and p.target.family == "tex-plain-number":
+        span {font:p.font,kind:p.kind,content:p.content,target:cite "tex-plain-number" address}
     else: p
 my hyperlink(family:str,address:str,body:phrase) =
     phrase {items:body.items.map (linked family address),}
@@ -266,6 +268,7 @@ pub appendix({short=false},level: str) =
     my mode = if short and level == "ja": "ja-short" else: level
     rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite "tex-appendix" mode}],}
 pub number_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-number" ""}],}
+pub plain_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-plain-number" ""}],}
 pub paren_ref name = phrase {items:[span {font:current(),kind:"auto-ref",content:name,target:cite "tex-paren" ""}],}
 
 // References whose printed family follows the destination. A renamed

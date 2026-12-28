@@ -92,6 +92,67 @@ fn ams_diagrams_and_run_in_titles_survive_an_edit_and_a_page_break() {
 }
 
 #[test]
+#[ignore = "needs YUMARK_FONTS containing the standard fonts"]
+fn linked_math_reflows_when_the_target_moves_past_nine_pages() {
+    const HEAD: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+
+jsarticle(manuscript::get())
+...
+
+# 準備
+
+$$ a xrightarrow(\mathlink(page=true, "last", "比較")) b $$
+
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let open = || Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let mut live = open();
+            let mut left = Vec::new();
+            for (i, pages) in [2, 10, 11, 3].into_iter().enumerate() {
+                let text = format!(
+                    "{HEAD}{}\\next_page:\n    #:last 比較\n\n末尾。\n",
+                    "\\next_page:\n    本文。\n\n".repeat(pages - 2)
+                );
+                let first_page = |session: &mut Session| {
+                    let file = (
+                        PathBuf::from("main.yu"),
+                        Some(Arc::<str>::from(text.as_str())),
+                    );
+                    let rev = i as u64 + 1;
+                    assert_eq!(
+                        session.build(rev, [file], false, None).unwrap().count,
+                        pages
+                    );
+                    session
+                        .canvas(rev, 0..1, None, &mut Default::default())
+                        .unwrap()
+                };
+                let view = first_page(&mut live);
+                let fresh = first_page(&mut open());
+                assert_eq!(view["view"], fresh["view"]);
+                assert_eq!(view["links"], fresh["links"]);
+                let links = view["links"].as_array().unwrap();
+                assert_eq!(links.len(), 1);
+                assert_eq!(links[0]["to"], pages - 1);
+                left.push(links[0]["left"].as_f64().unwrap());
+            }
+            // One more digit widens the centered arrow by about 4 pt.
+            assert!((1.8..2.2).contains(&(left[0] - left[1])), "{left:?}");
+            assert_eq!((left[0], left[1]), (left[3], left[2]));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn repeated_math_after_edits_has_the_same_pages_sites_and_pdf_as_a_fresh_session() {
     std::thread::Builder::new()

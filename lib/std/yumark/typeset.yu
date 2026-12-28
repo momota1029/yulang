@@ -122,7 +122,15 @@ our print_flow = flow
 my text_pool = case options:
     ["--flow","--mtext",pool,.._] -> pool.split "\n"
     _ -> []
+// Only a change of width needs another drawing. The PDF always paints
+// the current folio, even on a cache hit.
+my page_samples = case options:
+    ["--flow","--mtext",_,"--mpages",samples,.._] -> samples.split "\n"
+    ["--flow","--mpages",samples,.._] -> samples.split "\n"
+    _ -> []
 my args = case options:
+    ["--flow","--mtext",_,"--mpages",_,..xs] -> xs
+    ["--flow","--mpages",_,..xs] -> xs
     ["--flow","--mtext",_,..xs] -> xs
     ["--flow",..xs] -> xs
     xs -> xs
@@ -1570,6 +1578,44 @@ my numeric_reference(f: metrics, level, raw: str, kind: str) =
         my right = token f level "mn" ")"
         beside (beside left 0 number) 0 right
     else: number
+// A caption has its own glyph bounds, independent of the printed
+// description of its destination. A page suffix is filled in by the
+// page builder after pagination. Only the caption owns the link.
+my caption_reference(f: metrics, level, raw: str, page: bool) =
+    my (ok,key,caption) = builtin::str_partition raw " "
+    if not ok or key == "" or caption == "": builtin::abort "invalid math link"
+    my entry = if f.tex: locate_text ("0:" + caption) 0 (builtin::length text_pool) else: ""
+    my b = case entry.split " ":
+        [_,_,_,_,ratio] -> {
+            // The Japanese advance and its JFM height are independent
+            // of the visible ink and the number of letters.
+            my size = em_at f level
+            my line = measured_text size entry
+            my zw = scaled size number(ratio)
+            my up = scaled zw 880
+            box {id:line.id,width:line.width,up:up,down:zw-up,slot:(-1)}
+        }
+        _ -> literal_box f level caption
+    my size = em_at f 2
+    // In text mode \, is a sixth of the text font's quad. CMR7,
+    // in particular, is appreciably wider than its nominal size.
+    my design = tex_design (tex_points f.design (maximum 0 (level-1)))
+    my quad = if not f.tex: 1000 else if design == 0: 1361 else if design == 1: 1222 else if design == 2: 1139 else if design == 3: 1063 else if design == 4: 1028 else: 1000
+    my gap = std::int::div(scaled (em_at f level) quad + 3, 6)
+    my mark = at b.id b.width b.up + " " + b.down.show
+    if page:
+        my $digits = "8"
+        for entry in page_samples:
+            my (ok,name,pattern) = builtin::str_partition entry "\t"
+            if ok and key == name:
+                &digits = pattern
+                last
+        my sample = token f 2 "mn" ("p." + $digits)
+        my id = drawing::store: "mjump " + mark + " " + at size gap sample.width + " " + key
+        box {id:id,width:b.width+gap+sample.width,up:maximum b.up sample.up,down:maximum b.down sample.down,slot:(-1)}
+    else:
+        my id = drawing::store: "mlink " + mark + " " + key
+        box {id:id,width:b.width,up:b.up,down:b.down,slot:(-1)}
 my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
     [raw,text] -> {
         my tag = case raw:
@@ -1580,6 +1626,8 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             "mtext data-number='eqref'" -> "eqref"
             "mtext data-number='text-ref'" -> "text-ref"
             "mtext data-number='text-ref*'" -> "text-ref*"
+            "mtext data-ref='link'" -> "link"
+            "mtext data-ref='link-page'" -> "link-page"
             "mn" -> raw
             "mo" -> raw
             "mo stretchy='false'" -> "mo"
@@ -1630,6 +1678,9 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             my size = em_at f level
             my b = fence_box f size text (scaled size (fixed-10)) (metric f size 0) true
             frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"fixed",cols:0,rows:0}
+        else if tag == "link" or tag == "link-page":
+            my b = caption_reference f level text (tag == "link-page")
+            frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if tag == "ref" or tag == "ref*" or tag == "eqref" or tag == "text-ref" or tag == "text-ref*":
             my b = numeric_reference f level text tag
             frame {tag:"mtext",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
@@ -2063,6 +2114,9 @@ my bind_references(source: str, refs: list str) =
                 &out = part
             else:
                 my (ok,kind,tail) = builtin::str_partition part "'>"
+                if kind == "link" or kind == "link-page":
+                    &out = $out + math_reference_token + part
+                    next
                 my (closed,name,after) = builtin::str_partition tail "</mtext>"
                 if not (ok and closed and (kind == "ref" or kind == "eqref" or kind == "ref*" or kind == "text-ref" or kind == "text-ref*")): builtin::abort "invalid math reference"
                 my $number = ""
@@ -2409,12 +2463,20 @@ impl RenderBlock paper localized:
 
 // Use the same key as \label, including for forward references.
 // A key is a data field, never a fragment of MathML or a drawing command.
-my math_reference(kind: str, key: str) =
+my math_key(key: str) =
     if key == "": builtin::abort "empty math reference"
     for ch in ["<",">","&"," ","\t"]:
         my (found,_,_) = builtin::str_partition key ch
         if found: builtin::abort "invalid math reference key"
-    math {mathml:"<mtext data-ref='" + kind + "'>" + field key + "</mtext>",}
+    field key
+my math_reference(kind: str, key: str) =
+    math {mathml:"<mtext data-ref='" + kind + "'>" + math_key key + "</mtext>",}
+pub mathlink {page=false} (key: str) (caption: str) =
+    if caption == "": builtin::abort "empty math link"
+    my kind = if page: "link-page" else: "link"
+    my escaped = (((field caption).split "&").join "&amp;").split "<"
+    my text = ((escaped.join "&lt;").split ">").join "&gt;"
+    math {mathml:"<mtext data-ref='" + kind + "'>" + math_key key + " " + text + "</mtext>",}
 pub refnum {text=false} key = math_reference (if text: "text-ref" else: "ref") key
 pub refnum_plain {text=false} key = math_reference (if text: "text-ref*" else: "ref*") key
 pub eqnum key = math_reference "eqref" key
@@ -3424,9 +3486,13 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), bl
     if not web and part.kind == "text" and (part.target.family == "literal" or address):
         print_job::line: "style mono " + size.show
     else: print_job::line: "style " + xy slot size
-    my linked = (part.kind == "text" or part.kind == "inline") and
-        (part.target.family == "web-url" or (not web and part.target.family == "text-link"))
-    if linked: print_job::line(part.target.family + " " + field(part.target.name)) else: ()
+    my linked_number = part.kind == "auto-ref" and part.target.family == "tex-plain-number" and not (part.target.name == "")
+    my linked = linked_number or ((part.kind == "text" or part.kind == "inline") and
+        (part.target.family == "web-url" or part.target.family == "text-link"))
+    if linked:
+        my family = if linked_number: "text-link" else: part.target.family
+        print_job::line(family + " " + field(part.target.name))
+    else: ()
     if paper_inputs and part.target.family == "paper-setting":
         print_job::line: "paper-setting " + field(part.target.name)
     case part.kind:
@@ -3434,6 +3500,7 @@ my write_part(english: bool, body_em: int, part: span, scales: (int,int,str), bl
         "citation" -> print_job::line: "citation " + field part.content
         "auto-ref" ->
             my command = if part.target.family == "tex-number": "number-ref "
+                else if part.target.family == "tex-plain-number": "plain-number "
                 else if part.target.family == "tex-paren": "paren-ref "
                 else if part.target.family == "cref" or part.target.family == "Cref": part.target.family + " "
                 else: "auto-ref "
@@ -4148,7 +4215,7 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float) =
                 print_job::line "next"
                 print_job::line "|"
             my named = part.font.size < 0
-            my unlinked = part.kind == "page" and t.family == "page-number"
+            my unlinked = (part.kind == "page" and t.family == "page-number") or (part.kind == "auto-ref" and t.family == "tex-plain-number")
             my styled_text = part.kind == "text" or part.kind == "inline" or unlinked
             my changed_text = (named or ($js and not (part.font.size == 10))) and styled_text
             my changed_display = metadata == "" and part.kind == "display" and not (part.font.size == text_size)

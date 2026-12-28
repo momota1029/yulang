@@ -233,6 +233,28 @@ pub(super) fn reference_texts<'a>(
     sources: impl Iterator<Item = &'a str> + Clone,
     strings: &mut BTreeSet<String>,
 ) {
+    // The named argument, when present, is a Boolean. Only measure
+    // literal captions. A computed expression is never run by this scan.
+    for tail in sources.clone().flat_map(|s| s.split(r"\mathlink").skip(1)) {
+        let Some(tail) = tail.trim_start().strip_prefix('(') else {
+            continue;
+        };
+        let mut fields = tail.splitn(5, '"');
+        if let (Some(args), Some(_key), Some(sep), Some(caption), Some(end)) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) && !args.contains(['(', ')', '\n', '\r'])
+            && sep.trim() == ","
+            && end.trim_start().starts_with(')')
+            && !caption.is_empty()
+            && !caption.contains(['\\', '\n', '\r'])
+        {
+            strings.insert(caption.to_owned());
+        }
+    }
     if !sources
         .clone()
         .any(|s| s.contains(r"\eqnum") || s.contains(r"\refnum"))

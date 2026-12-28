@@ -24,6 +24,10 @@ pub trait Labels {
     fn object_links(&self, _id: usize) -> Vec<super::ObjectLink> {
         Vec::new()
     }
+
+    /// Remember the width class of a folio actually used inside a drawing.
+    /// The caller may reuse the sample when another line break is needed.
+    fn math_folio(&self, _paragraph: usize, _label: &str) {}
 }
 
 pub struct Deferred<'a> {

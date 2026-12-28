@@ -29,9 +29,11 @@ impl Drawing {
             let mut fields = line.split(' ');
             let op = fields.next()?;
             match op {
-                "pair" | "shift" | "paint" | "mlink" => {
+                "pair" | "shift" | "paint" | "mlink" | "mjump" => {
                     let args = if op == "pair" {
                         6
+                    } else if op == "mjump" {
+                        8
                     } else if op == "mlink" {
                         5
                     } else if op == "paint" {
@@ -106,6 +108,15 @@ fn a_cached_link_rebases_only_its_child_not_its_metrics_or_numeric_label() {
     let (commands, answer) = shape.at(33).unwrap();
     assert_eq!(commands, "sized 9 10 11\nmlink 33 9 10 11 9\n");
     assert_eq!(&*answer, "35\t34\t9\t10\t11\t2\t");
+    let page = Drawing {
+        commands: "sized 9 10 11\nmjump 9 9 10 11 700 133 1490 sec_two\n".into(),
+        ..shape
+    };
+    let (commands, _) = page.at(33).unwrap();
+    assert_eq!(
+        commands,
+        "sized 9 10 11\nmjump 33 9 10 11 700 133 1490 sec_two\n"
+    );
 }
 
 #[test]

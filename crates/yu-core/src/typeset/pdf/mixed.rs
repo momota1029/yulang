@@ -33,6 +33,19 @@ pub struct ObjectLink {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+    pub folio: Option<ObjectFolio>,
+}
+
+/// A page caption at the baseline of a part of an inline drawing.
+/// The slot follows the drawing's scale, including a wrapped equation.
+#[derive(Clone, Copy, Debug)]
+pub struct ObjectFolio {
+    pub face: usize,
+    pub size: f32,
+    pub gap: f32,
+    pub width: f32,
+    pub baseline: f32,
+    pub ink: Option<[u8; 3]>,
 }
 
 pub mod book;
@@ -418,7 +431,16 @@ impl Paragraph {
             return false;
         }
         if start < self.text.len() {
-            self.references.push((start..self.text.len(), target));
+            // A single manual link may cross a text / inline formula
+            // boundary. Join only touching ranges with the same target.
+            if let Some((span, previous)) = self.references.last_mut()
+                && span.end == start
+                && *previous == target
+            {
+                span.end = self.text.len();
+            } else {
+                self.references.push((start..self.text.len(), target));
+            }
         }
         true
     }
@@ -1769,6 +1791,36 @@ pub fn layout_book_deferred<T: BookTarget>(
                                             .ok_or(Error::Geometry)?;
                                         let first = paragraphs[link.paragraph].first_step();
                                         canvas.link(rect, physical(page).start + first, point);
+                                        if let Some(slot) = link.folio {
+                                            // Never bake a page number into a cached formula.
+                                            // As for prose page references, use the logical
+                                            // folio, including front matter and counter resets.
+                                            let number = folios.label(page);
+                                            if number.is_empty() {
+                                                continue;
+                                            }
+                                            provider.labels.math_folio(link.paragraph, &number);
+                                            let text = format!("p.{number}");
+                                            let face = shapers.get(slot.face).ok_or(Error::Font)?;
+                                            let (glyphs, used) = face.label(&text)?;
+                                            let em = (scale * slot.size).min(
+                                                scale
+                                                    * slot.width
+                                                    * face.face.units_per_em() as f32
+                                                    / used.max(1) as f32,
+                                            );
+                                            canvas.text(
+                                                Point::from_xy(
+                                                    x + (link.width + slot.gap) * scale,
+                                                    y + slot.baseline * scale,
+                                                ),
+                                                &glyphs,
+                                                slot.face,
+                                                &text,
+                                                em,
+                                                slot.ink.unwrap_or(color),
+                                            );
+                                        }
                                     }
                                 }
                                 Ok(())

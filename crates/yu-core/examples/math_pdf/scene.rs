@@ -159,6 +159,7 @@ struct Node {
 
 #[derive(Default)]
 pub struct Scene {
+    pub(super) math_samples: String,
     nodes: Vec<Node>,
     roots: Vec<Placement>,
     pub leaves: usize,
@@ -1216,6 +1217,7 @@ impl Scene {
                         | "prefix-ref"
                         | "auto-ref"
                         | "number-ref"
+                        | "plain-number"
                         | "paren-ref"
                         | "Cref"
                         | "cref"
@@ -1450,14 +1452,24 @@ impl Scene {
                 }
             } else if line.split_whitespace().next() == Some("put") {
                 return Err(fail("absolute placement in flow"));
-            } else if let Some(value) = line.strip_prefix("mlink ") {
+            } else if let Some(value) = line
+                .strip_prefix("mlink ")
+                .or_else(|| line.strip_prefix("mjump "))
+            {
                 let (spec, name) = value
                     .rsplit_once(' ')
                     .ok_or_else(|| fail("expected a math reference"))?;
                 let target = labels.named(name)?.paragraph;
                 labels
                     .math
-                    .number(&mut scene.nodes, spec, target, links.map(|c| c.link))
+                    .linked_box(
+                        &mut scene.nodes,
+                        spec,
+                        target,
+                        links.map(|c| c.link),
+                        line.starts_with("mjump ")
+                            .then_some(if roman { 6 } else { 0 }),
+                    )
                     .map_err(fail)?;
             } else {
                 scene.push(line, slots, limit).map_err(fail)?;

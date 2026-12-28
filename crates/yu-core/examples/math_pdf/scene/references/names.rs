@@ -198,6 +198,9 @@ impl Index<'_> {
     /// optional name, and excluding separators and surrounding prose.
     pub fn parts(&self, op: &str, value: &str) -> Result<Vec<Part<'_>>, String> {
         let mut parts = Vec::new();
+        if op == "plain-number" {
+            return Ok(vec![(self.link("number-ref", value)?.0, None)]);
+        }
         if op == "paren-ref" {
             append(
                 &mut parts,
