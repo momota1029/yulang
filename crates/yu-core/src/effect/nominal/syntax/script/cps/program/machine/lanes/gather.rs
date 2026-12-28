@@ -289,8 +289,16 @@ fn align<'a>(
     if let Axis::Values(ids) = indices
         && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = source
     {
-        for &i in ids.get(..n)? {
-            data.push(*xs.get(offset.position(i)?)?);
+        let ids = ids.get(..n)?;
+        if offset == Offset::Forward(0) {
+            // No translation or overflow test for a direct permutation.
+            for &i in ids {
+                data.push(*xs.get(usize::try_from(i).ok()?)?);
+            }
+        } else {
+            for &i in ids {
+                data.push(*xs.get(offset.position(i)?)?);
+            }
         }
     } else {
         for i in 0..n {
