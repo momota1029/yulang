@@ -32,6 +32,13 @@ pub(super) fn inconsistent(d: &Driver<'_>, g: &Graph, expr: &Node) -> Diagnostic
     }
 }
 
+// §6.2–3. A position may remain pending in an inferred function
+// scheme. A method implementation has only the declared constraints.
+// An arbitrary parameter cannot be assumed to have a tuple width.
+pub(super) fn unresolved(g: &Graph) -> bool {
+    g.selection_error.is_some() || !g.elements.is_empty() || !g.positions.is_empty()
+}
+
 mod defaults;
 
 impl Driver<'_> {
@@ -121,7 +128,7 @@ impl Driver<'_> {
         if let Some(e) = schedule.invalid.or(schedule.missing) {
             return Err(e);
         }
-        if solved != Some(true) || g.selection_error.is_some() || !g.elements.is_empty() {
+        if solved != Some(true) || unresolved(&g) {
             return Err(inconsistent(self, &g, expr));
         }
         bounded(self, &g, now, &[], expr)?;
@@ -169,11 +176,7 @@ impl Driver<'_> {
             },
             _ => g.leaf(out),
         };
-        if !shape_ok
-            || g.selection_error.is_some()
-            || !g.elements.is_empty()
-            || !g.covered(now, &body.projected)
-        {
+        if !shape_ok || unresolved(&g) || !g.covered(now, &body.projected) {
             return Err(inconsistent(self, &g, expr));
         }
         bounded(self, &g, now, &body.declared, expr)?;

@@ -47,7 +47,11 @@ impl Driver<'_> {
         if let Some(e) = schedule.invalid.or(schedule.missing) {
             return Err(e);
         }
-        if valid != Some(true) || g.selection_error.is_some() || !g.unconstrained(this) {
+        if valid != Some(true)
+            || g.selection_error.is_some()
+            || !g.positions.is_empty()
+            || !g.unconstrained(this)
+        {
             return Err(inconsistent(self, &g, expr));
         }
         let mut contract = attached::Contract {

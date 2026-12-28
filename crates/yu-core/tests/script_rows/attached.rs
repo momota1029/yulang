@@ -18,6 +18,33 @@ const PAIR: &str = "struct pair 'left 'right { right: 'right, left: 'left } with
 const AT: &str = "'a -> 'b -> 'c where 'a: Pick('b, answer = 'c)";
 
 #[test]
+fn a_generic_method_cannot_assume_a_tuple_width_for_its_parameter() {
+    let source = "struct Pair 'x 'y {v:'x,a:'y}
+role Extract 'a:
+    type out
+    our a.extract: out
+impl Extract (Pair 'x 'y):
+    type out = 'x
+    our x.extract = x.v.0";
+    let lib = Prelude::standard().unwrap();
+    for tail in ["", "\n(Pair {v:(3,4),a:true}).extract"] {
+        let input = format!("{source}{tail}");
+        let issue = lib
+            .compile_script(input.clone().into())
+            .err()
+            .expect(&input);
+        assert_eq!(issue.cause, Cause::InconsistentTypes);
+        assert_eq!(&input[issue.range], "x.v.0");
+    }
+    let tuple = source.replace("x.v.0", "(x.v,42).0");
+    let input = format!("{tuple}\n(Pair {{v:(3,4),a:true}}).extract");
+    assert_eq!(
+        compile(&input).run(&mut Vec::new(), 32).unwrap(),
+        ["(3, 4)"]
+    );
+}
+
+#[test]
 fn the_declaration_survives_modules_currying_and_instantiation() {
     for body in ["at x k=x.pick k", "at x=x.pick"] {
         let source = format!(

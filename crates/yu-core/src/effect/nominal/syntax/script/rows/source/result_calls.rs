@@ -217,11 +217,7 @@ impl Driver<'_> {
         let attached::Row::Fixed(allowed) = &signature.effects else {
             return Err(unsupported(expr));
         };
-        if solved != Some(true)
-            || g.selection_error.is_some()
-            || !g.elements.is_empty()
-            || !g.covered(now, &[])
-        {
+        if solved != Some(true) || methods::unresolved(&g) || !g.covered(now, &[]) {
             return Err(methods::inconsistent(self, &g, expr));
         }
         methods::bounded(self, &g, now, allowed, expr)?;
