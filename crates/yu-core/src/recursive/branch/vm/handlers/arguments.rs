@@ -6,12 +6,32 @@ use super::super::{Value, lists::List};
 pub(crate) struct Arguments(pub(super) List);
 
 impl Arguments {
+    // Keep decimal words out of the key. Only complete, bounded text
+    // replies participate in the last-arguments cache.
+    pub(crate) fn with_metrics(args: &[String], metrics: &[i32], cache: Option<&mut Self>) -> Self {
+        if metrics.is_empty() {
+            return Self::materialize(args, cache);
+        }
+        if let Some(last) = cache {
+            *last = Self::default();
+        }
+        if let Some(column) = List::arguments(args, metrics) {
+            return Self(column);
+        }
+        Self(List::leaf(
+            args.iter()
+                .map(|s| Value::Text(s.as_str().into()))
+                .chain(metrics.iter().map(|n| Value::Text(n.to_string().into())))
+                .collect(),
+        ))
+    }
+
     pub(crate) fn materialize(args: &[String], cache: Option<&mut Self>) -> Self {
         const MAX_ITEMS: usize = 4096;
         const MAX_BYTES: usize = 128 * 1024;
         let make = || {
             if args.len() > MAX_ITEMS
-                && let Some(column) = List::arguments(args)
+                && let Some(column) = List::arguments(args, &[])
             {
                 return Self(column);
             }
@@ -48,6 +68,25 @@ impl Arguments {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn metrics_follow_the_header_as_decimal_text_even_on_the_leaf_fallback() {
+        let mut last = Arguments::default();
+        let numbers = [i32::MIN, -1, 0, 1, 10, 999, i32::MAX];
+        for prefix in ["紙".to_owned(), "x".repeat(1024)] {
+            let header = [String::new(), prefix];
+            let mut complete = header.to_vec();
+            complete.extend(numbers.iter().map(i32::to_string));
+            let cached = Arguments::materialize(&complete, Some(&mut last));
+            let generated = Arguments::with_metrics(&header, &numbers, Some(&mut last));
+            assert!(last.0.slice().is_empty());
+            assert_eq!(generated.0.fields().is_some(), header[1].len() < 1024);
+            assert_eq!(cached.0.slice(), generated.0.slice());
+            let next = Arguments::with_metrics(&header, &[0, 1], None);
+            assert_ne!(next.0.slice(), generated.0.slice());
+            assert_eq!(cached.0.slice(), generated.0.slice());
+        }
+    }
 
     #[test]
     fn reuse_requires_every_argument_in_order_and_never_overwrites_a_live_reply() {

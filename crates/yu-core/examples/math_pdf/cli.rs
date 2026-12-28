@@ -29,6 +29,7 @@ mod timing;
 
 pub(super) struct Renderer {
     pub options: Vec<String>,
+    pub metrics: Vec<i32>,
     font: Font,
     math_data: Data,
     table: measure::Table,
@@ -60,13 +61,14 @@ impl Renderer {
                 .collect::<Result<Vec<_>, _>>()?,
         };
         let mut options = vec!["--flow".into(), fonts::SYMBOLS.into()];
-        options.extend(table.values().map(|n| n.to_string()));
+        let metrics = table.values().collect();
         if !strings.is_empty() || texts::slide_math(source) {
             flow::for_formula_text(&mut bodies, source);
         }
         let texts = texts::Texts::prepare_flow(&bodies, &mut options, strings, source);
         Ok(Self {
             options,
+            metrics,
             math_data: data,
             font,
             table,

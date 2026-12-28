@@ -74,7 +74,7 @@ mod references;
 mod registers;
 mod render;
 mod shapes;
-pub use render::PrintJob;
+pub use render::{PrintInputs, PrintJob};
 mod rows;
 pub(super) use rows::LibrarySchemes;
 pub use rows::{Activation, EditError, Incremental, InferenceStats, Scheme};
@@ -317,7 +317,7 @@ impl Script {
             args,
             resource,
             report,
-            render::Output::Stream(args),
+            PrintInputs::Stream(args, &[]),
         )
     }
 
@@ -336,7 +336,7 @@ impl Script {
             &[],
             |path| Err(format!("no document resource provider for {path:?}")),
             |_, _, _| {},
-            render::Output::Stream(&[]),
+            PrintInputs::Stream(&[], &[]),
             root,
         )?;
         Ok(())
@@ -350,7 +350,7 @@ impl Script {
         args: &[String],
         resource: impl FnMut(&str) -> Result<Arc<str>, String>,
         report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
-        job: render::Output<'_>,
+        job: PrintInputs<'_>,
     ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
         let mut roots = Vec::new();
         let boxes =
@@ -368,16 +368,22 @@ impl Script {
         args: &[String],
         mut resource: impl FnMut(&str) -> Result<Arc<str>, String>,
         report: impl FnOnce(&str, &Arc<str>, std::ops::Range<usize>),
-        job: render::Output<'_>,
+        job: PrintInputs<'_>,
         mut root: impl FnMut(&mut W, String),
     ) -> Result<DeferredBoxes<'_>, RunError> {
-        let (destination, options, mut documents) = match job {
-            render::Output::Documents(job) => (
+        let (destination, options, mut documents, metrics) = match job {
+            PrintInputs::Documents(job, metrics) => (
                 std::slice::from_ref(job.destination),
                 job.options,
                 Some(job.documents),
+                metrics,
             ),
-            render::Output::Stream(options) => (&[][..], Ok(options), None),
+            PrintInputs::Stream(options, metrics) => (&[][..], Ok(options), None, metrics),
+        };
+        let program_metrics = if documents.is_some() {
+            &[][..]
+        } else {
+            metrics
         };
         let mut boxes = DeferredBoxes::new(self, depth);
         let mut failure = None;
@@ -478,10 +484,11 @@ impl Script {
                     |action, value| trace.borrow_mut().request(action, value),
                     |source| match source {
                         ArgSource::Program => {
-                            Arguments::materialize(args, arguments.as_deref_mut())
+                            Arguments::with_metrics(args, program_metrics, arguments.as_deref_mut())
                         }
-                        ArgSource::Typeset => Arguments::materialize(
+                        ArgSource::Typeset => Arguments::with_metrics(
                             options.unwrap_or_default(),
+                            if options.is_ok() { metrics } else { &[] },
                             arguments.as_deref_mut(),
                         ),
                         ArgSource::Destination => Arguments::materialize(destination, None),

@@ -87,9 +87,13 @@ pub struct PrintJob<'a> {
     pub documents: &'a mut Vec<(String, String)>,
 }
 
-pub(super) enum Output<'a> {
-    Stream(&'a [String]),
-    Documents(PrintJob<'a>),
+/// Native compositors can append decimal metrics without making one
+/// String per word. A stream exposes the same suffix to both sources.
+/// Job options never affect the manuscript's own program arguments.
+#[doc(hidden)]
+pub enum PrintInputs<'a> {
+    Stream(&'a [String], &'a [i32]),
+    Documents(PrintJob<'a>, &'a [i32]),
 }
 
 impl Script {
@@ -103,14 +107,12 @@ impl Script {
         resource: impl FnMut(&str) -> Result<Arc<str>, String>,
         options: &[String],
     ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
-        self.execute(
+        self.run_with_print_inputs(
             out,
             depth,
-            Host::Native,
             args,
             resource,
-            |_, _, _| {},
-            Output::Stream(options),
+            PrintInputs::Stream(options, &[]),
         )
     }
 
@@ -124,6 +126,18 @@ impl Script {
         resource: impl FnMut(&str) -> Result<Arc<str>, String>,
         job: PrintJob<'_>,
     ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
+        self.run_with_print_inputs(out, depth, args, resource, PrintInputs::Documents(job, &[]))
+    }
+
+    #[doc(hidden)]
+    pub fn run_with_print_inputs(
+        &self,
+        out: &mut impl io::Write,
+        depth: usize,
+        args: &[String],
+        resource: impl FnMut(&str) -> Result<Arc<str>, String>,
+        inputs: PrintInputs<'_>,
+    ) -> Result<(Vec<String>, DeferredBoxes<'_>), RunError> {
         self.execute(
             out,
             depth,
@@ -131,7 +145,7 @@ impl Script {
             args,
             resource,
             |_, _, _| {},
-            Output::Documents(job),
+            inputs,
         )
     }
 
@@ -153,7 +167,7 @@ impl Script {
             &[],
             resource,
             report,
-            Output::Documents(job),
+            PrintInputs::Documents(job, &[]),
         )?;
         Ok(())
     }

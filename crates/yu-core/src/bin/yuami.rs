@@ -591,11 +591,16 @@ fn invoke(
                 let _ = strings;
                 Err("PDF support is unavailable in this build (build yuami with --features syntax,pdf)")
             };
+            #[cfg(feature = "pdf")]
+            let metrics = renderer.as_ref().map(|r| r.metrics.as_slice()).unwrap_or_default();
+            #[cfg(not(feature = "pdf"))]
+            let metrics = &[];
             let mut documents = Vec::new();
-            let (roots, boxes) = script.run_with_print_job(
+            use yu_core::effect::nominal::syntax::script::{PrintInputs, PrintJob};
+            let (roots, boxes) = script.run_with_print_inputs(
                 &mut out, depth, &script_args,
                 resource,
-                yu_core::effect::nominal::syntax::script::PrintJob { destination: &destination, options, documents: &mut documents },
+                PrintInputs::Documents(PrintJob { destination: &destination, options, documents: &mut documents }, metrics),
             )?;
             #[cfg(feature = "pdf")]
             if !documents.is_empty() {

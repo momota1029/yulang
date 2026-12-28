@@ -36,7 +36,10 @@ use measure::Table;
 use painter::Painter;
 use scene::Scene;
 use std::{env, fs, path::Path};
-use yu_core::effect::nominal::syntax::{Prelude, script::Script};
+use yu_core::effect::nominal::syntax::{
+    Prelude,
+    script::{PrintInputs, Script},
+};
 
 // The proof sheet uses a single size. All positions are in thousandths of an em.
 const SIZE: f32 = 36.;
@@ -73,6 +76,7 @@ fn layout<'a>(
     source: &Path,
     text: &str,
     args: &mut Vec<String>,
+    metrics: &[i32],
     bodies: &[Vec<u8>],
     mapping: bool,
     timing: &mut Timing,
@@ -123,7 +127,7 @@ fn layout<'a>(
         other => other,
     };
     let (_, boxes) = script
-        .run_with_print_options(
+        .run_with_print_inputs(
             &mut commands,
             65_536,
             program_args,
@@ -133,7 +137,7 @@ fn layout<'a>(
                     .map(Into::into)
                     .map_err(|e| format!("resource {}: {e}", path.display()))
             },
-            args,
+            PrintInputs::Stream(args, metrics),
         )
         .map_err(|e| format!("run: {e:?}"))?;
     timing.end("execute");
@@ -218,6 +222,7 @@ fn build_pass(
             Path::new(source),
             &input,
             &mut options,
+            &[],
             &[],
             true,
             &mut Timing::default(),
@@ -327,7 +332,7 @@ fn build_pass(
     timing.end("math_fonts");
     let text = fs::read_to_string(source).map_err(|e| e.to_string())?;
     let mut args = vec![symbols.to_owned()];
-    args.extend(tables.iter().flat_map(Table::values).map(|n| n.to_string()));
+    let metrics: Vec<_> = tables.iter().flat_map(Table::values).collect();
     if flow {
         args.insert(0, "--flow".to_owned());
         if !samples.is_empty() {
@@ -346,6 +351,7 @@ fn build_pass(
         Path::new(source),
         &text,
         &mut args,
+        &metrics,
         &bodies,
         flow,
         &mut timing,

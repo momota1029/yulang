@@ -92,21 +92,33 @@ impl Fields {
 impl List {
     // An argument may contain any separator and may be empty. Record
     // validated byte endpoints, never split the concatenation again.
-    pub(in super::super) fn arguments(args: &[String]) -> Option<Self> {
+    pub(in super::super) fn arguments(args: &[String], metrics: &[i32]) -> Option<Self> {
+        let len = args.len().checked_add(metrics.len())?;
+        if len == 0 {
+            return Some(Self::default());
+        }
         let bytes = args
             .iter()
             .try_fold(0usize, |n, s| n.checked_add(s.len()))?;
+        // A signed i32 needs at most 11 decimal bytes including its sign.
+        let bytes = bytes.checked_add(metrics.len().checked_mul(11)?)?;
         // The temporary string must fit within the per-value storage
         // saved by the indices, even if every argument is different.
         let saved = size_of::<Value>() - size_of::<Range<u32>>();
-        if bytes > args.len().saturating_mul(saved) || u32::try_from(bytes).is_err() {
+        if bytes > len.saturating_mul(saved) || u32::try_from(bytes).is_err() {
             return None;
         }
         let mut text = String::with_capacity(bytes);
-        let mut ranges = Vec::with_capacity(args.len());
+        let mut ranges = Vec::with_capacity(len);
         for s in args {
             let start = text.len() as u32;
             text.push_str(s);
+            ranges.push(start..text.len() as u32);
+        }
+        let mut buffer = itoa::Buffer::new();
+        for &n in metrics {
+            let start = text.len() as u32;
+            text.push_str(buffer.format(n));
             ranges.push(start..text.len() as u32);
         }
         let fields = Fields {
@@ -115,7 +127,7 @@ impl List {
             widths: std::rc::Weak::new(),
             start: 0,
             stride: 1,
-            len: args.len(),
+            len,
             flat: OnceCell::new(),
         };
         Some(Self(Some(Rc::new(Node::Fields(Box::new(fields))))))
@@ -211,6 +223,43 @@ mod tests {
         };
         assert!(fields.flat.get().is_none());
         fields
+    }
+
+    #[test]
+    fn reading_large_decimal_columns_keeps_both_text_windows_borrowed() {
+        use super::super::super::{
+            choices::Choices,
+            primitive::{Call, Memo, Op},
+        };
+        let metrics: Vec<_> = (-2048..=2048).collect();
+        let args = List::arguments(&["--flow".into(), "✴".into()], &metrics).unwrap();
+        let fields = args.trim(2, 0).unwrap();
+        let call = Call {
+            op: Op::Decimals,
+            args: [0; 3],
+            result: 1,
+        };
+        let mut memo = Memo::default();
+        let mut cells = [Slot::List(fields.clone()), Slot::scalar(Value::Bit(false))];
+        for _ in 0..2 {
+            assert!(matches!(
+                call.execute(&mut cells, &mut Choices::default(), Some(&mut memo)),
+                Some(Ok(()))
+            ));
+            let Slot::List(values) = &cells[1] else {
+                panic!("expected a number list")
+            };
+            assert!(
+                values.slice().iter().eq(metrics
+                    .iter()
+                    .map(|n| Value::Num((*n).into()))
+                    .collect::<Vec<_>>()
+                    .iter())
+            );
+            lazy(&args);
+            lazy(&fields);
+        }
+        assert_eq!(memo.decimal_hits, 0);
     }
 
     #[test]
