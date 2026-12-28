@@ -1,0 +1,220 @@
+diff --git a/crates/yu-core/src/recursive/branch/compile/direct/tests.rs b/crates/yu-core/src/recursive/branch/compile/direct/tests.rs
+index d4ea1b9e3e..c98acc22c5 100644
+--- a/crates/yu-core/src/recursive/branch/compile/direct/tests.rs
++++ b/crates/yu-core/src/recursive/branch/compile/direct/tests.rs
+@@ -194,11 +194,11 @@ fn a_private_capture_rejects_its_own_slot_before_later_invalid_reads() {
+         Links::default(),
+     )
+     .unwrap();
+-    let Bodies::Scalars { code, .. } = &mut solved.bodies else {
++    let Bodies::Scalars { bodies, .. } = &mut solved.bodies else {
+         unreachable!()
+     };
+-    code[2][0] = I::Capture(1);
+-    code[3][0] = I::Capture(99);
++    bodies[2].code[0] = I::Capture(1);
++    bodies[3].code[0] = I::Capture(99);
+     let Err(error) = solved.link(None) else {
+         panic!("accepted forward capture")
+     };
+diff --git a/crates/yu-core/src/recursive/branch/compile/direct.rs b/crates/yu-core/src/recursive/branch/compile/direct.rs
+index 84b42d2dd5..68be39f44c 100644
+--- a/crates/yu-core/src/recursive/branch/compile/direct.rs
++++ b/crates/yu-core/src/recursive/branch/compile/direct.rs
+@@ -2,7 +2,10 @@
+ //! check excludes calls, nominal values and reads outside the prefix.
+ //! ClosedInitializers.heads_cover: scalar and bottom have the same width,
+ //! and an unforced arm transfers no tags. No separate head graph is needed.
+-use super::super::{Links, Op};
++use super::super::{
++    Links, Op,
++    image::{Body, Entries},
++};
+ use super::{Base, Bodies, Diagnostic, Error, Expr, Function, I, Precision, Solved, System, Union};
+
+ pub(super) fn solve(entry: Function, links: Links) -> Result<Solved, Diagnostic> {
+@@ -18,7 +21,6 @@ pub(super) fn solve(entry: Function, links: Links) -> Result<Solved, Diagnostic>
+         results: Vec::with_capacity(count),
+         ..Module::default()
+     };
+-    let mut code = Vec::with_capacity(count);
+     for (i, expr) in std::iter::once(entry.body)
+         .chain(entry.bindings)
+         .enumerate()
+@@ -29,7 +31,6 @@ pub(super) fn solve(entry: Function, links: Links) -> Result<Solved, Diagnostic>
+             .emit(expr, &mut body)
+             .map_err(|error| Diagnostic { function: 0, error })?;
+         body.push(I::Return);
+-        code.push(body);
+         // A linked alias needs its own receiver. Additional incoming
+         // tags at this position must never flow back into the producer.
+         let result = if linked[i] {
+@@ -44,11 +45,11 @@ pub(super) fn solve(entry: Function, links: Links) -> Result<Solved, Diagnostic>
+         } else {
+             result
+         };
+-        module.results.push(result);
++        module.results.push((body, result));
+     }
+     drop(linked);
+     for ((i, j), equal) in links.pairs() {
+-        let (Bound::Cell(a), Bound::Cell(b)) = (module.results[i + 1], module.results[j + 1])
++        let (Bound::Cell(a), Bound::Cell(b)) = (module.results[i + 1].1, module.results[j + 1].1)
+         else {
+             unreachable!("both endpoints were materialized");
+         };
+@@ -57,18 +58,30 @@ pub(super) fn solve(entry: Function, links: Links) -> Result<Solved, Diagnostic>
+             module.graph.transfer(b, a);
+         }
+     }
+-    module.graph.solve_module(&module.pending, &mut code)?;
+-    let returns = module
++    module
++        .graph
++        .solve_module(&module.pending, &mut module.results)?;
++    // The code and its pending result travel together until the graph
++    // is settled. Keep the compact return masks for step validation.
++    // The owned iterator can reuse the table storage for the bodies.
++    let mut returns = Vec::with_capacity(count);
++    let bodies = module
+         .results
+         .into_iter()
+-        .map(|result| match result {
+-            Bound::Fixed(ty) => ty,
+-            Bound::Cell(i) => module.graph.lower(i),
++        .map(|(code, result)| {
++            returns.push(match result {
++                Bound::Fixed(ty) => ty,
++                Bound::Cell(i) => module.graph.lower(i),
++            });
++            Body {
++                code,
++                entries: Entries::Scalar(&None),
++            }
+         })
+         .collect();
+     Ok(Solved {
+         bodies: Bodies::Scalars {
+-            code,
++            bodies,
+             stops: module.stops,
+             returns,
+         },
+@@ -88,7 +101,7 @@ enum Bound {
+ #[derive(Default)]
+ struct Module {
+     graph: System,
+-    results: Vec<Bound>,
++    results: Vec<(Vec<I>, Bound)>,
+     widen: bool,
+     pending: Vec<(usize, Precision)>,
+     stops: Vec<usize>,
+@@ -110,7 +123,7 @@ impl Module {
+             }
+             Expr::Read(i) => {
+                 code.push(I::Capture(i - 1));
+-                self.results[i]
++                self.results[i].1
+             }
+             Expr::Binary(op, a, b) => self.binary(op, None, *a, *b, code)?,
+             Expr::Numeric(op, minimum, a, b) => self.binary(op, Some(minimum), *a, *b, code)?,
+diff --git a/crates/yu-core/src/recursive/branch/compile.rs b/crates/yu-core/src/recursive/branch/compile.rs
+index 9bf692b0e3..7df317855f 100644
+--- a/crates/yu-core/src/recursive/branch/compile.rs
++++ b/crates/yu-core/src/recursive/branch/compile.rs
+@@ -27,7 +27,9 @@ enum Bodies {
+         // InitializerMasks.apply_lower. No body uses its dummy
+         // argument and every input is allowed, including at entry 0.
+         returns: Vec<Union>,
+-        code: Vec<Vec<I>>,
++        // Entries remain empty until specialization. Only returns
++        // describes the inferred type before linking.
++        bodies: Vec<super::image::Body>,
+         stops: Vec<usize>,
+     },
+ }
+@@ -54,7 +56,7 @@ impl Solved {
+                 (executable, signatures)
+             }
+             Bodies::Scalars {
+-                code,
++                bodies,
+                 stops,
+                 returns,
+             } => {
+@@ -64,7 +66,7 @@ impl Solved {
+                     upper: Union::ALL,
+                     forwards: false,
+                 });
+-                (specialize::scalars(code, &returns, stops)?, vec![entry])
++                (specialize::scalars(bodies, &returns, stops)?, vec![entry])
+             }
+         };
+         Ok(Program {
+diff --git a/crates/yu-core/src/recursive/branch/infer.rs b/crates/yu-core/src/recursive/branch/infer.rs
+index 69c3c7e416..9041c8a7b7 100644
+--- a/crates/yu-core/src/recursive/branch/infer.rs
++++ b/crates/yu-core/src/recursive/branch/infer.rs
+@@ -278,14 +278,14 @@ impl System {
+     pub(super) fn solve_module(
+         &mut self,
+         pending: &[(usize, Precision)],
+-        code: &mut [Vec<super::Instruction>],
++        code: &mut [(Vec<super::Instruction>, impl Copy)],
+     ) -> Result<(), Diagnostic> {
+         let mut work = Vec::new();
+         if !pending.is_empty() {
+             self.resolve_precision(
+                 0..self.len(),
+                 pending.iter().map(|(i, op)| (*i, op)),
+-                |i, pc, op| code[i][pc] = super::Instruction::Op(op),
++                |i, pc, op| code[i].0[pc] = super::Instruction::Op(op),
+                 &mut Vec::new(),
+                 &mut work,
+             );
+diff --git a/crates/yu-core/src/recursive/branch/specialize.rs b/crates/yu-core/src/recursive/branch/specialize.rs
+index 61afda0bba..00bc64712f 100644
+--- a/crates/yu-core/src/recursive/branch/specialize.rs
++++ b/crates/yu-core/src/recursive/branch/specialize.rs
+@@ -117,26 +117,26 @@ pub(super) fn link(
+ // inferred raw masks already give the complete Boolean entries. Retain
+ // the usual stop pruning and check each final body before publication.
+ pub(super) fn scalars(
+-    code: Vec<Vec<I>>,
++    mut bodies: Vec<Body>,
+     returns: &[Union],
+     stops: Vec<usize>,
+ ) -> Result<Executable, super::Diagnostic> {
+     let mut cuts = super::compact::Cuts::default();
+     let mut stops = stops.into_iter().peekable();
+-    debug_assert_eq!(code.len(), returns.len());
+-    let mut bodies = Vec::with_capacity(code.len());
+-    for (i, code) in code.into_iter().enumerate() {
++    debug_assert_eq!(bodies.len(), returns.len());
++    // InitializerTable.project. Fill only the entry for this
++    // initializer. A failed validation drops the private table.
++    for (i, body) in bodies.iter_mut().enumerate() {
+         let lower = returns[i];
+-        let entries = if i == 0 {
++        body.entries = if i == 0 {
+             KINDS
+                 .map(|_| Some(Mask::Scalar(lower).entry(Vec::new())))
+                 .into()
+         } else {
+             Entries::scalar(lower)
+         };
+-        let mut body = Body { code, entries };
+         if stops.next_if_eq(&i).is_some() {
+-            cuts.prune(&mut body);
++            cuts.prune(body);
+         }
+         // RegisterCalls.ordered_leaf. Every private body has one Bool
+         // entry and no calls by construction. Its whole reachable graph
+@@ -147,7 +147,6 @@ pub(super) fn scalars(
+                 error: super::Error::Inconsistent,
+             });
+         }
+-        bodies.push(body);
+     }
+     let image = Image {
+         bodies: BodyTable::Owned(bodies),
