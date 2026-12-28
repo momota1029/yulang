@@ -99,7 +99,6 @@ impl Graph {
         if fields.is_empty() || fields.len() > *left || !self.known_record_sources(value) {
             return None;
         }
-        let tuple = product::tuple(fields);
         let mut items = Product::new();
         let mut found = false;
         for (key, &child) in fields {
@@ -111,11 +110,9 @@ impl Graph {
             }
             let shape = self.owner_path(child, left, depth + 1);
             found |= shape.is_some();
-            // A tuple always retains its full width. Only request
-            // the record fields that lead to a known declaration.
-            if tuple || shape.is_some() {
-                items.insert(key.clone(), shape);
-            }
+            // Other projections of the same capture still need their
+            // slots, even when only one path leads to a declaration.
+            items.insert(key.clone(), shape);
         }
         found.then_some(CaptureOwner::Fields(items))
     }

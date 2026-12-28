@@ -131,6 +131,50 @@ f {{h:{value},}}"
 }
 
 #[test]
+fn lifted_nominal_paths_leave_sibling_fields_available() {
+    let src = r#"struct G {v:int}
+my measure(g:G,d:array float)={graph:g,degree:d,mass:1.0}
+pub best(r:float,g:G)=
+    my a=measure g [1.0,2.0]
+    my gain i j w=w/a.mass-r*(a.degree[i]/a.mass)*(a.degree[j]/a.mass)
+    gain 0 1 7.0
+best 2.0 (G {v:8})"#;
+    check(src, &[("best", "float -> G -> float")]);
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["3.0"]);
+}
+
+#[test]
+fn lifted_sibling_fields_keep_their_presence_and_element_constraints() {
+    let src = r#"struct G {v:int}
+type container={inner:{g:G,mass:int,deg:list int,opt?:int}}
+pub f(s:container)=
+    my a=s.inner
+    my get()=case a: {opt:x} -> x, _ -> a.mass
+    my g()=(a.g.v,get(),a.deg[0])
+    g()
+my v=G {v:7,}
+f {inner:{g:v,mass:9,deg:[4]},}
+f {inner:{g:v,mass:19,deg:[14],opt:5},}"#;
+    check(
+        src,
+        &[(
+            "f",
+            "{inner: {deg: list int, g: G, mass: int, opt?: int}} -> (int, int, int)",
+        )],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        ["(7, 9, 4)", "(7, 5, 14)"]
+    );
+    let lib = Prelude::standard().unwrap();
+    for invalid in ["a.opt", "a.absent", "a.deg[false]"] {
+        let wrong = src.replace("a.deg[0]", invalid);
+        let issue = lib.compile_script(wrong.into()).err().expect(invalid);
+        assert_eq!(issue.cause, Cause::InconsistentTypes);
+    }
+}
+
+#[test]
 fn lifted_field_slots_reconnect_to_each_enclosing_instantiation() {
     let src = r#"struct H 'a {n:list 'a}
 struct M 'a {h:H 'a}
