@@ -436,9 +436,9 @@ impl Driver<'_> {
             }
             Data::Sequence(i) => Ok(Data::Sequence(flatten(i))),
             Data::Columns(cols) => {
+                // ArrayVariance.append_bounds_iff. Each column is a
+                // fresh builder. The source supplies lower bounds only.
                 let slots: Rc<[usize]> = cols.iter().copied().map(flatten).collect();
-                self.list_links
-                    .extend(cols.iter().copied().zip(slots.iter().copied()));
                 Ok(Data::Columns(Columns {
                     shape: cols.shape,
                     slots,
@@ -471,18 +471,16 @@ impl Driver<'_> {
             return Ok(right);
         };
         self.align_columns(&mut left, &mut right);
+        // §6.5. Both scalar and product spreads construct a fresh
+        // literal. Only the public + links its operands to the result.
+        let mut append = |a, b| self.emit_list(ListOp::Append(a, b), center(&[a, b]));
         match (left, right) {
-            (Data::Sequence(a), Data::Sequence(b)) => {
-                // A scalar spread builds a new literal with its own parameter.
-                Ok(Data::Sequence(
-                    self.emit_list(ListOp::Append(a, b), center(&[a, b])),
-                ))
-            }
+            (Data::Sequence(a), Data::Sequence(b)) => Ok(Data::Sequence(append(a, b))),
             (Data::Columns(a), Data::Columns(b)) if a.shape == b.shape => {
                 let slots = a
                     .iter()
                     .zip(b.iter())
-                    .map(|(&x, &y)| self.append_list(x, y))
+                    .map(|(&x, &y)| append(x, y))
                     .collect();
                 Ok(Data::Columns(Columns {
                     shape: a.shape,

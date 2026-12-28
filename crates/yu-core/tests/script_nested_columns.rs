@@ -282,6 +282,39 @@ $more"#;
 }
 
 #[test]
+fn spreading_columns_gives_each_copied_field_a_fresh_element_type() {
+    let start = r#"my x:list (int,int)=[(1,2)]
+my y:list (int,str)=[(3,"s")]
+"#;
+    for expr in ["[..x,..y]", "[..x]+[..y]", "[..[..x],..[..y]]"] {
+        let src = format!("{start}my zs={expr}\n(x,zs,y)");
+        assert_eq!(
+            run(&src),
+            [r#"([(1, 2)], [(1, 2), (3, "s")], [(3, "s")])"#],
+            "{src}"
+        );
+    }
+    let lib = Prelude::standard().unwrap();
+    for expr in ["x+y", "[x,y]"] {
+        let src = format!("{start}{expr}");
+        assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn pinning_or_writing_a_spread_column_leaves_the_source_unchanged() {
+    let source = r#"my x:list {n:int}=[{n:1,}]
+my ys:list {n:float}=[..x]
+my $zs=[..x,..x]
+&zs[0]={n:"second",}
+(x,ys,$zs)"#;
+    assert_eq!(
+        run(source),
+        ["()", r#"([{n: 1}], [{n: 1.0}], [{n: "second"}, {n: 1}])"#]
+    );
+}
+
+#[test]
 fn spread_rest_and_balanced_halves_use_one_row_window() {
     let src = r#"my xs:array (array (array int)) = [[[1],[2,3]],[],[[4],[],[5,6]]]
 my ys:array (array (array int)) = [[], ..xs, [[7]]]
