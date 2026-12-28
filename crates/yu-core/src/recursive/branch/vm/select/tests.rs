@@ -207,3 +207,171 @@ fn replay_checks_both_operands_and_every_interior_entry() {
     ops[4] = Step::Eval(3);
     assert!(code.replay_assignments(&ops, private).is_none());
 }
+
+fn binary_program(op: Op, left: Value, right: Value, literals: u8) -> Program {
+    use crate::recursive::branch::Links;
+
+    let a = if literals & 1 == 0 {
+        Expr::Read(1)
+    } else {
+        Expr::Literal(left.clone())
+    };
+    let b = if literals & 2 == 0 {
+        Expr::Read(2)
+    } else {
+        Expr::Literal(right.clone())
+    };
+    let function = Function {
+        bindings: vec![
+            Expr::Literal(left),
+            Expr::Literal(right),
+            Expr::Binary(op, Box::new(a), Box::new(b)),
+        ],
+        body: Expr::Literal(Value::Bit(false)),
+    };
+    Program::prepare_script(vec![function], Links::default(), None)
+        .unwrap()
+        .link()
+        .unwrap()
+}
+
+fn observe_binary(
+    code: &Program,
+    steps: &[Step],
+    reject: bool,
+) -> (Option<Exit<super::super::Outcome>>, Vec<Value>) {
+    let mut values = Vec::new();
+    let result = code.run_script(
+        steps,
+        1,
+        None,
+        None,
+        |_, _| None,
+        |i, v| {
+            if i == Some(2) {
+                values.push(v.clone());
+                if reject {
+                    return None;
+                }
+            }
+            Some(())
+        },
+    );
+    (result, values)
+}
+
+#[test]
+fn binary_steps_preserve_operand_order_abort_and_publications() {
+    use crate::recursive::branch::Arithmetic;
+    use num_bigint::BigInt;
+    let int = |x: i32| Value::Num(x.into());
+    for (op, x, y) in [
+        (Op::Sub, Value::Num(BigInt::from(1) << 173usize), int(-9)),
+        (Op::Less, int(-10), int(0)),
+        (Op::Div, int(17), int(0)),
+        (
+            Op::Real(Arithmetic::Div),
+            Value::float(-0.0),
+            Value::float(3.0),
+        ),
+        (
+            Op::Real(Arithmetic::Mul),
+            Value::float(0.0),
+            Value::float(f64::INFINITY),
+        ),
+        (
+            Op::TextLess,
+            Value::Text("雪".into()),
+            Value::Text("雨".into()),
+        ),
+    ] {
+        for literals in 0..4 {
+            let p = binary_program(op, x.clone(), y.clone(), literals);
+            let original = [Step::Eval(0), Step::Eval(1), Step::Eval(2)];
+            let mut steps = original.clone();
+            p.group_selections(&mut steps, |i| i == 2);
+            assert!(matches!(steps[2], Step::Binary(_)), "{op:?}, {literals}");
+            assert!(p.replay_assignments(&steps, |i| i == 2).is_some());
+            assert!(p.replay_assignments(&steps, |_| false).is_none());
+            for reject in [false, true] {
+                let reference = observe_binary(&p, &original, reject);
+                assert_eq!(observe_binary(&p, &steps, reject), reference);
+                if op == Op::Div {
+                    assert!(matches!(reference.0, Some(Exit::Abort(_))));
+                    assert!(reference.1.is_empty());
+                } else {
+                    assert_eq!(reference.1.len(), 1);
+                    assert_eq!(reference.0.is_none(), reject);
+                }
+            }
+            let Step::Binary(b) = &mut steps[2] else {
+                unreachable!()
+            };
+            b.op = Op::Add;
+            assert!(p.replay_assignments(&steps, |_| true).is_none());
+        }
+    }
+}
+
+#[test]
+fn prepared_binary_reads_the_current_prefix_and_skips_append() {
+    let text = |x: &str| Value::Text(x.into());
+    let mut p = binary_program(Op::TextEq, text("old"), text("new"), 2);
+    let original = [Step::Eval(0), Step::Eval(1), Step::Eval(2)];
+    let mut steps = original.clone();
+    p.group_selections(&mut steps, |_| true);
+    assert!(matches!(steps[2], Step::Binary(_)));
+    for (name, expected) in [("old", false), ("new", true), ("他", false)] {
+        assert!(p.rebind_text(0, &[name.into()]));
+        let (result, values) = observe_binary(&p, &steps, false);
+        assert!(matches!(result, Some(Exit::Return(_))));
+        assert_eq!(values, [Value::Bit(expected)]);
+    }
+    // Even changing a literal at its instruction position must not
+    // expose an obsolete value through the prepared tape.
+    let at = p.image().public() + 2;
+    p.executable.0.bodies.get_mut(at).unwrap().code[1] = I::Push(text("他"));
+    assert_eq!(observe_binary(&p, &steps, false).1, [Value::Bit(true)]);
+    assert!(p.replay_assignments(&steps, |_| true).is_some());
+    let append = binary_program(Op::Append, text("left"), text("right"), 0);
+    let mut steps = original.clone();
+    append.group_selections(&mut steps, |_| true);
+    assert!(matches!(steps[2], Step::Eval(2)));
+    let mut steps = original;
+    p.group_selections(&mut steps, |i| i != 2);
+    assert!(matches!(steps[2], Step::Eval(2)));
+}
+
+#[test]
+fn a_tagged_operand_defers_to_the_stack_machine_without_a_write() {
+    use super::super::{Atom, Machine};
+    use crate::effect::nominal::Key;
+    let n = |i: i32| Value::Num(i.into());
+    let p = binary_program(Op::Sub, n(10), n(4), 0);
+    let mut steps = [Step::Eval(2)];
+    p.group_selections(&mut steps, |_| true);
+    let Step::Binary(ref op) = steps[0] else {
+        panic!()
+    };
+    let tag = Key { owner: 7, tag: 1 };
+    let mut m = Machine::default();
+    m.stack = vec![
+        Slot::Atom(Atom {
+            tag: Some(tag),
+            value: n(12),
+        }),
+        Slot::scalar(n(5)),
+        Slot::scalar(n(0)),
+    ];
+    let body = &p.image().bodies[p.image().public() + 2];
+    assert!(op.evaluate(p.image(), &m.stack).is_none());
+    assert!(m.direct(body, 0).is_none());
+    let Some(Exit::Return(Some(out))) = m.eval_at(&p.executable, body, Value::Bit(false), 1, 0)
+    else {
+        panic!()
+    };
+    assert_eq!(out.atom().unwrap().value, n(7));
+    assert_eq!(m.stack.len(), 3);
+    assert_eq!(m.stack[0].atom().unwrap().tag, Some(tag));
+    assert_eq!(m.stack[2].atom().unwrap().value, n(0));
+}

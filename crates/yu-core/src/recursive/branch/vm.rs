@@ -241,6 +241,7 @@ pub(crate) enum Step {
     // Prepared only after validating the original steps.
     Select(Box<select::Selection>),
     Assign(select::Assignment),
+    Binary(select::Binary),
     Sum(Box<sum::Sum>),
     // Adjacent initializers of a render chunk or a closed scalar call.
     // No intermediate cell is a control target.
@@ -380,7 +381,7 @@ impl Program {
                         || (mask(result + 1 + width) == Some(super::Union::atom(super::Base::Int))
                             && mask(result + 2 + width) == text))
             }
-            Step::Select(_) | Step::Assign(_) | Step::Sum(_) => false,
+            Step::Select(_) | Step::Assign(_) | Step::Binary(_) | Step::Sum(_) => false,
             Step::Eval(i) => kind(i) == handlers::Kind::Scalar && mask(i).is_some(),
             Step::EvalRange { start, end } => {
                 start < end
@@ -578,9 +579,24 @@ impl Program {
                 Step::Select(ref run) => {
                     pc += run.execute(&exe.0, &mut machine.stack, &mut choices)? - 1;
                 }
-                Step::Eval(_) | Step::Sum(_) | Step::EvalRange { .. } => {
+                Step::Eval(_) | Step::Sum(_) | Step::Binary(_) | Step::EvalRange { .. } => {
                     let range = match *step {
                         Step::Eval(i) => i..i + 1,
+                        Step::Binary(ref binary) => {
+                            let i = binary.to as usize;
+                            if let Some(result) = binary.evaluate(&exe.0, &machine.stack) {
+                                let x = match result {
+                                    Exit::Return(v) => v,
+                                    Exit::Abort(msg) => return Some(Exit::Abort(msg)),
+                                };
+                                publish(Some(i), &x)?;
+                                *choices.destination(&mut machine.stack, i)? = Slot::scalar(x);
+                                continue;
+                            }
+                            // A miss is side-effect free. Preserve the full evaluator
+                            // for a valid operation on tagged operands.
+                            i..i + 1
+                        }
                         Step::Sum(ref plan) => {
                             plan.advance(&mut machine.stack, &mut choices)?;
                             plan.test..plan.test + 1

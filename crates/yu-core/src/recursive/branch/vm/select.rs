@@ -1,8 +1,11 @@
-//! Predecode private copies and selections on the checked general VM path.
+//! Predecode private scalar operations and selections on the checked VM path.
 //! A batch changes only its first PC. Jumps and resumptions into the
 //! middle still execute the original suffix. See ScriptBatches.select_exact.
 use super::{I, Program, Slot, Step, Value, choices::Choices, lists};
-use crate::recursive::branch::{Base, Image};
+use crate::{
+    fatal::Exit,
+    recursive::branch::{Base, Image, Op},
+};
 
 /// A single assignment fits in the existing control word. An index that
 /// cannot be represented here simply keeps its original instruction.
@@ -11,6 +14,21 @@ pub(crate) struct Assignment {
     to: u32,
     test: Option<u32>,
     sources: [Source; 2],
+}
+
+// A binary initializer stays a single step. Keep the operands in
+// source order and load literals from the current image.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Binary {
+    pub(super) to: u32,
+    inputs: [Source; 2],
+    op: Op,
+}
+
+#[derive(PartialEq, Eq)]
+enum Decoded {
+    Lane(Assignment, bool),
+    Binary(Binary),
 }
 
 #[derive(Clone)]
@@ -34,7 +52,14 @@ impl Program {
         // The last iteration flushes a run ending at the end of the tape.
         // Decode the first unrelated step only once, even for singletons.
         for pc in 0..=steps.len() {
-            let next = steps.get(pc).and_then(|step| lane(image, step, &private));
+            let next = match steps.get(pc).and_then(|step| decode(image, step, &private)) {
+                Some(Decoded::Lane(lane, lists)) => Some((lane, lists)),
+                Some(Decoded::Binary(op)) => {
+                    steps[pc] = Step::Binary(op);
+                    None
+                }
+                None => None,
+            };
             if let Some((head, lists)) = open {
                 if let Some((a, list)) = next
                     && head.test == a.test
@@ -85,11 +110,7 @@ enum Source {
     Literal(u32),
 }
 
-fn lane(
-    image: &Image,
-    step: &Step,
-    private: &impl Fn(usize) -> bool,
-) -> Option<(Assignment, bool)> {
+fn decode(image: &Image, step: &Step, private: &impl Fn(usize) -> bool) -> Option<Decoded> {
     match *step {
         Step::Eval(to) if private(to) => {
             let body = image.bodies.get(image.public() + to)?;
@@ -102,6 +123,14 @@ fn lane(
             };
             let (test, sources) = match body.code.as_slice() {
                 [x, I::Return] => (None, [source(x, 0)?; 2]),
+                // Append uses the scratch buffer in Machine::direct.
+                [a, b, I::Op(op), I::Return] if *op != Op::Append => {
+                    return Some(Decoded::Binary(Binary {
+                        to,
+                        inputs: [source(a, 0)?, source(b, 1)?],
+                        op: *op,
+                    }));
+                }
                 [
                     I::Capture(test),
                     I::JumpUnless(4),
@@ -112,7 +141,7 @@ fn lane(
                 ] if *test < to as usize => (Some(*test as u32), [source(no, 4)?, source(yes, 2)?]),
                 _ => return None,
             };
-            Some((Assignment { to, test, sources }, false))
+            Some(Decoded::Lane(Assignment { to, test, sources }, false))
         }
         Step::List(ref inst) if inst.cast.is_none() => {
             let lists::Op::Select { test, yes, no } = inst.op else {
@@ -120,7 +149,7 @@ fn lane(
             };
             let to = u32::try_from(inst.to).ok()?;
             let sources = [Source::Cell(no as u32), Source::Cell(yes as u32)];
-            (test < inst.to && yes < inst.to && no < inst.to).then_some((
+            (test < inst.to && yes < inst.to && no < inst.to).then_some(Decoded::Lane(
                 Assignment {
                     to,
                     test: Some(test as u32),
@@ -159,6 +188,16 @@ fn literal(image: &Image, to: usize, offset: usize) -> Option<&Value> {
     match image.bodies.get(image.public() + to)?.code.get(offset)? {
         I::Push(v) => Some(v),
         _ => None,
+    }
+}
+
+impl Binary {
+    #[inline]
+    pub(super) fn evaluate(&self, image: &Image, cells: &[Slot]) -> Option<Exit<Value>> {
+        let inputs = cells.get(..self.to as usize)?;
+        let left = self.inputs[0].scalar(image, inputs)?;
+        let right = self.inputs[1].scalar(image, inputs)?;
+        self.op.borrowed(left, right)
     }
 }
 
@@ -258,13 +297,22 @@ impl Program {
         let mut original = steps.to_vec();
         for (pc, step) in steps.iter().enumerate() {
             let assignment = match step {
+                Step::Binary(op) => {
+                    let eval = Step::Eval(op.to as usize);
+                    if decode(self.image(), &eval, &private)? != Decoded::Binary(*op) {
+                        return None;
+                    }
+                    original[pc] = eval;
+                    continue;
+                }
                 Step::Assign(a) => *a,
                 Step::Select(run) if !run.lists => {
                     for (j, sources) in run.fields.iter().enumerate().skip(1) {
                         let next = steps.get(pc + j)?;
-                        let (a, lists) = lane(self.image(), next, &private)?;
-                        if lists
-                            || a.test != run.test
+                        let Decoded::Lane(a, false) = decode(self.image(), next, &private)? else {
+                            return None;
+                        };
+                        if a.test != run.test
                             || a.to as usize != run.first + j
                             || a.sources != *sources
                         {
@@ -280,7 +328,7 @@ impl Program {
                 _ => continue,
             };
             let eval = Step::Eval(assignment.to as usize);
-            if lane(self.image(), &eval, &private)? != (assignment, false) {
+            if decode(self.image(), &eval, &private)? != Decoded::Lane(assignment, false) {
                 return None;
             }
             original[pc] = eval;
