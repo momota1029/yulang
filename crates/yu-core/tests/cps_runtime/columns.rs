@@ -727,3 +727,22 @@ say: (0..<524).fold [] step"#;
         ))
     );
 }
+
+#[test]
+fn counted_steps_keep_large_integers_and_conditional_decrements() {
+    check(
+        r#"my xs = (0..<521).map: \i -> i-260
+my $count = 9223372036854775806
+for i in 0..<521:
+    if xs[i]>0: &count = $count+1
+say $count
+my $total = 53
+for i in 0..<521:
+    if not (0<xs[i]): &total = $total-3
+say $total
+my flags = xs.map: \x -> x<0
+say: flags.fold 4: \a x -> if x: a else: 2+a
+say: xs.fold 2: \a x -> if x>0: a+x else: a"#,
+        "9223372036854776066\n-730\n526\n33932\n",
+    );
+}

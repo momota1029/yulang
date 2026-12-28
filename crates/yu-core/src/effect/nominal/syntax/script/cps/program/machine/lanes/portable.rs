@@ -36,6 +36,13 @@ impl Workspace {
         mut acc: State,
         out: &mut Vec<i64>,
     ) -> Option<State> {
+        if code.carried() == 1
+            && code.result() == Kind::Int
+            && let Some(result) = compact::count(code, grid, env, acc[0])
+        {
+            acc[0] = result;
+            return Some(acc);
+        }
         if code.mask().is_some() && compact::run(code, grid, env, out).is_some() {
             return Some(acc);
         }

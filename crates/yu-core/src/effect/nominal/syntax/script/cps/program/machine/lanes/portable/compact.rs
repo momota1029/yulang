@@ -3,8 +3,24 @@
 //! words stay in the original order, even across runs of false bits.
 use super::*;
 
+mod count;
 #[cfg(target_arch = "x86_64")]
 mod wide;
+pub(super) use count::count;
+
+fn words<'a>(grid: &'a Grid, op: Expr) -> Option<&'a [i64]> {
+    let xs = match op {
+        Expr::Item => {
+            let Axis::Values(xs) = &grid.cols else {
+                return None;
+            };
+            xs.as_ref()
+        }
+        Expr::Column(k) => grid.columns.get(k as usize)?.as_ref(),
+        _ => return None,
+    };
+    (xs.len() == grid.width).then_some(xs)
+}
 
 pub(super) fn run(
     code: &Kernel,
@@ -16,19 +32,7 @@ pub(super) fn run(
     if grid.height != 1 || grid.width == 0 {
         return None;
     }
-    let slice = |op| {
-        let xs = match op {
-            Expr::Item => {
-                let Axis::Values(xs) = &grid.cols else {
-                    return None;
-                };
-                xs.as_ref()
-            }
-            Expr::Column(k) => grid.columns.get(k as usize)?.as_ref(),
-            _ => return None,
-        };
-        (xs.len() == grid.width).then_some(xs)
-    };
+    let slice = |op| words(grid, op);
     let mut tables = [0u8; 256];
     let mut inputs = SmallVec::<[&[i64]; 3]>::new();
     let mut threshold = None;

@@ -548,3 +548,76 @@ fn threshold_selection_keeps_unordered_results_and_original_payload_bits() {
         }
     }
 }
+
+#[test]
+fn a_count_checks_the_extreme_prefix_and_preserves_the_direction_of_comparisons() {
+    use Arithmetic::*;
+    use real::{Guarded, Op, Plan};
+    let values = [
+        0.0_f64,
+        -0.0,
+        1.0,
+        -1.0,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for n in [1, 3, 4, 15, 127, 128, 129, 259] {
+        let data: Vec<_> = values
+            .iter()
+            .cycle()
+            .take(n)
+            .map(|v| v.to_bits() as i64)
+            .collect();
+        let grid = Grid {
+            columns: SmallVec::new(),
+            rows: Axis::Range(0),
+            cols: Axis::Values(Cow::Borrowed(&data)),
+            height: 1,
+            width: n,
+        };
+        for (op, choose, step) in [(Less, true, Add), (Greater, false, Sub), (Eq, false, Add)] {
+            let (yes, no) = if choose { (5, 0) } else { (0, 5) };
+            let plan = Guarded {
+                code: Plan {
+                    ops: Box::new([
+                        Op::Literal(2, (-0.0f64).to_bits()),
+                        Op::Binary(3, op, 2, 1),
+                        Op::Integer(4, 3),
+                        Op::Binary(5, step, 0, 4),
+                        Op::Unless(3, 7),
+                        Op::Copy(6, yes),
+                        Op::Jump(8),
+                        Op::Copy(6, no),
+                    ]),
+                    outputs: Box::new([6]),
+                    tuple: false,
+                },
+                inputs: Box::new([]),
+            };
+            let mut code = Kernel::lower(
+                &plan,
+                &[Word::Unit; real::SLOTS],
+                Some(Kind::Int),
+                Kind::Real,
+                None,
+            )
+            .unwrap();
+            let delta = if step == Add { 3i64 } else { -3 };
+            let expected = data.iter().fold(17, |s, &x| {
+                let b = apply(Kind::Real, op, (-0.0f64).to_bits() as i64, x).unwrap();
+                if (b != 0) == choose { s + delta } else { s }
+            });
+            let run = |k: &Kernel, seed| compact::count(k, &grid, &[0; real::SLOTS], seed);
+            assert_eq!(run(&code, 17), Some(expected));
+            let cap = if step == Add { i64::MAX } else { i64::MIN };
+            let edge = cap - delta * n as i64;
+            assert_eq!(run(&code, edge), Some(edge + (expected - 17)));
+            assert!(run(&code, edge + delta.signum()).is_none());
+            let mut dead = code.nodes[0];
+            dead.op = Expr::Check(3, false);
+            code.nodes.push(dead);
+            assert!(run(&code, 17).is_none());
+        }
+    }
+}
