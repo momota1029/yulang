@@ -33,6 +33,7 @@ pub(super) fn link(
         );
     }
     let mut cuts = super::compact::Cuts::default();
+    let mut recent = super::image::RecentCalls::default();
     let bodies = code
         .into_iter()
         .zip(rows)
@@ -54,7 +55,7 @@ pub(super) fn link(
             check.has_stop = false;
             let mut specialize = |a| {
                 let returns = signatures[i].apply(Union::atom(a))?;
-                let mut calls = Vec::with_capacity(invocations);
+                let mut calls = recent.operands(invocations);
                 let ty = check
                     .scan::<false>(&layouts, &code, a, |slot, arg| {
                         let target = row.calls[slot].target;
@@ -80,7 +81,12 @@ pub(super) fn link(
                 Entries::scalar(lower)
             } else {
                 // Private initializers have exactly one input kind.
-                Entries::boolean(specialize(Base::Bool))
+                let entry = specialize(Base::Bool);
+                if check.has_stop {
+                    Entries::boolean(entry)
+                } else {
+                    recent.intern(entry)
+                }
             };
             let mut body = Body { code, entries };
             if check.has_stop {

@@ -1,9 +1,9 @@
 //! Share the immutable Bool entry for every scalar return mask without
 //! calls. More general bodies own their entries. The portable image still
 //! has five positions, including for malformed input awaiting verification.
-use super::{Base, Entry, KINDS, Mask, Union};
+use super::{Base, Entry, KINDS, Mask, STRIDE, Union};
 use serde::{Deserialize, Serialize, Serializer};
-use std::ops::Index;
+use std::{ops::Index, sync::Arc};
 
 type Table = [Option<Entry>; KINDS.len()];
 
@@ -11,7 +11,7 @@ type Table = [Option<Entry>; KINDS.len()];
 #[serde(from = "Table")]
 pub(in super::super) enum Entries {
     Scalar(&'static Option<Entry>),
-    Boolean(Box<Option<Entry>>),
+    Boolean(Arc<Option<Entry>>),
     Full(Box<Table>),
 }
 
@@ -21,7 +21,7 @@ impl Entries {
         // of instruction selection, including the empty return mask.
         match SCALARS.get(returns.mask_index()) {
             Some(entry) => Self::Scalar(entry),
-            None => Self::Boolean(Box::new(Some(Mask::Scalar(returns).entry(Vec::new())))),
+            None => Self::Boolean(Arc::new(Some(Mask::Scalar(returns).entry(Vec::new())))),
         }
     }
 
@@ -35,7 +35,7 @@ impl Entries {
         {
             return Self::scalar(*returns);
         }
-        Self::Boolean(Box::new(entry))
+        Self::Boolean(Arc::new(entry))
     }
 
     pub fn only_boolean(&self) -> bool {
@@ -55,18 +55,62 @@ impl Entries {
         }
     }
 
-    // Only call operands can change during pruning. A shared entry
-    // never has operands to remap or truncate.
+    // Pruning remaps or truncates call operands. A static scalar has
+    // none. Separate shared operands before touching the other tables.
     pub fn call_entries_mut(&mut self) -> &mut [Option<Entry>] {
         match self {
             Self::Scalar(_) => &mut [],
-            Self::Boolean(entry) => std::slice::from_mut(entry),
+            Self::Boolean(entry) => std::slice::from_mut(Arc::make_mut(entry)),
             Self::Full(entries) => &mut entries[..],
         }
     }
 
     pub fn each_ref(&self) -> [&Option<Entry>; KINDS.len()] {
         std::array::from_fn(|i| &self[i])
+    }
+}
+
+// Keep the candidate pointers within 64 bytes on 64-bit hosts, even
+// for a script that reaches many different functions.
+const BUCKETS: usize = 8;
+
+/// Per link. The first callee selects a candidate, never a result.
+/// Specialization still computes the exact return mask and all operands.
+#[derive(Default)]
+pub(in super::super) struct RecentCalls {
+    last: [Option<Arc<Option<Entry>>>; BUCKETS],
+    scratch: Vec<usize>,
+}
+
+impl RecentCalls {
+    pub fn operands(&mut self, count: usize) -> Vec<usize> {
+        // Do not leave a large buffer attached to a smaller body.
+        if count != 0 && self.scratch.capacity() == count {
+            std::mem::take(&mut self.scratch)
+        } else {
+            Vec::with_capacity(count)
+        }
+    }
+
+    pub fn intern(&mut self, entry: Option<Entry>) -> Entries {
+        let Some(entry) = entry else {
+            return Entries::boolean(None);
+        };
+        if entry.calls.is_empty() || entry.nominal.is_some() {
+            return Entries::boolean(Some(entry));
+        }
+        // PrimitiveMemo.lookup_exact with the identity function.
+        let slot = &mut self.last[(entry.calls[0] / STRIDE) % BUCKETS];
+        if let Some(last) = slot
+            && last.as_ref().as_ref() == Some(&entry)
+        {
+            self.scratch = entry.calls;
+            self.scratch.clear();
+            return Entries::Boolean(last.clone());
+        }
+        let shared = Arc::new(Some(entry));
+        *slot = Some(shared.clone());
+        Entries::Boolean(shared)
     }
 }
 
@@ -120,6 +164,46 @@ impl Serialize for Entries {
 mod tests {
     use super::*;
     use crate::recursive::branch::Union;
+
+    #[test]
+    fn alternating_targets_reuse_entries_and_collisions_only_replace_them() {
+        let mut pool = RecentCalls::default();
+        let call = |i| Some(Mask::Scalar(Union::ALL).entry(vec![STRIDE * i, 7]));
+        let a = pool.intern(call(0));
+        let b = pool.intern(call(1));
+        let again = pool.intern(call(0));
+        assert!(std::ptr::eq(&a.stored()[0], &again.stored()[0]));
+        let collision = pool.intern(call(BUCKETS));
+        assert_eq!(
+            collision.stored()[0].as_ref().unwrap().calls,
+            [STRIDE * BUCKETS, 7]
+        );
+        assert_eq!(a.stored()[0].as_ref().unwrap().calls, [0, 7]);
+        let again = pool.intern(call(1));
+        assert!(std::ptr::eq(&b.stored()[0], &again.stored()[0]));
+    }
+
+    #[test]
+    fn reuse_compares_result_and_call_order_and_detaches_before_remapping() {
+        let mut pool = RecentCalls::default();
+        let entry = |mask, a, b| Some(Mask::Scalar(mask).entry(vec![a, b]));
+        let first = pool.intern(entry(Union::ALL, 9, 4));
+        let mut second = pool.intern(entry(Union::ALL, 9, 4));
+        assert!(std::ptr::eq(&first.stored()[0], &second.stored()[0]));
+        let buffer = pool.operands(2);
+        assert!(buffer.is_empty() && buffer.capacity() >= 2);
+        assert!(pool.operands(0).is_empty());
+        second.call_entries_mut()[0]
+            .as_mut()
+            .unwrap()
+            .calls
+            .truncate(1);
+        assert_eq!(first.stored()[0].as_ref().unwrap().calls, [9, 4]);
+        let reordered = pool.intern(entry(Union::ALL, 4, 9));
+        let other = pool.intern(entry(Union::NEVER, 4, 9));
+        assert_eq!(reordered.stored()[0].as_ref().unwrap().calls, [4, 9]);
+        assert_eq!(other.stored()[0].as_ref().unwrap().returns, Union::NEVER);
+    }
 
     #[test]
     fn private_masks_reuse_only_exact_call_free_scalars() {

@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, sync::Arc};
 mod bodies;
 mod entries;
 pub(super) use bodies::BodyTable;
-pub(super) use entries::Entries;
+pub(super) use entries::{Entries, RecentCalls};
 
 pub(super) type Layouts = BTreeMap<usize, Arc<Layout>>;
 use serde::{Deserialize, Serialize};
@@ -32,7 +32,7 @@ pub(super) struct Body {
     pub entries: Entries,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// Scalar part of the result. A tagged entry uses nominal instead.
     pub returns: Union,
