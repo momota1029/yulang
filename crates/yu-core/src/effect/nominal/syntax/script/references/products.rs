@@ -18,7 +18,7 @@ impl Driver<'_> {
         site: &Node,
     ) -> Check<Data> {
         match center {
-            ItemCenter::Product(fields) => match value {
+            ItemCenter::Product(fields, optional) => match value {
                 Data::Tuple(xs) if xs.len() == fields.len() => {
                     let mut out = Vec::with_capacity(fields.len());
                     for (key, ty) in fields {
@@ -36,8 +36,27 @@ impl Driver<'_> {
                         let Field::Name(k) = key else {
                             return Err(mismatch(site));
                         };
-                        let input = xs.get(k).ok_or_else(|| mismatch(site))?;
-                        out.insert(k.clone(), self.copy_cell_value(input, ty, mode, site)?);
+                        let item = if optional.contains(key) {
+                            let inactive;
+                            let (flag, payload) = match xs.get(k) {
+                                Some(Data::Optional(pair)) => (pair.0.clone(), &pair.1),
+                                Some(value) => (Data::literal(Value::Bit(true)), value),
+                                None if matches!(mode, CopyCell::Allocate) => {
+                                    inactive = ty.inactive_item(self, site)?;
+                                    (Data::literal(Value::Bit(false)), &inactive)
+                                }
+                                None => return Err(mismatch(site)),
+                            };
+                            let flag = self.cell_snapshot(&flag, site)?;
+                            let gate = self.unless(flag.clone(), site)?;
+                            let payload = self.copy_cell_value(payload, ty, mode, site)?;
+                            self.patch(gate);
+                            Data::optional(flag, payload)
+                        } else {
+                            let input = xs.get(k).ok_or_else(|| mismatch(site))?;
+                            self.copy_cell_value(input, ty, mode, site)?
+                        };
+                        out.insert(k.clone(), item);
                     }
                     Ok(Data::Record(None, Rc::new(out)))
                 }

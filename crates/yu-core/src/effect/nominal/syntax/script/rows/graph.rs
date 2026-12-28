@@ -70,6 +70,9 @@ struct Port {
     // Only the original list expression owns construction lower bounds.
     // Reopened lists can have the same container kind.
     literal_center: bool,
+    // The top probe can allocate structural fields before the width
+    // pass. These carry payload edges only, just like Width::align.
+    top_skeleton: bool,
     // True only for a constructor upper bound. An array producer
     // alone cannot fix the interface of an enclosing literal's row.
     array_required: bool,

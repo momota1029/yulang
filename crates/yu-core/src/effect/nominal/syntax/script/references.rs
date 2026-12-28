@@ -477,12 +477,8 @@ impl Driver<'_> {
             self.decisions
                 .top_lists
                 .get(site)
+                .or_else(|| value.list_position())
                 .cloned()
-                .or_else(|| match value {
-                    Data::Segments(xs) => xs.first().map(|p| p.top.clone()),
-                    Data::List(xs) => xs.top.clone(),
-                    _ => None,
-                })
         };
         // An open sibling has no portable type for the next root.
         // Keep its existing column or per-position storage in that case.

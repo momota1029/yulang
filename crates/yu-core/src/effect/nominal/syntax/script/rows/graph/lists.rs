@@ -4,6 +4,42 @@
 use super::*;
 
 impl ItemCenter {
+    // A missing optional field supplies no expression to allocate
+    // registers from. Use its closed type only to choose the slots.
+    // Nothing from this template is observable on the absent path.
+    pub(in super::super::super) fn inactive_item(
+        &self,
+        d: &mut Driver<'_>,
+        site: &Node,
+    ) -> Check<Data> {
+        Ok(match self {
+            Self::Any | Self::Fixed(Bound::UNIT) => Data::unit(),
+            Self::Fixed(b) => Data::literal(Driver::filler(
+                b.scalars.sole_atom().ok_or_else(|| unsupported(site))?,
+            )),
+            Self::List(_, item) => match item.column_shape() {
+                Some(tree) if tree != RowShape::Leaf => d.empty_columns(tree),
+                _ => Data::Sequence(d.pack(Vec::new(), site)?),
+            },
+            Self::Product(fields, _) if product::tuple(fields) => Data::Tuple(
+                fields
+                    .values()
+                    .map(|ty| ty.inactive_item(d, site))
+                    .collect::<Check<_>>()?,
+            ),
+            Self::Product(fields, _) => {
+                let mut values = Fields::with_capacity(fields.len());
+                for (key, ty) in fields {
+                    let Field::Name(name) = key else {
+                        return Err(mismatch(site));
+                    };
+                    values.insert(name.clone(), ty.inactive_item(d, site)?);
+                }
+                Data::Record(None, Rc::new(values))
+            }
+        })
+    }
+
     // Lowering can know the destination even when a function is
     // still waiting for the arity of another projection. Carry fixed
     // scalar demands through boxing, including a value whose tag is
@@ -18,7 +54,7 @@ impl ItemCenter {
             (Self::Fixed(bound), Data::Inferred(expr, _)) => {
                 *expr = Expr::Ascribe(bound.scalars, Box::new(expr.clone()));
             }
-            (Self::Product(fields), Data::Tuple(values)) => {
+            (Self::Product(fields, _), Data::Tuple(values)) => {
                 if fields.len() != values.len() {
                     return Err(mismatch(site));
                 }
@@ -30,13 +66,24 @@ impl ItemCenter {
                     ty.check_write(values.get_mut(*i).ok_or_else(|| mismatch(site))?, site)?;
                 }
             }
-            (Self::Product(fields), Data::Record(None, values)) => {
+            (Self::Product(fields, optional), Data::Record(None, values)) => {
                 let values = Rc::make_mut(values);
                 for (key, ty) in fields {
                     let Field::Name(name) = key else {
                         return Err(mismatch(site));
                     };
-                    ty.check_write(values.get_mut(name).ok_or_else(|| mismatch(site))?, site)?;
+                    let Some(value) = values.get_mut(name) else {
+                        if optional.contains(key) {
+                            continue;
+                        }
+                        return Err(mismatch(site));
+                    };
+                    match value {
+                        Data::Optional(pair) if optional.contains(key) => {
+                            ty.check_write(&mut Rc::make_mut(pair).1, site)?;
+                        }
+                        value => ty.check_write(value, site)?,
+                    }
                 }
             }
             _ => {}
@@ -52,14 +99,13 @@ impl ItemCenter {
                 Some(Self::List(*kind, Rc::new(Self::read(item)?)))
             }
             Ty::Output(vars, b) if vars.is_empty() && *b != Bound::NEVER => Some(Self::Fixed(*b)),
-            Ty::Product(fields, layout)
-                if !layout.open && layout.optional.is_empty() && layout.spread.is_none() =>
-            {
+            Ty::Product(fields, layout) if !layout.open && layout.spread.is_none() => {
                 Some(Self::Product(
                     fields
                         .iter()
                         .map(|(k, v)| Some((k.clone(), Self::read(v)?)))
                         .collect::<Option<_>>()?,
+                    layout.optional.clone(),
                 ))
             }
             _ => None,
@@ -77,7 +123,7 @@ impl ItemCenter {
                 kind: *kind,
                 element: Rc::new(item.position()?),
             }),
-            Self::Product(_) => {
+            Self::Product(..) => {
                 let mut paths = Vec::new();
                 self.collect_fields(&mut Vec::new(), &mut paths);
                 (!paths.is_empty()).then(|| AnyPosition::ProductFields {
@@ -88,11 +134,11 @@ impl ItemCenter {
         }
     }
 
-    fn collect_fields(&self, keys: &mut Vec<Field>, paths: &mut Vec<AnyPath>) {
+    fn collect_fields(&self, keys: &mut Vec<(Field, bool)>, paths: &mut Vec<AnyPath>) {
         let list = match self {
-            Self::Product(fields) => {
+            Self::Product(fields, optional) => {
                 for (key, child) in fields {
-                    keys.push(key.clone());
+                    keys.push((key.clone(), optional.contains(key)));
                     child.collect_fields(keys, paths);
                     keys.pop();
                 }
@@ -120,19 +166,27 @@ impl ItemCenter {
             Self::Fixed(b) if !b.unit && !b.range => RowShape::Leaf,
             Self::Fixed(_) => return None,
             Self::List(_, item) => RowShape::List(Rc::new(item.column_shape()?)),
-            Self::Product(fields) if product::tuple(fields) => RowShape::Tuple(
+            Self::Product(fields, _) if product::tuple(fields) => RowShape::Tuple(
                 fields
                     .values()
                     .map(Self::column_shape)
                     .collect::<Option<_>>()?,
             ),
-            Self::Product(fields) => RowShape::Record(
+            Self::Product(fields, optional) => RowShape::Record(
                 None,
                 fields
                     .iter()
                     .map(|(key, field)| {
                         let Field::Name(name) = key else { return None };
-                        Some((name.clone(), field.column_shape()?))
+                        let shape = field.column_shape()?;
+                        Some((
+                            name.clone(),
+                            if optional.contains(key) {
+                                RowShape::OptionalField(Rc::new(shape))
+                            } else {
+                                shape
+                            },
+                        ))
                     })
                     .collect::<Option<_>>()?,
             ),
@@ -149,8 +203,11 @@ impl ItemCenter {
                 g.bind_list(id, item, true);
                 g.containers.insert(id, *kind);
             }
-            Self::Product(fields) => {
+            Self::Product(fields, optional) => {
                 let fields = fields.iter().map(|(k, v)| (k.clone(), v.bind(g))).collect();
+                if !optional.is_empty() {
+                    g.optional.insert(id, optional.clone());
+                }
                 g.product(id, fields, false);
             }
         }
@@ -342,7 +399,9 @@ impl Graph {
                     (key.clone(), field)
                 })
                 .collect();
-            self.product(slots[&id], fields, false);
+            let target = slots[&id];
+            self.ports[target].top_skeleton = true;
+            self.product(target, fields, false);
         }
         self.pending
             .retain(|&(_, to)| !(centers.contains(&to) && self.ports[to].top));
@@ -424,7 +483,7 @@ impl Graph {
                 }
                 remaining = remaining.checked_sub(1)?;
                 let mut keys = path.clone();
-                keys.push(key.clone());
+                keys.push((key.clone(), self.is_optional(id, key)));
                 let list = if self.ports[child].top {
                     None
                 } else if let Some(&item) = self.lists.get(&child) {

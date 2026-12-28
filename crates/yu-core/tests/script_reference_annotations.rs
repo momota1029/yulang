@@ -124,6 +124,55 @@ $p";
 }
 
 #[test]
+fn optional_fields_of_a_cell_keep_snapshots_and_fixed_components() {
+    let lib = Prelude::standard().unwrap();
+    let run = |src: &str| {
+        lib.compile_script(src.into())
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+            .run(&mut Vec::new(), 256)
+            .unwrap()
+    };
+    let src = "my $r:{x?:int}={}
+my before = $r
+&r={x:5,}
+my mid = $r
+&r={}
+(before,mid,$r)";
+    assert_eq!(run(src), ["()", "()", "({}, {x: 5}, {})"]);
+    let src = r#"my $r:{k:int,x?:(any,int)}={k:1,}
+my old = $r
+&r={k:2,x:("abc",3)}
+my save = $r
+&r={k:3,}
+&r={k:4,x:((2,4),7)}
+(old,save,$r)
+case $r: {k,x=(false,0)} -> k+x.1"#;
+    assert_eq!(
+        run(src),
+        [
+            "()",
+            "()",
+            "()",
+            r#"({k: 1}, {k: 2, x: ("abc", 3)}, {k: 4, x: ((2, 4), 7)})"#,
+            "11"
+        ]
+    );
+    for src in [
+        r#"my $r:{k:int,x?:(any,int)}={k:1,}
+&r={k:2,x:("a",true)}"#,
+        "my $r:{k:int,x?:(any,int)}={k:1,}
+&r={k:2,x:(3,7)}
+case $r: {x=(false,0)} -> x.0+1",
+    ] {
+        assert_eq!(
+            lib.compile_script(src.into()).err().expect(src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn writes_use_the_declared_type_of_each_mutable_field() {
     let lib = Prelude::standard().unwrap();
     let run = |src: &str| {

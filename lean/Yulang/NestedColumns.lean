@@ -176,6 +176,24 @@ theorem optional_field_update (xs ys : List (Option α)) (old new : Option α) :
   rw [change, payload]
   simpa [optionalRows] using optional_read xs ys new
 
+-- §3b.3, §4.1. A projected field of type any can use an opaque
+-- packet, with its presence bit outside that packet. On absence the
+-- payload slot may still contain an arbitrary earlier value. Replacing
+-- one row preserves every other observation, including out of bounds.
+theorem optional_packet_update {β : Type} (pack : α → β) (read : β → Option α)
+    (roundtrip : ∀ a, read (pack a) = some a)
+    (rows : List (Option α)) (stale previous : β) (new : Option α) (i j : Nat) :
+    let write (pad : β) (x : Option α) := (x.isSome, (x.map pack).getD pad)
+    let decode (x : Bool × β) := if x.1 then read x.2 else none
+    (((rows.map (write previous)).set i (write stale new))[j]?).map decode =
+      (rows.set i new)[j]? := by
+  intro write decode
+  have left (pad : β) (x : Option α) : decode (write pad x) = x := by
+    cases x <;> simp [write, decode, roundtrip]
+  rw [← List.getElem?_map, List.map_set, List.map_map, left]
+  have same : decode ∘ write previous = id := funext (left previous)
+  rw [same, List.map_id]
+
 -- A structural item may first determine the representation of the
 -- accumulator in the callback. Specializing the first call consumes
 -- exactly one item, including for a monadic step with visible effects.

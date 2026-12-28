@@ -21,7 +21,7 @@ impl Width {
         let seeds = g.products.len().saturating_sub(g.provided.len());
         g.required.reserve(seeds.saturating_sub(g.required.len()));
         for (&i, fields) in &g.products {
-            if !g.provided.contains(&i) {
+            if !g.provided.contains(&i) && !g.ports[i].top_skeleton {
                 g.required
                     .insert(i, Required::new(fields, g.optional.get(&i)));
             }
@@ -267,15 +267,23 @@ impl Width {
                 forwarded.extend(keys.iter().map(|key| (id, key.clone())));
             }
         }
-        for (start, k) in forwarded.into_iter().rev() {
-            ports.push(start);
-            while let Some(id) = ports.pop() {
-                for &p in self.after.get(&id).into_iter().flatten() {
-                    if !g.requires(p, &k)
-                        && g.products[&p].contains_key(&k)
-                        && g.optional.entry(p).or_default().insert(k.clone())
-                    {
-                        ports.push(p);
+        // The preceding backward pass can already have marked an
+        // intermediate row. It still has to forward presence to other
+        // readers, e.g. when a list element initializes a new cell.
+        if !forwarded.is_empty() {
+            let mut seen = visits::Visits::new(g.ports.len());
+            for (start, k) in forwarded.iter().rev() {
+                let mut first = seen.for_key(k);
+                ports.push(*start);
+                while let Some(id) = ports.pop() {
+                    if !first(id) {
+                        continue;
+                    }
+                    for &p in self.after.get(&id).into_iter().flatten() {
+                        if !g.requires(p, k) && g.products[&p].contains_key(k) {
+                            g.optional.entry(p).or_default().insert(k.clone());
+                            ports.push(p);
+                        }
                     }
                 }
             }

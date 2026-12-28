@@ -107,17 +107,48 @@ impl Items {
 }
 
 impl Data {
-    fn item_field_mut(&mut self, path: &rows::AnyPath, site: &Node) -> Check<&mut Data> {
+    // Slices of immutable rows and dynamic runs carry the same solved
+    // projection, even when a surrounding tuple owns the branch site.
+    pub(in super::super) fn list_position(&self) -> Option<&rows::AnyPosition> {
+        match self {
+            Data::List(xs) => xs.top.as_ref(),
+            Data::Segments(parts) => parts.first().map(|part| &part.top),
+            _ => None,
+        }
+    }
+
+    fn item_field_mut(
+        &mut self,
+        path: &rows::AnyPath,
+        site: &Node,
+        mut guard: impl FnMut(Data) -> Check<()>,
+    ) -> Check<Option<&mut Data>> {
         let mut field = self;
-        for key in &path.keys {
+        for (key, optional) in &path.keys {
             field = match (field, key) {
                 (Data::Tuple(xs), rows::Field::Index(i)) => Rc::make_mut(xs).get_mut(*i),
-                (Data::Record(_, xs), rows::Field::Name(k)) => Rc::make_mut(xs).get_mut(k),
+                (Data::Record(_, xs), rows::Field::Name(k)) => {
+                    match (*optional, Rc::make_mut(xs).get_mut(k)) {
+                        (true, None) => return Ok(None),
+                        (true, Some(Data::Optional(pair))) => {
+                            let (flag, child) = Rc::make_mut(pair);
+                            match flag {
+                                Data::Scalar(_, Expr::Literal(Value::Bit(false))) => {
+                                    return Ok(None);
+                                }
+                                Data::Scalar(_, Expr::Literal(Value::Bit(true))) => (),
+                                _ => guard(flag.clone())?,
+                            }
+                            Some(child)
+                        }
+                        (_, other) => other,
+                    }
+                }
                 _ => None,
             }
             .ok_or_else(|| mismatch(site))?;
         }
-        Ok(field)
+        Ok(Some(field))
     }
 
     pub(in super::super) fn elements(&self) -> &[Data] {
@@ -178,7 +209,14 @@ impl Driver<'_> {
         b: &Data,
         site: &Node,
     ) -> Check<Data> {
-        let Some(top) = self.decisions.top_lists.get(site).cloned() else {
+        let Some(top) = self
+            .decisions
+            .top_lists
+            .get(site)
+            .or_else(|| a.list_position())
+            .or_else(|| b.list_position())
+            .cloned()
+        else {
             return Err(mismatch(site));
         };
         let (Some(left), Some(right)) = (self.item_count(a), self.item_count(b)) else {
@@ -261,13 +299,36 @@ impl Driver<'_> {
             rows::AnyPosition::ProductFields { paths, .. } => {
                 for path in paths.iter() {
                     let Some(element) = &path.list else { continue };
-                    let field = value.item_field_mut(path, site)?;
-                    *field = self.freeze_list(field.clone(), element);
+                    if let Some(field) = value.item_field_mut(path, site, |_| Ok(()))? {
+                        *field = self.freeze_list(field.clone(), element);
+                    }
                 }
             }
             rows::AnyPosition::Item => {}
         }
         Ok(value)
+    }
+
+    // Capture an opaque payload only when all its enclosing keys
+    // are present. A missing field has no registers to inspect.
+    fn project_field(
+        &mut self,
+        row: &mut Data,
+        path: &rows::AnyPath,
+        site: &Node,
+        project: impl FnOnce(&mut Self, Data) -> Check<Data>,
+    ) -> Check<()> {
+        let mut guards = Vec::new();
+        if let Some(field) = row.item_field_mut(path, site, |flag| {
+            guards.push(self.unless(flag, site)?);
+            Ok(())
+        })? {
+            *field = project(self, field.clone())?;
+        }
+        for gate in guards.into_iter().rev() {
+            self.patch(gate);
+        }
+        Ok(())
     }
 
     pub(super) fn project_item(
@@ -289,15 +350,15 @@ impl Driver<'_> {
                     // Pack fields independently before merging rows. A list
                     // field keeps its own length and physical layout.
                     for path in paths.iter() {
-                        let field = value.item_field_mut(path, site)?;
-                        *field = d.choice_value(field.clone(), site)?;
+                        d.project_field(&mut value, path, site, |d, v| d.choice_value(v, site))?;
                     }
                     Ok(value)
                 })?;
                 for path in paths.iter() {
                     let Some(element) = &path.list else { continue };
-                    let field = row.item_field_mut(path, site)?;
-                    *field = self.selected_list(field.clone(), element.as_ref().clone(), site)?;
+                    self.project_field(&mut row, path, site, |d, v| {
+                        d.selected_list(v, element.as_ref().clone(), site)
+                    })?;
                 }
                 Ok(row)
             }

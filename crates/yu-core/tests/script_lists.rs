@@ -792,6 +792,78 @@ my $q=pick true [7]",
 }
 
 #[test]
+fn optional_any_fields_survive_indexing_assignment_and_pattern_tails() {
+    let src = r#"my $xs:list {x?:any}=[{}, {x:(1,2),}, {x:true,}]
+my old = $xs
+&xs[0]={x:"ok",}
+&xs[1]={}
+(old,$xs)
+case $xs: [{x:a},..rest,{x:b}] -> (a,b,rest), _ -> (0,0,[])"#;
+    assert_eq!(
+        run(src).0,
+        [
+            "()",
+            "()",
+            r#"([{}, {x: (1, 2)}, {x: true}], [{x: "ok"}, {}, {x: true}])"#,
+            r#"("ok", true, [{}])"#,
+        ]
+    );
+    let src = "my xs:list {x?:any}=[{x:1,},{},{x:(3,4),}]
+my $q = xs[1]
+&q={x:48,}
+$q
+my $r = xs[0]
+&r={}
+$r
+case xs: [{x:a},..rest,{x:b}] -> (a,b,rest), _ -> (0,0,[])";
+    assert_eq!(
+        run(src).0,
+        ["()", "{x: 48}", "()", "{}", "(1, (3, 4), [{}])"]
+    );
+    assert_eq!(
+        compile(
+            "my xs:list {x?:any}=[{}, {x:1,}]
+case xs[1]: {x=0}->x+1"
+        )
+        .err()
+        .unwrap()
+        .cause,
+        Cause::Branch(yu_core::recursive::branch::Error::Inconsistent)
+    );
+    assert_eq!(
+        compile(
+            "my xs:list {x:any}=[{}, {x:1,}]
+xs"
+        )
+        .err()
+        .unwrap()
+        .cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn optional_any_loops_copy_the_bit_and_only_expose_live_payloads() {
+    let src = "my $r:list {k:int,x?:any}=[{k:1,}]
+for i in 0..2: {
+    my saved = $r[0]
+    if i == 1: &r[0]={k:saved.k+1,} else: &r[0]={k:saved.k+1,x:(i,4)}
+    say $r
+}
+$r";
+    let (roots, out) = run(src);
+    assert_eq!(out, "[{k: 2, x: (0, 4)}]\n[{k: 3}]\n[{k: 4, x: (2, 4)}]\n");
+    assert_eq!(roots, ["()", "[{k: 4, x: (2, 4)}]"]);
+
+    // A homogeneous initializer can start in ordinary scalar columns.
+    let src = "my $xs:array {x?:any}=[{x:1,},{x:2,}]
+for i in 0..1: &xs[i]={x:(i,i),}
+$xs
+case $xs[1]: {x=0} -> x";
+    assert_eq!(run(src).0, ["()", "[{x: (0, 0)}, {x: (1, 1)}]", "(1, 1)"]);
+}
+
+#[test]
 fn dynamic_any_loop_preserves_typed_siblings_of_dynamic_fields() {
     let src = "my $q:list (any,int)=[(1,2),(false,4)]
 for i in 0..2: {

@@ -67,7 +67,8 @@ pub(super) enum AnyPosition {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct AnyPath {
-    pub keys: Vec<Field>,
+    // A missing key may stop a projection only at an optional field.
+    pub keys: Vec<(Field, bool)>,
     // None is an opaque field. For a list field, select the list
     // first and use this projection on each of its elements.
     pub list: Option<Rc<AnyPosition>>,
@@ -91,7 +92,7 @@ pub(super) enum ItemCenter {
     Any,
     Fixed(Bound),
     List(Container, Rc<Self>),
-    Product(Product<Self>),
+    Product(Product<Self>, std::collections::BTreeSet<Field>),
 }
 
 // Site decisions of the source solver. They belong to this image's

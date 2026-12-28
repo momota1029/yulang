@@ -187,7 +187,9 @@ fn read(d: &mut Driver<'_>, row: Data, site: &Node) -> Check<(usize, Data, Data)
         Box::new(d.list_length(first)),
         Box::new(zero.clone()),
     );
-    let present = Data::Scalar(Base::Bool, present);
+    // The flag may travel in a captured record. Keep the checked bit
+    // in its own slot alongside the payload, including on the absent arm.
+    let present = Data::Scalar(Base::Bool, Expr::Read(d.slot(present) + 1));
     let branch = d.unless(present.clone(), site)?;
     let item = match row {
         Data::Sequence(i) => d.list_index(i, zero),

@@ -232,13 +232,9 @@ impl Driver<'_> {
             .decisions
             .top_lists
             .get(site)
+            .or_else(|| yes.list_position())
+            .or_else(|| no.list_position())
             .cloned()
-            .or_else(|| {
-                [&yes, &no].into_iter().find_map(|v| match v {
-                    Data::Segments(parts) => parts.first().map(|part| part.top.clone()),
-                    _ => None,
-                })
-            })
             .ok_or_else(|| mismatch(site))?;
         let yes = self.freeze_list(yes, &top);
         let no = self.freeze_list(no, &top);

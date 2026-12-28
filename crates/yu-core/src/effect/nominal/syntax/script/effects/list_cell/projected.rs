@@ -120,7 +120,7 @@ impl Driver<'_> {
                 .column_shape()
                 .and_then(|shape| self.item_slots(&shape))
                 .ok_or_else(|| unsupported(site))?,
-            ItemCenter::Product(fields)
+            ItemCenter::Product(fields, _)
                 if matches!(fields.keys().next(), Some(Field::Index(_))) =>
             {
                 Data::Tuple(
@@ -130,7 +130,7 @@ impl Driver<'_> {
                         .collect::<Check<_>>()?,
                 )
             }
-            ItemCenter::Product(fields) => Data::Record(
+            ItemCenter::Product(fields, optional) => Data::Record(
                 None,
                 Rc::new(
                     fields
@@ -139,7 +139,14 @@ impl Driver<'_> {
                             let Field::Name(k) = key else {
                                 return Err(mismatch(site));
                             };
-                            Ok((k.clone(), self.projected_slots(field, array, tables, site)?))
+                            let slot = self.projected_slots(field, array, tables, site)?;
+                            let slot = if optional.contains(key) {
+                                let flag = self.transfer_cell(Expr::Literal(Value::Bit(false)));
+                                Data::optional(Data::Scalar(Base::Bool, Expr::Read(flag + 1)), slot)
+                            } else {
+                                slot
+                            };
+                            Ok((k.clone(), slot))
                         })
                         .collect::<Check<_>>()?,
                 ),
@@ -186,7 +193,14 @@ impl Driver<'_> {
             }
             (Data::Record(None, xs), Data::Record(None, ys)) => {
                 for (k, x) in xs.iter() {
-                    self.write_projected(x, ys.get(k).ok_or_else(|| mismatch(site))?, site)?;
+                    let value = ys.get(k);
+                    if let Data::Optional(pair) = x {
+                        self.write_optional_field(pair, value, site, |d, target, payload| {
+                            d.write_projected(target, payload, site)
+                        })?;
+                    } else {
+                        self.write_projected(x, value.ok_or_else(|| mismatch(site))?, site)?;
+                    }
                 }
             }
             _ => self.write_packet(target, value.clone(), site)?,

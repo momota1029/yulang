@@ -239,7 +239,7 @@ impl Driver<'_> {
             // The solved any may be an entire item, a field of it,
             // or the element of a nested list. Keep that projection
             // when selection has to preserve different list layouts.
-            && (matches!((&yes, &no), (Data::Segments(_), _) | (_, Data::Segments(_)))
+            && (yes.list_position().is_some() || no.list_position().is_some()
                 || self.decisions.top_lists.contains_key(site))
             && !matches!((&yes, &no), (Data::Sequence(_), Data::Sequence(_)))
             && !matches!((&yes, &no), (Data::Columns(a), Data::Columns(b)) if a.shape == b.shape)
@@ -424,6 +424,13 @@ impl Driver<'_> {
             | Data::Lambda(..)
             | Data::Callback(_)
             | Data::Label(_) => Ok(v.clone()),
+            Data::Optional(pair) => {
+                let flag = self.snapshot_with(&pair.0, site, choice)?;
+                let gate = self.unless(flag.clone(), site)?;
+                let payload = self.snapshot_with(&pair.1, site, choice)?;
+                self.patch(gate);
+                Ok(Data::optional(flag, payload))
+            }
             Data::Record(owner, fields) => {
                 // Use the same stable order for snapshots and writes, even
                 // across aliases with independently constructed field maps.
@@ -492,6 +499,28 @@ impl Driver<'_> {
     // sharing a representation need not have the same element type.
     pub(super) fn write_packet(&mut self, target: &Data, value: Data, site: &Node) -> Check<()> {
         self.write_value(target, value, site, Write::Packet)
+    }
+
+    // NestedColumns.optional_packet_update. Absence updates only the
+    // bit. The previous payload is inaccessible until a present write.
+    pub(super) fn write_optional_field(
+        &mut self,
+        slot: &(Data, Data),
+        value: Option<&Data>,
+        site: &Node,
+        write: impl FnOnce(&mut Self, &Data, &Data) -> Check<()>,
+    ) -> Check<()> {
+        let (flag, payload) = match value {
+            Some(Data::Optional(p)) => (p.0.clone(), Some(&p.1)),
+            _ => (Data::literal(Value::Bit(value.is_some())), value),
+        };
+        self.write_packet(&slot.0, flag.clone(), site)?;
+        if let Some(payload) = payload {
+            let gate = self.unless(flag, site)?;
+            write(self, &slot.1, payload)?;
+            self.patch(gate);
+        }
+        Ok(())
     }
 
     fn write_value(&mut self, target: &Data, value: Data, site: &Node, mode: Write) -> Check<()> {
@@ -584,13 +613,24 @@ impl Driver<'_> {
                 self.steps.push(Step::Set { to: i - 1, from });
             }
             (Data::Record(owner, xs), Data::Record(other, ys))
-                if *owner == other && xs.len() == ys.len() =>
+                if *owner == other
+                    && (xs.len() == ys.len()
+                        || owner.is_none() && ys.keys().all(|k| xs.contains_key(k))) =>
             {
                 let mut items: Vec<_> = xs.iter().collect();
                 items.sort_unstable_by_key(|(name, _)| *name);
                 for (key, dest) in items {
-                    let v = ys.get(key).ok_or_else(|| mismatch(site))?;
-                    self.write_value(dest, v.clone(), site, mode)?;
+                    if let Data::Optional(pair) = dest {
+                        self.write_optional_field(
+                            pair,
+                            ys.get(key),
+                            site,
+                            |d, target, payload| d.write_value(target, payload.clone(), site, mode),
+                        )?;
+                    } else {
+                        let v = ys.get(key).ok_or_else(|| mismatch(site))?;
+                        self.write_value(dest, v.clone(), site, mode)?;
+                    }
                 }
             }
             (Data::List(_), src @ Data::List(_)) | (Data::Tuple(_), src @ Data::Tuple(_))
