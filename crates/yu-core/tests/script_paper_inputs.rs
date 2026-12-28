@@ -93,3 +93,91 @@ say one.mathml"#;
     assert_eq!(run(source, false).unwrap(), "<mn>-1</mn>\n");
     assert!(matches!(run(source,true), Err(RunError::Abort(s)) if s.as_ref() == "last setting"));
 }
+
+#[test]
+fn native_metrics_preserve_program_arguments_handlers_and_destination() {
+    use yu_core::effect::nominal::syntax::script::{PrintInputs, PrintJob};
+
+    let script = Prelude::standard()
+        .unwrap()
+        .compile_script(
+            r#"use std::mark::typeset::*
+my run (x: [args] _) = catch x: args::get(), k -> k ["mock"]
+say (run (std::io::args::get()))
+say (args::get())
+say (output_path())"#
+                .into(),
+        )
+        .unwrap();
+
+    let destination = "紙.pdf".to_owned();
+    let program = ["external".to_owned(), "001".to_owned()];
+    let header = ["--flow".to_owned(), String::new()];
+    let mut metrics = vec![0; 4097];
+    metrics[18] = 34;
+    metrics[19] = metrics.len() as i32;
+    metrics[20] = i32::MIN;
+    metrics[21] = i32::MAX;
+    let mut options = header.to_vec();
+    options.extend(metrics.iter().map(i32::to_string));
+
+    let mut out = Vec::new();
+    let mut documents = Vec::new();
+    script
+        .run_with_print_inputs(
+            &mut out,
+            65_536,
+            &program,
+            |_| unreachable!(),
+            PrintInputs::Documents(
+                PrintJob {
+                    destination: &destination,
+                    options: Ok(&header),
+                    documents: &mut documents,
+                },
+                &metrics,
+            ),
+        )
+        .unwrap();
+    assert_eq!(out, "[mock]\n[external, 001]\n紙.pdf\n".as_bytes());
+    assert!(documents.is_empty());
+
+    let mut expected = Vec::new();
+    script
+        .run_with_print_options(
+            &mut expected,
+            65_536,
+            &options,
+            |_| unreachable!(),
+            &options,
+        )
+        .unwrap();
+    out.clear();
+    script
+        .run_with_print_inputs(
+            &mut out,
+            65_536,
+            &header,
+            |_| unreachable!(),
+            PrintInputs::Stream(&header, &metrics),
+        )
+        .unwrap();
+    assert_eq!(out, expected);
+    assert!(out.starts_with(b"[mock]\n[--flow, , "));
+
+    out.clear();
+    script
+        .run_with_print_job(
+            &mut out,
+            65_536,
+            &program,
+            |_| unreachable!(),
+            PrintJob {
+                destination: &destination,
+                options: Ok(&options),
+                documents: &mut documents,
+            },
+        )
+        .unwrap();
+    assert_eq!(out, "[mock]\n[external, 001]\n紙.pdf\n".as_bytes());
+}

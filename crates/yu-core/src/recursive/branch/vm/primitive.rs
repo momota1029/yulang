@@ -489,7 +489,9 @@ impl Call {
                 let Slot::List(list) = inputs.get(self.args[0])? else {
                     return None;
                 };
-                let values = if let Some(fields) = list.fields() {
+                let values = if let Some(words) = list.printed_words() {
+                    words
+                } else if let Some(fields) = list.fields() {
                     decimal_fields(fields.map(Some))?
                 } else {
                     decimals(list.slice())?

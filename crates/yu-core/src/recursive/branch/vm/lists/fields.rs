@@ -35,9 +35,64 @@ impl FieldRanges {
     }
 }
 
-pub(super) struct Fields {
+struct Packed {
     text: Arc<str>,
-    cells: Rc<FieldRanges>,
+    cells: FieldRanges,
+}
+
+impl Packed {
+    // The caller already bounded all decimal words and the header in bytes.
+    fn arguments(args: &[String], metrics: &[i32], bytes: usize) -> Self {
+        let len = args.len() + metrics.len();
+        let mut text = String::with_capacity(bytes);
+        let mut ranges = Vec::with_capacity(len);
+        for s in args {
+            let start = text.len() as u32;
+            text.push_str(s);
+            ranges.push(start..text.len() as u32);
+        }
+        let mut buffer = itoa::Buffer::new();
+        for &n in metrics {
+            let start = text.len() as u32;
+            text.push_str(buffer.format(n));
+            ranges.push(start..text.len() as u32);
+        }
+        Self {
+            text: text.into(),
+            cells: FieldRanges::Compact(ranges),
+        }
+    }
+}
+
+enum Source {
+    Text(Packed),
+    Printed {
+        header: Vec<String>,
+        metrics: Vec<i32>,
+        bytes: usize,
+        text: OnceCell<Packed>,
+    },
+}
+
+impl Source {
+    // Most consumers inspect only the header before reading all the
+    // remaining fields as decimal integers. Share formatting on demand
+    // between arbitrary text windows of the same immutable reply.
+    fn packed(&self) -> &Packed {
+        match self {
+            Self::Text(text) => text,
+            Self::Printed {
+                header,
+                metrics,
+                bytes,
+                text,
+            } => text.get_or_init(|| Packed::arguments(header, metrics, *bytes)),
+        }
+    }
+}
+
+pub(super) struct Fields {
+    source: Rc<Source>,
     // Only the original widths are known uniform. A weak reference
     // preserves their identity without keeping the data alive.
     widths: std::rc::Weak<Node>,
@@ -52,8 +107,14 @@ impl Fields {
         if i >= self.len {
             return None;
         }
-        let span = self.cells.get(self.start + i * self.stride)?;
-        self.text.get(span)
+        let index = self.start + i * self.stride;
+        if let Source::Printed { header, .. } = self.source.as_ref()
+            && let Some(s) = header.get(index)
+        {
+            return Some(s);
+        }
+        let packed = self.source.packed();
+        packed.text.get(packed.cells.get(index)?)
     }
 
     pub(super) fn values(&self) -> &[Value] {
@@ -62,23 +123,24 @@ impl Fields {
     }
 
     fn spans(&self) -> impl ExactSizeIterator<Item = Range<usize>> {
-        (0..self.len).map(|i| {
-            self.cells
+        let cells = &self.source.packed().cells;
+        (0..self.len).map(move |i| {
+            cells
                 .get(self.start + i * self.stride)
                 .expect("validated field range")
         })
     }
 
     fn iter(&self) -> impl ExactSizeIterator<Item = &str> {
-        self.spans().map(|span| &self.text[span])
+        let text = &self.source.packed().text;
+        self.spans().map(move |span| &text[span])
     }
 
     // Both callers select a nonempty subsequence of this visible list.
     pub(super) fn window(&self, first: usize, step: usize, len: usize) -> List {
         debug_assert!(step > 0 && len > 0 && first + (len - 1) * step < self.len);
         List(Some(Rc::new(Node::Fields(Box::new(Self {
-            text: self.text.clone(),
-            cells: self.cells.clone(),
+            source: self.source.clone(),
             widths: std::rc::Weak::new(),
             start: self.start + first * self.stride,
             stride: if len == 1 { 1 } else { self.stride * step },
@@ -108,22 +170,18 @@ impl List {
         if bytes > len.saturating_mul(saved) || u32::try_from(bytes).is_err() {
             return None;
         }
-        let mut text = String::with_capacity(bytes);
-        let mut ranges = Vec::with_capacity(len);
-        for s in args {
-            let start = text.len() as u32;
-            text.push_str(s);
-            ranges.push(start..text.len() as u32);
-        }
-        let mut buffer = itoa::Buffer::new();
-        for &n in metrics {
-            let start = text.len() as u32;
-            text.push_str(buffer.format(n));
-            ranges.push(start..text.len() as u32);
-        }
+        let source = if metrics.is_empty() || args.len() > 4096 {
+            Source::Text(Packed::arguments(args, metrics, bytes))
+        } else {
+            Source::Printed {
+                header: args.to_vec(),
+                metrics: metrics.to_vec(),
+                bytes,
+                text: OnceCell::new(),
+            }
+        };
         let fields = Fields {
-            text: text.into(),
-            cells: Rc::new(FieldRanges::Compact(ranges)),
+            source: Rc::new(source),
             widths: std::rc::Weak::new(),
             start: 0,
             stride: 1,
@@ -133,13 +191,35 @@ impl List {
         Some(Self(Some(Rc::new(Node::Fields(Box::new(fields))))))
     }
 
+    // The full-width decimal parser agrees with printing every i32.
+    // A mixed, replaced, concatenated or strided view must read the text.
+    pub(in super::super) fn printed_words(&self) -> Option<Self> {
+        let Node::Fields(fields) = self.0.as_deref()? else {
+            return None;
+        };
+        let Source::Printed {
+            header, metrics, ..
+        } = fields.source.as_ref()
+        else {
+            return None;
+        };
+        if fields.stride != 1 {
+            return None;
+        }
+        let start = fields.start.checked_sub(header.len())?;
+        let visible = metrics.get(start..)?.get(..fields.len)?;
+        Some(Self::ints(visible.iter().map(|&n| i64::from(n)).collect()))
+    }
+
     pub(in super::super) fn table(text: &Arc<str>, sep: &str) -> Option<(Self, Self)> {
         let data = super::super::primitive::columns::rectangle(text, sep)?;
         let len = data.cells.len();
         let widths = Self::ints(vec![i64::try_from(data.width).ok()?; len / data.width]);
         let cells = Fields {
-            text: text.clone(),
-            cells: Rc::new(data.cells),
+            source: Rc::new(Source::Text(Packed {
+                text: text.clone(),
+                cells: data.cells,
+            })),
             widths: Rc::downgrade(widths.0.as_ref()?),
             start: 0,
             stride: 1,
@@ -178,7 +258,11 @@ impl List {
         let Node::Fields(fields) = self.0.as_deref()? else {
             return None;
         };
-        let FieldRanges::Delimited(offsets) = fields.cells.as_ref() else {
+        let Source::Text(Packed {
+            text,
+            cells: FieldRanges::Delimited(offsets),
+        }) = fields.source.as_ref()
+        else {
             return None;
         };
         let stride = fields.stride;
@@ -190,7 +274,7 @@ impl List {
                 .expect("validated boundary pair");
             start as usize..(next - 1) as usize
         });
-        Some((&fields.text, spans))
+        Some((text.as_ref(), spans))
     }
 
     // Keep the whole backing slice available for bounded word reads
@@ -201,7 +285,7 @@ impl List {
         let Node::Fields(fields) = self.0.as_deref()? else {
             return None;
         };
-        Some((&fields.text, fields.spans()))
+        Some((fields.source.packed().text.as_ref(), fields.spans()))
     }
 
     pub(in super::super) fn fields(&self) -> Option<impl ExactSizeIterator<Item = &str>> {
@@ -223,6 +307,32 @@ mod tests {
         };
         assert!(fields.flat.get().is_none());
         fields
+    }
+
+    #[test]
+    fn only_contiguous_metric_windows_skip_parsing() {
+        let metrics = [i32::MIN, -1, 0, i32::MAX];
+        let header = ["1".into(), "2".into()];
+        let args = List::arguments(&header, &metrics).unwrap();
+        assert_eq!(lazy(&args).get(1), Some("2"));
+        assert!(args.printed_words().is_none());
+        assert!(args.trim(1, 0).unwrap().printed_words().is_none());
+
+        let visible = args.trim(2, 0).unwrap().trim(1, 1).unwrap();
+        assert_eq!(
+            visible.printed_words().unwrap().slice(),
+            &[Value::Num((-1).into()), Value::Num(0.into())],
+        );
+        let strided = lazy(&args).window(2, 2, 2);
+        assert!(strided.printed_words().is_none());
+        assert!(strided.fields().unwrap().eq(["-2147483648", "0"]));
+        assert_eq!(lazy(&args).get(5), Some("2147483647"));
+        assert!(
+            args.fields()
+                .unwrap()
+                .eq(["1", "2", "-2147483648", "-1", "0", "2147483647"])
+        );
+        assert!(visible.fields().unwrap().eq(["-1", "0"]));
     }
 
     #[test]
@@ -256,7 +366,10 @@ mod tests {
                     .collect::<Vec<_>>()
                     .iter())
             );
-            lazy(&args);
+            let Source::Printed { text, .. } = lazy(&args).source.as_ref() else {
+                panic!()
+            };
+            assert!(text.get().is_none());
             lazy(&fields);
         }
         assert_eq!(memo.decimal_hits, 0);
@@ -293,7 +406,7 @@ mod tests {
         let middle = column.trim(1, 1).unwrap();
         assert_eq!(walks.read(0, &middle, 0), Some(Value::Text("NA".into())));
         for xs in [&header, &column, &middle] {
-            assert!(Rc::ptr_eq(&lazy(xs).cells, &lazy(&items).cells));
+            assert!(Rc::ptr_eq(&lazy(xs).source, &lazy(&items).source));
         }
         let Some(Node::Ints(Words::Stored(widths))) = sizes.0.as_deref() else {
             panic!()
