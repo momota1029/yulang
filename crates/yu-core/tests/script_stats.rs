@@ -289,6 +289,30 @@ weighted_mean [1.0e308,1.0e308] [3,5]"#,
 }
 
 #[test]
+fn scaled_moments_keep_the_rounded_sum_of_squares() {
+    // Symmetric around zero, with a maximum of 257. Division rounds
+    // before squaring, even in the middle of a full packed block.
+    let results = roots(
+        r#"use std::stats::*
+my xs = (0..<515).map: \i -> 1.0*i-257.0
+my zs = xs.map: \x -> x/257.0
+my ss = sum: zs.map: \z -> z*z
+pvariance xs
+257.0*(257.0*(ss/515))
+variance xs
+257.0*(257.0*(ss/514))
+pcovariance xs xs
+pvariance [3.0,3.0,3.0]
+covariance [1.0,2.0,3.0] [3.0,3.0,3.0]"#,
+    );
+    assert_eq!(results.len(), 7);
+    assert_eq!(results[0], results[1]);
+    assert_eq!(results[2], results[3]);
+    assert_eq!(results[4], results[1]);
+    assert_eq!(&results[5..], ["0.0", "0.0"]);
+}
+
+#[test]
 fn missing_columns_stay_aligned_including_final_empty_fields() {
     let source = r#"use std::stats::*
 use std::stats::table::*

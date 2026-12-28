@@ -98,24 +98,36 @@ pub center(xs: list float) =
         my m = mean xs
         xs.map: \x -> x-m
 
+// Keep validation here, in column order, even when the caller only
+// needs the scaled values. A finite result of the ordinary division
+// has magnitude at most 1. The large-input divisor exceeds 1e307,
+// so every finite normalized value in that branch is also safe to square.
 my scaled(xs: list float) =
     my size = xs.fold 0.0 (\a x -> if magnitude x > a: magnitude x else: a)
     if size > 4.0e307:
         my ds = center: xs.map: \x -> x*0.25
         my zs = ds.map: \x -> x/(size*0.25)
-        (zs,size,sum: zs.map square)
+        check_values zs
+        (zs,size)
     else:
         my ds = center xs
         my scale = ds.fold 0.0 (\a x -> if magnitude x > a: magnitude x else: a)
-        if scale == 0.0: (ds,scale,0.0)
+        if scale == 0.0: (ds,scale)
         else:
             my zs = ds.map: \x -> x/scale
-            (zs,scale,sum: zs.map square)
+            check_values zs
+            (zs,scale)
+
+// Fold the same rounded squares in order, without a temporary column.
+// Constant samples skip the sum as before.
+my squares (zs: list float) scale =
+    if scale == 0.0: 0.0 else: products zs zs
 
 my spread(ddof: int, xs: list float) =
     my n = builtin::length xs
     if not (n > ddof): builtin::abort "stats: insufficient observations"
-    my (_,scale,ss) = scaled xs
+    my (zs,scale) = scaled xs
+    my ss = squares zs scale
     (scale, ss/(n-ddof))
 
 -- 偏差の二乗和を件数から 1 を引いた数で割り、不偏分散を求める。2 件以上の値が必要になる。
@@ -139,7 +151,8 @@ pub psd xs =
 pub sem xs = sd xs / root(1.0*builtin::length xs)
 
 pub zscore(xs: list float) =
-    my (zs,_,ss) = scaled xs
+    my (zs,scale) = scaled xs
+    my ss = squares zs scale
     if ss == 0.0: builtin::abort "stats: constant sample"
     my s = root: ss/builtin::length xs
     zs.map: \x -> x/s
@@ -234,7 +247,7 @@ pub weighted_pvariance ws xs =
         // Even centering and scaling must ignore zero-weight outliers.
         my keep i = not (weights[i] == 0.0)
         my (w,values) = selected_pair n keep weights xs
-        my (zs,scale,_) = scaled values
+        my (zs,scale) = scaled values
         my m = products w zs
         my v = products w: zs.map: \z -> square: z-m
         scale*(scale*v)
@@ -256,8 +269,8 @@ pub pcovariance xs ys =
     cov_scaled xs ys n
 
 my cov_scaled xs ys denom =
-    my (a,s,_) = scaled xs
-    my (b,t,_) = scaled ys
+    my (a,s) = scaled xs
+    my (b,t) = scaled ys
     my c = products a b / denom
     if (s > t) == (magnitude c < 1.0): (c*s)*t else: (c*t)*s
 
