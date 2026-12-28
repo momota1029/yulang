@@ -203,14 +203,24 @@ impl<'a> Article<'a> {
 
     // \enspace after an upright counter and the -.5em run-in skip
     // both use the quad of the body Roman face, not the heading face.
-    fn body_quad(&self) -> f32 {
-        let quad = match self.normal {
+    fn roman_quad(design: u32) -> f32 {
+        let quad = match design {
+            6 => 1.222209,
+            7 => 1.138894,
             8 => 1.062515,
             9 => 1.027771,
             12 => 0.9791565,
             _ => 1.,
         };
-        Self::physical_size(self.normal as f32) * quad
+        Self::physical_size(design as f32) * quad
+    }
+
+    fn body_quad(&self) -> f32 {
+        Self::roman_quad(self.normal)
+    }
+
+    pub fn work_gap(&self, p: &mut Paragraph) {
+        fixed_space(p, 500, Some(Self::roman_quad(self.normal - 2)));
     }
 
     pub fn run_in(&mut self, p: &mut Paragraph) {
@@ -258,14 +268,20 @@ impl<'a> Article<'a> {
         p.article_after = std::mem::take(&mut self.after);
         p.article_fonts(self.optical, self.role == "title");
         if let Some(label) = self.role.strip_prefix("work ") {
-            p.block.align = Alignment::Justify;
+            let width = if let Some((sample, _)) = label.split_once('\t') {
+                self.label_width(sample) * self.notes_size()
+                    + 0.5 * Self::roman_quad(self.normal - 2)
+            } else {
+                p.block.align = Alignment::Justify;
+                (self.label_width(label) + 0.5) * self.notes_size()
+            };
             p.block.before = if first_work {
                 (self.normal + 2).div_ceil(2)
             } else {
                 0
             };
             p.line_pitch = std::num::NonZeroU32::new(self.notes_pitch());
-            p.hanging_indent((self.label_width(label) + 0.5) * self.notes_size());
+            p.hanging_indent(width);
             return;
         }
         p.article_skip = match self.role {
@@ -469,7 +485,8 @@ impl<'a> Article<'a> {
         if p.byte_len() == 0
             && let Some(label) = self.role.strip_prefix("work ")
         {
-            let pad = self.label_width(label) - self.label_width(text);
+            let (sample, mark) = label.split_once('\t').unwrap_or((label, text));
+            let pad = self.label_width(sample) - self.label_width(mark);
             if pad > 0. {
                 fixed_space(p, (1000. * pad).round() as u32, size);
             }

@@ -4034,7 +4034,11 @@ my write_boundary(part: span, frame_number: int) =
 
 // Gather final occurrences, including reused fragments and embedded chapters.
 my article_role(part: span, first: span) =
-    if part.kind == "paragraph" and part.content == "front":
+    if part.target.family == "manual-references":
+        print_job::line "article-part references"
+    else if part.target.family == "manual-work":
+        print_job::line: "article-part work " + column part.target.name + "\t" + column part.content
+    else if part.kind == "paragraph" and part.content == "front":
         if part.target.family == any ["title","author"] and not (part.target.name == ""):
             print_job::line: "article-part short-" + part.target.family + " " + field part.target.name
         print_job::line: "article-part " + part.target.family
@@ -4157,6 +4161,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     my $body_design = em
     my $table_em = 0
     my $work = false
+    my $manual_work = false
     my $point_end = 0
     my $last_title = 0
     my $body_start = 0
@@ -4306,6 +4311,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             my first = if kind == "paragraph": first_item document.items i else: part
             my ams = english and print_article
             my division = is_heading first.kind
+            &manual_work = ams and part.target.family == "manual-work"
             my runin = first.kind == "statement-end" and first.target.family == "runin-title"
             my minor = ams and division and first.target.level > 1
             if minor:
@@ -4394,12 +4400,14 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             // size overrides and restore the body design after a table.
             my formula = kind == "inline" or kind == "display"
             my design = if $in_runin: em else if $table_em > 0: $table_em else: $body_design
+            my close = $manual_work and part.target.family == "manual-close"
             my effective =
                 // The AMS bibliography uses footnotesize for all runs,
                 // including the formulae measured before reordering.
-                if $work or (english and print_article and kind == "work"):
+                if $work or $manual_work or (english and print_article and kind == "work"):
                     my font = change part.font {size:em-2,}
-                    span {font:font,kind:part.kind,content:part.content,target:part.target}
+                    my text = if close: "]" else: part.content
+                    span {font:font,kind:part.kind,content:text,target:part.target}
                 else if formula and not (design == em) and part.font.size == em:
                     my font = change part.font {size:design,}
                     span {font:font,kind:part.kind,content:part.content,target:part.target}
@@ -4423,6 +4431,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 print_job::line: "parent-anchor " + key h.target
                 print_job::line "parent-tag "
             write_part english size effective scales: write_block english left leading em $jot effective scales
+            if close: print_job::line "article-part work-gap"
     if $listing: print_job::line "list-end"
     else: ()
 }

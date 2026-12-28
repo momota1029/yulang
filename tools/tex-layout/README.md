@@ -223,6 +223,22 @@ my lemma = newtheorem(alias="lemma", "Lemma", "theorem", "section")
 `alias` を省くと参照でも系列名を共有する。LaTeX 出力では
 `\newaliascnt` と `\aliascntresetthe` で別名を宣言する。
 
+## 手書きの参考文献をそろえる
+
+`std::mark::print::*` を読み込んだ AMS 論文では、手書きの文献も本文より
+小さい書体で組み、番号を右にそろえる。2行目以降は文献の本文と同じ位置から始まる。
+
+```text
+\reference_list(widest="99", "References"):
+    \bibitem("intervals", "1")A. Writer, Open intervals, 2026.
+
+    \bibitem("maps", "2")B. Writer, Open maps, 2026.
+```
+
+`widest` は番号欄の幅を測るための見本で、この例では2桁分を先に確保する。
+省略すると、文字数が最も多いラベルを使う。LaTeX 出力では
+`\begin{thebibliography}{99}` と `\bibitem` に戻る。
+
 ## 引用の注記に数式を書く
 
 `std::mark::bibliography::*` を使う和文・欧文のどちらでも、注記を引用の内側に置ける。

@@ -472,6 +472,13 @@ impl Scene {
                             .filter(|_| open)
                             .ok_or_else(|| fail("run-in heading outside paragraph"))?,
                     );
+                } else if role == "work-gap" {
+                    class.work_gap(
+                        paragraphs
+                            .last_mut()
+                            .filter(|_| open)
+                            .ok_or_else(|| fail("bibliography label outside paragraph"))?,
+                    );
                 } else if let Some(join) = role.strip_prefix("author-join ") {
                     let p = paragraphs
                         .last_mut()

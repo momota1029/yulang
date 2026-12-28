@@ -127,6 +127,23 @@ All the other terms agree.
     return tex.replace("ID", str(index)), yu.replace("ID", str(index))
 
 
+def manual_list(tex, yu, explicit):
+    # TeX reserves the width of its sample, even when all labels are
+    # shorter. Also exercise automatic measurement across 9 -> 10.
+    width, count = ("99", 4) if explicit else ("12", 12)
+    tex += "We close with several reference entries.\n\n"
+    yu = "use std::mark::print::*\n" + yu + "We close with several reference entries.\n\n"
+    tex += "\\begin{thebibliography}{" + width + "}\n"
+    option = 'widest="' + width + '", ' if explicit else ''
+    yu += "\\reference_list(" + option + "\"References\"):\n"
+    for i in range(1, count+1):
+        text = (f"A. Writer, A construction of finite covers for a family of compact intervals "
+                f"and a simple application to open maps, Notes on Real Analysis {i} (2026), 27--32.")
+        tex += f"\\bibitem{{a{i}}}" + text + "\n"
+        yu += f'    \\bibitem("a{i}", "{i}")' + text + "\n\n"
+    return tex + "\\end{thebibliography}\n", yu
+
+
 def runin_sections(tex, yu):
     # A subheading with a continuation is the start of a justified
     # paragraph. A ragged setting changes both the spacing and the breaks.
@@ -527,7 +544,7 @@ def proof_marks(root, file):
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
           inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
           multiline=False, quoted=False, authors=False, spacing=None, lmodern=False,
-          no_abstract=False, extensions=False, runin=False):
+          no_abstract=False, extensions=False, runin=False, manual=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -550,6 +567,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         tex, yu = extension_formulas(tex, yu, lmodern)
     if runin:
         tex, yu = runin_sections(tex, yu)
+    if manual:
+        tex, yu = manual_list(tex, yu, rich)
     if inline:
         tex += inline_formulas(True)
         yu += inline_formulas(False)
@@ -631,9 +650,17 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             expected = 3500
         if extensions:
             expected = 190
-        if multiline or quoted or authors or spacing or runin:
-            expected = 750 if runin else 990 if spacing else 475 if quoted else 250 if authors else 100
+        if multiline or quoted or authors or spacing or runin or manual:
+            if manual:
+                expected = 600 if rich else 1500
+            else:
+                expected = 750 if runin else 990 if spacing else 475 if quoted else 250 if authors else 100
             run(root, yulang, "article.yu", "-o", "returned.tex")
+            if manual:
+                source = (root / "returned.tex").read_text(encoding="utf8")
+                width = "99" if rich else "12"
+                if r"\begin{thebibliography}{" + width + "}" not in source:
+                    raise SystemExit("lost the bibliography label width")
             if lmodern:
                 source = (root / "returned.tex").read_text(encoding="utf8")
                 if source.count(r"\usepackage{lmodern}") != 1:
@@ -708,6 +735,9 @@ if __name__ == "__main__":
                 check(Path(tmp), Path(path).resolve(), 1, multiline=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 0, runin=True, optical=size)
+            for sample in (False, True):
+                with tempfile.TemporaryDirectory() as tmp:
+                    check(Path(tmp), Path(path).resolve(), 0, manual=True, rich=sample, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 0, quoted=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:

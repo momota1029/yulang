@@ -264,17 +264,23 @@ impl List {
                         out.push_str("\\compactreferences\n");
                     }
                 }
-                writeln!(
-                    out,
-                    r"\begin{{thebibliography}}{{{}}}",
-                    escape(&widest.text)?
-                )
-                .unwrap();
+                let (alignment, sample) = if part.family == "bibliography" {
+                    match part.name.split_once('\t') {
+                        Some((_, s)) if s.is_empty() || s.contains('\t') => {
+                            return Err("invalid bibliography sample".into());
+                        }
+                        Some(pair) => pair,
+                        None => (part.name, widest.text.as_str()),
+                    }
+                } else {
+                    ("auto", widest.text.as_str())
+                };
+                writeln!(out, r"\begin{{thebibliography}}{{{}}}", escape(sample)?).unwrap();
                 if let Some(n) = itemsep {
                     writeln!(out, r"\setlength{{\itemsep}}{{{n}pt}}").unwrap();
                 }
-                if part.family == "bibliography" {
-                    out.push_str(match part.name {
+                if alignment != "auto" {
+                    out.push_str(match alignment {
                         "left" => "\\raggedright\n",
                         "right" => "\\raggedleft\n",
                         "center" => "\\centering\n",
@@ -416,6 +422,24 @@ mod tests {
         assert!(out.contains(r"\begin{thebibliography}{A\&B}"));
         assert!(out.contains(r"\bibitem{other}"));
         assert!(out.contains(r"\bibitem[A\&B]{first}"));
+        let width = |option: &str| {
+            let source = input.replacen(
+                "references-start 1 \n\n|",
+                &format!("references-start 1 bibliography\n{option}\n|"),
+                1,
+            );
+            export(&source)
+        };
+        let numbered = width("auto\t99").unwrap();
+        assert!(numbered.contains(r"\begin{thebibliography}{99}"));
+        assert!(
+            width("right\tA&B")
+                .unwrap()
+                .contains("\\begin{thebibliography}{A\\&B}\n  \\raggedleft\n")
+        );
+        for bad in ["auto\t", "left\t9\t9", "invalid\t99"] {
+            assert!(width(bad).is_err(), "{bad}");
+        }
         let located = input.replacen(
             "bib-other\n|\ntext 1 \n\n|]\n",
             "bib-other\n|\ntext 1 \n\n|, 補題[2]\ntext 1 \n\n|]\n",
