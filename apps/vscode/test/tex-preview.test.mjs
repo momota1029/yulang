@@ -22,6 +22,8 @@ test("source search stays on UTF-8 boundaries across BOM and CRLF", () => {
         originals:{"../other.tex":"ABC","main.tex":"ABC"}, images:{}, inputs:[],
         spans:{"../other.tex":[[0,3,0,3]],"main.tex":[[0,3,0,3]]}};
     const p = texProjection(data,"view.yu");
+    assert.equal(p.literalCommands,undefined);
+    assert.equal(texProjection({...data,literal_commands:3},"view.yu").literalCommands,3);
     assert.equal(p.inverse(1,2).path,"main.tex");
     assert.equal(p.inverse(-1,0),undefined);
     assert.equal(p.inverse(2,15),undefined);

@@ -54,6 +54,8 @@ preview_open
 YumarkPreviewUpdated
             |User| event after refreshing the PDF. The data contains path,
             entry, pending (deferred blocks) and raw (unconverted formulas).
+            With a recent server, literal_commands counts TeX commands
+            left in the text. Older servers omit this field.
 YumarkSynced
             |User| event after applying a synchronization.
 

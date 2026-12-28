@@ -32,7 +32,8 @@ or account is needed. Standalone Yumark preview uses only the VSIX.
    word in that occurrence. Clicking the word returns to the included file.
 3. **Export PDF** proposes `name.yumark.pdf`. Preview alone creates no project
    files. The PDF is typeset by Yumark. LaTeX packages are interpreted only
-   where supported. Check the footer for deferred blocks and unconverted math.
+   where supported. The footer reports deferred blocks, unconverted math
+   and TeX commands left in the text when the server provides those counts.
 
 ### Keep two editable files
 

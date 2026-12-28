@@ -68,6 +68,7 @@ export function texProjection(data, name) {
     return {
         files, images, inputs:new Set(data.inputs.filter(inside)), originals,
         pending:data.pending ?? 0, raw:data.raw ?? 0,
+        literalCommands:data.literal_commands,
         forward(file, point) {
             const original = originals.get(file);
             if (original === undefined) return;

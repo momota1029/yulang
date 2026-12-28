@@ -16,7 +16,7 @@ const errors = [];
 page.setDefaultTimeout(10000);
 page.on("pageerror",e => { errors.push(e); console.error(e); });
 page.on("console",m => { if (m.type()==="error") console.error(m.text()); });
-let drafts = 0;
+let drafts = 0, firstBook;
 let onMessage, changed, saved, dispose, html, map, info, text = original;
 const noop = () => ({dispose(){}});
 const uri = fsPath => ({fsPath,path:fsPath,scheme:"file",toString:()=>fsPath});
@@ -35,7 +35,7 @@ const webview = {
     async postMessage(msg) {
         if (msg.kind==="spelling") ++drafts;
         if (msg.kind==="frame") map=frameMap(map,msg);
-        if (msg.kind==="book") info=msg.info;
+        if (msg.kind==="book") { info=msg.info; firstBook ??= msg; }
         if (msg.kind==="error") console.error(msg.message);
         await page.evaluate(m=>window.dispatchEvent(new MessageEvent("message",{data:m})),msg);
     },
@@ -77,6 +77,12 @@ try {
     await page.addInitScript(()=>{window.acquireVsCodeApi=()=>({postMessage:m=>window.toHost(m)});});
     await page.goto("http://desk/");
     await page.locator("#pdf:enabled").waitFor();
+    await webview.postMessage({...firstBook,literalCommands:2});
+    const footer = page.locator("footer");
+    assert.match(await footer.textContent(),/TeX 命令 2 件|TeX commands in text: 2/);
+    if (process.env.CAPTURE_WARNINGS) await page.screenshot({path:process.env.CAPTURE_WARNINGS});
+    await webview.postMessage(firstBook);
+    assert.doesNotMatch(await footer.textContent(),/TeX 命令|TeX commands/);
     const prefix=text.slice(0,text.indexOf("厚さを")).split("\n");
     api.window.activeTextEditor={document:doc,selection:{active:{line:prefix.length-1,column:prefix.at(-1).length}}};
     saved(doc);
