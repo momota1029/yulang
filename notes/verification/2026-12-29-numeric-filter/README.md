@@ -7,7 +7,7 @@
 
 ## 書き込んでよい範囲
 
-`c0b8a75884` の [行の書き込み](../../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/compact.rs)
+`5e72202187` の [行の書き込み](../../../crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/compact.rs)
 は、従来から検査済みの列を読み、元の接頭辞の後ろに最大で入力行数だけ確保する。
 追加領域をゼロで埋めてから縮めていた処理を省いた。比較や真偽値の結果が 0 でも
 行を書き込む。採用した行数だけ次の書き込みの開始位置を進める。
@@ -150,3 +150,7 @@ CPU に合わせた比較の 8 + 5 起動で、合計 125 起動、172.20 秒（
 既定機能なしの check と Wasm 向け check が成功した。`syntax,pdf` の
 関連テスト 3,696 件が成功、15 件が ignored。別に `math_pdf` の ignored を含む 263 件、
 `syntax,pdf,jit` の列処理 45 件、`cps_runtime` 495 件、`script_rows` 1,146 件が成功した。
+
+その後 `353d6b3bd6` に載せ直し、Rust の変更差分の同一性、整形、依存グラフ、
+ワークスペースの check を照合した。`syntax,pdf` の列処理 36 件、
+`cps_runtime` 495 件、`script_nested_columns` 75 件、`script_rows` 1,146 件を再確認した。
