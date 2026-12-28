@@ -127,6 +127,19 @@ All the other terms agree.
     return tex.replace("ID", str(index)), yu.replace("ID", str(index))
 
 
+def runin_sections(tex, yu):
+    # A subheading with a continuation is the start of a justified
+    # paragraph. A ragged setting changes both the spacing and the breaks.
+    body = ("Consider a finite collection of open intervals in the real line. "
+            "For every point in their union we can find a smaller interval "
+            "whose closure is a compact subset of one of the original intervals. "
+            "Choose one such interval and denote its left endpoint by a letter.")
+    for title in ("An interval", "The open cover", "Disjoint families"):
+        tex += "\\subsection{" + title + "}\n" + body + "\n\n"
+        yu += "## " + title + "\n\n" + body + "\n\n"
+    return tex, yu
+
+
 def extension_formulas(tex, yu, lmodern):
     # Omitting title matter isolates the size of the math boxes. At 12pt
     # these examples cross a page, so short display skips also stretch.
@@ -514,7 +527,7 @@ def proof_marks(root, file):
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
           inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
           multiline=False, quoted=False, authors=False, spacing=None, lmodern=False,
-          no_abstract=False, extensions=False):
+          no_abstract=False, extensions=False, runin=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -535,6 +548,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         yu = "use std::mark::ams::math::{*, align}\n" + yu
     if extensions:
         tex, yu = extension_formulas(tex, yu, lmodern)
+    if runin:
+        tex, yu = runin_sections(tex, yu)
     if inline:
         tex += inline_formulas(True)
         yu += inline_formulas(False)
@@ -616,8 +631,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             expected = 3500
         if extensions:
             expected = 190
-        if multiline or quoted or authors or spacing:
-            expected = 990 if spacing else 475 if quoted else 250 if authors else 100
+        if multiline or quoted or authors or spacing or runin:
+            expected = 750 if runin else 990 if spacing else 475 if quoted else 250 if authors else 100
             run(root, yulang, "article.yu", "-o", "returned.tex")
             if lmodern:
                 source = (root / "returned.tex").read_text(encoding="utf8")
@@ -691,6 +706,8 @@ if __name__ == "__main__":
                               optical=size, lmodern=lmodern)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 1, multiline=True, optical=size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, runin=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 0, quoted=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:

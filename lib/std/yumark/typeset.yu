@@ -4319,7 +4319,10 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 else if print_article: article_gaps first.kind part.font.size else: (0, 0)
             my gap = maximum $after before
             my p: para = format_block part
-            if statement or ($after_display and kind == "paragraph" and not division) or first.kind == "step-heading" or (runin and (ams or first.target.name == "paragraph")): write_para: para {align:p.align,indent:0,before:gap}
+            // A run-in heading starts the paragraph that follows it.
+            // Do not apply a standalone heading's ragged setting to the body.
+            if minor and $continuation > i: write_para: para {align:"auto",indent:0,before:gap}
+            else if statement or ($after_display and kind == "paragraph" and not division) or first.kind == "step-heading" or (runin and (ams or first.target.name == "paragraph")): write_para: para {align:p.align,indent:0,before:gap}
             else: write_para: opening p gap
             if ams:
                 if not ($after_statement == "") and not front and $after > 0:
