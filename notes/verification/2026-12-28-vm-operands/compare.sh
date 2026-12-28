@@ -24,6 +24,10 @@ for v in before "$@"; do
             -p yu-core --features syntax,pdf --example math_pdf
         cp "$CARGO_TARGET_DIR/release/examples/math_pdf" "$w/$v-pdf"
         cp "$(find "$dir/yu-core" -name 'libyu_core-*.rlib' -print -quit)" "$w/lib$v.rlib"
+        if [[ -d "$w/dense" && ( $v == before || $v == dense ) ]]; then
+            mkdir "$w/$v-images"
+            find "$dir/yu-core" -name '*.cst' -exec cp -t "$w/$v-images" {} +
+        fi
         if [[ $v == before ]]; then
             find "$dir"/{chasa-recover,yu-syntax,yumark-editor} -name '*.rlib' -exec sha256sum {} + |
                 sort > "$w/deps.sha"

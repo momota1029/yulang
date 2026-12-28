@@ -15,6 +15,7 @@ for v in before "$@"; do
     case "$v" in
         linear) tasks=(local7 local64 shadow flat) ;;
         labels) tasks=(shadow) ;;
+        dense) tasks=(local7 prefix7 local64 flat shadow) ;;
     esac
     for task in "${tasks[@]}"; do
         out="$w/$task-$v"
