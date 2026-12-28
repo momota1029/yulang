@@ -35,6 +35,60 @@ BODY
 """
 
 
+HEAD_LIST_TEX = r"""\documentclass[uplatex,dvipdfmx,11pt]{jsarticle}
+\usepackage{amsmath,amsthm,enumitem}
+\newtheorem{lemma}{Lemma}
+\setlist[enumerate]{leftmargin=2em,itemsep=0.25em,topsep=0.4em}
+\begin{document}
+上の結果を用いる。
+\begin{lemma}[最小性と支配]\label{min}
+\begin{enumerate}[label=(\alph*)]
+\item 可分距離空間の間の写像について，次の関係が成り立つ。このことから両方の下限は達成される。
+\item 二番目の場合も同様である。
+\end{enumerate}
+\end{lemma}
+直後の文章と次の補題。
+\begin{lemma}
+\begin{enumerate}[label=(\alph*)]
+\item この場合にも成立する。
+\item 証明は同様である。
+\end{enumerate}
+\end{lemma}
+最後の文章。
+\end{document}
+"""
+
+HEAD_LIST_YU = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+my lemma = newtheorem("Lemma", "lemma", "document")
+jsarticle(size=11, manuscript::get())
+...
+
+上の結果を用いる。
+
+\lemma(ref="min"):
+    \theorem_note[最小性と支配]
+
+    \enumerate(label="(a)", spacing=0.25, margin=2, around=0.4):
+        1. 可分距離空間の間の写像について，次の関係が成り立つ。このことから両方の下限は達成される。
+
+        2. 二番目の場合も同様である。
+
+直後の文章と次の補題。
+
+\lemma:
+    \enumerate(label="(a)", spacing=0.25, margin=2, around=0.4):
+        1. この場合にも成立する。
+
+        2. 証明は同様である。
+
+最後の文章。
+"""
+
+
 def run(root, *args):
     p = subprocess.run(args, cwd=root, capture_output=True, timeout=90)
     if p.returncode:
@@ -114,6 +168,37 @@ def check_pages(root, tool, setting, penalty, first_page):
         raise ValueError((setting, tex, yu, exported))
 
 
+def check_heading_list(root, tool, upright):
+    tex, yu = HEAD_LIST_TEX, HEAD_LIST_YU
+    label = r"(\alph*)"
+    if upright:
+        label = r"\textup{" + label + "}"
+        tex = tex.replace(r"(\alph*)", label)
+        yu = yu.replace('label="(a)"', 'label="(a)", upright=true')
+    rows_tex, _, export = typeset(root, tool, yu, tex)
+    if len(rows_tex) != 8 or export.count("label=" + label + ",") != 2:
+        raise ValueError((rows_tex, export))
+    if r"\begin{lemma}[最小性と支配]\label{min}" not in export:
+        raise ValueError(export)
+    run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "export.tex")
+    run(root, "dvipdfmx", "-q", "export.dvi")
+
+    def positions(pdf):
+        source = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", pdf)
+        return sorted((float(c.get("y")), float(c.get("x")), c.get("c"))
+                      for c in ET.fromstring(source).iter("char")
+                      if not c.get("c").isspace() and float(c.get("y")) < 770)
+
+    expected = positions("original.pdf")
+    for pdf in ("native.pdf", "export.pdf"):
+        actual = positions(pdf)
+        if len(actual) != len(expected):
+            raise ValueError((pdf, len(expected), len(actual)))
+        for (y, x, c), (v, u, d) in zip(expected, actual):
+            if c != d or abs(y - v) > 0.03 or abs(x - u) > 0.12:
+                raise ValueError((pdf, (x, y, c), (u, v, d)))
+
+
 def main():
     tool = shutil.which(os.environ.get("YULANG", "yulang"))
     if not tool:
@@ -129,7 +214,10 @@ def main():
                                  ("broken_penalty=9850,", 9850, 8)]:
         with TemporaryDirectory() as folder:
             check_pages(Path(folder), str(Path(tool).resolve()), setting, cost, count)
-    print("jsarticle mixed lines, emergency stretch and hyphenated page breaks OK")
+    for upright in (False, True):
+        with TemporaryDirectory() as folder:
+            check_heading_list(Path(folder), str(Path(tool).resolve()), upright)
+    print("jsarticle mixed lines, emergency stretch, page breaks and theorem lists OK")
 
 
 if __name__ == "__main__":

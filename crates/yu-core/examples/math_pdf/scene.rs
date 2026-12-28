@@ -627,12 +627,15 @@ impl Scene {
                 callouts.record(paragraphs.len(), spec).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("layout multicol ") {
                 multicol.record(paragraphs.len(), spec).map_err(fail)?;
-            } else if line == "layout proof-item" {
-                let p = paragraphs
-                    .last_mut()
+            } else if matches!(line, "layout proof-item" | "layout heading-item") {
+                let index = paragraphs
+                    .len()
+                    .checked_sub(1)
                     .filter(|_| open)
-                    .ok_or_else(|| fail("proof marker outside list item"))?;
-                layout.proof_item(p).map_err(fail)?;
+                    .ok_or_else(|| fail("heading marker outside list item"))?;
+                layout
+                    .heading_item(index, &mut paragraphs[index])
+                    .map_err(fail)?;
             } else if matches!(line, "layout description-title" | "layout runin-end") {
                 let index = paragraphs
                     .len()

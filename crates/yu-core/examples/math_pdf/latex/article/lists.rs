@@ -16,7 +16,11 @@ pub(in super::super) struct Group<'a> {
 }
 
 impl<'a> Group<'a> {
-    pub(in super::super) fn begin(out: &mut String, data: &'a str) -> Result<Self, String> {
+    pub(in super::super) fn begin(
+        out: &mut String,
+        data: &'a str,
+        inherit: bool,
+    ) -> Result<Self, String> {
         let (
             style,
             start,
@@ -59,7 +63,11 @@ impl<'a> Group<'a> {
                 } => r"\Alph*.",
                 Label::Bullet | Label::Description => return Err("invalid numbering style".into()),
             };
-            opts.push(format!(r"label=\textup{{{value}}}"));
+            opts.push(if inherit {
+                format!("label={value}")
+            } else {
+                format!(r"label=\textup{{{value}}}")
+            });
         }
         if start != 1 && env == "enumerate" {
             opts.push(format!("start={start}"));

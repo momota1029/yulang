@@ -1426,7 +1426,11 @@ impl Paper {
                         if sequences.len() >= 4 {
                             return Err("unsupported list depth".into());
                         }
-                        sequences.push(article::lists::Group::begin(body, part.name)?);
+                        sequences.push(article::lists::Group::begin(
+                            body,
+                            part.name,
+                            data == "italic",
+                        )?);
                     }
                 }
                 "list-start" | "list-item" if part.family == "sequence" => {

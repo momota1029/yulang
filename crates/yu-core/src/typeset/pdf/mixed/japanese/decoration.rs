@@ -622,11 +622,23 @@ impl PageStyle {
                 && first.glyphs.start == 0
             {
                 let face = if self.roman { 2 } else { 0 };
+                let latin = if block.italic_label
+                    && let Some(base) = block.italic
+                {
+                    let design = if self.fixed_design {
+                        10. * item.em / self.em
+                    } else {
+                        item.em
+                    };
+                    base + [7.5, 8.5, 9.5, 11.5].partition_point(|x| design >= *x)
+                } else {
+                    face
+                };
                 let value = self.label(
                     &item.label,
                     Face {
                         em: item.em,
-                        latin: face,
+                        latin,
                         japanese: face,
                         color: [0; 3],
                     },

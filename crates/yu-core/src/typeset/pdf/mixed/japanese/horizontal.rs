@@ -781,7 +781,7 @@ pub(in super::super) fn layout(
             _ => 0.,
         };
         let after_label = class == Open && item_start == Some(item.text_range.start);
-        let before = if after_label && p.composition.xe {
+        let mut before = if after_label && p.composition.xe {
             // xeCJK removes the opening mark's actual left bearing at a
             // paragraph boundary. IPAex's corner and round brackets have
             // different bearings, even though both are full-width.
@@ -974,6 +974,14 @@ pub(in super::super) fn layout(
                 right.before(left, zw, quad)
             }
         };
+        // The leading theorem and its list label form one natural-width
+        // box. Only the text that follows participates in justification.
+        if item.text_range.start < p.composition.inline_label_end {
+            before.stretch = 0.;
+            before.shrink = 0.;
+            after.stretch = 0.;
+            after.shrink = 0.;
+        }
         sum = sum + before + after;
         metrics.push(Metric {
             class,
@@ -1028,6 +1036,9 @@ pub(in super::super) fn layout(
     let mut points = Vec::with_capacity(pieces.len() + 1);
     points.push(Boundary::default());
     for piece in pieces {
+        if !piece.hard && piece.end < p.composition.inline_label_end {
+            continue;
+        }
         // amsart's \author@andify prefers the comma before the final
         // name (penalty -2) to the other separators (-1), and ties AND
         // to the next name. Keep the actual source and copied spaces.

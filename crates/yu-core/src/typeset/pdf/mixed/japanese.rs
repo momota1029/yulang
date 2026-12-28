@@ -221,6 +221,8 @@ pub struct BlockStyle {
     cell: Option<table::Cell>,
     label: Option<graph::Label>,
     item: Option<items::Item>,
+    inline_label_end: usize,
+    italic_label: bool,
     sequence: Option<items::Member>,
     list_group: bool,
     after_statement: bool,
@@ -462,12 +464,16 @@ impl Layout {
             None => Style::standard(10),
         }
     }
-    /// The first item of a proof has the same real, editable label as
+    /// The first item of a theorem or proof has the same editable label as
     /// its siblings. Right-align it after the title in the line box.
-    pub fn proof_item(&self, p: &mut Paragraph) -> Result<(), &'static str> {
-        let js = self.style.as_ref().ok_or("proof item without a class")?;
-        let (_, group) = self.sequences.last().ok_or("proof item outside a list")?;
-        let label = p.item.take().ok_or("missing proof list marker")?;
+    pub fn heading_item(&mut self, index: usize, p: &mut Paragraph) -> Result<(), &'static str> {
+        let js = self.style.as_ref().ok_or("heading item without a class")?;
+        let (start, group) = self
+            .sequences
+            .last()
+            .filter(|(i, _)| *i == index)
+            .ok_or("heading must start a list")?;
+        let label = p.item.take().ok_or("missing list marker")?;
         let left = if group.margin > 0. {
             group.margin
         } else if js.xe > 0 {
@@ -477,8 +483,11 @@ impl Layout {
         };
         let sep = if js.xe > 0 { 0.5 } else { 0.5 * js.zw / js.em };
         p.text_box(&format!("em {} right", (left - sep).max(0.)), None)?;
-        p.styled_text(&label.text, 0, None);
-        p.text_box("end", None)
+        let block = self.blocks.entry(*start).or_default();
+        p.styled_text(&label.text, if block.italic_label { 2 } else { 0 }, None);
+        p.text_box("end", None)?;
+        block.inline_label_end = p.byte_len();
+        Ok(())
     }
     pub fn record_tabular(
         &mut self,
@@ -704,9 +713,13 @@ impl Layout {
                             outer_default += 1;
                         }
                     }
+                    let italic = self.blocks.get(&start).is_some_and(|b| b.italic_label);
                     for i in start..index {
                         let b = self.blocks.entry(i).or_default();
                         // Inner lists close first and own their own markers.
+                        if b.sequence.is_none() {
+                            b.italic_label = italic;
+                        }
                         let depth = self.sequences.len() as u8;
                         let seq = b.sequence.get_or_insert(items::Member {
                             group,
@@ -727,7 +740,8 @@ impl Layout {
                     if self.sequences.len() >= 32 {
                         return Err("list nesting too deep");
                     }
-                    let (_, _, group) = items::Sequence::read(text)?;
+                    let (group, italic) = items::Sequence::in_body(text)?;
+                    self.blocks.entry(index).or_default().italic_label = italic;
                     self.sequences.push((index, group));
                 }
                 return Ok(());
@@ -1497,11 +1511,13 @@ impl Layout {
                     };
                 let default = if js.xe > 0 { 2.5 * em } else { 3. * js.zw };
                 let left = seq.left(em, default).min(js.width * 0.5);
-                // The proof title and its first marker already occupy
-                // the first line. Keep the margin on subsequent items.
-                if !(b.proof.is_some() && seq.first && p.item.is_none()) {
-                    b.side = Some(left);
-                    b.left_only = true;
+                // The heading and its marker already occupy the first
+                // line. Continuation lines keep the item's left margin.
+                b.side = Some(left);
+                b.left_only = true;
+                if b.inline_label_end > 0 {
+                    b.hanging = true;
+                    p.block.indent = 0;
                 }
                 if let Some(mark) = p.item.take() {
                     let sep = if js.xe > 0 { 4. * PT } else { 0. };
@@ -2061,9 +2077,13 @@ impl PageStyle {
             let line_number = p.composition.number_gap.is_some()
                 && next.is_some_and(|n| matches!(n.content, Content::Glue(_)));
             let mono = p.composition.mono.and_then(|m| m.resize(r.face, design));
-            if r.face == 2 && next.is_none_or(|n| n.face != 2) {
+            if r.face == 2
+                && next.is_none_or(|n| n.face != 2)
+                && end + '\u{fffc}'.len_utf8() != p.composition.inline_label_end
+            {
                 // Japanese and Western letters may alternate within a single
                 // emphasis. A change of script does not end the italic group.
+                // A label set in a box ends without an italic correction.
                 p.composition.italic_ends.push(end);
             }
             let mut last = None;

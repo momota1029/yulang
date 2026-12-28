@@ -122,6 +122,12 @@ LaTeX 出力では `\linespread`、`\parindent`、`\brokenpenalty`、`\raggedbot
 伸びを使わない。調整は折り返しの選択に使い、紙面の語間は実際の空白で配分する。
 分綴のハイフンは該当行だけに描き、ソース位置やコピー時の綴りに含めない。
 
+定理の先頭が番号付きリストなら、定理名、注記と最初の番号を同じ行に置く。
+折り返しはリストの左余白にそろえる。例えば `\enumerate(label="(a)", margin=2)`
+は、斜体の定理で番号も斜体になる。`upright=true` を加えると番号だけ立体に戻る。
+この検査では注記の有無と両方の書体について、元の TeX、直接出力、再出力した
+TeX の各文字の位置を比べる。
+
 ```sh
 YUMARK_FONTS=/path/to/fonts YULANG=/path/to/yulang python3 -B tools/check-yumark-jsarticle.py
 ```

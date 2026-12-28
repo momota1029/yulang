@@ -103,6 +103,10 @@ my front_matter(line:float, pt:float, thm_gap:int, proof_gap:int, italic_em:floa
         my data = bar.width.show + " " + bar.height.show + "\t" + bar.contents
         span {font:p.font,kind:p.kind,content:data,target:cite "layout" "hrule"}
     else if p.kind == "paragraph" and p.content == "front" and not (p.target.family == "layout"): structural p.target.family p
+    else if not editor_latex and p.target.family == "list" and (p.content == "italic" or p.content == "upright-body"):
+        // The body font determines the quad, even for an upright label.
+        my name = p.content+" "+italic_em.show+" "+p.target.name
+        span {font:p.font,kind:p.kind,content:"",target:cite "list" name}
     else if p.kind == "statement-gap":
         my gap = if p.content == "proof" or p.content == "bib": proof_gap
             else if p.content == "italic": nearest(p.target.level*italic_em)
@@ -782,10 +786,45 @@ pub newstep caption series within {ref = ""} (d: _ -> [typography] rows) =
             rows {items:[structural "statement" p,heading]+title+[cue "after-statement"],}
         _ -> ((paper {site:"",}).render_block(phrase {items:[heading],}))
 
+// amsthm starts a leading list on the same line as the theorem or proof
+// title. Keep the item, its source site and its real start number. A
+// theorem note can itself contain several styled spans or references.
+my leading_list(parts: list span, title: list span, note: bool) =
+    my $caption = title
+    my $reading = note
+    my $open = true
+    my $matched = false
+    my $result: list span = []
+    for p in parts:
+        if $reading:
+            &caption = $caption+[p]
+            if p.kind == "statement-gap": &reading = false
+        else if $open:
+            &result = $result+[p]
+            if not (p.kind == "enter" or p.kind == "leave" or p.target.family == "list"):
+                &open = false
+                if p.kind == "list-start" and p.target.family == "sequence":
+                    &matched = true
+                    &result = $result+$caption+[cue "heading-item",head_gap "proof"]
+        else if $matched: &result = $result+[p]
+    if $matched: $result else: []
+
 my make_theorem style italic mark (gap: int) (above: int) (below: int) caption series within ref title (d: _ -> [typography] rows) =
     my prefix = if within == "section": "texsec-" else if within == "chapter": "texchap-" else if within == "unnumbered": "texstar-" else if within == "Alph": "texalpha-" else: "texdoc-"
     my name = if within == "unnumbered": caption else: caption+" "
-    my body = if italic and not editor_latex: with_body(fragment d, 2) else: fragment d
+    my raw = if italic and not editor_latex: with_body(fragment d, 2) else: fragment d
+    my body =
+        if not italic: raw
+        else:
+            my items = raw.items.map: \s ->
+                if s.target.family == "list" and not (s.target.name == "end"):
+                    // Only explicit enumitem patterns inherit the theorem
+                    // face. Keep normal class labels and \textup upright.
+                    my fixed = s.target.name.starts_with "decimal " or s.target.name.starts_with "bullet " or s.target.name.starts_with "description "
+                    my face = if fixed or s.content == "upright": "upright-body" else: "italic"
+                    span {font:s.font,kind:s.kind,content:face,target:s.target}
+                else: s
+            rows {items,}
     my tag = if ref == "": "statement" else: "statement-labelled"
     my face = change current() {fonts:single(if style == "remark": 2 else: 1),}
     my heading = span {font:face,kind:"heading",content:name,target:cite (prefix+series) ref}
@@ -802,17 +841,24 @@ my make_theorem style italic mark (gap: int) (above: int) (below: int) caption s
     if editor_latex: latex_statement (prefix+series) caption ref style title body
     else: case body.items:
         [p,..rest] ->
+            my note = has_head_flag rest "theorem-note"
             my parts =
-                if has_head_flag rest "theorem-note":
+                if note:
                     rest.map: \s ->
                         if s.target.family == "heading-option" and s.target.name == "theorem-note": join
                         else if s.target.family == "heading-option" and s.target.name == "note-mark": stop
                         else if s.target.family == "heading-option" and s.target.name == "note-gap": space
                         else: s
                 else: extra + [stop,space] + rest
-            if p.kind == "paragraph": rows {items:start + [structural tag p,heading] + parts + end,}
+            my leading =
+                if not print_flow: []
+                else if p.kind == "paragraph":
+                    if note: leading_list(parts,[heading],true) else: []
+                else: leading_list(body.items,[heading]+extra+[stop,space],false)
+            if builtin::length leading > 0: rows {items:start+[cue tag]+leading+end,}
+            else if p.kind == "paragraph": rows {items:start + [structural tag p,heading] + parts + end,}
             else:
-                // A display or list starts on a fresh line. Its heading still
+                // A display starts on a fresh line. Its heading still
                 // owns the usual title, punctuation and reference destination.
                 my intro = span {font:current(),kind:"paragraph",content:"",target:cite "layout" tag}
                 rows {items:start + [intro,heading] + extra + [stop] + body.items + end,}
@@ -843,21 +889,6 @@ pub proof_title(d: _ -> [typography] phrase) =
     else:
         my title = proof_intro: with_body(d(paper {site:"",}),2)
         phrase {items:[head_flag "proof-title"] + title.items,}
-// amsthm starts a leading list in the very same line as the proof
-// title. Keep the actual item and its source site, including its start
-// number. Only the print layout needs to move its marker into the line.
-my proof_list(parts: list span, title: phrase) =
-    my $open = true
-    my $matched = false
-    my $result: list span = []
-    for p in parts:
-        if $open or $matched: &result = $result+[p]
-        if $open and not (p.kind == "enter" or p.kind == "leave" or p.target.family == "list"):
-            &open = false
-            if p.kind == "list-start" and p.target.family == "sequence":
-                &matched = true
-                &result = $result+title.items+[cue "proof-item",head_gap "proof"]
-    if $matched: $result else: []
 my proof_with bold caption {title = caption, mark = true, separate = false} (d: _ -> [typography] rows) =
     my body = fragment d
     my name = (if bold: "bold " else: "normal ") + caption
@@ -869,7 +900,7 @@ my proof_with bold caption {title = caption, mark = true, separate = false} (d: 
             my period = with_body(head_text ".",2)
             proof_intro: phrase {items:[word]+period.items,}
         else: proof_intro: with_body(head_text(title+"."),2)
-    my leading = if print_flow: proof_list(body.items,start) else: []
+    my leading = if print_flow: leading_list(body.items,start.items,false) else: []
     my first = if builtin::length leading > 0: leading else: case body.items:
         [p,..rest] ->
             if has_head_flag rest "proof-title": body.items

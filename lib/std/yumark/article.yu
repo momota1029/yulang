@@ -97,8 +97,12 @@ our list_group(label: str, start: int, margin: float, spacing: float, compact: b
         else: &parts = $parts + [p]
     if $n == start: builtin::abort "empty list"
     rows {items:$parts + [edge "end"],}
-pub numbered_list({label = "decimal", start=1, margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =
-    list_group label start margin spacing compact around d
+pub numbered_list({label = "decimal", start=1, margin=0.0, spacing=(-1.0), compact=false, around=(-1.0), upright=false}, d: _ -> [typography] rows) =
+    my body = list_group label start margin spacing compact around d
+    if not upright: body
+    else: case body.items:
+        [p,..rest] -> rows {items:[span {font:p.font,kind:p.kind,content:"upright",target:p.target}]+rest,}
+        _ -> body
 pub bullet_list({margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =
     list_group "bullet" 1 margin spacing compact around d
 pub description_list({margin=0.0, spacing=(-1.0), compact=false, around=(-1.0)}, d: _ -> [typography] rows) =

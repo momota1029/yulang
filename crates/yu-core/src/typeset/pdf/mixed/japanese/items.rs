@@ -24,6 +24,25 @@ pub struct Sequence {
 }
 
 impl Sequence {
+    /// Explicit enumitem lengths use the theorem body's quad. The
+    /// class labelsep stays fixed, as does an explicit upright marker.
+    pub(super) fn in_body(data: &str) -> Result<(Self, bool), &'static str> {
+        let Some((shape @ ("italic" | "upright-body"), rest)) = data.split_once(' ') else {
+            return Self::read(data).map(|(_, _, s)| (s, false));
+        };
+        let (em, spec) = rest.split_once(' ').ok_or("missing list body em")?;
+        let q = em
+            .parse::<f32>()
+            .ok()
+            .filter(|q| (0.5..=2.).contains(q))
+            .ok_or("invalid list body em")?;
+        let (_, _, mut group) = Self::read(spec)?;
+        group.margin *= q;
+        group.spacing *= q;
+        group.around *= q;
+        Ok((group, shape == "italic"))
+    }
+
     pub fn read(data: &str) -> Result<(&str, u32, Self), &'static str> {
         let mut args = data.split_ascii_whitespace();
         let style = args.next().ok_or("missing list style")?;
@@ -277,6 +296,22 @@ pub(super) fn article(
             after,
             last: seq.last,
         }));
+    }
+}
+
+#[test]
+fn enumitem_lengths_follow_the_body_even_with_an_upright_label() {
+    let (normal, italics) = Sequence::in_body("(a) 1 2 0.25 false 0.4").unwrap();
+    assert!(!italics);
+    let (adjusted, italics) = Sequence::in_body("italic 1.1 (a) 1 2 0.25 false 0.4").unwrap();
+    assert!(italics);
+    let (upright, italics) = Sequence::in_body("upright-body 1.1 (a) 1 2 0.25 false 0.4").unwrap();
+    assert!(!italics && upright == adjusted);
+    assert_eq!(upright.margin, normal.margin * 1.1);
+    assert_eq!(upright.spacing, normal.spacing * 1.1);
+    assert_eq!(upright.around, normal.around * 1.1);
+    for quad in ["0", "2.1", "NaN", ""] {
+        assert!(Sequence::in_body(&format!("italic {quad} (a) 1 2 0.25 false 0.4")).is_err());
     }
 }
 
