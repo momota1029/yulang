@@ -1,0 +1,8 @@
+append.yu "0\n1\n(1052, 100.5, 362.0, 624.5)\n" batch=0 checked=0 local=0 certified=0 reduced=1250 grouped=2483 mapped=1250 copied=0
+back.yu "0\n1\n(1052, 100.5, 362.0, 624.5)\n" batch=0 checked=0 local=0 certified=0 reduced=1250 grouped=2483 mapped=1250 copied=0
+bit.yu "0\n1\n(1052, true, true, false)\n" batch=0 checked=0 local=0 certified=0 reduced=1250 grouped=2483 mapped=1250 copied=0
+empty.yu "0\n1\n(1049, 624.5, 362.5, 100.5)\n" batch=0 checked=0 local=0 certified=0 reduced=1250 grouped=2483 mapped=1250 copied=0
+front.yu "0\n1\n(1052, 624.5, 361.5, 300.5)\n" batch=0 checked=0 local=0 certified=0 reduced=1250 grouped=2483 mapped=1250 copied=0
+none.yu "0\n1\n(3, 100.5, 200.5, 300.5)\n" batch=0 checked=0 local=0 certified=0 reduced=1250 grouped=2483 mapped=1250 copied=0
+offset.yu "0\n1\n(1052, 0.0, 263.0, 300.5)\n" batch=0 checked=0 local=0 certified=0 reduced=1250 grouped=2483 mapped=1250 copied=0
+spread.yu "0\n1\n(1052, 624.5, 361.5, 300.5)\n" batch=0 checked=0 local=0 certified=0 reduced=1250 grouped=2483 mapped=1250 copied=0

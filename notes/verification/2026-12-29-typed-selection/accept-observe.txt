@@ -1,0 +1,8 @@
+all.yu "0\n1\n(1031, 515.0, 257.5, 0.0)\n" batch=0 checked=0 local=0 certified=0 reduced=1030 grouped=2044 mapped=1031 copied=0
+bit.yu "0\n1\n(331, true, false, false)\n" batch=0 checked=0 local=0 certified=0 reduced=1030 grouped=2044 mapped=1031 copied=0
+direct.yu "0\n1\n(831, 0.0, 307.5, 515.0)\n" batch=0 checked=0 local=0 certified=0 reduced=1030 grouped=2044 mapped=1031 copied=0
+empty.yu "0\n1\n(830, 414.5, 207.0, 0.0)\n" batch=0 checked=0 local=0 certified=0 reduced=1030 grouped=2044 mapped=1031 copied=0
+int.yu "0\n1\n(931, 1030, 465, 0)\n" batch=1031 checked=0 local=0 certified=0 reduced=1030 grouped=1030 mapped=0 copied=0
+none.yu "0\n1\n(1, 515.0, 515.0, 515.0)\n" batch=0 checked=0 local=0 certified=0 reduced=1030 grouped=2044 mapped=1031 copied=0
+plain.yu "0\n1\n(831, 515.0, 207.5, 0.0)\n" batch=0 checked=0 local=0 certified=0 reduced=1030 grouped=2044 mapped=1031 copied=0
+reverse.yu "0\n1\n(831, 515.0, 207.5, 0.0)\n" batch=0 checked=0 local=0 certified=0 reduced=1030 grouped=2044 mapped=1031 copied=0
