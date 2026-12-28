@@ -106,7 +106,8 @@ pub link_clusterings_by weight (partitions:list (list int)) =
 
 -- 各分割の頂点に付けたラベルを観測へ戻す。最多票のラベルが複数なら nil とする。
 pub cluster_votes labels (links:cluster_links) =
-    my n = partition_width links.vertices
+    my as_list(row:array int):list int = row
+    my n = partition_width (links.vertices.map as_list)
     my p = builtin::length links.vertices
     my k = builtin::length links.levels
     my groups = groups_for k labels

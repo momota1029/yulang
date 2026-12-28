@@ -339,7 +339,8 @@ pub tsne_distances seed target dimensions steps space =
     fit_tsne seed dimensions steps: tsne_probabilities_distances target space
 
 pub resume_tsne steps (f:tsne_fit) =
-    my a = checked_layout f.affinities.size f.coordinates
+    my as_list(row:array float):list float = row
+    my a = checked_layout f.affinities.size (f.coordinates.map as_list)
     if f.iterations < 0 or not (a.d == f.dimensions and builtin::length f.velocity == a.n*a.d
         and builtin::length f.gains == a.n*a.d):
         builtin::abort "bioc: invalid t-SNE state"
