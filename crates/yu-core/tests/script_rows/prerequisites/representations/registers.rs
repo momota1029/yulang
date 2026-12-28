@@ -260,6 +260,37 @@ fn a_reopened_role_uses_the_solved_list_element_type() {
 }
 
 #[test]
+fn reading_a_literal_keeps_its_common_key_but_does_not_narrow_any() {
+    let head = format!(
+        "{INPUT}
+impl Input int {{our x.src=8}}
+impl Input float {{our x.src=9}}
+my f x=x.src"
+    );
+    let src = format!(
+        r#"{head}
+my a=["a","b"]
+my b:list str=["x","y"]
+my choose i=if i == 1: "a" else: a[i]
+(f (choose 0), f b[1], f [1,2.0][0])"#
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["(7, 7, 9)"]
+    );
+    for input in [r#"xs:list any=["a","b"]"#, r#"xs=["a",1]"#] {
+        let bad = format!("{head}\nmy {input}\nf xs[0]");
+        assert!(
+            Prelude::standard()
+                .unwrap()
+                .compile_script(bad.clone().into())
+                .is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn each_use_of_a_generic_method_keeps_its_own_receiver_key() {
     let src = format!(
         "{INPUT}

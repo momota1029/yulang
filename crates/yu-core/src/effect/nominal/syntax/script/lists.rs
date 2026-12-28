@@ -490,14 +490,10 @@ impl Driver<'_> {
     pub(super) fn pack(&mut self, items: Vec<Data>, site: &Node) -> Check<usize> {
         // Retain the representation of a homogeneous literal for the
         // same dictionary dispatch as a list with a pinned center.
-        let tag = if !self.attached.list_keys {
-            None
-        } else {
-            items
-                .first()
-                .and_then(Data::upper_tag)
-                .filter(|t| items.iter().all(|x| x.upper_tag() == Some(*t)))
-        };
+        let tag = items
+            .first()
+            .and_then(Data::upper_tag)
+            .filter(|t| items.iter().all(|x| x.upper_tag() == Some(*t)));
         let ids = items
             .into_iter()
             .map(|v| match v {
@@ -720,11 +716,32 @@ impl Driver<'_> {
         }
     }
 
+    // DispatchRegisters.Tag.read_pack. Every element of a homogeneous
+    // literal supplied the same key. A candidate used to pin an entire
+    // list (notably after Replace or Concat) is not evidence for a read.
+    fn element_key(&self, mut xs: usize) -> Option<Base> {
+        loop {
+            if let Some(fixed) = self.fixed_list(xs) {
+                return Some(fixed);
+            }
+            let writer = self.list_writer(xs)?;
+            let Step::List(step) = &self.steps[writer.builder()?] else {
+                return None;
+            };
+            match &step.op {
+                ListOp::Pack(_) => return self.list_tag(xs),
+                ListOp::Texts(_) => return Some(Base::Str),
+                ListOp::Alias(src) if matches!(writer, Writer::View(_)) && *src < xs => xs = *src,
+                _ => return None,
+            }
+        }
+    }
+
     pub(super) fn list_index(&mut self, xs: usize, key: Expr) -> Data {
         let key = self.slot(key);
         Data::Inferred(
             self.element(ListOp::Read(xs, key), Expr::Read(xs + 1)),
-            None,
+            self.element_key(xs),
         )
     }
 
@@ -732,7 +749,7 @@ impl Driver<'_> {
         let key = self.slot(key);
         Data::Inferred(
             self.element(ListOp::Walk(xs, key), Expr::Read(xs + 1)),
-            None,
+            self.element_key(xs),
         )
     }
 

@@ -462,6 +462,15 @@ fn movie_timbre_is_a_yulang_value_without_python_or_pdf() {
 }
 
 #[test]
+fn movie_instrument_dispatch_keeps_the_key_of_an_indexed_string_branch() {
+    // In play_all the other arm is a literal. The call to perform
+    // forwards the selected string through an optional record field.
+    let book = Book::new("movie-clockwork-check");
+    book.source(include_str!("../../../examples/yumark_movie/clockwork.yu"));
+    stdout(book.cli().args(["check", "src/main.yu"]).output().unwrap());
+}
+
+#[test]
 fn movie_timbre_rejects_a_number_as_an_instrument_at_check_time() {
     let book = Book::new("movie-timbre-check");
     book.source(

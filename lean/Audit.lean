@@ -545,6 +545,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.Structural.Core.Source.Replay.Reading.inspectLog
 
 -- Dictionaries and upper propagation
+#print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.read_pack
 #print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.accepts_iff
 #print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.reentrant_key
 #print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.reentrant_holds
