@@ -85,6 +85,51 @@ impl Wave {
     }
 }
 
+// A companion result can supply the last input to a list join.
+// Only consume a selection whose receiver already has a list producer
+// without relying on any unresolved element projection.
+pub(super) fn select_supplied_lists(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    dots: &mut Vec<Dot>,
+    schedule: &Schedule,
+) -> bool {
+    if dots.is_empty() {
+        return false;
+    }
+    let Some(known) = g.supplied_lists() else {
+        return false;
+    };
+    let list = d.interfaces.as_ref().and_then(|all| all.get(text::LIST));
+    let n = dots.len();
+    dots.retain(|dot| {
+        let Field::Name(name) = &dot.key else {
+            return true;
+        };
+        if dot.index.is_some()
+            || g.field_writes.contains(&dot.result)
+            || schedule.frozen.contains_key(&dot.site)
+            || !known(dot.value)
+            || possible(d, &dot.node, name)
+        {
+            return true;
+        }
+        if let Some(scheme) = list.and_then(|ts| ts.methods.get(name)) {
+            let Some(scheme) = scheme else { return true };
+            g.enter_module(&dot.node);
+            let method = scheme.instantiate(g);
+            dot.apply_method(g, method);
+        } else if d.attached.fold_method(name) && d.open_method(name, &dot.node).is_none() {
+            g.enter_module(&dot.node);
+            dot.apply_fold(g);
+        } else {
+            return true;
+        }
+        false
+    });
+    n != dots.len()
+}
+
 /// Some conversion enters a type with a member of this name. Without one
 /// a receiver of several types keeps the ordinary selection.
 pub(super) fn possible(d: &Driver<'_>, site: &Node, name: &str) -> bool {

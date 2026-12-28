@@ -375,3 +375,34 @@ fn fresh_map_and_fold_results_contribute_their_callback_tuple_widths() {
         assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
     }
 }
+
+#[test]
+fn a_late_list_method_contributes_before_patterns_and_writes_choose_a_width() {
+    let lib = Prelude::standard().unwrap();
+    let header = "my id t=t\npub f(i:int)(x:list (int,int))(y:list (int,int,int))=";
+    let row = "list ((int, int) | (int, int, int))";
+    let ty = format!("int -> list (int, int) -> list (int, int, int) -> ({row}, {row})");
+    for rows in [
+        "(x.map id).map id + y.map id",
+        r"x.fold [] (\r a->r+[a]) + y.map id",
+    ] {
+        let start = format!("{header}\n    my $a={rows}\n    ");
+        let write = format!("{start}my old = $a\n    &a[i]=(7,8)\n    ");
+        let src = format!("{write}(old,$a)\nf 0 [(1,2)] [(3,4,5)]");
+        let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+        assert_eq!(types, [("f".into(), Some(ty.clone()))], "{src}");
+        assert_eq!(
+            script.run(&mut Vec::new(), 128).unwrap(),
+            ["([(1, 2), (3, 4, 5)], [(7, 8), (3, 4, 5)])"],
+            "{src}"
+        );
+        for src in [
+            format!("{header}\n    my xs={rows}\n    case xs: [(a,b),..] -> a, _ -> 0\n0"),
+            format!("{write}old[i].0\n0"),
+            format!("{write}($a)[i].0\n0"),
+        ] {
+            let err = lib.compile_script(src.clone().into()).err().expect(&src);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}

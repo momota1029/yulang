@@ -121,6 +121,11 @@ pub(super) fn method_rows(
 }
 
 impl Dot {
+    fn apply_fold(&self, g: &mut Graph) {
+        g.fold_method(self.value, self.result);
+        g.include(self.action, self.now);
+    }
+
     fn apply_method(&self, g: &mut Graph, method: Id) {
         let output = g.call(method, self.value, None, self.now);
         g.select_method(self.result, output);
@@ -1513,6 +1518,10 @@ pub(super) fn solve_body(
                 return Some(false);
             }
             None => {
+                if receivers::select_supplied_lists(d, g, &mut dots, schedule) {
+                    settled = false;
+                    continue;
+                }
                 // Numeric reads can make incompatible alternatives meet as
                 // structural equations before any dot is selected. Only
                 // on this unresolved path, try one independent probe
@@ -1973,10 +1982,10 @@ pub(super) fn solve_body(
                     let callee = scheme.instantiate(g);
                     let output = g.call(callee, dot.value, None, dot.now);
                     g.flow(output, dot.result);
+                    g.include(dot.action, dot.now);
                 } else {
-                    g.fold_method(dot.value, dot.result);
+                    dot.apply_fold(g);
                 }
-                g.include(dot.action, dot.now);
                 projected = true;
             }
             // Unrelated nominal methods must not hide a visible role.

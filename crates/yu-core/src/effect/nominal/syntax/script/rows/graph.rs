@@ -1153,6 +1153,29 @@ impl Graph {
         self.initial_shapes().prefix(&self.pending)
     }
 
+    // A list producer can establish its companion even when a later
+    // element demand prevents closure. Keep every original constraint
+    // for the next wave, including pending reads and writes.
+    pub(super) fn supplied_lists(&self) -> Option<impl Fn(Id) -> bool + use<>> {
+        // A method outside a structural join still needs the ordinary
+        // complete probe, in particular at a module header cut.
+        if self.products.is_empty()
+            || self.lists.is_empty()
+            || (self.elements.is_empty() && self.indexed_writes.is_empty())
+            || self.list_joins().next().is_none()
+        {
+            return None;
+        }
+        let mut shapes = self.initial_shapes();
+        shapes.close_stream(self.pending.iter().copied(), &self.spreads)?;
+        let known: PortSet = self
+            .list_sites
+            .iter()
+            .filter_map(|(&id, &provided)| provided.then(|| shapes.representative(id)))
+            .collect();
+        Some(move |id| shapes.list(id).is_some() && known.contains(&shapes.representative(id)))
+    }
+
     fn initial_shapes(&self) -> shape::Classes {
         let shapes = shape::Classes::new(
             self.ports.iter().map(|p| p.arrow),
