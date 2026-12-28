@@ -7,6 +7,6 @@ step() {
     cp -a "$w/$2" "$w/$3"
     git diff --binary "$rev^" "$rev" -- crates/yu-core/src | git -C "$w/$3" apply --no-index
 }
-step 49a6d9a176 ends tally
-step 73cfb053b1 tally masked
+step a47c28e7f2 ends tally
+step da41bed1b8 tally masked
 printf '%s\n' "$w"
