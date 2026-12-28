@@ -209,7 +209,13 @@ pub(in super::super::super) fn integer(
     Some(z)
 }
 
-fn float(f: &mut FunctionBuilder, op: Arithmetic, x: Reg, y: Reg, normalize: bool) -> Reg {
+pub(in super::super::super) fn float(
+    f: &mut FunctionBuilder,
+    op: Arithmetic,
+    x: Reg,
+    y: Reg,
+    normalize: bool,
+) -> Reg {
     use Arithmetic::*;
     let z = match op {
         Add => f.ins().fadd(x, y),

@@ -97,11 +97,24 @@ fn invalid_addresses_and_zero_divisors_leave_the_original_failure() {
             "&a[i] = $a[32999-i]",
             "index -1 out of bounds for length 35000",
         ),
+        (
+            "&a[i] = $b[i]",
+            "index 33007 out of bounds for length 33007",
+        ),
+        (
+            "&b[i] = $a[i]",
+            "index 33007 out of bounds for length 33007",
+        ),
+        (
+            "&a[i] = $b[33006-i]",
+            "index -1 out of bounds for length 33007",
+        ),
         ("&a[i] = builtin::int_div 40 (33000-i)", "division by zero"),
         ("&a[i] = builtin::int_mod 40 (33000-i)", "division by zero"),
     ] {
         let src = format!(
             r#"my $a = (0..<35000).map: \i -> i*i
+my $b = (0..<33007).map: \i -> 2*i
 say "before"
 for i in 0..<35000:
     {op}
@@ -158,5 +171,29 @@ say $s"#,
         "4194306\n",
         4194304,
         1,
+    );
+}
+
+#[test]
+fn indexed_columns_rebind_lengths_and_borrow_distinct_readers() {
+    let src = r#"my choose(keys:list float, ids:list int, n:int) =
+    my $out = (0..<n).map: \i -> i*i+3
+    my snapshot = $out
+    for i in 0..<n:
+        my j = ids[i]
+        if keys[j] < keys[i]: &out[i] = j
+        else: &out[i] = i
+    say: ($out[0], $out[1], $out[n-1], snapshot[0], snapshot[n-1])
+my go n =
+    my keys = (0..n).map: \i -> 1.0*std::int::mod(i,2)
+    my ids = (0..<(n+5)).map: \i -> n-1-i
+    choose(keys, ids, n)
+go 32768
+go 40000"#;
+    run(
+        src,
+        "(0, 32766, 0, 3, 1073676292)\n(0, 39998, 0, 3, 1599920004)\n",
+        32768 + 40000,
+        0,
     );
 }
