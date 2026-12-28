@@ -97,6 +97,27 @@ impl Graph {
         })
     }
 
+    // §6.3. Record a number only along paths consisting entirely of
+    // numeric literals, exact annotations and primitive operations.
+    // A lower bound alone could also receive a variable when calls
+    // close, so the ordinary operator solver still owns every demand.
+    pub(super) fn closed_arithmetic(&self, a: Id, b: Id, op: Arithmetic) -> Option<Base> {
+        let operand = |i: Id| {
+            let p = &self.ports[i];
+            if !p.annotated {
+                return p.closed_number;
+            }
+            let base = p.lower.scalars.sole_atom()?;
+            (base.below(Base::Float) && p.lower == Bound::scalar(base)).then_some(base)
+        };
+        let lower = Bound::scalar(operand(a)?).join(Bound::scalar(operand(b)?));
+        match op {
+            Arithmetic::Eq => None,
+            Arithmetic::Div => lower.join(Bound::scalar(Base::Rat)).scalars.sole_atom(),
+            _ => lower.scalars.sole_atom(),
+        }
+    }
+
     // A literal can select the comparison domain immediately. A Fold
     // item (e.g. any xs) can supply the same evidence after shape closure.
     pub(in super::super) fn comparison(&mut self, a: Id, b: Id, order_site: Option<Node>) -> Id {
@@ -260,10 +281,16 @@ impl Graph {
             .into_iter()
             .collect::<HashSet<_>>();
         let mut structured = vec![false; live.len()];
+        // Lifting an already computed number adds an input port, but
+        // does not introduce a variable shared by its consumers.
         self.mark_interface(
             self.members.iter().chain(&self.projections).copied(),
             |i, pos| {
-                if !pos && !self.ports[i].annotated && !shared.contains(&i) {
+                if !pos
+                    && !self.ports[i].annotated
+                    && self.ports[i].closed_number.is_none()
+                    && !shared.contains(&i)
+                {
                     live[scc.seed(i)] = true;
                 }
             },

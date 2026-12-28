@@ -1906,8 +1906,8 @@ impl<'a, 'lib> Source<'a, 'lib> {
             K::LambdaExpression => self.lambda_from(n, 0, None),
             K::MlArgument => self.expr(&single(n).ok()?, now),
             K::YmListMarker => self.g.constant(&super::super::render::list_info(n)?),
-            K::IntegerLiteral => Some(self.g.literal(Bound::scalar(Base::Int))),
-            K::FloatLiteral => Some(self.g.literal(Bound::scalar(Base::Float))),
+            K::IntegerLiteral => Some(self.g.number(Base::Int)),
+            K::FloatLiteral => Some(self.g.number(Base::Float)),
             K::StringLiteral => {
                 if n.children().any(|p| p.kind() == K::StringInterpolation) {
                     use super::super::super::{format, message::Part};

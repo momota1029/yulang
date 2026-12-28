@@ -36,6 +36,9 @@ impl Graph {
         let p = &outer.ports[value];
         if p.annotated || p.list_pin {
             self.annotate(input, p.lower);
+        } else if let Some(b) = p.closed_number {
+            self.supply(input, Bound::scalar(b));
+            self.ports[input].closed_number = Some(b);
         } else if p.lower != Bound::NEVER {
             // A producer alone contributes a lower bound, never a cap.
             self.supply(input, p.lower);

@@ -64,6 +64,10 @@ struct Port {
     top: bool,
     // This is the written, resolved result cap, not an inferred demand.
     written_scalar_result: Option<Bound>,
+    // Provenance for lambda lifting only. These producers have no
+    // variable operand that could connect two arithmetic dictionaries.
+    // This is neither an annotation nor an upper bound.
+    closed_number: Option<Base>,
     // A Div output is a producer even before its dictionary is known.
     dividing: bool,
     list_pin: bool,
@@ -605,6 +609,12 @@ impl Graph {
         i
     }
 
+    pub(super) fn number(&mut self, b: Base) -> Id {
+        let i = self.literal(Bound::scalar(b));
+        self.ports[i].closed_number = Some(b);
+        i
+    }
+
     // Forcing yields a value. Its aliases must not force it again,
     // but C-style omission still needs the declared domain (§3.3).
     pub fn forced_value(&mut self, input: Id) -> Id {
@@ -671,6 +681,7 @@ impl Graph {
             .edit()
             .insert(carrier, vec![arithmetic::Site::Operation(site)]);
         self.dense_ops.push((a, b, carrier, op));
+        self.ports[out].closed_number = self.closed_arithmetic(a, b, op);
         self.request(carrier, out, op);
         Some(if op == Arithmetic::Eq {
             self.literal(Bound::scalar(Base::Bool))

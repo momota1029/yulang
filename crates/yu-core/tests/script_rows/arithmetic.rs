@@ -437,6 +437,41 @@ sum 2.5";
 }
 
 #[test]
+fn a_closed_number_captured_by_an_index_and_a_float_product_stays_independent() {
+    let src = r#"our f (d:int) =
+    my half = 1*d
+    my probs = (0..<3).fold []: \a i -> a+[3.0]
+    my weight i = probs[2*half-i]+(i-half)*1.0
+    weight 1
+f 1"#;
+    for source in [src.to_owned(), src.replace("1*d", "1")] {
+        check(&source, &[("f", "int -> float")]);
+        assert_eq!(compile(&source).run(&mut Vec::new(), 64).unwrap(), ["3.0"]);
+    }
+    let bad = src.replace("2*half", "2.0*half");
+    let error = Prelude::standard()
+        .unwrap()
+        .compile_script(bad.into())
+        .err()
+        .unwrap();
+    assert_eq!(error.cause, Cause::InconsistentTypes);
+}
+
+#[test]
+fn a_captured_numeric_quotient_retains_its_result_type() {
+    let src = "our f (d:int) =
+    my n=d/2
+    my g()=(n+1,n+1.0,n)
+    g()
+f 1";
+    check(src, &[("f", "int -> (rat, float, rat)")]);
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["(3/2, 1.5, 1/2)"]
+    );
+}
+
+#[test]
 fn shared_numeric_carriers_widen_only_the_operands_before_each_operation() {
     let src = "our inc x = x+1
 our relay x = inc x
