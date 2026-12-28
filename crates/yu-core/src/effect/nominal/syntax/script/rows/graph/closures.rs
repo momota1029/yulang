@@ -14,6 +14,14 @@ struct Scope {
     captures: HashMap<String, Id>,
 }
 
+// Only declarations with their structural paths cross the lift.
+// No solver port, grant or lower bound belongs to both graphs.
+pub(in super::super) enum CaptureOwner {
+    Direct(Head),
+    Sequence(Container, Box<Self>),
+    Fields(Product<Option<Self>>),
+}
+
 impl Graph {
     // A lifted input retains the outer value's known shape and bounds.
     // Local indexing and comparisons need that evidence before the
@@ -24,19 +32,15 @@ impl Graph {
         outer: &Graph,
         mut value: Id,
         mut input: Id,
-    ) -> Option<(Id, Head)> {
+    ) -> Option<(Id, CaptureOwner)> {
         self.capture_callback(outer, value, input);
         while outer.list_sites.get(&value) == Some(&true) {
             let kind = outer.family(value);
             if kind.numeric() {
                 break;
             }
-            let item = outer.lists[&value];
-            let center = self.port();
-            self.bind_list(input, center, true);
-            self.containers.insert(input, kind);
-            value = item;
-            input = center;
+            value = outer.lists[&value];
+            input = self.capture_sequence(input, kind);
         }
         let p = &outer.ports[value];
         if p.annotated || p.list_pin {
@@ -48,7 +52,7 @@ impl Graph {
             // A producer alone contributes a lower bound, never a cap.
             self.supply(input, p.lower);
         }
-        Some((input, outer.captured_structure(value)?.clone()))
+        Some((input, outer.capture_owner(value)?))
     }
 
     pub(in super::super) fn has_structures(&self) -> bool {
@@ -68,11 +72,59 @@ impl Graph {
             .then_some(head)
     }
 
-    pub(in super::super) fn capture_heads(&self) -> HashMap<Id, Head> {
-        self.variants
-            .keys()
-            .filter_map(|&i| Some((i, self.captured_structure(i)?.clone())))
-            .collect()
+    pub(in super::super) fn capture_owner(&self, value: Id) -> Option<CaptureOwner> {
+        if self.variants.is_empty() {
+            return None;
+        }
+        let mut left = TREE_LIMIT;
+        self.owner_path(value, &mut left, 0)
+    }
+
+    fn owner_path(&self, value: Id, left: &mut usize, depth: usize) -> Option<CaptureOwner> {
+        if depth > 128 || *left == 0 {
+            return None;
+        }
+        *left -= 1;
+        if let Some(head) = self.captured_structure(value) {
+            return Some(CaptureOwner::Direct(head.clone()));
+        }
+        if let Some(&item) = self.lists.get(&value) {
+            let kind = self.family(value);
+            if !kind.numeric() {
+                let path = self.owner_path(item, left, depth + 1)?;
+                return Some(CaptureOwner::Sequence(kind, Box::new(path)));
+            }
+        }
+        let fields = self.products.get(&value)?;
+        if fields.is_empty() || fields.len() > *left || !self.known_record_sources(value) {
+            return None;
+        }
+        let tuple = product::tuple(fields);
+        let mut items = Product::new();
+        let mut found = false;
+        for (key, &child) in fields {
+            if *left == 0 {
+                return None;
+            }
+            if self.is_optional(value, key) {
+                continue;
+            }
+            let shape = self.owner_path(child, left, depth + 1);
+            found |= shape.is_some();
+            // A tuple always retains its full width. Only request
+            // the record fields that lead to a known declaration.
+            if tuple || shape.is_some() {
+                items.insert(key.clone(), shape);
+            }
+        }
+        found.then_some(CaptureOwner::Fields(items))
+    }
+
+    pub(in super::super) fn capture_sequence(&mut self, input: Id, kind: Container) -> Id {
+        let center = self.port();
+        self.bind_list(input, center, true);
+        self.containers.insert(input, kind);
+        center
     }
 
     pub(in super::super) fn begin_lambda(&mut self) -> bool {

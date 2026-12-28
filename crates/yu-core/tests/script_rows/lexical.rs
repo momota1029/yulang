@@ -81,6 +81,56 @@ f (M {h:H {n:[7]}})";
 }
 
 #[test]
+fn lifted_paths_to_declared_structures_keep_their_container_and_tuple_width() {
+    let lib = Prelude::standard().unwrap();
+    for (annotation, value, path, rendered) in [
+        ("list H", "[v]", "[0]", "list (H)"),
+        ("(H,int)", "(v,2)", ".0", "(H, int)"),
+        (
+            "list {x:H,y:int}",
+            "[{x:v,y:2}]",
+            "[0].x",
+            "list {x: H, y: int}",
+        ),
+        (
+            "array {x:list (int,H)}",
+            "[{x:[(2,v)],}]",
+            "[0].x[0].1",
+            "array {x: list (int, H)}",
+        ),
+        (
+            "{slot:H,extra?:int}",
+            "{slot:v,}",
+            ".slot",
+            "{extra?: int, slot: H}",
+        ),
+    ] {
+        let src = format!(
+            "struct H {{n:list int}}
+struct Other {{n:list int}}
+type outer={{h:{annotation}}}
+pub f(m:outer)=
+    my h=m.h
+    my g()=h{path}.n[0]
+    my k()=g()
+    k()
+my v=H {{n:[7],}}
+f {{h:{value},}}"
+        );
+        let expected = format!("{{h: {rendered}}} -> int");
+        check(&src, &[("f", &expected)]);
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["7"]);
+        let wrong = src.replace("v=H ", "v=Other ");
+        assert!(lib.compile_script(wrong.into()).is_err(), "{src}");
+        let unused = src
+            .replace(".n[0]", ".n[false]")
+            .replace("    k()\n", "    7\n");
+        let issue = lib.compile_script(unused.into()).err().expect(&src);
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
 fn lifted_field_slots_reconnect_to_each_enclosing_instantiation() {
     let src = r#"struct H 'a {n:list 'a}
 struct M 'a {h:H 'a}

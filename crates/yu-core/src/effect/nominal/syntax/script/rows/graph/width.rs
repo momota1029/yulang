@@ -422,6 +422,37 @@ impl Width {
 }
 
 impl Graph {
+    // Width alignment gives us the fields common to every producer.
+    // An open row can still acquire other keys after later uses.
+    // Stop at a written contract even if its caller supplies more keys.
+    pub(super) fn known_record_sources(&self, source: Id) -> bool {
+        if self.closed_product(source) {
+            return true;
+        }
+        let fixed = |i| self.declared_record_presence.contains_key(&i);
+        let mut witnessed = false;
+        let mut open = false;
+        visit(
+            source,
+            |i| {
+                if fixed(i) {
+                    &[]
+                } else {
+                    self.product_inputs
+                        .get(&i)
+                        .map_or(&[], ProductLinks::as_slice)
+                }
+            },
+            |i| {
+                witnessed |= fixed(i) || self.provided.contains(&i);
+                open |= self.open_records.contains(&i)
+                    || self.spreads.contains_key(&i)
+                    || (!fixed(i) && self.sealed_record_views.contains(&i));
+            },
+        );
+        witnessed && !open
+    }
+
     pub(super) fn record_result_view(&self, id: Id) -> Option<Arc<defaults::RecordResultView>> {
         if let Some(view) = self.opened_result_view(id) {
             return Some(view.clone());

@@ -4,10 +4,30 @@ use crate::inference::{Instantiation, ValuePrefix};
 use std::cell::OnceCell;
 
 // The declarations of one local group see the same enclosing
-// bindings. Share a private owner lookup across its components.
-type Owners = OnceCell<HashMap<Id, Head>>;
+// bindings. Only probe if a capture needs more shape information.
+// Read paths on demand from that single probe until the group closes.
+type Owners = OnceCell<Option<Box<Graph>>>;
 
-fn capture_owner(g: &mut Graph, input: Id, owner: &Head) {
+fn capture_owner(g: &mut Graph, input: Id, owner: &graph::CaptureOwner) {
+    use graph::CaptureOwner;
+    let owner = match owner {
+        CaptureOwner::Direct(head) => head,
+        CaptureOwner::Sequence(kind, item) => {
+            let center = g.capture_sequence(input, *kind);
+            return capture_owner(g, center, item);
+        }
+        CaptureOwner::Fields(fields) => {
+            let mut items = Product::new();
+            for (name, path) in fields {
+                let child = g.port();
+                if let Some(path) = path {
+                    capture_owner(g, child, path);
+                }
+                items.insert(name.clone(), child);
+            }
+            return g.product(input, items, false);
+        }
+    };
     let Some(layout) = &owner.layout else {
         return;
     };
@@ -136,16 +156,17 @@ impl Source<'_, '_> {
             {
                 annotate_value(self.d, g, input, ty, true)?;
             } else if let Some(owner) = owners
-                .get_or_init(|| self.capture_heads().unwrap_or_default())
-                .get(&value)
+                .get_or_init(|| self.probe_owners())
+                .as_deref()
+                .and_then(|probe| probe.capture_owner(value))
             {
-                capture_owner(g, input, owner);
+                capture_owner(g, input, &owner);
             }
         }
         Some(())
     }
 
-    fn capture_heads(&mut self) -> Option<HashMap<Id, Head>> {
+    fn probe_owners(&mut self) -> Option<Box<Graph>> {
         // Only successful owner evidence crosses this boundary
         // (RoleAtUse.declared_fields). Keep plans, failures and
         // provisional choices private until the outer solve.
@@ -162,7 +183,7 @@ impl Source<'_, '_> {
             self.dots.clone(),
             &mut schedule,
         )?
-        .then(|| probe.capture_heads())
+        .then(|| Box::new(probe))
     }
 
     // Lambda lift lexical values into inputs of the same scheme used

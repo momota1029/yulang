@@ -1907,6 +1907,7 @@ mod casts;
 #[cfg(test)]
 mod certificate;
 mod closures;
+pub(super) use closures::CaptureOwner;
 mod columns;
 mod computation;
 mod divisions;
