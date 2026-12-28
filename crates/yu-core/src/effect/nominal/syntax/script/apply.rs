@@ -131,7 +131,14 @@ impl Driver<'_> {
             }
             if optional {
                 let (_, first) = args.next().ok_or_else(|| unsupported(tail))?;
-                let deferred = callee.computation(1).is_some() || callee.param(1).is_none();
+                let deferred = match callee.param(1) {
+                    Some(next) => next.computation.is_some(),
+                    None => !callee.definition().is_some_and(|(def, start)| {
+                        def.inferred
+                            .get()
+                            .is_some_and(|s| s.non_callable_result(start + 1))
+                    }),
+                };
                 let record = if plan == Some(true) {
                     Some(false)
                 } else {

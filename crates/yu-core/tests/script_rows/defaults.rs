@@ -118,6 +118,34 @@ e()"
 }
 
 #[test]
+fn an_optional_record_can_arrive_through_an_unresolved_call() {
+    let src = "use std::list::*
+my hide(p):{data?:list int}=p
+my wrap(b:bool,p,q)=if b: hide(p) else: q
+my read(p)=case p:
+    {data} -> data[0]
+    _ -> 0
+my get n p=(n, read p)
+my load=get 5
+(read(wrap(true,{},{})),load(wrap(true,{data:[41,42],},{})))";
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 64).unwrap(),
+        ["(0, (5, 41))"]
+    );
+}
+
+#[test]
+fn an_omitted_record_can_return_a_handler_before_the_first_positional() {
+    let src = format!(
+        "{ASK}my stop(x: [ask] _) = catch x: ask::get(), k -> 1
+my relay g = g
+my accept {{x=3}} = relay stop
+outer (accept(ask::get()))"
+    );
+    assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["1"]);
+}
+
+#[test]
 fn a_later_name_shifts_the_first_computation_before_evaluation() {
     let src = &format!(
         "{ASK}my stop(x: [ask] _) = catch x: ask::get(), k -> 1

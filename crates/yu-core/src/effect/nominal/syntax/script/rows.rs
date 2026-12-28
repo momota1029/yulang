@@ -858,15 +858,34 @@ impl Scheme {
         }
     }
 
-    pub(super) fn optional_at(&self, index: usize) -> bool {
+    fn after_inputs(&self, count: usize) -> Option<&Ty> {
         let mut current = &self.ty;
-        for _ in 0..index {
+        for _ in 0..count {
             let Ty::Arrow(_, _, rest) = current else {
-                return false;
+                return None;
             };
             current = rest;
         }
-        matches!(current,Ty::Arrow(input,_,_) if matches!(&**input,Ty::Product(_,layout) if layout.auto))
+        Some(current)
+    }
+
+    // §3.3, §5.5. A concrete non-arrow result cannot accept a
+    // shifted positional argument as a computation. An open output
+    // alone can still become a returned handler.
+    pub(super) fn non_callable_result(&self, arity: usize) -> bool {
+        fn known(ty: &Ty) -> bool {
+            match ty {
+                Ty::Output(_, b) => *b != Bound::NEVER,
+                Ty::Union(parts) => parts.iter().all(known),
+                Ty::Product(..) | Ty::List(..) | Ty::Enum(..) | Ty::Packed(_) => true,
+                Ty::Top | Ty::Input(..) | Ty::Arrow(..) => false,
+            }
+        }
+        self.after_inputs(arity).is_some_and(known)
+    }
+
+    pub(super) fn optional_at(&self, index: usize) -> bool {
+        matches!(self.after_inputs(index), Some(Ty::Arrow(input,_,_)) if matches!(&**input,Ty::Product(_,layout) if layout.auto))
     }
 
     // A recursive specialization has one dictionary per solved demand.
