@@ -239,10 +239,18 @@ impl Structure {
         }
         let stem = environment(title);
         let mut name = stem.to_owned();
-        let mut n = 1;
+        let mut n = 0;
         while self.statements.iter().any(|s| s.name == name) {
             n += 1;
-            name = format!("{stem}{n}");
+            // The environment can also occur in a control word such as
+            // \thetheoremA. A digit there would terminate the command.
+            name.truncate(stem.len());
+            let mut i = n;
+            while i > 0 {
+                i -= 1;
+                name.insert(stem.len(), char::from(b'A' + (i % 26) as u8));
+                i /= 26;
+            }
         }
         self.statements.push(Statement {
             family: family.into(),
@@ -322,18 +330,7 @@ impl Structure {
             write!(out, "[{}]", options.join(",")).unwrap();
         }
         out.push_str("{cleveref}\n");
-        let statements = self.ordered();
-        for (key, (one, many)) in &names.entries {
-            let env = match key.as_str() {
-                kind @ ("chapter" | "section" | "subsection" | "subsubsection" | "equation"
-                | "figure" | "table" | "part") => kind,
-                _ => {
-                    let Some(owner) = statements.iter().find(|s| counter(&s.family) == key) else {
-                        continue;
-                    };
-                    &owner.name
-                }
-            };
+        let mut declare = |env: &str, one: &str, many: &str| -> Result<(), String> {
             writeln!(
                 out,
                 r"\crefname{{{env}}}{{{}}}{{{}}}",
@@ -348,6 +345,41 @@ impl Structure {
                 escape(&capital(many))?
             )
             .unwrap();
+            Ok(())
+        };
+        for (key, (one, many)) in &names.entries {
+            if matches!(
+                key.as_str(),
+                "chapter"
+                    | "section"
+                    | "subsection"
+                    | "subsubsection"
+                    | "equation"
+                    | "figure"
+                    | "table"
+                    | "part"
+            ) {
+                declare(key, one, many)?;
+            }
+        }
+        let mut owners = std::collections::BTreeSet::new();
+        for s in self.ordered() {
+            if s.family.starts_with("texstar-") || !owners.insert(&s.family) {
+                continue;
+            }
+            let key = counter(&s.family);
+            if let Some((one, many)) = names.entries.get(key) {
+                declare(&s.name, one, many)?;
+            } else if !key.is_empty() && s.name != environment(&s.title) {
+                // Theorem A and Theorem 1.1 can have different counters
+                // but the same caption. cleveref has no defaults for a
+                // renamed environment. Match the PDF writer's names.
+                declare(
+                    &s.name,
+                    &names.prefix(false, &s.family, false),
+                    &names.prefix(false, &s.family, true),
+                )?;
+            }
         }
         Ok(())
     }
@@ -403,6 +435,48 @@ impl Structure {
         }
         Ok(())
     }
+}
+
+#[test]
+fn cleveref_names_belong_to_the_counter_even_with_duplicate_captions() {
+    use super::super::scene::references::names::Names;
+    let mut manuscript = Structure::default();
+    let spans = super::parse(concat!(
+        "theorem-start 1 texalpha-introthm\nintro\n|Theorem\n",
+        "theorem-start 1 texsec-theorem\nsub\n|Lemma\n",
+        "theorem-start 1 texsec-theorem\nbody\n|Theorem\n",
+        "theorem-start 1 texalpha-appendix\napp\n|Theorem\n"
+    ))
+    .unwrap();
+    let mut register = |i: usize| manuscript.environment(&spans[i], "plain", false).unwrap();
+    let intro = register(0);
+    let lemma = register(1);
+    let body = register(2);
+    let appendix = register(3);
+    let mut names = Names::default();
+    names
+        .read("ref-name introthm\tmain result\tmain results")
+        .unwrap();
+    names.read("ref-name appendix\t付録定理\t付録定理").unwrap();
+    let mut tex = String::new();
+    manuscript.cleveref(&mut tex, &names).unwrap();
+    manuscript.declare(&mut tex, Class::Article).unwrap();
+    assert_ne!(intro, body);
+    assert!(tex.contains(&format!(r"\newtheorem{{{lemma}}}[{body}]{{Lemma}}")));
+    assert!(tex.contains(&format!(
+        r"\Crefname{{{intro}}}{{Main result}}{{Main results}}"
+    )));
+    assert!(
+        tex.contains(&format!(r"\crefname{{{body}}}{{theorem}}{{theorems}}")),
+        "{tex}"
+    );
+    assert!(tex.contains(&format!(r"\Crefname{{{body}}}{{Theorem}}{{Theorems}}")));
+    assert_eq!(tex.matches(r"\crefname{").count(), 3);
+    assert!(tex.contains(&format!(r"\crefname{{{appendix}}}{{付録定理}}{{付録定理}}")));
+    assert!(appendix.bytes().all(|b| b.is_ascii_alphabetic()));
+    assert!(tex.contains(&format!(
+        r"\renewcommand{{\the{appendix}}}{{\Alph{{{appendix}}}}}"
+    )));
 }
 
 pub(super) fn front_text(spans: &mut &[Span], index: &mut Index) -> Tex {

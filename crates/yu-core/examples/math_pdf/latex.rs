@@ -891,6 +891,11 @@ fn japanese_letter(c: char) -> bool {
 }
 
 fn push_inline(out: &mut String, s: &Span, next: &[Span], part: &str, index: &Index) {
+    // amsthm defers its heading to the first text run. A forced break
+    // before that run needs a line, including directly after a label.
+    if s.kind == "line-break" && (out.is_empty() || out.ends_with('\n')) {
+        out.push_str(r"\leavevmode");
+    }
     // Hyperref wraps a number in link nodes. XeCJK cannot see the
     // script change at either end. Restore pTeX's inter-script glue
     // at Japanese letters only. Keep punctuation and explicit spaces.
@@ -2465,6 +2470,20 @@ mod tests {
         }
         assert!(export(&data.replace("|-1", "|2}")).is_err());
         assert!(export(&data.replace("Notes & examples", "  ")).is_err());
+    }
+
+    #[test]
+    fn a_break_immediately_after_a_theorem_title_starts_a_line() {
+        let data = concat!(
+            "theorem-start 1 texsec-proposition\np\n|Proposition\n",
+            "theorem-info 1 plain\n\n|Long title\nparagraph 1 \n\n|\n",
+            "line-break 1 \n\n|\ntext 1 \n\n|Suppose\n",
+            "theorem-end 1 \n\n|\n"
+        );
+        let doc = export(data).unwrap();
+        assert!(doc.contains(r"\begin{proposition}[Long title]"), "{doc}");
+        assert!(doc.contains("\\leavevmode\\newline\n"), "{doc}");
+        assert_eq!(doc.matches(r"\leavevmode").count(), 1, "{doc}");
     }
 
     #[test]

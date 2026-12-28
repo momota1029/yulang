@@ -62,7 +62,7 @@ impl Names {
         Ok(())
     }
 
-    fn prefix(&self, upper: bool, family: &str, plural: bool) -> String {
+    pub(crate) fn prefix(&self, upper: bool, family: &str, plural: bool) -> String {
         let key = counter(family);
         let mut noun = if let Some((one, many)) = self.entries.get(key) {
             if plural { many } else { one }.to_owned()
