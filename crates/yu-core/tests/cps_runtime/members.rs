@@ -622,6 +622,17 @@ say: inc 5"##,
 }
 
 #[test]
+fn shared_numeric_floors_survive_delayed_recursive_operands() {
+    check(
+        r#"our f n i =
+    if i < 1: (n/0,n/2.0,n) else: f n (i-1)
+say: f (3/2) 2
+say: f 1 1"#,
+        "(inf, 0.75, 3/2)\n(inf, 0.5, 1)\n",
+    );
+}
+
+#[test]
 fn a_width_slot_is_local_to_the_application() {
     check(
         r##"my inc x=x+1

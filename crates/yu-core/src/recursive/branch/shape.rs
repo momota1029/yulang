@@ -220,6 +220,7 @@ impl Flow {
             | Expr::Literal(_)
             | Expr::Action(_)
             | Expr::Binary(..)
+            | Expr::Numeric(..)
             | Expr::Index(..)
             | Expr::CapturedIndex(..)
             | Expr::Format(..)

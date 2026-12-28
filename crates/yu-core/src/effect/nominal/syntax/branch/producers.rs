@@ -182,6 +182,7 @@ impl Build<'_> {
                 Expr::Select(rows, Box::new(self.scalar(fallback, site)?))
             }
             Draft::Binary(op, a, b) => Expr::Binary(*op, recur(a)?, recur(b)?),
+            Draft::Numeric(op, min, a, b) => Expr::Numeric(*op, *min, recur(a)?, recur(b)?),
             Draft::Make(layout, tag, arg) => Expr::Make(
                 layout.clone(),
                 *tag,

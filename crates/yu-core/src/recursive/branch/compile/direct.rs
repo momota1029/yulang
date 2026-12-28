@@ -121,13 +121,8 @@ impl Module {
                 code.push(I::Capture(i - 1));
                 self.results[i]
             }
-            Expr::Binary(op, a, b) => {
-                let left = self.emit(*a, code)?;
-                let right = self.emit(*b, code)?;
-                let result = self.binary(op, left, right, code.len())?;
-                code.push(I::Op(op));
-                result
-            }
+            Expr::Binary(op, a, b) => self.binary(op, None, *a, *b, code)?,
+            Expr::Numeric(op, minimum, a, b) => self.binary(op, Some(minimum), *a, *b, code)?,
             Expr::Branch(test, yes, no) => {
                 let mut result = Bound::Fixed(Union::NEVER);
                 let skip = self.arm(*test, *yes, &mut result, code)?;
@@ -218,11 +213,23 @@ impl Module {
         Ok(())
     }
 
-    fn binary(&mut self, op: Op, left: Bound, right: Bound, pc: usize) -> Result<Bound, Error> {
+    fn binary(
+        &mut self,
+        op: Op,
+        minimum: Option<Base>,
+        a: Expr,
+        b: Expr,
+        code: &mut Vec<I>,
+    ) -> Result<Bound, Error> {
+        let left = self.emit(a, code)?;
+        let right = self.emit(b, code)?;
+        let pc = code.len();
+        code.push(I::Op(op));
         let (input, output) = op.types();
         let domain = Union::atom(input).downward();
-        if self.widen && input == Base::Int {
+        if minimum.is_some() || (self.widen && input == Base::Int) {
             if let (Bound::Fixed(a), Bound::Fixed(b)) = (left, right)
+                && minimum.is_none()
                 && a.join(b).subset(domain)
             {
                 return Ok(Bound::Fixed(Union::atom(output)));
@@ -232,13 +239,7 @@ impl Module {
             let result = self.graph.fresh(Union::NEVER);
             self.pending.push((
                 self.results.len(),
-                Precision {
-                    left,
-                    right,
-                    result,
-                    pc,
-                    op,
-                },
+                Precision::new(op, minimum.unwrap_or(Base::Int), left, right, result, pc)?,
             ));
             return Ok(Bound::Cell(result));
         }

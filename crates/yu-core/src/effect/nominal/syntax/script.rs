@@ -1710,7 +1710,7 @@ enum TreeFamily {
 
 #[derive(Clone)]
 struct ArithmeticEvidence {
-    selected: Option<Base>,
+    selected: Option<rows::arithmetic::Choice>,
     origin: Node,
 }
 

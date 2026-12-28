@@ -440,7 +440,7 @@ fn calls(f: &mut Function, mut input: Option<Union>, mut visit: impl FnMut(&mut 
                 visit(i);
                 stack.push(x);
             }
-            Expr::Binary(_, a, b) => {
+            Expr::Binary(_, a, b) | Expr::Numeric(_, _, a, b) => {
                 stack.push(a);
                 stack.push(b);
             }

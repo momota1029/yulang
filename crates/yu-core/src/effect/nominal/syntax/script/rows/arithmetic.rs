@@ -8,9 +8,15 @@ pub(in super::super) enum Site {
     Call(u32, usize),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in super::super) struct Choice {
+    pub(in super::super) target: Base,
+    pub(in super::super) direct: bool,
+}
+
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(in super::super) struct Selection {
-    pub(in super::super) operations: HashMap<u32, Base>,
+    pub(in super::super) operations: HashMap<u32, Choice>,
     pub(in super::super) calls: HashMap<u32, Rc<Selection>>,
     parameters: HashMap<usize, Base>,
     pub(in super::super) received: Option<Received>,
@@ -49,6 +55,7 @@ impl Scheme {
                 actual.insert(id, Bound::scalar(base));
             }
         });
+        let mut outputs = std::collections::HashSet::new();
         for (slot, demand) in self.arithmetic.iter().enumerate() {
             let incoming = local
                 .numeric
@@ -62,7 +69,11 @@ impl Scheme {
                 .copied()
                 .chain(incoming.map(Bound::scalar))
                 .fold(demand.lower, Bound::join);
+            // An earlier Div.out is a dictionary bound. It is not a
+            // direct witness for an operand still waiting on a cycle.
+            let direct = !demand.inputs.iter().any(|i| outputs.contains(i));
             if let Some((out, _)) = demand.output {
+                outputs.insert(out);
                 actual.insert(out, bound.join(Bound::scalar(Base::Rat)));
             }
             if (demand.sites.len() > 1 || incoming.is_some())
@@ -72,7 +83,7 @@ impl Scheme {
                 for &site in &demand.sites {
                     match site {
                         Site::Operation(pos) => {
-                            plan.operations.insert(pos, w);
+                            plan.operations.insert(pos, Choice { target: w, direct });
                         }
                         Site::Call(pos, idx) => {
                             Rc::make_mut(plan.calls.entry(pos).or_default())

@@ -156,6 +156,7 @@ impl Expr {
             Self::Literal(x) => matches!(x, Value::Rat(_) | Value::Float(_) | Value::Text(_)),
             Self::Read(_) | Self::Capture(_) => false,
             Self::Action(a) => a.result.widening().is_some() || a.result.contains(Base::Str),
+            Self::Numeric(..) => true,
             Self::Binary(op, x, y) => {
                 matches!(
                     op,
