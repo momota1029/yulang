@@ -74,8 +74,9 @@ impl NameArgument {
     }
 
     pub(super) fn evaluate(&self, d: &mut Driver<'_>, env: &mut Env) -> Check<Data> {
-        let value = d.apply(env, std::slice::from_ref(&self.name), &self.chain)?;
-        Ok(d.at_representation(env, &self.chain, value).protected(env))
+        let mut value = d.apply(env, std::slice::from_ref(&self.name), &self.chain)?;
+        d.apply_representation(env, &self.chain, &mut value);
+        Ok(value.protected(env))
     }
 }
 
@@ -154,7 +155,8 @@ impl Driver<'_> {
         if let Some(capture) = &mut self.cps {
             capture.expression(n, &value);
         }
-        Ok(self.at_representation(env, n, value))
+        self.apply_representation(env, n, &mut value);
+        Ok(value)
     }
 
     // Calls and pattern bindings already own a private scope. Let an
@@ -165,8 +167,9 @@ impl Driver<'_> {
             || (n.kind() == K::BracedStatementBlockExpression && !product::record_literal(n))
         {
             let representations = local.representations.clone();
-            let value = self.block(local, n)?;
-            return Ok(self.represented_value(representations.as_deref(), n, value));
+            let mut value = self.block(local, n)?;
+            self.apply_scoped_representation(representations.as_deref(), n, &mut value);
+            return Ok(value);
         }
         self.expr(&mut local, n)
     }
@@ -1154,8 +1157,8 @@ impl Driver<'_> {
                 .ok_or_else(|| self.lib.escapes.unhandled(&mark, first))?;
             return self.return_to(id, &mark, Data::unit(), first);
         }
-        let value = self.emit_name(env, first)?;
-        let value = self.at_representation(env, first, value);
+        let mut value = self.emit_name(env, first)?;
+        self.apply_representation(env, first, &mut value);
         self.constructor_payload(env, value, &mut &[][..], site)
     }
 
@@ -1282,7 +1285,7 @@ impl Driver<'_> {
         receivers: &mut Vec<effects::Receiver>,
         rest: &mut &[Node],
     ) -> Check<Data> {
-        v = self.at_representation(env, t, v);
+        self.apply_representation(env, t, &mut v);
         let receiver = if receivers.last().is_some_and(|r| r.tail == rest.len()) {
             receivers.pop()
         } else {
