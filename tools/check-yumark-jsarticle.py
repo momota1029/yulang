@@ -226,6 +226,30 @@ $$ y=z $$
         raise ValueError((height, a, b))
 
 
+def check_arrays(root, tool, inline):
+    # jsclasses keeps its 16pt text pitch inside inline math, but uses
+    # 12pt in everydisplay. The same array has different row heights.
+    tex = TEX.replace("@", "0").replace(
+        r"\begin{document}", r"\usepackage{amsmath}\begin{document}\pagestyle{empty}")
+    yu = YU.replace("@", "0").replace("width=83,", 'width=83, folio="none",')
+    original, manuscript = [], []
+    for example, formula in [
+        (r"\begin{array}{c|c}1&2\\\hline 3&4\\5&6\\7&8\end{array}",
+         'array("c|c"; 1 & 2; hline; 3 & 4; 5 & 6; 7 & 8)'),
+        (r"\begin{aligned}a&=1\\b&=2\\c&=3\end{aligned}",
+         "aligned(a & = 1; b & = 2; c & = 3)"),
+        (r"\begin{matrix}1&2\\3&4\\5&6\end{matrix}", "matrix(1,2;3,4;5,6)"),
+    ]:
+        if inline:
+            original.append("結果は$" + example + "$と表せる。")
+            manuscript.append("結果は$ " + formula + " $と表せる。")
+        else:
+            original.append("次を計算する。\n\\[" + example + "\\]\nこれでよい。")
+            manuscript.append("次を計算する。\n\n$$ " + formula + " $$\n\nこれでよい。")
+    typeset(root, tool, yu.replace("BODY", "\n\n".join(manuscript)),
+            tex.replace("BODY", "\n\n".join(original)))
+
+
 def main():
     tool = shutil.which(os.environ.get("YULANG", "yulang"))
     if not tool:
@@ -247,7 +271,10 @@ def main():
     for height, first in [(54, 7), (59, 8), (62, 8)]:
         with TemporaryDirectory() as folder:
             check_display_page(Path(folder), str(Path(tool).resolve()), height, first)
-    print("jsarticle mixed lines, page breaks, theorem lists and adjacent displays OK")
+    for inline in (False, True):
+        with TemporaryDirectory() as folder:
+            check_arrays(Path(folder), str(Path(tool).resolve()), inline)
+    print("jsarticle mixed lines, page breaks, theorem lists, displays and arrays OK")
 
 
 if __name__ == "__main__":

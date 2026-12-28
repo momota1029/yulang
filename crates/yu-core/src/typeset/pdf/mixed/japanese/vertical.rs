@@ -1383,6 +1383,10 @@ impl PageStyle {
                                     // The primary entries use one jsc@mpt, the
                                     // dotted lines use a fifth of that amount.
                                     (if line.primary { 0.1 * em } else { 0.02 * em }, 0.)
+                                } else if a == Display && ps[r.paragraph].composition.ams_row {
+                                    // Inter-row jot in one align is fixed. Only the outer
+                                    // display skips can stretch or shrink with the page.
+                                    (0., 0.)
                                 } else if a == Display || b == Display {
                                     // A second consecutive display starts
                                     // with a short skip. Keep its stretch as

@@ -149,7 +149,7 @@ my data = if web or builtin::length args < 2: [] else: case args:
             else: values
     _ -> []
 // Resolve offsets once, independent of how many formulas use the same face.
-struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,tex:bool,alphabet:str}
+struct metrics {slot:int,offset:int,body:int,roman:int,pt:int,design:int,tex:bool,alphabet:str,inline_js:bool}
 my offsets(i: int) = {
     if i == builtin::length data: []
     else:
@@ -161,7 +161,7 @@ my offsets(i: int) = {
 my starts = offsets 0
 my measured_face(slot: int, body: int, roman: int, pt: int, design: int, tex: bool, alphabet: str) = {
     if slot < 0 or not (slot < builtin::length starts): builtin::abort "unknown math font"
-    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,tex:tex,alphabet:alphabet}
+    metrics {slot:slot,offset:starts[slot],body:body,roman:roman,pt:pt,design:design,tex:tex,alphabet:alphabet,inline_js:false}
 }
 my math_face(slot: int, body: int, roman: int, pt: int, tex: bool) = measured_face slot body roman pt pt tex ""
 my face slot = math_face slot 0 0 standard.size false
@@ -1073,7 +1073,7 @@ my array_box(f: metrics, cells: list int, base: int, cols: int, rows: int, mark:
     my width = $x
     my $id = -1
     my $y = 0
-    my pitch = if f.tex and f.alphabet == "": 1600 else: 1200
+    my pitch = if f.inline_js: 1600 else: 1200
     for i in 0..<(rows+1):
         my top = $y
         my rule = settings[3*i+2]
@@ -1133,6 +1133,13 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
         &widths = $widths + [$width]
     my widths = $widths
     my $out = empty
+    // amsmath's aligned uses a strut lowered by half the line-skip
+    // limit. Its baseline distance includes jot even for tall rows.
+    my js_align = aligned and f.tex and f.alphabet == ""
+    my pitch = if f.inline_js: 1600 else: 1200
+    my strut = if flush_left: scaled pitch 1200 else: pitch
+    my h = scaled strut 700 - (if js_align: 150 else: 0)
+    my d = scaled strut 300 + (if js_align: 50 else: 0)
     for i in 0..<rows:
         my $line = empty
         my $x = 0
@@ -1156,9 +1163,6 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
         // amsmath's matrix uses an array strut. The cases environment
         // stretches it by 1.2 and leaves its columns flush left.
         my raw = $line
-        my strut = if aligned and f.tex and f.alphabet == "": 1600 else if flush_left: 1440 else: 1200
-        my h = scaled strut 700
-        my d = scaled strut 300
         my row = if f.tex and not compact:
             box {id:raw.id,width:raw.width,up:maximum raw.up (scaled size h),down:maximum raw.down (scaled size d),slot:(-1)}
         else: raw
@@ -1173,6 +1177,7 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
                 (scaled script p,scaled script g)
             else: (metric(f,script,top) + metric(f,script,top+1),metric(f,script,top+2))
             maximum pitch: above.down + gap + row.up
+        else if js_align: maximum (scaled size (pitch+300)) (above.down + scaled size 400 + row.up)
         else if aligned: above.down + physical(f,3000) + row.up
         else: above.down + (if f.tex: 0 else: scaled size 400) + row.up
         &out = if i == 0: row else:
@@ -2203,7 +2208,10 @@ my bind_references(source: str, refs: list str) =
 my compose_math(a: [math_job] _, refs: list str) = catch a:
     math_job::shape (slot,offset,body,roman,pt,level,raw,wrap,height,tex,design,alphabet), k ->
         my source = bind_references raw refs
-        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,tex:tex,alphabet:alphabet}
+        // jsclasses switches to narrow baselines in everydisplay.
+        // Preserve the outer context when an array changes its cell style.
+        my inline_js = tex and alphabet == "" and not (level == 0)
+        my f = metrics {slot:slot,offset:offset,body:body,roman:roman,pt:pt,design:design,tex:tex,alphabet:alphabet,inline_js:inline_js}
         my mode = if tex: if wrap: 3 else: 2 else: if wrap: 1 else: 0
         my first = drawing::cursor()
         my key = ([first.show,slot.show,offset.show,body.show,roman.show,pt.show,level.show,height.show,mode.show,design.show,alphabet.len.show,alphabet,source]).join " "
