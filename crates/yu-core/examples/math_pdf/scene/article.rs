@@ -352,7 +352,7 @@ impl<'a> Article<'a> {
         });
         let size = Some(self.notes_size());
         match self.role {
-            "date" => p.styled_text("Date: ", italic, size),
+            "date" => p.article_date_label(italic, upright, size),
             "email" => p.styled_text("Email address: ", italic, size),
             "keywords" => {
                 p.styled_text("Key words and phrases.", italic, size);

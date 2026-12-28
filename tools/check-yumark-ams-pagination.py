@@ -480,7 +480,8 @@ def proof_marks(root, file):
 
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
           inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
-          multiline=False, quoted=False, authors=False, spacing=None, lmodern=False):
+          multiline=False, quoted=False, authors=False, spacing=None, lmodern=False,
+          no_abstract=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -488,6 +489,15 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         tex = tex.replace("10pt", f"{optical}pt")
         yu = yu.replace("std::mark::ams::*", "std::mark::ams::article::*").replace(
             "write_article manuscript::get()", f"amsart(size={optical}, manuscript::get())")
+    if no_abstract:
+        # The title's last trivlist contributes flexible glue only when
+        # the article has no abstract. A second heading splits that glue.
+        start = tex.index(r"\begin{abstract}")
+        tex = tex[:start] + tex[tex.index(r"\maketitle"):]
+        yu = yu[:yu.index(r"\abstract:")] + "\n" + yu[yu.index("# Introduction"):]
+        if rich:
+            tex = tex.replace(r"\author{Temi Narita}", r"\date{10 October 2026.}")
+            yu = yu.replace(r"\author: Temi Narita", r"\date: 10 October 2026.")
     if operators:
         yu = "use std::mark::ams::math::{*, align}\n" + yu
     if inline:
@@ -567,6 +577,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             expected = 480
         if literals:
             expected = 270
+        if no_abstract:
+            expected = 3500
         if multiline or quoted or authors or spacing:
             expected = 990 if spacing else 475 if quoted else 250 if authors else 100
             run(root, yulang, "article.yu", "-o", "returned.tex")
@@ -648,6 +660,9 @@ if __name__ == "__main__":
                 check(Path(tmp), Path(path).resolve(), 0, authors=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 173, sections=True, optical=size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 100, sections=True, optical=size,
+                      no_abstract=True, rich=size in (9, 11))
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 3, operators=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:

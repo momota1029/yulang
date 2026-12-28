@@ -9,9 +9,10 @@ use super::super::{ArticleSkip, NonZeroU32, Paragraph, Row, tex_pitch};
 // \@maketitle resets the depth after that vtop and leaves 34pt to the
 // body baseline, in addition to any section or paragraph skip. Reserve
 // these distances once, separately from the flexible class skips.
-fn front_matter(row: &mut Row, p: &Paragraph, prev: &Paragraph, depth: u64, lead: u64) {
+fn front_matter(row: &mut Row, p: &Paragraph, prev: &Paragraph, depth: u64, lead: u64) -> u64 {
     let topsep = |pitch: u64| (7 * pitch + 20) / 40;
     let notes = |p: &Paragraph| p.line_pitch.map_or(lead, |v| u64::from(v.get()));
+    let mut stretch = 0;
     let advance = match p.article_skip {
         ArticleSkip::Author => tex_pitch(30_000),
         ArticleSkip::Abstract => tex_pitch(20_000) + topsep(notes(p)) + row.up,
@@ -19,14 +20,19 @@ fn front_matter(row: &mut Row, p: &Paragraph, prev: &Paragraph, depth: u64, lead
             tex_pitch(34_000) + topsep(notes(prev)) + depth
         }
         _ if prev.article_title || prev.article_skip == ArticleSkip::Author => {
+            // Without an abstract, the last trivlist leaves its stretchable
+            // half-medskip in the page. With one, \@maketitle removes that
+            // skip and the abstract's own topsep is boxed inside its vtop.
+            stretch = topsep(lead);
             tex_pitch(34_000) + topsep(lead)
         }
-        _ => return,
+        _ => return 0,
     };
     let pitch = row.pitch.map_or(lead, |v| u64::from(v.get()));
     if advance > pitch {
         row.pitch = NonZeroU32::new(u32::try_from(advance).unwrap_or(u32::MAX));
     }
+    stretch
 }
 
 #[derive(Default, Clone, Copy)]
@@ -156,7 +162,7 @@ impl Skips {
                 && i != row.paragraph
                 && row.table.is_none()
             {
-                front_matter(row, p, &paragraphs[i], depth, lead);
+                sum.plus += front_matter(row, p, &paragraphs[i], depth, lead);
             }
             sums.push(sum);
             previous = Some(row.paragraph);

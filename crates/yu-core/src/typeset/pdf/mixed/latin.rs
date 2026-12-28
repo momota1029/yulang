@@ -295,10 +295,11 @@ pub(super) fn space(p: &Paragraph, slot: usize, before: &str) -> Option<[f64; 3]
     let [stretch, shrink, extra] = spaces[face - 2].map(|n| f64::from(n) / EM);
     // thebibliography resets the period's sfcode to 1000. Author
     // initials and the title do not acquire sentence-ending space.
-    let factor = if p.composition.hanging
-        && before
-            .trim_end_matches([')', ']', '\'', '’', '”'])
-            .ends_with('.')
+    let factor = if p.article_control_space == Some(before.len())
+        || (p.composition.hanging
+            && before
+                .trim_end_matches([')', ']', '\'', '’', '”'])
+                .ends_with('.'))
     {
         1.
     } else {

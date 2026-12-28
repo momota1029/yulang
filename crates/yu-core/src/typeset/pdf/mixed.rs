@@ -246,6 +246,7 @@ pub struct Paragraph {
     /// paragraphs. Its flexibility survives an equal incoming skip.
     pub article_after: ArticleSkip,
     article_head_space: Option<usize>,
+    article_control_space: Option<usize>,
     article_joins: Vec<Range<usize>>,
     // The optional families need not be installed in one fixed order.
     article_designs: [Option<usize>; 3],
@@ -350,6 +351,15 @@ impl Paragraph {
     pub fn article_fonts(&mut self, fonts: SlideFonts, title: bool) {
         self.article_metrics(fonts.italic, title);
         self.article_designs = [fonts.tiny_roman, fonts.footnote_roman, fonts.small_bold];
+    }
+
+    /// amsart prints \textit{Date}: followed by a control space.
+    /// The colon is upright and the space ignores its sentence factor.
+    pub fn article_date_label(&mut self, italic: usize, upright: usize, size: Option<f32>) {
+        self.styled_text("Date", italic, size);
+        self.composition.italic_ends.push(self.text.len());
+        self.article_control_space = Some(self.text.len() + 1);
+        self.styled_text(": ", upright, size);
     }
 
     /// The class supplies these separators. Keep them distinguishable from
