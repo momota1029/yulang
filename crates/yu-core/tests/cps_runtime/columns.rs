@@ -281,3 +281,38 @@ say: (0..<521).fold (0,0) step"#;
         );
     }
 }
+
+#[test]
+fn a_skipped_index_can_select_a_real_or_boolean_payload() {
+    let stats = check(
+        r#"my xs = (0..<523).map: \i -> i*0.25-0.5
+my take a i = if xs[i] < 0.25: a+[xs[i]] else: a
+my flipped a i = if xs[i] > 0.0: a else: a+[xs[i]<0.0]
+my nested a i =
+    if xs[i]<1.0:
+        if xs[i]>0.0: a+[xs[i]*2.0] else: a
+    else: a
+my none a i = if xs[i] < -100.0: a+[xs[i]] else: a
+my prior = [5.5,-1.0]
+say: (0..<523).fold prior take
+say prior
+say: (0..<523).fold [] flipped
+say: (0..<523).fold [] nested
+say: (0..<523).fold [] none"#,
+        "[5.5, -1.0, -0.5, -0.25, 0.0]\n[5.5, -1.0]\n[true, true, false]\n[0.5, 1.0, 1.5]\n[]\n",
+    );
+    assert_eq!(stats.reduced, 4 * 523);
+}
+
+#[test]
+fn choosing_the_payload_does_not_skip_checked_operands_or_expose_dead_reads() {
+    let stats = check(
+        r#"my xs = (0..<523).map: \i -> 0.5*i
+my bounds a i = if i<2: a+[xs[i]] else: a
+my exact a i = if i<2: a+[1.0*(i+9223372036854775807)] else: a
+say: (0..<530).fold [] bounds
+say: (0..<523).fold [] exact"#,
+        "[0.0, 0.5]\n[9223372036854775808.0, 9223372036854775808.0]\n",
+    );
+    assert_eq!(stats.reduced, 0);
+}

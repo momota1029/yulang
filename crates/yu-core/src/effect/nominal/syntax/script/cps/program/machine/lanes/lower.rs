@@ -60,7 +60,8 @@ impl Kernel {
             };
             b.names[pos as usize] = Some(b.push(kind, op)?);
         }
-        b.sequence(&plan.code.ops, 0, plan.code.ops.len())?;
+        let selection = selecting.then(|| [plan.code.outputs[0], plan.code.outputs[1]]);
+        b.sequence(&plan.code.ops, 0, plan.code.ops.len(), selection)?;
         let mut outputs = SmallVec::new();
         for (i, &result) in plan.code.outputs.iter().enumerate() {
             let output = b.get(result)?;
@@ -192,7 +193,13 @@ impl Builder {
         self.push(kind, Expr::Binary(op, x, y))
     }
 
-    fn sequence(&mut self, ops: &[Op], mut pc: usize, end: usize) -> Option<()> {
+    fn sequence(
+        &mut self,
+        ops: &[Op],
+        mut pc: usize,
+        end: usize,
+        selection: Option<[u8; 2]>,
+    ) -> Option<()> {
         while pc < end {
             let (dst, id) = match ops[pc] {
                 Op::Literal(d, bits) => (d, self.push(Kind::Real, Expr::Fixed(bits as i64))?),
@@ -223,7 +230,8 @@ impl Builder {
                     (d, y)
                 }
                 Op::Unless(test, other) => {
-                    pc = self.branch(ops, self.get(test)?, pc + 1, other as usize, end)?;
+                    pc =
+                        self.branch(ops, self.get(test)?, pc + 1, other as usize, end, selection)?;
                     continue;
                 }
                 Op::Call(tail) => {
@@ -252,6 +260,7 @@ impl Builder {
         first: usize,
         other: usize,
         end: usize,
+        selection: Option<[u8; 2]>,
     ) -> Option<usize> {
         if self.kind(test) != Kind::Bit || other < first + 2 || other >= end {
             return None;
@@ -279,29 +288,55 @@ impl Builder {
         if joins.is_empty() {
             return None;
         }
+        // Only trace the final (payload, mask) through copies at the
+        // end of an arm. An intermediate pair could have other users.
+        // Copies were collected in reverse order.
+        let (left, right) = match joins.as_slice() {
+            &[(mask, p, q), (value, a, b)] if after == end && selection == Some([value, mask]) => {
+                (Some([a, p]), Some([b, q]))
+            }
+            _ => (None, None),
+        };
         match (&ops[first..yes], &ops[other..no]) {
             ([Op::Stop], _) => {
                 self.push(Kind::Bit, Expr::Check(test, false))?;
-                self.sequence(ops, other, no)?;
+                self.sequence(ops, other, no, right)?;
                 for (dst, _, b) in joins {
                     self.names[dst as usize] = Some(self.get(b)?);
                 }
             }
             (_, [Op::Stop]) => {
                 self.push(Kind::Bit, Expr::Check(test, true))?;
-                self.sequence(ops, first, yes)?;
+                self.sequence(ops, first, yes, left)?;
                 for (dst, a, _) in joins {
                     self.names[dst as usize] = Some(self.get(a)?);
                 }
             }
             _ => {
                 let before = self.counts;
-                self.sequence(ops, first, yes)?;
+                self.sequence(ops, first, yes, left)?;
                 let counts = std::mem::replace(&mut self.counts, before);
-                self.sequence(ops, other, no)?;
+                self.sequence(ops, other, no, right)?;
                 // Call markers are emitted only in observation mode.
                 if counts != self.counts {
                     return None;
+                }
+                // MaskedJoin.absent_left / absent_right. A skipped
+                // row carries the item as a placeholder, whose kind
+                // may differ from the selected column. Both arms and
+                // their guards have already been lowered above.
+                if let (Some([a, p]), Some([b, q])) = (left, right) {
+                    let absent = |mask| {
+                        self.get(mask).is_some_and(|i| {
+                            let n = &self.nodes[i as usize];
+                            n.kind == Kind::Bit && n.op == Expr::Fixed(0)
+                        })
+                    };
+                    if absent(p) {
+                        joins[1].1 = b;
+                    } else if absent(q) {
+                        joins[1].2 = a;
+                    }
                 }
                 for (dst, left, right) in joins {
                     let (a, b) = (self.get(left)?, self.get(right)?);
