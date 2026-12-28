@@ -2882,6 +2882,12 @@ run_cmd do
 #print axioms Yulang.FoldBounds.int_sequence
 #print axioms Yulang.FoldBounds.fixed_iff
 #print axioms Yulang.FoldBounds.fixed_conflict
+#print axioms Yulang.FoldGraph.check_iff
+#print axioms Yulang.FoldGraph.models_iff
+#print axioms Yulang.FoldGraph.unchanged
+#print axioms Yulang.FoldGraph.candidate_iff
+#print axioms Yulang.FoldGraph.interval_iff
+#print axioms Yulang.FoldGraph.least
 #print axioms Yulang.ColumnSum.pack_eq
 #print axioms Yulang.ColumnSum.replace_eq
 #print axioms Yulang.ColumnSum.add_eq
