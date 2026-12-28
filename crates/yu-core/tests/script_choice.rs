@@ -251,6 +251,9 @@ fn list_choice_names_are_checked_without_invoking_the_function() {
         ("[..tail, (y | z)]", "[6,7]"),
         ("[..(y | z)]", "[6,7]"),
         ("[((y | z), _)]", "[(7,0)]"),
+        ("([(y | z)], _)", "([7],0)"),
+        ("(_, ([..(y | z)], _))", "(0,([7],8))"),
+        ("{xs:([(y | z)], _)}", "{xs:([7],0)}"),
     ] {
         let body = format!("pub f x = case x:\n    {arm} -> 1\n    _ -> 9");
         let start = body.find("y | z").unwrap();
@@ -276,14 +279,6 @@ f([1,2])"#;
     let (roots, stdout) = run(source);
     assert_eq!(roots, ["5", "4", "4"]);
     assert_eq!(stdout, "5\n-1\n");
-
-    let nested = "pub f x = case x:\n    ([(y | z)], _) -> 1\n    _ -> 9\nf(([7],0))";
-    let issue = compile(nested).err().unwrap();
-    assert_eq!(
-        issue.cause,
-        Cause::Unsupported(yu_syntax::SyntaxKind::ListPattern)
-    );
-    assert_eq!(&nested[issue.range], "[(y | z)]");
 }
 
 #[test]

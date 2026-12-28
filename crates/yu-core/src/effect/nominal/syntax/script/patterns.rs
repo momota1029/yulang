@@ -657,16 +657,7 @@ impl Driver<'_> {
                     if part.kind() != K::Pattern {
                         return None;
                     }
-                    let mut child = self.ordinary_choice_names(&part, depth, in_tag)?;
-                    // A tuple slot only supports a list projection with a
-                    // well-defined binding interface. Preserve the existing
-                    // diagnostic at the list boundary when that check fails.
-                    if child.issue.is_some()
-                        && let Ok(list) = one(&ungroup(&part), K::ListPattern)
-                    {
-                        child.issue = Some(unsupported(&list));
-                    }
-                    names.include(child, &part);
+                    names.include(self.ordinary_choice_names(&part, depth, in_tag)?, &part);
                 }
             }
             K::RecordPattern => {
