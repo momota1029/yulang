@@ -746,3 +746,22 @@ say: xs.fold 2: \a x -> if x>0: a+x else: a"#,
         "9223372036854776066\n-730\n526\n33932\n",
     );
 }
+
+#[test]
+fn an_incomplete_permutation_replays_the_first_failed_read() {
+    let lib = Prelude::standard().unwrap();
+    for at in [256, 257, 258, 259, 520] {
+        let src = format!(
+            r#"my xs = (0..<521).map: \i -> i
+my ids = (0..<521).map: \i -> if i=={at}: 789 else: std::int::mod(67*i,521)
+say: ids.map: \i -> xs[i]"#
+        );
+        let p = lib.compile_cps_program_at(src.into(), None).unwrap();
+        assert_eq!(
+            p.run(64),
+            Err(RuntimeError::Abort(
+                "index 789 out of bounds for length 521".into()
+            ))
+        );
+    }
+}

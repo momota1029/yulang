@@ -377,6 +377,7 @@ fn gather(data: &mut Vec<i64>, ids: &[i64], read: impl Fn(i64) -> Option<i64>) -
 fn grouped_index_reads_check_every_position_and_remainder() {
     let input = [0, -11, i64::MAX, i64::MIN, 4, 55, 6];
     let read = |i| input.get(usize::try_from(i).ok()?).copied();
+    assert_eq!(gather(&mut Vec::new(), &[0], read), None);
     for len in 0..=32 {
         let mut indices = (0..len).map(|i| (3 * i % 7) as i64).collect::<Vec<_>>();
         let mut data = vec![42];
@@ -394,7 +395,10 @@ fn grouped_index_reads_check_every_position_and_remainder() {
             let initial = indices[at];
             for bad in [-1, 7, i64::MAX, i64::MIN] {
                 indices[at] = bad;
-                assert_eq!(gather(&mut Vec::with_capacity(len), &indices, read), None);
+                let mut out = vec![99];
+                out.reserve_exact(len);
+                assert_eq!(gather(&mut out, &indices, read), None);
+                assert_eq!(out, [99]);
             }
             indices[at] = initial;
         }
