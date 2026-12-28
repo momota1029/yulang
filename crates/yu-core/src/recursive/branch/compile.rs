@@ -13,17 +13,20 @@ use super::{
 // executable entries or specialized call tables are allocated.
 pub(crate) struct Solved {
     bodies: Bodies,
-    signatures: Vec<infer::Profile>,
     public: usize,
 }
 
 enum Bodies {
     Functions {
+        signatures: Vec<infer::Profile>,
         code: Vec<(Vec<I>, usize)>,
         rows: Vec<infer::Function>,
         layouts: super::image::Layouts,
     },
     Scalars {
+        // InitializerMasks.apply_lower. No body uses its dummy
+        // argument and every input is allowed, including at entry 0.
+        returns: Vec<Union>,
         code: Vec<Vec<I>>,
         stops: Vec<usize>,
     },
@@ -34,28 +37,36 @@ impl Solved {
         self,
         cache: Option<(&specialize::Cache, &mut specialize::Cache)>,
     ) -> Result<Program, Diagnostic> {
-        let Self {
-            bodies,
-            mut signatures,
-            public,
-        } = self;
-        let executable = match bodies {
+        let public = self.public;
+        let (executable, signatures) = match self.bodies {
             Bodies::Functions {
                 code,
                 rows,
                 layouts,
-            } => specialize::link(code, rows, &signatures, layouts, public, cache)?,
-            Bodies::Scalars { code, stops } => {
+                mut signatures,
+            } => {
+                let executable = specialize::link(code, rows, &signatures, layouts, public, cache)?;
+                signatures.truncate(public);
+                // Drop the private table before returning the public signatures.
+                if public < signatures.capacity() / 2 {
+                    signatures.shrink_to_fit();
+                }
+                (executable, signatures)
+            }
+            Bodies::Scalars {
+                code,
+                stops,
+                returns,
+            } => {
                 debug_assert!(cache.is_none() && public == 1);
-                specialize::scalars(code, &signatures, stops)?
+                let entry = infer::Profile::Scalar(infer::Signature {
+                    lower: returns[0],
+                    upper: Union::ALL,
+                    forwards: false,
+                });
+                (specialize::scalars(code, &returns, stops)?, vec![entry])
             }
         };
-        signatures.truncate(public);
-        // A script may have one public entry and thousands of private
-        // initializers. Release their storage with the other linking tables.
-        if public < signatures.capacity() / 2 {
-            signatures.shrink_to_fit();
-        }
         Ok(Program {
             executable,
             #[cfg(feature = "syntax")]
@@ -72,13 +83,19 @@ impl Solved {
     // A failure here must still try ordinary specialization: a stop
     // could prune the offending edge.
     pub(super) fn ordered(&self) -> bool {
-        let Bodies::Functions { code, rows, .. } = &self.bodies else {
+        let Bodies::Functions {
+            code,
+            rows,
+            signatures,
+            ..
+        } = &self.bodies
+        else {
             // independent checked every read against its own prefix.
             return true;
         };
         super::image::check_order(code.len(), self.initializers(), |i, ready, todo| {
             let (code, invocations) = &code[i];
-            if i >= self.public && self.signatures[i].apply(Union::atom(Base::Bool)).is_none() {
+            if i >= self.public && signatures[i].apply(Union::atom(Base::Bool)).is_none() {
                 return false;
             }
             todo.extend(rows[i].calls[..*invocations].iter().map(|call| call.target));
@@ -92,12 +109,21 @@ impl Solved {
     }
 
     pub(super) fn initializers(&self) -> usize {
-        self.signatures.len() - self.public
+        let total = match &self.bodies {
+            Bodies::Scalars { returns, .. } => returns.len(),
+            Bodies::Functions { signatures, .. } => signatures.len(),
+        };
+        total - self.public
     }
 
     pub(crate) fn solved_types(&self) -> impl Fn(usize) -> Option<Union> + '_ {
-        let slots = &self.signatures[self.public..];
-        move |i| slots.get(i)?.scalar()?.apply(Union::atom(Base::Bool))
+        move |i| match &self.bodies {
+            Bodies::Scalars { returns, .. } => returns[self.public..].get(i).copied(),
+            Bodies::Functions { signatures, .. } => signatures[self.public..]
+                .get(i)?
+                .scalar()?
+                .apply(Union::atom(Base::Bool)),
+        }
     }
 }
 
@@ -301,8 +327,8 @@ pub(super) fn solve(
             code,
             rows,
             layouts,
+            signatures,
         },
-        signatures,
         public,
     })
 }

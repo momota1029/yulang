@@ -27,7 +27,21 @@ fn compare(cells: Vec<Expr>, links: Links) -> bool {
             #[cfg(feature = "syntax")]
             assert!(solved.ordered());
         }
+        #[cfg(feature = "syntax")]
+        let masks = {
+            assert_eq!(solved.initializers(), cells.len());
+            let read = solved.solved_types();
+            assert_eq!(read(usize::MAX), None);
+            assert_eq!(read(cells.len()), None);
+            (0..cells.len()).map(read).collect::<Vec<_>>()
+        };
         let program = solved.link(None)?;
+        #[cfg(feature = "syntax")]
+        assert!(
+            masks
+                .into_iter()
+                .eq((0..cells.len()).map(program.solved_types()))
+        );
         let signature = program.signature(0);
         let image = program.into_image();
         let bytes = serde_json::to_vec(&image).unwrap();

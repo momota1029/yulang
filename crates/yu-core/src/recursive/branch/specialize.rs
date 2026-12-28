@@ -118,15 +118,15 @@ pub(super) fn link(
 // the usual stop pruning and check each final body before publication.
 pub(super) fn scalars(
     code: Vec<Vec<I>>,
-    signatures: &[Profile],
+    returns: &[Union],
     stops: Vec<usize>,
 ) -> Result<Executable, super::Diagnostic> {
     let mut cuts = super::compact::Cuts::default();
     let mut stops = stops.into_iter().peekable();
-    debug_assert_eq!(code.len(), signatures.len());
+    debug_assert_eq!(code.len(), returns.len());
     let mut bodies = Vec::with_capacity(code.len());
     for (i, code) in code.into_iter().enumerate() {
-        let lower = signatures[i].scalar().unwrap().lower;
+        let lower = returns[i];
         let entries = if i == 0 {
             KINDS
                 .map(|_| Some(Mask::Scalar(lower).entry(Vec::new())))
@@ -152,7 +152,7 @@ pub(super) fn scalars(
     let image = Image {
         bodies: BodyTable::Owned(bodies),
         layouts: Layouts::new(),
-        initializers: signatures.len() - 1,
+        initializers: returns.len() - 1,
     };
     debug_assert!(image.ordered().is_ok());
     Ok(Executable(image))

@@ -3,9 +3,7 @@
 //! ClosedInitializers.heads_cover: scalar and bottom have the same width,
 //! and an unforced arm transfers no tags. No separate head graph is needed.
 use super::super::{Links, Op};
-use super::{
-    Base, Bodies, Diagnostic, Error, Expr, Function, I, Precision, Solved, System, Union, infer,
-};
+use super::{Base, Bodies, Diagnostic, Error, Expr, Function, I, Precision, Solved, System, Union};
 
 pub(super) fn solve(entry: Function, links: Links) -> Result<Solved, Diagnostic> {
     let count = entry.bindings.len() + 1;
@@ -60,27 +58,20 @@ pub(super) fn solve(entry: Function, links: Links) -> Result<Solved, Diagnostic>
         }
     }
     module.graph.solve_module(&module.pending, &mut code)?;
-    let signatures = module
+    let returns = module
         .results
         .into_iter()
-        .map(|result| {
-            let lower = match result {
-                Bound::Fixed(ty) => ty,
-                Bound::Cell(i) => module.graph.lower(i),
-            };
-            infer::Profile::Scalar(infer::Signature {
-                lower,
-                upper: Union::ALL,
-                forwards: false,
-            })
+        .map(|result| match result {
+            Bound::Fixed(ty) => ty,
+            Bound::Cell(i) => module.graph.lower(i),
         })
         .collect();
     Ok(Solved {
         bodies: Bodies::Scalars {
             code,
             stops: module.stops,
+            returns,
         },
-        signatures,
         public: 1,
     })
 }
