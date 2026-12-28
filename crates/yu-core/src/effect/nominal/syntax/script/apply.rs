@@ -487,11 +487,8 @@ impl Driver<'_> {
                 match input {
                     attached::PendingInput::Index => self.index_value(env, value, arg, site, site),
                     attached::PendingInput::Key(method, base) => {
-                        let tag = arg.scalar_tag();
-                        let arg = match arg {
-                            Data::Scalar(_, e) | Data::Inferred(e, _) => tag.recover(base).data(e),
-                            other => other,
-                        };
+                        let mut arg = arg;
+                        arg.recover_representation(|| base);
                         self.call_dictionary(env, value, &identifier(&method)?, arg, &method, site)
                     }
                     attached::PendingInput::Pair(method, None) => Ok(Data::Keyed(

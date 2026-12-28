@@ -1,0 +1,38 @@
+"""Control programs for imports, lexical shadowing and small local environments."""
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+
+
+def emit(name, text):
+    (root / (name + '.yu')).write_text(text + '\n')
+
+
+def calls(name):
+    terms = ', '.join(f'{name} {i}' for i in range(320))
+    return f'my sample () = [{terms}]\nsample ()'
+
+
+def locals7(names):
+    args = ' '.join(str(i) for i in range(7))
+    terms = ', '.join(names[i % 7] for i in range(320))
+    return f"my pick {' '.join(names)} = [{terms}]\npick {args}"
+
+
+emit('flat', 'my inc x = x + 1\n' + calls('inc'))
+emit('linked', 'mod z:\n    pub inc x = x + 1\nuse z::inc\n' + calls('inc'))
+prefix = 'mod z:\n    pub struct pair {x: int}\n'
+emit('mixed', prefix + '    pub inc x = x + 1\nuse z::*\n' + calls('inc'))
+emit('records', prefix + 'use z::pair as box\nmy sample () = [' +
+     ', '.join('box {x: %d}' % i for i in range(320)) + ']\nsample ()')
+emit('many', prefix + ''.join(f'    pub put{i} x = x + {i}\n' for i in range(320)) +
+     'use z::*\nmy sample () = [' + ', '.join(f'put{i} {i}' for i in range(320)) + ']\nsample ()')
+emit('shadow', 'mod z:\n    pub struct box {x: int}\n    pub increment = 1\nuse z::*\nmy total = 0\n' +
+     'my total = total + increment\n' * 320 + 'total')
+emit('idle', 'mod z:\n    pub struct anchor {x: int}\n' +
+     ''.join(f'    pub word{i} = {i}\n' for i in range(1024)) + 'use z::*\nmy answer = 42\nanswer')
+emit('crowded', 'mod z:\n' + ''.join(f'    pub struct cell{i} {{x: int}}\n' for i in range(640)) +
+     '    pub inc x = x + 1\nuse z::*\n' + calls('inc'))
+emit('local7', locals7(list('abcdefg')))
+emit('prefix7', locals7(['prefix' * 8 + str(i) for i in range(7)]))

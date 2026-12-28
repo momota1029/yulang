@@ -54,3 +54,34 @@ fn check_dispatch_traces_registers() {
     }
     std::fs::write(path, out).unwrap();
 }
+
+#[test]
+fn lazy_selection_preserves_scalar_tags_and_payloads() {
+    use super::{Data, Expr};
+    let bases = [Base::Int, Base::Str, Base::Bool, Base::Rat, Base::Float];
+    let selections = || std::iter::once(None).chain(bases.map(Some));
+    let inputs = bases
+        .into_iter()
+        .map(Tag::Exact)
+        .chain(selections().map(Tag::Upper));
+    for input in inputs {
+        for selected in selections() {
+            let mut value = input.data(Expr::Read(37));
+            value.recover_representation(|| {
+                assert!(!matches!(
+                    input.bound(),
+                    Some(Base::Bool | Base::Str | Base::Float)
+                ));
+                selected
+            });
+            assert_eq!(tag(value.scalar_tag()), tag(input.recover(selected)));
+            assert!(matches!(
+                value,
+                Data::Scalar(_, Expr::Read(37)) | Data::Inferred(Expr::Read(37), _)
+            ));
+        }
+    }
+    let mut other = Data::Never(None);
+    other.recover_representation(|| panic!("no scalar payload"));
+    assert!(matches!(other, Data::Never(None)));
+}

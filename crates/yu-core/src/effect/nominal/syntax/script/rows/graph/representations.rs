@@ -415,10 +415,7 @@ impl Scheme {
                     && let Some(b) = plan.cache.base.read(&instance.incoming, *port)
                     && let Some(arg) = local.names.get_mut(name)
                 {
-                    let tag = arg.scalar_tag().recover(Some(b));
-                    if let Data::Scalar(_, e) | Data::Inferred(e, _) = arg {
-                        *arg = tag.data(e.clone());
-                    }
+                    arg.recover_representation(|| Some(b));
                 }
             }
         }
@@ -486,19 +483,10 @@ impl Instance {
 
     // At a binary method the field tail also has a receiver site.
     // Its dictionary key belongs to the argument at application time.
-    pub(in super::super::super) fn method_argument(&self, node: &Node, value: Data) -> Data {
-        let Some(key) = self
-            .shared
-            .as_ref()
-            .and_then(|g| g.argument(&Site::new(node, self.delta)))
-        else {
-            return value;
-        };
-        let tag = value.scalar_tag();
-        match value {
-            Data::Scalar(_, e) | Data::Inferred(e, _) => tag.recover(Some(key)).data(e),
-            other => other,
-        }
+    pub(in super::super::super) fn apply_method_argument(&self, node: &Node, value: &mut Data) {
+        value.recover_representation(|| {
+            self.shared.as_ref()?.argument(&Site::new(node, self.delta))
+        });
     }
 
     fn lookup(&self, node: &Node) -> Option<Option<Base>> {
@@ -546,41 +534,37 @@ impl Driver<'_> {
 
     // A tag is an upper bound. Conversion stays lazy (Data::represented)
     // so a display of the unconverted payload keeps the original value.
-    pub(in super::super::super) fn at_representation(
+    #[inline]
+    pub(in super::super::super) fn apply_representation(
         &self,
         env: &Env,
         node: &Node,
-        value: Data,
-    ) -> Data {
-        self.represented_value(env.representations.as_deref(), node, value)
+        value: &mut Data,
+    ) {
+        self.apply_scoped_representation(env.representations.as_deref(), node, value)
     }
 
-    pub(in super::super::super) fn represented_value(
+    #[inline]
+    pub(in super::super::super) fn apply_scoped_representation(
         &self,
         local: Option<&Instance>,
         node: &Node,
-        value: Data,
-    ) -> Data {
-        if self.decisions.representations.is_empty() && local.is_none() {
-            return value;
-        }
-        let tag = value.scalar_tag();
-        let (Data::Scalar(_, e) | Data::Inferred(e, _)) = value else {
-            return value;
-        };
-        let selected = local
-            .and_then(|p| p.lookup(node))
-            // A direct method's non-widening key can refer to its first
-            // argument, not the receiver at this dot. Only fixed_input
-            // consumes such keys, at the dispatch point.
-            .unwrap_or_else(|| {
-                self.decisions
-                    .representations
-                    .get(node)
-                    .copied()
-                    .filter(|b| matches!(b, Base::Rat | Base::Float))
+        value: &mut Data,
+    ) {
+        if local.is_some() || !self.decisions.representations.is_empty() {
+            value.recover_representation(|| {
+                // A local decision of None still hides the global key.
+                // A direct method's non-widening key can name its first
+                // argument. Only fixed_input consumes it at dispatch.
+                local.and_then(|p| p.lookup(node)).unwrap_or_else(|| {
+                    self.decisions
+                        .representations
+                        .get(node)
+                        .copied()
+                        .filter(|b| matches!(b, Base::Rat | Base::Float))
+                })
             });
-        tag.recover(selected).data(e)
+        }
     }
 }
 

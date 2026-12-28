@@ -1,7 +1,10 @@
 //! Bundled standard modules use the same specialization, call conventions
 //! and projection rules as script definitions. Keep their qualified keys
 //! separate from local names and load each module only on demand.
-use super::super::prelude::Module;
+use super::super::{
+    modules::{NameFilter, NameMap},
+    prelude::Module,
+};
 use super::*;
 use crate::recursive::branch::primitive::{Call, Op as Primitive};
 
@@ -13,10 +16,11 @@ pub(super) struct Modules {
     enum_scopes: HashMap<&'static str, super::super::declarations::Scope>,
     linked_enums: HashMap<Node, super::super::declarations::Scope>,
     console: Option<ConsoleScope>,
+    member_names: NameFilter,
     private: HashMap<&'static str, HashMap<String, Data>>,
     exports: HashMap<&'static str, HashMap<String, Data>>,
-    structures: HashMap<String, (Node, bool)>,
-    local_layouts: HashMap<String, Vec<(Node, String)>>,
+    structures: NameMap<(Node, bool)>,
+    local_layouts: NameMap<Vec<(Node, String)>>,
 }
 
 #[derive(Clone)]
@@ -53,11 +57,13 @@ impl Modules {
         Self {
             exports: self.exports.clone(),
             console: self.console.clone(),
+            member_names: self.member_names.clone(),
             ..Self::default()
         }
     }
 
     pub(super) fn publish(&mut self, path: &'static str, name: String, value: Data) {
+        self.member_names.include(&name);
         self.exports.entry(path).or_default().insert(name, value);
     }
 
@@ -72,6 +78,9 @@ impl Modules {
     }
 
     pub(super) fn import_console(&mut self, console: Node, fmt: Node, globals: &Env) {
+        for name in globals.names.keys() {
+            self.member_names.include(name);
+        }
         self.exports.insert(CONSOLE, globals.names.clone());
         self.console = Some(ConsoleScope {
             sources: [console, fmt],
@@ -101,7 +110,9 @@ impl Modules {
     }
 
     pub(super) fn local(&self, name: &str, site: &Node) -> Option<&Data> {
-        if self.console.is_none() && self.loaded.is_empty() {
+        // No source root can supply a spelling absent from all installed
+        // members. A possible match must still belong to this exact root.
+        if !self.member_names.may_contain(name) {
             return None;
         }
         let root = site.ancestors().last()?;
@@ -129,6 +140,11 @@ impl Modules {
         value: Data,
     ) {
         self.loaded.entry(path).or_insert(module);
+        self.insert_private(path, name, value);
+    }
+
+    fn insert_private(&mut self, path: &'static str, name: String, value: Data) {
+        self.member_names.include(&name);
         self.private.entry(path).or_default().insert(name, value);
     }
 
@@ -542,11 +558,7 @@ impl Driver<'_> {
                 K::BindingStatement => {
                     let (name, value) = self.binding(&mut Env::default(), &item, None)?;
                     if !exports::public(&item) {
-                        self.bundled
-                            .private
-                            .entry(path)
-                            .or_default()
-                            .insert(name, value);
+                        self.bundled.insert_private(path, name, value);
                         continue;
                     }
                     if let Some(ty) = interface.and_then(|ts| ts.functions.get(&name))

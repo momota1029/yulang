@@ -110,8 +110,7 @@ pub(in super::super) struct Facts {
     pub(super) traversals: FxHashMap<String, std::rc::Rc<[String]>>,
     pub(super) layouts:
         std::collections::HashMap<String, std::sync::Arc<super::super::attached::Layout>>,
-    pub(super) shapes:
-        std::collections::HashMap<String, std::rc::Rc<super::super::attached::Shape>>,
+    pub(super) shapes: super::super::Shapes,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]

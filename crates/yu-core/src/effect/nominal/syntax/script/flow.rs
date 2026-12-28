@@ -63,7 +63,7 @@ impl Env {
     pub fn get(&self, name: &str) -> Option<&Data> {
         // A small lexical frame fits in one table group. Bound the scan
         // by capacity, including when a formerly large scope lost entries.
-        let local = if self.names.capacity() <= 3 {
+        let local = if self.names.capacity() <= 7 {
             self.names
                 .iter()
                 .find_map(|(key, value)| (key == name).then_some(value))

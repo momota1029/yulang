@@ -1699,6 +1699,7 @@ impl Prelude {
 type Check<T> = Result<T, Diagnostic>;
 use flow::Env;
 type Fields = HashMap<String, Data>;
+type Shapes = super::modules::NameMap<Rc<attached::Shape>>;
 
 // The two declaration spaces have independent IDs. Both can own
 // immutable children and slices of children in a recursive frame.
@@ -1912,7 +1913,7 @@ struct Driver<'a> {
     statements: rustc_hash::FxHashMap<Node, bindings::LocalStep>,
     lambda_references: bindings::LambdaReferences,
     evidence: Option<Rc<rows::Evidence>>,
-    shapes: HashMap<String, Rc<attached::Shape>>,
+    shapes: Shapes,
     attached: attached::Catalog,
     methods: bindings::Methods,
     bundled: text::Modules,

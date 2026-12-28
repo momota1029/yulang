@@ -8,7 +8,7 @@ mod observations;
 
 // DispatchRegisters.Tag. An upper bound is enough for dictionary selection.
 // Only an exact representation can be used without a conversion.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ScalarTag {
     Exact(Base),
     Upper(Option<Base>),
@@ -37,6 +37,35 @@ enum Family<'a> {
 }
 
 impl Data {
+    // DispatchRegisters.Tag.{recover_maximal,unchanged}. The selection
+    // is a pure table read. Only missing or widenable tags need it.
+    #[inline]
+    pub(super) fn recover_representation(&mut self, select: impl FnOnce() -> Option<Base>) {
+        match self {
+            Self::Scalar(b, _) | Self::Inferred(_, Some(b)) => match b {
+                Base::Bool | Base::Str | Base::Float => return,
+                Base::Int | Base::Rat => (),
+            },
+            Self::Inferred(_, None) => (),
+            _ => return,
+        }
+        if let Some(key) = select() {
+            self.apply_scalar_key(key);
+        }
+    }
+
+    // Keep the move of the payload out of the common lookup miss.
+    #[inline(never)]
+    fn apply_scalar_key(&mut self, key: Base) {
+        let tag = self.scalar_tag();
+        let next = tag.recover(Some(key));
+        if next != tag
+            && let Self::Scalar(_, expr) | Self::Inferred(expr, _) = self
+        {
+            *self = next.data(std::mem::replace(expr, Expr::Read(0)));
+        }
+    }
+
     pub(super) fn needs_choice(&self, other: &Self) -> bool {
         matches!((self.family(), other.family()), (Some(a), Some(b)) if a != b || a == Family::Choice)
     }

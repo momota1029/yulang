@@ -546,6 +546,7 @@ run_cmd do
 
 -- Dictionaries and upper propagation
 #print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.read_pack
+#print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.recover_maximal
 #print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.accepts_iff
 #print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.reentrant_key
 #print axioms Yulang.UnifiedInference.DispatchRegisters.Tag.reentrant_holds
@@ -3676,6 +3677,8 @@ run_cmd do
 #print axioms Yulang.ExpressionSites.first
 #print axioms Yulang.AnnotationReuse.replay_fields
 #print axioms Yulang.AnnotationReuse.shared_eq_direct
+#print axioms Yulang.NameFilter.covered
+#print axioms Yulang.NameFilter.filtered_eq_lookup
 #print axioms Yulang.ShapeProducts.disjoint
 #print axioms Yulang.ShapeProducts.covered
 #print axioms Yulang.FieldStack.equivalent

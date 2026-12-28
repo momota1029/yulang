@@ -2,6 +2,7 @@
 //! overlapping globs. Only lookup reports ambiguity between distinct keys.
 use super::super::{binders, prelude::Module, script::exports};
 use super::*;
+use std::collections::hash_map::Entry;
 
 #[derive(Default)]
 pub(in super::super) struct Imports {
@@ -20,9 +21,15 @@ impl Imports {
             || implicit_values(lib)?
                 .get(&name)
                 .is_some_and(|other| other != &key);
-        let candidate = self.opened.entry(name).or_insert_with(|| Some(key.clone()));
-        if implicit || candidate.as_ref() != Some(&key) {
-            *candidate = None;
+        match self.opened.entry(name) {
+            Entry::Vacant(entry) => {
+                entry.insert((!implicit).then_some(key));
+            }
+            Entry::Occupied(mut entry) => {
+                if implicit || entry.get().as_ref() != Some(&key) {
+                    *entry.get_mut() = None;
+                }
+            }
         }
         Ok(())
     }
@@ -33,13 +40,15 @@ impl Imports {
         alias: String,
         key: String,
     ) -> Result<(), Diagnostic> {
-        if let Some(prev) = self.explicit.get(&alias) {
-            if *prev != key {
-                let (name, _) = effects::spelling(&alias);
+        match self.explicit.entry(alias) {
+            Entry::Vacant(entry) => {
+                entry.insert(key);
+            }
+            Entry::Occupied(entry) if *entry.get() != key => {
+                let (name, _) = effects::spelling(entry.key());
                 return Err(error(site, Cause::Duplicate(name.into())));
             }
-        } else {
-            self.explicit.insert(alias, key);
+            Entry::Occupied(_) => (),
         }
         Ok(())
     }
@@ -55,6 +64,25 @@ impl Imports {
         match self.opened.get(name) {
             Some(None) => Err(error(site, Cause::Ambiguous(name.into()))),
             other => Ok(other.and_then(|k| k.as_deref())),
+        }
+    }
+
+    // Inspect the installed keys, after reexports and renames. A glob
+    // conflict must still report Ambiguous at the original use site.
+    // A possible structure key is enough to keep the local spelling.
+    pub(super) fn include_constructors(
+        &self,
+        structures: &NameMap<StructureDeclaration>,
+        names: &mut NameFilter,
+    ) {
+        let explicit = self.explicit.iter().map(|(n, k)| (n, Some(k)));
+        let opened = self.opened.iter().map(|(n, k)| (n, k.as_ref()));
+        for (name, key) in explicit.chain(opened) {
+            if key.is_none_or(|k| {
+                k == super::super::prelude::REFERENCE_KEY || structures.may_contain(k)
+            }) {
+                names.include(name);
+            }
         }
     }
 

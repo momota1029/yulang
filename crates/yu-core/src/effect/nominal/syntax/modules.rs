@@ -65,10 +65,12 @@ mod enums;
 mod imports;
 pub(super) mod infix;
 mod reexports;
+mod spellings;
 mod types;
 pub(super) use effects::{Names as EffectNames, Slot as EffectSlot};
 pub(super) use imports::{Imports, implicit_values, library_keys, operation_exports};
 use reexports::{Aliases, Origin, Pending};
+pub(super) use spellings::{NameFilter, NameMap};
 
 #[derive(Default)]
 pub(super) struct Link {
@@ -98,7 +100,9 @@ pub(super) struct Link {
     // Type-only headers have no initialization position. Constructors
     // share the lexical stream with values, even though their declarations
     // do not execute initializers.
-    structures: HashMap<String, StructureDeclaration>,
+    structures: NameMap<StructureDeclaration>,
+    // Includes aliases and ambiguous globs in every lexical scope.
+    constructor_names: NameFilter,
     // The path of each enum by its key. Its constructors have no slot.
     enums: HashMap<String, String>,
     // Acts and errors by key, and the module names that denote them.
@@ -530,8 +534,10 @@ impl Link {
         for i in 0..link.items.len() {
             let item = &link.items[i];
             if matches!(item.kind(), K::StructDeclaration | K::TypeDeclaration) {
+                let local = identifier(item)?;
+                link.constructor_names.include(&local);
                 let at = link.at(i);
-                let name = at.qualified_name(&identifier(item)?, false).unwrap();
+                let name = at.qualified_name(&local, false).unwrap();
                 link.structures
                     .insert(at.key(), StructureDeclaration::read(item, name));
             } else if item.kind() == K::EnumDeclaration {
@@ -550,6 +556,11 @@ impl Link {
             link.link_alias_types()?;
         }
         for frame in &link.scopes {
+            if !link.structures.is_empty() || link.imported_reference {
+                frame
+                    .imports
+                    .include_constructors(&link.structures, &mut link.constructor_names);
+            }
             if frame.imports.has_named()
                 && let Some((id, name)) =
                     frame
@@ -651,7 +662,11 @@ impl Link {
         name: &str,
         site: &Node,
     ) -> Result<Option<&str>, Diagnostic> {
-        if self.structures.is_empty() {
+        // When tracing tests even a value encountered by a constructor
+        // probe records an initializer edge. Preserve that lookup too.
+        if self.structures.is_empty()
+            || self.test_reads.is_none() && !self.constructor_names.may_contain(name)
+        {
             return Ok(None);
         }
         let key = match position {
@@ -699,7 +714,9 @@ impl Link {
         name: &str,
         site: &Node,
     ) -> Result<bool, Diagnostic> {
-        if !self.imported_reference {
+        if !self.imported_reference
+            || self.test_reads.is_none() && !self.constructor_names.may_contain(name)
+        {
             return Ok(false);
         }
         Ok(self.value_key(position, name, site, || false)? == Some(super::prelude::REFERENCE_KEY))

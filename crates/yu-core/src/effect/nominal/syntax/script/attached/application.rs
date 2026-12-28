@@ -68,7 +68,7 @@ impl Driver<'_> {
             return self.draw_manuscript(env, value, position, site);
         }
         if let Some(instance) = &env.representations {
-            key = instance.method_argument(site, key);
+            instance.apply_method_argument(site, &mut key);
         }
         key = self.fixed_input(site, key);
         let mut current = value;
