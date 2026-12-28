@@ -1259,6 +1259,38 @@ relay &p (1,true)
 }
 
 #[test]
+fn an_indexed_write_converts_only_the_incoming_numeric_element() {
+    let src = "my $xs:list float=[1.5,2.5]
+my before = $xs
+my put &p i x = &p[i] = x
+put &xs 0 3
+put &xs 1 (1/2)
+(before,$xs)";
+    assert_eq!(run(src).0, ["()", "()", "([1.5, 2.5], [3.0, 0.5])"]);
+    assert_eq!(
+        run("my $xs:array rat=[1/2,3/2]\nmy &ys = &xs\n&ys[1]=7\n$xs").0,
+        ["()", "[1/2, 7/1]"]
+    );
+    assert_eq!(
+        run("my $xs:list float=[0.5,0.75]\n&xs[1]=9007199254740993\n$xs[1]").0,
+        ["()", "9007199254740992.0"]
+    );
+    for (ty, x) in [
+        ("list int", "1/2"),
+        ("list rat", "2.0"),
+        ("array float", "false"),
+    ] {
+        let src = format!("my $xs:{ty}=[1]\n&xs[0]={x}");
+        assert!(compile(&src).is_err(), "{src}");
+    }
+    let err = compile("my $xs:list float=[1.0]\n&xs[1]=2")
+        .unwrap()
+        .run(&mut Vec::new(), 32)
+        .unwrap_err();
+    assert!(matches!(err, RunError::Abort(m) if m.contains("index 1 out of bounds for length 1")));
+}
+
+#[test]
 fn indexed_writes_reopen_the_replacement_at_the_callers_element_type() {
     for (target, initial, expected) in [
         ("r[0]", "list any=[7]", "[[1, 2]]"),

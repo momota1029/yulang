@@ -817,6 +817,7 @@ impl Driver<'_> {
                 source,
                 index,
                 item,
+                widen: None,
             },
         })));
         Ok(())

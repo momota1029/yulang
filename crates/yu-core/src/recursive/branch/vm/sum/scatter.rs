@@ -97,6 +97,7 @@ impl Check<'_> {
                 source,
                 index: k,
                 item,
+                widen: None,
             } = write.op
             else {
                 return None;

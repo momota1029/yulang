@@ -365,6 +365,9 @@ pub(crate) enum Op {
         source: usize,
         index: usize,
         item: usize,
+        // NumericDispatch.replace_iff. The existing source is already
+        // in the destination representation. Convert only the new item.
+        widen: Option<Base>,
     },
 }
 
@@ -497,7 +500,22 @@ impl Instruction {
                 source,
                 index,
                 item,
-            } => feeds(*source, true) && input(*index, int) && feeds(*item, false),
+                widen,
+            } => {
+                *widen = None;
+                if !feeds(*source, true) || !input(*index, int) || list(*item) {
+                    return false;
+                }
+                if feeds(*item, false) {
+                    return true;
+                }
+                // A fixed scalar destination accepts only subtypes.
+                // Preserve the ordinary mask check for open unions.
+                *widen = [Base::Rat, Base::Float].into_iter().find(|&target| {
+                    out == Union::atom(target) && mask(*item).is_some_and(|m| m.is_subtype_of(out))
+                });
+                widen.is_some()
+            }
         }
     }
 
@@ -786,18 +804,10 @@ impl Instruction {
                 source,
                 index,
                 item,
+                widen,
             } => {
                 let xs = list(*source)?;
                 let key = number(*index)?;
-                if let Some(Node::Floats(data)) = xs.0.as_deref()
-                    && let Ok(i) = usize::try_from(key)
-                    && i < data.len()
-                    && let Value::Float(bits) = values(*item)?
-                {
-                    let mut copy = data.to_vec();
-                    copy[i] = f64::from_bits(*bits);
-                    return Some(Exit::Return(Slot::List(List::floats(copy))));
-                }
                 // A successful borrowed lookup would force a packed leaf's
                 // entire Value view before every point update.
                 let Some(i) = usize::try_from(key).ok().filter(|&i| i < xs.len()) else {
@@ -806,7 +816,20 @@ impl Instruction {
                     };
                     return Some(Exit::Abort(msg));
                 };
-                Slot::List(xs.replace(i, values(*item)?)?)
+                let converted;
+                let mut value = values(*item)?;
+                if let Some(base) = widen {
+                    converted = value.clone().convert(*base)?;
+                    value = &converted;
+                }
+                if let Some(Node::Floats(data)) = xs.0.as_deref()
+                    && let Value::Float(bits) = value
+                {
+                    let mut copy = data.to_vec();
+                    copy[i] = f64::from_bits(*bits);
+                    return Some(Exit::Return(Slot::List(List::floats(copy))));
+                }
+                Slot::List(xs.replace(i, value)?)
             }
         };
         let result = match (self.cast, result) {

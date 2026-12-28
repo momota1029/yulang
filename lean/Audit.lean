@@ -822,6 +822,7 @@ run_cmd do
 #print axioms Yulang.Binary64Bands.Plan.at_most_one
 #print axioms Yulang.Binary64Bands.Plan.no_division
 #print axioms Yulang.Binary64Bands.Plan.Observation.check_iff
+#print axioms Yulang.UnifiedInference.NumericDispatch.replace_iff
 #print axioms Yulang.UnifiedInference.NumericDispatch.execution
 #print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Image.Scalar.all_bits
 #print axioms Yulang.UnifiedInference.ArrowPackets.Windows.Image.Scalar.read_widen
