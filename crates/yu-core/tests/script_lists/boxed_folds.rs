@@ -406,3 +406,90 @@ fn a_late_list_method_contributes_before_patterns_and_writes_choose_a_width() {
         }
     }
 }
+
+#[test]
+fn computed_tuple_fields_join_by_position_before_the_first_call() {
+    let lib = Prelude::standard().unwrap();
+    let header = "my id t=t\npub f(b:bool)(x:list (int,int))(y:list int)=";
+    let call = "(f true [(1,2),(5,6)] [3,4], f false [(1,2),(5,6)] [3,4])";
+    let row = "((int | (int, int)), (int | (int, int)))";
+    let both = "([((1, 2), 3), (4, (5, 6))], [((1, 2), 3), (4, (5, 6))])";
+    for (values, kind, expected) in [
+        ("[(x[0],y[0]),(y[1],x[1])]", "array", both),
+        ("[id ((1,2),3),id (4,(5,6))]", "array", both),
+        ("[((1,2),id 3),(id 4,(5,6))]", "array", both),
+        (
+            r"[1].map (\n->((n,2),3)) + [4].map (\n->(n,(5,6)))",
+            "list",
+            both,
+        ),
+        (
+            "if b: [(x[0],y[0])] else: [(y[1],x[1])]",
+            "array",
+            "([((1, 2), 3)], [(4, (5, 6))])",
+        ),
+    ] {
+        let start = format!("{header}\n    my xs={values}\n    ");
+        let src = format!("{start}xs\n{call}");
+        let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+        let ty = format!("bool -> list (int, int) -> list int -> {kind} {row}");
+        assert_eq!(types, [("f".into(), Some(ty))], "{src}");
+        assert_eq!(
+            script.run(&mut Vec::new(), 128).unwrap(),
+            [expected],
+            "{src}"
+        );
+
+        let src = format!("{start}xs[0].0.0\n0");
+        let err = lib.compile_script(src.clone().into()).err().expect(&src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        assert_eq!(&src[err.range.clone()], ".0", "{src}");
+        assert_eq!(err.range.start, src.rfind(".0").unwrap(), "{src}");
+    }
+}
+
+#[test]
+fn a_later_read_and_an_independent_literal_do_not_fix_each_others_widths() {
+    let lib = Prelude::standard().unwrap();
+    for rows in [
+        "if b: [(1,2)] else: [(3,4,5)]",
+        "if b: [id (1,2)] else: [id (3,4,5)]",
+    ] {
+        let src = format!(
+            "my id t=t
+pub f(b:bool)=
+    my xs={rows}
+    my tmp=[id (3,4),id 7]
+    my res=if b: xs[0] else: (8,9)
+    (res,tmp)
+(f true,f false)"
+        );
+        let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+        let ty = "bool -> (((int, int) | (int, int, int)), array (int | (int, int)))";
+        assert_eq!(types, [("f".into(), Some(ty.into()))], "{src}");
+        assert_eq!(
+            script.run(&mut Vec::new(), 128).unwrap(),
+            ["(((1, 2), [(3, 4), 7]), ((8, 9), [(3, 4), 7]))"],
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn indexing_homogeneous_literals_supplies_each_computed_component() {
+    let src = "pub f(b:bool)=
+    my x=[(1,2),(5,6)]
+    my y=[3,4]
+    if b: [(x[0],y[0])] else: [(y[1],x[1])]
+(f true,f false)";
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    let ty = "bool -> array ((int | (int, int)), (int | (int, int)))";
+    assert_eq!(types, [("f".into(), Some(ty.into()))]);
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        ["([((1, 2), 3)], [(4, (5, 6))])"]
+    );
+}

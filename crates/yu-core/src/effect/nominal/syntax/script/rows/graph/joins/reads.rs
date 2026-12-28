@@ -1,0 +1,152 @@
+//! Inspect the supplied tuple components of computed list elements.
+//! The probe omits the item equations at each constructor. Only
+//! individual reads and copies with a known layout can reopen them.
+use super::*;
+
+impl Graph {
+    // A spread or index reads its original center. Inspect its layout
+    // without imposing the enclosing construction on the source.
+    pub(super) fn literal_reads(
+        &self,
+        inputs: &PortMap<ProductLinks>,
+    ) -> Option<(ItemShapes, PortMap<Id>)> {
+        if inputs.is_empty()
+            || (self.elements.is_empty()
+                && self.provided.is_empty()
+                && self.declared_record_presence.is_empty())
+        {
+            return None;
+        }
+        let multiple = inputs.values().any(|xs| xs.len() > 1);
+        let grouped = self.lists.len() >= 2
+            && (self.list_joins().next().is_some() || inputs.len() > 1 && multiple);
+        if !grouped && !multiple {
+            return None;
+        }
+        let candidates = inputs
+            .iter()
+            .filter(|(_, values)| grouped || values.len() > 1);
+        let mut left = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+        if !candidates.clone().any(|(_, values)| {
+            values
+                .iter()
+                .any(|&v| self.pending_item(v, FIELD_DEPTH, &mut left))
+        }) {
+            return None;
+        }
+        // Cut all the constructors being compared. Keeping one direct
+        // tuple in the stream can force its neighbour to the same width
+        // before a forwarded argument has even been inspected.
+        let mut shapes = self.initial_shapes();
+        let links = self.pending.iter().copied().filter(|&(from, to)| {
+            !inputs
+                .get(&to)
+                .is_some_and(|values| grouped || values.len() > 1)
+                && !(self.covariant_joins.contains(&to) && self.item_product(from).is_some())
+        });
+        shapes.close_stream(links, &self.spreads)?;
+        let reads: PortMap<_> = self
+            .elements
+            .iter()
+            .filter_map(|&(source, _, item)| Some((item, shapes.list(source)?)))
+            .collect();
+        // Reconnect forwarded sources, as in [..[..xs], y].
+        // A later map or index of the join must not reconnect the
+        // very bounds being compared.
+        let joined: PortSet = self
+            .list_joins()
+            .filter_map(|id| shapes.list(id))
+            .map(|item| shapes.representative(item))
+            .collect();
+        let forwarded: PortSet = reads.values().map(|&i| shapes.representative(i)).collect();
+        let mut copies = Vec::new();
+        for (&id, edges) in candidates.clone() {
+            let root = shapes.representative(id);
+            if !forwarded.contains(&root) || joined.contains(&root) {
+                continue;
+            }
+            // A read can also come from a homogeneous literal with
+            // several rows. Reconnect all its supplied rows together.
+            if edges.len() > 1
+                && (edges
+                    .iter()
+                    .any(|&v| self.pending_item(v, FIELD_DEPTH, &mut left))
+                    || left < edges.len()
+                    || self
+                        .mixed_fields(edges, FIELD_DEPTH, &mut left, None)
+                        .is_some())
+            {
+                continue;
+            }
+            copies.extend(edges.iter().map(|&from| (from, id)));
+        }
+        shapes.close_stream(
+            reads
+                .iter()
+                .map(|(&item, &center)| (center, item))
+                .chain(copies),
+            &self.spreads,
+        )?;
+        // A callback can forward the item through a call or a local
+        // binding. Only a producer or an explicit tuple annotation
+        // can witness its width. A demand from a pattern cannot.
+        let supplied: PortSet = self
+            .provided
+            .iter()
+            .chain(self.declared_record_presence.keys())
+            .filter(|&&id| self.item_product(id).is_some_and(product::tuple))
+            .map(|&id| shapes.representative(id))
+            .collect();
+        // A later read may consume the joined value, but is not one of
+        // the supplied elements. Leave it on its ordinary outgoing edge.
+        let mut origins = PortMap::default();
+        for (_, edges) in candidates {
+            for &input in edges {
+                if let Some(&center) = reads.get(&input) {
+                    origins.insert(input, center);
+                } else if supplied.contains(&shapes.representative(input)) {
+                    origins.insert(input, input);
+                }
+            }
+        }
+        let mut scalars = vec![false; shapes.len()];
+        for (i, p) in self.ports.iter().enumerate() {
+            if p.lower != Bound::NEVER && shapes.unstructured(i) {
+                scalars[shapes.representative(i)] = true;
+            }
+        }
+        Some((
+            ItemShapes {
+                classes: shapes,
+                scalars,
+            },
+            origins,
+        ))
+    }
+
+    // Skip the independent probe for already supplied literal
+    // components. A call or a read can also supply a nested field.
+    fn pending_item(&self, id: Id, depth: usize, left: &mut usize) -> bool {
+        if depth == 0 || *left == 0 {
+            return false;
+        }
+        *left -= 1;
+        if self.ports[id].lower != Bound::NEVER {
+            return false;
+        }
+        match self.item_product(id) {
+            Some(row) => {
+                product::tuple(row)
+                    && row.len() <= *left
+                    && row
+                        .values()
+                        .any(|&child| self.pending_item(child, depth - 1, left))
+            }
+            None => {
+                !self.lists.contains_key(&id)
+                    && !self.variants.contains_key(&id)
+                    && self.ports[id].arrow.is_none()
+            }
+        }
+    }
+}

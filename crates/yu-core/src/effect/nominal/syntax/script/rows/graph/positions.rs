@@ -89,11 +89,19 @@ impl Graph {
     // A reopened union need not have a marked source-level branch join.
     // A product lower bound may also meet a scalar on an ordinary edge.
     pub(in super::super) fn has_tuple_alternative(&self) -> bool {
-        self.pending.iter().any(|&(from, to)| {
-            self.ports[to].literal_center && self.item_product(from).is_some_and(product::tuple)
-        }) || self.defaults.iter().any(|d| {
-            !d.thunk && d.missing.is_none() && self.item_product(d.from).is_some_and(product::tuple)
-        })
+        // The tuple can reach the constructor through a call,
+        // an index or a spread. Only the subsequent independent
+        // probe can establish that it reaches this receiver.
+        !self.products.is_empty()
+            && self
+                .pending
+                .iter()
+                .any(|&(_, to)| self.constructor_center(to))
+            || self.defaults.iter().any(|d| {
+                !d.thunk
+                    && d.missing.is_none()
+                    && self.item_product(d.from).is_some_and(product::tuple)
+            })
     }
 
     pub(in super::super) fn mixed_supplied_tuple_widths(&self) -> bool {

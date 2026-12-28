@@ -3,6 +3,7 @@
 use super::*;
 
 mod fixed_products;
+mod reads;
 
 // Product fields can be recursive through a nominal type only, but a
 // long spine of tuples need not be compared to its end.
@@ -141,6 +142,14 @@ enum Mixed {
     Tuple(usize, Rc<Product<Mixed>>),
 }
 
+// Shape closure does not store scalar bounds. For indirect tuple
+// components keep one bit per class with a supplied scalar. A class
+// inferred from a structural demand alone cannot set this bit.
+struct ItemShapes {
+    classes: shape::Classes,
+    scalars: Vec<bool>,
+}
+
 impl Graph {
     // A written tuple contract supplies every position even if the
     // function is never called. A product created by a pattern or a
@@ -162,7 +171,7 @@ impl Graph {
         }
         let mut inputs = PortMap::<ProductLinks>::default();
         for &(from, to) in &self.pending {
-            if self.ports[to].literal_center || self.reopened_center(to) {
+            if self.constructor_center(to) {
                 inputs.entry(to).or_default().push(from);
             }
         }
@@ -218,100 +227,10 @@ impl Graph {
 
     // A map reopens the single-element constructor in its fold
     // step. Its result still contributes to a fresh destination.
-    fn reopened_center(&self, id: Id) -> bool {
-        self.ports[id].item_origin == ItemOrigin::Construction && self.covariant_joins.contains(&id)
-    }
-
-    // A spread or index reads its original center. Inspect its layout
-    // without imposing the enclosing construction on the source.
-    fn literal_reads(
-        &self,
-        inputs: &PortMap<ProductLinks>,
-    ) -> Option<(shape::Classes, PortMap<Id>)> {
-        if self.elements.is_empty() {
-            return None;
-        }
-        let multiple = inputs.values().any(|xs| xs.len() > 1);
-        let grouped = self.lists.len() >= 2
-            && (self.list_joins().next().is_some() || inputs.len() > 1 && multiple);
-        if !grouped && !multiple {
-            return None;
-        }
-        let items: PortSet = self.elements.iter().map(|&(_, _, i)| i).collect();
-        let targets: PortSet = inputs
-            .iter()
-            .filter_map(|(&id, values)| {
-                ((grouped || values.len() > 1)
-                    && values.iter().any(|&v| {
-                        items.contains(&v)
-                            || inputs.len() > 1
-                                && self.ports[v].lower == Bound::NEVER
-                                && self.item_product(v).is_none()
-                    }))
-                .then_some(id)
-            })
-            .collect();
-        if targets.is_empty() {
-            return None;
-        }
-        let mut shapes = self.initial_shapes();
-        let links = self.pending.iter().copied().filter(|&(from, to)| {
-            !targets.contains(&to)
-                && !(self.covariant_joins.contains(&to) && self.item_product(from).is_some())
-        });
-        shapes.close_stream(links, &self.spreads)?;
-        let mut origins: PortMap<_> = self
-            .elements
-            .iter()
-            .filter_map(|&(source, _, item)| Some((item, shapes.list(source)?)))
-            .collect();
-        // Reconnect a single spread inside another, as in [..[..xs], y].
-        // A later map or index of the join must not reconnect the
-        // very bounds being compared.
-        let joined: PortSet = self
-            .list_joins()
-            .filter_map(|id| shapes.list(id))
-            .map(|item| shapes.representative(item))
-            .collect();
-        let forwarded: PortSet = origins
-            .values()
-            .map(|&i| shapes.representative(i))
-            .collect();
-        let copies = targets
-            .iter()
-            .filter_map(|&id| {
-                let edges = &inputs[&id];
-                (edges.len() == 1
-                    && forwarded.contains(&shapes.representative(id))
-                    && !joined.contains(&shapes.representative(id)))
-                .then(|| (edges[0], id))
-            })
-            .collect::<Vec<_>>();
-        shapes.close_stream(
-            origins
-                .iter()
-                .map(|(&item, &center)| (center, item))
-                .chain(copies),
-            &self.spreads,
-        )?;
-        // A callback can forward the item through a call or a local
-        // binding. Only a producer or an explicit tuple annotation
-        // can witness its width. A demand from a pattern cannot.
-        let supplied: PortSet = self
-            .provided
-            .iter()
-            .chain(self.declared_record_presence.keys())
-            .filter(|&&id| self.item_product(id).is_some_and(product::tuple))
-            .map(|&id| shapes.representative(id))
-            .collect();
-        for &id in &targets {
-            for &input in &inputs[&id] {
-                if supplied.contains(&shapes.representative(input)) {
-                    origins.entry(input).or_insert(input);
-                }
-            }
-        }
-        Some((shapes, origins))
+    pub(super) fn constructor_center(&self, id: Id) -> bool {
+        self.ports[id].literal_center
+            || self.ports[id].item_origin == ItemOrigin::Construction
+                && self.covariant_joins.contains(&id)
     }
 
     // DefaultTuple.both. Keep the common positional shape available to
@@ -366,7 +285,7 @@ impl Graph {
     fn joined_literals(
         &mut self,
         mixed: &mut PortMap<Mixed>,
-        reads: Option<&shape::Classes>,
+        reads: Option<&ItemShapes>,
         origins: Option<&PortMap<Id>>,
     ) {
         let mut joins = self.list_joins().peekable();
@@ -405,6 +324,11 @@ impl Graph {
         if self.connect_literal_views(&mut shapes).is_none() {
             return;
         }
+        let local = ItemShapes {
+            classes: shapes,
+            scalars: Vec::new(),
+        };
+        let shapes = &local.classes;
         let root = |i| shapes.representative(i);
         let mut seen = PortSet::default();
         let mut groups = PortMap::<ProductLinks>::default();
@@ -414,7 +338,7 @@ impl Graph {
             .chain(mixed.keys().copied())
         {
             while seen.insert(root(id)) {
-                if let Some(child) = self.joined_child(&shapes, id) {
+                if let Some(child) = self.joined_child(shapes, id) {
                     id = child;
                 } else {
                     if shapes.unstructured(id) || shapes.product(id).is_some_and(product::tuple) {
@@ -455,7 +379,7 @@ impl Graph {
                 &inputs,
                 FIELD_DEPTH,
                 &mut budget,
-                Some(reads.unwrap_or(&shapes)),
+                Some(reads.unwrap_or(&local)),
             ) {
                 let plan = if reopened.contains(&id) {
                     Mixed::Whole
@@ -475,7 +399,7 @@ impl Graph {
                 mixed.insert(to, plan.clone());
             }
         }
-        self.mark_joined_items(&shapes, &plans);
+        self.mark_joined_items(shapes, &plans);
     }
 
     fn nested_literal(&self, id: Id) -> bool {
@@ -562,7 +486,7 @@ impl Graph {
         sources: &[Id],
         depth: usize,
         budget: &mut usize,
-        aligned: Option<&shape::Classes>,
+        aligned: Option<&ItemShapes>,
     ) -> Option<Mixed> {
         if sources.len() < 2 || depth == 0 || *budget < sources.len() {
             return None;
@@ -570,12 +494,16 @@ impl Graph {
         *budget -= sources.len();
         let products = sources
             .iter()
-            .filter_map(|&i| self.item_product(i).or_else(|| aligned?.product(i)))
+            .filter_map(|&i| self.item_product(i).or_else(|| aligned?.classes.product(i)))
             .collect::<smallvec::SmallVec<[_; 2]>>();
         let Some((&first, others)) = products.split_first() else {
             return None;
         };
-        if sources.iter().any(|&i| self.ports[i].lower != Bound::NEVER) {
+        if sources.iter().any(|&i| {
+            self.ports[i].lower != Bound::NEVER
+                || aligned
+                    .is_some_and(|a| a.scalars.get(a.classes.representative(i)) == Some(&true))
+        }) {
             return Some(Mixed::Whole);
         }
         let tuple = product::tuple(first);
