@@ -406,7 +406,7 @@ fn a_strict_list_annotation_passes_the_accumulator_on_to_the_body() {
     let stats = check(
         r#"my build (column:list float) =
     my add(a:list float, i:int): list float =
-        if i<8: a+[column[520-i]] else: a
+        if i<8: a+[column[std::int::mod(520-i,521)]] else: a
     my first = (0..<1).map: \i -> column[520-i]
     say: (1..<521).fold first add
     say first
@@ -415,6 +415,22 @@ build: (0..<521).map: \i -> i*0.5"#,
     );
     assert_eq!(stats.copied_items, 1);
     assert!(stats.reused_lists >= 6);
+}
+
+#[test]
+fn a_typed_first_argument_can_select_without_changing_the_shared_prefix() {
+    let stats = check(
+        r#"my build (column:list float) =
+    my add(a:list float, i:int): list float =
+        if i<8: a+[column[520-i]] else: a
+    my first = (0..<1).map: \i -> column[520-i]
+    say: (1..<521).fold first add
+    say first
+build: (0..<521).map: \i -> i*0.5"#,
+        "[260.0, 259.5, 259.0, 258.5, 258.0, 257.5, 257.0, 256.5]\n[260.0]\n",
+    );
+    assert_eq!(stats.reduced, 520);
+    assert_eq!(stats.copied_items, 0);
 }
 
 #[test]

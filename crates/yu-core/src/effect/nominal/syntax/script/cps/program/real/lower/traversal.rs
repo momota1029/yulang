@@ -29,6 +29,20 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
     if !strict(f, id) || seeds >= SLOTS {
         return None;
     }
+    // A selected prefix is opaque. Its incoming representation and
+    // every appended item are checked by Engine::aligned, including
+    // the type required by the parameter (SelectedArgument.recheck).
+    let prefix_base = match f.lists.as_slice() {
+        [] => None,
+        [(0, Shape::List(element))] if select => {
+            let Shape::Number(base @ (Base::Int | Base::Float | Base::Bool)) = element.as_ref()
+            else {
+                return None;
+            };
+            Some(*base)
+        }
+        _ => return None,
+    };
     let curried = f.next.is_some();
     if (curried && seeds < 2) || f.arity != 1 + usize::from((select || seeds != 0) && !curried) {
         return None;
@@ -40,7 +54,7 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
         item: seeds as u8,
         second: f.next,
         select,
-        prefix_base: None,
+        prefix_base,
     });
     if select {
         if seeds != 0 {
@@ -75,7 +89,11 @@ pub(in super::super::super) fn bind<'a, const TRACE: bool>(
 }
 
 fn strict(f: &Function, id: u32) -> bool {
-    f.strict == Some(id) && f.records == 0 && f.lists.is_empty()
+    f.strict == Some(id) && f.records == 0
+}
+
+fn scalar_parameters(f: &Function, id: u32) -> bool {
+    strict(f, id) && f.lists.is_empty()
 }
 
 impl Builder<'_> {
@@ -126,7 +144,11 @@ impl Builder<'_> {
         };
         let context = self.traversal.as_mut()?;
         let f = self.p.functions.get(id as usize)?;
-        if context.second.take()? != id || !strict(f, id) || f.arity != 1 || f.next.is_some() {
+        if context.second.take()? != id
+            || !scalar_parameters(f, id)
+            || f.arity != 1
+            || f.next.is_some()
+        {
             return None;
         }
         self.locals.clear();
@@ -138,7 +160,7 @@ impl Builder<'_> {
         let f = &self.p.functions[id as usize];
         // The full body must lower within the shared instruction
         // budget. A partial stage can only return a private closure.
-        f.numeric || (self.traversal.is_some() && strict(f, id))
+        f.numeric || (self.traversal.is_some() && scalar_parameters(f, id))
     }
 
     pub(super) fn column(&mut self, source: Src, index: Src) -> Option<Name> {
