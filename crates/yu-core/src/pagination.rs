@@ -25,9 +25,14 @@ pub fn paginate(
     paragraphs: &[NonZeroU32],
     max_lines: usize,
 ) -> Result<Option<Layout>, Limit> {
-    paginate_by(capacity, paragraphs, max_lines, capacity.get(), |i, j| {
-        (j - i) as u64
-    })
+    paginate_by(
+        capacity,
+        paragraphs,
+        max_lines,
+        capacity.get(),
+        |i, j| (j - i) as u64,
+        |_| 0,
+    )
 }
 
 // A nonempty interval is measured in the same units as capacity. The
@@ -38,6 +43,9 @@ pub(crate) fn paginate_by(
     max_lines: usize,
     max_take: u32,
     height: impl Fn(usize, usize) -> u64,
+    // Cost in squared height units. The public unit-line algorithm
+    // supplies zero. The printer can prefer a complete last word.
+    penalty: impl Fn(usize) -> u64,
 ) -> Result<Option<Layout>, Limit> {
     let capacity = capacity.get() as usize;
     let total = paragraphs.iter().try_fold(0usize, |sum, n| {
@@ -92,9 +100,10 @@ pub(crate) fn paginate_by(
             if used > capacity as u64 {
                 continue;
             }
+            let price = (slack(capacity, used as usize) as u64).saturating_add(penalty(j));
             let choice = Choice {
                 pages: rest.pages + 1,
-                cost: rest.cost + slack(capacity, used as usize),
+                cost: rest.cost + u128::from(price),
                 take: take as u32,
             };
             if best.is_none_or(|prev| choice.key() < prev.key()) {
@@ -115,14 +124,17 @@ pub(crate) fn paginate_by(
         .try_reserve_exact(first.pages)
         .map_err(|_| Limit::Allocation)?;
     let mut i = 0;
+    let mut squared_slack = 0;
     while i < total {
         let take = table[i].expect("chosen suffix is reachable").take;
         lines.push(take);
+        // Report physical slack even when a preference changed the cut.
+        squared_slack += slack(capacity, height(i, i + take as usize) as usize);
         i += take as usize;
     }
     Ok(Some(Layout {
         lines,
-        squared_slack: first.cost,
+        squared_slack,
     }))
 }
 

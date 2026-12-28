@@ -2065,6 +2065,8 @@ Sample paragraph.
         assert!(tex.contains(field), "missing {field} in {tex}");
     }
     assert!(!tex.contains("line_breaks"));
+    let soft = render_latex(&ams.replace("hyphen_pages=true", "broken_penalty=250"));
+    assert!(soft.contains(r"\brokenpenalty=250"), "{soft}");
     let simple = render_latex(&format!(
         "{}amsart(manuscript::get())\n...\n\nBody.\n",
         ams.split("amsart(").next().unwrap()
@@ -2591,7 +2593,12 @@ jsarticle(size=11, magnify=false, fixed=true, margin=20, display_spacing=(7, 2, 
     ] {
         assert!(!tex.contains(part), "unexpected {part} in {tex}");
     }
-    let custom = render_latex(&yu.replace("size=11", "size=11, emergency_stretch=1.5"));
+    assert!(tex.contains(r"\brokenpenalty=10000"), "{tex}");
+    let custom = render_latex(&yu.replace(
+        "size=11",
+        "size=11, emergency_stretch=1.5, broken_penalty=250",
+    ));
+    assert!(custom.contains(r"\brokenpenalty=250"), "{custom}");
     assert!(
         custom.contains(r"\setlength{\emergencystretch}{1.5em}"),
         "{custom}"
@@ -2601,6 +2608,10 @@ jsarticle(size=11, magnify=false, fixed=true, margin=20, display_spacing=(7, 2, 
         "ltjsarticle(size=11",
     );
     assert!(render_latex(&lua).contains(r"\emergencystretch=3em"));
+    assert!(
+        render_latex(&lua.replace("size=11", "size=11, hyphen_pages=true"))
+            .contains(r"\brokenpenalty=0")
+    );
     let zero = render_latex(&lua.replace("size=11", "size=11, emergency_stretch=0"));
     assert!(
         zero.contains(r"\setlength{\emergencystretch}{0em}"),

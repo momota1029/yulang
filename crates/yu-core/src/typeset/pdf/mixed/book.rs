@@ -39,24 +39,45 @@ pub enum BreakAlgorithm {
     Tex,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BreakPolicy {
     pub lines: BreakAlgorithm,
     pub pages: BreakAlgorithm,
-    pub hyphen_pages: bool,
+    /// Page penalty after a line ending in a divided word. 10000 binds
+    /// the next line. This is independent of the line hyphenation cost.
+    pub broken_penalty: i32,
     pub ragged_bottom: bool,
     /// Extra stretch available on the emergency line-breaking pass, in em.
     pub emergency_stretch: f32,
+}
+
+impl Default for BreakPolicy {
+    fn default() -> Self {
+        Self {
+            lines: BreakAlgorithm::Yumark,
+            pages: BreakAlgorithm::Yumark,
+            ..Self::TEX
+        }
+    }
 }
 
 impl BreakPolicy {
     pub const TEX: Self = Self {
         lines: BreakAlgorithm::Tex,
         pages: BreakAlgorithm::Tex,
-        hyphen_pages: false,
+        broken_penalty: 10_000,
         ragged_bottom: false,
         emergency_stretch: 0.,
     };
+
+    /// The first version of the paper and LaTeX streams used booleans.
+    pub fn parse_broken_penalty(field: &str) -> Option<i32> {
+        match field {
+            "true" => Some(0),
+            "false" => Some(10_000),
+            s => s.parse().ok().filter(|n| (-9_999..=10_000).contains(n)),
+        }
+    }
 }
 
 pub struct Book {

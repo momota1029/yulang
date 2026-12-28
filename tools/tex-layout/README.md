@@ -60,6 +60,19 @@ The first observation applies to every bounded interval.
 * どちらも標準では、英単語の自動分綴や複合語のハイフン直後でページを分けない。
   `hyphen_pages=true` で許可できる。明示した改ページは維持する。
 
+### 語の途中で改ページする強さ
+
+`amsart`、`article`、`jsarticle`、`ltjsarticle` などで共通に指定できる。
+たとえば `jsarticle(broken_penalty=250, manuscript::get())` は
+単語の途中をやや避け、LaTeX には `\brokenpenalty=250` と書き出す。
+指定範囲は −9999〜10000。標準の 10000 は禁止、0 は追加の負担なし、
+負の数はその位置を優先する。数値を指定したときは `hyphen_pages` より優先する。
+
+TeX 式の本文では、その位置にかかる他のペナルティと合算する。
+Yumark 式の一段組は最小ページ数を維持し、100 を一行分の余白の二乗に換算して
+候補を比べる。段組みでは 10000 の禁止を適用する。
+本文内のダッシュや、空白や手動改行の直前のハイフンには適用しない。
+
 | 設定 | `amsart` | `article` |
 | --- | --- | --- |
 | `leading` | 行送りを TeX pt で指定。標準は本文サイズ + 2、上限は 96 | 行送りを PDF ポイントで指定。標準は 17 |
@@ -86,6 +99,8 @@ YUMARK_FONTS=/path/to/fonts YULANG=/path/to/yulang python3 -B tools/check-yumark
 
 この検査は upLaTeX、dvipdfmx、mutool を使う。0em と 2em の組で、
 同じ語の分綴、行送りと再出力 TeX の指定を照合する。
+ページ末に分綴が来る場合について、許可、禁止、段落先頭行のペナルティを
+加えると禁止になる境界の前後で、各行の所属ページとベースラインを比べる。
 
 ## 定理と定義で番号を共有する
 

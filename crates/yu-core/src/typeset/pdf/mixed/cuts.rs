@@ -587,6 +587,20 @@ fn with_starts(
             used
         }
     };
+    // The native search compares page count first and squared slack
+    // second. A penalty of 100 costs one line's squared pitch. Offset
+    // negative rewards equally on every page of a candidate layout.
+    let min_penalty = rows
+        .iter()
+        .map(|r| r.broken_penalty)
+        .min()
+        .unwrap_or(0)
+        .min(0);
+    let price = |j: usize| {
+        let p = rows.get(j).map_or(0, |r| r.broken_penalty);
+        let weight = (i64::from(p) - i64::from(min_penalty)) as u128;
+        (weight * u128::from(leading.get()).pow(2) / 100).min(u128::from(u64::MAX)) as u64
+    };
     if tables {
         // Count a diagram or a table row only once. Otherwise an
         // arbitrarily wide row could exceed the page's line limit even
@@ -614,9 +628,14 @@ fn with_starts(
         }
         boundaries.push(rows.len());
         let limit = u32::try_from(limit).map_err(|_| Error::Overflow)?;
-        let mut layout = pagination::paginate_by(height, &groups, rows.len(), limit, |i, j| {
-            used(boundaries[i], boundaries[j])
-        })
+        let mut layout = pagination::paginate_by(
+            height,
+            &groups,
+            rows.len(),
+            limit,
+            |i, j| used(boundaries[i], boundaries[j]),
+            |j| price(boundaries[j]),
+        )
         .map_err(typeset::Error::Resource)?
         .ok_or(typeset::Error::NoPagination)?;
         let mut start = 0;
@@ -633,7 +652,7 @@ fn with_starts(
         .filter_map(|row| row.pitch)
         .fold(leading, NonZeroU32::min);
     let max_rows = (height.get() / shortest).saturating_add(1);
-    pagination::paginate_by(height, lengths, rows.len(), max_rows, used)
+    pagination::paginate_by(height, lengths, rows.len(), max_rows, used, price)
         .map_err(typeset::Error::Resource)?
         .ok_or(typeset::Error::NoPagination.into())
 }

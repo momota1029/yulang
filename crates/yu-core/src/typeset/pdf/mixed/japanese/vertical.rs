@@ -1614,19 +1614,9 @@ impl PageStyle {
                             }
                             _ => 150,
                         };
-                        // A break immediately after a discretionary hyphen
-                        // also pays LaTeX's \brokenpenalty. This includes
-                        // an explicit hyphen inside an identifier.
-                        let r = &rows[at];
-                        let runs = &shaped[r.paragraph];
-                        let cut = r.glyphs.end;
-                        let split = runs.hyphens.binary_search_by_key(&cut, |h| h.0).is_ok()
-                            || (cut == rows[end].glyphs.start
-                                && !r.glyphs.is_empty()
-                                && runs.glyphs.items.get(cut - 1).is_some_and(|g| {
-                                    ps[r.paragraph].text.get(g.text_range.clone()) == Some("-")
-                                }));
-                        150 * i32::from(r.glyphs.start == 0) + widow + 100 * i32::from(split)
+                        150 * i32::from(rows[at].glyphs.start == 0)
+                            + widow
+                            + rows[end].broken_penalty
                     } else if self.xe == 0 && next.contents.is_some_and(|line| line.primary) {
                         if self.part_page { -301 } else { -300 }
                     } else if self.xe == 0
@@ -1648,6 +1638,9 @@ impl PageStyle {
                     } else {
                         0
                     };
+                    if penalty >= 10_000 {
+                        continue;
+                    }
                     let mut cost = page_cost(used(end), capacity, stretch, elastic, penalty);
                     let mut depth = 0;
                     if penalty == -300 && rows[at].table.as_ref().is_some_and(|t| t.long && t.last)

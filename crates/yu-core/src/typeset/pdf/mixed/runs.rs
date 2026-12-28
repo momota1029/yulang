@@ -982,6 +982,17 @@ pub(super) fn reflow<'a>(
             below += u64::from(gap);
         }
         skipped += below;
+        // Carry the chosen line break across both page searches. A
+        // synthetic hyphen isn't a text glyph and a dash isn't a split.
+        let broken_penalty = if line_no > 0
+            && p.slide.is_none()
+            && (shaped.hyphens.binary_search_by_key(&a, |h| h.0).is_ok()
+                || continues_word(&p.text, line.source.start))
+        {
+            geo.breaks.broken_penalty
+        } else {
+            0
+        };
         rows.push(Row {
             table: None,
             paragraph: index,
@@ -1009,14 +1020,8 @@ pub(super) fn reflow<'a>(
             right: false,
             // Bind only the two lines of the broken word. A manual
             // page break opens a paragraph and never reaches this case.
-            // jsclasses and Beamer have their own break policies.
-            locked: line_no > 0
-                && (p.keep_whole
-                    || !geo.breaks.hyphen_pages
-                        && !p.composition.enabled
-                        && p.slide.is_none()
-                        && (shaped.hyphens.binary_search_by_key(&a, |h| h.0).is_ok()
-                            || continues_word(&p.text, line.source.start))),
+            locked: line_no > 0 && (p.keep_whole || broken_penalty >= 10_000),
+            broken_penalty,
             note_rule: (0, 0),
             // Only a skip after the last line remains to be added to
             // the frame cursor. Others are part of the baseline deltas.

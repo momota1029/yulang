@@ -122,13 +122,13 @@ pub contents {page_number_sample = "", depth = 0} () =
     else: outline page_number_sample
 my base = body_style layout indent
 my page_defaults = just:with_style setup() base
-my grid_info(g:article_grid, s:style, permit:bool) =
+my grid_info(g:article_grid, s:style, penalty:int) =
     if editor_latex:
         my area = (grid_width g).show+" "+(grid_height g).show
-        area+" "+g.leading.show+" "+s.size.show+" "+s.paragraph.indent.show+" "+permit.show
+        area+" "+g.leading.show+" "+s.size.show+" "+s.paragraph.indent.show+" "+penalty.show
     else: ""
 our write_article_with_equations continuous manuscript =
-    grid_output "pdf" output_path() manuscript base article_block page_defaults layout.leading continuous false "" (grid_info layout base false) (1.0 * grid_width layout)
+    grid_output "pdf" output_path() manuscript base article_block page_defaults layout.leading continuous false "" (grid_info layout base 10000) (1.0 * grid_width layout)
 pub write_article manuscript =
     write_article_with_equations false manuscript
 my rich_heading depth {ref = "", numbered = false, toc = false, toc_title = ""} (d: _ -> [typography] phrase) =
@@ -176,14 +176,15 @@ pub subparagraph_title = article_runin false "subparagraph"
 pub article({
     chars=42, lines=38, leading=17, left = "none", right = "none", position = "center",
     size=10, indent=10, english=false, equations = "section",
-    layout = "yumark", line_breaks = "auto", page_breaks = "auto", hyphen_pages=false
+    layout = "yumark", line_breaks = "auto", page_breaks = "auto", hyphen_pages=false,
+    broken_penalty = if hyphen_pages: 0 else: 10000
 }, manuscript) =
     if not (equations == "document" or equations == "section"): builtin::abort "article equations must be document or section"
     my grid = a4(leading=leading, lines=lines, chars, 1)
     my style = change base {size:size,paragraph:para {align:"auto",indent:indent,before:0},english:english}
-    my policy = breaking(line_breaks=line_breaks,page_breaks=page_breaks,hyphen_pages=hyphen_pages,layout)
+    my policy = breaking(line_breaks=line_breaks,page_breaks=page_breaks,broken_penalty=broken_penalty,layout)
     my pages() = page_setup(area=measure_grid grid,breaks=just policy,left=left,right=right,position=position,stock grid {})
-    grid_output "pdf" output_path() manuscript style article_block (just:with_style pages() style) leading (equations == "document") false "" (grid_info grid style hyphen_pages) (1.0 * grid_width grid)
+    grid_output "pdf" output_path() manuscript style article_block (just:with_style pages() style) leading (equations == "document") false "" (grid_info grid style policy.broken_penalty) (1.0 * grid_width grid)
 
 // A float and its caption share a scope. Keep the placement for the
 // document exporter. Print layouts still use their own page builder.

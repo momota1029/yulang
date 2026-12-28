@@ -90,6 +90,7 @@ my nearest(x: float) =
 pub amsart({
     size=10, paper = "letter", margin=0.0, equations = "document", tags = "left",
     layout = "tex", line_breaks = "auto", page_breaks = "auto", hyphen_pages=false,
+    broken_penalty = if hyphen_pages: 0 else: 10000,
     leading=0.0, indent=12, ragged_bottom=false, emergency_stretch=0.0
 }, manuscript) =
     if not (equations == "document" or equations == "section"): builtin::abort "amsart equations must be document or section"
@@ -100,7 +101,7 @@ pub amsart({
     if not (paper == "letter" or paper == "a4"): builtin::abort "amsart paper must be letter or a4"
     if margin < 0.0 or margin > 80.0: builtin::abort "amsart margin outside 0..80 mm"
     my policy = breaking(
-        line_breaks=line_breaks, page_breaks=page_breaks, hyphen_pages=hyphen_pages,
+        line_breaks=line_breaks, page_breaks=page_breaks, broken_penalty=broken_penalty,
         ragged_bottom=ragged_bottom, emergency_stretch=emergency_stretch, layout
     )
     my pitch = if leading == 0.0: size+2.0 else: leading
@@ -128,7 +129,7 @@ pub amsart({
     my options =
         if editor_latex:
             my class = size.show+" "+paper+" "+margin.show+" "+equations+" "+tags
-            my spacing = pitch.show+" "+indent.show+" "+hyphen_pages.show+" "+ragged_bottom.show+" "+emergency_stretch.show
+            my spacing = pitch.show+" "+indent.show+" "+policy.broken_penalty.show+" "+ragged_bottom.show+" "+emergency_stretch.show
             class+" "+spacing
         else: ""
     grid_output("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,nearest pitch,continuous,left_tags,options,"",measure)

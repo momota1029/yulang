@@ -659,6 +659,8 @@ struct Row {
     // Absolute left edge in points and line measure in body font units.
     area: Option<(f32, u32)>,
     locked: bool,
+    // Charge this if the page starts here, after a divided word.
+    broken_penalty: i32,
     extra: u64,
     // Prefix through this line, (last footnote row + 1, insertion skip).
     note_rule: (u32, u32),
@@ -2107,6 +2109,7 @@ mod tests {
             right: false,
             area: None,
             locked: false,
+            broken_penalty: 0,
             extra: 0,
             note_rule: (0, 0),
         }
@@ -2114,6 +2117,24 @@ mod tests {
 
     fn n(value: u32) -> NonZeroU32 {
         NonZeroU32::new(value).unwrap()
+    }
+
+    #[test]
+    fn a_soft_penalty_changes_the_native_cut_without_changing_the_slack_measure() {
+        let choose = |at: usize, penalty: i32| {
+            let mut rows = vec![row(80, 20); 6];
+            rows[at].broken_penalty = penalty;
+            pages(&mut rows, &[n(6)], n(400), n(100), 0).unwrap()
+        };
+        let balanced = choose(3, 100);
+        assert_eq!(balanced.lines, [3, 3]);
+        assert_eq!(balanced.squared_slack, 20000);
+        let earlier = choose(2, -250);
+        assert_eq!(earlier.lines, [2, 4]);
+        assert_eq!(earlier.squared_slack, 40000);
+        let later = choose(3, 250);
+        assert_eq!(later.lines, [4, 2]);
+        assert_eq!(later.squared_slack, 40000);
     }
 
     #[test]

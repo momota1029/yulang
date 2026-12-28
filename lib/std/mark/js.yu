@@ -137,6 +137,7 @@ my japanese family engine {
     margin = -1.0, horizontal = margin, vertical = margin,
     left = horizontal, right = horizontal, top = vertical, bottom = vertical,
     parskip = 0.0, parindent = -1.0, stretch = 1.0, emergency_stretch = -1.0,
+    hyphen_pages=false, broken_penalty = if hyphen_pages: 0 else: 10000,
     captions = "class",
     left_head = "", right_head = "", left_foot = "", foot_links = "", head_rule = 0.0,
     head_size = "small", left_head_size = head_size, right_head_size = head_size,
@@ -248,6 +249,7 @@ my japanese family engine {
     // The last line-breaking pass and the LaTeX exporter read the same
     // value in em. It is independent of the baseline stretch.
     my emergency = if emergency_stretch < 0.0: "" else if emergency_stretch > 14400.0: builtin::abort "invalid emergency stretch" else: " emergency="+emergency_stretch.show
+    my policy = breaking(broken_penalty=broken_penalty, "yumark")
     my native = if editor_latex and (engine == "js" or engine == "lua") and scale == design size and sheet_width < 0.0 and sheet_height < 0.0:
         my mode = if magnify: "mag" else if fixed: "fixed" else: "nomag"
         my layout = not (left < 0.0 and right < 0.0 and top < 0.0 and bottom < 0.0) or width > 0.0 or height > 0.0 or not (sheetscale == 1.0) or not (stock == class_stock)
@@ -255,7 +257,7 @@ my japanese family engine {
         my geometry = " geometry="+layout.show+" numbering="+folio
         my overrides = " setfooter="+(not (footskip < 0.0)).show+" setheader="+(not (headsep < 0.0)).show
         my height_override = if headheight < 0.0: "" else: " headheight="+head_box.show
-        " engine="+engine+" size="+size.show+" mag="+mode+stock_info+geometry+overrides+height_override
+        " engine="+engine+" size="+size.show+" mag="+mode+stock_info+geometry+overrides+height_override+" broken="+policy.broken_penalty.show
     else: ""
     my style = sheet+area+heads+math+font_info+cols+head_l+head_r+foot_l+links+colors+options+native+emergency
     my head = if running == "": "none" else: fixed_head running
@@ -264,7 +266,7 @@ my japanese family engine {
     my line_size = nearest zw
     my page = page_format {width:pw,height:ph,inner:inner,outer:pw-w-inner,top:down,bottom:ph-h-down,leading:nearest leading}
     write_article_with_equations continuous: language {} "en": \f ->
-        my setup = page_setup(area=just (line_size,880,w,h,true), left=head, right=head, position=folio, page)
+        my setup = page_setup(area=just (line_size,880,w,h,true), breaks=just policy, left=head, right=head, position=folio, page)
         my body = paragraph(with_size(f.render manuscript,10), para {align:"auto",indent:nearest indent,before:0})
         my start = setup.items.map: \p -> structural style p
         my one = 1.0 * nearest(1000.0*em)

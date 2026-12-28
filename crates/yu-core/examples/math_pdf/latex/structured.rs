@@ -21,7 +21,7 @@ pub(super) struct Ams {
     margin: f64,
     leading: f64,
     indent: u8,
-    hyphen_pages: bool,
+    broken_penalty: i32,
     ragged_bottom: bool,
     emergency_stretch: f64,
     sections: bool,
@@ -40,8 +40,8 @@ impl Ams {
             .ok()
             .filter(|n| (8..=12).contains(n))
             .ok_or("invalid AMS type size")?;
-        let (leading, indent, hyphen_pages, ragged_bottom, emergency_stretch) = match settings {
-            [] => (f64::from(size + 2), 12, false, false, 2.),
+        let (leading, indent, broken_penalty, ragged_bottom, emergency_stretch) = match settings {
+            [] => (f64::from(size + 2), 12, 10_000, false, 2.),
             [pitch, indent, permit, ragged, extra] => (
                 pitch
                     .parse::<f64>()
@@ -53,7 +53,8 @@ impl Ams {
                     .ok()
                     .filter(|&n| n <= 120)
                     .ok_or("invalid AMS indent")?,
-                permit.parse().map_err(|_| "invalid AMS hyphen policy")?,
+                yu_core::typeset::pdf::mixed::book::BreakPolicy::parse_broken_penalty(permit)
+                    .ok_or("invalid AMS hyphen policy")?,
                 ragged
                     .parse()
                     .map_err(|_| "invalid AMS page bottom alignment")?,
@@ -95,7 +96,7 @@ impl Ams {
             margin,
             leading,
             indent,
-            hyphen_pages,
+            broken_penalty,
             ragged_bottom,
             emergency_stretch,
             sections,
@@ -182,8 +183,8 @@ impl Ams {
             writeln!(out, "\\setlength{{\\normalparindent}}{{{}pt}}", self.indent).unwrap();
             out.push_str("\\setlength{\\parindent}{\\normalparindent}\n");
         }
-        if self.hyphen_pages {
-            out.push_str("\\brokenpenalty=0\n");
+        if self.broken_penalty != 10_000 {
+            writeln!(out, "\\brokenpenalty={}", self.broken_penalty).unwrap();
         }
         if self.sections {
             out.push_str("\\numberwithin{equation}{section}\n");

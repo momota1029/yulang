@@ -452,13 +452,13 @@ pub(super) fn grid(fields: &str) -> Result<(u8, String), String> {
             .ok()
             .filter(|&n| n <= width)
             .ok_or("invalid article indent")?;
-        let permit = values
-            .next()
-            .and_then(|s| s.parse::<bool>().ok())
+        let field = values.next().ok_or("missing article hyphen page setting")?;
+        let penalty = yu_core::typeset::pdf::mixed::book::BreakPolicy::parse_broken_penalty(field)
             .ok_or("invalid article hyphen page setting")?;
         writeln!(paragraph, "\\setlength{{\\parindent}}{{{indent}bp}}").unwrap();
-        if !permit {
-            paragraph.push_str("\\brokenpenalty=10000\n");
+        // Older "true" meant leave the LaTeX article default in place.
+        if field != "true" {
+            writeln!(paragraph, "\\brokenpenalty={penalty}").unwrap();
         }
     }
     if values.next().is_some() {
@@ -488,6 +488,7 @@ fn article_grid_preserves_paragraph_defaults_and_validates_extensions() {
             .contains("\\setlength{\\parindent}{0bp}\n\\brokenpenalty=10000\n")
     );
     assert!(!read(" 20 true").unwrap().contains("brokenpenalty"));
+    assert!(read(" 20 250").unwrap().contains(r"\brokenpenalty=250"));
     for invalid in [
         " 10",
         " 10 unknown",

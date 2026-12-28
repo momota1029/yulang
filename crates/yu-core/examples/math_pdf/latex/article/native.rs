@@ -313,6 +313,11 @@ impl Native {
         if up {
             preamble.push_str("\\usepackage{pxjahyper}\n");
         }
+        if let Some(field) = value("broken") {
+            let penalty =
+                yu_core::typeset::pdf::mixed::book::BreakPolicy::parse_broken_penalty(field)?;
+            writeln!(preamble, "\\brokenpenalty={penalty}").unwrap();
+        }
         // A forced extra pass can make upLaTeX choose an overlong line
         // next to inline math. Keep jsclasses' normal setting unless the
         // author opted into an allowance.

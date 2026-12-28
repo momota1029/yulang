@@ -23,6 +23,7 @@ fn body(n: usize) -> Vec<Row> {
             right: false,
             area: None,
             locked: false,
+            broken_penalty: 0,
             extra: 0,
             note_rule: (0, 0),
             table: None,

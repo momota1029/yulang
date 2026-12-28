@@ -45,9 +45,10 @@ fn penalty(rows: &[Row], ps: &[Paragraph], first: usize, end: usize, ams: bool) 
                 && rows
                     .get(end + 1)
                     .is_some_and(|r| ps[r.paragraph].display_math))
-            .then_some(50);
+            .then_some(50 + next.broken_penalty)
+            .filter(|&n| n < 10_000);
         }
-        return Some(0);
+        return Some(next.broken_penalty);
     }
     if ams
         && (p.article_skip == ArticleSkip::AlignmentRow

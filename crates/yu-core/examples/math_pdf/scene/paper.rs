@@ -82,9 +82,9 @@ pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
         book.breaks = Some(BreakPolicy {
             lines: algorithm()?,
             pages: algorithm()?,
-            hyphen_pages: numbers
+            broken_penalty: numbers
                 .next()
-                .and_then(|s| s.parse().ok())
+                .and_then(BreakPolicy::parse_broken_penalty)
                 .ok_or("invalid hyphenated page break policy")?,
             ragged_bottom: numbers
                 .next()
@@ -134,7 +134,7 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
         Some(BreakPolicy {
             lines: BreakAlgorithm::Tex,
             pages: BreakAlgorithm::Yumark,
-            hyphen_pages: true,
+            broken_penalty: 0,
             ragged_bottom: true,
             emergency_stretch: 1.5,
         })
@@ -143,7 +143,14 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
         read(" breaks tex tex false false 0").unwrap().breaks,
         Some(BreakPolicy::TEX)
     );
+    for n in [-9999, -1, 0, 250, 10000] {
+        let book = read(&format!(" breaks yumark tex {n} false 0")).unwrap();
+        assert_eq!(book.breaks.unwrap().broken_penalty, n);
+    }
     for invalid in [
+        " breaks tex tex 10001 false 0",
+        " breaks tex tex -10000 false 0",
+        " breaks tex tex 99.1 false 0",
         " breaks unknown tex true true 0",
         " breaks tex auto true true 0",
         " breaks tex tex yes true 0",

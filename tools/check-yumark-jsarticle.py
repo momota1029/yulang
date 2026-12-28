@@ -62,33 +62,56 @@ def rows(root, pdf):
             for page, y, chars in result]
 
 
-def compare(root, tool, em):
+def typeset(root, tool, manuscript, original):
     source = root / "article.yu"
-    source.write_text(YU.replace("@", str(em)).replace("BODY", TEXT), encoding="utf8")
+    source.write_text(manuscript, encoding="utf8")
     run(root, tool, source.name, "-o", "native.pdf")
     run(root, tool, source.name, "-o", "export.tex")
     exported = (root / "export.tex").read_text(encoding="utf8")
-    assignment = r"\setlength{\emergencystretch}{" + str(em) + "em}"
-    if assignment not in exported:
-        raise ValueError(f"missing {assignment} in {exported}")
     # Build the comparison document from an independent source. Use a
     # different stem and start each case without a PDF or source map.
-    (root / "original.tex").write_text(
-        TEX.replace("@", str(em)).replace("BODY", TEXT), encoding="utf8")
+    (root / "original.tex").write_text(original, encoding="utf8")
     run(root, "uplatex", "-no-shell-escape", "-halt-on-error", "-interaction=batchmode", "original.tex")
     run(root, "dvipdfmx", "-q", "original.dvi")
     tex = rows(root, "original.pdf")
     yu = rows(root, "native.pdf")
-    if len(tex) != len(yu) or len(yu) != 3:
+    if len(tex) != len(yu):
         raise ValueError((tex, yu))
     for (p, y, t), (q, z, s) in zip(tex, yu):
         # The automatic dash is drawn separately in Yumark so that
         # selecting both halves of a word preserves the original spelling.
         if p != q or abs(y - z) > 0.12 or t.removesuffix("-") != s:
             raise ValueError((tex, yu))
-    if "".join(row[2] for row in yu) != TEXT:
+    return tex, yu, exported
+
+
+def compare(root, tool, em):
+    tex, yu, exported = typeset(root, tool, YU.replace("@", str(em)).replace("BODY", TEXT),
+                               TEX.replace("@", str(em)).replace("BODY", TEXT))
+    assignment = r"\setlength{\emergencystretch}{" + str(em) + "em}"
+    if assignment not in exported:
+        raise ValueError(f"missing {assignment} in {exported}")
+    if len(yu) != 3 or "".join(row[2] for row in yu) != TEXT:
         raise ValueError("hyphenation changed the source text")
     return tex[0][2]
+
+
+def check_pages(root, tool, setting, penalty, first_page):
+    # The ninth line ends with a discretionary. Its club penalty of
+    # 150 makes 9850 the exact threshold at this page boundary.
+    body = "\n\n".join([f"第{i}段落。" for i in range(1, 9)] + [TEXT])
+    source = YU.replace("@", "2").replace("BODY", body)
+    source = source.replace("width=83,", f'width=83, height=50.2, folio="none", {setting}')
+    original = TEX.replace("@", "2").replace("BODY", body).replace("bottom=25mm", "height=50.2mm")
+    original = original.replace(r"\begin{document}", rf"""\brokenpenalty={penalty}
+\begin{{document}}
+\pagestyle{{empty}}""")
+    tex, yu, exported = typeset(root, tool, source, original)
+    if (len(yu) != 11 or [p for p, _, _ in yu] != [0]*first_page + [1]*(11-first_page)
+            or not tex[8][2].endswith("homeomor-") or not tex[9][2].startswith("phism")
+            or "".join(s for _, _, s in yu) != body.replace("\n", "")
+            or rf"\brokenpenalty={penalty}" not in exported):
+        raise ValueError((setting, tex, yu, exported))
 
 
 def main():
@@ -101,7 +124,12 @@ def main():
             first.append(compare(Path(folder), str(Path(tool).resolve()), em))
     if not first[0].endswith("homeomorphism") or not first[1].endswith("homeomor-"):
         raise ValueError(f"expected a different break at 2em, saw {first}")
-    print("jsarticle mixed lines and emergency stretch OK")
+    for setting, cost, count in [("", 10000, 8), ("hyphen_pages=true,", 0, 9),
+                                 ("broken_penalty=9849,", 9849, 9),
+                                 ("broken_penalty=9850,", 9850, 8)]:
+        with TemporaryDirectory() as folder:
+            check_pages(Path(folder), str(Path(tool).resolve()), setting, cost, count)
+    print("jsarticle mixed lines, emergency stretch and hyphenated page breaks OK")
 
 
 if __name__ == "__main__":
