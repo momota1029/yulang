@@ -44,16 +44,28 @@ pub(super) struct Prefix {
 }
 
 impl Prefix {
+    // A generated child equation can fail even when the prefix was
+    // consistent. Keep its classes for the same conflict checks as a
+    // fresh closure.
     pub fn resume(
         &mut self,
         pending: &VecDeque<(Id, Id)>,
         spreads: &BTreeMap<Id, product::Spread<Id>>,
-    ) -> Option<&mut Classes> {
+    ) -> Result<&mut Classes, &mut Classes> {
         let rest = pending.range(self.consumed..).copied();
-        self.classes.extend_stream(rest, &mut self.children)?;
-        self.classes
-            .close(std::mem::take(&mut self.children), spreads)?;
-        Some(&mut self.classes)
+        if self
+            .classes
+            .extend_stream(rest, &mut self.children)
+            .is_some()
+            && self
+                .classes
+                .close(std::mem::take(&mut self.children), spreads)
+                .is_some()
+        {
+            Ok(&mut self.classes)
+        } else {
+            Err(&mut self.classes)
+        }
     }
 }
 
@@ -698,9 +710,16 @@ mod tests {
             assert_eq!(streamed.parent, queued.parent);
             for split in 0..=input.len() {
                 let mut prefix = make().prefix(&input[..split].iter().copied().collect());
-                let resumed = prefix
-                    .as_mut()
-                    .and_then(|p| p.resume(&input.into(), &spreads));
+                let resumed =
+                    prefix
+                        .as_mut()
+                        .and_then(|p| match p.resume(&input.into(), &spreads) {
+                            Ok(classes) => Some(classes),
+                            Err(partial) => {
+                                assert_eq!(partial.parent, queued.parent);
+                                None
+                            }
+                        });
                 assert_eq!(resumed.is_some(), success);
                 if let Some(classes) = resumed {
                     assert_eq!(classes.parent, queued.parent);

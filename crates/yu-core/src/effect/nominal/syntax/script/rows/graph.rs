@@ -1597,27 +1597,28 @@ impl Graph {
         let shapes = if let Some(prefix) = prefix {
             prefix.resume(&self.pending, &self.spreads)
         } else if let operators::OperatorShapes::Closed(shapes) = &mut operators {
-            Some(shapes)
+            Ok(shapes)
         } else {
             fresh = self.initial_shapes();
-            let closed = fresh.close_stream(self.pending.iter().copied(), &self.spreads);
-            if closed.is_none() {
-                fresh.compress();
-                if self.collection_conflict(&fresh, None)
-                    || self.sequence_conflict(&fresh)
-                    || self.tuple_join_conflict(&fresh)
+            match fresh.close_stream(self.pending.iter().copied(), &self.spreads) {
+                Some(()) => Ok(&mut fresh),
+                None => Err(&mut fresh),
+            }
+        };
+        let shapes = match shapes {
+            Ok(shapes) => shapes,
+            Err(partial) => {
+                partial.compress();
+                if self.collection_conflict(partial, None)
+                    || self.sequence_conflict(partial)
+                    || self.tuple_join_conflict(partial)
+                    || self.local_conflict()
                 {
                     return Some(false);
                 }
+                self.product_error = self.product_conflict(self.pending.iter().copied());
+                return self.product_error.as_ref().map(|_| false);
             }
-            closed.map(|()| &mut fresh)
-        };
-        let Some(shapes) = shapes else {
-            if self.local_conflict() {
-                return Some(false);
-            }
-            self.product_error = self.product_conflict(self.pending.iter().copied());
-            return self.product_error.as_ref().map(|_| false);
         };
         if self.resolve_elements(shapes).is_none() {
             if shapes.len() != self.ports.len() {
