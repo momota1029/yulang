@@ -516,8 +516,8 @@ amsart(margin=76.0, SETTINGmanuscript::get())
             let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
             let open = || Session::from_font_directory("main.yu", &folder, "").unwrap();
             let mut live = open();
-            // In this measure the last fitting line ends in a divided
-            // word. With zero penalty it stays on the first page.
+            // Zero demerits permit a long chain of divided words. Keeping
+            // the whole chain on one page would exceed this text frame.
             let body = "The continuous representation of this sequence of approximations gives a compactification of a family of distributions. ".repeat(17);
             let render = |s: &mut Session, rev, setting: &str| {
                 let text = HEAD.replace("SETTING", setting) + &body;
@@ -531,7 +531,11 @@ amsart(margin=76.0, SETTINGmanuscript::get())
                 let view = s.canvas(rev, 0..pages, None, &mut Default::default()).unwrap();
                 (view, s.pdf(rev).unwrap(), hits)
             };
-            let (original, _, _) = render(&mut live, 0, "");
+            let decode = |canvas: &serde_json::Value| {
+                serde_json::from_str::<serde_json::Value>(canvas["view"].as_str().unwrap()).unwrap()
+            };
+            let (original, original_pdf, _) = render(&mut live, 0, "");
+            let baseline = decode(&original);
             for (i, setting) in [
                 "hyphen_pages=true, ", "", "emergency_stretch=2, ",
                 "line_breaks=\"yumark\", ", "", "page_breaks=\"yumark\", ",
@@ -549,6 +553,9 @@ amsart(margin=76.0, SETTINGmanuscript::get())
                 "hyphen_limit=1, double_hyphen_demerits=0, ",
                 "hyphen_limit=0, ", "hyphen_limit=3, ", "",
                 "line_breaks=\"yumark\", hyphen_limit=1, ", "",
+                "double_hyphen_demerits=0, adjacent_demerits=0, ",
+                "double_hyphen_demerits=0, adjacent_demerits=0, hyphen_pages=true, ",
+                "double_hyphen_demerits=0, adjacent_demerits=0, ",
             ].iter().enumerate() {
                 let (view, pdf, hits) = render(&mut live, (i+1) as u64, setting);
                 let (fresh, expected, _) = render(&mut open(), 0, setting);
@@ -556,13 +563,32 @@ amsart(margin=76.0, SETTINGmanuscript::get())
                 assert!(view["selection"] == fresh["selection"], "selection {setting}");
                 assert!(pdf == expected, "pdf {setting}");
                 if setting.starts_with("balance=") {
-                    assert!(view["view"] == original["view"], "native balance changed TeX lines");
+                    // The rendered pages stay fixed. The byte ranges in
+                    // the source map necessarily move with the preamble.
+                    let next = decode(&view);
+                    assert!(next["pages"] == baseline["pages"], "native balance changed TeX lines");
+                    assert!(pdf == original_pdf, "native balance changed the TeX PDF");
+                    let old = baseline["map"]["entries"].as_array().unwrap();
+                    let new = next["map"]["entries"].as_array().unwrap();
+                    assert!(!old.is_empty());
+                    assert_eq!(new.len(), old.len());
+                    for (a, b) in old.iter().zip(new) {
+                        assert_eq!(a["placement"], b["placement"]);
+                        for end in ["start", "end"] {
+                            assert_eq!(a["source"][end].as_u64().unwrap() + setting.len() as u64,
+                                b["source"][end].as_u64().unwrap());
+                        }
+                    }
                 }
                 if matches!(i, 0 | 1 | 5 | 13 | 14) {
                     assert!(hits > 0, "lost prepared lines for {setting}");
                 }
-                if i == 0 || i == 6 || i == 15 {
-                    assert!(view["view"] != original["view"], "unchanged layout {setting}");
+                if setting.starts_with("double_hyphen_demerits=0, adjacent_demerits=0,") {
+                    let count = decode(&view)["pages"].as_array().unwrap().len();
+                    assert_eq!(count, if setting.contains("hyphen_pages=true") { 2 } else { 3 });
+                }
+                if i == 6 || i == 15 {
+                    assert!(decode(&view)["pages"] != baseline["pages"], "unchanged layout {setting}");
                 }
             }
         })
