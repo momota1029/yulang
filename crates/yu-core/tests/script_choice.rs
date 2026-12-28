@@ -286,6 +286,51 @@ case {xs:[2,3],}: {xs:[x,..ys] as all} -> (x,ys,all), _ -> (0,[],[])"#;
 }
 
 #[test]
+fn list_coverage_uses_required_fields_after_index_and_field_selection() {
+    let src = r#"our pick(p:list {items:list {ok:bool,n:int}}) =
+    case p[0].items:
+        [] -> 0
+        [{ok:true,n},..] -> n
+        [{ok:false,n},..] -> -1
+pick [{items:[],}]
+pick [{items:[{ok:true,n:8}],}]
+pick [{items:[{ok:false,n:9}],}]"#;
+    let (script, types) = Prelude::standard()
+        .unwrap()
+        .inspect_script(src.into())
+        .unwrap();
+    assert_eq!(
+        types,
+        [(
+            "pick".into(),
+            Some("list {items: list {n: int, ok: bool}} -> int".into())
+        )]
+    );
+    assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), ["0", "8", "-1"]);
+    assert_eq!(run("case [{n:3,}]: [] -> 0, [..,{n}] -> n").0, ["3"]);
+    let write = r#"my $p:list {y:list {n:any,w:int}}=[{y:[],}]
+{&p[0].y=[{n:true,w:7}]; case $p[0].y: [] -> 0, [{w,.._},..] -> w}"#;
+    assert_eq!(run(write).0, ["7"]);
+}
+
+#[test]
+fn a_list_arm_cannot_assume_field_presence_or_a_successful_guard() {
+    for src in [
+        "our f (xs:list {w?:int})=case xs: [] -> 0, [{w},..] -> w",
+        "our f xs=case xs: [] -> 0, [{w},..] -> w",
+        "our f (p:{xs:array {w?:bool}})=case p.xs: [] -> true, [..,{w}] -> w",
+        "our f (xs:list {w:bool})=case xs: [] -> 0, [{w:true},..] if true -> 1, [{w:false},..] -> 2",
+        "our f (xs:list {w:bool})=case xs: [] -> 0, [{w:true},..] -> 1, [..,{w:false}] -> 2",
+    ] {
+        assert_eq!(
+            compile(src).err().unwrap().cause,
+            Cause::NonExhaustiveCase,
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn ordinary_list_patterns_bind_the_original_value() {
     let source = r#"my eval n = {say n; n}
 case (eval [1,2]):

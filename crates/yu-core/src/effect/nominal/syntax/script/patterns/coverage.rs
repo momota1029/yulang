@@ -161,7 +161,8 @@ impl Candidates {
 pub(in super::super::super) fn list_complete(
     d: &Driver<'_>,
     site: &Node,
-    plans: &[Plan],
+    plans: &[(Plan, Option<Optional>)],
+    required: &HashSet<u32>,
     fixed: impl Iterator<Item = usize>,
     open: Option<usize>,
 ) -> bool {
@@ -171,22 +172,34 @@ pub(in super::super::super) fn list_complete(
     if let Some(width) = open {
         rows.push(vec![collect::length(&mut Vec::new(), width, true)]);
     }
-    for plan in plans {
+    let mut missing = HashMap::new();
+    for (plan, optional) in plans {
         let mut row = Vec::new();
         if !matches!(collect::list(d, plan, &mut Vec::new(), &mut row), Ok(true)) {
             continue;
         }
-        // Record presence in a list element is not inferred here.
-        // A row requiring such a check cannot certify the absent case.
-        if row.iter().any(|t| t.site.is_some()) {
+        row.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        if row.windows(2).any(|w| w[0].path == w[1].path) {
             continue;
         }
-        row.sort_unstable_by(|a, b| a.path.cmp(&b.path));
-        if !row.windows(2).any(|w| w[0].path == w[1].path) {
-            rows.push(row);
+        // Length coverage alone does not prove a field exists. Test
+        // absence unless the matched value supplies the field.
+        if let Some(optional) = optional {
+            let optional: HashMap<_, _> = optional.iter().copied().collect();
+            for test in &row {
+                if let Some(i) = test.site
+                    && !required.contains(&i)
+                    && let Some(&kind) = optional.get(&i)
+                {
+                    missing.insert(test.path.clone(), kind);
+                }
+            }
+        } else if row.iter().any(|t| t.site.is_some()) {
+            continue;
         }
+        rows.push(row);
     }
-    cover(site, &rows, &HashMap::new()).is_ok()
+    cover(site, &rows, &missing).is_ok()
 }
 
 struct Test {

@@ -35,8 +35,8 @@ pub(super) use quote::BlockDraw;
 #[cfg(test)]
 mod state;
 use super::super::product as syntax;
-pub(super) use handler::Reentry;
 pub(in super::super) use handler::{Arm, Clause, Handler, Queue};
+pub(super) use handler::{ListCase, Reentry};
 
 impl Driver<'_> {
     // An open function may build heterogeneous rows before a caller

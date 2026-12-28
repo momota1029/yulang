@@ -14,6 +14,12 @@ enum Values {
     Tag { fallback: bool, present: bool },
 }
 
+pub(in super::super) struct ListCase {
+    site: Node,
+    coverage: lists::pattern::Coverage,
+    open: Vec<(Id, Field, u32)>,
+}
+
 struct ArmResult {
     exit: Option<Key>,
     covered: bool,
@@ -585,6 +591,7 @@ impl<'lib> Source<'_, 'lib> {
         let demand = self.g.list(item, false);
         self.g.flow(value, demand);
         let mut coverage = Coverage::default();
+        let mut open = Vec::new();
         let mut result = None;
         let mut join = None;
         let mut exit = None;
@@ -611,7 +618,10 @@ impl<'lib> Source<'_, 'lib> {
                 );
                 let total = self.list_parts(&plan, value, demand, item, &mut frame)?;
                 if guard.is_none() {
-                    coverage.add(plan, total);
+                    if !total && !frame.impossible {
+                        open.append(&mut frame.open);
+                    }
+                    coverage.add(plan, total, (!frame.impossible).then_some(&frame.optional));
                 }
                 if let Some(previous) = &mut joined {
                     self.join_case_choices(previous, frame, &pat)?;
@@ -635,7 +645,15 @@ impl<'lib> Source<'_, 'lib> {
                 Some(previous) => self.g.join_branch_values(previous, current),
             });
         }
-        if !coverage.full(self.d, block) {
+        if !coverage.lengths.full() && !open.is_empty() {
+            // Indexing and dot selection may not yet have connected
+            // this list's element to its declared record shape.
+            self.g.list_cases.push(Rc::new(ListCase {
+                site: block.clone(),
+                coverage,
+                open,
+            }));
+        } else if !coverage.full(self.d, block, &Default::default()) {
             self.schedule.invalid =
                 Some(self.d.locate(block, error(block, Cause::NonExhaustiveCase)));
             return None;
@@ -2056,6 +2074,14 @@ pub(super) fn solve_body(
             .any(|&id| missing_display(d, g, id))
     {
         return Some(false);
+    }
+    for case in std::mem::take(&mut g.list_cases) {
+        let required = g.required_list_fields(&case.open);
+        if !case.coverage.full(d, &case.site, &required) {
+            schedule.invalid =
+                Some(d.locate(&case.site, error(&case.site, Cause::NonExhaustiveCase)));
+            return None;
+        }
     }
     g.positions = positions;
     if let Err(e) = g.check_applications(d).and_then(|_| g.result_choices(d)) {

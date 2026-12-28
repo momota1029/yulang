@@ -480,25 +480,38 @@ impl Driver<'_> {
 #[derive(Default)]
 pub(in super::super) struct Coverage {
     pub lengths: LengthSet,
-    partial: Vec<Plan>,
+    // A length mismatch at specialization skips all item projections.
+    // In that case we have no evidence about record presence.
+    partial: Vec<(Plan, Option<patterns::Optional>)>,
 }
 
 impl Coverage {
-    pub fn add(&mut self, plan: Plan, irrefutable_items: bool) {
+    pub fn add(
+        &mut self,
+        plan: Plan,
+        irrefutable_items: bool,
+        optional: Option<&patterns::Optional>,
+    ) {
         if irrefutable_items {
             self.lengths.add(&plan);
         } else {
-            self.partial.push(plan);
+            self.partial.push((plan, optional.cloned()));
         }
     }
 
-    pub fn full(self, d: &Driver<'_>, site: &Node) -> bool {
+    pub fn full(
+        &self,
+        d: &Driver<'_>,
+        site: &Node,
+        required: &std::collections::HashSet<u32>,
+    ) -> bool {
         self.lengths.full()
             || !self.partial.is_empty()
                 && patterns::list_complete(
                     d,
                     site,
                     &self.partial,
+                    required,
                     self.lengths.fixed(),
                     self.lengths.open,
                 )

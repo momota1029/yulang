@@ -475,18 +475,37 @@ impl Graph {
         }
     }
 
-    // §3b.3. Examine the solved RHS, not the optional pattern demand:
-    // optionality from that demand can flow back to intermediate ports.
-    pub(in super::super) fn invalid_binding_default(&self) -> Option<&Node> {
-        if self.binding_defaults.is_empty() {
-            return None;
-        }
+    fn record_inputs(&self) -> HashSet<Id> {
         let mut inputs = HashSet::new();
         self.mark_interface(self.members.iter().copied(), |id, pos| {
             if !pos && self.products.contains_key(&id) {
                 inputs.insert(id);
             }
         });
+        inputs
+    }
+
+    // §3b.4. A list arm cannot make a field required just to prove
+    // exhaustiveness. Read the solved sources of its optional demand.
+    pub(in super::super) fn required_list_fields(&self, open: &[(Id, Field, u32)]) -> HashSet<u32> {
+        let inputs = self.record_inputs();
+        let no_lambda = HashMap::new();
+        let no_strict = HashSet::new();
+        open.iter()
+            .filter_map(|(id, key, site)| {
+                self.binding_field_required(*id, key, &inputs, &no_lambda, &no_strict)
+                    .then_some(*site)
+            })
+            .collect()
+    }
+
+    // §3b.3. Examine the solved RHS, not the optional pattern demand:
+    // optionality from that demand can flow back to intermediate ports.
+    pub(in super::super) fn invalid_binding_default(&self) -> Option<&Node> {
+        if self.binding_defaults.is_empty() {
+            return None;
+        }
+        let inputs = self.record_inputs();
         let mut checked = HashMap::new();
         let no_lambda = HashMap::new();
         let no_strict = HashSet::new();

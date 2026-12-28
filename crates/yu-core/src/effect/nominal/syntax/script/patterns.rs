@@ -1000,7 +1000,7 @@ impl Driver<'_> {
             rows.push((branch, skip, value));
         }
         if !covered && is_list && view.is_none() {
-            covered = coverage.full(self, block);
+            covered = coverage.full(self, block, &Default::default());
         }
         if !covered {
             // Projecting a tagged value also produces a one-column
@@ -1205,7 +1205,11 @@ impl Driver<'_> {
                                     && matches!(self.nested_constructor(item), Ok(None))
                             })
                     });
-            coverage.add(plan, total);
+            coverage.add(
+                plan,
+                total,
+                (!found.impossible()).then_some(&found.optional),
+            );
         }
         Ok(found)
     }
@@ -1414,6 +1418,7 @@ impl Driver<'_> {
                 result.bind(name, v, node)?;
             }
             result.total &= part.total;
+            result.optional.extend(part.optional);
             if !matches!(part.test, Data::Scalar(_, Expr::Literal(Value::Bit(true)))) {
                 gates.push(self.unless(part.test, node)?);
             }
