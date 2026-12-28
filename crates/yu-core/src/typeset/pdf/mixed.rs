@@ -245,6 +245,7 @@ pub struct Paragraph {
     /// paragraphs. Its flexibility survives an equal incoming skip.
     pub article_after: ArticleSkip,
     article_head_space: Option<usize>,
+    article_joins: Vec<Range<usize>>,
     // The optional families need not be installed in one fixed order.
     article_designs: [Option<usize>; 3],
     article_title: bool,
@@ -348,6 +349,16 @@ impl Paragraph {
     pub fn article_fonts(&mut self, fonts: SlideFonts, title: bool) {
         self.article_metrics(fonts.italic, title);
         self.article_designs = [fonts.tiny_roman, fonts.footnote_roman, fonts.small_bold];
+    }
+
+    /// The class supplies these separators. Keep them distinguishable from
+    /// commas and conjunctions inside an author's own name.
+    pub fn mark_author_separator(&mut self, start: usize) {
+        if self.article_skip == ArticleSkip::Author
+            && matches!(self.text.get(start..), Some(", " | " AND " | ", AND "))
+        {
+            self.article_joins.push(start..self.text.len());
+        }
     }
 
     /// An optional upright note interrupts the theorem heading. Resume
@@ -1425,16 +1436,35 @@ pub fn layout_book_deferred<T: BookTarget>(
                     } else {
                         0
                     };
-                    let (mut glyphs, advance) = shapers[id].label(text)?;
-                    let measured = advance as f32 / shapers[id].face.units_per_em() as f32;
-                    let len = size
-                        * if ams && id != 0 {
-                            latin::running(&mut glyphs, text, id, design as u8, title)
+                    let measure = |value: &str| -> Result<_, Error> {
+                        let (mut glyphs, advance) = shapers[id].label(value)?;
+                        let measured = advance as f32 / shapers[id].face.units_per_em() as f32;
+                        let width = if ams && id != 0 {
+                            latin::running(&mut glyphs, value, id, design as u8, title)
                                 .unwrap_or(measured)
                         } else {
                             measured
                         };
-                    // An overlong running title must not collide with the folio.
+                        Ok((glyphs, width * size))
+                    };
+                    let (mut glyphs, mut len) = measure(text)?;
+                    let abbreviated;
+                    let mut text = text;
+                    let mut size = size;
+                    // In amsart the folio is a zero-width box. Keep the
+                    // same centre and design, but reserve the actual number
+                    // before fitting a long title or list of coauthors.
+                    if ams && room > 0. && len > room {
+                        if room < 0.75 * len {
+                            abbreviated = book::abbreviate(text, room / len);
+                            text = &abbreviated;
+                            (glyphs, len) = measure(text)?;
+                        }
+                        if len > room {
+                            size *= room / len;
+                            len = room;
+                        }
+                    }
                     if len <= room && !glyphs.is_empty() {
                         canvas.text(
                             Point::from_xy(origin + align * (width - len), y),
@@ -1453,7 +1483,8 @@ pub fn layout_book_deferred<T: BookTarget>(
                         let skip = if ams { 12. * pt } else { 10.2 };
                         label(&folio, 0.5, s.margin_y + book.height() + skip, width, false)?;
                     } else {
-                        room -= 2. * (label(&folio, align, y, width, false)? + size);
+                        let gap = if ams { size / 2. } else { size };
+                        room -= 2. * (label(&folio, align, y, width, false)? + gap);
                     }
                 }
                 if let Some(text) = shown.pick(book.head(index)) {

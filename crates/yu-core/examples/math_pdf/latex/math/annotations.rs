@@ -118,6 +118,18 @@ fn arrow(n: Element<'_>) -> Option<&'static str> {
 
 fn scripts(base: Element<'_>, sub: Option<Element<'_>>, sup: Option<Element<'_>>) -> Tex {
     let mut value = render(base)?;
+    // A stand-alone affiliation marker starts a fresh math list. Elsewhere
+    // an empty nucleus is significant: x{}^2 is different from x^2.
+    if base.has_tag_name("mtext") && value == r"\text{}" {
+        let alone = base.parent_element().is_some_and(|script| {
+            script
+                .parent_element()
+                .is_some_and(|p| p.has_tag_name("formula"))
+                && script.prev_sibling_element().is_none()
+                && script.next_sibling_element().is_none()
+        });
+        value = if alone { String::new() } else { "{}".into() };
+    }
     if matches!(
         base.tag_name().name(),
         "mrow" | "msup" | "msub" | "msubsup" | "mover" | "munder" | "munderover"

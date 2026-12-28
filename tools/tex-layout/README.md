@@ -102,6 +102,25 @@ YUMARK_FONTS=/path/to/fonts YULANG=/path/to/yulang python3 -B tools/check-yumark
 ページ末に分綴が来る場合について、許可、禁止、段落先頭行のペナルティを
 加えると禁止になる境界の前後で、各行の所属ページとベースラインを比べる。
 
+## 著者ごとに柱の略名を指定する
+
+AMS 論文では、著者の人数分だけ `\author` を書く。
+略名は省略できる。次の例では Bob East だけが柱でもそのままの名前になる。
+
+```text
+\author(short="A. West"){Alice West}
+
+\author: Bob East
+
+\author(short="C. Hill"){Carla Hill}
+```
+
+表題の下では三人を一つの段落に組み、最後の氏名の直前に置いた AND は氏名と同じ行に残す。
+偶数ページの柱は A. WEST, BOB EAST, AND C. HILL になる。
+柱とページ番号が重なる場合に限り、内蔵の組版処理は柱の文字を縮める。
+元の 75% でも入らない場合は末尾を省略する。LaTeX へは三つの `\author` を書き出し、
+指定された名前をそのまま渡す。LaTeX 側でも長い柱を避けたい場合は `short` で調整する。
+
 ## AMS の引用段落
 
 `quote` はその文書の番号付きリストから測った左右の余白を、

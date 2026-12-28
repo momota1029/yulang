@@ -1004,6 +1004,22 @@ pub(in super::super) fn layout(
     let mut points = Vec::with_capacity(pieces.len() + 1);
     points.push(Boundary::default());
     for piece in pieces {
+        // amsart's \author@andify prefers the comma before the final
+        // name (penalty -2) to the other separators (-1), and ties AND
+        // to the next name. Keep the actual source and copied spaces.
+        if !piece.hard && !p.article_joins.is_empty() {
+            let pos = p.article_joins.partition_point(|s| s.end < piece.end);
+            if let Some(join) = p.article_joins.get(pos).filter(|r| r.start < piece.end) {
+                if piece.end == join.end && join.len() > 2 {
+                    continue;
+                }
+                if piece.end == join.start + 2
+                    && let Some(next) = metrics.get_mut(g.boundary(piece.end)?)
+                {
+                    next.penalty = if join.len() == 2 { -1. } else { -4. };
+                }
+            }
+        }
         // U+FFFC admits breaks on both sides. In "$1$-Lipschitz"
         // the legal discretionary follows the printed hyphen. Keep
         // math-internal cuts and hard breaks in their original places.

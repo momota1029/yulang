@@ -345,9 +345,37 @@ impl<'a> Titles<'a> {
     }
 }
 
+/// Keep short titles legible when even a reduced running head would
+/// cover the folio. Only the painted copy is abbreviated. Prefer a word
+/// boundary and never split a combining sequence in an unspaced title.
+pub(super) fn abbreviate(text: &str, fraction: f32) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    let budget = ((text.len() as f32 * fraction) as usize).saturating_sub(3);
+    let end = text
+        .grapheme_indices(true)
+        .map(|(offset, _)| offset)
+        .take_while(|&i| i <= budget)
+        .last()
+        .unwrap_or_default();
+    let prefix = &text[..end];
+    let limit = prefix
+        .rfind(char::is_whitespace)
+        .filter(|i| *i > end / 2)
+        .unwrap_or(end);
+    let short = prefix[..limit].trim_end_matches([' ', ',', '.', '-', ';']);
+    format!("{short}...")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn running_head_omission_respects_words_and_graphemes() {
+        assert_eq!(abbreviate("ADA, EVE, AND LEE", 0.75), "ADA, EVE...");
+        assert_eq!(abbreviate("A\u{301}BCD1234567", 0.4), "...");
+        assert_eq!(abbreviate("長い題名の一部", 0.45), "長い...");
+    }
 
     #[test]
     fn an_exact_measure_must_agree_with_the_stock_and_margins() {

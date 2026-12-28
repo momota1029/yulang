@@ -472,6 +472,13 @@ impl Scene {
                             .filter(|_| open)
                             .ok_or_else(|| fail("run-in heading outside paragraph"))?,
                     );
+                } else if let Some(join) = role.strip_prefix("author-join ") {
+                    let p = paragraphs
+                        .last_mut()
+                        .filter(|_| open)
+                        .ok_or_else(|| fail("author separator outside paragraph"))?;
+                    p.set_ink(ink);
+                    literal = Some(class.join_author(p, join, face, size).map_err(fail)?);
                 } else if matches!(role, "label-space" | "label-stop") {
                     let p = paragraphs
                         .last_mut()

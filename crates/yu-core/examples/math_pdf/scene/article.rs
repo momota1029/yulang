@@ -80,6 +80,13 @@ impl<'a> Fallback<'a> {
     }
 }
 
+struct Author<'a> {
+    paragraph: usize,
+    start: usize,
+    end: Option<usize>,
+    short: Option<&'a str>,
+}
+
 pub(super) struct Article<'a> {
     normal: u32,
     spread: f32,
@@ -89,7 +96,7 @@ pub(super) struct Article<'a> {
     title: Option<usize>,
     short_title: Option<&'a str>,
     short_author: Option<&'a str>,
-    authors: Vec<usize>,
+    authors: Vec<Author<'a>>,
     notes: usize,
     role: &'a str,
     next: &'a str,
@@ -294,7 +301,12 @@ impl<'a> Article<'a> {
                 }
                 self.title = Some(index);
             }
-            "author" => self.authors.push(index),
+            "author" => self.authors.push(Author {
+                paragraph: index,
+                start: 0,
+                end: None,
+                short: self.short_author.take(),
+            }),
             "abstract" => {
                 p.article_abstract();
                 p.block.align = Alignment::Justify;
@@ -355,6 +367,38 @@ impl<'a> Article<'a> {
         }
     }
 
+    pub fn join_author(
+        &mut self,
+        p: &mut Paragraph,
+        spec: &'a str,
+        face: usize,
+        size: Option<f32>,
+    ) -> Result<&'static str, &'static str> {
+        if self.role != "author" {
+            return Err("author separator outside byline");
+        }
+        let (kind, short) = spec.split_once(' ').unwrap_or((spec, ""));
+        let join = match kind {
+            "more" => ", ",
+            "pair" => " and ",
+            "last" => ", and ",
+            _ => return Err("invalid author separator"),
+        };
+        let at = p.byte_len();
+        let previous = self.authors.last_mut().ok_or("missing first author")?;
+        previous.end = Some(at);
+        let paragraph = previous.paragraph;
+        self.text(p, join, face, size, None);
+        p.mark_author_separator(at);
+        self.authors.push(Author {
+            paragraph,
+            start: p.byte_len(),
+            end: None,
+            short: (!short.is_empty()).then_some(short),
+        });
+        Ok(join)
+    }
+
     pub fn finish(self, book: Option<&mut Book>, paragraphs: &mut [Paragraph]) {
         let Some(book) = book else { return };
         // Equation tags use the same optical roman design as the body.
@@ -376,16 +420,30 @@ impl<'a> Article<'a> {
         } else if let Some(i) = self.title {
             book.recto = Head::Fixed(head(i));
         }
-        if let Some(short) = self.short_author {
-            book.verso = Head::Fixed(short.to_uppercase());
-        } else if !self.authors.is_empty() {
-            book.verso = Head::Fixed(
-                self.authors
-                    .into_iter()
-                    .map(head)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            );
+        if !self.authors.is_empty() {
+            // Use each author's own short form, or just that person's
+            // printed name. A comma in a name is not an author boundary.
+            let mut byline = String::new();
+            for (i, author) in self.authors.iter().enumerate() {
+                if i != 0 {
+                    byline.push_str(if i + 1 < self.authors.len() {
+                        ", "
+                    } else if i == 1 {
+                        " AND "
+                    } else {
+                        ", AND "
+                    });
+                }
+                if let Some(short) = author.short {
+                    byline.push_str(&short.to_uppercase());
+                } else {
+                    let text = paragraphs[author.paragraph].plain_text();
+                    if let Some(name) = text.get(author.start..author.end.unwrap_or(text.len())) {
+                        byline.push_str(name.replace(['\n', '\u{fffc}'], " ").trim());
+                    }
+                }
+            }
+            book.verso = Head::Fixed(byline);
         } else if let Head::Fixed(title) = &book.recto {
             book.verso = Head::Fixed(title.clone());
         }

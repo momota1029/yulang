@@ -1,6 +1,21 @@
 use super::formula;
 
 #[test]
+fn affiliation_numbers_have_no_spurious_text_atom() {
+    let mark = "<msup><mtext/><mn>1</mn></msup>";
+    assert_eq!(formula(mark).unwrap(), "^{1}");
+    assert!(
+        formula(&format!("<mi>x</mi>{mark}"))
+            .unwrap()
+            .ends_with("{}^{1}")
+    );
+    assert_eq!(
+        formula("<msup><mtext>A</mtext><mn>2</mn></msup>").unwrap(),
+        r"\text{A}^{2}"
+    );
+}
+
+#[test]
 fn all_measured_symbols_have_a_tex_spelling() {
     for c in super::super::super::measure::SYMBOLS.chars() {
         let xml = match c {

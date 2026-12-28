@@ -264,6 +264,27 @@ def list_article(tex, yu, custom):
     return tex, yu
 
 
+def coauthors(tex, yu):
+    # The last 'and' stays with its name. A marked affiliation belongs
+    # only to the title block. Short forms share a single running head.
+    names = [
+        ("A. M. Zimmerman", "Alexandra Marie Zimmerman"),
+        ("F. Koizumi", "Francesca Koizumi"),
+        ("N. Castillo", "Noah Castillo"),
+        ("M. Washington", "Miriam Washington"),
+    ]
+    declarations = [rf"\author[{short}]{{{name}$^{{{i}}}$}}"
+                    for i, (short, name) in enumerate(names, 1)]
+    fields = [rf'\author(short="{short}"){{{name}$ ""^{i} $}}'
+              for i, (short, name) in enumerate(names, 1)]
+    tex = tex.replace(r"\author{Temi Narita}", "\n".join(declarations))
+    yu = yu.replace(r"\author: Temi Narita", "\n\n".join(fields))
+    tail = "\n\nA second page shows the running names.\n"
+    tex += "This concludes the first observation.\n\n" + r"\newpage" + tail
+    yu += "This concludes the first observation.\n\n" + r"\newpage()" + tail
+    return tex, "use std::mark::print::*\n" + yu
+
+
 def quotes(tex, yu):
     # Match a standalone quote, both forms of multiparagraph indentation,
     # and a local font size selected before the first line of the list.
@@ -428,7 +449,7 @@ def proof_marks(root, file):
 
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
           inline=False, statements=False, rich=False, lists=False, wide=False, literals=False,
-          multiline=False, quoted=False):
+          multiline=False, quoted=False, authors=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -451,6 +472,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         tex, yu = literal_conditions(tex, yu)
     if quoted:
         tex, yu = quotes(tex, yu)
+    if authors:
+        tex, yu = coauthors(tex, yu)
     if multiline:
         # Importers may retain blank lines in a scoped declaration. An
         # explicit line break in the same role should behave identically.
@@ -511,9 +534,13 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
             expected = 480
         if literals:
             expected = 270
-        if multiline or quoted:
-            expected = 475 if quoted else 100
+        if multiline or quoted or authors:
+            expected = 475 if quoted else 250 if authors else 100
             run(root, yulang, "article.yu", "-o", "returned.tex")
+            if authors:
+                source = (root / "returned.tex").read_text(encoding="utf8")
+                if source.count(r"\author[") != 4 or r"\text{}" in source:
+                    raise SystemExit("Expected four authors with short forms")
             if quoted:
                 source = (root / "returned.tex").read_text(encoding="utf8")
                 for marker in (r"\begin{quotation}", r"\begin{quote}", r"\small", r"\noindent"):
@@ -575,6 +602,8 @@ if __name__ == "__main__":
                 check(Path(tmp), Path(path).resolve(), 1, multiline=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 0, quoted=True, optical=size)
+            with tempfile.TemporaryDirectory() as tmp:
+                check(Path(tmp), Path(path).resolve(), 0, authors=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 173, sections=True, optical=size)
             with tempfile.TemporaryDirectory() as tmp:
