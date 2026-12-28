@@ -106,6 +106,7 @@ pub(super) struct Shaped {
     pub owners: Vec<usize>,
     pub links: Vec<Link>,
     pub label: Option<(super::japanese::decoration::Line<String>, u64)>,
+    pub tag_offset: f32,
     pub colors: Vec<(usize, [u8; 3])>,
     // Byte bounds and measured ascent/depth, including the frame padding.
     pub frames: Vec<InlineFrame>,
@@ -341,6 +342,7 @@ pub(super) fn reflow<'a>(
         ));
     }
     let mut shaped = Shaped {
+        tag_offset: 0.,
         frames,
         edges: [0.; 2],
         hyphens: vec![],
@@ -914,6 +916,10 @@ pub(super) fn reflow<'a>(
                     )));
                 }
                 0.
+            } else if p.ams_fields().is_some() {
+                // The other rows share this axis. Place the tags once
+                // the widths and occupied fields of every row are known.
+                slack / 2.
             } else if let Some((_, label)) = &shaped.label {
                 // BoxPlacement.numbered_inset, in basic font units.
                 let remaining = u64::from(room - line.columns)

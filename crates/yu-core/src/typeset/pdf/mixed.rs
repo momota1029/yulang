@@ -48,6 +48,7 @@ pub struct ObjectFolio {
     pub ink: Option<[u8; 3]>,
 }
 
+mod ams_align;
 pub mod book;
 mod cache;
 pub mod callout;
@@ -253,6 +254,7 @@ pub struct Paragraph {
     text: String,
     item: Option<Box<list::Item>>,
     article_list: Option<Box<list::Article>>,
+    article_fields: Option<Box<ams_align::Fields>>,
     runs: Vec<Run>,
     /// An explicit point size is independent of class-defined design steps.
     pub font_points: Option<FontPoints>,
@@ -1068,6 +1070,9 @@ pub fn layout_book_deferred<T: BookTarget>(
         ranges.push(start..rows.len());
         shaped.push(g);
     }
+    if book.style == book::PageStyle::AmsArticle {
+        ams_align::place(paragraphs, &mut shaped, &ranges, &mut rows, &geo);
+    }
     (trace.phase)(BookPhase::Lines);
     let height = NonZeroU32::new((book.height() * 1000.).floor() as u32).ok_or(Error::Geometry)?;
     let pitch = s.leading * 1000.;
@@ -1657,7 +1662,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                     let size = p.runs[0].size.unwrap_or(s.size);
                     y - p.multline[0].1 as f32 * size / 1000.
                 } else {
-                    y
+                    y + runs.tag_offset
                 };
                 let tag_left = |width: u64| {
                     if p.left_label {
@@ -1760,7 +1765,7 @@ pub fn layout_book_deferred<T: BookTarget>(
                     if let Some((_, width)) = &runs.label {
                         let left = tag_left(*width);
                         let right = left + *width as f32 * geo.scale;
-                        if ams_multline {
+                        if ams_multline || runs.tag_offset != 0. {
                             report(super::Placement {
                                 paragraph: row.paragraph,
                                 bytes: 0..p.byte_len(),

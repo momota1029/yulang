@@ -3254,6 +3254,22 @@ my equation_line(center: box, row: list aligned, columns: list int, width) =
         &line = place_cell left item.right columns[2*j+1] width
     $line
 
+// The drawn box spans all columns, even on a continuation with an empty
+// left side. Retain the free space beside the actual fields for amsmath
+// tag placement and the ink extents before adding the alignment strut.
+my write_fields(raw: box, row: list aligned, columns: list int) =
+    my $left = raw.width
+    my $end = 0
+    for j in 0..<(builtin::length row):
+        my cell = row[j]
+        if cell.left.width > 0:
+            if $end == 0: &left = columns[2*j] - cell.left.width
+            &end = columns[2*j]
+        if cell.right.width > 0:
+            if $end == 0: &left = columns[2*j+1]
+            &end = columns[2*j+1] + cell.right.width
+    print_job::line: "ams-fields " + xy $left (raw.width-$end) + " " + xy raw.up raw.down
+
 // Each cell is boxed once. The complete width includes trailing empty
 // pairs, so centering a shorter row cannot displace its occupied cells.
 my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: str, automatic: bool, parent: str, spacing: math_spacing, sites: list str) =
@@ -3305,6 +3321,7 @@ my write_table(f: metrics, lines: list equation_row, grouped: bool, group_name: 
                     else: print_job::line "layout ams-first branches"
                 row_number lines[i] parent i
                 put_display line
+                if flow and spacing.ams and builtin::length row > 0: write_fields raw row columns
                 if not (site == ""): print_job::line "leave"
                 ()
     if grouped:

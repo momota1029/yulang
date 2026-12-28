@@ -389,6 +389,12 @@ impl Scene {
                         .ok_or_else(|| fail("invalid slide alignment spacing"))?,
                 );
                 continue;
+            } else if let Some(spec) = line.strip_prefix("ams-fields ") {
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|p| article.is_some() && p.display_math)
+                    .ok_or_else(|| fail("alignment fields outside an AMS display"))?;
+                p.article_fields(spec).map_err(fail)?;
             } else if line == "display-end" {
                 let (start, data) = display_group
                     .take()
@@ -1984,6 +1990,35 @@ mod tests {
         assert!(blocks[1].keep_next && blocks[1].keep_whole);
         let index = references::Index::read(src).unwrap();
         assert_eq!(index.lookup("equation end").unwrap().paragraph, 2);
+    }
+
+    #[test]
+    fn alignment_fields_are_bounded_by_their_display() {
+        let row = "stroke 1 0 1\ndisplay 0 10 6 4\n";
+        let article = format!("english-article\n{row}ams-fields ");
+        let valid = "2 7 5 4";
+        let (_, blocks) = Scene::flow(&format!("{article}{valid}"), &[], 1).unwrap();
+        assert_eq!(blocks.len(), 1);
+        for dimensions in [
+            "3 8 5 4",
+            "2 7 7 4",
+            "2 7 6 5",
+            "1 1 1",
+            "0 0 0 0 0",
+            "4294967295 4 0 0",
+            "2 7 5 4\nams-fields 2 7 5 4",
+        ] {
+            let bad = format!("{article}{dimensions}");
+            assert!(Scene::flow(&bad, &[], 1).is_err(), "{bad}");
+        }
+        for prefix in [
+            row,
+            "english-article\n",
+            "english-article\nparagraph\ntext a\n",
+        ] {
+            let bad = format!("{prefix}ams-fields {valid}");
+            assert!(Scene::flow(&bad, &[], 1).is_err(), "{bad}");
+        }
     }
 
     #[test]

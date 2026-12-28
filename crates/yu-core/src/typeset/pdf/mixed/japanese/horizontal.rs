@@ -1238,7 +1238,9 @@ where
                 0.
             };
             let mut width = body - indent;
-            if let Some(label) = p.end_label.as_deref() {
+            if let Some(label) = p.end_label.as_deref()
+                && p.ams_fields().is_none()
+            {
                 let (_, advance) =
                     p.composition
                         .display_label(label, shapers, g.settings.size, units)?;

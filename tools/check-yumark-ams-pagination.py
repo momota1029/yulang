@@ -263,6 +263,45 @@ def list_article(tex, yu, custom):
     return tex, yu
 
 
+def wide_alignments(tex, yu, size, right):
+    # Leave just enough room to shift the entire alignment in the
+    # first example. In the second, the first number needs its own
+    # baseline. The middle row has no tag, and the last is taller.
+    if right:
+        tex = tex.replace(f"{size}pt]", f"{size}pt,reqno]")
+        yu = yu.replace("amsart(", 'amsart(tags="right", ')
+    yu = "use std::mark::ams::math::{*, align}\n" + yu
+    wide = {8: 78, 9: 72, 10: 67, 11: 60, 12: 54}[size]
+    for i, n in enumerate((wide - 3, wide)):
+        digits = ("1234567890" * 8)[:n]
+        tex += r"""Here is our result.
+\begin{align}
+  x & = DIGITS\label{firstID}\\
+    & = y,\notag\\
+  a & = \frac{1}{2}.\label{lastID}
+\end{align}
+All the terms agree.
+
+""".replace("DIGITS", digits).replace("ID", str(i))
+        yu += r"""Here is our result.
+
+\align:
+    $$:firstID
+        x & = DIGITS
+    $$
+    $$
+        & = y,
+    $$
+    $$:lastID
+        a & = frac(1,2).
+    $$
+
+All the terms agree.
+
+""".replace("DIGITS", digits).replace("ID", str(i))
+    return tex, yu
+
+
 def proof_marks(root, file):
     xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", file)
     return [(i, float(ch.get("x")), float(ch.get("y")))
@@ -271,7 +310,7 @@ def proof_marks(root, file):
 
 
 def check(root, yulang, count, *, sections=False, custom=False, optical=None, operators=False,
-          inline=False, statements=False, rich=False, lists=False):
+          inline=False, statements=False, rich=False, lists=False, wide=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
     tex, yu = TEX, YUMARK
@@ -288,6 +327,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         tex, yu = theorem_article(tex, yu, optical, rich)
     if lists:
         tex, yu = list_article(tex, yu, rich)
+    if wide:
+        tex, yu = wide_alignments(tex, yu, optical, rich)
     if custom:
         tex = tex.replace(r"\begin{document}", r"""\linespread{1.25}
 \setlength{\normalparindent}{0pt}
@@ -330,6 +371,8 @@ def check(root, yulang, count, *, sections=False, custom=False, optical=None, op
         expected = (310 if rich else 3000) if statements else (350 if operators or inline else 6000)
         if lists:
             expected = 700
+        if wide:
+            expected = 240
         if summary["first"] or summary["compared"] < expected:
             raise SystemExit(f"{optical} pt comparison failed: {summary}")
         print(f"{optical} pt, {summary['matching']} lines, {summary['compared']} letters "
@@ -388,3 +431,5 @@ if __name__ == "__main__":
                     check(Path(tmp), Path(path).resolve(), 0, statements=True, rich=rich, optical=size)
                 with tempfile.TemporaryDirectory() as tmp:
                     check(Path(tmp), Path(path).resolve(), 0, lists=True, rich=rich, optical=size)
+                with tempfile.TemporaryDirectory() as tmp:
+                    check(Path(tmp), Path(path).resolve(), 0, wide=True, rich=rich, optical=size)
