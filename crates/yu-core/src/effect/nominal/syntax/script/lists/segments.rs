@@ -273,7 +273,9 @@ impl Driver<'_> {
         let Data::Choice(slot) = source else {
             return Err(mismatch(site));
         };
+        let mut all_empty = true;
         let size = self.dispatch(slot, site, |d, value| {
+            all_empty &= matches!(&value, Data::List(xs) if xs.is_empty());
             let len = match &value {
                 Data::Segments(xs) => length(xs),
                 Data::List(xs) => number(xs.len()),
@@ -285,6 +287,11 @@ impl Driver<'_> {
             };
             Ok(Data::Scalar(Base::Int, len))
         })?;
+        // If all alternatives are frozen empty runs, no element
+        // can supply a packet to decode on a later traversal.
+        if all_empty {
+            return Ok(Data::List(Items::literal(Vec::new(), Some(top))));
+        }
         let end = self.slot(size.require(Base::Int, site)?);
         Ok(Data::Segments(Rc::new([Segment {
             source: Run::List(source),

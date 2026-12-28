@@ -848,6 +848,15 @@ fn a_reopened_list_field_still_requires_a_list_on_every_write() {
 }
 
 #[test]
+fn empty_inner_lists_keep_their_snapshot_when_the_first_record_arrives() {
+    let src = "my $xs = [[]]
+my v:list (list {x?:any}) = $xs
+&xs = [[{}, {x:false,}]]
+(v,$xs)";
+    assert_eq!(run(src).0, ["()", "([[]], [[{}, {x: false}]])"]);
+}
+
+#[test]
 fn optional_any_fields_survive_indexing_assignment_and_pattern_tails() {
     let src = r#"my $xs:list {x?:any}=[{}, {x:(1,2),}, {x:true,}]
 my old = $xs

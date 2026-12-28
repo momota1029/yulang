@@ -176,8 +176,8 @@ impl Driver<'_> {
                 let (to, end) = location(parts, site)?;
                 let (from, size) = self.box_items(
                     value,
-                    Some((self.effects.origin(to), &parts[0].top)),
-                    None,
+                    &parts[0].top,
+                    Packing::Replacement(self.effects.origin(to)),
                     site,
                 )?;
                 self.steps.push(Step::Set { to, from });

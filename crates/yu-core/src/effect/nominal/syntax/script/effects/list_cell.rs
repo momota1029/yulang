@@ -21,6 +21,13 @@ pub(super) struct Lifetime {
     projected: Option<projected::Projected>,
 }
 
+#[derive(Clone, Copy)]
+enum Packing<'a> {
+    Initial,
+    Replacement(usize),
+    Checked(&'a Node, bool),
+}
+
 impl Lifetime {
     fn new(first_region: usize) -> Self {
         Self {
@@ -94,7 +101,7 @@ impl Driver<'_> {
         top: rows::AnyPosition,
         site: &Node,
     ) -> Check<Data> {
-        let (array, end) = self.box_items(value, None, None, site)?;
+        let (array, end) = self.box_items(value, &top, Packing::Initial, site)?;
         self.effects
             .item_cells
             .insert(array, Lifetime::new(self.labels.len()));
@@ -210,16 +217,20 @@ impl Driver<'_> {
         header: bool,
     ) -> Check<Data> {
         let top = parts[0].top.clone();
-        let (array, end) =
-            self.box_items(&Data::Segments(parts), None, Some((item, header)), site)?;
+        let (array, end) = self.box_items(
+            &Data::Segments(parts),
+            &top,
+            Packing::Checked(item, header),
+            site,
+        )?;
         Ok(list(array, end, top))
     }
 
     fn box_items(
         &mut self,
         value: &Data,
-        target: Option<(usize, &rows::AnyPosition)>,
-        expected: Option<(&Node, bool)>,
+        top: &rows::AnyPosition,
+        packing: Packing<'_>,
         site: &Node,
     ) -> Check<(usize, usize)> {
         if !value.is_sequence() {
@@ -243,19 +254,22 @@ impl Driver<'_> {
         {
             // The empty seed contributes no payload layout. In particular
             // it cannot introduce a scalar arm into a projected row.
-            if target.is_none() {
+            if !matches!(packing, Packing::Replacement(_)) {
                 self.effects.closures.insert(array, Rc::new([]));
             }
             return Ok((array, end));
         }
         self.traverse(value.clone(), site, |d, item, _| {
-            if let Some(target) = target {
-                return d.store_item(target, array, None, item, site);
-            }
-            let item = match expected {
-                Some((ty, header)) => d.expect_in(item, ty, site, header)?,
-                None => item,
+            let item = match packing {
+                Packing::Replacement(target) => {
+                    return d.store_item((target, top), array, None, item, site);
+                }
+                Packing::Checked(ty, header) => d.expect_in(item, ty, site, header)?,
+                Packing::Initial => item,
             };
+            // As on a later write, preserve empty inner lists before
+            // capturing the row loses the original writer.
+            let item = d.freeze_item(item, top, site)?;
             let Data::Choice(from) = d.choice_value(item, site)? else {
                 return Err(mismatch(site));
             };
@@ -267,7 +281,7 @@ impl Driver<'_> {
             }));
             Ok(())
         })?;
-        if target.is_none() {
+        if !matches!(packing, Packing::Replacement(_)) {
             let Port::Choice(table) = self.join_closures(&arms, site)? else {
                 return Err(mismatch(site));
             };
@@ -373,7 +387,8 @@ impl Driver<'_> {
             let index = self.slot(offset);
             self.store_item((array, &parts[0].top), array, Some(index), value, site)?;
         } else {
-            let (from, size) = self.box_items(&value, Some((array, &parts[0].top)), None, site)?;
+            let (from, size) =
+                self.box_items(&value, &parts[0].top, Packing::Replacement(array), site)?;
             self.steps.push(Step::Set { to: array, from });
             self.steps.push(Step::Set {
                 to: end,
