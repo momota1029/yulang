@@ -443,6 +443,15 @@ impl Paragraph {
     }
 
     fn reserve_page(&mut self, slot: PageSlot, face: usize, size: Option<f32>, automatic: bool) {
+        let start = self.text.len();
+        let target = slot.target;
+        self.page_number(slot, face, size, automatic);
+        self.references
+            .push((start..self.text.len(), Hyperlink::Paragraph(target)));
+    }
+
+    /// Reserve a live page number without creating a clickable region.
+    pub fn page_number(&mut self, slot: PageSlot, face: usize, size: Option<f32>, automatic: bool) {
         let kind = ReservationKind::Page {
             target: slot.target,
             trailing: slot.trailing,
@@ -487,10 +496,6 @@ impl Paragraph {
             content: Content::Page(self.slots.len()),
         });
         self.text.push('\u{fffc}');
-        if let ReservationKind::Page { target, .. } = kind {
-            self.references
-                .push((start..self.text.len(), Hyperlink::Paragraph(target)));
-        }
         self.slots.push(Reservation {
             sample,
             description,

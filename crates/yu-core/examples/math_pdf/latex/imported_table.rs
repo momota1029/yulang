@@ -39,6 +39,68 @@ pub(super) fn before_longtable(body: &mut String, index: &Index) {
     }
 }
 
+// Keep one editable command per column layout. Repeating box widths in
+// every row makes corrections to a lecture's index unnecessarily noisy.
+#[derive(Default)]
+pub(super) struct IndexRows(std::collections::BTreeMap<[u16; 3], String>);
+
+impl IndexRows {
+    pub(super) fn write(
+        &mut self,
+        settings: &str,
+        spans: &mut &[Span],
+        index: &mut Index,
+        out: &mut String,
+    ) -> Result<(), String> {
+        let tabs = imported::index_columns(settings)?;
+        let mut suffix = self.0.len();
+        let command = self.0.entry(tabs).or_insert_with(|| {
+            let mut name = String::from("indexrow");
+            while suffix > 0 {
+                suffix -= 1;
+                name.push(char::from(b'A' + (suffix % 26) as u8));
+                suffix /= 26;
+            }
+            name
+        });
+        super::start_line(out);
+        write!(out, r"\{command}").unwrap();
+        for n in 0..4 {
+            if n > 0 {
+                let (_, rest) = spans
+                    .split_first()
+                    .filter(|(s, _)| signal(s) == Some("index-cell"))
+                    .ok_or("missing index row field")?;
+                *spans = rest;
+            }
+            write!(out, "{{{}}}", take_text(spans, index)?).unwrap();
+        }
+        out.push('\n');
+        Ok(())
+    }
+
+    pub(super) fn declare(&self, out: &mut String) {
+        for (&tabs, command) in &self.0 {
+            let [page, symbol, tail] = tabs.map(|n| f64::from(n) / 1000.);
+            writeln!(out, r"\newcommand{{\{command}}}[4]{{\par\noindent%").unwrap();
+            if page > 0. {
+                writeln!(out, r"  \makebox[{page}\linewidth][l]{{#1}}%").unwrap();
+                writeln!(out, r"  \makebox[{symbol}\linewidth][l]{{#2}}%").unwrap();
+                out.push_str("  #3\\hfill #4\\par}\n");
+            } else {
+                writeln!(out, r"  \makebox[{symbol}\linewidth][l]{{#1}}%").unwrap();
+                out.push_str(r"  #2\hfill #3\quad ");
+                if tail > 0. {
+                    write!(out, r"\makebox[{tail}em][r]{{#4}}").unwrap();
+                } else {
+                    out.push_str("#4");
+                }
+                out.push_str("\\par}\n");
+            }
+        }
+    }
+}
+
 /// Consume the three editable paragraphs as one formula index entry.
 /// The generated TeX remeasures the expression at the current line width.
 pub(super) fn formula(settings: &str, spans: &mut &[Span], index: &mut Index) -> Tex {

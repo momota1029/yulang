@@ -9,6 +9,144 @@ fn with_book(name: &'static str, test: impl FnOnce(Book) + Send + 'static) {
         .unwrap();
 }
 
+fn print_commands(book: &Book, src: &str) -> String {
+    let mut args = vec!["--flow".to_owned(), String::new()];
+    args.extend(vec!["0".to_owned(); 34]);
+    args[2 + 18] = "34".into();
+    args[2 + 19] = "34".into();
+    output(&book.compile(src).unwrap(), &args)
+}
+
+#[test]
+fn frame_bookmarks_use_full_titles_and_follow_the_appendix() {
+    with_book("frame-outline", |book| {
+        let src = r#"use std::mark::beamer::theme::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::beamer::*
+beamer(size=10, classic=true, manuscript::get())
+...
+
+\frame(section="はじめに", short="序")[First]{One.}
+
+\frame[Second]{Two.}
+
+\frame(appendix=true)[More]{Three.}
+
+\frame(section="参考資料")[Last]{Four.}
+"#;
+        let stream = print_commands(&book, src);
+        let frames: Vec<_> = stream
+            .split("\nslide-start\n")
+            .skip(1)
+            .map(|part| {
+                part.lines()
+                    .find_map(|s| s.strip_prefix("layout bookmark "))
+            })
+            .collect();
+        assert_eq!(
+            frames,
+            [
+                Some("1 はじめに"),
+                None,
+                Some("1 Appendix"),
+                Some("2 参考資料")
+            ],
+            "{stream}"
+        );
+    });
+}
+
+#[test]
+fn hidden_lecture_numbers_keep_destinations_and_nested_counters() {
+    with_book("lecture-hidden", |book| {
+        let src = r#"use std::mark::lecture::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+my unit = lesson lecture_notes(numbered=false)
+my next = lesson lecture_notes(numbered=true)
+jsarticle(custom=true, manuscript::get())
+...
+
+\bookmarks(numbered=true, depth=2, open=1)
+
+\bookmark("ℓ¹ 積")
+
+\marked("短い柱"):
+    \unit:
+        #:intro はじめに
+
+\unit:
+    ##:detail 補足
+
+\next:
+    #:results 結果
+
+\unlisted("資料"):
+    \next:
+        #:index 記号
+
+\bibliography_section(compact=true):
+    #:sources 文献
+
+    \bibitem("note","1")Example
+"#;
+        let stream = print_commands(&book, src);
+        assert!(stream.contains("layout heading-bookmark 1 記号"));
+        assert!(stream.contains("layout bookmark 1 文献"));
+        let events: Vec<_> = stream
+            .lines()
+            .filter(|s| {
+                s.starts_with("bookmark ")
+                    || s.starts_with("ref-text ")
+                    || s.starts_with("heading ")
+            })
+            .collect();
+        assert_eq!(
+            events,
+            [
+                "bookmark 1",
+                "ref-text 第1節",
+                "heading はじめに",
+                "bookmark 2",
+                "ref-text 第1.1節",
+                "heading 補足",
+                "bookmark 1 2",
+                "ref-text 第2節",
+                "heading 2　結果",
+                "heading 記号",
+                "heading 文献",
+                "heading 1", // Manual bibliography label.
+            ]
+        );
+        #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+        {
+            let main = PathBuf::from("main.yu");
+            let files = std::collections::HashMap::from([(main.clone(), src.into())]);
+            let tex = yu_core::yumark::latex(&main, &files).unwrap();
+            for command in [
+                r"\refstepcounter{section}",
+                r"\refstepcounter{subsection}",
+                r"\pdfbookmark[1]{#1}",
+                r"\pdfbookmark[2]{#1}",
+                r"\lessonhead{はじめに}\label{intro}",
+                r"\sublessonhead{補足}\label{detail}",
+                r"\parthead{結果}\label{results}",
+                r"\texorpdfstring{\ensuremath{\ell}}{ℓ}¹ 積",
+                r"\parthead*{記号}\label{index}",
+            ] {
+                assert!(tex.contains(command), "{command}\n{tex}");
+            }
+            let (_, after) = tex.split_once(r"\parthead*{記号}").unwrap();
+            assert!(after.contains(r"\pdfbookmark[1]{記号}"), "{tex}");
+        }
+    });
+}
+
 #[test]
 fn the_paper_combines_packages_without_a_low_level_typeset_import() {
     with_book("packages-notes", |book| {

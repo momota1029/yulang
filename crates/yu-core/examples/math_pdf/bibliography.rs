@@ -272,7 +272,7 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
     let mut targets = order.into_iter();
     for command in commands.lines() {
         if ams && command == "catalogue" {
-            out.push_str("article-part references\nparagraph\ntext References\n");
+            out.push_str("article-part references\nparagraph\nbookmark 1\ntext References\n");
         } else if let Some(spec) = command.strip_prefix("work ") {
             if let Some((key, _, _)) = targets.next() {
                 let (_, mark, _) = item(spec).map_err(|msg| Error::at(None, msg))?;

@@ -253,7 +253,7 @@ impl List {
                         writeln!(
                             out,
                             r"\pdfbookmark[1]{{{}}}{{nav-{}}}",
-                            escape(&part.text)?,
+                            super::text::heading(&part.text)?,
                             index.label_key(name)
                         )
                         .unwrap();

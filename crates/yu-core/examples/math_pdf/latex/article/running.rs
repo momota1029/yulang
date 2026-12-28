@@ -13,22 +13,33 @@ pub(super) fn label(s: &str) -> Option<String> {
 // Footers can point to sections that are not adjacent in the manuscript.
 // If the number of pieces and targets disagrees, preserve the text as-is.
 fn navigation(text: &str, links: &str) -> Option<String> {
-    let labels = text.split("\u{2003}\u{2003}").collect::<Vec<_>>();
-    let names = links.split(',').collect::<Vec<_>>();
-    if labels.len() != names.len() || names.len() > 128 {
+    // Like the native footer, consume a target only for a nonempty
+    // caption. The number of em spaces determines the gap, not the
+    // number of targets.
+    let labels = text.split('\u{2003}');
+    let mut names = links.split(',');
+    let count = names.clone().count();
+    if count > 128 || labels.clone().filter(|part| !part.is_empty()).count() != count {
         return label(text);
     }
-    let mut parts = Vec::new();
-    for (v, name) in labels.into_iter().zip(names) {
+    let mut out = String::new();
+    for (i, v) in labels.enumerate() {
+        if i != 0 {
+            out.push_str(r"\quad{}");
+        }
+        if v.is_empty() {
+            continue;
+        }
+        let name = names.next()?;
         let v = label(v)?;
         if name.is_empty() || name == "-" {
-            parts.push(v);
+            out.push_str(&v);
         } else {
             let key = super::super::text::label_key(name);
-            parts.push(format!(r"\hyperref[{key}]{{{v}}}"));
+            write!(out, r"\hyperref[{key}]{{{v}}}").unwrap();
         }
     }
-    Some(parts.join(r"\qquad{}"))
+    Some(out.replace(r"\quad{}\quad{}", r"\qquad{}"))
 }
 
 pub(super) fn write(out: &mut String, fields: &BTreeMap<&str, &str>, leading: f64) -> Option<()> {
@@ -128,6 +139,11 @@ fn linked_footer_escapes_the_text_and_keys() {
         r"\hyperref[sec_a]{A\&B}\qquad{}\hyperref[sec_b]{二}"
     );
     assert_eq!(navigation("A&B", "sec_a,sec_b").unwrap(), r"A\&B");
+    assert_eq!(
+        navigation("導入\u{2003}図表\u{2003}\u{2003}文献", "sec:intro,-,refs").unwrap(),
+        r"\hyperref[sec:intro]{導入}\quad{}図表\qquad{}\hyperref[refs]{文献}"
+    );
+    assert_eq!(navigation("A\u{2003}B", "one").unwrap(), r"A\quad{}B");
     assert!(!navigation("X", r"]\input{x}").unwrap().contains(r"\input"));
 }
 

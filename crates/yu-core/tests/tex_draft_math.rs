@@ -831,6 +831,89 @@ fn render_latex_media(yu: &str, media: Option<&str>) -> String {
 }
 
 #[test]
+fn lecture_index_shares_widths_and_keeps_the_link_on_its_original_field() {
+    let yu = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+my entry = index_row(page=0.075, symbol=0.285)
+my final_entry = index_row(symbol=0.26, tail=3.5)
+jsarticle(custom=true, manuscript::get())
+...
+
+#:intro 準備
+
+\link_to("intro")[準備] p.\page_number:intro;
+
+\textcolor(34,92,143)[\scriptsize[p.\page_number:intro;]]
+
+\entry[p.\page_ref:intro;][\link_to("intro")[$ x $]][記号　一覧][A]
+
+\entry[p.\page_ref:intro;][$ y $][結果][B]
+
+\final_entry[$ z $][\link_to("intro")[証明]][C][\page_ref:intro;]
+"#;
+    let tex = render_latex(yu);
+    assert_eq!(tex.matches(r"\newcommand{\indexrow}").count(), 1, "{tex}");
+    assert_eq!(tex.matches(r"\indexrow{").count(), 2, "{tex}");
+    for part in [
+        r"\makebox[0.075\linewidth][l]{#1}%",
+        r"\makebox[0.285\linewidth][l]{#2}%",
+        r"\hyperref[intro]{準備} p.\pageref*{intro}",
+        r"{\scriptsize \textcolor[RGB]{34,92,143}{p.\pageref*{intro}}}",
+        r"\indexrow{p.\pageref{intro}}{\hyperref[intro]{$ x $}}{記号",
+        r"一覧}{A}",
+        r"\newcommand{\indexrowA}[4]",
+        r"\makebox[3.5em][r]{#4}",
+        r"\indexrowA{$ z $}{\hyperref[intro]{証明}}{C}{\pageref{intro}}",
+    ] {
+        assert!(tex.contains(part), "missing {part} in {tex}");
+    }
+}
+
+#[test]
+fn lecture_title_keeps_its_byline_and_date_in_one_center() {
+    let yu = r#"use std::mark::lecture::*
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+my headline = lecture_title lecture_notes(numbered=true)
+jsarticle(custom=true, manuscript::get())
+...
+
+\center:
+    \headline: 速度と距離
+
+    \vspace(2)
+
+    \body_font(12)
+
+    著者
+
+    \body_font(10)
+
+    \vspace(1.5)
+
+    \small[草稿]
+
+\body_font(9)
+
+本文
+"#;
+    let tex = render_latex(yu);
+    assert_eq!(tex.matches(r"\begin{center}").count(), 1, "{tex}");
+    let (title, body) = tex.split_once(r"\end{center}").unwrap();
+    let (headline, rest) = title.split_once(r"{\large 著者\par}").unwrap();
+    assert!(headline.contains(r"速度と距離\par}"), "{tex}");
+    assert_eq!(headline.matches(r"\vspace{").count(), 1);
+    assert!(rest.contains(r"\vspace{") && rest.contains("草稿"), "{tex}");
+    assert!(body.contains(r"\small") && body.contains("本文"), "{tex}");
+}
+
+#[test]
 fn operator_arg_and_an_argument_with_a_comma_cannot_inject_a_host_argument() {
     let d = draft(
         r"\newcommand{\id}[1]{{#1}}

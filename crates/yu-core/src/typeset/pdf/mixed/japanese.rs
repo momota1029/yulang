@@ -70,6 +70,24 @@ pub mod imported {
     pub use super::parallel::PaneSpec;
     pub use super::table::{Col, Rule, Spec, table};
 
+    /// Fractions of the line for the page and symbol columns, then
+    /// the terminal locator in em. All three are in thousandths.
+    pub fn index_columns(text: &str) -> Result<[u16; 3], &'static str> {
+        let mut fields = text.split_ascii_whitespace();
+        let mut next = |limit| {
+            fields
+                .next()
+                .and_then(|s| s.parse::<u16>().ok())
+                .filter(|&v| v <= limit)
+                .ok_or("invalid index column")
+        };
+        let tabs = [next(300)?, next(900)?, next(12000)?];
+        if tabs[0] + tabs[1] >= 950 || fields.next().is_some() {
+            return Err("invalid index layout");
+        }
+        Ok(tabs)
+    }
+
     pub fn line_request(value: &str) -> Result<(&str, u16), &'static str> {
         let (mode, count) = value.split_once(' ').ok_or("missing line count")?;
         if !matches!(mode, "auto" | "exact" | "fill") {
@@ -909,19 +927,7 @@ impl Layout {
                 Role::Index
             }
             "index" => {
-                let mut fields = text.split_ascii_whitespace();
-                let mut n = |limit| {
-                    fields
-                        .next()
-                        .and_then(|s| s.parse::<u16>().ok())
-                        .filter(|&v| v <= limit)
-                        .ok_or("invalid index column")
-                };
-                let tabs = [n(300)?, n(900)?, n(12000)?];
-                if tabs[0] + tabs[1] >= 950 || fields.next().is_some() {
-                    return Err("invalid index layout");
-                }
-                b.tabs = Some(tabs);
+                b.tabs = Some(imported::index_columns(text)?);
                 Role::Index
             }
             "claim" => Role::Claim,

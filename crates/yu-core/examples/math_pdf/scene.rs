@@ -1138,9 +1138,12 @@ impl Scene {
                 p.deferred_text(id, sample, location, face, size);
             } else if let Some(spec) = line
                 .strip_prefix("page ")
+                .or_else(|| line.strip_prefix("page-number "))
                 .or_else(|| line.strip_prefix("page-end "))
                 .or_else(|| line.strip_prefix("auto-page-end "))
             {
+                let plain = line.starts_with("page-number ");
+                let inline = plain || line.starts_with("page ");
                 let (sample, name) = spec
                     .split_once('\t')
                     .filter(|(s, _)| !s.is_empty())
@@ -1158,7 +1161,7 @@ impl Scene {
                     .ok_or_else(|| fail("page reference outside paragraph"))?;
                 if let Some(colors) = links
                     && toc
-                    && !line.starts_with("page ")
+                    && !inline
                 {
                     p.outline_links(
                         matches!(colors.toc, "section" | "all"),
@@ -1167,6 +1170,7 @@ impl Scene {
                     );
                 }
                 p.set_ink(match links {
+                    _ if plain => ink,
                     Some(style) if toc && !matches!(style.toc, "all" | "page") => body_ink,
                     Some(style) => style.link,
                     None => ink,
@@ -1176,24 +1180,28 @@ impl Scene {
                 // before layout, so a page slot would display the wrong
                 // (logical) page and leave unnecessary horizontal space.
                 if let Some(first) = target.slide_page {
-                    p.reference(&first.to_string(), face, size, target.paragraph);
+                    if plain {
+                        p.styled_text(&first.to_string(), face, size);
+                    } else {
+                        p.reference(&first.to_string(), face, size, target.paragraph);
+                    }
                 } else {
                     let (face, size) = article
                         .as_ref()
                         .map_or((face, size), |a| a.page_style(face, size));
                     let slot = PageSlot {
                         target: target.paragraph,
-                        sample: if layout.active() && line.starts_with("page ") {
+                        sample: if layout.active() && inline {
                             "8".into()
                         } else {
                             sample.to_owned()
                         },
-                        trailing: !line.starts_with("page "),
+                        trailing: !inline,
                         description: format!("{location}, label {name:?}"),
                     };
-                    if line.starts_with("auto-page-end ")
-                        || layout.active() && line.starts_with("page ")
-                    {
+                    if plain {
+                        p.page_number(slot, face, size, layout.active());
+                    } else if line.starts_with("auto-page-end ") || layout.active() && inline {
                         p.auto_page_reference(slot, face, size);
                     } else {
                         p.page_reference(slot, face, size);

@@ -1033,6 +1033,25 @@ mod tests {
     }
 
     #[test]
+    fn uptex_embeds_japanese_faces_without_replacing_the_latin_family() {
+        let head = BOOK.replace(
+            "zw=9.25",
+            "zw=9.247 cv=16 size=10 engine=js mag=fixed stock=a4 sheetscale=1 parskip=5",
+        );
+        let package = r"\usepackage[haranoaji,noalphabet]{pxchfon}";
+        for class in ["article", "report", "book"] {
+            let input = head.replace("class=book", &format!("class={class}"));
+            let tex = export(&input).unwrap();
+            assert!(tex.starts_with("% !TeX program = uplatex\n"), "{tex}");
+            assert_eq!(tex.matches(package).count(), 1);
+            assert!(tex.contains(r"\usepackage{pxjahyper}"));
+            let lua = export(&input.replace("engine=js", "engine=lua")).unwrap();
+            assert!(lua.starts_with("% !TeX program = lualatex\n"), "{lua}");
+            assert!(!lua.contains("pxchfon") && !lua.contains("pxjahyper"));
+        }
+    }
+
+    #[test]
     fn named_size_changes_preserve_document_spacing_until_an_explicit_override() {
         let head = BOOK.replace(
             "zw=9.25",

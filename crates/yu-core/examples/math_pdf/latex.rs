@@ -375,6 +375,9 @@ impl Index {
         }
         let (name, family) = if s.kind == "auto-ref" {
             (s.text.as_str(), "")
+        } else if s.kind == "page" && s.family == "page-number" {
+            // Suppressing the link does not restrict the target's counter.
+            (s.name, "")
         } else {
             (s.name, s.family)
         };
@@ -388,6 +391,7 @@ impl Index {
             // In migrated TeX the author supplies any surrounding words.
             ("auto-ref", _) if s.family == "tex-number" => format!(r"\ref{{{id}}}"),
             ("auto-ref", _) if s.family == "tex-paren" => format!(r"\eqref{{{id}}}"),
+            ("page", _) if s.family == "page-number" => format!(r"\pageref*{{{id}}}"),
             ("page", _) => format!(r"\pageref{{{id}}}"),
             ("prefix-ref", "equation") => format!(r"{}\eqref{{{id}}}", escape(&s.text)?),
             (_, "equation") => format!(r"\eqref{{{id}}}"),
@@ -820,7 +824,7 @@ fn inline_fragment(
     Ok(Some(body))
 }
 fn named_size(s: &Span, index: &Index) -> Option<&'static str> {
-    if !matches!(s.kind, "text" | "inline")
+    if !matches!(s.kind, "text" | "inline" | "page")
         || s.points.is_some()
         || index.class_front
         || index.metrics.is_some_and(|m| m.native_mag.is_none())
@@ -871,12 +875,33 @@ fn inline_run(
     let Some(name) = named_size(first, index) else {
         return inline(first, index);
     };
-    let mut text = inline(first, index)?.ok_or("missing sized text")?;
-    while let Some((part, rest)) = tail.split_first()
-        && named_size(part, index) == Some(name)
-    {
+    let n = tail
+        .iter()
+        .take_while(|s| named_size(s, index) == Some(name))
+        .count();
+    let (rest, after) = tail.split_at(n);
+    *tail = after;
+    // The prefix and number of a page reference commonly share both
+    // declarations. Put the color outside the run when it is uniform.
+    let uniform = first.article_ink.is_some()
+        && n > 0
+        && rest.iter().all(|s| s.article_ink == first.article_ink);
+    let mut text = String::new();
+    for s in std::iter::once(first).chain(rest) {
+        let plain;
+        let part = if uniform {
+            plain = Span {
+                article_ink: None,
+                ..s.clone()
+            };
+            &plain
+        } else {
+            s
+        };
         text.push_str(&inline(part, index)?.ok_or("missing sized text")?);
-        *tail = rest;
+    }
+    if uniform {
+        text = first.colored(text);
     }
     let gap = if text.starts_with(char::is_whitespace) {
         "{}"
@@ -965,6 +990,7 @@ struct Paper {
     body: String,
     statements: article::Statements,
     headings: article::headings::Headings,
+    index_rows: imported_table::IndexRows,
     catalogue: bool,
     outline: bool,
 }
@@ -1016,6 +1042,7 @@ impl Paper {
             body,
             statements,
             headings,
+            index_rows,
             catalogue,
             outline,
             media: _,
@@ -1360,7 +1387,7 @@ impl Paper {
                         let text = take_text(&mut spans, index)?;
                         let gap = page.font_metrics().escape("　")?;
                         if let Some((before, link)) = text.rsplit_once(&gap)
-                            && link.contains(r"\pageref{")
+                            && (link.contains(r"\pageref{") || link.contains(r"\pageref*{"))
                         {
                             write!(body, r"{before}\hfill{{}}{link}").unwrap();
                         } else {
@@ -1399,6 +1426,9 @@ impl Paper {
                 "paper" => {
                     *page = ArticlePage::from_span(part, index);
                     index.metrics = page.as_ref().map(ArticlePage::font_metrics);
+                }
+                "paragraph" if part.family == "layout" && part.name.starts_with("index-row ") => {
+                    index_rows.write(&part.name["index-row ".len()..], &mut spans, index, body)?;
                 }
                 "paragraph"
                     if part.family == "layout" && part.name.starts_with("formula-entry ") =>
@@ -1733,7 +1763,9 @@ impl Paper {
                     } else {
                         text::heading(data)?
                     };
-                    let lesson = page.as_mut().and_then(|p| p.lesson_heading(role, cmd));
+                    let lesson = page.as_mut().and_then(|p| {
+                        p.lesson_heading(role, cmd, kind == "section" && star.is_empty())
+                    });
                     let name = lesson.as_ref().map_or(cmd, |(name, _, _)| *name);
                     writeln!(body, "\\{name}{star}{{{text}}}{label}").unwrap();
                     headings.bookmark(heading_bookmark.take(), &text, body)?;
@@ -2315,6 +2347,7 @@ impl Paper {
             out.push_str("\\usepackage{needspace}\n");
         }
         self.headings.declare(&mut out);
+        self.index_rows.declare(&mut out);
         if document.contains(r"\begin{longtable}") {
             out.push_str("\\usepackage{longtable}\n");
         }

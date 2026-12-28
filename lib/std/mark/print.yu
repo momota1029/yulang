@@ -228,9 +228,14 @@ pub missing(kind: str, key: str) =
     my shown = if kind == "eqref": "(??)" else: "??"
     phrase {items:[span {font:current(),kind:"text",content:shown,target:cite ("tex-missing-" + kind) key}],}
 pub page_ref name = page_slot "8888" name
+// Keep the number live when the adjacent caption already owns the link.
+pub page_number name = phrase {items:[
+    span {font:current(),kind:"page",content:"888",target:cite "page-number" name}
+],}
 pub anchor({number = ""}, key: str) = phrase {items:[span {font:standard,kind:"caption",content:number,target:cite "texpoint" ("point-" + key)}],}
 pub anchor_ref(key: str) = phrase {items:[span {font:current(),kind:"auto-ref",content:"point-"+key,target:cite "texpoint" ""}],}
-pub anchor_page(key: str) = page_slot "8" ("point-" + key)
+pub anchor_page({link=true}, key: str) =
+    if link: page_slot "8" ("point-" + key) else: page_number ("point-" + key)
 // Explicit counter changes for excerpts and revision copies. The next
 // numbered division still steps its counter and resets the child levels.
 my counter_change action name (value: int) =
@@ -301,7 +306,9 @@ our reference_rows(align: str, title: str, intro: rows, list: rows) =
         rows {items:intro.items+body,}
 pub reference_list({align = "auto"}, title: str, d: _ -> [typography] rows) =
     my f = paper {site:"",}
-    reference_rows align title (f.render_block(literal title)) (fragment d)
+    my head = f.render_block(literal title)
+    my outline = if print_flow and not (title == ""): (bookmark(level=1,title)).items else: []
+    reference_rows align title (rows {items:outline+head.items,}) (fragment d)
 pub bibitem(key: str, label: str) =
     my font = current()
     my mark = span {font:font,kind:"caption",content:label,target:cite "tex-bib" ("bib-"+key)}

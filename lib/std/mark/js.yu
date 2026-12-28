@@ -447,13 +447,15 @@ pub index_row({page=0.0,symbol=0.3,tail=0.0},
     a: _ -> [typography] phrase,b: _ -> [typography] phrase,
     c: _ -> [typography] phrase,d: _ -> [typography] phrase) =
     my f = paper {site:"",}
-    my cut = (f.render_inline "　").items
+    // Keep field boundaries distinct from full-width spaces in a name.
+    my cut = if editor_latex: [cue "index-cell"] else: (f.render_inline "　").items
     my first: phrase = fragment a
     my second: phrase = fragment b
     my third: phrase = fragment c
     my last_part: phrase = fragment d
     my body = first.items + cut + second.items + cut + third.items + cut + last_part.items
-    my tag = "index " + (nearest(1000.0*page)).show + " " + (nearest(1000.0*symbol)).show + " " + (nearest(1000.0*tail)).show
+    my prefix = if editor_latex: "index-row " else: "index "
+    my tag = prefix + (nearest(1000.0*page)).show + " " + (nearest(1000.0*symbol)).show + " " + (nearest(1000.0*tail)).show
     styled_block tag: f.render_block(phrase {items:body,})
 
 pub claim(n: int, d: _ -> [typography] rows) =
@@ -551,19 +553,31 @@ pub bibliography_section({compact=false, itemsep=0.0}, d: _ -> [typography] rows
             my boundary kind = span {font:standard,kind:kind,content:h.content,target:mark}
             rows {items:[boundary "references-start"]+rest+[boundary "references-end"],}
         else:
-            reference_body compact "auto" (rows {items:[p,h,w,k],}) (rows {items:rest,}) h.content itemsep enter leave
+            my refs = reference_body compact "auto" (rows {items:[p,h,w,k],}) (rows {items:rest,}) h.content itemsep enter leave
+            if print_flow and not (h.target.name == "" or h.content == ""):
+                rows {items:(bookmark(level=1,h.content)).items+refs.items,}
+            else: refs
     case body.items:
         [p,a,h,w,k,b,..rest] ->
             if a.kind == "enter" and b.kind == "leave": render p h w k rest [a] [b]
             else: render p a h w ([k,b]+rest) [] []
         [p,h,w,k,..rest] -> render p h w k rest [] []
         _ -> builtin::abort "expected a bibliography heading"
-pub unlisted(name: str, d: _ -> [typography] rows) =
+pub unlisted(name: str, d: _ -> [typography] rows) = {
     my body = fragment d
     my parts = body.items.map: \h ->
-        if h.kind == "division": span {font:h.font,kind:"section",content:h.content,target:h.target}
+        if h.kind == "division" or h.kind == "plain-division": span {font:h.font,kind:"section",content:h.content,target:h.target}
         else: h
-    styled_block ("unit-short " + name) (rows {items:parts,})
+    my block = styled_block ("unit-short " + name) (rows {items:parts,})
+    // The index in a handout has an explicit destination but is
+    // excluded from the numbered sequence and printed contents.
+    my $outline:list span = []
+    if print_flow or editor_latex:
+        for h in parts:
+            if builtin::length $outline == 0 and h.kind == "section" and not (h.content == "" or h.target.name == ""):
+                &outline = heading_bookmark h.target.level h.content
+    rows {items:$outline+block.items,}
+}
 pub marked(name: str, d: _ -> [typography] rows) = styled_block ("unit " + name): fragment d
 pub boxed_text(d: _ -> [typography] rows) = styled_block "box": fragment d
 pub first_page(d: _ -> [typography] rows) = styled_block "unit-first": fragment d

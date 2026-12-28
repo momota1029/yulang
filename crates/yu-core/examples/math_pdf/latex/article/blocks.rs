@@ -4,6 +4,41 @@ use super::super::{Index, Span, take_text};
 use super::{ArticlePage, Metrics};
 use std::fmt::Write;
 
+// A title can contain a byline in a different size. Consume intervening
+// controls only when another centered paragraph actually follows. A size
+// or skip for the body after the title must remain outside the group.
+#[derive(Default)]
+struct CenterStep<'a> {
+    consumed: usize,
+    gap: Option<&'a str>,
+    size: Option<&'static str>,
+}
+
+fn center_step<'a>(spans: &[Span<'a>], title: bool) -> Option<CenterStep<'a>> {
+    let mut step = CenterStep::default();
+    for p in spans {
+        if p.family != "layout" {
+            return None;
+        }
+        step.consumed += 1;
+        if p.kind == "paragraph" && p.name == "center" {
+            return Some(step);
+        }
+        if p.kind != "statement-end" {
+            return None;
+        }
+        if step.gap.is_none() && p.name.starts_with("gap ") {
+            step.gap = Some(p.name);
+        } else if title && step.size.is_none() {
+            let size = p.name.strip_prefix("body ")?.strip_suffix(" 0")?;
+            step.size = Some(super::size_command(size.parse().ok()?)?);
+        } else {
+            return None;
+        }
+    }
+    None
+}
+
 // A lecture title and its byline are separate paragraphs. TeX chooses
 // the baseline at \par, while the paragraph's font is still active.
 // Lift only shared attributes. Preserve mixed runs and explicit sizes.
@@ -52,16 +87,10 @@ fn title_line(spans: &mut &[Span], index: &mut Index) -> super::super::Tex {
         let text = take_text(&mut runs.as_slice(), index)?;
         *spans = &spans[count..];
         // The final group ends before \end{center} ends the paragraph.
-        let end = match *spans {
-            [gap, next, ..]
-                if gap.family == "layout"
-                    && gap.name.starts_with("gap ")
-                    && next.name == "center" =>
-            {
-                r"\par"
-            }
-            [next, ..] if next.family == "layout" && next.name == "center" => r"\par",
-            _ => "",
+        let end = if center_step(spans, true).is_some() {
+            r"\par"
+        } else {
+            ""
         };
         write!(result, r" {text}{end}}}").unwrap();
         Ok(result)
@@ -190,7 +219,7 @@ impl ArticlePage {
         let gap = self.font_metrics().escape("　")?;
         if let Some((body, link)) = text.strip_prefix(&gap).and_then(|t| t.split_once(&gap))
             && !link.contains(&gap)
-            && link.contains(r"\pageref{")
+            && (link.contains(r"\pageref{") || link.contains(r"\pageref*{"))
         {
             write!(
                 out,
@@ -218,34 +247,34 @@ impl ArticlePage {
                 if self.is_native() {
                     let title = name == "center-headline";
                     out.push_str("\n\\begin{center}\n");
+                    let mut size = None;
                     loop {
-                        let text = if title {
+                        let text = if let Some(command) = size {
+                            let text = take_text(spans, index)?;
+                            format!(r"{{\{command} {text}\par}}")
+                        } else if title {
                             title_line(spans, index)?
                         } else {
                             take_text(spans, index)?
                         };
                         out.push_str(&text);
-                        match *spans {
-                            [next, tail @ ..] if is_role(next, "center") => {
-                                out.push_str(if title { "\n" } else { "\\par\n" });
-                                *spans = tail;
-                            }
-                            [gap, next, tail @ ..]
-                                if gap.kind == "statement-end"
-                                    && gap.family == "layout"
-                                    && gap.name.starts_with("gap ")
-                                    && is_role(next, "center") =>
-                            {
-                                let gap = self.unscaled(super::gap(gap.name)?);
-                                if title {
-                                    writeln!(out, "\n\\vspace{{{gap:.4}bp}}").unwrap();
-                                } else {
-                                    writeln!(out, r"\\[{gap:.4}bp]").unwrap();
-                                }
-                                *spans = tail;
-                            }
-                            _ => break,
+                        let Some(step) = center_step(spans, title) else {
+                            break;
+                        };
+                        if let Some(command) = step.size {
+                            size = (command != "normalsize").then_some(command);
                         }
+                        if let Some(gap) = step.gap {
+                            let gap = self.unscaled(super::gap(gap)?);
+                            if title {
+                                writeln!(out, "\n\\vspace{{{gap:.4}bp}}").unwrap();
+                            } else {
+                                writeln!(out, r"\\[{gap:.4}bp]").unwrap();
+                            }
+                        } else {
+                            out.push_str(if title { "\n" } else { "\\par\n" });
+                        }
+                        *spans = &spans[step.consumed..];
                     }
                     out.push_str("\n\\end{center}\n");
                     return Ok(true);

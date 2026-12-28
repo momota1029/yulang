@@ -3,7 +3,7 @@ use std::mark::typeset::*
 use std::mark::beamer::{*, write_screen}
 use std::mark::slides::{*, slide_rows, panel_rows}
 use std::mark::drawing::{*, ink}
-use std::mark::print::{strong}
+use std::mark::print::{strong, bookmark}
 use std::mark::tabular::{*, table as tabular_grid, row, cells}
 
 pub use row
@@ -1275,11 +1275,19 @@ my compose_sections(default_align:str,make,doc:rows,linked:bool) = {
                 if q.kind == "slide-start":
                     span {font:q.font,kind:q.kind,content:if extra: "appendix" else: "",target:cite (if state.plain: "plain" else: "") ""}
                 else: q
-            if editor_latex and current_phase > 0 and start == $n:
-                my boundary = span {font:standard,kind:"slide-section",content:$section,target:cite "" $tag}
+            my begins = current_phase > 0 and start == $n and not ($section == "")
+            if (editor_latex and begins) or (print_flow and (begins or extra)):
+                // A section starts on its first frame. Its short label is
+                // for the running header and does not replace the title.
+                my boundary = if editor_latex:
+                    [span {font:standard,kind:"slide-section",content:$section,target:cite "" $tag}]
+                else:
+                    my appendix = if extra: (bookmark(level=1,"Appendix")).items else: []
+                    my depth = if state.appendix: 2 else: 1
+                    if begins: appendix+(bookmark(level=depth,$section)).items else: appendix
                 for q in painted:
                     &out = $out+[q]
-                    if q.kind == "slide-start": &out = $out+[boundary]
+                    if q.kind == "slide-start": &out = $out+boundary
             else: &out = $out+painted
             &portion = 0
         else if $portion == 1: &title = $title+[p]

@@ -3302,13 +3302,15 @@ my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part:
         "auto-page-end" -> page_command "auto-page-end" part
         "page" ->
             if web: print_job::line: "named " + field part.target.name
+            else if part.target.family == "page-number": page_command "page-number" part
             else: page_command "page" part
-        "division" ->
+        "division" | "plain-division" ->
+            my visible = part.kind == "division"
             my n = if part.target.level > 1: numbering::nested part.target.level
                 else: numbering::step part.target.family
             my major = part.target.family == "part"
             my rank = if major: -1 else if part.target.family == "chapter": 0 else: part.target.level
-            print_command: "bookmark " + rank.show + " " + n
+            print_command: "bookmark " + rank.show + (if visible: " " + n else: "")
             if not major: print_command: "running " + part.target.family + " " + field part.content
             my unit = if major: "部" else if part.target.family == "chapter": "章" else: "節"
             if not (part.target.name == ""):
@@ -3316,7 +3318,8 @@ my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part:
                 print_job::line: "ref-text " + reference
                 print_job::line: "anchor " + key part.target
             my separator = if english: ". " else: "　"
-            print_job::line: "heading " + n + separator + field part.content
+            my prefix = if visible: n + separator else: ""
+            print_job::line: "heading " + prefix + field part.content
         "section" ->
             print_command: "running section " + field part.content
             if not (part.target.name == ""): print_job::line: "anchor " + key part.target
@@ -3336,7 +3339,7 @@ my opening(p: para, gap: int) =
 
 // Both an explicit entry and the outline depth can request a private
 // destination. Neither introduces a label in the manuscript or LaTeX.
-my is_heading(kind: str) = kind == "section" or kind == "listed-section" or kind == "division"
+my is_heading(kind: str) = kind == "section" or kind == "listed-section" or kind == "division" or kind == "plain-division"
 my outline_depth(h: span) =
     if h.target.family == "depth": h.target.level else: 0
 my independent_entry(h: span) = h.kind == "statement-end" and h.target.family == "contents-entry"
@@ -3723,7 +3726,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             else if original.kind == "listed-section":
                 my h = outline_entry original i
                 span {font:h.font,kind:"section",content:"",target:h.target}
-            else if (original.kind == "division" or (english and original.kind == "section")) and not (original.target.level > $depth): outline_entry original i
+            else if (original.kind == "division" or original.kind == "plain-division" or (english and original.kind == "section")) and not (original.target.level > $depth): outline_entry original i
             else: original
         // Only body spans participate in paragraph, outline and gap handling.
         my kind = if initial: "" else: part.kind
@@ -3952,14 +3955,16 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float) =
                 print_job::line "next"
                 print_job::line "|"
             my named = part.font.size < 0
-            my changed_text = (named or ($js and not (part.font.size == 10))) and (part.kind == "text" or part.kind == "inline")
+            my unlinked = part.kind == "page" and t.family == "page-number"
+            my styled_text = part.kind == "text" or part.kind == "inline" or unlinked
+            my changed_text = (named or ($js and not (part.font.size == 10))) and styled_text
             my changed_display = metadata == "" and part.kind == "display" and not (part.font.size == text_size)
             if changed_text or changed_display:
                 print_job::line "article-size 0 "
                 print_job::line ""
                 my design = if named: 0-part.font.size else: part.font.size
                 print_job::line: "|" + design.show
-            if $js and (part.kind == "text" or part.kind == "inline" or part.kind == "step-heading"):
+            if $js and (styled_text or part.kind == "step-heading"):
                 my ink = part.font.ink
                 if not (ink.red == 0 and ink.green == 0 and ink.blue == 0):
                     print_job::line "article-ink 0 "

@@ -591,6 +591,8 @@ PDF出力ではページを図として埋め込み、PPTX出力ではその図�
 `std::mark::js` の `formula_entry` は、項目名、数式、参照先の3個の文書引数を取る。
 組版時に式の幅を測り、`limit` に指定した行幅の割合を超える式は次の行に置く。
 `index_row` は4個の文書引数を固定の列に配置する。
+LaTeX では同じ幅を使う行ごとに `\indexrow{ページ}{数式}{説明}{参照}` のように書き出し、
+列幅をプリアンブルに一度だけ定義する。説明に含まれる全角空白はそのまま項目内に残す。
 どちらも既存の関数適用と組版効果を使い、原稿の編集後に位置を計算し直す。
 
 出典　[組版用の標準関数](../lib/std/mark/js.yu)と[画像の検査](../crates/yu-core/examples/math_pdf/raster.rs)。
@@ -1661,6 +1663,15 @@ HTTPS リンクは描画済みの段落内の範囲と宛先を別途与える�
 のように書く。`std::mark::print::*` の `\link_to("setup")[準備に戻る]` は
 この見出しへ移動し、`\page_ref:setup;` は現在のページ番号を示す。LaTeX では
 `\subsubsection*{準備}\label{setup}`、`\hyperref[setup]{準備に戻る}`、`\pageref{setup}` になる。
+隣の見出しだけにリンクを付けるときは `\link_to("setup")[準備] p.\page_number:setup;`
+と書く。ページ番号は編集に合わせて更新され、LaTeX では `\pageref*{setup}` になる。
+本文中で番号を持たない `\anchor("local")` に対しては
+`\jump("local")[戻る] p.\anchor_page(link=false,"local")` と書ける。
+省略時はページ番号自体にもリンクが付く。いずれも既存の組版用の値と関数で表し、
+核の参照や評価の規則は変更しない。
+
+出典　[組版用の参照](../lib/std/mark/print.yu)と
+[索引の列・リンク・ページ番号の検査](../crates/yu-core/tests/tex_draft_math.rs)。
 
 図表の説明に番号を付けない場合は `\figcaption(numbered=false):` または
 `\tablecaption(numbered=false):` を使う。本文は説明の行より 1 段深く置く。
@@ -1692,6 +1703,9 @@ LaTeX では対応する指定を持つ `lstlisting` に書き出す。環境を
 
 和文の `jsarticle`、`jsbook`、`jsreport` を標準の用紙と文字サイズで使う場合、
 LaTeX の出力先は同名のクラスとなる。upLaTeX で組んだあと dvipdfmx で PDF にする。
+和文フォントには `pxchfon` の `haranoaji` を指定し、原ノ味フォントを PDF に埋め込む。
+欧文のフォントは変更しない。
+出典　[jsclasses のプリアンブル](../crates/yu-core/examples/math_pdf/latex/article/native.rs)。
 `ltjsarticle`、`ltjsbook`、`ltjsreport` では LuaLaTeX を使う。
 たとえば `jsarticle(margin=20, stretch=0.93, manuscript::get())` は
 用紙の余白を 20 mm、行送りの倍率を 0.93 に設定し、標題や節の書式はクラスに委ねる。

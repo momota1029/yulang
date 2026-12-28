@@ -2,7 +2,7 @@
 //! a shared format can provide nested PDF bookmarks without changing the
 //! class's section counters or adding entries to the table of contents.
 use super::super::super::scene::bookmarks::Settings;
-use super::super::escape;
+use super::super::text;
 use std::{collections::BTreeMap, fmt::Write};
 use yu_core::typeset::pdf::mixed::japanese::imported::{HeadingStyle, heading_style};
 
@@ -48,7 +48,7 @@ impl Headings {
             let text = if short.is_empty() {
                 title
             } else {
-                &escape(short)?
+                &text::heading(short)?
             };
             self.targets += 1;
             writeln!(

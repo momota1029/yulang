@@ -21,7 +21,7 @@ struct Lecture {
     before: f64,
     after: f64,
     alone: f64,
-    headings: BTreeMap<&'static str, (&'static str, u8)>,
+    headings: BTreeMap<&'static str, (&'static str, u8, bool)>,
     rules: BTreeMap<&'static str, String>,
     has_mark: bool,
     running: bool,
@@ -286,6 +286,12 @@ impl Native {
             None
         };
         preamble.push_str("\\usepackage{graphicx,tikz,booktabs}\n");
+        if up {
+            // Match the Japanese faces of the native preview. A system
+            // dvipdfmx map may only reference unembedded printer fonts.
+            // Keep the Latin family and mathematical alphabets independent.
+            preamble.push_str("\\usepackage[haranoaji,noalphabet]{pxchfon}\n");
+        }
         if value("tag") == Some("sans") {
             let ink = value("blueink")
                 .filter(|s| s.len() == 6 && s.bytes().all(|c| c.is_ascii_hexdigit()))
@@ -355,6 +361,7 @@ impl ArticlePage {
         &mut self,
         role: Option<&str>,
         command: &'static str,
+        hidden_number: bool,
     ) -> Option<(&'static str, String, bool)> {
         let lecture = self.native.as_mut()?.lecture.as_mut()?;
         let (role, mark) = role?.split_once(' ').unwrap_or((role?, ""));
@@ -362,13 +369,18 @@ impl ArticlePage {
             return None;
         }
         let (name, level) = match command {
+            "section" if hidden_number => ("lessonhead", 1),
+            "subsection" if hidden_number => ("sublessonhead", 2),
+            "subsubsection" if hidden_number => ("subsublessonhead", 3),
             "section" if role == "unit-first" => ("firsthead", 1),
             "section" => ("parthead", 1),
             "subsection" => ("subparthead", 2),
             "subsubsection" => ("subsubparthead", 3),
             _ => return None,
         };
-        lecture.headings.insert(name, (command, level));
+        lecture
+            .headings
+            .insert(name, (command, level, hidden_number));
         let mark = if !mark.is_empty() && matches!(role, "unit" | "unit-short") {
             lecture.has_mark = true;
             format!("\\markboth{{{}}}{{}}\n", running::label(mark)?)
@@ -446,12 +458,26 @@ impl ArticlePage {
             // changing the class's own \section in the same manuscript.
             if !lecture.headings.is_empty() {
                 out.push_str("\\makeatletter\n");
-                for (&name, &(cmd, level)) in &lecture.headings {
+                for (&name, &(cmd, level, hidden_number)) in &lecture.headings {
                     let face = if name == "firsthead" {
                         ""
                     } else {
                         r"\sffamily"
                     };
+                    if hidden_number {
+                        // The author's heading is unprinted only as to
+                        // its number. The label still names a section.
+                        writeln!(
+                            out,
+                            r"\newcommand{{\{name}}}[1]{{%
+  \par\refstepcounter{{{cmd}}}%
+  \pdfbookmark[{level}]{{#1}}{{lesson-\theH{cmd}}}%
+  {{\normalfont{face}\gtfamily\bfseries\color[HTML]{{{}}}\{size}\noindent #1\par}}}}",
+                            lecture.color
+                        )
+                        .unwrap();
+                        continue;
+                    }
                     writeln!(out,r"\newcommand{{\{name}}}{{\@startsection{{{cmd}}}{{{level}}}{{\z@}}{{\z@}}{{\z@}}%
   {{\normalfont{face}\gtfamily\bfseries\color[HTML]{{{}}}\{size}}}}}",lecture.color).unwrap();
                 }
