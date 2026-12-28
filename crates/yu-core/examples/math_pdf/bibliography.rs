@@ -156,6 +156,64 @@ fn item(line: &str) -> Result<(&str, &str, &str), &'static str> {
     }
 }
 
+/// Numeric database entries use the same class heading and hanging
+/// label as a handwritten thebibliography. Read only the class command,
+/// never a similar string in the text of a cited work.
+struct JapaneseList {
+    heading: &'static str,
+    title: &'static str,
+    gap: u32,
+}
+
+impl JapaneseList {
+    fn read(commands: &str) -> Option<Self> {
+        let spec = commands
+            .lines()
+            .find_map(|s| s.strip_prefix("layout js-v1 class="))?;
+        let article = match spec.split_ascii_whitespace().next()? {
+            "article" => true,
+            "book" | "report" => false,
+            _ => return None,
+        };
+        let value = |name: &str| {
+            spec.split_ascii_whitespace()
+                .find_map(|s| s.strip_prefix(name))
+        };
+        let length = |name| {
+            value(name)?
+                .parse::<f64>()
+                .ok()
+                .filter(|v| (3.0..=96.0).contains(v))
+        };
+        // \labelsep = .5zw. Both lengths enter the paragraph in
+        // thousandths of a point, as for reference_section in js.yu.
+        let gap = (500. * length("zw=")?).round();
+        let em = (1000. * length("em=")?).round();
+        let english = value("english=") == Some("true");
+        Some(Self {
+            heading: if article {
+                "section-star"
+            } else {
+                "chapter-star"
+            },
+            title: if !english {
+                "参考文献"
+            } else if article {
+                "References"
+            } else {
+                "Bibliography"
+            },
+            gap: (1000. * gap / em).round() as u32,
+        })
+    }
+
+    fn digits(mark: &str) -> Option<usize> {
+        let text = mark.strip_prefix('[')?.strip_suffix(']')?;
+        ((1..=8).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit()))
+            .then_some(text.len())
+    }
+}
+
 pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<String, Error> {
     if !commands.lines().any(|s| {
         s == "catalogue"
@@ -265,6 +323,7 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
     }
     let mut out = String::with_capacity(commands.len());
     let ams = super::texts::english_article(&commands) && !order.is_empty();
+    let japanese = JapaneseList::read(&commands).filter(|_| !order.is_empty() && !ams);
     let label = marks
         .get(order.len().saturating_sub(1))
         .copied()
@@ -273,22 +332,44 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
     for command in commands.lines() {
         if ams && command == "catalogue" {
             out.push_str("article-part references\nparagraph\nbookmark 1\ntext References\n");
+        } else if command == "catalogue"
+            && let Some(list) = &japanese
+        {
+            writeln!(
+                out,
+                "layout {}\nparagraph\nbookmark 1\ntext {}",
+                list.heading, list.title
+            )
+            .unwrap();
         } else if let Some(spec) = command.strip_prefix("work ") {
             if let Some((key, _, _)) = targets.next() {
                 let (_, mark, _) = item(spec).map_err(|msg| Error::at(None, msg))?;
+                let numeric = japanese.as_ref().and_then(|list| {
+                    let widest = JapaneseList::digits(label)?;
+                    let digits = JapaneseList::digits(mark)?;
+                    (digits <= widest).then_some((widest, digits, list.gap))
+                });
                 if ams {
                     writeln!(out, "article-part work {label}").unwrap();
                 }
+                if let Some((widest, digits, _)) = numeric {
+                    writeln!(out, "layout bib-entry {widest} {digits}").unwrap();
+                }
+                // The reference index reads the mark on the line
+                // immediately following the work's destination.
                 writeln!(out, "paragraph\nwork-anchor {key}\nheading {mark}").unwrap();
                 if ams {
                     out.push_str("glue 500 0 0 1 0 0 1\n");
+                } else if let Some((_, _, gap)) = numeric {
+                    writeln!(out, "glue {gap} 0 0 1 0 0 1").unwrap();
                 }
+                let fixed_gap = ams || numeric.is_some();
                 if let Some(parts) = formatted.get(key) {
-                    if !ams {
+                    if !fixed_gap {
                         out.push_str("text  \n");
                     }
                     out.push_str(parts);
-                } else if ams {
+                } else if fixed_gap {
                     writeln!(out, "text {}", works[key].text).unwrap();
                 } else {
                     writeln!(out, "text  {}", works[key].text).unwrap();
@@ -307,6 +388,35 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn japanese_database_lists_use_the_cited_width_and_the_class_heading() {
+        let layout = "layout js-v1 class=article unit=10 em=10 zw=9.25 english=false\n";
+        let mut commands = format!("{layout}layout nocite *\ncatalogue\n");
+        for i in 1..=10 {
+            writeln!(commands, "work k{i}\t[{i}]\tTitle {i}").unwrap();
+        }
+        let shown = resolve(commands.clone(), &mut ()).unwrap();
+        assert!(
+            shown.contains("layout section-star\nparagraph\nbookmark 1\ntext 参考文献\n"),
+            "{shown}"
+        );
+        assert_eq!(shown.matches("layout bib-entry 2 1\n").count(), 9);
+        assert_eq!(shown.matches("layout bib-entry 2 2\n").count(), 1);
+        assert_eq!(
+            shown.matches("glue 463 0 0 1 0 0 1\ntext Title").count(),
+            10
+        );
+        let single = commands.replace("layout nocite *", "citation k9");
+        let shown = resolve(
+            single.replace("article", "book").replace("false", "true"),
+            &mut (),
+        )
+        .unwrap();
+        assert!(shown.contains("layout chapter-star\nparagraph\nbookmark 1\ntext Bibliography\nlayout bib-entry 1 1\nparagraph\nwork-anchor k9\nheading [1]\n"));
+        let empty = resolve(commands.replace("layout nocite *\n", ""), &mut ()).unwrap();
+        assert_eq!(empty, layout);
+    }
 
     #[test]
     fn sorted_marks_select_only_the_cited_works_and_keep_notes() {
