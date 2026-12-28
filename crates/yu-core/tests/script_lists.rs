@@ -1373,8 +1373,10 @@ set &rows
     let (roots, output) = run(src);
     assert_eq!(roots, ["()", "([{xs: [{k: 1}]}], [{xs: [{k: 3}]}])"]);
     assert_eq!(output, "extra\n");
-    // An unannotated row has no projection that can hide the new key.
-    assert!(compile(&src.replace(":list {xs:list {k:int}}", "")).is_err());
+    // Without a declared view the new key is optional in the inner row.
+    let (roots, output) = run(&src.replace(":list {xs:list {k:int}}", ""));
+    assert_eq!(roots, ["()", "([{xs: [{k: 1}]}], [{xs: [{k: 3, x: 4}]}])"]);
+    assert_eq!(output, "extra\n");
 }
 
 #[test]

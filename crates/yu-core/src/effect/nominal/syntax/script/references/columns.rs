@@ -185,7 +185,11 @@ impl Driver<'_> {
         value: &Data,
         annotation: Option<&Node>,
     ) -> (Option<lists::RowShape>, Option<Box<Pending>>) {
-        if !self.has_empty_column(value) || annotation.is_some() {
+        if annotation.is_some() {
+            return (None, None);
+        }
+        let empty = self.has_empty_column(value);
+        if !empty && !matches!(value, Data::Columns(_)) {
             return (None, None);
         }
         if let Some(shape) = self.decisions.column_plans.get(site).and_then(|plan| {
@@ -197,11 +201,20 @@ impl Driver<'_> {
                 lists::row_shape(self, v, site)
             })
         }) {
-            return ((shape != lists::RowShape::Leaf).then_some(shape), None);
+            // A later write can introduce a new key even when the
+            // initializer is nonempty. Resolve its columns separately
+            // on each call, just as with empty captures.
+            let needed = if empty {
+                shape != lists::RowShape::Leaf
+            } else {
+                lists::has_optional_field(&shape)
+            };
+            return (needed.then_some(shape), None);
         }
         // The input file (including linked user modules) has a stable
         // site across checks. Never relayout an annotated location.
-        if !matches!(value, Data::Sequence(_))
+        if !empty
+            || !matches!(value, Data::Sequence(_))
             || self.link.and_then(|l| l.source_of(site)).is_none()
         {
             return (None, None);

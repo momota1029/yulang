@@ -55,6 +55,32 @@ theorem sparse_field_update {Key : Type} [DecidableEq Key] (keys : List Key)
       | some a => exact (missing (covers row inRows k (by simp [h]))).elim
     rw [absent, List.map_const', List.length_set]
 
+/-- For a finite set of producers, taking the union of their keys
+covers any replacement chosen from that set. A covered key needs
+a presence test exactly when some producer can omit it. -/
+theorem inferred_field_update {Key : Type} [DecidableEq Key]
+    (producers : List (List Key)) (rows : List (Key → Option α))
+    (i : Nat) (new : Key → Option α)
+    (sources : ∀ row ∈ new :: rows, ∃ keys ∈ producers, ∀ k, row k ≠ none ↔ k ∈ keys)
+    (k : Key) :
+    let fields := producers.flatten
+    let missing := producers.any (fun keys => !keys.contains k)
+    (k ∈ fields ↔ ∃ keys ∈ producers, k ∈ keys) ∧
+    (missing = true ↔ ∃ keys ∈ producers, k ∉ keys) ∧
+    (missing = false → ∀ row ∈ new :: rows, row k ≠ none) ∧
+    (if k ∈ fields then (rows.map (fun row => row k)).set i (new k)
+     else List.replicate rows.length none) =
+      (rows.set i new).map (fun row => row k) := by
+  refine ⟨List.mem_flatten, ?_, ?_, sparse_field_update _ _ _ _ ?_ _⟩
+  · simp
+  · intro present row hr
+    obtain ⟨keys, hk, h⟩ := sources row hr
+    simp at present
+    exact (h k).mpr (present keys hk)
+  · intro row hr key present
+    obtain ⟨keys, hk, h⟩ := sources row hr
+    exact List.mem_flatten.mpr ⟨keys, hk, (h key).mp present⟩
+
 def window (start count : Nat) (xs : List α) : List α :=
   (xs.drop start).take count
 

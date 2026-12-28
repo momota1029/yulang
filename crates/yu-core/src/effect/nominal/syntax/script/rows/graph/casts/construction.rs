@@ -273,7 +273,7 @@ impl Graph {
                 || self.inferred_cell.is_some() && uses.pending())
                 && let Some(future) = self.later_constraints(d, uses)
             {
-                self.restore_cell_row(&mut centers, &future);
+                self.restore_cell_row(d, &mut centers, &future);
                 self.apply_literal_tops(&centers, &future);
             }
         }

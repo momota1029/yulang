@@ -143,6 +143,45 @@ impl Width {
         }
     }
 
+    // §3c.6. Keep fields that an unannotated mutable sequence can
+    // store on some rows but not all rows. A declared view already
+    // fixes its keys. Tuple positions can never be absent.
+    fn mutable_fields(&self, g: &Graph) -> PortSet {
+        let mut records = PortSet::default();
+        if self.absent.is_empty() || g.reference_centers.is_empty() {
+            return records;
+        }
+        let mut pending: Vec<_> = g
+            .reference_centers
+            .iter()
+            .filter(|site| site.node.kind() == K::IdentifierPattern)
+            .filter_map(|site| g.lists.get(&site.input).copied())
+            .collect();
+        let mut seen = PortSet::default();
+        while let Some(i) = pending.pop() {
+            if !seen.insert(i)
+                || g.declared_record_presence.contains_key(&i)
+                || g.sealed_record_views.contains(&i)
+                || g.ports[i].top
+            {
+                continue;
+            }
+            if let Some(&child) = g.lists.get(&i) {
+                pending.push(child);
+            } else if let Some((head, child)) = g.variants.get(&i) {
+                if g.option_head(head) {
+                    pending.push(*child);
+                }
+            } else if let Some(fields) = g.products.get(&i) {
+                if !product::tuple(fields) && !g.provided.contains(&i) {
+                    records.insert(i);
+                }
+                pending.extend(fields.values().copied());
+            }
+        }
+        records
+    }
+
     pub(super) fn finish(mut self, g: &mut Graph) -> bool {
         if self.before.is_empty() && g.defaults.is_empty() {
             return true;
@@ -297,6 +336,7 @@ impl Width {
                 }
             }
         }
+        let mutable = self.mutable_fields(g);
         let mut seen = visits::Visits::new(if self.absent.is_empty() {
             0
         } else {
@@ -316,7 +356,11 @@ impl Width {
                     && let Some(fields) = g.products.get_mut(&id)
                     && fields.contains_key(k)
                 {
-                    fields.edit().remove(k);
+                    if mutable.contains(&id) {
+                        g.optional.entry(id).or_default().insert(k.clone());
+                    } else {
+                        fields.edit().remove(k);
+                    }
                 }
                 for &p in self.after.get(&id).into_iter().flatten() {
                     if g.products[&p].contains_key(k) {

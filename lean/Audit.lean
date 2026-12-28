@@ -3384,6 +3384,7 @@ run_cmd do
 #print axioms Yulang.NestedColumns.field_at
 #print axioms Yulang.NestedColumns.field_view_update
 #print axioms Yulang.NestedColumns.sparse_field_update
+#print axioms Yulang.NestedColumns.inferred_field_update
 #print axioms Yulang.NestedColumns.empty_record_markers
 #print axioms Yulang.NestedColumns.segment
 #print axioms Yulang.NestedColumns.nested

@@ -1317,7 +1317,11 @@ impl Graph {
                     product::tuple(xs)
                         && xs.values().all(|&v| {
                             let p = &evidence.ports[v];
-                            !p.annotated && !p.top && p.upper.is_none() && p.lower == Bound::NEVER
+                            evidence.leaf(v)
+                                && !p.annotated
+                                && !p.top
+                                && p.upper.is_none()
+                                && p.lower == Bound::NEVER
                         })
                 }) && !evidence.provided.contains(id)
                     && self.products.contains_key(&rhs)

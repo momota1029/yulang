@@ -2,7 +2,7 @@
 //! survive the graph that solved them. Only real value flow from the
 //! item or a captured binding can specialize a free leaf.
 use super::super::super::super::binders;
-use super::super::super::lists::opaque_shape;
+use super::super::super::lists::{has_optional_field, opaque_shape};
 use super::*;
 
 #[derive(Clone)]
@@ -14,6 +14,7 @@ pub(in super::super::super) enum ColumnPlan {
     Source(Origin),
     List(Container, Rc<ColumnPlan>),
     Opt(Rc<ColumnPlan>),
+    OptionalField(Rc<ColumnPlan>),
     Tuple(Rc<[ColumnPlan]>),
     Record(Rc<[(String, ColumnPlan)]>),
 }
@@ -161,6 +162,9 @@ impl ColumnPlan {
             Self::Scalar(_) => RowShape::Leaf,
             Self::List(_, row) => RowShape::List(Rc::new(row.resolve(item, capture, reply, open))),
             Self::Opt(row) => RowShape::Opt(Rc::new(row.resolve(item, capture, reply, open))),
+            Self::OptionalField(row) => {
+                RowShape::OptionalField(Rc::new(row.resolve(item, capture, reply, open)))
+            }
             Self::Tuple(fields) => RowShape::Tuple(
                 fields
                     .iter()
@@ -491,6 +495,34 @@ impl Graph {
         });
     }
 
+    // Later uses can add a key to an unannotated mutable row.
+    // Reserve its presence column before allocation, leaving the
+    // original weak element and every actual write to the type checker.
+    pub(super) fn reserve_fields(&mut self, d: &Driver<'_>, site: Node, probe: &Self, item: Id) {
+        if probe.product_inputs.is_empty() {
+            return;
+        }
+        let mut layout = Layout {
+            inputs: PortMap::default(),
+            d,
+            site: &site,
+            budget: TREE_LIMIT,
+            lists: false,
+            item: false,
+            uses_item: false,
+            target: Target::Cell,
+        };
+        if let Some(row) = layout.plan(probe, item, 0).and_then(|plan| plan.closed())
+            && has_optional_field(&row)
+        {
+            self.reference_centers.retain(|s| s.node != site);
+            self.column_plans.push((
+                site,
+                ColumnPlan::List(Container::List, Rc::new(ColumnPlan::Fixed(row))),
+            ));
+        }
+    }
+
     pub fn resolve_column_plans(&mut self, d: &Driver<'_>) {
         let cells = std::mem::take(&mut self.reference_centers);
         let sites = std::mem::take(&mut self.column_sites);
@@ -734,6 +766,22 @@ struct Layout<'a, 'd> {
 
 impl Layout<'_, '_> {
     fn plan(&mut self, g: &Graph, id: Id, depth: usize) -> Option<ColumnPlan> {
+        self.plan_at(g, id, depth, false)
+    }
+
+    // In a sparse record, [] and nil still own a length column even
+    // when no row ever contributes a payload. The empty child can then
+    // use a leaf. A bare mutable [] must stay open for later demands.
+    fn child(&mut self, g: &Graph, id: Id, depth: usize, sparse: bool) -> Option<ColumnPlan> {
+        let plan = self.plan_at(g, id, depth, sparse)?;
+        if sparse && !g.ports[id].top && matches!(plan, ColumnPlan::Open) {
+            Some(ColumnPlan::Fixed(RowShape::Leaf))
+        } else {
+            Some(plan)
+        }
+    }
+
+    fn plan_at(&mut self, g: &Graph, id: Id, depth: usize, in_sparse: bool) -> Option<ColumnPlan> {
         use ColumnPlan::*;
         if depth > 128 || self.budget == 0 {
             return None;
@@ -741,11 +789,19 @@ impl Layout<'_, '_> {
         self.budget -= 1;
         if let Some(&child) = g.lists.get(&id) {
             self.lists = true;
-            return Some(List(g.family(id), Rc::new(self.plan(g, child, depth + 1)?)));
+            let row = self.child(g, child, depth + 1, in_sparse)?;
+            return Some(List(g.family(id), Rc::new(row)));
         }
         if let Some(fields) = g.products.get(&id) {
             if !product::tuple(fields) {
-                if !(g.closed_product(id)
+                let sparse = self.target == Target::Cell
+                    && g.optional.get(&id).is_some_and(|keys| !keys.is_empty())
+                    && !g.declared_record_presence.contains_key(&id)
+                    && !g.open_records.contains(&id)
+                    && !g.sealed_record_views.contains(&id)
+                    && g.product_inputs.contains_key(&id);
+                if !(sparse
+                    || g.closed_product(id)
                     || matches!(self.target, Target::Cell | Target::Tree)
                         && g.fixed_record_sources(id))
                 {
@@ -757,14 +813,18 @@ impl Layout<'_, '_> {
                         let product::Field::Name(name) = key else {
                             return None;
                         };
-                        Some((name.clone(), self.plan(g, child, depth + 1)?))
+                        let mut field = self.plan_at(g, child, depth + 1, in_sparse || sparse)?;
+                        if sparse && g.is_optional(id, key) {
+                            field = OptionalField(Rc::new(field));
+                        }
+                        Some((name.clone(), field))
                     })
                     .collect::<Option<_>>()?;
                 return Some(Record(slots));
             }
             let slots = fields
                 .values()
-                .map(|&child| self.plan(g, child, depth + 1))
+                .map(|&child| self.plan_at(g, child, depth + 1, in_sparse))
                 .collect::<Option<_>>()?;
             return Some(Tuple(slots));
         }
@@ -772,7 +832,8 @@ impl Layout<'_, '_> {
         // Resolve only the declaration checked for this occurrence.
         if let Some((head, child)) = g.variants.get(&id) {
             if head.is_option(self.d) {
-                return Some(Opt(Rc::new(self.plan(g, *child, depth + 1)?)));
+                let plan = self.child(g, *child, depth + 1, in_sparse)?;
+                return Some(Opt(Rc::new(plan)));
             }
             if let Nominal::Opaque(name) = head.owner {
                 return opaque_shape(name).map(Fixed);

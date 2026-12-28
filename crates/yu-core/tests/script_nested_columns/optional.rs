@@ -38,6 +38,115 @@ fn unused_products_still_check_option_payloads() {
 }
 
 #[test]
+fn inferred_cell_rows_keep_keys_added_and_removed_by_indexed_writes() {
+    let direct = "my $a = [{x:1,y:[2]}]\n&a[0] = {x:4,z:[5]}";
+    assert_eq!(run(&format!("{direct}\n$a")), ["()", "[{x: 4, z: [5]}]"]);
+
+    let lib = Prelude::standard().unwrap();
+    let src = r#"pub rows flag =
+    my $a = [{x:1,y:[2]}]
+    if flag: &a[0] = {x:4,z:[5]}
+    $a
+my get row = case row: {z:v} -> v[0], _ -> 0
+my before = rows false
+my after = rows true
+my {y:missing=[9]} = after[0]
+(before, after, before.map get, after.map get, missing[0])"#;
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(
+        types,
+        [(
+            "rows".into(),
+            Some("bool -> list {x: int, y?: array int, z?: array int}".into())
+        )]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        ["([{x: 1, y: [2]}], [{x: 4, z: [5]}], [0], [5], 9)"]
+    );
+    for use_site in ["$a[0].y", "$a[0].z", "my t:list {x:int,y:list int} = $a"] {
+        let src = format!("{direct}\n{use_site}");
+        assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn inferred_presence_tracks_nested_rows_aliased_writes_and_empty_fields() {
+    let src = r#"my put &s r = &s[0] = r
+my $a=[{x:1,z:[]},{x:2,v:[3,4]}]
+my old = $a
+put &a {v:[5,6],new:7}
+(old,$a)"#;
+    assert_eq!(
+        run(src),
+        [
+            "()",
+            "([{x: 1, z: []}, {v: [3, 4], x: 2}], [{new: 7, v: [5, 6]}, {v: [3, 4], x: 2}])"
+        ]
+    );
+    assert_eq!(
+        run("my $a=[{key:0,v:[nil]}]\nmy old = $a\n&a[0]={other:7,}\n(old,$a)"),
+        ["()", "([{key: 0, v: [opt::nil]}], [{other: 7}])"]
+    );
+    for write in [
+        "&a[0] = ({y:2,},8)",
+        "&a = [({y:2,},8)]",
+        "for i in 0..1: &a[i-i] = ({y:2,},8)",
+    ] {
+        let src = format!("my $a=[({{x:1,}},7)]\nmy old = $a\n{write}\n(old,$a)");
+        assert_eq!(run(&src), ["()", "([({x: 1}, 7)], [({y: 2}, 8)])"], "{src}");
+    }
+}
+
+#[test]
+fn option_payloads_infer_presence_only_for_open_record_fields() {
+    let src = r#"pub rows flag =
+    my $xs = [just {a:1,}]
+    if flag: &xs[0] = just {b:2,}
+    $xs
+(rows false,rows true)"#;
+    let lib = Prelude::standard().unwrap();
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(
+        types,
+        [(
+            "rows".into(),
+            Some("bool -> list (opt {a?: int, b?: int})".into())
+        )]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        ["([opt::just {a: 1}], [opt::just {b: 2}])"]
+    );
+    let fixed = src.replace("my $xs =", "my $xs:list (opt {a:int}) =");
+    assert!(lib.compile_script(fixed.into()).is_err());
+}
+
+#[test]
+fn inferred_optional_columns_specialize_each_invocation() {
+    let src = r#"pub swap x y =
+    my $xs = [{a:x,}]
+    my old = $xs
+    &xs[0] = {b:y,}
+    (old,$xs)
+swap (1,2) [3]
+swap {x:4,} 5"#;
+    let lib = Prelude::standard().unwrap();
+    let (script, types) = lib.inspect_script(src.into()).unwrap();
+    assert_eq!(
+        types,
+        [(
+            "swap".into(),
+            Some("'a -> 'b -> (list {a?: 'a, b?: 'b}, list {a?: 'a, b?: 'b})".into())
+        )]
+    );
+    assert_eq!(
+        script.run(&mut Vec::new(), 128).unwrap(),
+        ["([{a: (1, 2)}], [{b: [3]}])", "([{a: {x: 4}}], [{b: 5}])"]
+    );
+}
+
+#[test]
 fn optional_record_fields_survive_updates_without_shifting_other_rows() {
     let src = r#"my $xs:array {k:int,v?:list int}=[{k:1,}, {k:2,v:[]}, {k:3,v:[4,5]}]
 my old = $xs
@@ -325,10 +434,27 @@ say: extract ([(3,[4])],9)"#;
 
 #[test]
 fn resolving_an_empty_payload_preserves_columns_and_invariant_types() {
+    for (new, expected) in [
+        (
+            "{key:1,v:just [3],other:1}",
+            "{key: 1, other: 1, v: opt::just [3]}",
+        ),
+        ("{other:1,v:just [3]}", "{other: 1, v: opt::just [3]}"),
+        (
+            "{key:1,v:just (2,3),other:1}",
+            "{key: 1, other: 1, v: opt::just (2, 3)}",
+        ),
+    ] {
+        let src =
+            format!("my $xs = [{{key:0,v:nil}}]\nmy before = $xs\n&xs[0] = {new}\n(before,$xs)");
+        assert_eq!(
+            run(&src),
+            ["()", &format!("([{{key: 0, v: opt::nil}}], [{expected}])")],
+            "{src}"
+        );
+    }
     let lib = Prelude::standard().unwrap();
     for src in [
-        "my $xs = [{key:0,v:nil}]\n&xs[0] = {key:1,v:just [3],other:1}",
-        "my $xs = [{key:0,v:nil}]\n&xs[0] = {other:1,v:just [3]}",
         "my $xs = [nil,nil]\n&xs[0] = just [1]\n&xs[1] = just (2,3)",
         "my f x =\n    my $xs = [nil,nil]\n    &xs[0] = just x\n    &xs[1] = just 4\n    $xs\nsay: f [3,4]",
     ] {

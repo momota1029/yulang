@@ -542,7 +542,7 @@ impl Graph {
     // for a numeric conversion or dictionary use. A scalar ceiling
     // supplies no evidence. A declared product also decides the layout
     // when the first rows omit a field.
-    pub(super) fn restore_cell_row(&mut self, centers: &mut PortSet, probe: &Self) {
+    pub(super) fn restore_cell_row(&mut self, d: &Driver<'_>, centers: &mut PortSet, probe: &Self) {
         let Some(i) = self.inferred_cell else { return };
         let result = self.list_constructions[i].1;
         let Some(&item) = probe.lists.get(&result) else {
@@ -578,6 +578,8 @@ impl Graph {
         {
             center
         } else {
+            let head = self.list_constructions[i].0.clone();
+            self.reserve_fields(d, head, probe, item);
             return;
         };
         // The probe can choose the annotation as its representative

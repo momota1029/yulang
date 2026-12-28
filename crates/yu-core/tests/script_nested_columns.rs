@@ -245,7 +245,7 @@ fn anonymous_columns_keep_field_names_scalar_types_and_nominal_boundaries() {
         r#"my a:list {x:int,y:str} = [{x:"str",y:3}]"#,
         r#"my a:list {x:int,y:str} = [{z:"str",x:3}]"#,
         "my a = [{x:1,},{x:2,}]\na[0].missing",
-        "my $a = [{x:1,y:[2]}]\n&a[0] = {x:4,z:[5]}",
+        "my $a:list {x:int,y:list int} = [{x:1,y:[2]}]\n&a[0] = {x:4,z:[5]}",
         "struct row {x:int,y:list int}\nmy a:list row = [{x:4,y:[5]}]",
         "struct row {x:int,y:list int}\nmy a:list {x:int,y:list int} = [row {x:4,y:[5]}]",
     ] {
