@@ -231,6 +231,7 @@ import Yulang.LineWalk
 import Yulang.IndexedUpdate
 import Yulang.CompoundAndMap
 import Yulang.FoldChoice
+import Yulang.FoldBounds
 import Yulang.ColumnSum
 import Yulang.FilteredColumns
 import Yulang.RowExpression

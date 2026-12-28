@@ -2872,6 +2872,16 @@ run_cmd do
 #print axioms Yulang.FoldChoice.fold_store
 #print axioms Yulang.FoldChoice.fold_private
 #print axioms Yulang.FoldChoice.tagged_private
+#print axioms Yulang.FoldBounds.step_iff
+#print axioms Yulang.FoldBounds.fits_iff
+#print axioms Yulang.FoldBounds.interval_iff
+#print axioms Yulang.FoldBounds.least
+#print axioms Yulang.FoldBounds.keep_iff
+#print axioms Yulang.FoldBounds.replacement
+#print axioms Yulang.FoldBounds.sequence_not_int
+#print axioms Yulang.FoldBounds.int_sequence
+#print axioms Yulang.FoldBounds.fixed_iff
+#print axioms Yulang.FoldBounds.fixed_conflict
 #print axioms Yulang.ColumnSum.pack_eq
 #print axioms Yulang.ColumnSum.replace_eq
 #print axioms Yulang.ColumnSum.add_eq
