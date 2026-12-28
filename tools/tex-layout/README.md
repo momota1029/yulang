@@ -158,7 +158,9 @@ my lemma = newtheorem(alias="lemma", "Lemma", "theorem", "section")
 
 ## 引用の注記に数式を書く
 
-`std::mark::bibliography::*` を使う欧文原稿では、注記を引用の内側に置ける。
+`std::mark::bibliography::*` を使う和文・欧文のどちらでも、注記を引用の内側に置ける。
+例えば `\cite[Lemma~4.4]{book}` は `\bib_at("book", "Lemma 4.4")` に変換する。
+`~` に相当する空白は行を分けない。
 `\bib_at("book", "Chapter 3")` は文字列だけの注記に使う。
 分数などを含む注記は次のように書く。
 

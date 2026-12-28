@@ -333,8 +333,8 @@ Also \cite[(補足~\(\R\))]{xyz}.";
             "\\bib(\"abc\")\\bib(\"xyz\")（Definition\u{a0}3$ frac(1,2) $.1, p.\u{a0}113）"
         )
     );
-    assert!(yu.contains("\\bib(\"abc\")（p.\u{a0}113）"));
-    assert!(yu.contains("\\bib(\"xyz\")（(補足\u{a0}$ bb(R) $)）"));
+    assert!(yu.contains("\\bib_at(\"abc\", \"p.\u{a0}113\")"));
+    assert!(yu.contains("\\bib_note(\"xyz\")[(補足\u{a0}$ bb(R) $)]"));
     let formulas = d["map"]["math"]["formulas"].as_array().unwrap();
     assert_eq!(formulas.len(), 2);
     assert_eq!(part(tex, &formulas[0], ""), r"$\frac12$");
@@ -369,9 +369,12 @@ Also \cite[{Lemma $x$}]{def}.";
     let yu = d["source"].as_str().unwrap();
     assert!(yu.contains("“係数”と複素/Fock空間"), "{yu}");
     assert!(yu.contains("See “metric”"));
-    assert!(yu.contains("（Chapter\u{a0}3 1/2）"));
-    assert!(yu.contains("（Theorem 3.10）"));
-    assert!(yu.contains("（Lemma $ x $）"));
+    assert!(yu.contains("\\bib_at(\"abc\", \"Chapter\u{a0}3 1/2\")"));
+    assert!(yu.contains(r#"\bib_at("xyz", "Theorem 3.10")"#));
+    assert!(yu.contains(r#"\bib_note("def")[Lemma $ x $]"#));
+    let latex = render_latex(yu).replace('\n', " ");
+    assert!(latex.contains(r"\cite[Theorem 3.10]{xyz}"), "{latex}");
+    assert!(latex.contains(r"\cite[Lemma $ x $]{def}"), "{latex}");
     assert!(!yu.contains(r"\literal"));
     let protected = draft(
         r"\begin{document}

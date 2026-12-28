@@ -277,8 +277,9 @@ impl Renderer<'_> {
                         // Keep a formula in the optional argument of a single
                         // citation. simple_locator stages the complete note
                         // before adding any formula sites to the map.
-                        if self.english
-                            && !keys.contains(',')
+                        // The locator is part of the citation in Japanese as
+                        // well. Language only affects the fallback delimiters.
+                        if !keys.contains(',')
                             && let Some(extra) =
                                 locator.filter(|s| s.contains('$') || s.contains(r"\("))
                         {
@@ -297,10 +298,16 @@ impl Renderer<'_> {
                         }
                         // A plain locator and key can travel together as strings.
                         let mut locator = locator;
-                        if self.english
-                            && !keys.contains(',')
-                            && let Some(extra) =
-                                locator.filter(|s| !s.trim().is_empty() && plain_fragment(s))
+                        if !keys.contains(',')
+                            && let Some(extra) = locator.map(str::trim).map(|s| {
+                                if let Some((inner, "")) = group(s, '{', '}') {
+                                    inner
+                                } else {
+                                    s
+                                }
+                            })
+                            && !extra.trim().is_empty()
+                            && plain_fragment(extra)
                         {
                             let key = keys.trim();
                             let note = prose(extra.trim().replace('~', "\u{a0}"));
