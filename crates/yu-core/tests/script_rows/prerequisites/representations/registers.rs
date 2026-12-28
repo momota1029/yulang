@@ -346,6 +346,33 @@ my xs=[{{a:\"k\",b:42}}]
 }
 
 #[test]
+fn a_forwarded_index_demand_reaches_a_mapped_record_after_replacement() {
+    let prelude = Prelude::standard().unwrap();
+    for (value, read, wrong) in [
+        (r#""k""#, "ps[0].a", "1"),
+        (r#"["k"]"#, "ps[0].a[0]", "[false]"),
+    ] {
+        let src = format!(
+            "{INPUT}
+my f x=x.src
+my id x=x
+my pick ps=f {read}
+my $xs=[{{a:{value},b:1}}].map id
+&xs[0]={{a:{value},b:2}}
+pick $xs"
+        );
+        assert_eq!(compile(&src).run(&mut Vec::new(), 64).unwrap(), ["()", "7"]);
+        for replace in [format!("{{a:{wrong},b:2}}"), "{b:2,}".into()] {
+            let bad = src.replace(&format!("{{a:{value},b:2}}"), &replace);
+            assert!(
+                prelude.compile_script(bad.as_str().into()).is_err(),
+                "{bad}"
+            );
+        }
+    }
+}
+
+#[test]
 fn mutable_list_items_keep_their_keys_through_aliases_and_patterns() {
     let src = format!(
         r#"{INPUT}

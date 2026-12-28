@@ -27,10 +27,10 @@ impl Graph {
         true
     }
 
-    // Connect only the list heads. Follow a pending positional read
-    // backwards, so a projection on an unrelated list cannot constrain
-    // the shape of this write.
-    pub(super) fn tuple_write_demands(&mut self, targets: impl Iterator<Item = Id>) -> PortSet {
+    // Connect only the list heads. A forwarded Index demand can
+    // then reveal a named record or a tuple. Trace positional reads
+    // backwards so a projection on another list has no effect here.
+    pub(super) fn product_write_demands(&mut self, targets: impl Iterator<Item = Id>) -> PortSet {
         let mut receivers: PortSet = targets.collect();
         if receivers.is_empty() {
             return receivers;
@@ -52,10 +52,10 @@ impl Graph {
             }
         }
         receivers.retain(|center| {
-            reads.lists.get(center).is_some_and(|id| {
-                projected.contains(id)
-                    || reads.products.get(id).is_some_and(|xs| product::tuple(xs))
-            })
+            reads
+                .lists
+                .get(center)
+                .is_some_and(|id| projected.contains(id) || reads.products.contains_key(id))
         });
         receivers
     }
@@ -64,10 +64,14 @@ impl Graph {
     // that outer tuple while keeping structural lower bounds on each
     // child separate until the caller supplies its actual element type.
     pub(super) fn write_product(&mut self, evidence: &Self, item: Id, rhs: Id, projected: bool) {
-        if projected
-            && let Some(fields) = self.products.get(&rhs).cloned()
-            && product::tuple(&fields)
-        {
+        if projected && let Some(fields) = self.products.get(&rhs).cloned() {
+            if !product::tuple(&fields) {
+                // A named read has already supplied its field demands.
+                // Check width and the fields of the replacement against
+                // them just as for a record known before the write.
+                self.flow(rhs, item);
+                return;
+            }
             let mut shell = Product::default();
             for (k, &v) in &fields {
                 let child = self.port();

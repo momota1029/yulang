@@ -1235,10 +1235,10 @@ impl Graph {
         }
         // A write can supply the first list witness for a separate
         // indexed read. Discover demands without feeding in the RHS.
-        let tuple_reads = if self.elements.is_empty() {
+        let product_reads = if self.elements.is_empty() {
             PortSet::default()
         } else {
-            self.tuple_write_demands(writes.iter().filter_map(|&(center, _, rhs, old, _)| {
+            self.product_write_demands(writes.iter().filter_map(|&(center, _, rhs, old, _)| {
                 (old.is_none()
                     && evidence.free_leaf(center)
                     && evidence.products.contains_key(&rhs))
@@ -1307,7 +1307,7 @@ impl Graph {
                     &evidence,
                     item,
                     checked,
-                    read_tuple || tuple_reads.contains(&center),
+                    read_tuple || product_reads.contains(&center),
                 );
             } else if old.is_none()
                 && evidence.lists.contains_key(&rhs)
