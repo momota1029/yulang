@@ -444,6 +444,23 @@ pub(super) fn grid(fields: &str) -> Result<(u8, String), String> {
     let height = next(841)?;
     let leading = next(841)?;
     let size = next(255)?;
+    // Older grid records ended at the design size.
+    let mut paragraph = String::new();
+    if let Some(indent) = values.next() {
+        let indent = indent
+            .parse::<u16>()
+            .ok()
+            .filter(|&n| n <= width)
+            .ok_or("invalid article indent")?;
+        let permit = values
+            .next()
+            .and_then(|s| s.parse::<bool>().ok())
+            .ok_or("invalid article hyphen page setting")?;
+        writeln!(paragraph, "\\setlength{{\\parindent}}{{{indent}bp}}").unwrap();
+        if !permit {
+            paragraph.push_str("\\brokenpenalty=10000\n");
+        }
+    }
     if values.next().is_some() {
         return Err("invalid article grid".into());
     }
@@ -456,9 +473,30 @@ pub(super) fn grid(fields: &str) -> Result<(u8, String), String> {
     Ok((
         design,
         format!(
-            "\\usepackage[centering,textwidth={width}bp,textheight={height}bp]{{geometry}}\n\\linespread{{{spread:.4}}}\n"
+            "\\usepackage[centering,textwidth={width}bp,textheight={height}bp]{{geometry}}\n\\linespread{{{spread:.4}}}\n{paragraph}"
         ),
     ))
+}
+
+#[test]
+fn article_grid_preserves_paragraph_defaults_and_validates_extensions() {
+    let read = |tail: &str| grid(&format!("420 639 17 10{tail}")).map(|(_, text)| text);
+    assert!(!read("").unwrap().contains("parindent"));
+    assert!(
+        read(" 0 false")
+            .unwrap()
+            .contains("\\setlength{\\parindent}{0bp}\n\\brokenpenalty=10000\n")
+    );
+    assert!(!read(" 20 true").unwrap().contains("brokenpenalty"));
+    for invalid in [
+        " 10",
+        " 10 unknown",
+        " -2 true",
+        " 421 false",
+        " 10 true more",
+    ] {
+        assert!(read(invalid).is_err());
+    }
 }
 
 // Only bounded numbers are interpolated into the generated preamble.

@@ -670,7 +670,7 @@ impl Scene {
                 }
                 let mut book = paper::read(spec).map_err(fail)?;
                 if let Some(class) = &mut article {
-                    class.set_size(book.settings.size);
+                    class.set_size(book.settings.size, book.settings.leading);
                     bookmarks.contents("2").map_err(fail)?;
                     book.style = PageStyle::AmsArticle;
                 } else if beamer {

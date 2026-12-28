@@ -19,6 +19,11 @@ pub(super) struct Ams {
     options: Vec<String>,
     pub(super) size: u8,
     margin: f64,
+    leading: f64,
+    indent: u8,
+    hyphen_pages: bool,
+    ragged_bottom: bool,
+    emergency_stretch: f64,
     sections: bool,
     maketitle: bool,
     credits: String,
@@ -27,7 +32,7 @@ pub(super) struct Ams {
 impl Ams {
     pub(super) fn parse(data: &str) -> Result<Self, String> {
         let fields: Vec<_> = data.split_ascii_whitespace().collect();
-        let [size, paper, margin, scope, tags] = fields.as_slice() else {
+        let [size, paper, margin, scope, tags, settings @ ..] = fields.as_slice() else {
             return Err("expected AMS article options".into());
         };
         let size = size
@@ -35,6 +40,31 @@ impl Ams {
             .ok()
             .filter(|n| (8..=12).contains(n))
             .ok_or("invalid AMS type size")?;
+        let (leading, indent, hyphen_pages, ragged_bottom, emergency_stretch) = match settings {
+            [] => (f64::from(size + 2), 12, false, false, 2.),
+            [pitch, indent, permit, ragged, extra] => (
+                pitch
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|n| (f64::from(size + 2)..=96.).contains(n))
+                    .ok_or("invalid AMS leading")?,
+                indent
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|&n| n <= 120)
+                    .ok_or("invalid AMS indent")?,
+                permit.parse().map_err(|_| "invalid AMS hyphen policy")?,
+                ragged
+                    .parse()
+                    .map_err(|_| "invalid AMS page bottom alignment")?,
+                extra
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|n| (0.0..=14400.).contains(n))
+                    .ok_or("invalid AMS emergency stretch")?,
+            ),
+            _ => return Err("expected AMS spacing options".into()),
+        };
         let margin = margin
             .parse::<f64>()
             .ok()
@@ -63,6 +93,11 @@ impl Ams {
             options,
             size,
             margin,
+            leading,
+            indent,
+            hyphen_pages,
+            ragged_bottom,
+            emergency_stretch,
             sections,
             maketitle: false,
             credits: String::new(),
@@ -120,7 +155,36 @@ impl Ams {
         out.push_str("\\usepackage[hidelinks]{hyperref}\n");
         // Only the last pass of the TeX paragraph breaker uses this glue.
         // A long inline expression can then move to the following line.
-        out.push_str("\\setlength{\\emergencystretch}{2em}\n");
+        if self.emergency_stretch > 0. {
+            writeln!(
+                out,
+                "\\setlength{{\\emergencystretch}}{{{}em}}",
+                self.emergency_stretch
+            )
+            .unwrap();
+        }
+        if self.ragged_bottom {
+            out.push_str("\\raggedbottom\n");
+        }
+        // Preserve the class and its section, theorem and proof commands.
+        // A TeX export always uses the engine's own line and page search.
+        if self.leading != f64::from(self.size + 2) {
+            let scale = self.leading / f64::from(self.size + 2);
+            let scale = format!("{scale:.8}");
+            writeln!(
+                out,
+                "\\linespread{{{}}}",
+                scale.trim_end_matches('0').trim_end_matches('.')
+            )
+            .unwrap();
+        }
+        if self.indent != 12 {
+            writeln!(out, "\\setlength{{\\normalparindent}}{{{}pt}}", self.indent).unwrap();
+            out.push_str("\\setlength{\\parindent}{\\normalparindent}\n");
+        }
+        if self.hyphen_pages {
+            out.push_str("\\brokenpenalty=0\n");
+        }
         if self.sections {
             out.push_str("\\numberwithin{equation}{section}\n");
         }

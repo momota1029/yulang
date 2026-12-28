@@ -82,6 +82,7 @@ impl<'a> Fallback<'a> {
 
 pub(super) struct Article<'a> {
     normal: u32,
+    spread: f32,
     optical: bool,
     fonts: Vec<Face<'a>>,
     italic: Option<usize>,
@@ -112,6 +113,7 @@ impl<'a> Article<'a> {
         let italic = extended.and_then(|f| f.italic);
         Self {
             normal: 10,
+            spread: 1.,
             optical,
             fonts,
             italic,
@@ -126,9 +128,10 @@ impl<'a> Article<'a> {
         }
     }
 
-    pub fn set_size(&mut self, normal: f32) {
+    pub fn set_size(&mut self, normal: f32, leading: f32) {
         if (8.0..=12.0).contains(&normal) {
             self.normal = normal.round() as u32;
+            self.spread = leading / ((self.normal + 2) as f32 * PT);
         }
     }
 
@@ -137,7 +140,7 @@ impl<'a> Article<'a> {
     }
 
     pub(super) fn footnotes(&self) -> yu_core::typeset::pdf::mixed::footnotes::Style {
-        yu_core::typeset::pdf::mixed::footnotes::Style::ams(self.normal)
+        yu_core::typeset::pdf::mixed::footnotes::Style::ams_spread(self.normal, self.spread)
     }
 
     fn notes_pitch(&self) -> u32 {
@@ -146,7 +149,7 @@ impl<'a> Article<'a> {
             9 => 8,
             n => n,
         };
-        (pitch as f32 * 1000. * PT).round() as u32
+        (pitch as f32 * 1000. * PT * self.spread).round() as u32
     }
 
     pub(super) fn physical_size(n: f32) -> f32 {
@@ -229,6 +232,8 @@ impl<'a> Article<'a> {
         }
         p.article_skip = match self.role {
             "author" => ArticleSkip::Author,
+            "contents" => ArticleSkip::Contents,
+            "toc" => ArticleSkip::TocEntry,
             "section" | "references" => ArticleSkip::Section,
             "subsection" | "subsubsection" => ArticleSkip::Minor,
             "theorem" => ArticleSkip::Theorem,
@@ -253,10 +258,8 @@ impl<'a> Article<'a> {
             "title" => {
                 if index == 0 {
                     // AMS raises the first topskip from 10 to 42 TeX
-                    // points. Its letter frame already includes the normal
-                    // first baseline (0.7 of the line interval).
-                    p.first_ascent =
-                        (1000. * PT * (32. + 0.7 * (self.normal + 2) as f32)).round() as u32;
+                    // points, independent of the body line spacing.
+                    p.first_ascent = (42_000. * PT).round() as u32;
                 }
                 self.title = Some(index);
             }
@@ -293,7 +296,7 @@ impl<'a> Article<'a> {
         if !matches!(self.role, "address" | "email") && index > 0 {
             p.bottom_at = Some((self.title.unwrap_or(0), 0));
             p.block.before = 0;
-            p.article_note(self.notes == 0);
+            self.footnotes().credit(p, self.notes == 0);
             self.notes += 1;
         }
         let upright = if self.fonts.is_empty() {

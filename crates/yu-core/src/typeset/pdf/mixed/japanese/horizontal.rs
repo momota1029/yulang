@@ -539,12 +539,16 @@ pub(in super::super) fn layout(
     first: u32,
     width: u32,
     scale: f32,
+    emergency_stretch: f32,
 ) -> Option<typeset::Paragraph> {
+    // The caller also selects this search for a plain article with
+    // TeX line breaks. Keep its own body font and paragraph style.
+    let tex_paragraph = p.article_ink || (!p.composition.enabled && p.slide.is_none());
     if pieces.is_empty()
         || first == 0
         || g.items.len() > 100_000
         || g.items.len() != owners.len()
-        || !p.article_ink && p.text.is_ascii()
+        || !tex_paragraph && p.text.is_ascii()
     {
         return None;
     }
@@ -921,7 +925,7 @@ pub(in super::super) fn layout(
         });
         prev = class;
     }
-    if !any && p.inline_cuts.is_empty() && !p.article_ink {
+    if !any && p.inline_cuts.is_empty() && !tex_paragraph {
         return None;
     }
     if p.composition.tabs.is_some()
@@ -964,6 +968,16 @@ pub(in super::super) fn layout(
     let mut points = Vec::with_capacity(pieces.len() + 1);
     points.push(Boundary::default());
     for piece in pieces {
+        // U+FFFC admits breaks on both sides. In "$1$-Lipschitz"
+        // the legal discretionary follows the printed hyphen. Keep
+        // math-internal cuts and hard breaks in their original places.
+        if tex_paragraph
+            && !piece.hard
+            && p.text[..piece.end].ends_with('\u{fffc}')
+            && p.text[piece.end..].starts_with(['-', '‐'])
+        {
+            continue;
+        }
         let visible = g.boundary(piece.visible)?;
         // xeCJK cancels the space to the right of a full-width mark
         // exactly at a line break. Inside the line it keeps that glue.
@@ -1016,7 +1030,12 @@ pub(in super::super) fn layout(
         extra: 0.,
     };
     let justify = article && p.block.align == Alignment::Justify;
-    let extra = f64::from(p.composition.emergency_stretch / scale);
+    let stretch = if tex_paragraph {
+        emergency_stretch
+    } else {
+        p.composition.emergency_stretch
+    };
+    let extra = f64::from(stretch / scale);
     let passes = [
         justify.then_some(ordinary(100.)),
         justify.then_some(ordinary(200.)),
@@ -1030,7 +1049,7 @@ pub(in super::super) fn layout(
         if pass.tolerance == 200.
             && pass.extra == 0.
             && !any
-            && (extra > 0. || p.article_ink)
+            && (extra > 0. || tex_paragraph)
             && checks > 0
         {
             let default = Hyphenation::default();

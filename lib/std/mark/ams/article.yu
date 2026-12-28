@@ -78,7 +78,11 @@ my nearest(x: float) =
         if x+0.5 < 1.0*mid: &hi = mid
         else: &lo = mid
     $lo
-pub amsart({size = 10, paper = "letter", margin = 0.0, equations = "document", tags = "left"}, manuscript) =
+pub amsart({
+    size=10, paper = "letter", margin=0.0, equations = "document", tags = "left",
+    layout = "tex", line_breaks = "auto", page_breaks = "auto", hyphen_pages=false,
+    leading=0.0, indent=12, ragged_bottom=false, emergency_stretch=0.0
+}, manuscript) =
     if not (equations == "document" or equations == "section"): builtin::abort "amsart equations must be document or section"
     if not (tags == "left" or tags == "right"): builtin::abort "amsart tags must be left or right"
     my continuous = equations == "document"
@@ -86,6 +90,13 @@ pub amsart({size = 10, paper = "letter", margin = 0.0, equations = "document", t
     if size < 8 or size > 12: builtin::abort "amsart size outside 8..12"
     if not (paper == "letter" or paper == "a4"): builtin::abort "amsart paper must be letter or a4"
     if margin < 0.0 or margin > 80.0: builtin::abort "amsart margin outside 0..80 mm"
+    my policy = breaking(
+        line_breaks=line_breaks, page_breaks=page_breaks, hyphen_pages=hyphen_pages,
+        ragged_bottom=ragged_bottom, emergency_stretch=emergency_stretch, layout
+    )
+    my pitch = if leading == 0.0: size+2.0 else: leading
+    if pitch < size+2.0 or pitch > 96.0: builtin::abort "amsart leading must be 0 or size+2..96 pt"
+    if indent < 0 or indent > 120: builtin::abort "amsart indent outside 0..120 pt"
     // Keep a single Render constraint for any manuscript, including language().
     my mm = 72.0/25.4
     my pt = 72.0/72.27
@@ -99,13 +110,17 @@ pub amsart({size = 10, paper = "letter", margin = 0.0, equations = "document", t
     my left = (width-measure)/2.0
     // calclayout centres the entire header + body. The first baseline
     // is topskip (10pt) down from the body, or 42pt for the title.
-    my leading = size+2
-    my top = (height-depth)/2.0 + ((if margin > 0.0: 0.0 else: 11.0)+10.0-0.7*leading)*pt
-    my base = change standard {english:true,size:size,paragraph:para {align:"auto",indent:12,before:0}}
-    my sheet = page_format {width:width,height:height,inner:left,outer:left,top:top,bottom:height-top-depth,leading:pt*leading}
+    my top = (height-depth)/2.0 + (if margin > 0.0: 0.0 else: 11.0)*pt
+    my base = change standard {english:true,size:size,paragraph:para {align:"auto",indent:indent,before:0}}
+    my sheet = page_format {width:width,height:height,inner:left,outer:left,top:top,bottom:height-top-depth,leading:pt*pitch}
     my pages() = page_setup(
-        area=just (size,840,cols,rows,false),position = "running", hide_head=true, sheet
+        area=just (size,840,cols,rows,false), breaks=just policy, position = "running", hide_head=true, sheet
     )
-    my options = if editor_latex: size.show+" "+paper+" "+margin.show+" "+equations+" "+tags else: ""
-    grid_output("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,leading,continuous,left_tags,options,"",measure)
+    my options =
+        if editor_latex:
+            my class = size.show+" "+paper+" "+margin.show+" "+equations+" "+tags
+            my spacing = pitch.show+" "+indent.show+" "+hyphen_pages.show+" "+ragged_bottom.show+" "+emergency_stretch.show
+            class+" "+spacing
+        else: ""
+    grid_output("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,nearest pitch,continuous,left_tags,options,"",measure)
 pub write_article manuscript = amsart {} manuscript

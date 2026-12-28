@@ -6,12 +6,7 @@ const NORMAL: usize = 1;
 const CLASSES: usize = 4;
 const ADJACENT: f64 = 10_000.;
 
-/// TeX's integer approximation (tex.web, "badness"). Rounding 100*r³
-/// directly also changes ties, which can move a paragraph to another page.
-pub(in super::super) fn badness(ratio: f64) -> f64 {
-    let r = (297. * ratio.abs()).floor();
-    (r * r * r / 262_144.).round().min(10_000.)
-}
+pub(super) use super::super::super::tex_cost::badness;
 
 pub(super) fn fitness(ratio: f64, badness: f64) -> usize {
     if badness <= 12. {
@@ -147,6 +142,7 @@ mod tests {
             room,
             room,
             1.,
+            0.,
         )
         .unwrap();
         (rows.lines.iter().map(|l| l.visible_end).collect(), g.ends)

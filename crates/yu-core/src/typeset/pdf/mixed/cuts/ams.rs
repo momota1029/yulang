@@ -49,6 +49,7 @@ impl Skips {
         paragraphs: &[Paragraph],
         rows: &mut [Row],
         leading: NonZeroU32,
+        class_pitch: u64,
     ) -> Self {
         let lead = u64::from(leading.get());
         let medium = 7 * lead / 20;
@@ -72,8 +73,26 @@ impl Skips {
                 // An explicit larger skip or a front-matter gap wins and
                 // must not acquire the elasticity of a class default.
                 let (natural, plus, minus) = match p.article_skip {
-                    ArticleSkip::Section if before == big => (7 * lead / 10, lead, 0),
-                    ArticleSkip::Minor if before == half => (lead / 2, 7 * lead / 10, 0),
+                    // The contents have their own heading and final
+                    // \addvspace, and a zero skip between entries.
+                    ArticleSkip::Contents if before == nominal * 1000 => {
+                        (class_pitch, class_pitch, 0)
+                    }
+                    ArticleSkip::TocEntry if before == half => (class_pitch / 2, 0, 0),
+                    _ if before == 32_000
+                        && previous.is_some_and(|i| {
+                            paragraphs[i].article_skip == ArticleSkip::TocEntry
+                        }) =>
+                    {
+                        (tex_pitch(32_000), tex_pitch(14_000), 0)
+                    }
+                    // amsart captures \linespacing when the point-size
+                    // option is loaded. Later \linespread changes the
+                    // baseline and theorem skips, not \section's glue.
+                    ArticleSkip::Section if before == big => (7 * class_pitch / 10, class_pitch, 0),
+                    ArticleSkip::Minor if before == half => {
+                        (class_pitch / 2, 7 * class_pitch / 10, 0)
+                    }
                     ArticleSkip::Theorem if before == half => (lead / 2, lead / 5, lead / 5),
                     ArticleSkip::Proof if before == half => (lead / 2, lead / 2, 0),
                     ArticleSkip::Fixed
@@ -82,7 +101,7 @@ impl Skips {
                                 paragraphs[i].article_skip == ArticleSkip::Section
                             }) =>
                     {
-                        (lead / 2, 0, 0)
+                        (class_pitch / 2, 0, 0)
                     }
                     _ if display
                         && (before == medium
@@ -121,35 +140,12 @@ impl Skips {
         }
     }
 
-    #[cfg(feature = "layout-trace")]
-    pub(in super::super) fn trace_breaks(
-        &self,
-        rows: &[Row],
-        first: usize,
-        end: usize,
-        top: u64,
-        height: u64,
-    ) {
-        use super::super::layout_trace;
-        if !layout_trace::enabled() {
-            return;
+    pub(super) fn flex(&self, first: usize, end: usize) -> (u64, u64) {
+        if self.is_empty() {
+            return (0, 0);
         }
-        let bp = |n: u64| n as f64 / 1000.;
-        for j in first + 1..=rows.len() {
-            let last = &rows[j - 1];
-            let space = self.range(first, j);
-            let goal = height.saturating_sub(super::insertion(rows, first, last));
-            let total = top + (last.baseline - rows[first].baseline) + last.down;
-            layout_trace::record(serde_json::json!({
-                "kind": "candidate", "first": first, "end": j, "chosen": j == end,
-                "paragraph": last.paragraph, "total": bp(total), "goal": bp(goal),
-                "stretch": bp(space.plus), "shrink": bp(space.minus),
-                "locked": rows.get(j).is_some_and(|r| r.locked),
-            }));
-            if j > end && total > goal + space.minus {
-                break;
-            }
-        }
+        let space = self.range(first, end);
+        (space.plus, space.minus)
     }
 
     pub(in super::super) fn cost(

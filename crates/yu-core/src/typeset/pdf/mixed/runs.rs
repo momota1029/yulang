@@ -181,13 +181,18 @@ fn continues_word(text: &str, next: usize) -> bool {
     let (head, tail) = text.split_at(next);
     head.strip_suffix(['-', '‐'])
         .and_then(|s| s.chars().next_back())
-        .is_some_and(char::is_alphanumeric)
+        .is_some_and(|c| c.is_alphanumeric() || c == '\u{fffc}')
         && tail.starts_with(char::is_alphanumeric)
 }
 
 #[test]
 fn compound_hyphens_bind_the_word_across_pages_but_not_dashes_or_hard_breaks() {
-    for (before, after) in [("finite-", "dimensional"), ("L2‐", "norm"), ("é-", "x")] {
+    for (before, after) in [
+        ("finite-", "dimensional"),
+        ("L2‐", "norm"),
+        ("é-", "x"),
+        ("\u{fffc}-", "Lipschitz"),
+    ] {
         assert!(continues_word(&format!("{before}{after}"), before.len()));
     }
     for (before, after) in [
@@ -424,6 +429,8 @@ pub(super) fn reflow<'a>(
         })?;
     let indent = if let Some(indent) = p.composition.indent {
         (f64::from(indent) * base / f64::from(geo.settings.size)).round() as u32
+    } else if p.article_ink {
+        (p.block.indent as f64 * (72. / 72.27) * base / f64::from(geo.settings.size)).round() as u32
     } else if geo.frame.is_some() {
         (p.block.indent as f64 * base / f64::from(geo.settings.size)).ceil() as u32
     } else {
@@ -652,11 +659,12 @@ pub(super) fn reflow<'a>(
     // Justified AMS paragraphs share the TeX glue and line fitness
     // calculation with jsclasses. The title and author list use
     // infinite side skips but still pay for a break at a hyphen.
-    let article = p.article_ink
-        && p.english.is_some()
+    let tex_lines = geo.breaks.lines == super::book::BreakAlgorithm::Tex
+        && p.slide.is_none()
         && (p.block.align == Alignment::Justify
             || p.article_title
-            || p.article_skip == super::ArticleSkip::Author);
+            || p.article_skip == super::ArticleSkip::Author)
+        && (!p.article_ink || p.english.is_some());
     #[cfg(feature = "layout-trace")]
     if p.article_ink && super::layout_trace::enabled() {
         super::layout_trace::record(serde_json::json!({
@@ -668,7 +676,7 @@ pub(super) fn reflow<'a>(
     let horizontal = if (area.is_none() || p.slide_format.is_some())
         && marker.is_none()
         && !p.display_math
-        && (p.composition.enabled || article)
+        && (p.composition.enabled || tex_lines)
     {
         super::japanese::horizontal::layout(
             p,
@@ -682,6 +690,9 @@ pub(super) fn reflow<'a>(
             first,
             text_width,
             geo.scale,
+            geo.breaks.emergency_stretch
+                * geo.settings.size
+                * if p.article_ink { 72. / 72.27 } else { 1. },
         )
     } else {
         None
@@ -974,7 +985,8 @@ pub(super) fn reflow<'a>(
             // jsclasses and Beamer have their own break policies.
             locked: line_no > 0
                 && (p.keep_whole
-                    || !p.composition.enabled
+                    || !geo.breaks.hyphen_pages
+                        && !p.composition.enabled
                         && p.slide.is_none()
                         && (shaped.hyphens.binary_search_by_key(&a, |h| h.0).is_ok()
                             || continues_word(&p.text, line.source.start))),

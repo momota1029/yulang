@@ -280,6 +280,7 @@ pub fn render_with_positions(
 
 struct Geometry<'a> {
     settings: &'a Settings,
+    breaks: mixed::book::BreakPolicy,
     width: NonZeroU32,
     rows: NonZeroU32,
     height: u64,
@@ -349,6 +350,7 @@ impl<'a> Geometry<'a> {
         }
         Ok(Self {
             settings: s,
+            breaks: mixed::book::BreakPolicy::default(),
             height: (available * 1000.).floor() as u64,
             width: NonZeroU32::new(units as u32).ok_or(Error::Geometry)?,
             rows: NonZeroU32::new(count as u32).ok_or(Error::Geometry)?,

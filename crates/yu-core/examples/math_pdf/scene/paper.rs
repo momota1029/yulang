@@ -2,7 +2,7 @@
 //! by tabs so fixed titles and folio decorations preserve spaces.
 use yu_core::typeset::pdf::{
     Settings,
-    mixed::book::{Book, Folio, Head, TextFrame},
+    mixed::book::{Book, BreakAlgorithm, BreakPolicy, Folio, Head, TextFrame},
 };
 
 pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
@@ -52,10 +52,8 @@ pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
         Some("running") => Folio::Running(0),
         _ => return Err("invalid folio position"),
     };
-    if let Some(mode) = numbers.next() {
-        if mode != "grid" {
-            return Err("unknown paper measure");
-        }
+    let mut mode = numbers.next();
+    if mode == Some("grid") {
         let mut natural = || {
             numbers
                 .next()
@@ -73,6 +71,33 @@ pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
                 .and_then(|s| s.parse().ok())
                 .ok_or("invalid opening bracket policy")?,
         });
+        mode = numbers.next();
+    }
+    if mode == Some("breaks") {
+        let mut algorithm = || match numbers.next() {
+            Some("tex") => Ok(BreakAlgorithm::Tex),
+            Some("yumark") => Ok(BreakAlgorithm::Yumark),
+            _ => Err("invalid line or page break algorithm"),
+        };
+        book.breaks = Some(BreakPolicy {
+            lines: algorithm()?,
+            pages: algorithm()?,
+            hyphen_pages: numbers
+                .next()
+                .and_then(|s| s.parse().ok())
+                .ok_or("invalid hyphenated page break policy")?,
+            ragged_bottom: numbers
+                .next()
+                .and_then(|s| s.parse().ok())
+                .ok_or("invalid page bottom alignment")?,
+            emergency_stretch: numbers
+                .next()
+                .and_then(|s| s.parse().ok())
+                .filter(|n| (0.0..=14400.).contains(n))
+                .ok_or("invalid emergency stretch")?,
+        });
+    } else if mode.is_some() {
+        return Err("unknown paper measure");
     }
     let mut head = || match fields.next() {
         Some("none") => Ok(Head::Off),
@@ -92,4 +117,40 @@ pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
         return Err("extra paper fields");
     }
     Ok(book)
+}
+
+#[test]
+fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
+    let read = |options: &str| {
+        read(&format!(
+            "612 792 72 72 72 72 12 1 true false running{options}\tfixed New page\tnone\t\t"
+        ))
+    };
+    assert_eq!(read("").unwrap().breaks, None);
+    let book = read(" grid 10 840 359 582 false breaks tex yumark true true 1.5").unwrap();
+    assert_eq!(book.frame.unwrap().width, 359);
+    assert_eq!(
+        book.breaks,
+        Some(BreakPolicy {
+            lines: BreakAlgorithm::Tex,
+            pages: BreakAlgorithm::Yumark,
+            hyphen_pages: true,
+            ragged_bottom: true,
+            emergency_stretch: 1.5,
+        })
+    );
+    assert_eq!(
+        read(" breaks tex tex false false 0").unwrap().breaks,
+        Some(BreakPolicy::TEX)
+    );
+    for invalid in [
+        " breaks unknown tex true true 0",
+        " breaks tex auto true true 0",
+        " breaks tex tex yes true 0",
+        " breaks tex tex false false NaN",
+        " breaks tex tex false false -1",
+        " breaks tex tex false false 3 extra",
+    ] {
+        assert!(read(invalid).is_err());
+    }
 }

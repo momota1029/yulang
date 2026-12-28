@@ -139,7 +139,7 @@ def tex_log(path):
 def native_log(log):
     """Join paragraph-relative glyph ordinals to the final paint positions."""
     paragraphs, chosen, rows, frames = {}, {}, [], []
-    candidates, current = [], None
+    candidates, current, method = [], None, None
     for line in log.splitlines():
         if not line.startswith(b"YUMARK_AMS "):
             continue
@@ -153,6 +153,8 @@ def native_log(log):
         if kind == "frame":
             frames.append(item)
             candidates, rows = [], []
+        if kind == "page-search":
+            candidates, method = [], item["method"]
         if kind == "candidate":
             if not candidates or candidates[-1][0]["first"] != item["first"]:
                 candidates.append([])
@@ -163,7 +165,7 @@ def native_log(log):
     if not rows or not frames:
         raise ValueError("No native AMS trace. Build yulang with --features syntax,layout-trace "
                          "and use an amsart document.")
-    return dict(frame=frames[-1], paragraphs=paragraphs, candidates=candidates, rows=rows)
+    return dict(frame=frames[-1], paragraphs=paragraphs, method=method, candidates=candidates, rows=rows)
 
 
 def run(root, *cmd, env=None):

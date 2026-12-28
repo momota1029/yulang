@@ -89,12 +89,29 @@ def measure(root, filename, labels):
     return len(pages), found
 
 
-def check(root, yulang, count):
+def check(root, yulang, count, *, sections=False, custom=False):
     # Keep every paragraph on one line to isolate vertical page composition.
     labels = [f"Row {i:03d} is a short paragraph about intervals." for i in range(1, count + 1)]
-    body = "\n\n".join(labels) + "\n"
-    (root / "ref.tex").write_text(TEX + body + "\\end{document}\n", encoding="utf-8")
-    (root / "article.yu").write_text(YUMARK + body, encoding="utf-8")
+    tex, yu = TEX, YUMARK
+    if custom:
+        tex = tex.replace(r"\begin{document}", r"""\linespread{1.25}
+\setlength{\normalparindent}{0pt}
+\setlength{\parindent}{\normalparindent}
+\setlength{\emergencystretch}{1.5em}
+\raggedbottom
+\begin{document}""")
+        yu = yu.replace("std::mark::ams::*", "std::mark::ams::article::*").replace(
+            "write_article manuscript::get()",
+            'amsart(layout="yumark", page_breaks="tex", leading=15, indent=0, '
+            'ragged_bottom=true, emergency_stretch=1.5, manuscript::get())')
+    for number, label in enumerate(labels):
+        if sections and number and number % 40 == 0:
+            tex += "\\section{Auxiliary section " + str(number) + "}\n"
+            yu += "# Auxiliary section " + str(number) + "\n\n"
+        tex += label + "\n\n"
+        yu += label + "\n\n"
+    (root / "ref.tex").write_text(tex + "\\end{document}\n", encoding="utf-8")
+    (root / "article.yu").write_text(yu, encoding="utf-8")
     run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode",
         "-halt-on-error", "ref.tex")
     run(root, yulang, "article.yu", "-o", "article.pdf")
@@ -129,3 +146,8 @@ if __name__ == "__main__":
     for count in (163, 103):
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), count)
+    # Stretchable skips distinguish page-local selection from a global
+    # balance. Overriding only the page algorithm must honor the same cuts.
+    for custom in (False, True):
+        with tempfile.TemporaryDirectory() as tmp:
+            check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)

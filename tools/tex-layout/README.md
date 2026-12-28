@@ -24,6 +24,55 @@ yuami paper.yu -o for-coauthors.tex
 TeX 出力には PDF 用のフォントを必要としない。元のプログラムに出力処理がなければファイルは作られない。
 LaTeX に対応していない描画処理だけを呼び出した場合はエラーになる。
 
+## 文書ごとに行分割と改ページを選ぶ
+
+`amsart` は初期値が `layout="tex"`、通常の `article` は `layout="yumark"`。
+どちらでも `layout` を変えずに `line_breaks` と `page_breaks` を個別に指定できる。
+両方とも `"auto"` で文書の `layout` に従う。個別指定の値は `"tex"` と `"yumark"`。
+次の例では AMS の書式を使い、英文の行分割を TeX 式、改ページを Yumark 式にする。
+
+```text
+use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+
+amsart(size=11, page_breaks="yumark", emergency_stretch=1.5, manuscript::get())
+...
+
+\title: Notes on intervals
+\author: A. Writer
+
+# Introduction
+
+The first observation applies to every bounded interval.
+```
+
+通常の文書で改ページだけを変える場合は `std::mark::article::*` を読み込み、
+`article(page_breaks="tex", manuscript::get())` と書く。
+文書クラス、用紙、書体、数式番号、定理や証明の構造はそのまま残る。
+
+* TeX 式の英文組みでは、両端揃えの段落で語間の伸縮と連続する行の詰まり具合を評価する。
+  改ページは現在のページで高さ、伸縮する空き、見出し等のペナルティから候補を選ぶ。
+  内蔵の組版処理だけで動き、TeX のインストールや参照 PDF は不要。
+* Yumark 式では、通常の行分割と文書全体の空きを評価する改ページを使う。
+  TeX 式の探索で制約を満たせない場合にも通常の探索を試す。
+  段組み・jsclasses・スライドにはそれぞれ専用の処理がある。
+* どちらも標準では、英単語の自動分綴や複合語のハイフン直後でページを分けない。
+  `hyphen_pages=true` で許可できる。明示した改ページは維持する。
+
+| 設定 | `amsart` | `article` |
+| --- | --- | --- |
+| `leading` | 行送りを TeX pt で指定。標準は本文サイズ + 2、上限は 96 | 行送りを PDF ポイントで指定。標準は 17 |
+| `indent` | 段落の字下げを TeX pt の整数で指定。標準は 12、範囲は 0〜120 | 字下げを PDF ポイントで指定。標準は 10 |
+| `ragged_bottom` | `true` でページ下端に余りを残す。標準は `false` | 固定グリッド |
+| `emergency_stretch` | TeX 式の最終調整で行に追加できる伸び。em 単位、標準は 0 | 専用の指定なし |
+
+`amsart(leading=15, indent=0, ragged_bottom=true, manuscript::get())` のように、
+変更した項目だけを指定できる。1 TeX pt は 1/72.27 インチ、1 PDF ポイント（bp）は 1/72 インチ。
+LaTeX 出力では `\linespread`、`\parindent`、`\brokenpenalty`、`\raggedbottom`、
+`\emergencystretch` などで表現する。行とページの探索方法は Yumark 側の設定で、
+書き出したファイルでは TeX エンジンが改行と改ページを決める。
+
 ## AMS の行分割と改ページを照合する
 
 同じ内容で独立に組版できる、信頼できる `amsart` の TeX と Yumark を用意する。
@@ -34,6 +83,7 @@ cargo build --locked -p yu-core --bin yulang --features syntax,layout-trace
 YUMARK_FONTS=/path/to/fonts python3 tools/tex-layout/ams_trace.py paper.tex paper.yu \
   --yulang target/debug/yulang --out report.json --check --tolerance 1
 python3 -B tools/tex-layout/test_ams_trace.py
+YULANG=target/debug/yulang python3 -B tools/check-yumark-ams-pagination.py
 ```
 
 両方を別々の一時ディレクトリにコピーする。TeX は元のディレクトリも入力の探索先に含め、
@@ -42,7 +92,8 @@ python3 -B tools/tex-layout/test_ams_trace.py
 
 出力先には新しいファイルを指定する。`tex.inputs` で読み込んだクラスや TFM の版をハッシュで照合できる。
 `tex.pages` は出力された箱、伸縮する空きと改ページ候補、`native.rows` は描画した行と字形ごとの幅、
-`native.candidates` はページごとの候補を収録する。長い原稿では記録が大きくなる。
+`native.method` は使われた改ページ処理、`native.candidates` は TeX 式でのページごとの
+候補を収録する。長い原稿では記録が大きくなる。
 座標は PDF ポイント、`tex.settings` の文字列は TeX が報告した単位のまま扱う。
 
 `summary.first_break` は行末やページの最初の違い、`first` は座標も含む最初の違いを示す。

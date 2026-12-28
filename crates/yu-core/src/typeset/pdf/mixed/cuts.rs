@@ -1,9 +1,10 @@
 //! Optional bottom material belongs to one body line. Prefix sums keep
 //! the cost of testing a page independent of the number of attachments.
-use super::book::{Book, PageStyle};
+use super::book::{Book, BreakAlgorithm, PageStyle};
 use super::{Error, NonZeroU32, Paragraph, Row, pagination, runs::Shaped, typeset};
 use std::ops::Range;
 pub(super) mod ams;
+pub(super) mod tex;
 
 #[derive(Clone, Copy)]
 pub(super) struct Metrics {
@@ -45,7 +46,6 @@ pub(super) fn place(
     }
     let n = ranges[body - 1].end;
     let mut attached = vec![Vec::new(); if n == rows.len() { 0 } else { n }];
-    let mut previous_credit_depth = 0;
     for i in body..paragraphs.len() {
         let (parent, byte) = paragraphs[i].bottom_at.ok_or(Error::Geometry)?;
         if parent >= body {
@@ -64,7 +64,7 @@ pub(super) fn place(
         }
         let prior = rows[r].extra;
         let part = &mut rows[ranges[i].clone()];
-        let marked = paragraphs[i].marks.as_ref().and_then(|m| m.body);
+        let marked = note_style(&paragraphs[i]);
         chain(
             part,
             height,
@@ -76,16 +76,9 @@ pub(super) fn place(
         let mut space = first.before.max(u64::from(gap));
         let mut depth = last.down;
         if let Some(style) = marked {
-            let (up, down) = style.strut();
+            let (up, down) = style.insertion_strut(part.len() == 1);
             space = up.saturating_sub(first.up);
             depth = depth.max(down);
-        } else if let Some(initial) = paragraphs[i].article_note {
-            // 7pt before the rule, 11pt below it, then one footnote
-            // baseline per credit. A tall formula still clears its neighbour.
-            let skip = if initial { 18_330u64 } else { 9_963 };
-            space = space.max(skip.saturating_sub(previous_credit_depth + first.up));
-            depth = depth.max(1_550);
-            previous_credit_depth = depth;
         }
         let extent = space + first.up + last.baseline + depth;
         let shift = prior + space + first.up;
@@ -131,7 +124,8 @@ pub(super) fn place(
             .collect();
         if book.style == PageStyle::AmsArticle {
             display_skips(paragraphs, shaped, ranges, &mut rows[..n], body, leading);
-            glue = ams::Skips::measure(paragraphs, &mut rows[..n], leading);
+            let class_pitch = super::tex_pitch((book.settings.size.round() as u64 + 2) * 1000);
+            glue = ams::Skips::measure(paragraphs, &mut rows[..n], leading, class_pitch);
         }
         let requests: Vec<_> = paragraphs[..body]
             .iter()
@@ -153,6 +147,7 @@ pub(super) fn place(
             &starts,
             &requests,
             &glue,
+            (book.policy().pages == BreakAlgorithm::Tex).then_some(paragraphs),
         )?;
         let mut end = 0;
         layout
@@ -197,7 +192,7 @@ pub(super) fn place(
             .checked_add(u32::try_from(b - a).map_err(|_| Error::Overflow)?)
             .ok_or(Error::Overflow)?;
         let base = rows[a].baseline;
-        let mut y = region.top + top_skip(&rows[a], book.style, leading);
+        let mut y = region.top + top_skip(&rows[a], book.style);
         if let Some(h) = rows[a].table.as_ref().and_then(|t| t.repeat) {
             // top_line reserved this height when choosing the page break.
             // Duplicate the placed header rows, reusing their shaped text
@@ -219,12 +214,39 @@ pub(super) fn place(
                 y = y.checked_add(h.height).ok_or(Error::Overflow)?;
             }
         }
+        let forced = b == n || paragraphs[rows[b].paragraph].composition.starts_page();
+        let final_note = if !attached.is_empty() && region.bottom == u64::from(height.get()) {
+            attached[a..b]
+                .iter()
+                .rev()
+                .find_map(|v| v.last())
+                .and_then(|&(i, _)| note_style(&paragraphs[i]))
+        } else {
+            None
+        };
+        let depth = final_note
+            .map_or(0, |style| style.final_depth())
+            .min((book.bottom.max(0.) * 1000.) as u64);
+        let ragged = book.policy().ragged_bottom;
         if !glue.is_empty() {
-            #[cfg(feature = "layout-trace")]
-            glue.trace_breaks(rows, a, b, y, region.bottom);
-            let forced = b == n || paragraphs[rows[b].paragraph].composition.starts_page();
             let bottom = region.bottom - insertion(rows, a, &rows[b - 1]);
-            glue.fit(&mut rows[a..b], a, bottom - y, forced);
+            let mut room = bottom - y + tex::allowed_depth(&rows[b - 1], book.style);
+            if let Some(style) = final_note {
+                // \skip\footins contributes 11pt of the total stretch.
+                // Let it take its share between the last line and the
+                // rule, without stretching the lines of a footnote.
+                let used = rows[b - 1].baseline - base + rows[b - 1].down;
+                let (plus, minus) = glue.flex(a, b);
+                let available = (bottom - y + depth).saturating_sub(style.rule_height());
+                room = if available > used {
+                    used + (available - used) * plus / (plus + super::tex_pitch(11_000))
+                } else {
+                    available.max(used.saturating_sub(minus))
+                };
+            }
+            // Ragged pages absorb positive slack at the bottom after
+            // selecting the same cut. They still shrink an overfull list.
+            glue.fit(&mut rows[a..b], a, room, forced || ragged);
         }
         for row in &mut rows[a..b] {
             row.baseline = y + (row.baseline - base);
@@ -251,18 +273,17 @@ pub(super) fn place(
             out.extend_from_slice(&rows[a..b]);
         }
         if !attached.is_empty() {
-            let depth = if region.bottom == u64::from(height.get()) {
-                attached[a..b]
-                    .iter()
-                    .rev()
-                    .find_map(|v| v.last())
-                    .and_then(|&(i, _)| paragraphs[i].marks.as_ref()?.body)
-                    .map_or(0, |style| style.final_depth())
-                    .min((book.bottom.max(0.) * 1000.) as u64)
-            } else {
-                0
-            };
-            let top = region.bottom + depth - (rows[b - 1].extra - prefix(rows, a));
+            let last = &rows[b - 1];
+            let mut top = region.bottom + depth - (last.extra - prefix(rows, a));
+            if let Some(style) = final_note
+                && book.style == PageStyle::AmsArticle
+                && ragged
+                && !forced
+            {
+                // \raggedbottom puts the fill *below* the insertion.
+                top = top
+                    .min(last.baseline + last.down + u64::from(style.skip()) + style.rule_height());
+            }
             for (r, notes) in attached.iter().enumerate().take(b).skip(a) {
                 let offset = top + (prefix(rows, r) - prefix(rows, a));
                 for &(i, shift) in notes {
@@ -284,9 +305,18 @@ pub(super) fn place(
     Ok(counts)
 }
 
-fn top_skip(row: &Row, style: PageStyle, leading: NonZeroU32) -> u64 {
+fn note_style(p: &Paragraph) -> Option<super::footnotes::Style> {
+    p.marks
+        .as_ref()
+        .and_then(|m| m.body)
+        .or_else(|| p.article_note.map(|_| super::footnotes::Style::ams(10)))
+}
+
+fn top_skip(row: &Row, style: PageStyle) -> u64 {
     if style == PageStyle::AmsArticle {
-        row.up.max(7 * u64::from(leading.get()) / 10)
+        // amsart's \normaltopskip is fixed even if the author changes
+        // the body size or leading. A taller box supplies its own ascent.
+        row.up.max(super::tex_pitch(10_000))
     } else {
         row.up
     }
@@ -424,6 +454,7 @@ pub(super) fn pages(
         &[],
         &[],
         &ams::Skips::default(),
+        None,
     )
 }
 
@@ -437,6 +468,7 @@ fn with_starts(
     starts: &[usize],
     requests: &[(usize, u64)],
     glue: &ams::Skips,
+    tex_paragraphs: Option<&[Paragraph]>,
 ) -> Result<pagination::Layout, Error> {
     let Metrics {
         height,
@@ -448,6 +480,27 @@ fn with_starts(
     for row in rows.iter_mut() {
         total = total.checked_add(row.extra).ok_or(Error::Overflow)?;
         row.extra = total;
+    }
+    // The page-local search never drops a row when an attachment, a
+    // keep group or a later locked boundary makes its choice impossible.
+    // Retry the same unmodified list with the constrained suffix search.
+    let tables = rows.iter().any(|r| r.table.is_some());
+    if let Some(ps) = tex_paragraphs
+        && let Some(layout) = tex::paginate(
+            rows,
+            ps,
+            u64::from(height.get()),
+            style,
+            starts,
+            requests,
+            glue,
+        )
+    {
+        return Ok(layout);
+    }
+    #[cfg(feature = "layout-trace")]
+    if style == PageStyle::AmsArticle && super::layout_trace::enabled() {
+        super::layout_trace::record(serde_json::json!({"kind":"page-search","method":"yumark"}));
     }
     // Each page starts a fresh baseline chain. Subtraction cancels the
     // distance across the cut, including any clearance for tall boxes.
@@ -467,9 +520,14 @@ fn with_starts(
             .and_then(|cell| cell.repeat)
             .map_or(0, |h| h.height);
         let height_to = |b: &Row| {
-            top_skip(a, style, leading)
+            let depth = if glue.is_empty() {
+                0
+            } else {
+                tex::allowed_depth(b, style)
+            };
+            top_skip(a, style)
                 + (b.baseline - a.baseline)
-                + b.down
+                + (b.down - depth)
                 + insertion(rows, i, b)
                 + repeat
         };
@@ -509,7 +567,7 @@ fn with_starts(
             used
         }
     };
-    if rows.iter().any(|r| r.table.is_some()) {
+    if tables {
         // Count a diagram or a table row only once. Otherwise an
         // arbitrarily wide row could exceed the page's line limit even
         // though its height fits. Preserve all prose widow/orphan rules.

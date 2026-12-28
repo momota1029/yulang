@@ -3,6 +3,7 @@
 //! prevdepth, hence the following line starts at its natural height.
 //! The first line of each sheet uses topskip. No painted page translations.
 use super::super::columns::Region;
+use super::super::tex_cost::page_cost;
 use super::super::{runs::Shaped, typeset};
 use super::PT;
 use super::{Error, NonZeroU32, PageStyle, Paragraph, Role, Row};
@@ -10,22 +11,6 @@ use Role::*;
 
 fn mp(pt: f32) -> u64 {
     (pt * 1000.).round() as u64
-}
-
-// TeX's page builder uses the same integer badness as the line breaker.
-// Infinitely bad pages tie even if their break penalties differ.
-fn page_cost(used: u64, target: u64, stretch: u64, shrink: u64, penalty: i32) -> i32 {
-    if used > target.saturating_add(shrink) {
-        return i32::MAX;
-    }
-    let flexibility = if used > target { shrink } else { stretch };
-    let ratio = used.abs_diff(target) as f64 / flexibility.max(1) as f64;
-    let badness = super::horizontal::optimum::badness(ratio) as i32;
-    if badness == 10000 {
-        100000
-    } else {
-        badness + penalty
-    }
 }
 
 impl super::BlockStyle {

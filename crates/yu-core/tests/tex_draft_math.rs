@@ -1926,6 +1926,62 @@ $$ x = y $$
 }
 
 #[test]
+fn document_break_settings_export_as_ordinary_class_parameters() {
+    let ams = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(size=11, layout="yumark", line_breaks="tex", leading=16.25, indent=0,
+    ragged_bottom=true, emergency_stretch=1.5, hyphen_pages=true, manuscript::get())
+...
+
+# Test
+
+Sample paragraph.
+"#;
+    let tex = render_latex(ams);
+    for field in [
+        r"\documentclass[11pt]{amsart}",
+        r"\linespread{1.25}",
+        r"\setlength{\normalparindent}{0pt}",
+        r"\setlength{\parindent}{\normalparindent}",
+        r"\raggedbottom",
+        r"\setlength{\emergencystretch}{1.5em}",
+        r"\brokenpenalty=0",
+        r"\section{Test}",
+    ] {
+        assert!(tex.contains(field), "missing {field} in {tex}");
+    }
+    assert!(!tex.contains("line_breaks"));
+    let simple = render_latex(&format!(
+        "{}amsart(manuscript::get())\n...\n\nBody.\n",
+        ams.split("amsart(").next().unwrap()
+    ));
+    for default in [
+        "brokenpenalty",
+        "emergencystretch",
+        "normalparindent",
+        "linespread",
+        "raggedbottom",
+    ] {
+        assert!(!simple.contains(default), "{simple}");
+    }
+    let article = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+article(layout="tex", page_breaks="yumark", indent=16, manuscript::get())
+...
+Body.
+"#,
+    );
+    assert!(
+        article.contains(r"\setlength{\parindent}{16bp}"),
+        "{article}"
+    );
+    assert!(article.contains(r"\brokenpenalty=10000"), "{article}");
+}
+
+#[test]
 fn ams_export_preserves_structure_and_current_text() {
     let yu = r#"use std::mark::format::*
 use std::mark::typeset::*

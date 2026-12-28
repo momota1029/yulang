@@ -206,6 +206,8 @@ pub enum ArticleSkip {
     Fixed,
     Author,
     Abstract,
+    Contents,
+    TocEntry,
     Section,
     Minor,
     Theorem,
@@ -637,6 +639,7 @@ struct Row {
 
 mod columns;
 mod cuts;
+mod tex_cost;
 #[cfg(test)]
 fn pages(
     rows: &mut [Row],
@@ -892,6 +895,7 @@ pub fn layout_book_deferred<T: BookTarget>(
         return Err(Error::Geometry);
     }
     let mut geo = Geometry::for_body(s, &shapers[0], book.width(), book.height(), book.frame)?;
+    geo.breaks = book.policy();
     if book.composition.is_some() {
         // A full-width rule and a row of whole ems round upwards in the
         // shaper. Use the same unit and rounding for fractional frames.
@@ -904,6 +908,7 @@ pub fn layout_book_deferred<T: BookTarget>(
         }
         let width = (book.width() - f64::from(c.gutter)) / 2.;
         let mut narrow = Geometry::for_body(s, &shapers[0], width, book.height(), book.frame)?;
+        narrow.breaks = geo.breaks;
         if book.composition.is_some() {
             let units = width * f64::from(shapers[0].face.units_per_em()) / f64::from(s.size);
             narrow.width = NonZeroU32::new(units.ceil() as u32).ok_or(Error::Geometry)?;
@@ -1040,7 +1045,13 @@ pub fn layout_book_deferred<T: BookTarget>(
     }
     (trace.phase)(BookPhase::Lines);
     let height = NonZeroU32::new((book.height() * 1000.).floor() as u32).ok_or(Error::Geometry)?;
-    let leading = NonZeroU32::new((s.leading * 1000.).ceil() as u32).ok_or(Error::Geometry)?;
+    let pitch = s.leading * 1000.;
+    let leading = NonZeroU32::new(if book.style == book::PageStyle::AmsArticle {
+        pitch.round() as u32
+    } else {
+        pitch.ceil() as u32
+    })
+    .ok_or(Error::Geometry)?;
     let metrics = cuts::Metrics {
         height,
         leading,
@@ -1361,8 +1372,10 @@ pub fn layout_book_deferred<T: BookTarget>(
                 true
             } else if let book::Folio::Running(face) = book.position {
                 let width = book.width() as f32;
-                let y = s.margin_y - 15.5;
-                let size = 7. * (72. / 72.27);
+                let pt = 72. / 72.27;
+                let ams = book.style == book::PageStyle::AmsArticle;
+                let y = s.margin_y - if ams { 14. * pt } else { 15.5 };
+                let size = 7. * pt;
                 let mut label = |text: &str, align: f32, y: f32, room: f32| -> Result<f32, Error> {
                     let shaper = shapers.get(face).ok_or(Error::Font)?;
                     let id = if text.chars().all(|c| shaper.face.glyph_index(c).is_some()) {
@@ -1388,7 +1401,8 @@ pub fn layout_book_deferred<T: BookTarget>(
                 let mut room = width;
                 if let Some((folio, align)) = book.folio(index) {
                     if index == 0 {
-                        label(&folio, 0.5, s.margin_y + book.height() + 10.2, width)?;
+                        let skip = if ams { 12. * pt } else { 10.2 };
+                        label(&folio, 0.5, s.margin_y + book.height() + skip, width)?;
                     } else {
                         room -= 2. * (label(&folio, align, y, width)? + size);
                     }
@@ -2186,7 +2200,7 @@ mod tests {
             rows[3].pitch = Some(notes);
             rows[4].before = ((7 * normal + 5) / 10) * 1000;
             rows[5].before = normal.div_ceil(2) * 1000;
-            Skips::measure(&ps, &mut rows, lead);
+            Skips::measure(&ps, &mut rows, lead, u64::from(lead.get()));
             cuts::chain(&mut rows, n(500_000), lead, 0).unwrap();
             let [title, author, first, last, section, body] = rows.map(|r| r.baseline);
             let topsep = tex_pitch(175 * small);
@@ -2198,6 +2212,85 @@ mod tests {
             );
             assert!((body - section).abs_diff(tex_pitch(1_500 * normal)) <= 1);
         }
+    }
+
+    #[test]
+    fn tex_breaks_keep_table_rows_and_reserve_the_repeated_header() {
+        use book::PageStyle;
+        use japanese::table::{Header, Placement};
+        // Five two-cell rows. One is the repeated header. Each page
+        // has room for three physical rows, never half of a cell pair.
+        let ps: Vec<_> = (0..10).map(|_| Paragraph::default()).collect();
+        let mut rows = Vec::new();
+        for i in 0..ps.len() {
+            let mut place = Placement::default();
+            place.continuation = i % 2 == 1;
+            place.repeat = (i >= 4 && !place.continuation).then_some(Header {
+                first: 0,
+                end: 2,
+                height: 10_000,
+            });
+            let mut line = row(8_000, 2_000);
+            line.table = Some(Box::new(place));
+            line.locked = i == 2;
+            line.paragraph = i;
+            line.baseline = i as u64 / 2 * 10_000;
+            rows.push(line);
+        }
+        let layout = cuts::tex::paginate(
+            &rows,
+            &ps,
+            30_000,
+            PageStyle::Standard,
+            &[],
+            &[],
+            &cuts::ams::Skips::default(),
+        )
+        .unwrap();
+        assert_eq!(layout.lines, [6, 4]);
+        // Reduce the sheet so a repeated heading changes both cuts.
+        let layout = cuts::tex::paginate(
+            &rows,
+            &ps,
+            25_000,
+            PageStyle::Standard,
+            &[],
+            &[],
+            &cuts::ams::Skips::default(),
+        )
+        .unwrap();
+        assert_eq!(layout.lines, [4, 2, 2, 2]);
+    }
+
+    #[test]
+    fn tex_need_lines_explicit_starts_and_footnote_reservations() {
+        use book::PageStyle;
+        let ps: Vec<_> = (0..9).map(|_| Paragraph::default()).collect();
+        let mut rows = vec![row(8_000, 2_000); 9];
+        for (i, line) in rows.iter_mut().enumerate() {
+            line.paragraph = i;
+            line.baseline = i as u64 * 10_000;
+            if i >= 3 {
+                line.extra = 5_000;
+                line.note_rule = (4, 5_000);
+            }
+        }
+        let plan = |starts: &[usize], need: &[(usize, u64)]| {
+            cuts::tex::paginate(
+                &rows,
+                &ps,
+                40_000,
+                PageStyle::Standard,
+                starts,
+                need,
+                &cuts::ams::Skips::default(),
+            )
+            .unwrap()
+            .lines
+        };
+        assert_eq!(plan(&[], &[]), [3, 3, 3]);
+        assert_eq!(plan(&[7], &[(2, 30_000)]), [2, 3, 2, 2]);
+        assert_eq!(plan(&[], &[(1, 30_000)]), [3, 3, 3]);
     }
 
     #[test]
@@ -2218,7 +2311,7 @@ mod tests {
             r.paragraph = i;
             r.before = [8_000, 6_000, 6_000, 6_000][i];
         }
-        let glue = Skips::measure(&ps, &mut rows, n(12_000));
+        let glue = Skips::measure(&ps, &mut rows, n(12_000), 12_000);
         cuts::chain(&mut rows, n(60_000), n(12_000), 0).unwrap();
         let natural = rows[3].baseline + rows[3].down;
         assert_eq!(natural, 54_002);
@@ -2249,25 +2342,32 @@ mod tests {
     fn ams_end_glue_does_not_balance_the_last_page_or_hide_an_overflow() {
         use book::PageStyle;
         let test = |style| {
-            let mut rows = vec![row(13, 2); 7];
+            let mut rows = vec![row(13_000, 2_000); 7];
             // Four lines fit (15 + 3 * 19 = 72), except with a note.
-            rows[6].extra = 1;
-            cuts::pages(&mut rows, &[n(1); 7], n(72), n(19), 2, style).unwrap()
+            rows[6].extra = 1_000;
+            cuts::pages(&mut rows, &[n(1); 7], n(72_000), n(19_000), 2_000, style).unwrap()
         };
         let ams = test(PageStyle::AmsArticle);
         assert_eq!(ams.lines, [4, 3]);
         assert_eq!(ams.squared_slack, 0);
-        assert_eq!(test(PageStyle::Standard).squared_slack, 18 * 18);
-        let mut rows = vec![row(13, 2); 6];
-        let standard =
-            cuts::pages(&mut rows, &[n(1); 6], n(72), n(19), 2, PageStyle::Standard).unwrap();
+        assert_eq!(test(PageStyle::Standard).squared_slack, 18_000 * 18_000);
+        let mut rows = vec![row(13_000, 2_000); 6];
+        let standard = cuts::pages(
+            &mut rows,
+            &[n(1); 6],
+            n(72_000),
+            n(19_000),
+            2_000,
+            PageStyle::Standard,
+        )
+        .unwrap();
         assert_eq!(standard.lines, [3, 3]);
         let ams = cuts::pages(
             &mut rows,
             &[n(1); 6],
-            n(72),
-            n(19),
-            2,
+            n(72_000),
+            n(19_000),
+            2_000,
             PageStyle::AmsArticle,
         )
         .unwrap();
@@ -2277,24 +2377,24 @@ mod tests {
     #[test]
     fn ams_top_skip_reserves_the_first_baseline_for_short_lines_only() {
         let fit = |up, height| {
-            let mut rows = vec![row(10, 5); 4];
-            rows[0] = row(up, 5);
+            let mut rows = vec![row(8_000, 5_000); 4];
+            rows[0] = row(up, 5_000);
             cuts::pages(
                 &mut rows,
                 &[n(1); 4],
                 n(height),
-                n(19),
-                2,
+                n(19_000),
+                2_000,
                 book::PageStyle::AmsArticle,
             )
             .unwrap()
             .lines
         };
-        // max(13, up) + 3 * 19 + 5. A tall first box provides its own top skip.
-        assert_eq!(fit(10, 75), [4]);
-        assert_eq!(fit(10, 74), [3, 1]);
-        assert_eq!(fit(14, 76), [4]);
-        assert_eq!(fit(14, 75), [3, 1]);
+        // max(10 TeX pt, up) + 3 * 19bp + 5bp, in thousandths of a bp.
+        assert_eq!(fit(8_000, 71_963), [4]);
+        assert_eq!(fit(8_000, 71_962), [3, 1]);
+        assert_eq!(fit(14_000, 76_000), [4]);
+        assert_eq!(fit(14_000, 75_999), [3, 1]);
     }
 
     #[test]

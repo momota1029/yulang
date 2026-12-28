@@ -30,11 +30,42 @@ pub enum PageStyle {
     Beamer,
 }
 
+/// The document class still owns its fonts, counters and margins.
+/// The two searches may be changed independently of that class.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BreakAlgorithm {
+    #[default]
+    Yumark,
+    Tex,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BreakPolicy {
+    pub lines: BreakAlgorithm,
+    pub pages: BreakAlgorithm,
+    pub hyphen_pages: bool,
+    pub ragged_bottom: bool,
+    /// Extra stretch available on the emergency line-breaking pass, in em.
+    pub emergency_stretch: f32,
+}
+
+impl BreakPolicy {
+    pub const TEX: Self = Self {
+        lines: BreakAlgorithm::Tex,
+        pages: BreakAlgorithm::Tex,
+        hyphen_pages: false,
+        ragged_bottom: false,
+        emergency_stretch: 0.,
+    };
+}
+
 pub struct Book {
     pub composition: Option<super::japanese::PageStyle>,
     pub slide_guide: Option<String>,
     pub article_guide: Option<String>,
     pub style: PageStyle,
+    /// None uses the class default, also for older print streams.
+    pub breaks: Option<BreakPolicy>,
     pub frame: Option<TextFrame>,
     pub columns: Option<Columns>,
     /// margin_x is the binding margin and margin_y is the top margin.
@@ -88,6 +119,7 @@ impl Book {
             slide_guide: None,
             article_guide: None,
             style: PageStyle::Standard,
+            breaks: None,
             frame: None,
             columns: None,
             outside: settings.margin_x,
@@ -102,6 +134,13 @@ impl Book {
             hide_first_head: false,
             hide_first_folio: false,
         }
+    }
+
+    pub(super) fn policy(&self) -> BreakPolicy {
+        self.breaks.unwrap_or_else(|| match self.style {
+            PageStyle::AmsArticle => BreakPolicy::TEX,
+            _ => BreakPolicy::default(),
+        })
     }
 
     /// Left edges by page parity, body width and lower edge, in points.

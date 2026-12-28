@@ -73,13 +73,25 @@ impl Marks {
 
 impl Style {
     pub fn ams(size: u32) -> Self {
+        Self::ams_spread(size, 1.)
+    }
+
+    pub fn ams_spread(size: u32, spread: f32) -> Self {
         let n = size.clamp(8, 12);
         let pitch = if n < 10 { n - 1 } else { n };
         Self {
             body: (n - 2) as f32 * PT,
-            pitch: pitch as f32 * PT,
+            pitch: pitch as f32 * PT * spread,
             kind: Kind::Ams(if n == 11 { 10.95 * PT } else { n as f32 * PT }),
         }
+    }
+
+    /// amsart uses the same insertion for unnumbered front matter and
+    /// marked footnotes. Only the latter have an inline superscript.
+    pub fn credit(self, note: &mut Paragraph, first: bool) {
+        note.article_note(first);
+        note.marks.get_or_insert_with(Default::default).body = Some(self);
+        self.pitch(note);
     }
 
     pub fn standard(size: u8) -> Self {
@@ -193,7 +205,7 @@ impl Style {
     // Reserve the insertion skip once for each page/column with footnotes.
     pub(super) fn skip(self) -> u32 {
         let skip = match self.kind {
-            Kind::Ams(_) => 7. * PT + 11. * PT - 0.7 * self.pitch,
+            Kind::Ams(_) => 7. * PT,
             // jsclasses sets \skip\footins to 16 scaled points. Its
             // stretch and shrink participate in single-column page cuts.
             Kind::Japanese { em, .. } => 1.6 * em,
@@ -209,18 +221,37 @@ impl Style {
         )
     }
 
-    // LaTeX aligns the bottom of the *box* at the last baseline. Charge
-    // the strut's depth between notes, but let the last one descend into
-    // the bottom margin. In amsart, undo the offset from approximating the
-    // class's 10pt topskip with 0.7 of a normal line (see ams/article.yu).
+    // amsart measures \footnotesep from the height of M$^1$ at the
+    // footnote design size. That stays fixed when linespread changes.
+    fn separation(self) -> u64 {
+        let n = self.design() as usize;
+        super::tex_pitch([5740, 6240, 6690, 7690, 8140][n.clamp(6, 10) - 6])
+    }
+
+    pub(super) fn insertion_strut(self, single: bool) -> (u64, u64) {
+        let (up, down) = self.strut();
+        if matches!(self.kind, Kind::Ams(_)) {
+            // A final strut terminates the last line, even for a
+            // one-line credit. The opening rule belongs to line one.
+            (self.separation().max(if single { up } else { 0 }), down)
+        } else {
+            (up, down)
+        }
+    }
+
+    // \footnoterule enters the output box after the cut. The page
+    // builder only saw \skip\footins and the notes themselves.
+    pub(super) fn rule_height(self) -> u64 {
+        if matches!(self.kind, Kind::Ams(_)) {
+            super::tex_pitch(11_000) - self.separation()
+        } else {
+            0
+        }
+    }
+
+    // LaTeX subtracts the last box's depth in \@makecol.
     pub(super) fn final_depth(self) -> u64 {
-        let offset = match self.kind {
-            Kind::Ams(body) => (10. - 0.7 * ((body / PT).round() + 2.)) * PT,
-            _ => 0.,
-        };
-        self.strut()
-            .1
-            .saturating_sub((offset * 1000.).round() as u64)
+        self.strut().1
     }
 
     pub(super) fn rule(self, width: f32) -> (f32, f32, f32) {
