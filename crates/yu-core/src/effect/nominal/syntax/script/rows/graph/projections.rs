@@ -372,6 +372,9 @@ impl Graph {
                         self.input_key(selector.port, &inputs)
                     };
                     input.and_then(|key| {
+                        if let InputKey::Fixed(base) = key {
+                            exact = Some(base);
+                        }
                         let answer = evidence::resolve_in(
                             &prerequisites::Wave {
                                 graph: self,
@@ -386,21 +389,29 @@ impl Graph {
                         if self.probing && !matches!(key, InputKey::Rigid(_)) {
                             self.assumed.selected.push((source, role, key));
                         }
-                        if let InputKey::Fixed(base) = key {
+                        if exact.is_some() {
                             weak.selected(role, item);
-                            exact = Some(base);
-                            #[cfg(test)]
+                        }
+                        #[cfg(test)]
+                        if let Some(base) = exact {
                             self.record_prerequisite(source, role, base, &answer);
                         }
                         Ok((answer.value, answer.rows))
                     })
                 };
+                // A missing or ambiguous implementation can still have
+                // fully known inputs. Retain the key so emission reports
+                // the same lookup error as for a literal argument.
+                if matches!(
+                    selected,
+                    Ok(_) | Err(attached::Selection::Missing | attached::Selection::Ambiguous)
+                ) && let Some(b) = exact
+                {
+                    self.retain_input((source, selector.port, item), b);
+                    self.retain_role_key(item, selector, b);
+                }
                 match selected {
                     Ok((value, rows)) => {
-                        if let Some(b) = exact {
-                            self.retain_input((source, selector.port, item), b);
-                            self.retain_role_key(item, selector, b);
-                        }
                         for &(slot, row) in &selector.rows {
                             self.offer(row, &rows[slot]);
                         }

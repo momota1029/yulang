@@ -102,6 +102,36 @@ our other x=at (pair {{left:1,right:false}}) (at (pair {{left:true,right:x}}) 0)
 }
 
 #[test]
+fn a_failed_keyed_lookup_keeps_the_diagnostic_of_a_literal_key() {
+    for (decl, key, cause) in [
+        (PAIR.to_owned(), "\"s\"", Cause::Unknown("Pick".into())),
+        (
+            PAIR.replace("Pick bool", "Pick int"),
+            "0",
+            Cause::Ambiguous("pick".into()),
+        ),
+    ] {
+        let prelude = Prelude::standard().unwrap();
+        for call in ["p.pick", "read p"] {
+            let issue = |arg: &str| {
+                let src = format!(
+                    "{PICK}
+{decl}
+my p=pair {{left:1,right:false}}
+my read x k=x.pick k
+{call} {arg}"
+                );
+                prelude.compile_script(src.into()).err().unwrap()
+            };
+            let plain = issue(key);
+            let indexed = issue(&format!("[{key}][0]"));
+            assert_eq!(indexed.cause, cause);
+            assert_eq!(indexed.range, plain.range);
+        }
+    }
+}
+
+#[test]
 fn even_unused_concrete_calls_require_a_unique_matching_impl() {
     for (decl, key, error) in [
         (PAIR.to_owned(), "\"s\"", Cause::Unknown("Pick".into())),
