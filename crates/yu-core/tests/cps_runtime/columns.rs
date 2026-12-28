@@ -567,3 +567,83 @@ collect: (0..<521).map: \i -> 0.5*i"#,
     );
     assert_eq!(t.reduced, 521 + 520);
 }
+
+#[test]
+fn integer_batch_still_handles_the_global_and_captured_cell() {
+    let t = check(
+        r#"my $total = 2
+for i in 0..<521:
+    &total = $total+i
+say $total
+my run start =
+    my $s = start
+    my sum n =
+        for i in 0..<n:
+            &s = $s+i
+        say $s
+    sum 521
+    sum 523
+run 17
+run 0"#,
+        "135462\n135477\n271980\n135460\n271963\n",
+    );
+    assert_eq!(t.batch_elements, 521 + 2 * (521 + 523));
+}
+
+#[test]
+fn a_loop_with_a_second_reference_keeps_the_updates_in_order() {
+    let t = check(
+        r#"my $a = 0
+my $b = 3
+for i in 0..<521:
+    &a = $a + $b
+    &b = $b + 1
+say ($a,$b)
+my &alias = &a
+for i in 0..<521:
+    &alias = $a+i
+say ($alias,$a)"#,
+        "(137023, 524)\n(272483, 272483)\n",
+    );
+    assert_eq!(t.checked_steps, 0);
+}
+
+#[test]
+fn a_top_level_update_replays_before_a_late_effect_or_a_wide_integer() {
+    let t = check(
+        r#"my $value = 9223372036854775805
+for i in 0..<521:
+    if i>516: &value = $value + 1
+say $value
+my $total = 0
+for i in 0..<521:
+    if i==519: say $total
+    &total = $total + 1
+say $total"#,
+        "9223372036854775809\n519\n521\n",
+    );
+    assert_eq!(t.checked_steps, 0);
+}
+
+#[test]
+fn a_loop_resolves_the_global_or_captured_cell_at_each_entry() {
+    let t = check(
+        r#"my xs = (0..<524).map: \i -> 0.5*i
+my $total = 2.0
+for i in 0..<521:
+    &total = $total + xs[i+1] - xs[i]
+say $total
+my run start =
+    my $s = start
+    my sum n =
+        for i in 0..<n:
+            &s = $s + xs[i+1] - xs[i]
+        say $s
+    sum 521
+    sum 523
+run 17.0
+run 0.0"#,
+        "262.5\n277.5\n539.0\n260.5\n522.0\n",
+    );
+    assert_eq!(t.checked_steps, 521 + 2 * (521 + 523));
+}
