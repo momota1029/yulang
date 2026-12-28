@@ -3,6 +3,7 @@
 use super::*;
 
 mod fixed_products;
+mod option_lists;
 mod reads;
 
 // Product fields can be recursive through a nominal type only, but a
@@ -303,7 +304,12 @@ impl Graph {
             .pending
             .iter()
             .filter_map(|&(from, to)| {
-                (self.ports[to].literal_center && self.nested_literal(from)).then_some(to)
+                (self.ports[to].literal_center
+                    && (self.nested_literal(from)
+                        || reads
+                            .and_then(|a| a.classes.variant(from))
+                            .is_some_and(|(head, _)| self.option_head(head))))
+                .then_some(to)
             })
             .peekable();
         if joins.peek().is_none() && nested.peek().is_none() {
@@ -647,14 +653,23 @@ impl Graph {
         if self.pending.len() < 2 || !nominal_heads && !self.mixed_branch_heads() {
             return;
         }
-        let Some((first, joins)) = self.join_targets(|id| {
+        let Some((first, mut joins)) = self.join_targets(|id| {
             !self.ports[id].joined_items && (nominal_heads || self.covariant_joins.contains(&id))
         }) else {
             return;
         };
+        let option_lists = !self.lists.is_empty()
+            && self.option_owner.is_some()
+            && self
+                .variants
+                .values()
+                .any(|(head, _)| self.option_head(head));
+        if option_lists {
+            self.list_join_centers(&mut joins);
+        }
         // Determine the shapes that hold independently of the join.
         // This includes connections through formal and actual arrows.
-        let Some(shapes) = shape::JoinProbe::for_joins(
+        let Some(mut shapes) = shape::JoinProbe::for_joins(
             self.ports.iter().map(|p| p.arrow),
             &self.products,
             &self.lists,
@@ -665,6 +680,9 @@ impl Graph {
         ) else {
             return;
         };
+        if option_lists && self.option_sources(&mut shapes, &mut joins).is_none() {
+            return;
+        }
         // A cut needs a structural seed. It also needs a path
         // from a structured class to an undemanded one. The first edge
         // entering an unknown class witnesses the latter, even if a
@@ -781,6 +799,23 @@ impl Graph {
                 }
             }
         }
+        let mut shared = Vec::new();
+        if option_lists {
+            let mut budget = TREE_LIMIT.saturating_add(self.ports.len().saturating_mul(4));
+            for (t, row) in edges.active() {
+                if nominal[t]
+                    && !demanded[t]
+                    && row.incoming.len() > 1
+                    && !matches!(lower[slot(t)], Heads::One(_))
+                    && self
+                        .option_lists(&shapes, &row.incoming, &mut budget, &mut shared)
+                        .is_none()
+                {
+                    // Leave every equation in place on an incomplete probe.
+                    return;
+                }
+            }
+        }
         self.pending.retain(|&(s, t)| {
             if !joins[t] || demanded[root(t)] {
                 return true;
@@ -800,6 +835,12 @@ impl Graph {
             }
             true
         });
+        for sources in shared {
+            let common = self.port();
+            for id in sources {
+                self.flow(id, common);
+            }
+        }
     }
 }
 

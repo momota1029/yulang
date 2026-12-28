@@ -6,6 +6,7 @@ use crate::method::demand::{Bounds, Demand, Requirements};
 mod inputs;
 
 pub(super) enum OperatorShapes {
+    Conflict,
     Rebuild,
     Closed(shape::Classes),
 }
@@ -199,7 +200,24 @@ impl Graph {
             .iter()
             .copied()
             .filter(|(_, t)| carriers[*t].is_none());
-        shapes.close_stream(edges, &self.spreads)?;
+        if shapes.close_stream(edges.clone(), &self.spreads).is_none() {
+            // A failed operator probe can already witness competing
+            // item contracts, independently of the skipped carriers.
+            // Restore any boundaries before diagnosing such a clash.
+            if self.lists.is_empty() {
+                return None;
+            }
+            if self.has_top {
+                shapes = self.initial_shapes();
+                if shapes.close_stream(edges, &self.spreads).is_some() {
+                    return None;
+                }
+            }
+            shapes.compress();
+            return self
+                .sequence_conflict(&shapes)
+                .then_some(OperatorShapes::Conflict);
+        }
         let initial = self.pending.len();
         if self.operators.iter().any(|d| d.2 == Arithmetic::Eq) {
             self.equality_bounds(&mut shapes, &carriers)?;

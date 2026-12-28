@@ -1189,6 +1189,119 @@ fn open_array_arms_share_tuple_bounds_without_fixing_the_fallback_arity() {
 }
 
 #[test]
+fn established_inner_lists_share_their_interval_in_new_outer_arrays() {
+    let lib = Prelude::standard().unwrap();
+    let start = "my id v=v\npub f(b:bool)(x:list (int,int))(y:list (int,int,int))=";
+    for body in [
+        "[x,y]",
+        "[y]+[x]",
+        "[just x,just y]",
+        "[just x]+[just y]",
+        "if b: [just x] else: [just y]",
+        "case b: true -> [just y], false -> [just x]",
+        "[id (just x),nil,just (id y)]",
+        "[just (just x),just (just y)]",
+        "[just (x,1),just (y,2)]",
+        "[just {a:x,},just {a:y,}]",
+        "[[x][0],[y][0]]",
+        "[(if b: just x else: nil),just y]",
+        "[(if b: just (x,1) else: nil),just (y,2)]",
+        "[just x,[just y][0]]",
+        "[just x,nil]+[just y]",
+        "\n    my n=1+2\n    [x,y]",
+    ] {
+        let src = format!("{start}{body}\n0");
+        let err = lib.compile_script(src.clone().into()).err().expect(&src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+    for body in [
+        "[x,y]",
+        "[just x,just y]",
+        "[just y]+[just x]",
+        "[just (if true: x else: x),just y]",
+        "[(if true: just x else: just x),just y]",
+        "[x,[(3,4,5)]]",
+    ] {
+        let src = format!("my x:list (int,int)=[(1,2)]\nmy y:list (int,int,int)=[(3,4,5)]\n{body}");
+        assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn established_inner_lists_keep_scalar_and_nested_constraints() {
+    let lib = Prelude::standard().unwrap();
+    for (a, b) in [
+        ("int", "float"),
+        ("int", "str"),
+        ("any", "int"),
+        ("(int,int)", "(int,str)"),
+        ("(list int)", "(list float)"),
+        ("(opt (int,int))", "(opt (int,int,int))"),
+        ("{n:(int,int)}", "{n:(int,int,int)}"),
+    ] {
+        let src = format!("pub f(x:list {a})(y:list {b})=[just x,just y]\n0");
+        let err = lib.compile_script(src.clone().into()).err().expect(&src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn established_inner_lists_remain_invariant_when_read_from_a_column() {
+    let lib = Prelude::standard().unwrap();
+    for (shape, row) in [
+        ("(int,list T)", "(1,[V])"),
+        ("{n:list T}", "{n:[V],}"),
+        ("(opt (list T))", "just [V]"),
+    ] {
+        let bind = |name: &str, ty: &str, value: &str| {
+            format!(
+                "my {name}:list {}=[{}]\n",
+                shape.replace('T', ty),
+                row.replace('V', value)
+            )
+        };
+        let start = bind("x", "(int,int)", "(1,2)") + &bind("y", "(int,int,int)", "(3,4,5)");
+        for body in ["[..x,..y]", "[x[0],y[0]]"] {
+            let src = format!("{start}{body}");
+            assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+        }
+    }
+}
+
+#[test]
+fn established_inner_lists_still_allow_equal_items_and_fresh_element_copies() {
+    let lib = Prelude::standard().unwrap();
+    let start = "my x:list (int,int)=[(1,2)]\nmy y:list (int,int,int)=[(3,4,5)]\n";
+    for (body, out) in [
+        ("[x[0],y[0]]", "[(1, 2), (3, 4, 5)]"),
+        ("[..x]+[..y]", "[(1, 2), (3, 4, 5)]"),
+        (
+            "[just x, nil, just x]",
+            "[opt::just [(1, 2)], opt::nil, opt::just [(1, 2)]]",
+        ),
+        ("[just x]+[just []]", "[opt::just [(1, 2)], opt::just []]"),
+    ] {
+        let src = format!("{start}{body}");
+        let script = lib.compile_script(src.clone().into()).unwrap();
+        assert_eq!(script.run(&mut vec![], 128).unwrap(), [out], "{src}");
+    }
+}
+
+#[test]
+fn a_fixed_item_only_casts_a_fresh_construction_at_the_inner_boundary() {
+    let lib = Prelude::standard().unwrap();
+    for body in ["[just xs,just [2]]", "[just xs]+[just [2]]"] {
+        let src = format!("my xs:list float=[1.5]\n{body}");
+        let script = lib.compile_script(src.clone().into()).unwrap();
+        assert_eq!(
+            script.run(&mut vec![], 128).unwrap(),
+            ["[opt::just [1.5], opt::just [2.0]]"],
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn spread_and_index_copy_array_inputs_at_a_branch_or_append() {
     let lib = Prelude::standard().unwrap();
     let start = "pub f(b:bool)=\n    my x:list (int,int)=[(1,2)]\n    my y:list (int,int,int)=[(3,4,5)]\n    ";

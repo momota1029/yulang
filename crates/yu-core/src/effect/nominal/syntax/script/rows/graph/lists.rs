@@ -800,12 +800,25 @@ impl Graph {
             })
     }
 
-    // §4b.1. An unresolved shape may be a union of construction
-    // lower bounds. When + also receives an established list, its
-    // invariant element has to retain every fixed head. Only follow
-    // the actual fields of that view, never extra fields of a producer.
-    pub(super) fn append_conflict(&self, shapes: &shape::Classes) -> bool {
-        let receivers: PortSet = self
+    // The failed closure has one conflicting class. An unfinished
+    // nominal projection is not evidence of incompatible tuple widths.
+    fn conflicting_tuple_widths(&self, shapes: &shape::Classes) -> bool {
+        let mut first = None;
+        self.products.iter().any(|(&id, fields)| {
+            product::tuple(fields)
+                && matches!(shapes.head(id), shape::Shape::Conflict)
+                && (self.provided.contains(&id)
+                    || self.declared_record_presence.contains_key(&id)
+                    || self.ports[id].item_origin == ItemOrigin::Declaration)
+                && *first.get_or_insert(fields.len()) != fields.len()
+        })
+    }
+
+    // §6.5. Competing construction bounds can still form a union.
+    // A shared sequence with an established item must preserve its
+    // fixed heads. Follow the fields of the declared view only.
+    pub(super) fn sequence_conflict(&self, shapes: &shape::Classes) -> bool {
+        let mut receivers: PortSet = self
             .operators
             .iter()
             .filter_map(|&(id, _, op)| {
@@ -813,15 +826,31 @@ impl Graph {
                     .then(|| shapes.representative(id))
             })
             .collect();
+        let established = |item: Id| {
+            let mut left = TREE_LIMIT;
+            self.ports[item].item_origin == ItemOrigin::Declaration
+                || self.pinned_item(item, 0, &mut left, &|_| None).is_some()
+        };
+        if self.conflicting_tuple_widths(shapes) {
+            let mut first = PortMap::default();
+            for (&id, &item) in &self.lists {
+                // A nested list reopened from storage has its exact
+                // item layout even without a new annotation site.
+                if self.ports[item].item_origin == ItemOrigin::Unknown && !established(item) {
+                    continue;
+                }
+                let root = shapes.representative(id);
+                if *first.entry(root).or_insert(item) != item {
+                    receivers.insert(root);
+                }
+            }
+        }
         if receivers.is_empty() {
             return false;
         }
         let mut todo = Vec::new();
         for (&id, &item) in &self.lists {
-            let mut left = TREE_LIMIT;
-            if receivers.contains(&shapes.representative(id))
-                && self.pinned_item(item, 0, &mut left, &|_| None).is_some()
-            {
+            if receivers.contains(&shapes.representative(id)) && established(item) {
                 todo.push(item);
             }
         }
@@ -990,7 +1019,10 @@ impl Graph {
     }
 
     pub(in super::super) fn list_join_site(&mut self, site: &Node, id: Id, any: bool) {
-        if any || (self.lists.len() >= 2 && !self.products.is_empty()) {
+        // A list of options can also need distinct payload layouts,
+        // e.g. just xs and just 0, without any product in the graph.
+        if any || self.lists.len() >= 2 && (!self.products.is_empty() || !self.variants.is_empty())
+        {
             self.list_constructions.push((site.clone(), id));
         }
     }

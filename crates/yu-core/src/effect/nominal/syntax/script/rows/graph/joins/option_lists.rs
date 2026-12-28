@@ -1,0 +1,202 @@
+//! §6.5. Invariance survives an option around a sequence. Find
+//! the common element before separating nominal lower bounds, then
+//! retain the sequence slots of any remaining mixed payloads.
+use super::*;
+
+impl Graph {
+    // When every arm constructs a sequence, its option payloads
+    // meet at one invariant center, even across chained appends.
+    // Probe that center rather than cutting the list edges.
+    pub(super) fn list_join_centers(&self, joins: &mut [bool]) {
+        let mut counts: PortMap<_> = self
+            .list_joins()
+            .filter(|&id| joins[id])
+            .map(|id| (id, 0usize))
+            .collect();
+        if counts.is_empty() {
+            return;
+        }
+        let mut uses = PortMap::<ProductLinks>::default();
+        let mut ready = Vec::new();
+        let mut items = PortSet::default();
+        for &(from, to) in &self.pending {
+            if let Some(n) = counts.get_mut(&to) {
+                *n += 1;
+                uses.entry(from).or_default().push(to);
+                if self.lists.contains_key(&from) {
+                    ready.push(from);
+                }
+            } else if self.ports[to].literal_center
+                && !self.ports[to].joined_items
+                && self.option_payload(from).is_some()
+                && self.free_leaf(to)
+            {
+                items.insert(to);
+            }
+        }
+        // Each use is discharged once, when the last operand gets
+        // its sequence witness. A cycle cannot witness itself.
+        while let Some(id) = ready.pop() {
+            if let Some(users) = uses.remove(&id) {
+                for to in users {
+                    let n = counts.get_mut(&to).unwrap();
+                    *n -= 1;
+                    if *n == 0 {
+                        joins[to] = false;
+                        ready.push(to);
+                    }
+                }
+            }
+        }
+        for &(from, to) in &self.pending {
+            if counts.get(&to) == Some(&0)
+                && let Some(&center) = self.lists.get(&from)
+                && items.contains(&center)
+            {
+                joins[center] = true;
+            }
+        }
+    }
+
+    // A nil supplies no item. Preserve a single structured payload,
+    // and matching list payloads, for the next join or append.
+    pub(super) fn option_sources(
+        &self,
+        shapes: &mut shape::JoinProbe<'_>,
+        joins: &mut [bool],
+    ) -> Option<()> {
+        self.option_reads(shapes, joins)?;
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Payload {
+            List,
+            Structured(Id),
+        }
+        let mut rows = PortMap::<Heads<Payload>>::default();
+        let mut supplied = vec![false; self.ports.len()];
+        for &(_, to) in &self.pending {
+            supplied[shapes.representative(to)] = true;
+        }
+        for &(from, to) in &self.pending {
+            if !joins[to] {
+                continue;
+            }
+            let values = rows
+                .entry(shapes.representative(to))
+                .or_insert(Heads::Empty);
+            let Some((_, item)) = shapes.variant(from).filter(|(h, _)| self.option_head(h)) else {
+                *values = Heads::Mixed;
+                continue;
+            };
+            let id = shapes.representative(*item);
+            if shapes.list(id).is_some() {
+                values.include(Heads::One(Payload::List));
+            } else if !shapes.unstructured(id) {
+                values.include(Heads::One(Payload::Structured(id)));
+            } else if supplied[id]
+                || self.ports[*item].lower != Bound::NEVER
+                || self.ports[*item].top
+            {
+                *values = Heads::Mixed;
+            }
+        }
+        let mut kept = Vec::new();
+        for &(from, to) in &self.pending {
+            if joins[to] && matches!(rows.get(&shapes.representative(to)), Some(Heads::One(_))) {
+                kept.push((from, to));
+            }
+        }
+        if !kept.is_empty() {
+            for &(_, to) in &kept {
+                joins[to] = false;
+            }
+            shapes.close_stream(kept.into_iter(), &self.spreads)?;
+        }
+        Some(())
+    }
+
+    fn option_reads(&self, shapes: &mut shape::JoinProbe<'_>, joins: &[bool]) -> Option<()> {
+        // A selection such as [just xs][0] also supplies an option.
+        if !self.elements.is_empty() {
+            let inputs: PortSet = self
+                .pending
+                .iter()
+                .filter(|&&(_, t)| joins[t])
+                .map(|&(s, _)| shapes.representative(s))
+                .collect();
+            let reads: Vec<_> = self
+                .elements
+                .iter()
+                .filter_map(|(source, key, read)| {
+                    if !inputs.contains(&shapes.representative(*read))
+                        || !shapes.unstructured(*read)
+                        || key.as_ref().is_some_and(|s| s.declaration.is_some())
+                    {
+                        return None;
+                    }
+                    let item = shapes.list(*source)?;
+                    let (head, _) = shapes.variant(item)?;
+                    self.option_head(head).then_some((item, *read))
+                })
+                .collect();
+            if !reads.is_empty() {
+                shapes.close_stream(reads.into_iter(), &self.spreads)?;
+            }
+        }
+        Some(())
+    }
+
+    // §6.5, ArrayVariance.shared_sequence_iff. Before deferring
+    // option lowers, retain the common list slots in their payloads.
+    // A nil supplies no slot. The rest of each arm stays independent.
+    pub(super) fn option_lists(
+        &self,
+        shapes: &shape::JoinProbe<'_>,
+        sources: &[Id],
+        budget: &mut usize,
+        shared: &mut Vec<ProductLinks>,
+    ) -> Option<()> {
+        let payload = |&id: &Id| {
+            let (head, item) = shapes.variant(id)?;
+            self.option_head(head).then_some(*item)
+        };
+        let first: ProductLinks = sources.iter().filter_map(payload).collect();
+        if first.len() < 2 {
+            return Some(());
+        }
+        let mut work = vec![first];
+        while let Some(ids) = work.pop() {
+            *budget = budget.checked_sub(ids.len())?;
+            let lists: ProductLinks = ids
+                .iter()
+                .copied()
+                .filter(|&i| shapes.list(i).is_some())
+                .collect();
+            if lists.len() > 1
+                && lists
+                    .iter()
+                    .skip(1)
+                    .any(|&id| shapes.representative(id) != shapes.representative(lists[0]))
+            {
+                shared.push(lists);
+            }
+            let options: ProductLinks = ids.iter().filter_map(payload).collect();
+            if options.len() > 1 {
+                work.push(options);
+            }
+            let products = ids.iter().filter_map(|&id| shapes.product(id));
+            if products.clone().nth(1).is_none() {
+                continue;
+            }
+            let mut fields = std::collections::BTreeMap::<_, ProductLinks>::new();
+            for product in products {
+                *budget = budget.checked_sub(product.len())?;
+                let arity = product::tuple(product).then_some(product.len());
+                for (key, &item) in product {
+                    fields.entry((arity, key)).or_default().push(item);
+                }
+            }
+            work.extend(fields.into_values().filter(|ids| ids.len() > 1));
+        }
+        Some(())
+    }
+}

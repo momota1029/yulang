@@ -1590,6 +1590,9 @@ impl Graph {
         // streams on which neither join pass separated any input.
         let cut = cut.filter(|_| self.product_bounds.is_empty());
         let mut operators = self.split_operator_bounds()?;
+        if matches!(operators, operators::OperatorShapes::Conflict) {
+            return Some(false);
+        }
         let mut fresh;
         let shapes = if let Some(prefix) = prefix {
             prefix.resume(&self.pending, &self.spreads)
@@ -1601,7 +1604,7 @@ impl Graph {
             if closed.is_none() {
                 fresh.compress();
                 if self.collection_conflict(&fresh, None)
-                    || self.append_conflict(&fresh)
+                    || self.sequence_conflict(&fresh)
                     || self.tuple_join_conflict(&fresh)
                 {
                     return Some(false);
@@ -1621,7 +1624,8 @@ impl Graph {
                 return None;
             }
             shapes.compress();
-            return self.tuple_join_conflict(shapes).then_some(false);
+            return (self.sequence_conflict(shapes) || self.tuple_join_conflict(shapes))
+                .then_some(false);
         }
         if let Some(cut) = cut {
             cut.observe(self, shapes);

@@ -97,6 +97,12 @@ impl Graph {
             .filter(|&&id| self.item_product(id).is_some_and(product::tuple))
             .map(|&id| shapes.representative(id))
             .collect();
+        let mut scalars = vec![false; shapes.len()];
+        for (i, p) in self.ports.iter().enumerate() {
+            if p.lower != Bound::NEVER && shapes.unstructured(i) {
+                scalars[shapes.representative(i)] = true;
+            }
+        }
         // A later read may consume the joined value, but is not one of
         // the supplied elements. Leave it on its ordinary outgoing edge.
         let mut origins = PortMap::default();
@@ -109,10 +115,26 @@ impl Graph {
                 }
             }
         }
-        let mut scalars = vec![false; shapes.len()];
-        for (i, p) in self.ports.iter().enumerate() {
-            if p.lower != Bound::NEVER && shapes.unstructured(i) {
-                scalars[shapes.representative(i)] = true;
+        // An option wraps its payload with an ordinary incoming
+        // edge, e.g. just xs[0]. The selection contributes a lower
+        // bound to the fresh payload, not the whole list contract.
+        if !reads.is_empty() && !self.variants.is_empty() && self.option_owner.is_some() {
+            let payloads: PortSet = self
+                .variants
+                .values()
+                .filter_map(|(head, id)| self.option_head(head).then_some(*id))
+                .collect();
+            for &(from, to) in &self.pending {
+                if !payloads.contains(&to) {
+                    continue;
+                }
+                if let Some(&item) = reads.get(&from) {
+                    origins.insert(from, item);
+                } else if supplied.contains(&shapes.representative(from))
+                    || scalars[shapes.representative(from)]
+                {
+                    origins.insert(from, from);
+                }
             }
         }
         Some((
@@ -143,9 +165,13 @@ impl Graph {
                         .any(|&child| self.pending_item(child, depth - 1, left))
             }
             None => {
+                // A just payload can itself be a pending read. Replaying
+                // all constructors before the reads would equate the
+                // widths again when the resulting array is indexed.
                 !self.lists.contains_key(&id)
-                    && !self.variants.contains_key(&id)
                     && self.ports[id].arrow.is_none()
+                    && (!self.variants.contains_key(&id)
+                        || !self.elements.is_empty() && self.option_payload(id).is_some())
             }
         }
     }
