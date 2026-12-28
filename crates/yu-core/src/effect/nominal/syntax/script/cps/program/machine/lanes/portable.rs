@@ -37,8 +37,8 @@ impl Workspace {
         out: &mut Vec<i64>,
     ) -> Option<State> {
         if code.carried() == 1
-            && code.result() == Kind::Int
-            && let Some(result) = compact::integer_sum(code, grid, env, acc[0])
+            && code.result() != Kind::Bit
+            && let Some(result) = compact::conditional(code, grid, env, acc[0])
         {
             acc[0] = result;
             return Some(acc);

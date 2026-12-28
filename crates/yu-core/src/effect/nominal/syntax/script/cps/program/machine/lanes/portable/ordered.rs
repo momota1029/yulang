@@ -12,6 +12,12 @@ pub(super) enum Real<'a> {
         flags: &'a [i64],
         when: bool,
     },
+    Tested {
+        values: &'a [i64],
+        cmp: Arithmetic,
+        limit: i64,
+        when: bool,
+    },
     Pairs {
         inner: Arithmetic,
         left: &'a [i64],
@@ -71,6 +77,34 @@ impl Real<'_> {
                     changed |= selected;
                 }
                 if changed { word(a) } else { seed }
+            }
+            Self::Tested {
+                values,
+                cmp,
+                limit,
+                when,
+            } => {
+                // Tested.ordered and changed. Compare and consume the
+                // same value in order, preserving an untouched seed.
+                let limit = real(limit);
+                let fold = |test: fn(f64, f64) -> bool| {
+                    let mut a = a;
+                    let mut changed = false;
+                    for &x in values {
+                        let value = real(x);
+                        if test(value, limit) == when {
+                            a = op(a, value);
+                            changed = true;
+                        }
+                    }
+                    if changed { word(a) } else { seed }
+                };
+                match cmp {
+                    Arithmetic::Eq => fold(|x, y| x == y),
+                    Arithmetic::Less => fold(|x, y| x < y),
+                    Arithmetic::Greater => fold(|x, y| x > y),
+                    _ => unreachable!("comparison"),
+                }
             }
             Self::Pairs { inner, left, right } => {
                 let pairs = left.iter().zip(right).map(|(&x, &y)| (real(x), real(y)));

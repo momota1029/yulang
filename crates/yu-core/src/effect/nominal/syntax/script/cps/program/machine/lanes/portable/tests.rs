@@ -608,7 +608,7 @@ fn a_count_checks_the_extreme_prefix_and_preserves_the_direction_of_comparisons(
                 let b = apply(Kind::Real, op, (-0.0f64).to_bits() as i64, x).unwrap();
                 if (b != 0) == choose { s + delta } else { s }
             });
-            let run = |k: &Kernel, seed| compact::integer_sum(k, &grid, &[0; real::SLOTS], seed);
+            let run = |k: &Kernel, seed| compact::conditional(k, &grid, &[0; real::SLOTS], seed);
             assert_eq!(run(&code, 17), Some(expected));
             let cap = if step == Add { i64::MAX } else { i64::MIN };
             let edge = cap - delta * n as i64;
@@ -798,7 +798,7 @@ fn index_sums_cover_both_offsets_and_the_speculative_candidate() {
                     height: 1,
                     width: n,
                 };
-                compact::integer_sum(&code, &grid, &[0; real::SLOTS], seed)
+                compact::conditional(&code, &grid, &[0; real::SLOTS], seed)
             };
             for first in [-300i64, -32, 0, 37] {
                 let expected = data.iter().enumerate().fold(13, |s, (i, &x)| {
@@ -817,6 +817,82 @@ fn index_sums_cover_both_offsets_and_the_speculative_candidate() {
             if n > 1 {
                 assert_eq!(run(i64::MAX, 0), None);
                 assert_eq!(run(i64::MAX / 2 + 1, 0), None);
+            }
+        }
+    }
+}
+
+#[test]
+fn tested_folds_keep_the_original_seed_and_use_the_tested_column() {
+    use Arithmetic::*;
+    use real::{
+        Guarded, Op, Plan,
+        inputs::{Input, Kind::Column, Path},
+    };
+
+    let nan = 0x7ff8_0000_0000_1321;
+    for n in [1, 3, 4, 127, 128, 129, 257] {
+        let data: Vec<_> = [-0.0_f64, 0.0, 1.25, -3.0, f64::INFINITY, f64::NAN, 0.1]
+            .into_iter()
+            .cycle()
+            .take(n)
+            .map(|x| x.to_bits() as i64)
+            .collect();
+        let other = vec![1.0_f64.to_bits() as i64; n];
+        for (cmp, when, op, reverse) in [
+            (Less, true, Add, false),
+            (Eq, true, Sub, true),
+            (Greater, false, Div, false),
+            (Eq, false, Mul, true),
+        ] {
+            let (yes, no) = if when { (6, 0) } else { (0, 6) };
+            let (x, y) = if reverse { (3, 0) } else { (0, 3) };
+            let plan = Guarded {
+                inputs: Box::new([2, 3].map(|pos| Input {
+                    path: Path::Up(pos as _),
+                    kind: Column(pos, None),
+                })),
+                code: Plan {
+                    ops: Box::new([
+                        Op::Literal(4, (-0.0_f64).to_bits()),
+                        Op::Binary(5, cmp, 4, 2),
+                        Op::Binary(6, op, x, y),
+                        Op::Unless(5, 6),
+                        Op::Copy(7, yes),
+                        Op::Jump(7),
+                        Op::Copy(7, no),
+                    ]),
+                    outputs: Box::new([7]),
+                    tuple: false,
+                },
+            };
+            let mut env = [Word::Unit; real::SLOTS];
+            env[2] = Word::Float(0);
+            env[3] = Word::Float(0);
+            let code = Kernel::lower(&plan, &env, Some(Kind::Real), Kind::Int, None).unwrap();
+            let run = |xs: &[i64], seed| {
+                let grid = Grid {
+                    columns: smallvec::smallvec![Cow::Borrowed(&data[..]), Cow::Borrowed(xs)],
+                    rows: Axis::Range(0),
+                    cols: Axis::Range(0),
+                    height: 1,
+                    width: n,
+                };
+                compact::conditional(&code, &grid, &[0; real::SLOTS], seed)
+            };
+            assert_eq!(run(&other, 0), None);
+            for seed in [nan, (-0.0_f64).to_bits() as i64, 0.25_f64.to_bits() as i64] {
+                let expected = data.iter().fold(seed, |s, &x| {
+                    let hit = real_word(cmp, (-0.0_f64).to_bits() as i64, x) != 0;
+                    if hit != when {
+                        s
+                    } else if reverse {
+                        real_word(op, x, s)
+                    } else {
+                        real_word(op, s, x)
+                    }
+                });
+                assert_eq!(run(&data, seed), Some(expected));
             }
         }
     }

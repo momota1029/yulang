@@ -1,8 +1,8 @@
-//! Identity on one arm, an integer increment on the other.
+//! Identity on one arm, an arithmetic update on the other.
 //! The test reads an independent bit or compares a column and a scalar.
 use super::*;
 
-pub(in super::super) fn integer_sum(
+pub(in super::super) fn conditional(
     code: &Kernel,
     grid: &Grid,
     env: &[i64; real::SLOTS],
@@ -21,16 +21,9 @@ pub(in super::super) fn integer_sum(
         (0, x) => (x, true),
         _ => return None,
     };
-    let (amount, sub) = match op(change) {
-        Expr::Binary(Arithmetic::Add, 0, x) | Expr::Binary(Arithmetic::Add, x, 0) => (x, false),
-        Expr::Binary(Arithmetic::Sub, 0, x) => (x, true),
-        _ => return None,
-    };
-    let len = i64::try_from(grid.width).ok()?;
-    let fixed = match op(amount) {
-        Expr::Fixed(x) => Some(x),
-        Expr::Capture(i) => Some(env[i as usize]),
-        Expr::Item if matches!(grid.cols, Axis::Range(_)) => None,
+    let (update, amount, reverse) = match op(change) {
+        Expr::Binary(update, 0, x) => (update, x, false),
+        Expr::Binary(update, x, 0) => (update, x, true),
         _ => return None,
     };
     while let Expr::Not(bit) = op(cond) {
@@ -58,6 +51,33 @@ pub(in super::super) fn integer_sum(
             let b = &code.nodes[y as usize];
             Test::Threshold(Threshold::new(op, a, b, env, slice)?)
         }
+        _ => return None,
+    };
+    if code.result() == Kind::Real {
+        let Test::Threshold(t) = test else {
+            return None;
+        };
+        if t.kind != Kind::Real || !std::ptr::eq(t.xs, slice(op(amount))?) {
+            return None;
+        }
+        return ordered::Real::Tested {
+            values: t.xs,
+            cmp: t.op,
+            limit: t.limit,
+            when: !invert,
+        }
+        .run(update, reverse, seed);
+    }
+    let sub = match update {
+        Arithmetic::Add => false,
+        Arithmetic::Sub if !reverse => true,
+        _ => return None,
+    };
+    let len = i64::try_from(grid.width).ok()?;
+    let fixed = match op(amount) {
+        Expr::Fixed(x) => Some(x),
+        Expr::Capture(i) => Some(env[i as usize]),
+        Expr::Item if matches!(grid.cols, Axis::Range(_)) => None,
         _ => return None,
     };
     if let Some(amount) = fixed {
