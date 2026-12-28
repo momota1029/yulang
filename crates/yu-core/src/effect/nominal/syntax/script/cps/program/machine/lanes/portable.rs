@@ -164,6 +164,30 @@ impl Workspace {
                 acc[0] = reduce(code.result(), op, reverse, acc[0], vals)?;
                 continue;
             }
+            // The independent operand and bit are already available
+            // for every row. Keep both the original checked operation
+            // and the order of updates (MaskedUpdate.blocks).
+            if carried == 1
+                && code.result() != Kind::Bit
+                && let [
+                    (step, Expr::Binary(op, x, y)),
+                    (d, Expr::Choose(test, a, b)),
+                ] = self.state[..]
+                && d == output
+                && (x == 0) != (y == 0)
+                && ((a, b) == (step, 0) || (a, b) == (0, step))
+            {
+                let values = &self.columns[x.max(y) as usize][..len];
+                let flags = &self.columns[test as usize][..len];
+                for (&v, &bit) in values.iter().zip(flags) {
+                    let (left, right) = if x == 0 { (acc[0], v) } else { (v, acc[0]) };
+                    let result = apply(code.result(), op, left, right)?;
+                    if (bit != 0) == (a == step) {
+                        acc[0] = result;
+                    }
+                }
+                continue;
+            }
             // Compare and select in left-to-right order. The chosen
             // operand's bits survive even for equal zeros and NaNs.
             if carried == 1

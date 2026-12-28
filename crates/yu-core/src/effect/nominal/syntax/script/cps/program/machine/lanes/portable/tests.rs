@@ -621,3 +621,90 @@ fn a_count_checks_the_extreme_prefix_and_preserves_the_direction_of_comparisons(
         }
     }
 }
+
+#[test]
+fn a_masked_update_preserves_the_operand_order_and_the_unselected_bits() {
+    use Arithmetic::*;
+    use real::{Guarded, Op, Plan};
+    for (kind, op) in [
+        (Kind::Real, Sub),
+        (Kind::Real, Div),
+        (Kind::Int, Sub),
+        (Kind::Int, Add),
+    ] {
+        for reverse in [false, true] {
+            for when in [false, true] {
+                let (x, y) = if reverse { (1, 0) } else { (0, 1) };
+                let (yes, no) = if when { (4, 0) } else { (0, 4) };
+                let limit = if kind == Kind::Real {
+                    Op::Literal(2, 0)
+                } else {
+                    Op::Integer(2, 0)
+                };
+                let plan = Guarded {
+                    code: Plan {
+                        ops: Box::new([
+                            limit,
+                            Op::Binary(3, Greater, 1, 2),
+                            Op::Unless(3, 6),
+                            Op::Binary(4, op, x, y),
+                            Op::Copy(5, yes),
+                            Op::Jump(7),
+                            Op::Copy(5, no),
+                        ]),
+                        outputs: Box::new([5]),
+                        tuple: false,
+                    },
+                    inputs: Box::new([]),
+                };
+                let code = Kernel::lower(&plan, &[Word::Unit; real::SLOTS], Some(kind), kind, None)
+                    .unwrap();
+                let data: Vec<_> = (0..521)
+                    .map(|i| {
+                        if kind == Kind::Real {
+                            [-0.0f64, 0.0, 0.5, -3.0, f64::NAN, 1.0][i % 6].to_bits() as i64
+                        } else {
+                            i as i64 % 7 - 3
+                        }
+                    })
+                    .collect();
+                let grid = Grid {
+                    cols: Axis::Values(Cow::Borrowed(&data)),
+                    rows: Axis::Range(0),
+                    height: 1,
+                    width: data.len(),
+                    columns: SmallVec::new(),
+                };
+                let start = if kind == Kind::Real {
+                    (-0.0f64).to_bits() as i64
+                } else {
+                    113
+                };
+                let expected = data.iter().try_fold(start, |old, &v| {
+                    let next = if reverse {
+                        apply(kind, op, v, old)
+                    } else {
+                        apply(kind, op, old, v)
+                    }?;
+                    Some(if (apply(kind, Greater, v, 0)? != 0) == when {
+                        next
+                    } else {
+                        old
+                    })
+                });
+                assert_eq!(
+                    Workspace::default()
+                        .run(
+                            &code,
+                            &grid,
+                            &[0; real::SLOTS],
+                            scalar(start),
+                            &mut Vec::new()
+                        )
+                        .map(|s| s[0]),
+                    expected
+                );
+            }
+        }
+    }
+}
