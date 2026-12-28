@@ -5,6 +5,7 @@ thread_local! {
     pub(in super::super) static INFIX: Cell<usize> = const { Cell::new(0) };
     pub(super) static CLOSED: Cell<usize> = const { Cell::new(0) };
     pub(super) static OPEN: Cell<usize> = const { Cell::new(0) };
+    pub(in super::super) static VIA_INPUT: Cell<usize> = const { Cell::new(0) };
     static WATCH: Cell<Option<&'static str>> = const { Cell::new(None) };
 }
 
@@ -150,4 +151,23 @@ say: shift (point {abscissa:7, ordinate:4})"#;
 
     let bad = source.replace("p.abscissa + p.ordinate", "p.abscissa + false");
     assert!(lib.inspect_script(bad.into()).is_err());
+}
+
+#[test]
+fn a_field_read_through_an_unambiguous_receiver_keeps_the_original_projection() {
+    let lib = Prelude::standard().unwrap();
+    let source = r#"struct item {x1:int,other:int}
+struct row {a:item,b:item}
+our f (p:row) = p.a.x1
+my a = item {x1:9,other:7}
+say: f (row {a:a,b:a})"#;
+    VIA_INPUT.take();
+    let (script, _) = lib.inspect_script(source.into()).unwrap();
+    assert!(VIA_INPUT.take() > 0);
+    let mut out = Vec::new();
+    script.run(&mut out, 30).unwrap();
+    assert_eq!(out, b"9\n");
+    let bad = source.replace("p.a.x1", "p.a.x1 + false");
+    let err = lib.inspect_script(bad.into()).err().unwrap();
+    assert_eq!(err.cause, Cause::InconsistentTypes);
 }

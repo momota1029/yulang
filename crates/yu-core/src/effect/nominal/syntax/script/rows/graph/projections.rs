@@ -600,3 +600,61 @@ impl Graph {
         .ok()
     }
 }
+
+// Only a sink with one producer can bypass the receiver probe. Extra
+// incoming edges can be cut at a join, and outgoing edges can impose an
+// unrelated shape. Keep any pass that can rewrite the input on the
+// ordinary path. MAX means unconnected. Excluded ports point to themselves.
+pub(in super::super) struct FieldInputs(Vec<Id>);
+
+impl Graph {
+    pub(in super::super) fn field_inputs(&self) -> Option<FieldInputs> {
+        if self.variants.is_empty()
+            || self.pending.is_empty()
+            || !self.pending_calls.is_empty()
+            || !self.indexed_writes.is_empty()
+            || self.casts.is_some()
+            || self.families.is_some()
+            || self.has_top
+            || self.has_dense_operations()
+            || !self.shared.values.is_empty()
+            || !self.spreads.is_empty()
+            || !self.product_bounds.is_empty()
+        {
+            return None;
+        }
+        let mut slots = vec![Id::MAX; self.ports.len()];
+        for &(s, t) in &self.pending {
+            slots[s] = s;
+            slots[t] = if slots[t] == Id::MAX || slots[t] == s {
+                s
+            } else {
+                t
+            };
+        }
+        for d in &self.defaults {
+            slots[d.to] = d.to;
+            if d.thunk
+                && let Some(a) = self.ports[d.to].arrow
+            {
+                slots[a.output] = a.output;
+            }
+        }
+        Some(FieldInputs(slots))
+    }
+
+    pub(in super::super) fn field_producer(&self, inputs: &FieldInputs, t: Id) -> Option<Id> {
+        if self.declared_owner(t).is_some() {
+            return Some(t);
+        }
+        let s = inputs.0[t];
+        (s != Id::MAX
+            && s != t
+            && self.free_leaf(t)
+            && self.ports[t].before.is_empty()
+            && self.enum_sites.get(&s) == Some(&true)
+            && self.declared_owner(s).is_some()
+            && !self.is_reference(s))
+        .then_some(s)
+    }
+}

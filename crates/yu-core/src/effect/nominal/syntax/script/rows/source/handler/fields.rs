@@ -10,7 +10,11 @@ pub(super) enum Declared<'a> {
 
 impl<'a> Declared<'a> {
     pub(super) fn read(d: &'a Driver<'_>, solved: &Graph, dot: &Dot, name: &str) -> Option<Self> {
-        if let Some(owner) = solved.declared_owner(dot.value)
+        Self::at(d, solved, dot.value, dot, name)
+    }
+
+    fn at(d: &'a Driver<'_>, solved: &Graph, value: Id, dot: &Dot, name: &str) -> Option<Self> {
+        if let Some(owner) = solved.declared_owner(value)
             && let Some((owner, layout)) = d.attached.layouts.get_key_value(owner)
             && !layout.positional
             && (layout.arity == 0 || layout.nested())
@@ -20,7 +24,7 @@ impl<'a> Declared<'a> {
         {
             return Some(Self::Typed(owner, layout, ty));
         }
-        if let Some((head, column)) = solved.declared_field(dot.value, name)
+        if let Some((head, column)) = solved.declared_field(value, name)
             && (!matches!(head.owner, Nominal::Opaque(_)) || d.bundled.has_structure(&head.name))
             && d.bundled.visible(&head.name, &dot.node)
         {
@@ -93,6 +97,10 @@ impl Dot {
         g: &Graph,
         schedule: &Schedule,
     ) -> Option<Declared<'a>> {
+        Declared::read(d, g, self, self.read_name(g, schedule)?)
+    }
+
+    fn read_name(&self, g: &Graph, schedule: &Schedule) -> Option<&str> {
         let Field::Name(name) = &self.key else {
             return None;
         };
@@ -104,7 +112,7 @@ impl Dot {
         {
             return None;
         }
-        Declared::read(d, g, self, name)
+        Some(name)
     }
 
     // A closed stored field already carries its declared type. Use
@@ -136,4 +144,50 @@ pub(super) fn wave<'a>(
         fields.push(dot.declared(d, g, schedule)?);
     }
     Some(fields)
+}
+
+// Plan the whole wave before connecting any field. Use an independent
+// snapshot for the ordinary final solve. If any constraint fails, let
+// the original probe choose the first diagnostic.
+pub(super) fn through_inputs(
+    d: &Driver<'_>,
+    g: &mut Graph,
+    dots: &[Dot],
+    schedule: &Schedule,
+) -> Option<()> {
+    let inputs = g.field_inputs()?;
+    let mut fields = smallvec::SmallVec::<[Declared<'_>; 4]>::new();
+    for dot in dots {
+        let name = dot.read_name(g, schedule)?;
+        if receivers::possible(d, &dot.node, name) {
+            return None;
+        }
+        let source = g.field_producer(&inputs, dot.value)?;
+        fields.push(Declared::at(d, g, source, dot, name)?);
+    }
+    let mut candidate = g.snapshot();
+    for (dot, field) in dots.iter().zip(fields) {
+        field.connect(d, &mut candidate, dot, false)?;
+    }
+    if !finish_graph(&mut candidate, &[])? {
+        return None;
+    }
+    for dot in dots {
+        let source = g.field_producer(&inputs, dot.value)?;
+        if candidate.declared_owner(dot.value) != g.declared_owner(source) {
+            return None;
+        }
+    }
+    #[cfg(test)]
+    {
+        roles::tests::VIA_INPUT.update(|count| count + dots.len());
+        let mut probe = g.probe();
+        assert_eq!(probe.solve(), Some(true));
+        for dot in dots {
+            let source = g.field_producer(&inputs, dot.value).unwrap();
+            assert_eq!(g.declared_owner(source), probe.declared_owner(dot.value));
+        }
+    }
+    *g = candidate;
+    Some(())
 }

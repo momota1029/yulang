@@ -1376,6 +1376,19 @@ pub(super) fn missing_display(d: &Driver<'_>, g: &Graph, id: Id) -> bool {
             .is_some_and(|owner| d.attached.display_for(owner).is_none())
 }
 
+fn finish_graph(g: &mut Graph, positions: &[graph::Position<Id>]) -> Option<bool> {
+    for (field, uses) in std::mem::take(&mut g.field_uses) {
+        for target in uses.reads {
+            g.flow(field, target);
+        }
+    }
+    for slot in positions {
+        g.position_input(slot.result);
+    }
+    g.release_methods();
+    g.solve()
+}
+
 pub(super) fn solve_body(
     d: &Driver<'_>,
     locals: &HashMap<*const Definition, Id>,
@@ -1385,6 +1398,8 @@ pub(super) fn solve_body(
 ) -> Option<bool> {
     g.plan_constructions(d, None);
     let mut positions = Vec::new();
+    // The input shortcut commits a graph that has already passed the final solve.
+    let mut finished = false;
     // No selection of the previous wave could add a member any more.
     let mut settled = false;
     while !dots.is_empty()
@@ -1454,6 +1469,13 @@ pub(super) fn solve_body(
             for (dot, field) in dots.iter().zip(fields) {
                 field.connect(d, g, dot, false)?;
             }
+            break;
+        }
+        if positions.is_empty()
+            && g.pending_infix.is_empty()
+            && fields::through_inputs(d, g, &dots, schedule).is_some()
+        {
+            finished = true;
             break;
         }
         #[cfg(test)]
@@ -2091,16 +2113,7 @@ pub(super) fn solve_body(
         }
         dots = pending;
     }
-    for (field, uses) in std::mem::take(&mut g.field_uses) {
-        for target in uses.reads {
-            g.flow(field, target);
-        }
-    }
-    for slot in &positions {
-        g.position_input(slot.result);
-    }
-    g.release_methods();
-    if !g.solve()?
+    if (!finished && !finish_graph(g, &positions)?)
         || g.explicit_display
             .iter()
             .any(|&id| missing_display(d, g, id))
