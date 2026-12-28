@@ -832,15 +832,28 @@ fn tested_folds_keep_the_original_seed_and_use_the_tested_column() {
 
     let nan = 0x7ff8_0000_0000_1321;
     for n in [1, 3, 4, 127, 128, 129, 257] {
-        let data: Vec<_> = [-0.0_f64, 0.0, 1.25, -3.0, f64::INFINITY, f64::NAN, 0.1]
-            .into_iter()
-            .cycle()
-            .take(n)
-            .map(|x| x.to_bits() as i64)
-            .collect();
+        let data: Vec<_> = [
+            -0.0_f64,
+            0.0,
+            1.25,
+            -3.0,
+            f64::INFINITY,
+            f64::NAN,
+            0.1,
+            f64::NEG_INFINITY,
+            f64::from_bits(1),
+        ]
+        .into_iter()
+        .cycle()
+        .take(n)
+        .map(|x| x.to_bits() as i64)
+        .collect();
         let other = vec![1.0_f64.to_bits() as i64; n];
         for (cmp, when, op, reverse) in [
             (Less, true, Add, false),
+            (Greater, true, Sub, false),
+            (Eq, false, Add, true),
+            (Greater, false, Add, false),
             (Eq, true, Sub, true),
             (Greater, false, Div, false),
             (Eq, false, Mul, true),
@@ -849,7 +862,7 @@ fn tested_folds_keep_the_original_seed_and_use_the_tested_column() {
             let (x, y) = if reverse { (3, 0) } else { (0, 3) };
             let plan = Guarded {
                 inputs: Box::new([2, 3].map(|pos| Input {
-                    path: Path::Up(pos as _),
+                    path: Path::Up(u32::from(pos)),
                     kind: Column(pos, None),
                 })),
                 code: Plan {

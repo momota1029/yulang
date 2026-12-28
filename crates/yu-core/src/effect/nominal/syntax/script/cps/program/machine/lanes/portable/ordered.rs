@@ -40,20 +40,20 @@ impl Real<'_> {
     pub(super) fn run(self, op: Arithmetic, reverse: bool, seed: i64) -> Option<i64> {
         use Arithmetic::*;
         Some(match (op, reverse) {
-            (Add, false) => self.apply(seed, |a, b| a + b),
-            (Sub, false) => self.apply(seed, |a, b| a - b),
-            (Mul, false) => self.apply(seed, |a, b| a * b),
-            (Div, false) => self.apply(seed, |a, b| a / b),
-            (Add, true) => self.apply(seed, |a, b| b + a),
-            (Sub, true) => self.apply(seed, |a, b| b - a),
-            (Mul, true) => self.apply(seed, |a, b| b * a),
-            (Div, true) => self.apply(seed, |a, b| b / a),
+            (Add, false) => self.apply(seed, Some(-0.0), |a, b| a + b),
+            (Sub, false) => self.apply(seed, Some(0.0), |a, b| a - b),
+            (Mul, false) => self.apply(seed, None, |a, b| a * b),
+            (Div, false) => self.apply(seed, None, |a, b| a / b),
+            (Add, true) => self.apply(seed, Some(-0.0), |a, b| b + a),
+            (Sub, true) => self.apply(seed, None, |a, b| b - a),
+            (Mul, true) => self.apply(seed, None, |a, b| b * a),
+            (Div, true) => self.apply(seed, None, |a, b| b / a),
             _ => return None,
         })
     }
 
     #[inline]
-    fn apply(self, seed: i64, op: impl Fn(f64, f64) -> f64) -> i64 {
+    fn apply(self, seed: i64, neutral: Option<f64>, op: impl Fn(f64, f64) -> f64) -> i64 {
         let real = |x: i64| f64::from_bits(x as u64);
         let word = |x| canonical(x).to_bits() as i64;
         let mut a = real(seed);
@@ -88,6 +88,26 @@ impl Real<'_> {
                 // same value in order, preserving an untouched seed.
                 let limit = real(limit);
                 let fold = |test: fn(f64, f64) -> bool| {
+                    // NeutralRows.reduce and untouched. Adding -0.0 or
+                    // subtracting +0.0 preserves either sign of zero.
+                    // A NaN seed must keep its payload on an empty mask.
+                    if let Some(zero) = neutral
+                        && !a.is_nan()
+                    {
+                        let sum = |positive| {
+                            values.iter().fold(a, |sum, &x| {
+                                let x = real(x);
+                                let hit = test(x, limit);
+                                let term = if positive {
+                                    std::hint::select_unpredictable(hit, x, zero)
+                                } else {
+                                    std::hint::select_unpredictable(hit, zero, x)
+                                };
+                                op(sum, term)
+                            })
+                        };
+                        return word(if when { sum(true) } else { sum(false) });
+                    }
                     let mut a = a;
                     let mut changed = false;
                     for &x in values {
