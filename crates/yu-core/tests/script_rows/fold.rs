@@ -132,6 +132,43 @@ fn a_concrete_receiver_needs_evidence_even_in_an_unused_function() {
 }
 
 #[test]
+fn a_closed_product_or_option_cannot_leave_an_unresolved_fold() {
+    let lib = Prelude::standard().unwrap();
+    for ty in ["(int,int)", "{n:int}", "opt int"] {
+        for use_site in [
+            r"x.fold 0 (\s _ -> s+1)",
+            r"x.map (\v -> v)",
+            "(each x).list",
+        ] {
+            let source = format!("pub f(x:{ty})={use_site}\n0");
+            let e = lib
+                .compile_script(source.clone().into())
+                .err()
+                .expect(&source);
+            assert_eq!(e.cause, Cause::InconsistentTypes, "{source}");
+        }
+    }
+}
+
+#[test]
+fn a_later_field_cannot_replace_fold_selected_in_the_definition() {
+    let lib = Prelude::standard().unwrap();
+    for (field, call) in [
+        (r"{fold: \z f -> f z 12,}", r"x.fold 0 (\s v -> v)"),
+        (r"{map: \f -> f 12,}", r"x.map (\v -> v)"),
+    ] {
+        let known = format!("my x={field}\n{call}");
+        assert_eq!(compile(&known).run(&mut vec![], 128).unwrap(), ["12"]);
+        let source = format!("my get x={call}\nget {field}");
+        let e = lib
+            .compile_script(source.clone().into())
+            .err()
+            .expect(&source);
+        assert_eq!(e.cause, Cause::InconsistentTypes, "{source}");
+    }
+}
+
+#[test]
 fn calls_and_loops_follow_the_dictionary_including_repeated_items() {
     let src = format!(
         r#"{DUO}

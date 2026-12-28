@@ -96,7 +96,7 @@ impl Graph {
             && self
                 .pending
                 .iter()
-                .any(|&(_, to)| self.constructor_center(to))
+                .any(|&(_, to)| self.constructor_center(to) || self.covariant_joins.contains(&to))
             || self.defaults.iter().any(|d| {
                 !d.thunk
                     && d.missing.is_none()
@@ -157,6 +157,18 @@ impl Graph {
                 if shortest < longest && index >= shortest {
                     return Some(PositionConflict::ShortTuple(shortest));
                 }
+            }
+            // A supplied list or named row rules out projection even
+            // when no other arm offers a tuple. Do not count a list
+            // shape materialized solely for a consumer.
+            if alternative
+                && (self.list_sites.get(&port) == Some(&true)
+                    || self
+                        .products
+                        .get(&port)
+                        .is_some_and(|row| !product::tuple(row) && self.known_record_sources(port)))
+            {
+                return Some(PositionConflict::NonTuple);
             }
             non_tuple |= self.ports[port].lower != Bound::NEVER;
             if non_tuple && shortest != usize::MAX {

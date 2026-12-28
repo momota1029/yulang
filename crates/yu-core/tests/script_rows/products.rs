@@ -753,6 +753,45 @@ fn branch_heads_from_a_pattern_or_call_remain_alternatives() {
 }
 
 #[test]
+fn a_list_and_a_tuple_cannot_supply_each_others_operations() {
+    let lib = Prelude::standard().unwrap();
+    for expr in [
+        "row.0",
+        "row[0]",
+        r"row.map (\v -> v)",
+        r"row.fold 0 (\s _ -> s+1)",
+    ] {
+        let src =
+            format!("pub f(b:bool)(xs:list int)=\n    my row=if b: xs else: (1,2)\n    {expr}\n0");
+        let err = lib.compile_script(src.clone().into()).err().expect(&src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        if expr == "row.0" {
+            assert_eq!(&src[err.range], ".0");
+        }
+    }
+    for expr in ["row.n", "case row: [v,..] -> v, [] -> 0"] {
+        let src = format!("pub f(row:(int,int))={expr}\n0");
+        let err = lib.compile_script(src.clone().into()).err().expect(&src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
+
+#[test]
+fn a_tuple_demand_reaches_the_record_alternative_through_an_index() {
+    let lib = Prelude::standard().unwrap();
+    for start in [
+        "pub f(b:bool)(x:list (int,int))(y:list {n:int})=\n    my v=if b: x[0] else: y[0]",
+        "pub f(x:(int,int))(y:{n:int})=\n    my v=case [just x,just y][0]: just w -> w, nil -> x",
+    ] {
+        for demand in ["my (a,b)=v", "my a:(int,int)=v"] {
+            let src = format!("{start}\n    {demand}\n    a\n0");
+            let err = lib.compile_script(src.clone().into()).err().expect(&src);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+}
+
+#[test]
 fn nested_branch_heads_reach_the_enclosing_join() {
     let decl = "my id v=v\nour f(b:bool)(c:bool)(x:list int)(y:int)=if b: (if c: id x else: id x) else: (if c: id y else: id y)";
     check(

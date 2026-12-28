@@ -993,6 +993,16 @@ impl Graph {
         for (s, t) in edges {
             after[s].push(t);
         }
+        // An option or product may fail to align before resolve_elements
+        // emits the read. Follow only a known sequence and the built-in
+        // Index or Fold, in the direction from its center to the result.
+        for (source, key, item) in &self.elements {
+            if key.as_ref().is_none_or(|k| k.declaration.is_none())
+                && let Some(&center) = self.lists.get(source)
+            {
+                after[center].push(*item);
+            }
+        }
         self.propagate_structured_demands(&mut after);
         #[derive(Clone, Copy, Eq, PartialEq, Hash)]
         enum Shape {
@@ -1012,7 +1022,18 @@ impl Graph {
         };
         // Retain the supplying port for diagnostics. Reachability is still
         // keyed only by shape and destination.
-        let mut work: Vec<_> = self.provided.iter().map(|&i| (i, shape(i), i)).collect();
+        // A tuple parameter supplies a fixed arity even before the
+        // first call. Keep open record demands out of this seed set.
+        let mut work: Vec<_> = self
+            .provided
+            .iter()
+            .chain(
+                self.declared_record_presence
+                    .keys()
+                    .filter(|&&i| self.item_product(i).is_some_and(product::tuple)),
+            )
+            .map(|&i| (i, shape(i), i))
+            .collect();
         work.extend(self.enum_sites.iter().filter_map(|(&i, &provided)| {
             provided.then_some((i, Shape::Enum(self.variants[&i].0.owner), i))
         }));

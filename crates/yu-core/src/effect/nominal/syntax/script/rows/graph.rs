@@ -1564,6 +1564,21 @@ impl Graph {
         self.align_with_cut(width, prefix, None)
     }
 
+    // Resolving a list read can expose a previously hidden product
+    // conflict. Retain its directed edge for the ordinary witness walk.
+    fn shape_conflict(&mut self, partial: &mut shape::Classes) -> Option<bool> {
+        partial.compress();
+        if self.collection_conflict(partial, None)
+            || self.sequence_conflict(partial)
+            || self.tuple_join_conflict(partial)
+            || self.local_conflict()
+        {
+            return Some(false);
+        }
+        self.product_error = self.product_conflict(self.pending.iter().copied());
+        self.product_error.as_ref().map(|_| false)
+    }
+
     fn align_with_cut(
         &mut self,
         width: &mut width::Width,
@@ -1607,26 +1622,13 @@ impl Graph {
         };
         let shapes = match shapes {
             Ok(shapes) => shapes,
-            Err(partial) => {
-                partial.compress();
-                if self.collection_conflict(partial, None)
-                    || self.sequence_conflict(partial)
-                    || self.tuple_join_conflict(partial)
-                    || self.local_conflict()
-                {
-                    return Some(false);
-                }
-                self.product_error = self.product_conflict(self.pending.iter().copied());
-                return self.product_error.as_ref().map(|_| false);
-            }
+            Err(partial) => return self.shape_conflict(partial),
         };
         if self.resolve_elements(shapes).is_none() {
             if shapes.len() != self.ports.len() {
                 return None;
             }
-            shapes.compress();
-            return (self.sequence_conflict(shapes) || self.tuple_join_conflict(shapes))
-                .then_some(false);
+            return self.shape_conflict(shapes);
         }
         if let Some(cut) = cut {
             cut.observe(self, shapes);
