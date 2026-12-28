@@ -318,6 +318,8 @@ pub(super) struct Graph {
     pub receiver_sites: Vec<(Node, Arc<str>)>,
     list_sites: PortMap<bool>,
     sequence_consumers: PortSet,
+    // Indexed sites before alignment, their open head transfers after it.
+    indexed_inputs: PortMap<ProductLinks>,
     pub general_empty: HashSet<Id>,
     pub locals: HashMap<Id, Rc<stored::Local>>,
     early_results: Vec<(Id, Id)>,
@@ -1256,7 +1258,7 @@ impl Graph {
             {
                 self.note_branch_join(item);
             }
-            let list = self.list(item, false);
+            let list = self.indexed_sequence(item);
             self.flow(center, list);
             // A resolved target can check each structural branch now.
             // Do not let an incompatible arm hide behind the other one.

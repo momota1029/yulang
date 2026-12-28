@@ -87,6 +87,9 @@ impl Scheme {
                     }
                 }
             }
+            if let Some(ItemBound::Sequence(view)) = &demand.upper {
+                names.observe(view);
+            }
             if let Some(ItemBound::Nominal(h)) = &demand.upper {
                 names.nominals.insert(demand.item, h.name.clone());
             }
@@ -222,8 +225,13 @@ impl fmt::Display for Scheme {
                 Some(ItemBound::Scalar(b)) => Some(b),
                 _ => None,
             };
+            let variable = Ty::Input(demand.item, upper);
+            let value = match &demand.upper {
+                Some(ItemBound::Sequence(view)) => view.as_ref(),
+                _ => &variable,
+            };
             if has_value {
-                f.write_str(&names.ty(&Ty::Input(demand.item, upper)))?;
+                f.write_str(&names.ty(value))?;
             }
             if let Some(key) = &demand.key
                 && let Some(role) = &key.declaration
@@ -242,7 +250,7 @@ impl fmt::Display for Scheme {
                 && let Some(p) = &role.projection
                 && projected.insert((p, demand.item))
             {
-                let result = names.ty(&Ty::Input(demand.item, upper));
+                let result = names.ty(value);
                 write!(f, ", {receiver}: {}({} = {result})", p.parent, p.field)?;
             }
         }
@@ -866,7 +874,7 @@ impl Names {
             {
                 head.name.to_string()
             }
-            Ty::List(center, item, None, Container::Literal) if self.binding => {
+            Ty::List(center, item, None, ListHead::Known(Container::Literal)) if self.binding => {
                 // The constructor and its argument are separate unknowns (§4b.1).
                 let fresh = self.fresh(true);
                 let head = self.heads.entry(*center).or_insert(fresh).clone();
@@ -885,7 +893,8 @@ impl Names {
             Ty::List(_, item, _, _) | Ty::Enum(_, item) => {
                 let name = match t {
                     Ty::Enum(head, _) => &*head.name,
-                    Ty::List(_, _, _, kind) => kind.name(),
+                    Ty::List(_, _, _, ListHead::Known(kind)) => kind.name(),
+                    Ty::List(_, _, _, ListHead::Indexed { .. }) => Container::List.name(),
                     _ => unreachable!(),
                 };
                 let text = self.ty(item);

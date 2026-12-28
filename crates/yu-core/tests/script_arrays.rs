@@ -428,6 +428,74 @@ fn branch_and_reference_transfers_preserve_dense_shape_and_element_type() {
 }
 
 #[test]
+fn nested_index_writes_retain_the_receivers_constructor_across_calls() {
+    for kind in ["list", "array"] {
+        let src = format!(
+            "my $p:{{v:array ({kind} int),n:int}}={{v:[[1,2]],n:3,}}
+my put &r x = &r.v[0][1]=x
+my relay &r x = put &r x
+relay &p 7
+$p.v"
+        );
+        assert_eq!(roots(&src), ["()", "[[1, 7]]"]);
+        rejects(&[&src.replace("&p 7", "&p false")]);
+    }
+
+    let src = "use std::list::*
+my take(a:array int)=a
+my put &r = {&r[0][0]=5; $r[0]}
+my relay &r = put &r
+my $p:list (array int)=[[1,2]]
+take (relay &p)";
+    assert_eq!(roots(src), ["[5, 2]"]);
+    rejects(&[&src.replace("list (array int)", "list (list int)")]);
+}
+
+#[test]
+fn a_read_only_list_view_does_not_constrain_the_original_row() {
+    let src = "use std::list::*
+my view(xs:list int)=xs
+my row(xs:array int)=xs
+my use_row &r = {&r[0][0]=3; view $r[0]}
+my $p:list (array int)=[[1,2]]
+use_row &p
+row $p[0]";
+    assert_eq!(roots(src), ["[3, 2]", "[3, 2]"]);
+    rejects(&[&src.replace("use_row &p\nrow $p[0]", "row (use_row &p)")]);
+}
+
+#[test]
+fn whole_rows_flow_only_from_array_to_list_after_indexing() {
+    for (write, expected) in [
+        ("&a[0][1]=1", "[[8, 2]]"),
+        ("&b[0][1]=1", "[[8, 1]]"),
+        ("&a[0][1]=1; &b[0][1]=1", "[[8, 1]]"),
+    ] {
+        let src = format!(
+            "use std::list::*
+my $p:list (list int)=[[1,2]]
+my $q:list (array int)=[[8,2]]
+my put &a &b = {{{write}; &a[0] = $b[0]}}
+my relay &a &b = put &a &b
+relay &p &q
+$p"
+        );
+        assert_eq!(roots(&src), ["()", expected], "{src}");
+        rejects(&[&src.replace("relay &p &q", "relay &q &p")]);
+    }
+
+    let src = "my xs:list int=[6,7]
+my $p:{v:list (array int)}={v:[[1,2]],}
+my put &r x = {&r.v[0][1]=3; &r.v[0]=x}
+put &p xs";
+    rejects(&[
+        src,
+        "my xs:list int=[1]\nmy $p:list (array int)=[[2]]\n&p[0]=xs",
+    ]);
+    assert_eq!(roots(&src.replace("xs:list", "xs:array")), ["()"]);
+}
+
+#[test]
 fn matrix_reads_array_rows_without_a_nested_covariant_cast() {
     let src = "our f (xs:array (array int))=mat xs\nf [[1,2],[3,4]]";
     types(src, &[("f", "array (array int) -> mat int")]);

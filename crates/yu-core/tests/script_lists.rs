@@ -1100,6 +1100,28 @@ fn nested_fields_keep_their_declared_numeric_type() {
 }
 
 #[test]
+fn nested_lists_keep_dynamic_and_fixed_elements_across_relayed_writes() {
+    for kind in ["list", "array"] {
+        let src = format!(
+            "my $p:{{v:list ({kind} any),n:int}}={{v:[[7]],n:1,}}
+my put &r x = &r.v[0][0]=x
+my relay &r x = put &r x
+my old = $p
+relay &p (1,true)
+(old.v,$p.v)"
+        );
+        assert_eq!(run(&src).0, ["()", "([[7]], [[(1, true)]])"]);
+        assert!(compile(&src.replace(" any", " int")).is_err());
+        let src = src
+            .replace(" any", " (any,int)")
+            .replace("[[7]]", "[[(7,1)]]")
+            .replace("&p (1,true)", "&p ((1,true),2)");
+        assert_eq!(run(&src).0, ["()", "([[(7, 1)]], [[((1, true), 2)]])"]);
+        assert!(compile(&src.replace(",2)", ",false)")).is_err());
+    }
+}
+
+#[test]
 fn indexed_fields_check_the_key_and_item_even_in_unused_bodies() {
     let init = "my $p:{v:list (any,int),n:int}={v:[(7,1)],n:1,}";
     for write in [

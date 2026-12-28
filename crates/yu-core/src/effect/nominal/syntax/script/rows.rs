@@ -306,6 +306,7 @@ struct Element {
 enum ItemBound {
     Scalar(Bound),
     Nominal(Box<Head>),
+    Sequence(Arc<Ty>),
 }
 
 #[derive(Debug, Default)]
@@ -408,6 +409,12 @@ impl Requirement {
 }
 
 #[derive(Debug)]
+enum ListHead {
+    Known(Container),
+    Indexed { site: Id, sources: Box<[Id]> },
+}
+
+#[derive(Debug)]
 enum Ty {
     // A positive top is a producer. In negative position an unrestricted
     // input remains Input(_, None), with no dependency in the result.
@@ -415,7 +422,7 @@ enum Ty {
     Input(Id, Option<Bound>),
     Output(Vec<Id>, Bound),
     Union(Vec<Ty>),
-    List(Id, Box<Ty>, Option<Bound>, Container),
+    List(Id, Box<Ty>, Option<Bound>, ListHead),
     Enum(Head, Box<Ty>),
     Packed(graph::Packed),
     Arrow(Arc<Ty>, Arc<ArrowRows>, Arc<Ty>),
@@ -1019,6 +1026,10 @@ impl Scheme {
             let element = instance.value(g, demand.item);
             match &demand.upper {
                 Some(ItemBound::Scalar(b)) => g.require(element, *b),
+                Some(ItemBound::Sequence(view)) => {
+                    let required = instance.open(g, view, false);
+                    g.flow(element, required);
+                }
                 Some(ItemBound::Nominal(head)) => {
                     let args = g.port();
                     g.product(args, Product::new(), false);
@@ -1104,6 +1115,7 @@ struct Instance<'a> {
     stored: Option<usize>,
     values: HashMap<Id, Id>,
     lists: HashMap<Id, Id>,
+    indexed: HashMap<Id, Id>,
     tails: HashMap<Id, Id>,
     records: HashMap<Id, Id>,
     preserve_boundary: bool,
@@ -1208,15 +1220,18 @@ impl Instance<'_> {
     }
 
     // A positive record view can reopen just the original parameter.
-    // In a reference argument the negative view then restores the tuple
-    // inputs, but not what the function writes into their list. Reconnect
+    // The negative view restores inputs to tuple and sequence elements,
+    // but can omit what the function writes into their list. Reconnect
     // those lower bounds to the very same center, also under nested fields.
     fn reference_writes(&mut self, g: &mut Graph, write: &Ty) {
         let mut work = vec![write];
         while let Some(ty) = work.pop() {
             match ty {
                 Ty::Product(fields, _) => work.extend(fields.values()),
-                Ty::List(id, row, ..) if matches!(row.as_ref(), Ty::Product(fields, _) if product::tuple(fields)) => {
+                Ty::List(id, row, ..)
+                    if matches!(row.as_ref(), Ty::Product(fields, _) if product::tuple(fields))
+                        || matches!(row.as_ref(), Ty::List(..)) =>
+                {
                     if let Some(&to) = self.lists.get(id) {
                         let src = self.open(g, row, true);
                         g.flow(src, to);
@@ -1273,11 +1288,12 @@ impl Instance<'_> {
                             || matches!(&**item, Ty::Enum(h, _) if h.list_input_payload())
                             || matches!(&**item, Ty::Product(fields, _) if product::tuple(fields)));
                     let id = self.open(g, item, !structured_input);
-                    // A product alternative is contributed by the writer.
-                    // Resolve any slots supplied by the list before aligning
-                    // the rest of its fields, as for a direct indexed write.
+                    // A write can contribute a product directly or through
+                    // a second input. Settle the destination's any slots
+                    // before aligning its fields with either alternative.
                     if matches!(item.as_ref(), Ty::Union(parts)
                         if parts.iter().any(|part| matches!(part, Ty::Product(..))))
+                        || matches!(item.as_ref(), Ty::Output(vars, _) if vars.len() > 1)
                     {
                         g.note_branch_join(id);
                     }
@@ -1298,7 +1314,7 @@ impl Instance<'_> {
                     // bound. Give the caller a chance to demand an any field
                     // before its producer fixes that field's product shape.
                     let id = if pos
-                        && *kind == Container::Literal
+                        && matches!(kind, ListHead::Known(Container::Literal))
                         && upper.is_none()
                         && matches!(item.as_ref(), Ty::Product(..))
                     {
@@ -1327,7 +1343,18 @@ impl Instance<'_> {
                     let required = self.open(g, item, false);
                     g.flow(center, required);
                 }
-                g.sequence(center, pos, *kind)
+                match kind {
+                    ListHead::Known(kind) => g.sequence(center, pos, *kind),
+                    ListHead::Indexed { site, sources } => {
+                        let id = *self.indexed.entry(*site).or_insert_with(|| g.port());
+                        g.bind_indexed(id, center, pos);
+                        for &source in sources {
+                            let from = *self.indexed.entry(source).or_insert_with(|| g.port());
+                            g.flow(from, id);
+                        }
+                        id
+                    }
+                }
             }
             Ty::Union(parts) => {
                 let result = g.port();

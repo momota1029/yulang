@@ -178,11 +178,17 @@ impl Source<'_, '_> {
             let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
             return Some(reference);
         }
-        // A record or tuple can also distinguish an array from a list
-        // with identical runtime slots. Carry its written type into the
-        // call graph even when none of its fields need dynamic storage.
-        if matches!(slots, Data::Record(None, _) | Data::Tuple(_))
-            && let Some(ty) = ty
+        // An array and a list use identical runtime slots, including
+        // inside the rows of a column store. Restore their declared
+        // heads even when no fields need dynamic storage.
+        if matches!(
+            slots,
+            Data::Record(None, _)
+                | Data::Tuple(_)
+                | Data::List(_)
+                | Data::Columns(_)
+                | Data::Sequence(_)
+        ) && let Some(ty) = ty
         {
             let center = self.g.port();
             annotate_value(self.d, self.g, center, ty, false)?;
@@ -343,7 +349,7 @@ impl Source<'_, '_> {
                     // List flow equates both views of its invariant type.
                     self.g.require(keys.next()?, Bound::scalar(Base::Int));
                     let item = self.g.port();
-                    let list = self.g.list(item, false);
+                    let list = self.g.indexed_sequence(item);
                     self.g.flow(current, list);
                     current = item;
                     known = known.and_then(|id| self.g.list_center(id));

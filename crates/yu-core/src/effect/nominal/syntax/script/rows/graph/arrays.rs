@@ -11,6 +11,21 @@ impl Graph {
         id
     }
 
+    // An index requires the sequence interface. It never supplies
+    // a whole list to the location that contains the sequence.
+    pub(in super::super) fn indexed_sequence(&mut self, item: Id) -> Id {
+        let receiver = self.port();
+        self.bind_indexed(receiver, item, false);
+        receiver
+    }
+
+    pub(in super::super) fn bind_indexed(&mut self, id: Id, item: Id, provided: bool) {
+        self.lists.insert(id, item);
+        self.list_sites.insert(id, provided);
+        self.sequence_consumers.insert(id);
+        self.indexed_inputs.entry(id).or_default();
+    }
+
     pub(in super::super) fn set_container(&mut self, id: Id, ty: &Node) {
         let kind = match identifier(ty).as_deref() {
             Ok("array") => Container::Array,
@@ -186,7 +201,53 @@ impl Graph {
         true
     }
 
+    // Centers::finish equates invariant elements, not their containers.
+    // On each indexed component a list producer fixes its successors to
+    // list. An array demand fixes its predecessors to array (§4b.1).
+    // All other receivers stay open, including a singleton in a wrapper.
+    fn indexed_transfers(&mut self, edges: &[(Id, Id)]) {
+        let centers: PortSet = self
+            .indexed_inputs
+            .keys()
+            .filter_map(|id| self.lists.get(id).copied())
+            .collect();
+        self.indexed_inputs.clear();
+        let mut work = Vec::new();
+        for (&id, center) in &self.lists {
+            if centers.contains(center) {
+                self.indexed_inputs.entry(id).or_default();
+                if let Some(&kind @ (Container::List | Container::Array)) = self.containers.get(&id)
+                {
+                    work.push((id, kind));
+                }
+            }
+        }
+        let mut after = PortMap::<ProductLinks>::default();
+        for &(from, to) in edges {
+            if let Some(inputs) = self.indexed_inputs.get_mut(&to) {
+                inputs.push(from);
+                if !work.is_empty() {
+                    after.entry(from).or_default().push(to);
+                }
+            }
+        }
+        while let Some((id, kind)) = work.pop() {
+            let Some(inputs) = self.indexed_inputs.remove(&id) else {
+                continue;
+            };
+            let next = if kind == Container::Array {
+                inputs
+            } else {
+                after.remove(&id).unwrap_or_default()
+            };
+            work.extend(next.into_iter().map(|j| (j, kind)));
+        }
+    }
+
     pub(super) fn resolve_families(&mut self, edges: Vec<(Id, Id)>) -> bool {
+        if !self.indexed_inputs.is_empty() {
+            self.indexed_transfers(&edges);
+        }
         if self.containers.values().all(|k| *k == Container::List) {
             return true;
         }

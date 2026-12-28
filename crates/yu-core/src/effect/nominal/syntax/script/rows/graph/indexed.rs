@@ -38,7 +38,7 @@ impl Graph {
         let mut reads = self.probe();
         for &center in &receivers {
             let item = reads.port();
-            let list = reads.list(item, false);
+            let list = reads.indexed_sequence(item);
             reads.flow(center, list);
         }
         if reads.prepare_shapes(None) != Some(true) {

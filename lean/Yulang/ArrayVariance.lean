@@ -91,6 +91,57 @@ theorem lower_le (sources : List Kind) (k : Kind) :
     rw [join_le, ih]
     simp
 
+/-- A sequence head can reach another through hidden ports. The invariant
+element obligations are checked separately, as in `sequence_iff`. -/
+inductive HeadPath {ι : Type} (edge : ι → ι → Prop) : ι → ι → Prop where
+  | refl (i) : HeadPath edge i i
+  | step {i j k} : HeadPath edge i j → edge j k → HeadPath edge i k
+
+/-- An index consumes either head. On a component with no other fixed
+internal heads, retaining the directed paths between visible ports is
+exact for all assignments of the visible heads. -/
+theorem indexed_projection {ι : Type} (edge : ι → ι → Prop)
+    (visible : ι → Prop) (heads : ι → Kind) :
+    (∃ assign : ι → Kind, (∀ i, visible i → assign i = heads i) ∧
+      (∀ i j, edge i j → allows (assign i) (assign j) = true)) ↔
+    ∀ i j, visible i → visible j → HeadPath edge i j →
+      allows (heads i) (heads j) = true := by
+  constructor
+  · rintro ⟨assign, agrees, respects⟩ i j vi vj path
+    rw [← agrees i vi, ← agrees j vj]
+    clear vi vj
+    induction path with
+    | refl => simp [allows]
+    | @step j k _ e ih =>
+      have next := respects j k e
+      simp only [allows, decide_eq_true_eq] at ih next ⊢
+      rcases next with h | h
+      · rw [← h]
+        exact ih
+      · exact .inr h
+  · intro projected
+    classical
+    let forced (j : ι) := ∃ i, visible i ∧ HeadPath edge i j ∧ heads i = .list
+    refine ⟨fun j => if forced j then .list else .array, ?_, ?_⟩
+    · intro j vj
+      dsimp only
+      split
+      · next h =>
+        obtain ⟨i,vi,path,hi⟩ := h
+        have ok := projected i j vi vj path
+        cases hj : heads j <;> simp_all [allows]
+      · next h =>
+        cases hj : heads j with
+        | array => rfl
+        | list => exact False.elim (h ⟨j, vj, .refl j, hj⟩)
+    · intro i j e
+      have forward : forced i → forced j := by
+        rintro ⟨k,vk,path,hk⟩
+        exact ⟨k,vk,.step path e,hk⟩
+      by_cases h : forced i
+      · simp [h, forward h, allows]
+      · by_cases k : forced j <;> simp [h, k, allows]
+
 /-- The element predicate includes the invariant demands and construction
 boundaries. It may depend on the sources and uses, but not on the head
 chosen for their shared center. -/

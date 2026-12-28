@@ -431,6 +431,7 @@ pub(super) struct Boundary {
     pub(super) shared: shared::Ports,
     counts: std::cell::OnceCell<families::count::Projection>,
     records: HashSet<Id>,
+    indexed: PortSet,
     origins: HashMap<Id, Vec<Id>>,
     spread_scans: spreads::Scans,
     alternatives: HashMap<Id, Vec<Id>>,
@@ -642,6 +643,13 @@ impl Boundary {
         }
         let requests = || (0..len).map(|i| &g.elements[keep.map_or(i, |indices| indices[i])]);
         for &(_, _, item) in requests() {
+            if g.indexed_inputs.contains_key(&item) {
+                // An unresolved Index or Fold can supply a whole row.
+                // Keep its relation to the indexed receiver in the
+                // signature until the caller supplies the actual source.
+                self.scan(g, item, false, left, 0)?;
+                continue;
+            }
             if !g.leaf(item) {
                 // A sibling producer can supply the shape of a union.
                 // Only a downstream demand supplies an upper bound.
@@ -732,6 +740,8 @@ impl Boundary {
                 item,
                 upper: if g.leaf(item) {
                     g.ports[item].upper.map(ItemBound::Scalar)
+                } else if self.indexed.contains(&item) {
+                    Some(ItemBound::Sequence(Arc::new(self.read(g, item, false))))
                 } else {
                     let (head, _) = g.variants.get(&item)?;
                     if key.is_none()
@@ -853,6 +863,9 @@ impl Boundary {
                 self.scan(g, *item, pos, left, depth + 1)?;
             }
         } else if let Some(&item) = g.lists.get(&i) {
+            if g.indexed_inputs.contains_key(&i) {
+                self.indexed.insert(i);
+            }
             // A fixed element type contributes its lower bound, never
             // a free parameter in the result of concatenation.
             if pos || g.ports[item].upper != Some(g.ports[item].lower) {
@@ -1267,9 +1280,29 @@ impl Boundary {
             // through a write. Only a downstream array demand can require
             // that head from the caller. Preserve the lower bound when
             // reopening an otherwise unconstrained input (§4b.1).
-            let kind = match g.family(i) {
-                Container::Array if !pos && !g.ports[i].array_required => Container::Literal,
-                kind => kind,
+            let kind = if self.indexed.contains(&i) {
+                // Retain only transfers visible in this signature. Two
+                // receivers can share an element center without sharing
+                // the head of the sequence containing that element.
+                let mut sources = Vec::new();
+                visit(
+                    i,
+                    |j| g.indexed_inputs.get(&j).map_or(&[], ProductLinks::as_slice),
+                    |j| {
+                        if i != j && self.indexed.contains(&j) {
+                            sources.push(j);
+                        }
+                    },
+                );
+                ListHead::Indexed {
+                    site: i,
+                    sources: sources.into_boxed_slice(),
+                }
+            } else {
+                ListHead::Known(match g.family(i) {
+                    Container::Array if !pos && !g.ports[i].array_required => Container::Literal,
+                    kind => kind,
+                })
             };
             Ty::List(center, Box::new(item), upper, kind)
         } else if let Some(fields) = g.products.get(&i) {

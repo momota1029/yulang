@@ -49,7 +49,7 @@ impl ItemCenter {
             Ty::Top if !in_column => Some(Self::Any),
             // Only a closed sequence can be shared across graphs. Its
             // constructor remains significant even inside another row.
-            Ty::List(id, item, _, kind @ (Container::List | Container::Array)) => {
+            Ty::List(id, item, _, ListHead::Known(kind @ (Container::List | Container::Array))) => {
                 // A list field in a mutable product owns its own storage.
                 // Reuse the projection of a standalone list of these rows.
                 if let Some((g, products)) = cell
