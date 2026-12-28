@@ -53,6 +53,7 @@ pub(in super::super) struct Store {
     uses: Vec<Arc<Scheme>>,
     resolved: HashMap<*const Scheme, Arc<Scheme>>,
     terminal: Option<Box<terminal::Solved>>,
+    index_visible: bool,
 }
 
 impl Data {
@@ -193,6 +194,7 @@ impl Store {
         catalog: &attached::Catalog,
         effects: &effects::Catalog,
     ) -> Check<()> {
+        self.index_visible = catalog.index_method("index");
         if self.uses.is_empty() {
             return Ok(());
         }
@@ -374,6 +376,17 @@ impl Store {
         } else {
             s
         };
+        // §6.3. Local callers can still supply a list and solve the
+        // associated item and its dependent roles. Only a remaining
+        // Index requirement needs the role to be visible in the interface.
+        if !self.index_visible
+            && public
+                .elements
+                .iter()
+                .any(|e| e.key.as_ref().is_some_and(|k| k.declaration.is_none()))
+        {
+            return None;
+        }
         // §7 has no notation for an unresolved ordinal. A use of a
         // weak binding may already have fixed the width at module end.
         if matches!(public.template.as_deref(), Some(Template::Positions(_))) {

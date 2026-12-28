@@ -724,12 +724,7 @@ fn solve_component(
         for (f, (params, _, _, root, _)) in fs.iter().zip(&bodies) {
             g.column_domains(f, *root, params);
         }
-        if handler::exportable(d, g, schedule).is_none() {
-            if g.selection_error.is_some() || schedule.invalid.is_some() {
-                return None;
-            }
-            return Some(Ok(Component::LocalLayouts));
-        }
+        handler::check_defaults(d, g, schedule)?;
     }
     // A failed unary dictionary also fails the generic element shape
     // check. Prefer the actual selection evidence in that case.

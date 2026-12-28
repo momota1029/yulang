@@ -282,6 +282,36 @@ my alias=f
 }
 
 #[test]
+fn an_implicit_index_keeps_the_roles_of_its_associated_value() {
+    let src = format!(
+        "{INPUT}
+impl Input int {{our x.src=8}}
+impl Input bool {{our x.src=9}}
+my f x=x.src
+my pick ys = f ys[0]
+my at ys i = ys[i]
+my via ys = (at ys 0).src
+my call g ys = g ys
+my names=[\"keys\",\"tines\"]
+(pick names, pick [1], via [true], via names, call pick [false], ([[2]].map pick)[0])"
+    );
+    assert_eq!(
+        compile(&src).run(&mut Vec::new(), 64).unwrap(),
+        ["(7, 8, 9, 7, 9, 8)"]
+    );
+
+    let bad = format!("{INPUT}\nmy f x=x.src\nmy pick xs=f xs[0]\npick [1.0]");
+    let err = Prelude::standard()
+        .unwrap()
+        .compile_script(bad.into())
+        .err()
+        .unwrap();
+    assert!(
+        matches!(err.cause, Cause::MissingImpl { method, receiver } if method == "src" && receiver == "float")
+    );
+}
+
+#[test]
 fn a_reopened_keyed_method_selects_on_its_argument() {
     let src = "role Pick 'a 'k:
     type v

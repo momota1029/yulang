@@ -1312,7 +1312,7 @@ pub(super) fn resolve(
 ) -> Option<bool> {
     let valid = solve_body(d, locals, g, dots, schedule)?;
     if valid {
-        exportable(d, g, schedule)?;
+        check_defaults(d, g, schedule)?;
     }
     Some(valid)
 }
@@ -2145,16 +2145,7 @@ fn demand_field(d: &Driver<'_>, g: &mut Graph, dot: &Dot, name: &str, schedule: 
     g.include(dot.action, dot.now);
 }
 
-pub(super) fn exportable(d: &Driver<'_>, g: &Graph, schedule: &mut Schedule) -> Option<()> {
-    // A concrete list supplies its own implementation. An open
-    // requirement needs a visible role to name in the scheme (§6.3).
-    if g.elements
-        .iter()
-        .any(|(_, key, _)| key.as_ref().is_some_and(|k| k.declaration.is_none()))
-        && !d.attached.index_method("index")
-    {
-        return None;
-    }
+pub(super) fn check_defaults(d: &Driver<'_>, g: &Graph, schedule: &mut Schedule) -> Option<()> {
     if let Some(field) = g.invalid_binding_default() {
         schedule.invalid = Some(d.locate(field, mismatch(field)));
         return None;
