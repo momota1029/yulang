@@ -167,3 +167,27 @@ fn raw_masks_and_numeric_precision_match_the_full_solver_across_links() {
         }
     }
 }
+
+#[test]
+fn a_private_capture_rejects_its_own_slot_before_later_invalid_reads() {
+    // Corrupt the lowered instructions after the source eligibility
+    // check. Neither a self-read nor a later read may escape publication.
+    let mut solved = solve(
+        Function {
+            bindings: vec![int(), Read(1), Read(2)],
+            body: Literal(Value::Bit(false)),
+        },
+        Links::default(),
+    )
+    .unwrap();
+    let Bodies::Scalars { code, .. } = &mut solved.bodies else {
+        unreachable!()
+    };
+    code[2][0] = I::Capture(1);
+    code[3][0] = I::Capture(99);
+    let Err(error) = solved.link(None) else {
+        panic!("accepted forward capture")
+    };
+    assert_eq!(error.function, 2);
+    assert_eq!(error.error, Error::Inconsistent);
+}

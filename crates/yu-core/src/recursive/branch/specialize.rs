@@ -107,7 +107,7 @@ pub(super) fn link(
 
 // Independent initializers have no call operands to specialize. The
 // inferred raw masks already give the complete Boolean entries. Retain
-// the usual stop pruning and publication checks on the final image.
+// the usual stop pruning and check each final body before publication.
 pub(super) fn scalars(
     code: Vec<Vec<I>>,
     signatures: &[Profile],
@@ -115,29 +115,38 @@ pub(super) fn scalars(
 ) -> Result<Executable, super::Diagnostic> {
     let mut cuts = super::compact::Cuts::default();
     let mut stops = stops.into_iter().peekable();
-    let bodies = code
-        .into_iter()
-        .enumerate()
-        .map(|(i, code)| {
-            let lower = signatures[i].scalar().unwrap().lower;
-            let entry = || Some(Mask::Scalar(lower).entry(Vec::new()));
-            let entries = if i == 0 {
-                KINDS.map(|_| entry()).into()
-            } else {
-                Entries::Boolean(entry())
-            };
-            let mut body = Body { code, entries };
-            if stops.next_if_eq(&i).is_some() {
-                cuts.prune(&mut body);
-            }
-            std::sync::Arc::new(body)
-        })
-        .collect();
-    publish(Image {
+    debug_assert_eq!(code.len(), signatures.len());
+    let mut bodies = Vec::with_capacity(code.len());
+    for (i, code) in code.into_iter().enumerate() {
+        let lower = signatures[i].scalar().unwrap().lower;
+        let entry = || Some(Mask::Scalar(lower).entry(Vec::new()));
+        let entries = if i == 0 {
+            KINDS.map(|_| entry()).into()
+        } else {
+            Entries::Boolean(entry())
+        };
+        let mut body = Body { code, entries };
+        if stops.next_if_eq(&i).is_some() {
+            cuts.prune(&mut body);
+        }
+        // RegisterCalls.ordered_leaf. Every private body has one Bool
+        // entry and no calls by construction. Its whole reachable graph
+        // is this body, with i - 1 earlier initializers available.
+        if i > 0 && !super::image::available(&body.code, i - 1) {
+            return Err(super::Diagnostic {
+                function: i,
+                error: super::Error::Inconsistent,
+            });
+        }
+        bodies.push(std::sync::Arc::new(body));
+    }
+    let image = Image {
         bodies,
         layouts: Layouts::new(),
         initializers: signatures.len() - 1,
-    })
+    };
+    debug_assert!(image.ordered().is_ok());
+    Ok(Executable(image))
 }
 
 fn publish(image: Image) -> Result<Executable, super::Diagnostic> {
