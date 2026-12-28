@@ -1318,9 +1318,8 @@ pub(super) fn resolve(
     Some(valid)
 }
 
-// Only a supplied alternative missing the field turns an otherwise
-// unresolved numeric selector into an error. Keep the written dot site
-// so the error does not disappear when an unused function is deferred.
+// Conflicting lower bounds refute an otherwise unresolved selector.
+// Keep the written dot site even for an unused function.
 fn reject_joined_position(
     d: &Driver<'_>,
     g: &Graph,
@@ -1336,7 +1335,7 @@ fn reject_joined_position(
         if g.field_writes.contains(&dot.result) {
             continue;
         }
-        let Some(conflict) = solved.missing_joined_position(dot.value, index, &mut budget) else {
+        let Some(conflict) = solved.joined_position_conflict(dot.value, index, &mut budget) else {
             continue;
         };
         let mut issue = mismatch(&dot.node);
@@ -1347,8 +1346,15 @@ fn reject_joined_position(
                     if width == 1 { "" } else { "s" }
                 ),
                 graph::PositionConflict::NonTuple => "value without positional fields".into(),
+                graph::PositionConflict::MixedArity { shorter, longer } => {
+                    format!("tuples with {shorter} and {longer} positional fields")
+                }
             },
-            required: format!("tuple field .{index}"),
+            required: if matches!(conflict, graph::PositionConflict::MixedArity { .. }) {
+                format!("a single tuple arity for field .{index}")
+            } else {
+                format!("tuple field .{index}")
+            },
             related: None,
         }));
         schedule
@@ -1469,7 +1475,7 @@ pub(super) fn solve_body(
                 if reject_joined_position(d, g, &solved, &dots, schedule) {
                     return None;
                 }
-                if solved.missing_position(&positions) {
+                if solved.conflicting_position(&positions) {
                     return Some(false);
                 }
             }
@@ -1506,7 +1512,7 @@ pub(super) fn solve_body(
                         if reject_joined_position(d, g, &alternatives, &dots, schedule) {
                             return None;
                         }
-                        if alternatives.missing_position(&positions) {
+                        if alternatives.conflicting_position(&positions) {
                             return Some(false);
                         }
                     }

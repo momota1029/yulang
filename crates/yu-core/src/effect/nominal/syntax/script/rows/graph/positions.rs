@@ -13,6 +13,7 @@ pub(in super::super) struct Position<T, Input = T> {
 #[derive(Debug, PartialEq, Eq)]
 pub(in super::super) enum PositionConflict {
     ShortTuple(usize),
+    MixedArity { shorter: usize, longer: usize },
     NonTuple,
 }
 
@@ -121,12 +122,11 @@ impl Graph {
         false
     }
 
-    // §4.4, §4.7b. A tuple that is too short, or a scalar alongside
-    // a tuple, refutes the position demand. Inspect only the receiver's
-    // lower bounds, not other products or shapes introduced by demands.
-    // This is a negative check, not a projection of a heterogeneous
-    // tuple or a solution of an unknown tuple obligation.
-    pub(in super::super) fn missing_joined_position(
+    // §4.7b, DefaultTuple.no_project_of_length_ne. Even a field
+    // present on both alternatives requires a single tuple arity.
+    // Inspect only the receiver's supplied lower bounds. A sibling or
+    // a product created by another demand provides no width witness.
+    pub(in super::super) fn joined_position_conflict(
         &self,
         input: Id,
         index: usize,
@@ -172,15 +172,18 @@ impl Graph {
             work.extend(before.iter().map(|&i| (i, alternative)));
             work.extend(bounds.map(|&i| (i, true)));
         }
-        None
+        (shortest < longest).then_some(PositionConflict::MixedArity {
+            shorter: shortest,
+            longer: longest,
+        })
     }
 
     // Reopening a polymorphic position at a call site imposes the
     // same obligation as a written selector on the supplied value.
-    pub(in super::super) fn missing_position(&self, positions: &[Position<Id>]) -> bool {
+    pub(in super::super) fn conflicting_position(&self, positions: &[Position<Id>]) -> bool {
         let mut left = TREE_LIMIT;
         positions.iter().any(|slot| {
-            self.missing_joined_position(slot.input, slot.index, &mut left)
+            self.joined_position_conflict(slot.input, slot.index, &mut left)
                 .is_some()
         })
     }
@@ -341,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn reopened_tuple_alternatives_prove_only_missing_positions() {
+    fn reopened_tuples_must_have_a_common_arity_even_for_the_first_position() {
         let mut g = Graph::default();
         let short = tuple(&mut g, 1, true);
         let long = tuple(&mut g, 2, true);
@@ -354,14 +357,20 @@ mod tests {
         assert_eq!(g.solve(), Some(true));
         let mut budget = TREE_LIMIT;
         assert_eq!(
-            g.missing_joined_position(out, 1, &mut budget),
+            g.joined_position_conflict(out, 1, &mut budget),
             Some(PositionConflict::ShortTuple(1))
         );
         assert_eq!(
-            g.missing_joined_position(alias, 1, &mut budget),
+            g.joined_position_conflict(alias, 1, &mut budget),
             Some(PositionConflict::ShortTuple(1))
         );
-        assert_eq!(g.missing_joined_position(alias, 0, &mut budget), None);
+        assert_eq!(
+            g.joined_position_conflict(alias, 0, &mut budget),
+            Some(PositionConflict::MixedArity {
+                shorter: 1,
+                longer: 2
+            })
+        );
     }
 
     #[test]
@@ -378,11 +387,11 @@ mod tests {
         assert_eq!(g.solve(), Some(true));
         let mut budget = TREE_LIMIT;
         assert_eq!(
-            g.missing_joined_position(with_scalar, 0, &mut budget),
+            g.joined_position_conflict(with_scalar, 0, &mut budget),
             Some(PositionConflict::NonTuple)
         );
         assert_eq!(
-            g.missing_joined_position(without_scalar, 0, &mut budget),
+            g.joined_position_conflict(without_scalar, 0, &mut budget),
             None
         );
     }
@@ -409,9 +418,9 @@ mod tests {
             (list, 1),
         ] {
             let mut budget = TREE_LIMIT;
-            assert_eq!(g.missing_joined_position(id, index, &mut budget), None);
+            assert_eq!(g.joined_position_conflict(id, index, &mut budget), None);
         }
         let mut budget = 0;
-        assert_eq!(g.missing_joined_position(union, 1, &mut budget), None);
+        assert_eq!(g.joined_position_conflict(union, 1, &mut budget), None);
     }
 }

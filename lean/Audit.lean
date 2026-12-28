@@ -685,6 +685,7 @@ run_cmd do
 #print axioms Yulang.UnifiedInference.SccProjection.WeakTail.checks
 #print axioms Yulang.UnifiedInference.SccProjection.WeakTail.order
 #print axioms Yulang.UnifiedInference.SccProjection.DefaultTuple.both
+#print axioms Yulang.UnifiedInference.SccProjection.DefaultTuple.no_project_of_length_ne
 #print axioms Yulang.UnifiedInference.SccProjection.DefaultTuple.solutions
 #print axioms Yulang.UnifiedInference.SccProjection.DefaultTuple.rows
 #print axioms Yulang.UnifiedInference.SccProjection.DefaultTuple.linked

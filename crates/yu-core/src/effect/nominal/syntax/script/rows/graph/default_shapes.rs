@@ -71,10 +71,9 @@ impl Graph {
         // lower alone cannot turn the optional input into a product.
         let initial = self.pending.len();
         let reads = open.default_reads(&self.tuple_reads);
-        // A known tuple cannot implement a scalar demand such as n+1.
-        // Retain this evidence if adding the edges makes shape
-        // alignment inconclusive, even in an uncalled definition.
-        let conflict = open.defaults.iter().any(|link| open.tuple_to_scalar(link));
+        // Preserve a concrete conflict if the continuation cannot
+        // align the shapes, even in an uncalled definition.
+        let conflict = open.defaults.iter().any(|link| open.tuple_conflict(link));
         for link in &open.defaults {
             self.include_default(&open, link, &reads);
         }
@@ -93,15 +92,23 @@ impl Graph {
         result.or_else(|| conflict.then_some(false))
     }
 
-    fn tuple_to_scalar(&self, d: &Choice<Id>) -> bool {
-        !d.thunk
-            && d.missing.is_none()
-            && self.ports[d.to].upper.is_some()
-            && self
-                .products
-                .get(&d.from)
-                .is_some_and(|fields| product::tuple(fields))
-            && self.known_record_sources(d.from)
+    fn tuple_conflict(&self, d: &Choice<Id>) -> bool {
+        if d.thunk || d.missing.is_some() {
+            return false;
+        }
+        let Some(fields) = self.products.get(&d.from) else {
+            return false;
+        };
+        // A scalar demand such as n+1 or a tuple pattern of another
+        // arity cannot accept this alternative. An unconstrained input
+        // must stay open until its actual producers are known.
+        let incompatible = self.ports[d.to].upper.is_some()
+            || (self.required.contains_key(&d.to)
+                && self
+                    .products
+                    .get(&d.to)
+                    .is_some_and(|target| product::tuple(target) && fields.len() != target.len()));
+        incompatible && product::tuple(fields) && self.known_record_sources(d.from)
     }
 
     // An enclosing default can expose a demand on a nested alternative

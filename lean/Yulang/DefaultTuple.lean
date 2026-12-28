@@ -53,6 +53,14 @@ theorem both (le : α → α → Prop) (x y : List α) (j : Nat) (out : α) :
     · next eq => subst i; exact ⟨xj,yj⟩
     · exact ok i
 
+/-- §4.7b. Even a position present in both alternatives requires
+one common tuple arity. This constrains projection, not formation
+of the union or passing its value unchanged. -/
+theorem no_project_of_length_ne (le : α → α → Prop) (x y : List α)
+    (h : x.length ≠ y.length) (j : Nat) (out : α) : ¬ Project le x y j out := by
+  rintro ⟨width, _⟩
+  exact h width
+
 theorem solutions (le : α → α → Prop) (refl : ∀ a, le a a)
     (x y : List α) (j : Nat) (out : α) (rest : Prop) :
     (rest ∧ Project le x y j out) ↔

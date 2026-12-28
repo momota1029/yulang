@@ -1150,6 +1150,53 @@ fn a_mixed_element_keeps_its_common_tuple_fields_in_patterns() {
 }
 
 #[test]
+fn a_common_position_still_needs_one_arity_for_all_rows() {
+    let start = "pub f()=\n    my xs=[(3,4,5)]+[(1,2)]\n    ";
+    for select in ["xs[0].0", r"xs.map (\row -> row.0)"] {
+        // An unused function must still report the selector itself.
+        let src = format!("{start}{select}\n0");
+        let err = compile(&src).err().expect(&src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        assert_eq!(&src[err.range], ".0");
+        let shape = err.shape.unwrap();
+        assert_eq!(shape.actual, "tuples with 2 and 3 positional fields");
+        assert_eq!(shape.required, "a single tuple arity for field .0");
+    }
+    let pass = format!(
+        r"{start}xs.map (\row -> row)
+f()"
+    );
+    assert_eq!(run(&pass).0, ["[(3, 4, 5), (1, 2)]"]);
+}
+
+#[test]
+fn tuple_patterns_and_mapped_reads_check_every_forwarded_arity() {
+    for (rows, select) in [
+        (
+            "[(3,4,5)]+[(1,2)]",
+            r"case (xs.map (\v -> v)): [(x,y,z),..] -> x, _ -> 0",
+        ),
+        (
+            "[(1,2)]+[(3,4,5)]",
+            r"case (xs.fold [] (\r v -> r+[v])): [(x,y),..] -> x, _ -> 0",
+        ),
+        (
+            "[(3,4,5)]+[(1,2)]",
+            r"my $a=xs.fold [] (\r v->r+[v])
+    &a[0]=(3,4,5)
+    ($a).map (\row -> row.0)",
+        ),
+    ] {
+        let src = format!("pub f()=\n    my xs={rows}\n    {select}\n0");
+        assert_eq!(
+            compile(&src).err().expect(&src).cause,
+            Cause::InconsistentTypes,
+            "{src}"
+        );
+    }
+}
+
+#[test]
 fn binding_a_sibling_does_not_freeze_the_inner_tuple_of_an_open_list() {
     let src = "my p=[((1,true),3)]
 my before=case p: [(x,y),..] -> y+1, _ -> 0
