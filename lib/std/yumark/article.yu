@@ -191,7 +191,8 @@ our float_block japanese kind {place = "", centered = true, wide = false} (d: _ 
         my align = if centered: "centered" else: "plain"
         paragraph_group(name + " " + align + " " + place, body)
     else if japanese:
-        paragraph_group((if centered: "centered" else: "float"), body)
+        my mode = if centered: "centered" else: "float"
+        paragraph_group((if place == "H": "here "+mode else: mode), body)
     else: body
 pub figure_block = float_block false "figure"
 pub table_block = float_block false "table"

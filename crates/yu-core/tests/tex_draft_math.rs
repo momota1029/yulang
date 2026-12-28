@@ -1672,6 +1672,27 @@ $\lVert(z-\widehat R_n)^{-1}\rVert$ and $\left\lVert\widetilde R\right\rVert$.",
 }
 
 #[test]
+fn scalable_powers_keep_their_delimiters_across_both_exports() {
+    let d = draft(
+        r"\section{Test}
+\[
+O_p\!\left(n^{-1/2}h^{-d/2-1}\right)=O_p\!\left((nh^{d+2})^{-1/2}\right).
+\]
+Compare $(n^{-1/2}h^{-d/2-1})$ and $f(x^2+y^2)$.",
+    );
+    let yu = d["source"].as_str().unwrap();
+    assert!(yu.contains("fixed((n^("), "{yu}");
+    let tex = render_latex(yu);
+    assert_eq!(tex.matches(r"\left(").count(), 2, "{tex}");
+    assert!(
+        tex.contains(r"\left( n^{- 1 / 2} h^{- d / 2 - 1} \right)"),
+        "{tex}"
+    );
+    assert!(tex.contains(r"(n^{- 1 / 2} h^{- d / 2 - 1})"), "{tex}");
+    assert!(tex.contains(r"f(x^{2} + y^{2})"), "{tex}");
+}
+
+#[test]
 fn ordinary_fence_size_and_scripts_survive_article_export() {
     let tex = render_latex(
         r#"use std::mark::format::*

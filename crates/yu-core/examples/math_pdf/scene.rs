@@ -96,11 +96,20 @@ pub struct Image {
     panel: Option<usize>,
     pub x: u32,
     pub y: u32,
-    pub width: u32,
-    pub height: u32,
+    pub width: f32,
+    pub height: f32,
 }
 
 impl Image {
+    // Article figures reserve the same fractional rectangle as the
+    // renderer. Round only once, in the vertical list's own units.
+    fn millipoints(&self) -> (u32, u32) {
+        (
+            (self.width * 1000.).round() as u32,
+            (self.height * 1000.).round() as u32,
+        )
+    }
+
     pub fn origin(&self, x: f32, y: f32) -> (f32, f32) {
         if self.panel.is_some() {
             (self.x as f32, self.y as f32)
@@ -591,13 +600,18 @@ impl Scene {
                     .filter(|_| open)
                     .ok_or_else(|| fail("proof marker outside list item"))?;
                 layout.proof_item(p).map_err(fail)?;
-            } else if line == "layout description-title" {
+            } else if matches!(line, "layout description-title" | "layout runin-end") {
                 let index = paragraphs
                     .len()
                     .checked_sub(1)
                     .filter(|_| open)
-                    .ok_or_else(|| fail("term outside paragraph"))?;
-                layout.description_term(index, paragraphs[index].byte_len());
+                    .ok_or_else(|| fail("inline heading outside paragraph"))?;
+                let end = paragraphs[index].byte_len();
+                if line == "layout runin-end" {
+                    layout.runin_title(index, end);
+                } else {
+                    layout.description_term(index, end);
+                }
             } else if matches!(line, "layout runin-title" | "layout noindent-title") {
                 // An inline title follows the paragraph start. The older
                 // standalone runin and noindent controls precede it.
@@ -618,7 +632,11 @@ impl Scene {
             {
                 continue;
             } else if let Some(spec) = line.strip_prefix("layout bookmarks ") {
-                bookmarks.settings = bookmarks::Settings::read(spec).map_err(fail)?;
+                bookmarks.configure(spec).map_err(fail)?;
+            } else if let Some(spec) = line.strip_prefix("layout contents-depth ") {
+                bookmarks.contents(spec).map_err(fail)?;
+            } else if let Some(spec) = line.strip_prefix("layout bookmark ") {
+                bookmarks.standalone(paragraphs.len(), spec).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("layout heading-bookmark ") {
                 let (level, title) = bookmarks::entry(spec).map_err(fail)?;
                 bookmarks.insert(paragraphs.len(), level, title);
@@ -627,6 +645,14 @@ impl Scene {
             } else if line == "layout end-bookmark" {
                 bookmarks.end(&paragraphs).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("layout ") {
+                if let Some(class) = spec.strip_prefix("js-v1 class=") {
+                    let depth = if class.starts_with("book ") || class.starts_with("report ") {
+                        "1"
+                    } else {
+                        "2"
+                    };
+                    bookmarks.contents(depth).map_err(fail)?;
+                }
                 if let Some(value) = spec.strip_prefix("local-heading ") {
                     use yu_core::typeset::pdf::mixed::japanese::imported::heading_style;
                     let (_, level, _) = heading_style(value).map_err(fail)?;
@@ -643,6 +669,7 @@ impl Scene {
                 let mut book = paper::read(spec).map_err(fail)?;
                 if let Some(class) = &mut article {
                     class.set_size(book.settings.size);
+                    bookmarks.contents("2").map_err(fail)?;
                     book.style = PageStyle::AmsArticle;
                 } else if beamer {
                     book.style = PageStyle::Beamer;
@@ -830,10 +857,11 @@ impl Scene {
                 {
                     slide_graphics.insert(paragraphs.len(), graphic);
                 }
+                let (width, up) = image.millipoints();
                 let object = Object {
                     id: scene.nodes.len(),
-                    width: image.width * 1000,
-                    up: image.height * 1000,
+                    width,
+                    up,
                     down: 0,
                 };
                 scene.nodes.push(Node {
@@ -874,8 +902,8 @@ impl Scene {
                         panel: Some(panel.id),
                         x: panel.x,
                         y: panel.y,
-                        width: panel.width,
-                        height: panel.height,
+                        width: panel.width as f32,
+                        height: panel.height as f32,
                     }))
                 };
                 // The panel reserves the entire rectangle, including any
@@ -1515,8 +1543,10 @@ impl Scene {
                 p.slide_format_on(spec, fonts, first, (sheet.width, sheet.height))?;
                 if let Some(graphic) = slide_graphics.remove(&index) {
                     p.fit_slide_graphic(|id, area| {
-                        let image = graphic.fit(area)?;
-                        let size = (image.width, image.height);
+                        let mut image = graphic.fit(area)?;
+                        image.width = image.width.round();
+                        image.height = image.height.round();
+                        let size = (image.width as u32, image.height as u32);
                         scene.nodes[id].item = Item::Image(Box::new(image));
                         Ok(size)
                     })?;
@@ -1547,7 +1577,7 @@ impl Scene {
             .as_ref()
             .and_then(|book| book.composition.as_ref())
         {
-            js.style_notes(&mut notes);
+            js.style_notes(&mut notes, fonts);
         }
         paragraphs.extend(notes);
         if fonts.extra {
@@ -1725,7 +1755,7 @@ impl Scene {
                 ),
                 Item::Image(ref image) => {
                     let up = if image.panel.is_none() {
-                        image.height * 1000
+                        image.millipoints().1
                     } else {
                         0
                     };

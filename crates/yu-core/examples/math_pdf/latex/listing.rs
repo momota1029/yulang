@@ -150,6 +150,19 @@ pub(super) fn environment(part: &Span<'_>, caption: Option<Caption>) -> Tex {
     {
         options.push(format!("tabsize={stop}"));
     }
+    if let Some((prefix, limit)) = part
+        .name
+        .split_ascii_whitespace()
+        .filter_map(|s| s.strip_prefix("emptylines="))
+        .filter_map(|s| {
+            let (prefix, digits) = s.strip_prefix('*').map_or(("", s), |rest| ("*", rest));
+            let limit = digits.parse::<u16>().ok()?;
+            (limit <= 4096).then_some((prefix, limit))
+        })
+        .next_back()
+    {
+        options.push(format!("emptylines={prefix}{limit}"));
+    }
     use yu_core::typeset::pdf::mixed::callout::ListingFrame;
     if let Some(frame) = part
         .name
@@ -258,6 +271,24 @@ mod tests {
         assert!(tex.contains(r"\ref{sample}"));
         assert!(!tex.contains(r"\input{abc}"));
         assert!(!tex.contains(r"\begin{lstlisting}"));
+    }
+
+    #[test]
+    fn empty_line_limits_are_options_and_the_program_keeps_its_blank_lines() {
+        let input = |value: &str| {
+            export(&format!(
+                "code-block 1 listing\nlisting C emptylines={value} first=9\n|a();\n|\n|\n|b();\n"
+            ))
+            .unwrap()
+        };
+        for value in ["0", "*1"] {
+            let tex = input(value);
+            assert!(tex.contains(&format!("emptylines={value},")), "{tex}");
+            assert!(tex.contains("a();\n\n\nb();"));
+        }
+        for value in ["**1", "9999", "0,escapechar="] {
+            assert!(!input(value).contains("emptylines="));
+        }
     }
 
     #[test]

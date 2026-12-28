@@ -200,7 +200,7 @@ struct OutlineLinks {
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Paragraph {
-    bookmark: Option<Box<bookmarks::Bookmark>>,
+    bookmarks: Vec<bookmarks::Bookmark>,
     outline_links: Option<OutlineLinks>,
     callouts: Vec<callout::Layer>,
     multicol: Option<multicol::Column>,

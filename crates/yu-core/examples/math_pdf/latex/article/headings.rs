@@ -10,6 +10,7 @@ use yu_core::typeset::pdf::mixed::japanese::imported::{HeadingStyle, heading_sty
 pub(in super::super) struct Headings {
     styles: BTreeMap<String, HeadingStyle>,
     pub(in super::super) settings: Option<Settings>,
+    pub(in super::super) resets_counters: bool,
     targets: usize,
 }
 
@@ -61,6 +62,11 @@ impl Headings {
     }
 
     pub(in super::super) fn declare(&self, out: &mut String) {
+        // Repeated section numbers are intentional in excerpts. Give the
+        // two occurrences distinct destinations, even with identical text.
+        if self.resets_counters {
+            out.push_str("\\hypersetup{hypertexnames=false}\n");
+        }
         if let Some(s) = self.settings {
             let mut opts = vec![
                 format!("bookmarksnumbered={}", s.numbered),

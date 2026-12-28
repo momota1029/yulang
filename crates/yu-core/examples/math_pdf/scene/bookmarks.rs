@@ -15,7 +15,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             numbered: false,
-            depth: 8,
+            depth: 3,
             open: -1,
         }
     }
@@ -52,6 +52,14 @@ impl Settings {
 pub(crate) fn entry(spec: &str) -> Result<(i8, &str), &'static str> {
     let (rank, text) = spec.split_once(' ').unwrap_or((spec, ""));
     Ok((level(rank)?, text))
+}
+
+pub(crate) fn standalone(spec: &str) -> Result<(i8, &str), &'static str> {
+    let (level, title) = entry(spec)?;
+    if title.trim().is_empty() {
+        return Err("missing bookmark title");
+    }
+    Ok((level, title))
 }
 
 #[derive(Default)]
@@ -98,12 +106,33 @@ impl Mark {
 
 #[derive(Default)]
 pub(super) struct Bookmarks {
-    pub settings: Settings,
+    settings: Settings,
+    explicit_depth: bool,
+    standalone: Vec<(usize, i8, String)>,
     items: BTreeMap<usize, Mark>,
-    run: Option<(usize, usize)>,
+    run: Option<(usize, Option<usize>)>,
 }
 
 impl Bookmarks {
+    pub fn configure(&mut self, spec: &str) -> Result<(), &'static str> {
+        self.settings = Settings::read(spec)?;
+        self.explicit_depth = true;
+        Ok(())
+    }
+
+    pub fn contents(&mut self, depth: &str) -> Result<(), &'static str> {
+        if !self.explicit_depth {
+            self.settings.depth = level(depth)?;
+        }
+        Ok(())
+    }
+
+    pub fn standalone(&mut self, index: usize, spec: &str) -> Result<(), &'static str> {
+        let (level, title) = standalone(spec)?;
+        self.standalone.push((index, level, title.into()));
+        Ok(())
+    }
+
     pub fn heading(&mut self, index: usize, spec: &str) -> Result<(), &'static str> {
         let (level, number) = entry(spec)?;
         if level <= self.settings.depth {
@@ -129,13 +158,21 @@ impl Bookmarks {
     }
 
     pub fn start(&mut self, parts: &[Paragraph], spec: &str) -> Result<(), &'static str> {
-        let (level, title) = entry(spec)?;
+        let auto = spec.strip_prefix("auto ");
+        let (level, title) = entry(auto.unwrap_or(spec))?;
         let last = parts.last().ok_or("bookmark outside paragraph")?;
         let i = parts.len() - 1;
-        if self.run.replace((i, last.byte_len())).is_some() {
+        let include = auto.is_none() || level <= self.settings.depth;
+        if self
+            .run
+            .replace((i, include.then(|| last.byte_len())))
+            .is_some()
+        {
             return Err("nested inline bookmark");
         }
-        self.insert(i, level, title);
+        if include {
+            self.insert(i, level, title);
+        }
         Ok(())
     }
 
@@ -145,8 +182,10 @@ impl Bookmarks {
             .take()
             .filter(|(i, _)| i + 1 == parts.len())
             .ok_or("unmatched inline bookmark")?;
-        let mark = self.items.get_mut(&i).ok_or("missing inline bookmark")?;
-        mark.range = Some(start..parts[i].byte_len());
+        if let Some(start) = start {
+            let mark = self.items.get_mut(&i).ok_or("missing inline bookmark")?;
+            mark.range = Some(start..parts[i].byte_len());
+        }
         Ok(())
     }
 
@@ -173,15 +212,23 @@ impl Bookmarks {
         if self.run.is_some() {
             return Err("unclosed inline bookmark");
         }
+        // A standalone entry has no printed height. Point it at the next
+        // paragraph (or the last one at EOF), before that heading's own entry.
+        let opened = |level| self.settings.open >= 0 && level <= self.settings.open;
+        let mut extra = self.standalone.into_iter().peekable();
+        while let Some((i, level, title)) = extra.next_if(|(at, ..)| *at < parts.len()) {
+            parts[i].add_bookmark(level, Some(title), opened(level));
+        }
         for (i, mark) in self.items {
             let p = parts.get_mut(i).ok_or("missing bookmarked paragraph")?;
             let level = mark.level;
             let title = mark.title(p.plain_text(), self.settings.numbered)?;
-            p.bookmark(
-                level,
-                Some(title),
-                self.settings.open >= 0 && level <= self.settings.open,
-            );
+            p.add_bookmark(level, Some(title), opened(level));
+        }
+        if let Some(p) = parts.last_mut() {
+            for (_, level, title) in extra {
+                p.add_bookmark(level, Some(title), opened(level));
+            }
         }
         Ok(())
     }

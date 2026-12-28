@@ -97,6 +97,12 @@ pub sans_serif(d: _ -> [typography] phrase) =
 pub textcolor(r:int,g:int,b:int,d: _ -> [typography] _) = color(fragment d,rgb {red:r, green:g, blue:b})
 pub literal(s: str) = (paper {site:"",}).render_inline s
 pub chars = literal
+// An explicit break stays in the same paragraph, including in the LaTeX
+// projection. Physical source wrapping remains independent of this marker.
+pub newline() =
+    if editor_latex:
+        phrase {items:[span {font:current(),kind:"line-break",content:"",target:cite "" ""}],}
+    else: literal "\n"
 // Carry destinations on the actual text and formula spans. Line breaking,
 // typography and editing positions stay the same when a link is added.
 my linked(family:str,address:str,p:span) =
@@ -147,34 +153,50 @@ my code_columns(line: str, stop: int) =
             &pieces = $pieces+[builtin::str_repeat " " pad,part]
             &width = builtin::str_len part
         builtin::str_join $pieces ""
+// listings retains the last N blanks before the next line of code.
+// A starred limit counts even the hidden lines. The fence stays intact.
+my visible_rows(lines: list str, count, limit) =
+    my $indexes: list int = []
+    my $empty = 0
+    for i in 0..<count:
+        if lines[i].trim == "":
+            if $empty < limit: &empty = $empty+1
+        else:
+            for row in (i-$empty)..<(i+1):
+                &indexes = $indexes+[row]
+            &empty = 0
+    $indexes
+
 // Fences are inert text, including embedded dollars and control words.
 // The optional first= number is the line number in the original listing.
-my code_lines(listing: bool, first: int, stop: int, number_size: int, margins: str, source: str) =
+my code_lines(listing: bool, first: int, stop: int, number_size: int, margins: str, blanks: (int,bool), source: str) =
     my lines = builtin::str_split source "\n"
-    my last_line = builtin::length lines
-    my last_number = first+last_line-(if (builtin::str_ends_with source "\n"): 2 else: 1)
+    my (limit,preserve) = blanks
+    my total = (builtin::length lines) - (if source == "" or builtin::str_ends_with source "\n": 1 else: 0)
+    my indexes = if limit < 0: [] else: visible_rows lines total limit
+    my count = if limit < 0: total else: builtin::length indexes
+    my last_number = if preserve and count > 0: first+indexes[count-1] else: first+count-1
     my digits = builtin::str_len last_number.show
-    my $row = 0
     my $items: list span = []
-    for line in lines:
-        my label = if first > 0: (first+$row).show else: ""
-        &row = $row+1
-        if not ($row == last_line and line == ""):
-            my printed = if line == "": " " else: code_columns line stop
-            if listing:
-                my tag = if $row == 1: "listing-line first" else: "listing-line"
-                my start = span {font:current(),kind:"paragraph",content:"",target:cite "layout" (tag+margins)}
-                &items = $items+[start]
-                if first > 0:
-                    my $number = label
-                    for _ in (builtin::str_len label)..<digits:
-                        &number = " "+$number
-                    &items = $items+(code(size=number_size,$number)).items+(glue(1000)).items
-                &items = $items+(code(size=8,printed)).items
-            else:
-                my plain = if first > 0: label+"   "+printed else: printed
-                my runs = (paper {site:"",}).render_block(code(size=8,plain))
-                &items = $items+runs.items
+    for index in 0..<count:
+        my row = if limit < 0: index else: indexes[index]
+        my line = lines[row]
+        my label = if first > 0: (first+(if preserve: row else: index)).show else: ""
+        my printed = if line == "": " " else: code_columns line stop
+        if listing:
+            my tag = if index == 0: "listing-line first" else: "listing-line"
+            my start = span {font:current(),kind:"paragraph",content:"",target:cite "layout" (tag+margins)}
+            &items = $items+[start]
+            if first > 0:
+                my $number = label
+                for _ in (builtin::str_len label)..<digits:
+                    &number = " "+$number
+                &items = $items+(code(size=number_size,$number)).items+(glue(1000)).items
+            &items = $items+(code(size=8,printed)).items
+        else:
+            my plain = if first > 0: label+"   "+printed else: printed
+            my runs = (paper {site:"",}).render_block(code(size=8,plain))
+            &items = $items+runs.items
     rows {items:$items,}
 pub fit(n: int, d: _ -> [typography] rows) = size n d
 // Permit a line break between adjacent words or inline code fragments
@@ -209,7 +231,20 @@ pub page_ref name = page_slot "8888" name
 pub anchor({number = ""}, key: str) = phrase {items:[span {font:standard,kind:"caption",content:number,target:cite "texpoint" ("point-" + key)}],}
 pub anchor_ref(key: str) = phrase {items:[span {font:current(),kind:"auto-ref",content:"point-"+key,target:cite "texpoint" ""}],}
 pub anchor_page(key: str) = page_slot "8" ("point-" + key)
+// Explicit counter changes for excerpts and revision copies. The next
+// numbered division still steps its counter and resets the child levels.
+my counter_change action name (value: int) =
+    my division = name == "part" or name == "chapter" or name == "section" or name == "subsection" or name == "subsubsection"
+    if not (division or name == "equation" or name == "figure" or name == "table"): builtin::abort "unknown document counter"
+    if value < (-999999) or value > 999999: builtin::abort "document counter is out of range"
+    rows {items:[span {font:standard,kind:"statement-end",content:value.show,target:cite action name}],}
+pub set_counter(name: str, value: int) = counter_change "set-counter" name value
+pub add_counter(name: str, value: int) = counter_change "add-counter" name value
+
 // PDF navigation is independent of the printed table of contents.
+pub bookmark({level=0}, title: str) =
+    my entry = "bookmark "+level.show+" "+title
+    rows {items:[span {font:standard,kind:"statement-end",content:"",target:cite_at "layout" entry 0}],}
 pub bookmarks({numbered=false,depth=8,open = -1}) =
     my numbers = if numbered: "numbered " else: "plain "
     my settings = "bookmarks "+numbers+depth.show+" "+open.show
@@ -345,7 +380,7 @@ pub listing_caption {small=false} name {ref = ""} (d: _ -> [typography] rows) =
                 my head = span {font:p.font,kind:"heading",content:name+" ",target}
                 my style = if small: "listing-title small" else: "listing-title"
                 my line = span {font:p.font,kind:"paragraph",content:"",target:cite "layout" style}
-                my gap = if small: glue(925) else: literal ": "
+                my gap = if small: glue(900) else: literal ": "
                 my title = rows {items:[line,head]+gap.items+rest+[edge "whole",edge "keep"],}
                 if small: with_size(title,9) else: title
         _ -> body
@@ -365,19 +400,25 @@ pub code_block(info: str, raw: str) =
         my $stop = if listing and prefix == "": 8 else: 4
         my $margins = ""
         my $number_size = 8
+        my $blanks = (-1,false)
         for field in info.split " ":
             if field == "numbers=tiny": &number_size = 6
             my (_,key,value) = builtin::str_partition field "="
             if key == "frame" and value == any ["single","lines","topline","bottomline","tlr","blr","lr","tb","t","b","l","r","tl","tr","bl","br","tbl","tbr","tblr","none"]:
                 &frame = value
             if key == "indent" or key == "sep": &margins = $margins+" "+field
+            if key == "emptylines" and listing and prefix == "":
+                my (star,head,tail) = builtin::str_partition value "*"
+                my raw = if star and head == "": tail else: value
+                my (ok,n) = builtin::str_decimal raw
+                if ok and not (n < 0) and n < 4097: &blanks = (n,star)
             if key == "first" or key == "shade" or key == "tabsize":
                 my (ok,n) = builtin::str_decimal value
                 if ok and n > 0:
                     if key == "first" and n < 10000001: &first = n
                     if key == "shade" and n < 101: &shade = n
                     if key == "tabsize" and n < 33: &stop = n
-        my body = code_lines (listing and prefix == "") $first $stop $number_size $margins source
+        my body = code_lines (listing and prefix == "") $first $stop $number_size $margins $blanks source
         if ($frame == "none" and $shade == 0) or builtin::length body.items == 0: body
         else:
             my gray = 255-builtin::int_div(255*$shade+50,100)

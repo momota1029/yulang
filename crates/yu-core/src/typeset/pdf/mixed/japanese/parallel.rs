@@ -13,6 +13,8 @@ pub(super) struct Pane {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Pair {
     first: usize,
+    pub outer_skip: f32,
+    pub outer_size: u8,
     middle: Option<usize>,
     bounds: Pane,
     left: f32,
@@ -92,6 +94,8 @@ impl Pair {
         }
         Ok(Self {
             first,
+            outer_skip: 0.,
+            outer_size: 0,
             middle: None,
             bounds,
             left,
@@ -205,6 +209,43 @@ fn fit_skips(part: &mut [Row], ps: &[Paragraph], available: u64) {
     }
 }
 impl PageStyle {
+    // chain() joins adjacent baselines, so it cannot see the glue
+    // outside the first and last lines. Include that glue in the box
+    // itself, even when it is the very first thing on a sheet.
+    fn pane_metrics(&self, rows: &[Row], ps: &[Paragraph]) -> (u64, u64) {
+        let (mut up, mut down) = metrics(rows);
+        let top = &rows[0];
+        let first = &ps[top.paragraph];
+        let style = &first.composition;
+        if top.table.as_ref().is_none_or(|t| t.parallel.is_none()) {
+            if style.listing_title.is_some() {
+                up += mp(9. * super::PT);
+            } else if style.listing_line == Some(true) {
+                up += mp(style.parskip);
+                if super::super::callout::listing_rules(first).0 {
+                    // lst@frameInit backs up one pitch minus the height
+                    // of the rule, then adds lineskip and the rule box.
+                    let pitch = first.line_pitch.map_or(0, |n| u64::from(n.get()));
+                    let margin = mp(3.4 * super::PT);
+                    if pitch > margin {
+                        up = (up + 2 * margin + mp(self.line_skip())).saturating_sub(pitch);
+                    } else {
+                        up += margin;
+                    }
+                }
+            }
+        }
+        let bottom = rows.last().unwrap();
+        let last = &ps[bottom.paragraph];
+        if bottom.table.as_ref().is_none_or(|t| t.parallel.is_none())
+            && last.composition.listing_line.is_some()
+        {
+            let rule = super::super::callout::listing_rules(last).1;
+            down += mp((if rule { 9.4 } else { 6. }) * super::PT);
+        }
+        (up, down)
+    }
+
     pub(super) fn pairs(
         &self,
         rows: &mut [Row],
@@ -240,19 +281,11 @@ impl PageStyle {
                         continue;
                     }
                 }
-                let (mut la, ld) = metrics(left);
-                if pair.right == 0. {
-                    // A box starting with a listing retains its top skip.
-                    // No prior baseline is present for chain() to join it to.
-                    let style = &ps[left[0].paragraph].composition;
-                    if style.listing_title.is_some() {
-                        la += mp(9. * super::PT);
-                    }
-                }
+                let (la, ld) = self.pane_metrics(left, ps);
                 let (ra, rd) = if right.is_empty() {
                     (la, ld)
                 } else {
-                    metrics(right)
+                    self.pane_metrics(right, ps)
                 };
                 let (delta_l, delta_r) = match pair.align {
                     't' => (0i64, 0i64),

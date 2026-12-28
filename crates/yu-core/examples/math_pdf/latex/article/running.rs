@@ -100,7 +100,17 @@ pub(super) fn headers(
                 _ if lecture => r"\gtfamily ",
                 _ => "",
             };
-            writeln!(out, r"\{name}{{\small {style}{item}}}").unwrap();
+            let normal = match key {
+                "left_head" => fields.get("left_normal"),
+                "right_head" => fields.get("right_normal"),
+                _ => None,
+            };
+            let size = if normal == Some(&"true") {
+                ""
+            } else {
+                r"\small "
+            };
+            writeln!(out, r"\{name}{{{size}{style}{item}}}").unwrap();
         }
     }
     match fields.get("folio").copied() {
@@ -127,6 +137,12 @@ fn class_headers_match_the_magnification_without_loading_geometry() {
     let mut head = String::new();
     headers(&mut head, &fields, 17.45, Some(1.095)).unwrap();
     assert!(head.contains(r"\fancyhead[R]{\small 右}"));
+    fields.insert("right_normal", "true");
+    fields.insert("left_head", "左");
+    let mut mixed = String::new();
+    headers(&mut mixed, &fields, 17.45, Some(1.095)).unwrap();
+    assert!(mixed.contains(r"\fancyhead[R]{右}"));
+    assert!(mixed.contains(r"\fancyhead[L]{\small 左}"));
     assert!(!head.contains("geometry") && !head.contains("headrulewidth"));
     fields.insert("head_rule", "0.65454545");
     head.clear();

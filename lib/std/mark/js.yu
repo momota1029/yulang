@@ -137,7 +137,9 @@ my japanese family engine {
     margin = -1.0, horizontal = margin, vertical = margin,
     left = horizontal, right = horizontal, top = vertical, bottom = vertical,
     parskip = 0.0, parindent = -1.0, stretch = 1.0, emergency_stretch = -1.0,
+    captions = "class",
     left_head = "", right_head = "", left_foot = "", foot_links = "", head_rule = 0.0,
+    head_size = "small", left_head_size = head_size, right_head_size = head_size,
     running = if right_head == "": left_head else if left_head == "": "" else: left_head+"　　　"+right_head,
     folio = "center",
     english = false, cover = not (family == "article"), twoside = family == "book",
@@ -155,6 +157,8 @@ my japanese family engine {
     display_spacing = (-1.0,0.0,0.0),
     display_above = -1.0, display_below = -1.0, short_above = 0.0, short_below = -1.0
 } manuscript =
+    if not (captions == "class" or captions == "colon"):
+        builtin::abort "captions must be class or colon"
     my magnification = if magnify: scale else: 1.0
     my pt = point*magnification
     my em = 10.0*scale*point
@@ -211,8 +215,11 @@ my japanese family engine {
     else if equations == "chapter": ""
     else if equations == "section": " equations=section"
     else: builtin::abort "book and report equations must be chapter or section"
-    my head_l = if left_head == "": "" else: " left_head="+left_head
-    my head_r = if right_head == "": "" else: " right_head="+right_head
+    my header_label side text size =
+        if text == "": ""
+        else: " "+side+"_head="+text+(if size == "normal": " "+side+"_normal=true" else: "")
+    my head_l = header_label("left",left_head,left_head_size)
+    my head_r = header_label("right",right_head,right_head_size)
     my foot_l = if left_foot == "": "" else: " left_foot="+left_foot
     my links = if foot_links == "": "" else: " links="+foot_links
     my palette key value = if value == "": "" else: " "+key+"="+value
@@ -273,7 +280,11 @@ my japanese family engine {
         my thm_gap = nearest((1000.0 * nearest(5000.0*pt))/one)
         my proof_gap = if engine == "xe": thm_gap else: nearest((1000.0 * nearest(500.0*zw))/one)
         my content = body.items.map: \p ->
-            if p.target.family == "layout" and p.target.name == "reference-heading":
+            if captions == "colon" and p.target.family == "layout" and p.target.name == "caption":
+                structural (if editor_latex: "colon-caption" else: "plain-caption") p
+            else if captions == "colon" and p.target.family == "layout" and p.target.name == "caption-gap" and not editor_latex:
+                span {font:p.font,kind:"text",content:": ",target:cite "" ""}
+            else if p.target.family == "layout" and p.target.name == "reference-heading":
                 structural (if family == "article": "section-star" else: "chapter-star") p
             else if p.kind == "reference-title":
                 my kind = if family == "article": "section" else: "listed-section"
@@ -700,8 +711,10 @@ my runin_title name {numbered = true, toc_title = "", bookmark = -1, bookmark_ti
         my part font kind = span {font,kind,content:"",target:cite "" ""}
         my mark = if top: [part face "runin-mark"] else: []
         my marked = not (bookmark == (-1) and bookmark_title == "")
-        my begin = if marked: [cue ("inline-bookmark "+bookmark_spec bookmark bookmark_title)] else: []
-        my end = if marked: [cue "end-bookmark"] else: []
+        my begin = if marked: [cue ("inline-bookmark "+bookmark_spec bookmark bookmark_title)]
+        else if numbered: [cue ("inline-bookmark auto "+bookmark_spec (if top: 4 else: 5) toc_title)]
+        else: []
+        my end = if marked or numbered: [cue "end-bookmark"] else: []
         phrase {items:[start]+mark+begin+title.items+end+[part (current()) "runin-gap"],}
 pub paragraph_title = runin_title "paragraph"
 pub subparagraph_title = runin_title "subparagraph"
@@ -886,7 +899,9 @@ my caption_for kind {ref = "", chapter = false, english = false, numbered = true
     else:
         my body = figure_caption family name ref d
         case body.items:
-            [p,h,..rest] -> rows {items:[p,h]+glue(900).items+rest,}
+            [p,h,..rest] ->
+                my gap = structural "caption-gap" (glue(900).items[0])
+                rows {items:[p,h,gap]+rest,}
             _ -> body
 pub figcaption = caption_for "figure"
 pub tablecaption = caption_for "table"

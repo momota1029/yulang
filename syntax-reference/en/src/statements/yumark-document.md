@@ -324,6 +324,15 @@ The limit follows changes to the paper size and margins. A positive
 `height_percent` takes precedence over `height`. HTML uses the viewport height.
 Figures retain their aspect ratio. Use `\figcaption(ref="chart"){Figure description}`
 to add a caption.
+With Japanese classes, `ltjsarticle(captions="colon", manuscript::get())`
+uses the body size and a colon after the figure or table number. The
+default `captions="class"` uses smaller text and a full-width gap.
+Use `\figcaption(numbered=false){Description}` to omit the number.
+
+Japanese classes accept `left_head` and `right_head` for running headers.
+Use `head_size="normal"` for body-sized text on both sides. The default
+is `"small"`. To change one side, set `left_head_size` or `right_head_size`
+to either value.
 
 With `std::mark::print`, `\small[Note]` follows the document's base size.
 Use `\fontsize(8.5)[Note]` for an explicit size in TeX points.
@@ -380,6 +389,27 @@ before the manuscript and use `\topichead(level=2, ref="topic:a")[Scope]`.
 The two skips are in ex. The requested space is in lines. TeX export
 defines the shared heading style once.
 
+Put `\bookmark("Reading guide")` just before the destination to add a PDF
+outline entry without a printed heading. Set the level with
+`\bookmark(level=2, "Implementation notes")`. Entries at one paragraph
+keep their source order. In Japanese classes, numbered `\paragraph_title`
+and `\subparagraph_title` headings follow the outline depth at levels 4 and 5.
+The first sentence still starts beside a run-in title when a label or
+body font declaration separates the two in the source.
+
+To continue the numbering of an excerpt, put `\set_counter("section", 3)`
+before the next `#` heading. That section starts at 4.
+`\add_counter("section", -1)` decrements the current value. Supported
+counters are `part`, `chapter`, `section`, `subsection`, `subsubsection`,
+`equation`, `figure`, and `table`. Stepping a parent heading resets its
+subordinate levels.
+For example, after `\set_counter("figure", 25)` the next figure is 26.
+Specify `chapter=true` on the caption for chapter-local numbering.
+
+Use `First line\newline()Second line` to force a break within a paragraph.
+TeX export writes `\newline` for this marker. You can still wrap long
+source lines independently.
+
 Declare `my codecaption = listing_caption("Listing")` before the manuscript
 to attach a caption to a fenced listing. Only captioned programs advance
 the counter referenced by `\number_ref:price;`. Set the first line number
@@ -390,6 +420,10 @@ Use `frame=single` for all four sides. For a program in two parts, use
 `frame=tlr` on the first part and `frame=blr` on the second to omit the
 horizontal rule between them. When nesting a fence, indent the code along
 with the fence. Program spaces and tabs start inside that indentation.
+To hide blank lines in print, add `emptylines=0` to the fence. Use
+`emptylines=1` to show at most one consecutive blank line. With
+`emptylines=*1` hidden lines still count toward the original line numbers.
+The editable program and its TeX export retain all the blank lines.
 
 ````text
 \codecaption(ref="price"):

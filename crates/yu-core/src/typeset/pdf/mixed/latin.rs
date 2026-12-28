@@ -168,7 +168,7 @@ pub(super) fn advances(
     let marker = p
         .slide_format
         .filter(|f| f.symbol && p.text[run.start..].starts_with('▶'));
-    if face.is_none() && marker.is_none() {
+    if face.is_none() && marker.is_none() && p.marks.is_none() {
         return Ok(());
     }
     let origin = g.position(first);
@@ -179,7 +179,9 @@ pub(super) fn advances(
         let adjacent = i + 1 < g.items.len() && g.items[i + 1].text_range == range
             || i > first && g.items[i - 1].text_range == range;
         let mut advance = f64::from(g.items[i].x_advance);
-        if let Some(style) = marker
+        if let Some(width) = p.marks.as_ref().and_then(|m| m.advance(&range, run.size?)) {
+            advance = width;
+        } else if let Some(style) = marker
             && text == "▶"
             && p.text[..range.start].trim().is_empty()
         {

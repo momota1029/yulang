@@ -205,10 +205,9 @@ impl Page for Sheets<'_> {
                 }
                 Mark::Image(img) => {
                     let (ox, oy) = img.origin(x, y);
-                    let [x, y, w, h] = img.viewport.map_or(
-                        [ox.round(), oy.round(), img.width as f32, img.height as f32],
-                        |v| v.rect,
-                    );
+                    let [x, y, w, h] = img
+                        .viewport
+                        .map_or([ox, oy, img.width, img.height], |v| v.rect);
                     self.items.push(Item::Image(Box::new(Raster(
                         -4,
                         x,

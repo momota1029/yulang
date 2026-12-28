@@ -152,8 +152,12 @@ fn ordinary_accent(n: Element<'_>) -> bool {
         })
 }
 
-fn needs_height(n: Element<'_>) -> bool {
-    n.descendants()
+fn needs_height(items: &[Element<'_>]) -> bool {
+    let mut powers = 0;
+    let mut compound = false;
+    items
+        .iter()
+        .flat_map(|n| n.descendants())
         .filter(Element::is_element)
         .filter(|part| {
             !ordinary_accent(*part)
@@ -165,6 +169,20 @@ fn needs_height(n: Element<'_>) -> bool {
         .any(|part| match part.tag_name().name() {
             "mtable" | "mroot" | "msqrt" | "mfrac" | "munder" | "mover" | "munderover"
             | "menclose" => true,
+            // The TeX importer already wraps ordinary marks in fixed()
+            // around iterated powers and products with compound powers.
+            // Their unmarked counterparts must retain the scalable pair.
+            // A single f(x^2) or a sum of squares stays a short call.
+            "msup" | "msubsup" => {
+                powers += 1;
+                compound |= part.last_element_child().is_some_and(|n| {
+                    n.has_tag_name("msup")
+                        || n.has_tag_name("msubsup")
+                        || n.has_tag_name("mrow")
+                            && n.children().filter(Element::is_element).nth(1).is_some()
+                });
+                compound && powers > 1
+            }
             "mo" => {
                 part.has_attribute("minsize")
                     || part.attribute("stretchy") == Some("true")
@@ -228,8 +246,8 @@ pub(super) fn plain_fences(base: Element<'_>) -> bool {
     let items = children(base);
     match items.as_slice() {
         [child] => plain_fences(*child),
-        [left, .., right] => {
-            delimiters(*left, *right).is_some() && (fixed(*left, *right) || !needs_height(base))
+        [left, middle @ .., right] => {
+            delimiters(*left, *right).is_some() && (fixed(*left, *right) || !needs_height(middle))
         }
         _ => false,
     }
@@ -324,7 +342,7 @@ fn fenced(items: &[Element<'_>]) -> Tex {
     if [*left, *right]
         .into_iter()
         .any(|n| n.attribute("stretchy") == Some("true"))
-        || !fixed(*left, *right) && middle.iter().copied().any(needs_height)
+        || !fixed(*left, *right) && needs_height(middle)
     {
         return Ok(format!("\\left{l} {body} \\right{r}"));
     }

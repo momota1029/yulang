@@ -510,7 +510,11 @@ impl PageStyle {
                 || !self.right_head.is_empty()
                 || !self.left_foot.is_empty())
         {
-            let depth = if self.xe > 0 {
+            // fancyhdr uses the deepest strut in this row. One side
+            // can be \small while the other keeps the class body size.
+            let depth = if self.left_normal || self.right_normal {
+                0.30 * self.leading
+            } else if self.xe > 0 {
                 0.30 * self.small_pitch()
             } else {
                 0.39 * self.em
@@ -527,14 +531,30 @@ impl PageStyle {
                     self.ink,
                 )?;
             }
-            let a = self.label(&self.left_head, small, shapers)?;
+            let head = |normal| {
+                if normal {
+                    Face {
+                        color: self.ink,
+                        ..title
+                    }
+                } else if !self.custom && self.xe == 0 {
+                    Face {
+                        japanese: 0,
+                        latin: if self.extra { 13 } else { 2 },
+                        ..small
+                    }
+                } else {
+                    small
+                }
+            };
+            let a = self.label(&self.left_head, head(self.left_normal), shapers)?;
             let b = self.label(
                 if self.right_head.is_empty() {
                     &marks.mark
                 } else {
                     &self.right_head
                 },
-                small,
+                head(self.right_normal),
                 shapers,
             )?;
             if y > small.em {

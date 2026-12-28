@@ -23,6 +23,7 @@ enum Kind {
     Dash,
     Half,
     Latin,
+    NoteMark,
     Space,
     Object,
     Other,
@@ -35,7 +36,7 @@ pub(super) fn xspace(c: char, before: bool) -> bool {
     match c {
         '(' | '[' | '`' => before,
         ')' | ']' | '\'' | ',' | '.' | ':' | ';' => !before,
-        '+' | '%' => true,
+        '+' | '%' | '§' => true,
         _ => western(c),
     }
 }
@@ -192,7 +193,7 @@ fn boundary(
         stretch: 0.,
     };
     Some(match (left, right) {
-        (Latin | Object, Open) => jfm(0.5),
+        (Latin | Object, Open) if !lua => jfm(0.5),
         (Latin | Object, Mid) | (Mid, Latin | Object) => jfm(0.25),
         (_, Open) if after_skip && !lua => jfm(0.5),
         (_, Mid) if after_skip && !lua => jfm(0.25),
@@ -591,12 +592,18 @@ pub(in super::super) fn layout(
         let class = match run.content {
             Content::Text => {
                 let text = &p.text[item.text_range.clone()];
-                let k = if xe_slide && matches!(text, "：" | "；" | "！" | "？") {
+                let k = if p
+                    .marks
+                    .as_ref()
+                    .is_some_and(|m| m.japanese(item.text_range.start).is_some())
+                {
+                    NoteMark
+                } else if xe_slide && matches!(text, "：" | "；" | "！" | "？") {
                     // xeCJK quanjiao keeps the left bearing and only
                     // releases positive excess on the right. A centred
                     // colon thus cannot help fit one more glyph.
                     Close
-                } else if p.composition.xe && text == "§"
+                } else if (p.composition.xe || p.composition.lua_skip.is_some()) && text == "§"
                     || article && run.face >= 2 && super::super::latin::is_mark(text)
                 {
                     Latin
@@ -850,20 +857,36 @@ pub(in super::super) fn layout(
                 boundary
             } else if luaja {
                 right.luatexja(left, zw, 72. / 72.27 / f64::from(scale))
-            } else if let Some(body) = p.composition.lua_skip
-                && left.japanese()
-                && right.japanese()
-            {
+            } else if let Some(body) = p.composition.lua_skip {
                 let mut glue = right.before(left, zw, quad);
                 let body = f64::from(body / scale);
-                // ltjsclasses splits stretch before a full stop and
-                // shrink after it. The glyph itself is half a square.
-                if left == Dot && matches!(right, Ja | Open | Dash | Half) {
-                    glue.shrink = zw * 0.5;
-                    glue.stretch = body * 0.1;
-                } else if glue.width == 0. && (run.points.is_some() || right == Dot) {
-                    glue.stretch = if right == Dot { 0. } else { body * 0.1 };
-                    glue.shrink = body * 0.01;
+                // In LuaTeX-ja's ujis metric the half-em bearing can
+                // shrink all the way to zero. It also inherits the
+                // paragraph's kanjiskip stretch, even next to Latin text
+                // and inline math. A real space is handled by boundary.
+                match (left, right) {
+                    (Dot | Close, Ja | Open | Dash | Half | Latin | Object)
+                    | (Ja | Half | Dash | Latin | Object, Open) => {
+                        glue.width = zw * 0.5;
+                        glue.shrink = glue.width;
+                        glue.stretch = body * 0.1;
+                    }
+                    (Mid, Mid) => glue.shrink = glue.width,
+                    (_, Close | Dot) | (Open, _)
+                        if left.japanese() && right.japanese() && glue.width == 0. =>
+                    {
+                        glue.stretch = 0.;
+                        glue.shrink = body * 0.01;
+                    }
+                    _ if left.japanese()
+                        && right.japanese()
+                        && glue.width == 0.
+                        && run.points.is_some() =>
+                    {
+                        glue.stretch = body * 0.1;
+                        glue.shrink = body * 0.01;
+                    }
+                    _ => {}
                 }
                 glue
             } else if xe_slide && matches!(right, Ja | Half | Dash) {
@@ -971,7 +994,7 @@ pub(in super::super) fn layout(
         });
     }
     if article {
-        identifiers::extend(p, g, &mut points, &mut metrics);
+        identifiers::extend(p, g, &mut points, &mut metrics, scale);
     }
     // Both margins and the sheet's outer width were rounded down for
     // the integral placement grid. Use the original measure for breaks.

@@ -23,9 +23,36 @@ enum Kind {
 pub(super) struct Marks {
     raised: Vec<(Range<usize>, f32)>,
     pub(super) body: Option<Style>,
+    script_gap: f32,
 }
 
 impl Marks {
+    // A Japanese footnote mark is one superscript box. Neither edge
+    // receives xkanjiskip. The last digit includes TeX's scriptspace.
+    pub(super) fn japanese(&self, byte: usize) -> Option<usize> {
+        if self.script_gap == 0. {
+            return None;
+        }
+        let i = self.raised.partition_point(|(r, _)| r.end <= byte);
+        let (range, _) = self.raised.get(i)?;
+        range.contains(&byte).then_some(range.end)
+    }
+
+    pub(super) fn advance(&self, bytes: &Range<usize>, size: f32) -> Option<f64> {
+        let end = self.japanese(bytes.start)?;
+        // All digits and the asterisk have the same advance in each
+        // optical design. Retain it with the 7pt fallback as well.
+        let width = if self.body.is_some() { 0.611 } else { 0.569 };
+        Some(
+            width
+                + if bytes.end == end {
+                    f64::from(self.script_gap / size)
+                } else {
+                    0.
+                },
+        )
+    }
+
     pub(super) fn raise(&self, text: &str, byte: usize) -> f32 {
         // A manuscript may have many notes in a single paragraph.
         let i = self.raised.partition_point(|(r, _)| r.end <= byte);
@@ -97,13 +124,21 @@ impl Style {
                 mark.insert(0, '*');
                 let width = 0.8 * zw;
                 note.hanging_indent(3. * width);
+                // At exactly 8pt LaTeX declares a 6pt script. Scaled
+                // body sizes use the default 70% math size instead.
+                let inner = if (em - 10. * PT).abs() < 0.01 {
+                    6.
+                } else {
+                    5.6
+                };
+                let digits = (number.ilog10() + 2) as f32;
+                let size = inner * em / 10.;
                 (
                     7.,
-                    5.6,
-                    0.387 / 0.7,
-                    0.387 / 0.7,
-                    (2.7 * width - (0.61 + 0.6 * number.ilog10() as f32 + 0.67) * 0.56 * em)
-                        .max(0.),
+                    inner,
+                    0.36289 / 0.7,
+                    0.35292 * self.body / size,
+                    (2.7 * width - 0.611 * digits * size - 0.5 * PT).max(0.),
                 )
             }
             Kind::Standard(size) => {
@@ -131,16 +166,22 @@ impl Style {
         };
         let a = owner.byte_len();
         owner.reference(&mark, face, Some(outer), destination);
-        owner
-            .marks
-            .get_or_insert_with(Default::default)
-            .raised
-            .push((a..a + mark.len(), outer_raise));
+        let marks = owner.marks.get_or_insert_with(Default::default);
+        marks.raised.push((a..a + mark.len(), outer_raise));
+        let script_gap = if let Kind::Japanese { zw, .. } = self.kind {
+            marks.script_gap = 0.5 * PT;
+            // \@makefntext right-aligns the label in a 3zw margin
+            // with 0.3zw between the number and the first character.
+            marks.script_gap + 0.3 * 0.8 * zw
+        } else {
+            0.
+        };
         note.composition.indent = Some(indent);
         note.styled_text(&mark, face, Some(inner));
         note.marks = Some(Box::new(Marks {
             raised: vec![(0..mark.len(), inner_raise)],
             body: Some(self),
+            script_gap,
         }));
         self.pitch(note);
     }
@@ -153,7 +194,9 @@ impl Style {
     pub(super) fn skip(self) -> u32 {
         let skip = match self.kind {
             Kind::Ams(_) => 7. * PT + 11. * PT - 0.7 * self.pitch,
-            Kind::Japanese { em, .. } => 0.9 * em,
+            // jsclasses sets \skip\footins to 16 scaled points. Its
+            // stretch and shrink participate in single-column page cuts.
+            Kind::Japanese { em, .. } => 1.6 * em,
             Kind::Standard(n) => [9., 10., 10.8][usize::from(n - 10)] * PT,
         };
         (skip * 1000.).round() as u32

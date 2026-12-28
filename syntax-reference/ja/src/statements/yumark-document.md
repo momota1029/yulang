@@ -336,6 +336,15 @@ TeX出力ではそれぞれ `\needspace` と `\Needspace` に対応し、`fill=t
 正の `height_percent` は `height` より優先する。HTMLでは表示領域の高さを基準にする。
 図は縦横比を保つ。
 キャプションは `\figcaption(ref="chart"){図の説明}` と書く。
+和文の図表を「図1: 説明」のように本文サイズで組むときは、クラスに
+`ltjsarticle(captions="colon", manuscript::get())` と指定する。
+既定の `captions="class"` は和文クラスの小さな文字と全角の空きを使う。
+番号を付けない図には `\figcaption(numbered=false){説明}` と書く。
+
+和文クラスの柱には `left_head` と `right_head` で文字列を置く。
+左右を本文と同じ大きさにするには `head_size="normal"` を指定する。
+既定値は `"small"`。片側だけ変える場合は `left_head_size` または
+`right_head_size` に `"normal"` または `"small"` を指定する。
 
 `std::mark::print` の `\small[注記]` は文書の基本サイズに従う。
 `\fontsize(8.5)[注記]` は8.5ポイントを指定する。段落全体を
@@ -384,6 +393,22 @@ PDF で一段に収まらない場合は途中で改ページできる。TeX で
 `\topichead(level=2, ref="topic:a")[対象]` と書く。上下の空きは ex 単位、
 `keep` は見出しの前に確保したい行数。TeX では共通の書式を一度だけ定義する。
 
+本文の行を増やさずに案内を置くときは、移動先の直前に `\bookmark("読み方")` と書く。
+階層を指定する例は `\bookmark(level=2, "実装の比較")`。同じ段落を指す項目は記述順に並ぶ。
+和文クラスの `\paragraph_title` と `\subparagraph_title` はそれぞれ深さ 4 と 5 で、
+番号付きの見出しはしおりの収録範囲に応じて現れる。
+段落見出しと本文の間にラベルや字の大きさの指定を挟んでも、本文は見出しの横から始まる。
+
+抜粋の節番号を引き継ぐときは、見出しの前に `\set_counter("section", 3)` と書く。
+続く `#` から第 4 節が始まる。`\add_counter("section", -1)` は現在の値を 1 戻す。
+対象は `part`、`chapter`、`section`、`subsection`、`subsubsection`、
+`equation`、`figure`、`table`。親見出しを進めると子の番号は最初に戻る。
+たとえば `\set_counter("figure", 25)` の次の図は「図26」になる。
+図表を章ごとに数える場合はキャプションに `chapter=true` を付ける。
+
+同じ段落内の明示改行は `前の行\newline()次の行` と書く。ソースを読みやすくするための
+通常の折り返しと区別でき、TeX に戻すと `\newline` になる。
+
 実行用文書では、情報文字列の先頭が `listing` のフェンスをコードとして組む。
 本文のドル記号やバックスラッシュはそのまま印字する。`first=12` を指定すると
 12 行目から行番号を付ける。本文の前に `my codecaption = listing_caption("コード")`
@@ -394,6 +419,9 @@ PDF で一段に収まらない場合は途中で改ページできる。TeX で
 前後に分けて掲載する場合、前半に `frame=tlr`、後半に `frame=blr` と書くと、
 つなぎ目の横線を省ける。ブロック内ではフェンスと一緒に字下げし、
 コード固有の空白とタブをその内側に置く。
+掲載時に空行を詰めるには、フェンスに `emptylines=0` と書く。
+`emptylines=1` は連続する空行を 1 行まで表示する。`emptylines=*1` はさらに
+省いた行も行番号に数える。いずれも編集するコードと再出力 TeX の空行は保つ。
 
 ````text
 \codecaption(ref="price"):

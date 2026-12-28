@@ -2065,6 +2065,7 @@ act numbering:
     our step: str -> str
     our nested: int -> str
     our statement: str -> str
+    our adjust: (str, int, bool) -> ()
     our book: str -> ()
     our interlude: str -> ()
 my number_all = false
@@ -2116,6 +2117,25 @@ my nested_number(ch, sec, path: list int, level: int, appendix, book, series) =
         &label = $label + "." + component.show
     ($label, $next)
 
+// The key list stores the last number printed, unlike the section-local
+// display counters below. Keep assignment, addition and stepping together.
+my named_count(key: str, value, relative, names: list str, nums: list int) = {
+    my $number = value
+    my $next = []
+    my $keys = []
+    for i in 0..<builtin::length names:
+        if names[i] == key:
+            if relative: &number = nums[i]+value
+        else:
+            &next = $next + [nums[i]]
+            &keys = $keys + [names[i]]
+    ($number, $keys + [key], $next + [$number])
+}
+my adjust_float(name, value, relative, names, nums) = {
+    my (_,keys,values) = named_count ("texdoc-"+name) value relative names nums
+    my (_,chapters,counts) = named_count ("texchap-"+name) value relative keys values
+    (chapters,counts)
+}
 // TeX theorem environments may share a counter or own one. Keep
 // these counters in the composition pass, so editing a converted
 // manuscript also updates labels and forward references.
@@ -2128,16 +2148,11 @@ my tex_statement_count(kind: str, ch, sec, th, names: list str, nums: list int, 
             else if scope == "texchap" and series == "" and not (book == "") and ch == 0: "0."
             else if scope == "texchap": hierarchy ch 0 appendix book series
             else: ""
-        my key = prefix + kind
-        my $number = 1
-        my $next = []
-        my $keys = []
-        for i in 0..<builtin::length names:
-            if names[i] == key: &number = nums[i]+1
-            else:
-                &next = $next + [nums[i]]
-                &keys = $keys + [names[i]]
-        (prefix + ordinal $number (scope == "texalpha"), th, $keys + [key], $next + [$number])
+        // Changing the chapter by assignment changes the prefix only.
+        // Chapter-local caption numbers restart when a chapter is stepped.
+        my key = if kind == "texchap-figure" or kind == "texchap-table": kind else: prefix + kind
+        my (number,keys,next) = named_count key 1 true names nums
+        (prefix + ordinal number (scope == "texalpha"), th, keys, next)
     else: (hierarchy ch sec appendix book series + th.show, th+1, names, nums)
 }
 my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, names: list str, nums: list int, appendix: str, book: str, series: str, continuous: bool, parts: int) = catch a:
@@ -2147,6 +2162,28 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
         // Unnumbered interludes have a local section series. Keep the
         // containing chapter so the next numbered chapter still advances.
         with_counters k() ch 0 1 1 1 1 [] names nums appendix book label continuous parts
+    numbering::adjust (name, value, relative), k ->
+        // Assignment leaves descendants untouched. Only stepping a parent
+        // resets them. Display and float state stores the *next* number.
+        my change_number key old base =
+            if not (name == key): old
+            else if relative: old + value
+            else: base + value
+        my c = change_number "chapter" ch 0
+        my s = change_number "section" sec 0
+        my e = change_number "equation" eq 1
+        my f = change_number "figure" fig 1
+        my b = change_number "table" tab 1
+        my count = change_number "part" parts 0
+        my next = if name == "subsection" or name == "subsubsection":
+            my sub = if builtin::length path > 0: path[0] else: 0
+            my subsub = if builtin::length path > 1: path[1] else: 0
+            [change_number "subsection" sub 0,change_number "subsubsection" subsub 0]
+        else: path
+        my (keys,values) = if name == "figure" or name == "table":
+            adjust_float name value relative names nums
+        else: (names,nums)
+        with_counters k() c s e th f b next keys values appendix book series continuous count
     numbering::step family, k ->
         // jsbook and jsreport have section 0.1 before chapter one.
         // Equations normally restart with the chapter, not each section.
@@ -2172,7 +2209,12 @@ my with_counters(a: [numbering] _, ch, sec, eq, th, fig, tab, path: list int, na
         my next = if reset or family == "section" or family == "chapter": [] else: path
         my local = if reset or family == "chapter": "" else: series
         my count = if family == "part": parts+1 else: parts
-        with_counters k(label) c s e t f b next names nums prefix book local continuous count
+        my (keys,values) = if family == "chapter" or family == "appendix-chapter":
+            my (_,a,figures) = named_count "texchap-figure" 0 false names nums
+            my (_,b,tables) = named_count "texchap-table" 0 false a figures
+            (b,tables)
+        else: (names,nums)
+        with_counters k(label) c s e t f b next keys values prefix book local continuous count
     numbering::nested level, k ->
         my (label, next) = nested_number ch sec path level appendix book series
         with_counters k(label) ch sec eq th fig tab next names nums appendix book series continuous parts
@@ -2371,7 +2413,7 @@ our plain_caption(kind:str, japanese:bool, ref:str, body:rows) =
     case body.items:
         [p,..rest] ->
             if editor_latex or japanese:
-                my tag = if editor_latex: "caption-star-"+kind else: "caption"
+                my tag = if editor_latex: "caption-star-"+kind else: "plain-caption"
                 my start = span {font:p.font,kind:"paragraph",content:"",target:cite "layout" tag}
                 rows {items:[start] + rest,}
             else: body
@@ -3312,6 +3354,7 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int, e
     my ams = english and depth > 0 and not web
     my (special,style,title) = builtin::str_partition item.target.name " "
     my js = special and depth > 0 and not web and (style == "article" or style == "book" or style == "plain")
+    if js or ams: print_job::line: "layout contents-depth " + depth.show
     my $before = gap
     if ams:
         write_para: para {align:"center",indent:0,before:gap}
@@ -3413,10 +3456,37 @@ my point_paragraph_end(items: list span, start: int) =
                 last
             if p.target.name == "callout body" or builtin::str_starts_with p.target.name "callout begin listing ": next
             my (split,tag,_) = builtin::str_partition p.target.name " "
-            if p.target.name == "noindent" or (split and tag == any ["pane","body","need-lines"]): next
+            if p.target.name == "noindent" or (split and tag == any ["pane","body","need-lines","bookmark","heading-bookmark","local-heading"]): next
         if $found and p.kind == "paragraph": &end = i
         last
     $end
+
+// A jsclasses paragraph title can stand on its own source line. TeX
+// delays it until ordinary prose starts, so intervening vertical controls
+// belong to the same block as the title. Never join two headings, a
+// display, list or box. Source sites still open and close in input order.
+my pending_title(items: list span, start: int) =
+    my first = first_item items start
+    my $after = 0
+    my $end = 0
+    if first.kind == "statement-end" and first.target.family == "layout" and first.target.name == any ["runin-title","noindent-title"]:
+        for j in (start+1)..<(builtin::length items):
+            my p = items[j]
+            if p.kind == "enter" or p.kind == "leave": next
+            if $after == 0:
+                if p.kind == "paragraph": last
+                if p.target.family == "runin-gap": &after = j+1
+                next
+            if p.kind == "caption" and p.target.family == "texpoint": next
+            if p.kind == "statement-end" and p.target.family == "layout":
+                my (_,name,_) = builtin::str_partition p.target.name " "
+                if p.target.name == "noindent" or name == any ["need-lines","body"]: next
+            if p.kind == "paragraph" and p.target.family == "" and p.content == "":
+                if point_paragraph_end items j > j: next
+                my part = first_item items j
+                if part.kind == any ["text","inline","auto-ref","number-ref","paren-ref","cref","Cref","citation","ref","font-size","link","web-url"]: &end = j
+            last
+    ($after,$end)
 
 my article_gaps kind em =
     if is_heading kind: (em, scaled em 500)
@@ -3566,6 +3636,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     my $author_count = 0
     my $minor_heading = false
     my $in_heading = false
+    my $in_runin = false
     my $after_runin = false
     my $final_dot = false
     my $frame_number = 0
@@ -3575,6 +3646,8 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
     my $table_em = 0
     my $work = false
     my $point_end = 0
+    my $last_title = 0
+    my $body_start = 0
     my $footnote = 0
     // Negative indices visit the class defaults first. Keep document indices
     // unchanged for headings and first_item, and compile write_part only once.
@@ -3590,6 +3663,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             print_job::line "footnote-end"
             next
         if not (web or beamer or initial):
+            if i > $last_title and i < $body_start and not (original.kind == "enter" or original.kind == "leave"): next
             if independent_entry original:
                 my h = outline_entry original i
                 print_job::line: "parent-anchor " + key h.target
@@ -3598,6 +3672,21 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             if original.kind == "paragraph" and original.content == "" and original.target.family == "":
                 &point_end = point_paragraph_end document.items i
                 if i < $point_end: next
+                my (cues,end) = pending_title document.items i
+                if end > i:
+                    &last_title = cues-1
+                    &body_start = end+1
+                    for j in cues..<end:
+                        my p = document.items[j]
+                        if p.kind == "statement-end":
+                            print_command: "layout " + field p.target.name
+                            case p.target.name.split " ":
+                                ["body", pt, _] -> &body_design = number pt
+                                _ -> ()
+                        if p.kind == "caption":
+                            if not (p.content == ""): print_job::line: "ref-text " + field p.content
+                            print_job::line: "parent-anchor " + key p.target
+                            print_job::line "parent-tag "
             if i < $point_end and original.kind == "caption":
                 if not (original.content == ""):
                     print_job::line: "ref-text " + field original.content
@@ -3643,12 +3732,16 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         if kind == "paragraph" or kind == "whole": &in_heading = false
         else if is_heading kind: &in_heading = true
         else if kind == "statement-end" and part.target.family == "layout":
+            if part.target.name == any ["runin-title","noindent-title"]: &in_runin = true
             if part.target.name == "end-bookmark": &in_heading = false
             else if part.target.name.starts_with("inline-bookmark "): &in_heading = true
         else if $in_heading and kind == "inline" and not web:
             print_command: "bookmark-math " + field part.content
         if not (kind == "enter" or kind == "leave" or (kind == "caption" and part.target.family == "texpoint") or ($after_runin and kind == "text" and part.content == "")):
             &after_runin = part.target.family == "runin-gap"
+        if $in_runin and part.target.family == "runin-gap":
+            &in_runin = false
+            if not web: print_command "layout runin-end"
         my edge = boundary kind
         my item = is_list_item kind
         my block = kind == "paragraph" or kind == "display" or kind == "sketch" or kind == "drawing" or kind == "graphic" or kind == "grid"
@@ -3690,6 +3783,8 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             &after_statement = true
         if kind == "statement-end" and part.target.family == "section-series":
             numbering::interlude (field part.content)
+        if kind == "statement-end" and (part.target.family == "set-counter" or part.target.family == "add-counter"):
+            numbering::adjust (part.target.name,number part.content,part.target.family == "add-counter")
         if kind == "statement-end" and part.target.family == "tex-appendix":
             my family = "appendix-" + part.target.name
             if not (numbering::step family == ""): builtin::abort "invalid appendix prefix"
@@ -3781,7 +3876,7 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
             // advances are known before line breaking. Preserve local
             // size overrides and restore the body design after a table.
             my formula = kind == "inline" or kind == "display"
-            my design = if $table_em > 0: $table_em else: $body_design
+            my design = if $in_runin: em else if $table_em > 0: $table_em else: $body_design
             my effective =
                 // The AMS bibliography uses footnotesize for all runs,
                 // including the formulae measured before reordering.

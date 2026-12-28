@@ -345,7 +345,7 @@ struct Index {
     beamer_bib: BTreeSet<String>,
     beamer_cites: Option<manual::Style>,
     document_captions: BTreeSet<&'static str>,
-    starred_caption: bool,
+    caption_package: bool,
     here_float: bool,
 }
 impl Index {
@@ -627,6 +627,7 @@ fn inline_fragment(
 ) -> Result<Option<String>, String> {
     let data = &s.text;
     let body = match s.kind {
+        "line-break" => "\\newline\n".into(),
         "text" if s.family == "beamer-title" => r"\insertframetitle".into(),
         "text" if matches!(s.family, "tex-external-ref" | "tex-external-pageref") => {
             index.external_value(s)?
@@ -1036,6 +1037,10 @@ impl Paper {
                     headings.settings = Some(bookmarks::Settings::read(spec)?);
                     continue;
                 }
+                if let Some(spec) = part.name.strip_prefix("bookmark ") {
+                    headings.bookmark(Some(bookmarks::standalone(spec)?), "", body)?;
+                    continue;
+                }
                 if let Some(spec) = part.name.strip_prefix("heading-bookmark ") {
                     if heading_bookmark.replace(bookmarks::entry(spec)?).is_some() {
                         return Err("duplicate heading bookmark".into());
@@ -1405,7 +1410,7 @@ impl Paper {
                 {
                     let env = part.name.trim_start_matches("caption-star-");
                     let text = take_text(&mut spans, index)?;
-                    index.starred_caption = true;
+                    index.caption_package = true;
                     if !body.ends_with('\n') {
                         body.push('\n');
                     }
@@ -1425,9 +1430,10 @@ impl Paper {
                 }
                 "paragraph"
                     if part.family == "layout"
-                        && matches!(part.name, "caption" | "long-caption") =>
+                        && matches!(part.name, "caption" | "long-caption" | "colon-caption") =>
                 {
                     let long = part.name == "long-caption";
+                    index.caption_package |= part.name == "colon-caption";
                     let (heading, rest) = spans
                         .split_first()
                         .filter(|(h, _)| h.kind == "heading")
@@ -1615,6 +1621,33 @@ impl Paper {
                         text::heading(data)?
                     )
                     .unwrap();
+                }
+                "statement-end" if matches!(part.family, "set-counter" | "add-counter") => {
+                    headings.resets_counters = true;
+                    let cmd = if part.family == "set-counter" {
+                        "setcounter"
+                    } else {
+                        "addtocounter"
+                    };
+                    if !matches!(
+                        part.name,
+                        "part"
+                            | "chapter"
+                            | "section"
+                            | "subsection"
+                            | "subsubsection"
+                            | "equation"
+                            | "figure"
+                            | "table"
+                    ) {
+                        return Err("unknown document counter".into());
+                    }
+                    let value = data
+                        .parse::<i32>()
+                        .ok()
+                        .filter(|n| (-999999..=999999).contains(n))
+                        .ok_or("invalid document counter")?;
+                    writeln!(body, "\n\\{cmd}{{{}}}{{{value}}}", part.name).unwrap();
                 }
                 "statement-end" if part.family == "section-series" => {
                     if interlude {
@@ -2298,7 +2331,7 @@ impl Paper {
         }
         // The caption package supplies both starred forms and captionof.
         // Its caption renderer owns the separator on mixed numbered pages.
-        let caption_package = self.index.starred_caption
+        let caption_package = self.index.caption_package
             || self.index.listing_names.caption_package && self.page.is_some();
         if caption_package {
             out.push_str("\\usepackage{caption}\n");
@@ -2409,6 +2442,43 @@ mod tests {
             assert!(export(&format!("{first}{bad}{end}")).is_err(), "{bad}");
         }
         assert!(export(&format!("{first}1\ntext 1 \n\n|Open\n")).is_err());
+    }
+
+    #[test]
+    fn reused_numbers_have_unique_destinations_and_only_known_counters() {
+        let data = concat!(
+            "statement-end 1 set-counter\nsection\n|-1\n",
+            "statement-end 1 add-counter\nsubsection\n|2\n",
+            "statement-end 0 layout\nbookmark 0 Notes & examples\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|Text.\n",
+        );
+        let out = export(data).unwrap();
+        assert!(out.contains(r"\hypersetup{hypertexnames=false}"), "{out}");
+        assert!(out.contains(r"\setcounter{section}{-1}"), "{out}");
+        assert!(out.contains(r"\addtocounter{subsection}{2}"), "{out}");
+        assert!(
+            out.contains(r"\pdfbookmark[0]{Notes \& examples}{heading-1}"),
+            "{out}"
+        );
+        for bad in ["section{}", "custom", "section\\relax"] {
+            assert!(export(&data.replacen("section", bad, 1)).is_err());
+        }
+        assert!(export(&data.replace("|-1", "|2}")).is_err());
+        assert!(export(&data.replace("Notes & examples", "  ")).is_err());
+    }
+
+    #[test]
+    fn explicit_text_lines_stay_in_one_paragraph() {
+        let data = concat!(
+            "paragraph 1 \n\n|\ntext 1 \n\n|First\n",
+            "line-break 1 \n\n|\ntext 1 \n\n|次の行\n",
+            "line-break 1 \n\n|\ntext 1 \n\n|[by hand]\n",
+        );
+        let doc = export(data).unwrap();
+        assert!(
+            doc.contains("First\\newline\n次の行\\newline\n[by hand]"),
+            "{doc}"
+        );
     }
 
     #[test]

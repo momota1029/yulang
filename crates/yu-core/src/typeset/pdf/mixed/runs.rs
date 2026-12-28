@@ -549,9 +549,24 @@ pub(super) fn reflow<'a>(
     *budget -= pieces.len();
     // Object replacement characters offer breaks on both sides. The
     // glue before an inline operator is elastic but never a legal cut.
-    if !shaped.frames.is_empty() || p.inline_cuts.iter().any(|s| s.joined) {
+    if !p.slots.is_empty() || !shaped.frames.is_empty() || p.inline_cuts.iter().any(|s| s.joined) {
         super::glue::join(&mut pieces, |end| {
-            shaped
+            // A live page number is a digit sequence. U+FFFC alone
+            // would allow a break between the period and digits in p.23.
+            let page = !p.slots.is_empty()
+                && p.text[..end].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '.')
+                && p.slots
+                    .binary_search_by_key(&end, |slot| p.runs[slot.run].start)
+                    .is_ok_and(|i| {
+                        matches!(
+                            p.slots[i].kind,
+                            super::ReservationKind::Page {
+                                trailing: false,
+                                ..
+                            }
+                        )
+                    });
+            page || shaped
                 .frames
                 .iter()
                 .any(|f| f.bytes.start < end && end < f.bytes.end)
@@ -854,6 +869,11 @@ pub(super) fn reflow<'a>(
                 if p.left_label { slack - start } else { start }
             } else {
                 match p.block.align {
+                    Alignment::Justify
+                        if p.composition.plain_caption() && para.lines.len() == 1 =>
+                    {
+                        slack / 2.
+                    }
                     Alignment::Justify | Alignment::Left => 0.,
                     Alignment::Center => slack / 2.,
                     Alignment::Right => slack,

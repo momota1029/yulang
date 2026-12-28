@@ -47,6 +47,10 @@ impl super::BlockStyle {
 }
 
 impl PageStyle {
+    pub(super) fn line_skip(&self) -> f32 {
+        if self.xe > 0 { PT } else { 0.1 * self.em }
+    }
+
     pub(in super::super) fn blank_before(&self, index: usize, p: &Paragraph) -> bool {
         let b = &p.composition;
         if matches!(b.matter, Some(super::Matter::Front | super::Matter::Main)) {
@@ -148,6 +152,11 @@ impl PageStyle {
         }
         if r.table.as_ref().is_some_and(|t| t.parallel.is_some()) {
             return r.up.max(mp(self.top_skip));
+        }
+        if p.composition.listing_line == Some(true) && super::super::callout::listing_rules(p).0 {
+            // The first box seen by \topskip is the rule. The code strut
+            // follows it with no interline glue. Continuations have no rule.
+            return mp(self.top_skip.max(3.4 * PT)) + r.up;
         }
         if let Some(t) = r.table.as_deref()
             && t.height > 0
@@ -340,6 +349,20 @@ impl PageStyle {
                 let strut = u64::from(p.line_pitch.map_or(1, NonZeroU32::get));
                 r.up = r.up.max(strut * 7 / 10);
             }
+            if role == PlainCaption {
+                // The caption package puts a strut at the two ends of
+                // the paragraph. Intervening lines use the text's ink.
+                let pitch = u64::from(p.line_pitch.map_or(1, NonZeroU32::get));
+                if rest.last().is_none_or(|prev| prev.paragraph != r.paragraph) {
+                    r.up = r.up.max(pitch * 7 / 10);
+                }
+                if tail
+                    .first()
+                    .is_none_or(|next| next.paragraph != r.paragraph)
+                {
+                    r.down = r.down.max(pitch * 3 / 10);
+                }
+            }
             if (p.composition.listing_line.is_some() || p.composition.listing_title == Some(false))
                 && !r.table.as_ref().is_some_and(|t| t.parallel.is_some())
             {
@@ -408,8 +431,15 @@ impl PageStyle {
                     !(role == Rule && prev.table.as_ref().is_some_and(|t| t.parallel.is_some()));
             }
             let extent = prev.down + r.up;
-            let clearance = extent + mp(if self.xe > 0 { PT } else { 0.1 * em });
-            let pitch = u64::from(p.line_pitch.map_or(1, NonZeroU32::get));
+            let line_skip = self.line_skip();
+            let clearance = extent + mp(line_skip);
+            let pitch = if r.table.as_ref().is_some_and(|t| t.parallel.is_some())
+                && let Some((pair, _)) = p.composition.pairs.last()
+            {
+                mp(self.body_pitch(pair.outer_size))
+            } else {
+                u64::from(p.line_pitch.map_or(1, NonZeroU32::get))
+            };
             let mut step = if self.xe == 0 {
                 pitch.max(clearance)
             } else if extent > pitch {
@@ -422,6 +452,7 @@ impl PageStyle {
                 let mut v = parskip;
                 if ps[prev.paragraph].composition.listing_line.is_some()
                     && p.composition.listing_line != Some(false)
+                    && prev.table.as_ref().is_none_or(|t| t.parallel.is_none())
                 {
                     v += 6. * PT;
                 }
@@ -827,15 +858,22 @@ impl PageStyle {
                     }
                 };
                 if let Some(seq) = p.composition.sequence {
+                    // A list item can contain several ordinary paragraphs.
+                    // Its \parsep applies between them and before the
+                    // following item, even when the latter starts a link.
+                    if self.xe == 0
+                        && !seq.first
+                        && (before == Entry || before == Body && prior.sequence.is_some())
+                        && matches!(role, Entry | Body)
+                    {
+                        v = (v - parskip).max(0.);
+                    }
                     if let Some(item) = p.composition.item.as_ref() {
                         if item.first {
                             v = v.max(seq.group.top(item.em, list_top(&p.composition)) + parskip);
                         } else {
                             // The preceding display already contributed
                             // its below-display skip, even at an item end.
-                            if self.xe == 0 && before == Entry {
-                                v = (v - parskip).max(0.);
-                            }
                             v = v.max(item.sep + if seq.group.compact { 0. } else { parsep });
                         }
                     }
@@ -865,9 +903,35 @@ impl PageStyle {
                     if role == Rule || before == Rule {
                         step = extent;
                         v = 0.;
+                    } else if self.xe == 0
+                        && !self.columns
+                        && matches!(role, Section | Subsection | SmallSection)
+                        && r.table.is_none()
+                        && p.composition
+                            .heading_style
+                            .is_none_or(|style| style.above > 0)
+                    {
+                        // jsclasses places a null box and backs up one
+                        // body baseline before the section's own skip.
+                        // A deep minipage changes the null box's lineskip,
+                        // independently of the title's height and size.
+                        let body = mp(self.leading);
+                        step = pitch
+                            + if prev.down > body {
+                                prev.down - body + mp(line_skip)
+                            } else {
+                                0
+                            };
                     } else {
                         step = if extent > pitch { clearance } else { pitch };
-                        v = parskip;
+                        v = if page && r.table.as_ref().is_some_and(|t| t.parallel.is_some()) {
+                            p.composition
+                                .pairs
+                                .last()
+                                .map_or(0., |(pair, _)| pair.outer_skip)
+                        } else {
+                            parskip
+                        };
                         if ps[prev.paragraph].composition.listing_line.is_some()
                             && prev.table.as_ref().is_none_or(|t| t.parallel.is_none())
                         {
@@ -978,14 +1042,25 @@ impl PageStyle {
                     if !after_float {
                         pre_float_depth = prev.down;
                     }
-                    step = extent;
+                    // float.sty's [H] is an ordinary in-place vbox. It
+                    // participates in interline glue, unlike a float insert.
+                    step = if p.composition.float_here && self.xe == 0 {
+                        clearance
+                    } else {
+                        extent
+                    };
                     v = if after_float { 2.4 * em } else { 1.2 * em };
-                    if role == Caption {
+                    if matches!(role, Caption | PlainCaption) {
                         v += 0.5 * em;
                     }
-                    if after_float && before == Caption {
+                    if after_float && matches!(before, Caption | PlainCaption) {
                         v += 0.5 * em;
                     }
+                } else if role == PlainCaption {
+                    // caption.sty restores zero parskip and sets the text
+                    // in a single box between the two caption skips.
+                    step = extent;
+                    v = 0.5 * em;
                 } else if self.xe == 0
                     && p.composition.float_end
                     && !p.composition.centered
@@ -997,8 +1072,19 @@ impl PageStyle {
                     // \centering here is a declaration, not a center list.
                     v = 0.;
                 } else if after_float {
-                    step = prev.down + pitch.saturating_sub(pre_float_depth).max(r.up);
-                    v = 1.2 * em + parskip + if before == Caption { 0.5 * em } else { 0. };
+                    let depth = if ps[prev.paragraph].composition.float_here && self.xe == 0 {
+                        0
+                    } else {
+                        pre_float_depth
+                    };
+                    step = prev.down + pitch.saturating_sub(depth).max(r.up);
+                    v = 1.2 * em
+                        + parskip
+                        + if matches!(before, Caption | PlainCaption) {
+                            0.5 * em
+                        } else {
+                            0.
+                        };
                     if matches!(role, Section | Subsection | SmallSection) {
                         v += self.cv;
                     } else if self.xe == 0 && p.composition.runin {
@@ -1019,22 +1105,21 @@ impl PageStyle {
                         step = if extent > pitch { clearance } else { pitch };
                         v = 3. * PT;
                     } else if p.composition.listing_title.is_some() {
-                        v = 9. * PT + parskip;
+                        // \lst@MakeCaption resets paragraph spacing before
+                        // it calls either the class or the package.
+                        v = 9. * PT;
                     }
                 }
                 // listings builds its top rule on a separate line and
                 // backs up by one pitch minus the rule box. The following
-                // strut is joined with zero interline glue. In a minipage
-                // there is no preceding baseline inside the box.
+                // strut is joined with zero interline glue. Minipages
+                // include their own frame in pane_metrics().
                 let margin = mp(3.4 * PT);
                 if p.composition.listing_line == Some(true)
                     && super::super::callout::listing_rules(p).0
+                    && r.table.as_ref().is_none_or(|t| t.parallel.is_none())
                 {
-                    if r.table.as_ref().is_some_and(|t| t.parallel.is_some()) {
-                        v += (2 * margin) as f32 / 1000. + table_line - pitch as f32 / 1000.;
-                    } else {
-                        step = r.up + margin + mp(table_line);
-                    }
+                    step = r.up + margin + mp(line_skip);
                 }
                 // The bottom rule starts at the last strut's depth with
                 // \nointerlineskip. Its own depth replaces \prevdepth
@@ -1045,7 +1130,7 @@ impl PageStyle {
                 {
                     step = prev.down
                         + if r.up + margin > pitch {
-                            r.up + margin + mp(table_line)
+                            r.up + margin + mp(line_skip)
                         } else {
                             pitch
                         };
@@ -1058,7 +1143,43 @@ impl PageStyle {
             }
             r.baseline = prev.baseline.checked_add(step).ok_or(Error::Overflow)?;
         }
+        // A fixed figure is one TeX vbox. The paragraph boundary before
+        // the caption is already tied, but a multi-line caption has
+        // internal breakpoints too. Leave oversized groups splittable.
+        let mut figure = None;
+        for i in 0..rows.len() {
+            let row = &rows[i];
+            let b = &ps[row.paragraph].composition;
+            if !b.float_here {
+                continue;
+            }
+            if b.float_start && (i == 0 || rows[i - 1].paragraph != row.paragraph) {
+                figure = Some(i);
+            }
+            if b.float_end
+                && rows.get(i + 1).is_none_or(|r| r.paragraph != row.paragraph)
+                && let Some(first) = figure.take()
+            {
+                let height = rows[first].up
+                    + row.baseline.saturating_sub(rows[first].baseline)
+                    + row.down
+                    + self.caption_skip(b.role);
+                if height <= capacity {
+                    for r in &mut rows[first + 1..=i] {
+                        r.locked = true;
+                    }
+                }
+            }
+        }
         Ok(breaks)
+    }
+
+    fn caption_skip(&self, role: Role) -> u64 {
+        if matches!(role, PlainCaption | Caption) {
+            mp(0.5 * self.em)
+        } else {
+            0
+        }
     }
 
     fn long_table_pre(&self, before: Role, gap: f32) -> f32 {
@@ -1077,7 +1198,9 @@ impl PageStyle {
         if block.need_lines == 0 {
             return 0;
         }
-        mp(self.body_pitch(block.size) * f32::from(block.need_lines))
+        // A later size change or the first line of a listing cannot
+        // retroactively change the baselineskip used by needspace.
+        mp(self.body_pitch(block.need_size) * f32::from(block.need_lines))
     }
 
     pub(in super::super) fn paginate(
@@ -1110,9 +1233,20 @@ impl PageStyle {
                 };
                 let used = |end: usize| {
                     let r = &rows[end - 1];
+                    let b = &ps[r.paragraph].composition;
+                    let below = if b.float_here
+                        && b.float_end
+                        && (end == stop || rows[end].paragraph != r.paragraph)
+                    {
+                        // The last line's depth and \belowcaptionskip are
+                        // inside the box. Only \intextsep can be discarded.
+                        r.down + self.caption_skip(b.role)
+                    } else {
+                        r.down - pending_depth(r)
+                    };
                     first
                         + (r.baseline - a.baseline)
-                        + (r.down - pending_depth(r))
+                        + below
                         + super::super::cuts::insertion(rows, start, r)
                 };
                 // Prefer the author's explicit break. When it misses by a
@@ -1124,6 +1258,11 @@ impl PageStyle {
                 let mut best = i32::MAX;
                 let mut break_depth = 0;
                 let mut spare = Vec::new();
+                // Only the first footnote on the page contributes the
+                // insertion skip (16pt plus 5pt minus 2pt in jsclasses).
+                let has_notes =
+                    |end: usize| self.xe == 0 && rows[end - 1].note_rule.0 as usize > start;
+                let foot_shrink = mp(0.2 * em);
                 for end in start + 1..=stop {
                     let at = end - 1;
                     let mut skip = 0;
@@ -1201,6 +1340,18 @@ impl PageStyle {
                                     (if line.primary { 0.1 * em } else { 0.02 * em }, 0.)
                                 } else if (a == Display) != (b == Display) {
                                     self.display_flex.unwrap_or((0.3 * em, 0.4 * em))
+                                } else if matches!(b, Section | Subsection | SmallSection) {
+                                    // \@nobreak suppresses the before-skip of
+                                    // an immediately following heading. The
+                                    // preceding after-skip is fixed for local
+                                    // styles, and zero for \subsubsection.
+                                    if b == SmallSection
+                                        || ps[prev.paragraph].composition.heading_style.is_some()
+                                    {
+                                        (0., 0.)
+                                    } else {
+                                        (0.036 * self.zw, 0.)
+                                    }
                                 } else if matches!(a, Section | Subsection | SmallSection) {
                                     // The terminating proof skip is before
                                     // the heading's null box. Both can stretch.
@@ -1216,8 +1367,6 @@ impl PageStyle {
                                     } else {
                                         (0.06 * self.zw + proof, 0.024 * self.zw)
                                     }
-                                } else if matches!(b, Section | Subsection | SmallSection) {
-                                    (0.036 * self.zw, 0.)
                                 } else if ps[r.paragraph].composition.runin
                                     && r.paragraph != prev.paragraph
                                     && !self.columns
@@ -1279,20 +1428,32 @@ impl PageStyle {
                             // uses \medskipamount outside the code itself.
                             let float =
                                 usize::from(after.float_start) + usize::from(before.float_end);
-                            let listing = (after.listing_line == Some(true)
-                                && before.listing_title.is_none())
-                                || after.listing_title.is_some()
-                                || (before.listing_line.is_some()
-                                    && after.listing_line != Some(false));
-                            let extra = mp(float as f32 * self.table_skip / 6.
-                                + if listing
-                                    && r.table.as_ref().is_none_or(|t| t.parallel.is_none())
-                                    && prev.table.as_ref().is_none_or(|t| t.parallel.is_none())
-                                {
-                                    2. * PT
-                                } else {
-                                    0.
-                                });
+                            // Each side contributes its own skip. A listing
+                            // inside a minipage has already been boxed, but a
+                            // listing outside it can still stretch and shrink.
+                            let prior_box =
+                                prev.table.as_ref().is_some_and(|t| t.parallel.is_some());
+                            let next_box = r.table.as_ref().is_some_and(|t| t.parallel.is_some());
+                            let ending = !prior_box
+                                && before.listing_line.is_some()
+                                && (next_box || after.listing_line != Some(false));
+                            let opening = !next_box
+                                && (after.listing_title.is_some()
+                                    || after.listing_line == Some(true)
+                                        && (prior_box || before.listing_title.is_none()));
+                            // The class uses smallskipamount both above
+                            // and below the listing title. caption.sty
+                            // keeps only one flexible gap above the code.
+                            let caption = opening && after.listing_title.is_some()
+                                || !prior_box
+                                    && !next_box
+                                    && before.listing_title == Some(true)
+                                    && after.listing_line == Some(true);
+                            let listing = usize::from(ending) * 2
+                                + usize::from(opening) * 2
+                                + usize::from(caption);
+                            let extra =
+                                mp(float as f32 * self.table_skip / 6. + listing as f32 * PT);
                             if extra != 0 {
                                 let available = (r.baseline - prev.baseline).saturating_sub(extent);
                                 stretch += extra;
@@ -1302,6 +1463,10 @@ impl PageStyle {
                     }
                     spare.push(skip);
                     elastic += skip;
+                    if has_notes(end) && (at == start || !has_notes(at)) {
+                        stretch += mp(0.5 * em);
+                        elastic += foot_shrink;
+                    }
                     // \LT@start checks that the head and at least one
                     // whole row fit, even if the preceding heading would
                     // normally keep the next line. It then clears
@@ -1322,12 +1487,23 @@ impl PageStyle {
                     // creates an empty page, even if it exceeds the sheet.
                     let request = self.reservation(&rows[at], &rows[end], ps);
                     if request != 0 {
-                        let room = capacity.saturating_sub(used(end));
+                        // needspace inserts vertical glue before comparing
+                        // with the goal. That moves the preceding box's
+                        // pending depth into the page total, even for a
+                        // centred minipage. Fixed floats include it already.
+                        let here = &ps[rows[at].paragraph].composition;
+                        let mut total = used(end);
+                        if !here.float_here {
+                            total += pending_depth(&rows[at]);
+                        }
+                        if let Some(style) = here.heading_style {
+                            total += mp(f32::from(style.below) * 0.000430556 * em);
+                        }
                         let exact = ps[rows[end].paragraph].composition.exact_lines;
                         // An exact reservation compares with the page goal.
                         // An elastic reservation can also use the shrink
                         // available in preceding inter-paragraph glue.
-                        if request > room + if exact { 0 } else { elastic } {
+                        if total + request > capacity + if exact { 0 } else { elastic } {
                             last = end;
                             break_depth = 0;
                             break;
@@ -1341,7 +1517,7 @@ impl PageStyle {
                         // comparison and contributes no such stretch.
                         if !exact && !(self.xe == 0 && self.custom) {
                             let cost = page_cost(
-                                used(end),
+                                total,
                                 capacity,
                                 stretch.saturating_add(request),
                                 elastic,
@@ -1430,7 +1606,19 @@ impl PageStyle {
                             }
                             _ => 150,
                         };
-                        150 * i32::from(rows[at].glyphs.start == 0) + widow
+                        // A break immediately after a discretionary hyphen
+                        // also pays LaTeX's \brokenpenalty. This includes
+                        // an explicit hyphen inside an identifier.
+                        let r = &rows[at];
+                        let runs = &shaped[r.paragraph];
+                        let cut = r.glyphs.end;
+                        let split = runs.hyphens.binary_search_by_key(&cut, |h| h.0).is_ok()
+                            || (cut == rows[end].glyphs.start
+                                && !r.glyphs.is_empty()
+                                && runs.glyphs.items.get(cut - 1).is_some_and(|g| {
+                                    ps[r.paragraph].text.get(g.text_range.clone()) == Some("-")
+                                }));
+                        150 * i32::from(r.glyphs.start == 0) + widow + 100 * i32::from(split)
                     } else if self.xe == 0 && next.contents.is_some_and(|line| line.primary) {
                         if self.part_page { -301 } else { -300 }
                     } else if self.xe == 0
@@ -1496,6 +1684,7 @@ impl PageStyle {
                     return Err(typeset::Error::NoPagination.into());
                 }
                 let need = (used(last) + break_depth).saturating_sub(capacity);
+                let insertion_shrink = if has_notes(last) { foot_shrink } else { 0 };
                 let mut first_fill = 0;
                 let fills = (start..last)
                     .filter(|&i| {
@@ -1525,7 +1714,9 @@ impl PageStyle {
                     }
                 }
                 if need > 0 {
-                    let elastic = spare[..last - start].iter().sum::<u64>();
+                    // The note box stays at the bottom. Only the other
+                    // gaps contribute to the shift of a body baseline.
+                    let elastic = spare[..last - start].iter().sum::<u64>() + insertion_shrink;
                     if need > elastic {
                         return Err(typeset::Error::NoPagination.into());
                     }

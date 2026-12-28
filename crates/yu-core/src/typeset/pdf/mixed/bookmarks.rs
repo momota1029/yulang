@@ -14,7 +14,13 @@ impl Paragraph {
     /// Mark this paragraph as a PDF outline entry. A standalone heading
     /// uses all of its styled runs. A run-in title excludes the following text.
     pub fn bookmark(&mut self, level: i8, title: Option<String>, open: bool) {
-        self.bookmark = Some(Box::new(Bookmark { level, title, open }));
+        self.bookmarks.clear();
+        self.add_bookmark(level, title, open);
+    }
+
+    /// Several independent outline entries can lead to the same paragraph.
+    pub fn add_bookmark(&mut self, level: i8, title: Option<String>, open: bool) {
+        self.bookmarks.push(Bookmark { level, title, open });
     }
 }
 
@@ -49,27 +55,29 @@ pub(super) fn build(
 ) -> Option<Outline> {
     let mut tree = Tree::default();
     for (p, dest) in paragraphs.iter().zip(destinations) {
-        let (Some(b), Some((page, point))) = (&p.bookmark, dest) else {
+        let Some((page, point)) = dest.filter(|_| !p.bookmarks.is_empty()) else {
             continue;
         };
-        let Some(first) = physical(*page).next() else {
+        let Some(first) = physical(page).next() else {
             continue;
         };
-        let title = b
-            .title
-            .as_deref()
-            .unwrap_or(&p.text)
-            .replace(['\u{fffc}', '\u{ad}', '\u{200b}'], "")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        if title.is_empty() {
-            continue;
+        for b in &p.bookmarks {
+            let title = b
+                .title
+                .as_deref()
+                .unwrap_or(&p.text)
+                .replace(['\u{fffc}', '\u{ad}', '\u{200b}'], "")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if title.is_empty() {
+                continue;
+            }
+            tree.push(
+                b.level,
+                OutlineNode::new(title, XyzDestination::new(first, point)).with_open(b.open),
+            );
         }
-        tree.push(
-            b.level,
-            OutlineNode::new(title, XyzDestination::new(first, *point)).with_open(b.open),
-        );
     }
     if tree.stack.is_empty() {
         return None;

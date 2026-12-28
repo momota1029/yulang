@@ -87,7 +87,7 @@ pub(super) fn code(text: &str) -> Tex {
     // A source citation often appends a line range after the path.
     // Keep that space out of \nolinkurl, which would eat it.
     use yu_core::typeset::pdf::mixed::Typewriter;
-    if Typewriter::private_identifier(text) {
+    if Typewriter::private_identifier(text) || Typewriter::hyphenated_path(text) {
         return Ok(format!(r"\texttt{{{}}}", escape(text)?));
     }
     if let Some(first) = Typewriter::identifier(text) {
@@ -149,6 +149,15 @@ fn private_names_remain_single_tokens_but_paths_can_wrap() {
 
 #[test]
 fn code_may_wrap_without_changing_the_text() {
+    let folder = "books/lecture-notes/week-one/outline";
+    assert_eq!(code(folder).unwrap(), format!(r"\texttt{{{folder}}}"));
+    for path in [
+        "papers/long--title/notes",
+        "papers/short-title/section_notes",
+        "papers/thisdirectoryhasmorethanthirtytwoletters-title/notes",
+    ] {
+        assert_eq!(code(path).unwrap(), format!(r"\nolinkurl{{{path}}}"));
+    }
     let path = "papers/a--b/section_12/results.tex";
     assert_eq!(code(path).unwrap(), format!(r"\nolinkurl{{{path}}}"));
     assert_eq!(

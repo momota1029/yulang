@@ -120,8 +120,8 @@ impl<'a> Graphic<'a> {
             viewport: None,
             x: 0,
             y: 0,
-            width: ((w as f32 * scale).round() as u32).max(1),
-            height: ((h as f32 * scale).round() as u32).max(1),
+            width: (w as f32 * scale).max(1.),
+            height: (h as f32 * scale).max(1.),
         })
     }
 }
@@ -158,6 +158,19 @@ pub(crate) fn measure(commands: &mut String, mut lookup: impl FnMut(&str) -> Opt
 mod tests {
     use super::*;
     #[test]
+    fn only_bounded_sibling_dimensions_can_affect_figure_layout() {
+        let data =
+            r#"{"page 3.pdf":[600,800],"../bad.png":[8,8],"zero.png":[0,4],"huge.png":[8193,1]}"#;
+        assert_eq!(
+            dimensions(data),
+            Dimensions::from([("page 3.pdf".into(), (600, 800))])
+        );
+        assert!(dimensions("invalid").is_empty());
+        let padded = format!("{}{}", data, " ".repeat(96 * 1024));
+        assert!(dimensions(&padded).is_empty());
+    }
+
+    #[test]
     fn relative_height_is_recomputed_after_measuring_an_image_and_resizing_the_page() {
         let mut lines = String::from("graphic 100 0 84% 0 0 page 3.pdf\n");
         measure(&mut lines, |_| Some((600, 800)));
@@ -165,10 +178,12 @@ mod tests {
         let g = Graphic::parse(lines.trim().strip_prefix("graphic ").unwrap()).unwrap();
         let full = g.fit((500., 700.)).unwrap();
         let small = g.fit((500., 400.)).unwrap();
-        assert_eq!((full.width, full.height), (441, 588));
-        assert_eq!((small.width, small.height), (252, 336));
+        assert_eq!(full.millipoints(), (441000, 588000));
+        assert_eq!(small.millipoints(), (252000, 336000));
         let narrow = g.fit((120., 700.)).unwrap();
-        assert_eq!((narrow.width, narrow.height), (120, 160));
+        assert_eq!(narrow.millipoints(), (120000, 160000));
+        let fractional = g.fit((120.375, 700.)).unwrap();
+        assert_eq!(fractional.millipoints(), (120375, 160500));
         for value in ["0%", "-1%", "101%", "NaN%", "20%%", "inf"] {
             assert!(Graphic::parse(&format!("100 0 {value} 0 0 a.png")).is_err());
         }
@@ -190,10 +205,10 @@ mod tests {
         )
         .unwrap();
         let img = g.fit((480., 600.)).unwrap();
-        assert_eq!((img.width, img.height), (240, 80));
+        assert_eq!(img.millipoints(), (240000, 80000));
         assert_eq!(img.origin(37., 52.), (37., 52.));
         let img = g.fit((240., 600.)).unwrap();
-        assert_eq!((img.width, img.height), (120, 40));
+        assert_eq!(img.millipoints(), (120000, 40000));
         assert!(Graphic::parse("100 0 0 0 0 ../a.png").is_err());
         assert!(Graphic::parse("NaN 0 0 0 0 a.png").is_err());
         assert!(Graphic::parse("60 0 0 0 0 a.png\nparagraph").is_err());

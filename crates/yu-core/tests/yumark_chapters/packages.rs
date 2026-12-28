@@ -206,6 +206,7 @@ use std::mark::typeset::*
 use std::mark::*
 use std::mark::js::*
 use std::mark::print::{*, anchor}
+my topic = heading_style(keep=4, "topic")
 ltjsarticle(size=11,parskip=5,manuscript::get())
 ...
 
@@ -223,7 +224,26 @@ See \jump("one")[first].
         };
         let plain = render("");
         let linked = render("\\anchor(\"one\")\n\n\\anchor(number=\"2\",\"two\")");
+        let guide = render(concat!(
+            "\\anchor(\"one\")\n\n",
+            "\\bookmark(level=2, \"Guide\")\n\n",
+            "\\bookmark(level=3, \"Overview\")\n\n\\noindent()"
+        ));
         let lines = |s: &str| s.lines().filter(|l| *l == "paragraph").count();
+        let title = render("\\topic[Title]");
+        let label = render("\\anchor(\"one\")\n\n\\topic[Title]");
+        assert_eq!(lines(&title), lines(&label), "{label}");
+        assert!(
+            label.contains("parent-anchor texpoint point-one"),
+            "{label}"
+        );
+        assert_eq!(lines(&guide), lines(&plain), "{guide}");
+        assert!(
+            guide.contains("parent-anchor texpoint point-one"),
+            "{guide}"
+        );
+        assert!(guide.contains("layout bookmark 2 Guide"), "{guide}");
+        assert!(guide.contains("layout bookmark 3 Overview"), "{guide}");
         assert_eq!(lines(&linked), lines(&plain), "{linked}");
         assert_eq!(
             linked.matches("parent-anchor texpoint").count(),
@@ -302,6 +322,114 @@ fn code_tabs_align_from_the_source_column_instead_of_the_line_number() {
         for expected in ["        foo", "a   b   end", "1234    x", "a       b"] {
             assert!(out.contains(expected), "{out}");
         }
+    });
+}
+
+#[test]
+fn run_in_titles_wait_for_text_across_label_and_size_declarations() {
+    with_book("mark-pending-runin", |book| {
+        let prefix = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::{*, anchor}
+ltjsarticle(size=11, parskip=5, manuscript::get())
+...
+
+Above.
+
+\paragraph_title[Method]
+
+"#;
+        let render = |s: &str| {
+            let src = format!("{prefix}{s}\n\nBelow.\n");
+            let mut args = vec!["--flow".to_owned(), String::new()];
+            args.extend(vec!["0".to_owned(); 34]);
+            args[2 + 18] = "34".into();
+            args[2 + 19] = "34".into();
+            output(&book.compile(&src).unwrap(), &args)
+        };
+        let out = render(concat!(
+            "\\need_lines(7)\n\n\\anchor(\"intro\")\n\n",
+            "\\body_font(9)\n\n\\noindent()\n\nFirst paragraph.\n\n\\body_font(10)"
+        ));
+        assert_eq!(
+            out.lines().filter(|l| *l == "paragraph").count(),
+            3,
+            "{out}"
+        );
+        assert!(out.contains("parent-anchor texpoint point-intro"), "{out}");
+        assert!(out.contains("layout need-lines auto 7"), "{out}");
+        assert!(out.contains("layout body 9"), "{out}");
+        assert!(out.contains("layout runin-end"), "{out}");
+        let next = render("\\section_title[Next section]");
+        assert_eq!(
+            next.lines().filter(|l| *l == "paragraph").count(),
+            4,
+            "{next}"
+        );
+    });
+}
+
+#[test]
+fn caption_counters_follow_assignments_and_chapter_steps() {
+    with_book("mark-caption-steps", |book| {
+        let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::*
+use std::mark::js::*
+use std::mark::print::*
+ltjsbook(captions="colon", manuscript::get())
+...
+
+\chapter_title(numbered=true)[First]
+
+\set_counter("figure", 25)
+
+\set_counter("table", 3)
+
+\figcaption:
+    Example
+
+\tablecaption(chapter=true):
+    Measurements
+
+\section_title(numbered=true)[Section]
+
+\add_counter("figure", -2)
+
+\add_counter("table", 4)
+
+\figcaption:
+    Comparison
+
+\tablecaption(chapter=true):
+    Results
+
+\set_counter("chapter", 4)
+
+\tablecaption(chapter=true):
+    Appendix data
+
+\chapter_title(numbered=true)[Next]
+
+\tablecaption(chapter=true):
+    Other data
+
+\figcaption:
+    Last
+"#;
+        let out = output(&book.compile(source).unwrap(), &["--html".into()]);
+        let captions: Vec<_> = out
+            .lines()
+            .filter_map(|line| line.strip_prefix("heading "))
+            .filter(|txt| txt.starts_with(['図', '表']))
+            .collect();
+        assert_eq!(
+            captions,
+            ["図26", "表1.4", "図25", "表1.9", "表4.10", "表5.1", "図26"],
+            "{out}"
+        );
     });
 }
 

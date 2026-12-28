@@ -5,6 +5,19 @@ use super::super::super::Typewriter;
 use super::{Boundary, Content, Glyphs, Metric, Paragraph};
 
 impl Typewriter {
+    /// Use ordinary TeX breaks for a relative path with several evenly
+    /// spaced hyphens. Keep URL breakpoints for prefixes ending in '/',
+    /// paths with too few breaks, and long runs of typewriter text.
+    pub fn hyphenated_path(text: &str) -> bool {
+        text.contains('/')
+            && !text.ends_with('/')
+            && text.matches('-').count() >= 2
+            && text
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'/' | b'-'))
+            && text.split('-').all(|s| !s.is_empty() && s.len() <= 24)
+    }
+
     pub fn private_identifier(text: &str) -> bool {
         text.starts_with('_')
             && text.len() <= 48
@@ -15,7 +28,8 @@ impl Typewriter {
     /// function name intact unless its length alone needs a line break.
     pub fn identifier(text: &str) -> Option<&str> {
         let first = text.split_ascii_whitespace().next()?;
-        if !text.starts_with(first) || Self::private_identifier(text) {
+        if !text.starts_with(first) || Self::private_identifier(text) || Self::hyphenated_path(text)
+        {
             return None;
         }
         let slice = first.len() >= 16
@@ -38,6 +52,7 @@ pub(super) fn extend(
     g: &Glyphs,
     points: &mut Vec<Boundary>,
     metrics: &mut [Metric],
+    scale: f32,
 ) {
     let Some(mono) = p.composition.mono else {
         return;
@@ -46,6 +61,7 @@ pub(super) fn extend(
         return;
     }
     let mut extra = vec![];
+    let mut adjusted = false;
     for (i, run) in p.runs.iter().enumerate() {
         if !matches!(run.content, Content::Text) || mono.resize(run.face, 10.).is_none() {
             continue;
@@ -56,7 +72,9 @@ pub(super) fn extend(
             continue;
         };
         for (pos, c) in token.bytes().enumerate() {
-            if !matches!(c, b'/' | b'_' | b'.' | b':' | b',') || pos == 0 || pos + 1 == token.len()
+            if !matches!(c, b'/' | b'_' | b'.' | b':' | b',' | b'-')
+                || pos == 0
+                || pos + 1 == token.len()
             {
                 continue;
             }
@@ -65,9 +83,27 @@ pub(super) fn extend(
                 && at > 0
                 && at < metrics.len()
             {
+                // url.sty assigns relation and binary-operator penalties
+                // to punctuation. A hyphen belongs to the path itself.
+                // Keep its existing break only as an overflow fallback.
+                let penalty = match c {
+                    b':' => 500.,
+                    b'-' => 10_000.,
+                    _ => 700.,
+                };
+                metrics[at].penalty = metrics[at].penalty.max(penalty * penalty);
+                // \set@mathnolig appends an empty subscript to chars
+                // on the verbatim no-ligatures list, leaving scriptspace.
+                if matches!(c, b'-' | b',') {
+                    metrics[at - 1].after.width += f64::from(0.5 * super::super::PT / scale);
+                    adjusted = true;
+                }
                 extra.push((byte, at, c));
             }
         }
+    }
+    if adjusted {
+        super::accumulate(metrics);
     }
     if extra.is_empty() {
         return;
@@ -75,20 +111,18 @@ pub(super) fn extend(
     let mut merged = Vec::with_capacity(points.len() + extra.len());
     let mut cuts = extra.into_iter().peekable();
     let mut start = 0;
-    for point in points.drain(..) {
+    for mut point in points.drain(..) {
         while let Some((byte, at, c)) = cuts.next_if(|&(byte, _, _)| byte <= point.byte) {
-            if byte > start && byte <= point.visible_byte {
-                let cost = if c == b':' { 50. } else { 100. };
-                metrics[at].penalty = metrics[at].penalty.max(cost * cost);
-                if byte != point.byte {
-                    merged.push(Boundary {
-                        end: at,
-                        visible: at,
-                        byte,
-                        visible_byte: byte,
-                        ..Boundary::default()
-                    });
-                }
+            if byte == point.byte && c == b'-' {
+                point.hyphenated = false;
+            } else if c != b'-' && byte > start && byte < point.byte && byte <= point.visible_byte {
+                merged.push(Boundary {
+                    end: at,
+                    visible: at,
+                    byte,
+                    visible_byte: byte,
+                    ..Boundary::default()
+                });
             }
         }
         start = point.byte;
@@ -102,6 +136,9 @@ fn explicit_breaks_preserve_the_source_token_and_the_suffix() {
     for word in [
         "module.function_name",
         "path/with/sub/file.py",
+        "long-and-split/prefix/",
+        "long/path/to-a/section",
+        "projects/first-path/abcdefghijklmnopqrstuvwxyz-end",
         "lemma:main-proof",
         "locally_linear_embedding",
         "vectors[:,1:m+1]",
@@ -111,6 +148,7 @@ fn explicit_breaks_preserve_the_source_token_and_the_suffix() {
     }
     for word in [
         "_private_helper_function",
+        "books/lecture-notes/week-one/outline",
         "label",
         "under_score",
         " a/path/to/source/code.tex",
