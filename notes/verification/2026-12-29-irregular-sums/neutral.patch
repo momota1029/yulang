@@ -1,0 +1,34 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/ordered.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/ordered.rs
+index 805c715e32..266d194f20 100644
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/ordered.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/portable/ordered.rs
+@@ -94,19 +94,17 @@ impl Real<'_> {
+                     if let Some(zero) = neutral
+                         && !a.is_nan()
+                     {
+-                        let sum = |positive| {
+-                            values.iter().fold(a, |sum, &x| {
+-                                let x = real(x);
+-                                let hit = test(x, limit);
+-                                let term = if positive {
+-                                    std::hint::select_unpredictable(hit, x, zero)
++                        return word(values.iter().fold(a, |sum, &x| {
++                            let value = real(x);
++                            op(
++                                sum,
++                                if test(value, limit) == when {
++                                    value
+                                 } else {
+-                                    std::hint::select_unpredictable(hit, zero, x)
+-                                };
+-                                op(sum, term)
+-                            })
+-                        };
+-                        return word(if when { sum(true) } else { sum(false) });
++                                    zero
++                                },
++                            )
++                        }));
+                     }
+                     let mut a = a;
+                     let mut changed = false;
