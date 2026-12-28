@@ -53,6 +53,17 @@ def recover (t : Tag) (selected : Option Base) : Tag :=
 
 theorem unchanged (t : Tag) : t.recover none = t := rfl
 
+/-- A known maximal bound cannot change, even when the selected key came
+from a more local specialization. An untagged value still needs lookup. -/
+theorem recover_maximal (t : Tag) (selected : Option Base)
+    (closed : t.key = some .bool ∨ t.key = some .str ∨ t.key = some .float) :
+    t.recover selected = t := by
+  cases selected with
+  | none => rfl
+  | some target =>
+    unfold recover
+    rcases closed with h | h | h <;> rw [h] <;> cases target <;> rfl
+
 theorem selected {t : Tag} {b : Base} (le : ∀ a, t.key = some a → a.below b) :
     (t.recover (some b)).key = some b := by
   simp only [recover]
