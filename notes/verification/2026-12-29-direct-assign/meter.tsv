@@ -1,0 +1,14 @@
+paths-after-cg	23.74	0
+paths-after-alloc	0.66	0
+graphics-after-cg	18.09	0
+graphics-after-alloc	0.62	0
+paths-prefix-cg	24.50	0
+paths-prefix-alloc	0.70	0
+graphics-prefix-cg	25.35	0
+graphics-prefix-alloc	0.63	0
+reload-before	0.39	0
+reload-prefix	0.45	0
+paired-0	56.10	0
+paired-1	45.82	0
+heap	2.31	0
+repeat-prefix	31.03	0

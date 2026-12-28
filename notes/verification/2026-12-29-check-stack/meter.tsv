@@ -1,0 +1,13 @@
+paths-after-cg	23.74	0
+paths-after-alloc	0.66	0
+graphics-after-cg	18.09	0
+graphics-after-alloc	0.62	0
+paths-short-cg	18.38	0
+paths-short-alloc	0.58	0
+graphics-short-cg	15.50	0
+graphics-short-alloc	0.44	0
+reload-before	0.55	0
+reload-short	0.65	0
+paired-0	42.21	0
+paired-1	45.31	0
+heap	3.22	0
