@@ -3866,6 +3866,10 @@ my write_block(english: bool, left: bool, leading: int, base:int, jot:int, part:
             // A visible rule owns one drawing node, unlike ordinary
             // spaces. Advance the shared cursor before later equations.
             if part.target.family == "rule": write_panel "glue" part.content
+            // Resolve local declarations such as small and fontsize
+            // before using their em or ex for a manual break.
+            else if part.target.family == "line-gap":
+                print_job::line: "glue line-gap " + size.show + " " + field part.content
             else: print_job::line: "glue " + field part.content
         "paper" -> print_command: "paper " + field part.content
         "columns" -> print_command: "columns " + field part.content
@@ -4593,14 +4597,17 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float) =
             my named = part.font.size < 0
             my unlinked = (part.kind == "page" and t.family == "page-number") or (part.kind == "auto-ref" and t.family == "tex-plain-number")
             my styled_text = part.kind == "text" or part.kind == "inline" or unlinked
-            my changed_text = (named or ($js and not (part.font.size == 10))) and styled_text
+            my relative_break = part.kind == "line-break" and not (part.content == "")
+            my changed_text = (named or ($js and not (part.font.size == 10))) and (styled_text or relative_break)
             my changed_display = metadata == "" and part.kind == "display" and not (part.font.size == text_size)
             if changed_text or changed_display:
                 print_job::line "article-size 0 "
                 print_job::line ""
                 my design = if named: 0-part.font.size else: part.font.size
                 print_job::line: "|" + design.show
-            if $js and (styled_text or part.kind == "step-heading"):
+            // Non-slide articles, including AMS title notes, can carry
+            // explicit text and math colors. Slides use slide-style.
+            if metadata == "" and (styled_text or ($js and part.kind == "step-heading")):
                 my ink = part.font.ink
                 if not (ink.red == 0 and ink.green == 0 and ink.blue == 0):
                     print_job::line "article-ink 0 "

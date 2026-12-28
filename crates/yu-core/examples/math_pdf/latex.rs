@@ -687,7 +687,8 @@ fn inline_fragment(
 ) -> Result<Option<String>, String> {
     let data = &s.text;
     let body = match s.kind {
-        "line-break" => "\\newline\n".into(),
+        "line-break" if data.is_empty() => "\\newline\n".into(),
+        "line-break" => super::scene::line_gap::latex(data).ok_or("invalid line gap")?,
         "text" if s.family == "beamer-title" => r"\insertframetitle".into(),
         "text" if matches!(s.family, "tex-external-ref" | "tex-external-pageref") => {
             index.external_value(s)?
@@ -891,6 +892,7 @@ fn inline_fragment(
 }
 fn named_size(s: &Span, index: &Index) -> Option<&'static str> {
     if !(matches!(s.kind, "text" | "inline" | "page")
+        || s.kind == "line-break" && !s.text.is_empty()
         || s.kind == "auto-ref" && s.family == "tex-plain-number")
         || s.points.is_some()
         || index.class_front
@@ -1070,7 +1072,7 @@ fn take_text(spans: &mut &[Span], index: &mut Index) -> Tex {
 fn take_lines(spans: &mut &[Span], index: &mut Index, centered: bool) -> Tex {
     let mut out = String::new();
     while let Some((first, mut tail)) = spans.split_first() {
-        if centered && first.kind == "line-break" {
+        if centered && first.kind == "line-break" && first.text.is_empty() {
             // amsart defines \\ for centered lines. \newline would
             // stretch the right edge and shift the first line left.
             push_inline(&mut out, first, tail, "\\\\\n", index);

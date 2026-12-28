@@ -663,6 +663,69 @@ See $ \refnum("text") $ again.
         print(f"{size} pt tags in {name}, maximum difference {result['maximum']:.3f} bp")
 
 
+def check_credits(root, yulang, size):
+    # \thanks is set at footnotesize, the body at small. Verify the
+    # locally resolved lengths, the first page boundary and both colors.
+    tex = r"""\documentclass[SIZEpt]{amsart}
+\usepackage{xcolor}
+\title{Notes on intervals}
+\author{Temi Narita}
+\thanks{\textcolor{red}{North hall\\Old contact}\\[1em]\textcolor{blue}{South hall\\New contact}.}
+\begin{document}
+\maketitle
+\section{Introduction}
+{\small Main statement.\\[0.4ex]Next statement.}
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+my red = textcolor(255, 0, 0)
+my blue = textcolor(0, 0, 255)
+amsart(size=SIZE, manuscript::get())
+...
+
+\title: Notes on intervals
+
+\author: Temi Narita
+
+\thanks:
+    \red[North hall\newline()Old contact]\linebreak(unit="em", 1.0)\blue[South hall\newline()New contact].
+
+# Introduction
+
+\small[Main statement.\linebreak(unit="ex", 0.4)Next statement.]
+"""
+    (root / "ref.tex").write_text(tex.replace("SIZE", str(size)), encoding="utf8")
+    (root / "article.yu").write_text(yu.replace("SIZE", str(size)), encoding="utf8")
+    for output in ("article.pdf", "returned.tex"):
+        run(root, yulang, "article.yu", "-o", output)
+    for source in ("ref.tex", "returned.tex"):
+        run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", source)
+
+    def positions(name):
+        xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", name)
+        pages = ET.fromstring(xml).findall("page")
+        if len(pages) != 1:
+            raise ValueError((name, len(pages)))
+        chars = list(pages[0].iter("char"))
+        text = "".join(ch.get("c") for ch in chars)
+        result = []
+        for word in ("Main", "Next", "North", "Old", "South", "New"):
+            ch = chars[text.index(word)]
+            result.append((ch.get("color"), float(ch.get("x")), float(ch.get("y"))))
+        return result
+
+    ref = positions("ref.pdf")
+    for name in ("article.pdf", "returned.pdf"):
+        got = positions(name)
+        if any(a != b or max(abs(x-u), abs(y-v)) > .08
+               for (a, x, y), (b, u, v) in zip(ref, got)):
+            raise ValueError((size, name, ref, got))
+    print(f"{size} pt colored credits and local line spacing OK")
+
+
 def proof_marks(root, file):
     xml = run(root, "mutool", "draw", "-q", "-F", "stext", "-o", "-", file)
     return [(i, float(ch.get("x")), float(ch.get("y")))
@@ -870,6 +933,9 @@ if __name__ == "__main__":
         for size in range(8, 13):
             with tempfile.TemporaryDirectory() as tmp:
                 check_tags(Path(tmp), Path(path).resolve(), size)
+        for size in (10, 11, 12):
+            with tempfile.TemporaryDirectory() as tmp:
+                check_credits(Path(tmp), Path(path).resolve(), size)
         for mode in ("long", "short", "wide", "end"):
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 0, abstract=mode, optical=10)

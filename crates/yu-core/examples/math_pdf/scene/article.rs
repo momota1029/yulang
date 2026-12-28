@@ -209,13 +209,15 @@ impl<'a> Article<'a> {
 
     // \enspace after an upright counter and the -.5em run-in skip
     // both use the quad of the body Roman face, not the heading face.
-    fn roman_quad(design: u32) -> f32 {
+    pub(super) fn roman_quad(design: u32) -> f32 {
         let quad = match design {
+            5 => 1.361133,
             6 => 1.222209,
             7 => 1.138894,
             8 => 1.062515,
             9 => 1.027771,
-            12 => 0.9791565,
+            12 | 14 => 0.9791565,
+            17 | 21 | 25 => 0.917237,
             _ => 1.,
         };
         Self::physical_size(design as f32) * quad

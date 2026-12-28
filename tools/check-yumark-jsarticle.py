@@ -150,6 +150,18 @@ def compare(root, tool, em):
     return tex[0][2]
 
 
+def check_division_limit(root, tool):
+    # The English dictionary may divide homeomorphism in mixed prose.
+    # Zero disallows that break even with a generous emergency pass.
+    source = YU.replace("@", "2").replace("BODY", TEXT)
+    source = source.replace("width=83,", "width=83, hyphen_limit=0,")
+    original = TEX.replace("@", "2").replace("BODY", TEXT)
+    original = original.replace(r"\begin{document}", "\\hyphenpenalty=10000\n\\begin{document}")
+    _, yu, exported = typeset(root, tool, source, original)
+    if not any("homeomorphism" in s for _, _, s in yu) or r"\hyphenpenalty" in exported:
+        raise ValueError((yu, exported))
+
+
 def check_pages(root, tool, setting, penalty, first_page, lead=8, club=150, widow=150):
     # The last paragraph begins with a divided word. With eight preceding
     # lines, the club penalty of 150 makes 9850 the exact threshold. With
@@ -307,6 +319,8 @@ def main():
             first.append(compare(Path(folder), str(Path(tool).resolve()), em))
     if not first[0].endswith("homeomorphism") or not first[1].endswith("homeomor-"):
         raise ValueError(f"expected a different break at 2em, saw {first}")
+    with TemporaryDirectory() as folder:
+        check_division_limit(Path(folder), str(Path(tool).resolve()))
     for setting, cost, count in [("", 10000, 8), ("hyphen_pages=true,", 0, 9),
                                  ("broken_penalty=9849,", 9849, 9),
                                  ("broken_penalty=9850,", 9850, 8)]:

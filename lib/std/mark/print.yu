@@ -103,6 +103,19 @@ pub newline() =
     if editor_latex:
         phrase {items:[span {font:current(),kind:"line-break",content:"",target:cite "" ""}],}
     else: literal "\n"
+// Keep a break with extra space inside the same phrase and role. In
+// particular, a second line of a credit still belongs to the first page.
+pub linebreak({unit = "pt"}, amount:float) =
+    if not (unit == "pt" or unit == "bp" or unit == "mm" or unit == "cm" or unit == "in" or unit == "em" or unit == "ex"):
+        builtin::abort "invalid linebreak unit"
+    if amount < (-10000.0) or amount > 10000.0: builtin::abort "invalid linebreak space"
+    my value = amount.show + " " + unit
+    my style = current()
+    if editor_latex:
+        phrase {items:[span {font:style,kind:"line-break",content:value,target:cite "" ""}],}
+    else:
+        my br = literal "\n"
+        phrase {items:br.items + [span {font:style,kind:"glue",content:value,target:cite "line-gap" ""}],}
 // Carry destinations on the actual text and formula spans. Line breaking,
 // typography and editing positions stay the same when a link is added.
 my linked(family:str,address:str,p:span) =

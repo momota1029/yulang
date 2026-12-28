@@ -465,6 +465,20 @@ fn with_images(
                     Ok(())
                 })?;
             }
+            "glue" if open.is_some() && value.starts_with("line-gap ") => {
+                let gap = super::scene::line_gap::millipoints(
+                    &value["line-gap ".len()..],
+                    false,
+                    point_fonts.current(),
+                )
+                .ok_or_else(fail)?;
+                write!(
+                    out,
+                    "<span style='display:block;margin-top:{:.3}pt'></span>",
+                    f64::from(gap) / 1000.
+                )
+                .unwrap();
+            }
             "glue" if open.is_some() && value.starts_with("after-line ") => {
                 let gap = super::scene::after_line(value).ok_or_else(fail)?;
                 write!(

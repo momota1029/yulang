@@ -1615,6 +1615,44 @@ jsarticle(manuscript::get())
 }
 
 #[test]
+fn ams_credits_keep_colored_runs_and_line_spacing_without_a_paragraph_break() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+my red = textcolor(255, 0, 0)
+my blue = textcolor(0, 0, 255)
+amsart(manuscript::get())
+
+...
+
+\title: Notes on intervals
+
+\thanks:
+    \red[North hall\newline()Old contact]\linebreak(unit="ex", 0.4)\blue[South hall\newline()New contact].
+
+Main statement.\linebreak(2.0)Next statement.\linebreak(-1.0)Last line.
+
+\small[First\linebreak(unit="em", 1.0)Second]
+"#,
+    );
+    assert_eq!(tex.matches(r"\thanks{").count(), 1);
+    for part in [
+        r"\usepackage{xcolor}",
+        r"\textcolor[RGB]{255,0,0}{North hall}",
+        r"\textcolor[RGB]{0,0,255}{South hall}",
+        r"\\[0.4ex]",
+        r"Main statement.\\[2pt]",
+        r"Next statement.\\[-1pt]",
+        r"{\small First\\[1em]",
+    ] {
+        assert!(tex.contains(part), "missing {part}\n{tex}");
+    }
+    assert!(tex.find("New contact").unwrap() < tex.find(r"\maketitle").unwrap());
+}
+
+#[test]
 fn ams_named_sizes_survive_markup_and_formulas() {
     let tex = render_latex(
         r#"use std::mark::format::*

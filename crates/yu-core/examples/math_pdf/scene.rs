@@ -5,6 +5,7 @@ pub(super) mod bookmarks;
 mod footnote;
 pub(super) mod graphic;
 pub(super) mod language;
+pub(super) mod line_gap;
 pub(super) mod list;
 mod math_links;
 mod paper;
@@ -1128,6 +1129,14 @@ impl Scene {
                 p.set_ink(ink);
                 p.reference(mark, face, Some(pt as f32), labels.paragraphs + notes.len());
                 notes.push(note);
+            } else if let Some(spec) = line.strip_prefix("glue line-gap ") {
+                let gap = line_gap::millipoints(spec, article.is_some(), point_fonts.current())
+                    .ok_or_else(|| fail("invalid line gap"))?;
+                let p = paragraphs
+                    .last_mut()
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("line gap without a break"))?;
+                p.space_after_break(gap).map_err(fail)?;
             } else if let Some(gap) = line.strip_prefix("glue ").and_then(after_line) {
                 let p = paragraphs
                     .last_mut()

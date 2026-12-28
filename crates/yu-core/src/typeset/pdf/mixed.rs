@@ -306,6 +306,7 @@ pub struct Paragraph {
     slide_breaks: Option<Box<slides::Breaks>>,
     // Additional space after the line containing each UTF-8 boundary.
     slide_skips: Vec<(usize, u32)>,
+    line_gaps: Vec<(usize, i32)>,
     slide_format: Option<slides::Format>,
     // Extra alignment spacing in thousandths of a TeX point.
     slide_alignment: Option<SlideAlignment>,
@@ -342,6 +343,16 @@ impl FontPoints {
 }
 
 impl Paragraph {
+    /// Signed PDF millipoints following a hard break. Unlike a new
+    /// paragraph this leaves the role, indent and footnote anchor intact.
+    pub fn space_after_break(&mut self, gap: i32) -> Result<(), &'static str> {
+        if !self.text.ends_with('\n') {
+            return Err("line gap without a break");
+        }
+        self.line_gaps.push((self.byte_len(), gap));
+        Ok(())
+    }
+
     /// Use the article's Latin font metrics, including the optional
     /// italic family. AMS titles set wider interword glue in capitals.
     pub fn article_metrics(&mut self, italic: Option<usize>, title: bool) {

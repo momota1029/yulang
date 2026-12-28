@@ -954,7 +954,14 @@ pub(super) fn reflow<'a>(
         .filter(|_| p.slide.is_some())
         .peekable();
     let mut skipped = 0u64;
+    let mut line_gaps = p.line_gaps.iter().peekable();
     for (line_no, line) in para.lines.iter().enumerate() {
+        // Only change the step into the following row. The first row
+        // of a new page uses its own top skip instead.
+        let mut gap = 0i32;
+        while let Some(&(_, n)) = line_gaps.next_if(|&&(byte, _)| byte <= line.source.start) {
+            gap = gap.saturating_add(n);
+        }
         let room = available(line_no);
         let mut slack = (room - line.columns) as f32;
         if slack > 0.
@@ -1060,7 +1067,15 @@ pub(super) fn reflow<'a>(
             area: band.map(|b| (b.left, b.units)),
             // Lists and the AMS abstract keep their local baseline
             // distance at the start of each paragraph and display.
-            pitch: if line_no > 0 || p.composition.local_first_pitch() || p.article_summary {
+            pitch: if gap < 0 {
+                // Negative skips reduce the nominal step. Preserve the
+                // minimum clearance of the two actual ink boxes.
+                let pitch = p.line_pitch.map_or_else(
+                    || (geo.settings.leading * 1000.).round() as u32,
+                    NonZeroU32::get,
+                );
+                NonZeroU32::new(pitch.saturating_add_signed(gap).max(1))
+            } else if line_no > 0 || p.composition.local_first_pitch() || p.article_summary {
                 p.line_pitch
             } else {
                 None
@@ -1071,7 +1086,7 @@ pub(super) fn reflow<'a>(
                     |a| a.pending_skip(),
                 )
             } else {
-                0
+                gap.max(0) as u64
             },
             inset,
             expansion,
