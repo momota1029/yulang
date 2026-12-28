@@ -7,7 +7,9 @@ use super::*;
 pub(super) struct Conditions {
     offers: Option<[Key; 2]>,
     roots: Vec<(Id, Id)>,
-    parts: HashMap<Id, Vec<Id>>,
+    // Index by the parent row only. Keep its ordered inputs inline
+    // for the common one- and two-stage expressions, as in Graph::rows.
+    parts: PortMap<Predecessors>,
 }
 
 impl Graph {
@@ -16,7 +18,7 @@ impl Graph {
             Box::new(Conditions {
                 offers,
                 roots: vec![],
-                parts: HashMap::new(),
+                parts: PortMap::default(),
             })
         })
     }
@@ -252,4 +254,29 @@ impl Graph {
         self.repeated.extend(repeat);
         self.last.extend(ordered);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_probe_can_extend_an_ordered_row_without_reordering_or_changing_its_source() {
+    let mut g = Graph::default();
+    let [root, nested, a, b, c, d] = std::array::from_fn(|_| g.row());
+    g.stage(root, nested, None);
+    g.stage(root, c, None);
+    g.stage(nested, a, None);
+    g.stage(nested, b, None);
+    let order = |graph: &Graph| {
+        let mut seen = Vec::new();
+        graph.stages(root, &HashSet::new(), |i| seen.push(i));
+        seen
+    };
+    let mut probe = g.snapshot();
+    probe.stage(root, d, None);
+    assert_eq!(order(&probe), [a, b, c, d]);
+    assert_eq!(order(&g), [a, b, c]);
+
+    // An edge from a delayed call invalidates the subexpression's order.
+    let other = probe.row();
+    probe.include(other, nested);
+    assert_eq!(order(&probe), [nested, c, d]);
 }
