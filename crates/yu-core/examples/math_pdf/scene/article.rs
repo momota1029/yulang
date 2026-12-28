@@ -3,7 +3,7 @@
 use super::super::texts;
 use rustybuzz::ttf_parser::Face;
 use yu_core::typeset::pdf::mixed::{
-    Alignment, ArticleSkip, Flex, Glue, Paragraph,
+    Alignment, ArticleSkip, Flex, Glue, Paragraph, SlideFonts,
     book::{Book, Folio, Head},
 };
 
@@ -83,9 +83,8 @@ impl<'a> Fallback<'a> {
 pub(super) struct Article<'a> {
     normal: u32,
     spread: f32,
-    optical: bool,
+    optical: SlideFonts,
     fonts: Vec<Face<'a>>,
-    italic: Option<usize>,
     left_tags: bool,
     title: Option<usize>,
     short_title: Option<&'a str>,
@@ -109,14 +108,12 @@ impl<'a> Article<'a> {
         // Slot two denotes italics in the markup. The bundled Roman
         // family itself starts at two, followed by optional families.
         let extended = bodies.get(7..).and_then(texts::extended_fonts);
-        let optical = extended.is_some();
-        let italic = extended.and_then(|f| f.italic);
+        let optical = extended.unwrap_or_default();
         Self {
             normal: 10,
             spread: 1.,
             optical,
             fonts,
-            italic,
             left_tags: false,
             title: None,
             short_title: None,
@@ -177,11 +174,21 @@ impl<'a> Article<'a> {
 
     fn roman(&self, size: f32) -> usize {
         match (size / PT).round() as i32 {
+            5 => self.optical.tiny_roman.unwrap_or(6),
+            6 => self.optical.footnote_roman.unwrap_or(6),
             ..=7 => 6,
             8 => 4,
-            9 if self.optical => 13,
-            12 if self.optical => 12,
+            9 if self.optical.extra => 13,
+            12 if self.optical.extra => 12,
             _ => 2,
+        }
+    }
+
+    fn bold(&self, size: f32) -> usize {
+        match (size / PT).round() as i32 {
+            n @ (8 | 9) => self.optical.small_bold.map_or(3, |i| i + (n - 8) as usize),
+            12 if self.optical.extra => 15,
+            _ => 3,
         }
     }
 
@@ -218,7 +225,7 @@ impl<'a> Article<'a> {
     pub fn start(&mut self, index: usize, p: &mut Paragraph) {
         let first_work = self.role == "references";
         self.role = std::mem::take(&mut self.next);
-        p.article_metrics(self.italic, self.role == "title");
+        p.article_fonts(self.optical, self.role == "title");
         if let Some(label) = self.role.strip_prefix("work ") {
             p.block.align = Alignment::Justify;
             p.block.before = if first_work {
@@ -304,7 +311,7 @@ impl<'a> Article<'a> {
         } else {
             self.roman(self.notes_size())
         };
-        let italic = self.italic.map_or(upright, |first| {
+        let italic = self.optical.italic.map_or(upright, |first| {
             first + self.normal.saturating_sub(9) as usize
         });
         let size = Some(self.notes_size());
@@ -337,7 +344,7 @@ impl<'a> Article<'a> {
             return;
         }
         if !self.fonts.is_empty() {
-            book.position = Folio::Running(6);
+            book.position = Folio::Running(self.roman((self.normal - 3) as f32 * PT));
         }
         let head = |i: usize| paragraphs[i].plain_text().replace(['\n', '\u{fffc}'], " ");
         if let Some(short) = self.short_title {
@@ -355,6 +362,8 @@ impl<'a> Article<'a> {
                     .collect::<Vec<_>>()
                     .join(", "),
             );
+        } else if let Head::Fixed(title) = &book.recto {
+            book.verso = Head::Fixed(title.clone());
         }
     }
 
@@ -404,7 +413,7 @@ impl<'a> Article<'a> {
             _ if face == 10 => 10,
             _ if face == 2 || self.role == "subsubsection" => {
                 let pt = size.unwrap_or(10.).round() as i32;
-                self.italic.map_or(2, |start| {
+                self.optical.italic.map_or(2, |start| {
                     start
                         + match pt {
                             ..=7 => 0,
@@ -416,9 +425,8 @@ impl<'a> Article<'a> {
                 })
             }
             "section" | "references" | "address" | "contents" => 5,
-            "subsection" => 3,
-            _ if face == 1 && self.optical && size.is_some_and(|n| (n / PT).round() == 12.) => 15,
-            _ if face == 1 => 3,
+            "subsection" => self.bold(size.unwrap_or(self.normal as f32 * PT)),
+            _ if face == 1 => self.bold(size.unwrap_or(self.normal as f32 * PT)),
             _ => self.roman(size.unwrap_or(10. * PT)),
         };
         let mut body = text;

@@ -7,6 +7,8 @@ mod widths;
 const EM: f64 = 1_048_576.;
 
 const MONO: usize = 22;
+const SMALL_ROMAN: usize = MONO + 4;
+const SMALL_BOLD: usize = SMALL_ROMAN + 2;
 
 // OT1 stores opening/closing quotation marks and dashes at the
 // ligature slots of corresponding TeX inputs. Japanese punctuation
@@ -44,7 +46,7 @@ pub(super) fn is_mark(text: &str) -> bool {
 fn code(face: usize, text: &str) -> Option<u8> {
     // OT1 typewriter deliberately has literal punctuation in place of
     // the roman ligatures and accents. Preserve a whole shaped cluster.
-    if face >= MONO {
+    if (MONO..SMALL_ROMAN).contains(&face) {
         return match text.as_bytes() {
             [n @ 32..=126] => Some(*n),
             [0xc2, 0xa0] => Some(b' '),
@@ -82,6 +84,18 @@ fn metric(face: usize, n: u8) -> Option<[i32; 3]> {
 // Optional font families may be omitted independently. Translate only known
 // slots so IPA, Beamer and symbol fonts never pick up a cmti metric.
 fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {
+    if p.article_ink {
+        let [five, six, bold] = p.article_designs;
+        if Some(slot) == five {
+            return Some(SMALL_ROMAN);
+        }
+        if Some(slot) == six {
+            return Some(SMALL_ROMAN + 1);
+        }
+        if let Some(index @ 0..2) = bold.and_then(|first| slot.checked_sub(first)) {
+            return Some(SMALL_BOLD + index);
+        }
+    }
     if let Some(family) = p.composition.mono
         && let Some(index @ 0..4) = slot.checked_sub(family.0)
     {
@@ -93,6 +107,45 @@ fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {
     }
     let index = slot.checked_sub(p.composition.italic?)?;
     (index < 5).then_some(17 + index)
+}
+
+/// The folio and running title are shaped as labels, outside a paragraph.
+/// Use the same TFM widths and pairs for positioning and centering. If
+/// any cluster lacks a metric, retain the complete OpenType run.
+pub(super) fn running(
+    glyphs: &mut [super::KrillaGlyph],
+    text: &str,
+    slot: usize,
+    design: u8,
+    title: bool,
+) -> Option<f32> {
+    let face = match (slot, design) {
+        (6, _) | (4, _) | (13, _) => slot,
+        (_, 5) => SMALL_ROMAN,
+        (_, 6) => SMALL_ROMAN + 1,
+        _ => return None,
+    };
+    let code_at = |g: &super::KrillaGlyph| code(face, &text[g.text_range.clone()]);
+    for g in glyphs.iter() {
+        metric(face, code_at(g)?)?;
+    }
+    let mut total = 0.;
+    for i in 0..glyphs.len() {
+        let c = code_at(&glyphs[i])?;
+        let kern = glyphs
+            .get(i + 1)
+            .and_then(code_at)
+            .map_or(0, |r| widths::kern(face, c, r));
+        let mut width = f64::from(metric(face, c)?[0] + kern) / EM;
+        // amsart applies \uppercasenonmath (and hence \@upprep) to
+        // \shorttitle. Author surnames use ordinary uppercase spaces.
+        if title && c == b' ' {
+            width *= 1.3;
+        }
+        glyphs[i].x_advance = width as f32;
+        total += width;
+    }
+    Some(total as f32)
 }
 
 // LaTeX's nonfrenchspacing sfcode values. Closing punctuation retains
@@ -228,6 +281,28 @@ pub(super) fn advances(
             .ok_or(Error::Overflow)?;
     }
     Ok(())
+}
+
+#[test]
+fn ams_optical_metrics_follow_optional_slots() {
+    let mut p = Paragraph::default();
+    p.article_fonts(
+        super::SlideFonts {
+            tiny_roman: Some(31),
+            footnote_roman: Some(32),
+            small_bold: Some(52),
+            italic: Some(33),
+            ..Default::default()
+        },
+        false,
+    );
+    for (slot, face) in [(31, 26), (32, 27), (33, 17), (52, 28), (53, 29)] {
+        assert_eq!(metric_face(&p, slot), Some(face));
+        assert!(metric(face, b'A').is_some());
+    }
+    assert_eq!(metric_face(&p, 54), None);
+    assert!(code(26, "fi").is_some());
+    assert_ne!(metric(26, b'A'), metric(6, b'A'));
 }
 
 #[test]

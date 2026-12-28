@@ -240,6 +240,8 @@ pub struct Paragraph {
     /// by the article at page breaks.
     pub article_ink: bool,
     pub article_skip: ArticleSkip,
+    // The optional families need not be installed in one fixed order.
+    article_designs: [Option<usize>; 3],
     article_title: bool,
     // None for body and ordinary marked footnotes, true at the first credit.
     article_note: Option<bool>,
@@ -333,6 +335,12 @@ impl Paragraph {
         self.article_ink = true;
         self.article_title = title;
         self.composition.italic = italic;
+    }
+
+    /// Select the metric tables only for the optional faces actually loaded.
+    pub fn article_fonts(&mut self, fonts: SlideFonts, title: bool) {
+        self.article_metrics(fonts.italic, title);
+        self.article_designs = [fonts.tiny_roman, fonts.footnote_roman, fonts.small_bold];
     }
 
     /// The AMS abstract list has a 3pc margin on each side. Keep the
@@ -1375,16 +1383,33 @@ pub fn layout_book_deferred<T: BookTarget>(
                 let pt = 72. / 72.27;
                 let ams = book.style == book::PageStyle::AmsArticle;
                 let y = s.margin_y - if ams { 14. * pt } else { 15.5 };
-                let size = 7. * pt;
-                let mut label = |text: &str, align: f32, y: f32, room: f32| -> Result<f32, Error> {
+                let design = if ams {
+                    (s.size.round() - 3.).clamp(5., 9.)
+                } else {
+                    7.
+                };
+                let size = design * pt;
+                let mut label = |text: &str,
+                                 align: f32,
+                                 y: f32,
+                                 room: f32,
+                                 title: bool|
+                 -> Result<f32, Error> {
                     let shaper = shapers.get(face).ok_or(Error::Font)?;
                     let id = if text.chars().all(|c| shaper.face.glyph_index(c).is_some()) {
                         face
                     } else {
                         0
                     };
-                    let (glyphs, advance) = shapers[id].label(text)?;
-                    let len = advance as f32 * size / shapers[id].face.units_per_em() as f32;
+                    let (mut glyphs, advance) = shapers[id].label(text)?;
+                    let measured = advance as f32 / shapers[id].face.units_per_em() as f32;
+                    let len = size
+                        * if ams && id != 0 {
+                            latin::running(&mut glyphs, text, id, design as u8, title)
+                                .unwrap_or(measured)
+                        } else {
+                            measured
+                        };
                     // An overlong running title must not collide with the folio.
                     if len <= room && !glyphs.is_empty() {
                         canvas.text(
@@ -1402,13 +1427,20 @@ pub fn layout_book_deferred<T: BookTarget>(
                 if let Some((folio, align)) = book.folio(index) {
                     if index == 0 {
                         let skip = if ams { 12. * pt } else { 10.2 };
-                        label(&folio, 0.5, s.margin_y + book.height() + skip, width)?;
+                        label(&folio, 0.5, s.margin_y + book.height() + skip, width, false)?;
                     } else {
-                        room -= 2. * (label(&folio, align, y, width)? + size);
+                        room -= 2. * (label(&folio, align, y, width, false)? + size);
                     }
                 }
                 if let Some(text) = shown.pick(book.head(index)) {
-                    label(text, 0.5, y, room)?;
+                    label(
+                        text,
+                        0.5,
+                        y,
+                        room,
+                        book.number(index) % 2 == 1
+                            || matches!(&book.recto, book::Head::Fixed(title) if text==title),
+                    )?;
                 }
                 true
             } else {

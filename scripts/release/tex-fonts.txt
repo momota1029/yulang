@@ -45,3 +45,5 @@ texgyretermes-regular.otf
 texgyretermes-italic.otf
 lmroman5-regular.otf
 lmroman6-regular.otf
+lmroman8-bold.otf
+lmroman9-bold.otf

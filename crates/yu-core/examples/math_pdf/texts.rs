@@ -434,7 +434,11 @@ const TERMES: [(&str, &str); 2] = [
 ];
 const TINY_ROMAN: [(&str, &str); 1] = [("lmroman5-regular.otf", "LMRoman5-Regular")];
 const FOOTNOTE_ROMAN: [(&str, &str); 1] = [("lmroman6-regular.otf", "LMRoman6-Regular")];
-pub(super) const OPTIONAL: [&[(&str, &str)]; 12] = [
+const SMALL_BOLD: [(&str, &str); 2] = [
+    ("lmroman8-bold.otf", "LMRoman8-Bold"),
+    ("lmroman9-bold.otf", "LMRoman9-Bold"),
+];
+pub(super) const OPTIONAL: [&[(&str, &str)]; 13] = [
     &IPA,
     &SLIDES,
     &LIBERATION,
@@ -447,6 +451,7 @@ pub(super) const OPTIONAL: [&[(&str, &str)]; 12] = [
     &TERMES,
     &TINY_ROMAN,
     &FOOTNOTE_ROMAN,
+    &SMALL_BOLD,
 ];
 use yu_core::typeset::pdf::mixed::SlideFonts;
 
@@ -468,6 +473,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         termes,
         tiny_roman,
         footnote_roman,
+        small_bold,
     ] = OPTIONAL.map(|family| {
         let fonts = faces.get(index..index + family.len())?;
         if !matches_family(fonts, family) {
@@ -489,12 +495,13 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         termes,
         tiny_roman,
         footnote_roman,
+        small_bold,
         mono: mono.map(yu_core::typeset::pdf::mixed::Typewriter),
     })
 }
 
-// The basic set ends at cmr7. The 9pt and 12pt roman designs used by
-// amsart for both body text and equation tags live in the next family.
+// Only the 10pt class fits the basic set (cmr10, cmbx10, cmr8, cmr7).
+// Other sizes also need the optical title, author, and folio designs.
 // Only inspect the numeric header, never a running title or a text run.
 fn optical_body(line: &str) -> bool {
     let Some(header) = line
@@ -507,7 +514,7 @@ fn optical_body(line: &str) -> bool {
         header
             .split_once(" grid ")
             .and_then(|(_, v)| v.split_whitespace().next()),
-        Some("9" | "12")
+        Some("8" | "9" | "11" | "12")
     )
 }
 
@@ -637,7 +644,7 @@ mod tests {
             assert!(!super::extended(&paper));
             assert_eq!(
                 super::extended(&format!("english-article\n{paper}")),
-                matches!(size, 9 | 12)
+                size != 10
             );
         }
     }

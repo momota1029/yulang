@@ -83,10 +83,14 @@ cargo build --locked -p yu-core --bin yulang --features syntax,layout-trace
 YUMARK_FONTS=/path/to/fonts python3 tools/tex-layout/ams_trace.py paper.tex paper.yu \
   --yulang target/debug/yulang --out report.json --check --tolerance 1
 python3 -B tools/tex-layout/test_ams_trace.py
-YULANG=target/debug/yulang python3 -B tools/check-yumark-ams-pagination.py
+YUMARK_FONTS=/path/to/fonts YULANG=target/debug/yulang python3 -B tools/check-yumark-ams-pagination.py --optical
 ```
 
-両方を別々の一時ディレクトリにコピーする。TeX は元のディレクトリも入力の探索先に含め、
+最後の検査は段落の改ページと基準線を比較する。追加の `--optical` では8〜12 pt の各サイズで、
+題名・著者・柱・ノンブル・見出しを含め、行と英数字の位置が0.5 bp 以内で合うかを検査する。
+通常配布する Latin Modern の各サイズの書体が必要となる。
+
+`ams_trace.py` は二つの原稿を別々の一時ディレクトリにコピーする。TeX は元のディレクトリも入力の探索先に含め、
 シェル実行を無効にして2回組版する。Yumark には原稿の隣にある PDF や対応表を渡さない。
 通常のビルドでは計測処理を取り除く。計測用ビルドでも `YUMARK_TRACE_AMS=1` のときだけ記録する。
 
