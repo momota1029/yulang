@@ -136,10 +136,14 @@ def inline_formulas(tex):
         "these arrows at regular intervals.\n\n"
         "Whenever $ x+y=z $ we take the value $ z $ to be the new left side "
         "of a longer interval. For each $ k=1,2,3 $ the width is still bounded "
-        "by $ t=1+a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r $.\n")
+        "by $ t=1+a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r $.\n\n"
+        # A centered dot can be a placeholder. The last two expressions
+        # have a binary operator followed by punctuation or a relation.
+        "Compare $ f(X;-DOT) $ and $ g(X;DOT) $ with $ x DOT y $.\n\n"
+        "Let $ a+ $ denote the end. Compare $ (a+,b) $ and $ a+=b $ here.\n")
     if tex:
-        return text.replace(":", "\\colon ").replace("@", "\\to ")
-    return text.replace("@", " arrow.r ").replace("~", "\u00a0")
+        return text.replace(":", "\\colon ").replace("@", "\\to ").replace("DOT", "\\cdot ")
+    return text.replace("@", " arrow.r ").replace("~", "\u00a0").replace("DOT", "dot")
 
 
 def theorem_article(tex, yu, size, rich):

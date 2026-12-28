@@ -825,6 +825,19 @@ my tex_atom(s: str) =
 my normalize_atom prev atom =
     if atom == "bin" and (prev == "" or prev == "open" or prev == "rel" or prev == "bin" or prev == "op" or prev == "punct" or prev == "colon"): "ord"
     else: atom
+// TeX also demotes a binary atom at the end of a math list or before
+// punctuation, a closing delimiter or a relation. Resolve its right
+// context before emitting either the space or the possible line break.
+my ends_binary(words: list str, next_at: int) =
+    if not (next_at < builtin::length words): true
+    else:
+        my token = words[next_at]
+        if token == "/mrow>": true
+        else if token.starts_with "mo>":
+            my (_,_,text) = builtin::str_partition token ">"
+            my atom = tex_atom: operator_glyph text
+            atom == "close" or atom == "rel" or atom == "punct" or atom == "colon"
+        else: false
 // Thin, medium and thick spaces are 3, 4 and 5 eighteenths of an em.
 my atom_gap(level: int, left, right) =
     if left == "" or left == "open" or right == "close" or right == "punct": 0
@@ -2041,9 +2054,12 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             else: &top = add_space f parent units
             next
         my closing = closes parent.tag word
-        my p = if closing: parent
+        my atom = if closing: parent
             else if $right > 0 and (i == $left or i == $right): row_delimiter f level word
             else: pair_kern(f, open_child(f, parent, word, $heavy > 0), words, i)
+        my p = if f.tex and atom.atom == "bin" and (closing or parent.tag == "mrow") and ends_binary(words, if closing: i+1 else: i+2):
+            frame {tag:atom.tag,level:atom.level,tight:atom.tight,a:atom.a,b:atom.b,c:atom.c,atom:"ord",mark:atom.mark,cols:atom.cols,rows:atom.rows}
+        else: atom
         if p.tag == "mpadded":
             // Only the mark survives reducing the child into its frame.
             case p.mark.split " ":
