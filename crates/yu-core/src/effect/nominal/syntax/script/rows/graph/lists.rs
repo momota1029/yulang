@@ -843,6 +843,11 @@ impl Graph {
             // annotation. Require an actual producer at that bound.
             || p.upper.is_some_and(|b| scalar(id).map(Bound::scalar) == Some(b))
             || self.declared_record_presence.contains_key(&id)
+            // An established nominal head is fixed even when its
+            // declaration has no scalar type arguments.
+            || self.variants.get(&id).is_some_and(|(head, _)| {
+                matches!(head.owner, Nominal::Projected(_) | Nominal::Struct { .. })
+            })
         {
             Some(())
         } else if let Some(&item) = self.lists.get(&id) {

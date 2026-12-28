@@ -2001,6 +2001,7 @@ struct group { entries:list entry }
         "group {entries:[1],}",
         "group {entries:[other {n:1,}],}",
         "my g = group {entries:[],}\ng.entries + [other {n:1,}]",
+        "my g = group {entries:[entry {n:7,}],}\ng.entries + [other {n:1,}]",
     ] {
         assert!(
             matches!(
