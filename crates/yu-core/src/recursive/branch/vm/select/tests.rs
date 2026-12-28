@@ -344,7 +344,7 @@ fn prepared_binary_reads_the_current_prefix_and_skips_append() {
 
 #[test]
 fn a_tagged_operand_defers_to_the_stack_machine_without_a_write() {
-    use super::super::{Atom, Machine};
+    use super::super::{Atom, LiveTag, Machine};
     use crate::effect::nominal::Key;
     let n = |i: i32| Value::Num(i.into());
     let p = binary_program(Op::Sub, n(10), n(4), 0);
@@ -357,7 +357,7 @@ fn a_tagged_operand_defers_to_the_stack_machine_without_a_write() {
     let mut m = Machine::default();
     m.stack = vec![
         Slot::Atom(Atom {
-            tag: Some(tag),
+            tag: Some(LiveTag::new(tag)),
             value: n(12),
         }),
         Slot::scalar(n(5)),
@@ -372,6 +372,9 @@ fn a_tagged_operand_defers_to_the_stack_machine_without_a_write() {
     };
     assert_eq!(out.atom().unwrap().value, n(7));
     assert_eq!(m.stack.len(), 3);
-    assert_eq!(m.stack[0].atom().unwrap().tag, Some(tag));
+    assert_eq!(
+        m.stack[0].atom().unwrap().tag.as_ref().map(LiveTag::key),
+        Some(tag)
+    );
     assert_eq!(m.stack[2].atom().unwrap().value, n(0));
 }

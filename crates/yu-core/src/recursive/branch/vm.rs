@@ -14,7 +14,7 @@ pub enum Outcome {
     Timeout,
 }
 
-// Nominal tags stay inline. An entire immutable list occupies one slot,
+// Common tags stay inline. An entire immutable list occupies one slot,
 // including when it crosses a handler return or a saved stack window.
 #[derive(Clone)]
 enum Slot {
@@ -30,8 +30,38 @@ enum Slot {
 }
 #[derive(Clone)]
 struct Atom {
-    tag: Option<Key>,
+    tag: Option<LiveTag>,
     value: Value,
+}
+
+// Use one word for the two common indices on 64-bit targets. A
+// word-sized discriminant also lets the enclosing Slot distinguish
+// ordinary scalars without inspecting the value's own discriminant.
+// A large owner or tag keeps its original full-width key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[repr(usize)]
+enum LiveTag {
+    Inline { owner: u32, tag: u32 },
+    Wide(std::rc::Rc<Key>),
+}
+
+impl LiveTag {
+    fn new(key: Key) -> Self {
+        match (u32::try_from(key.owner), u32::try_from(key.tag)) {
+            (Ok(owner), Ok(tag)) => Self::Inline { owner, tag },
+            _ => Self::Wide(std::rc::Rc::new(key)),
+        }
+    }
+
+    fn key(&self) -> Key {
+        match self {
+            Self::Inline { owner, tag } => Key {
+                owner: *owner as usize,
+                tag: *tag as usize,
+            },
+            Self::Wide(key) => **key,
+        }
+    }
 }
 
 // Reuse large digit buffers without inlining the allocation path
@@ -163,7 +193,7 @@ impl Executable {
             match machine.eval(self, first + slot, Value::Bit(false), depth)? {
                 Exit::Return(Some(value)) => {
                     let atom = value.atom()?;
-                    emit(slot, atom.tag, &atom.value)?;
+                    emit(slot, atom.tag.as_ref().map(LiveTag::key), &atom.value)?;
                     machine.stack.push(value);
                 }
                 Exit::Return(None) => return Some(Exit::Return(Outcome::Timeout)),
@@ -176,7 +206,7 @@ impl Executable {
             Exit::Abort(msg) => return Some(Exit::Abort(msg)),
         };
         let value = value.take()?;
-        let result = if let Some(key) = value.tag {
+        let result = if let Some(key) = value.tag.as_ref().map(LiveTag::key) {
             let layout = self.0.layout(key.owner)?;
             let (variant, port) = layout.variants.get(key.tag)?;
             Outcome::Tagged {
@@ -794,14 +824,14 @@ impl<'a> Machine<'a> {
                 I::Load(i) => stack.push(stack[base + i].clone()),
                 I::Capture(i) => stack.push(stack[i.checked_add_signed(bias)?].clone()),
                 I::Make { owner, tag } => {
-                    stack.last_mut()?.atom_mut()?.tag = Some(Key {
+                    stack.last_mut()?.atom_mut()?.tag = Some(LiveTag::new(Key {
                         owner: *owner,
                         tag: *tag,
-                    });
+                    }));
                 }
                 I::Invoke(start) | I::Dispatch { start, .. } => {
                     let slot = if let I::Dispatch { owner, count, .. } = instr {
-                        let key = stack.last_mut()?.atom_mut()?.tag.take()?;
+                        let key = stack.last_mut()?.atom_mut()?.tag.take()?.key();
                         if key.owner != *owner || key.tag >= *count {
                             return None;
                         }

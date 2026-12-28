@@ -313,7 +313,7 @@ fn direct_join_rejects_tags_and_non_display_expressions_before_writing() {
     let mut machine = Machine::default();
     let tag = Key { owner: 3, tag: 1 };
     machine.stack.push(Slot::Atom(Atom {
-        tag: Some(tag),
+        tag: Some(LiveTag::new(tag)),
         value: Value::Text("tagged".into()),
     }));
     let text = || I::Push(Value::Text("prefix".into()));
@@ -335,7 +335,15 @@ fn direct_join_rejects_tags_and_non_display_expressions_before_writing() {
         code.extend([I::Op(Op::Append), I::Return]);
         assert!(machine.direct(&scalar_body(code), 0).is_none());
         assert_eq!(machine.stack.len(), 1);
-        assert_eq!(machine.stack[0].atom().unwrap().tag, Some(tag));
+        assert_eq!(
+            machine.stack[0]
+                .atom()
+                .unwrap()
+                .tag
+                .as_ref()
+                .map(LiveTag::key),
+            Some(tag)
+        );
     }
 }
 
@@ -371,6 +379,19 @@ fn direct_numbers_match_the_owned_operators_including_aliases_and_failures() {
         Op::Real(Arithmetic::Less),
         Op::Real(Arithmetic::Greater),
         Op::Real(Arithmetic::Eq),
+        Op::Eq,
+        Op::Less,
+        Op::Greater,
+        Op::TextEq,
+        Op::TextLess,
+        Op::TextGreater,
+        Op::Append,
+        Op::Rational(Arithmetic::Add),
+        Op::Rational(Arithmetic::Sub),
+        Op::Rational(Arithmetic::Mul),
+        Op::Rational(Arithmetic::Eq),
+        Op::Rational(Arithmetic::Less),
+        Op::Rational(Arithmetic::Greater),
         Op::Rational(Arithmetic::Div),
     ] {
         for x in &values {
@@ -397,7 +418,7 @@ fn transfers_preserve_tags_and_arbitrary_precision_values_across_slot_reuse() {
         Slot::scalar(Value::Num(0.into())),
         Slot::scalar(Value::Num(7.into())),
         Slot::Atom(Atom {
-            tag: Some(tag),
+            tag: Some(LiveTag::new(tag)),
             value: Value::Num((-9).into()),
         }),
         Slot::scalar(Value::Bit(false)),
@@ -407,7 +428,7 @@ fn transfers_preserve_tags_and_arbitrary_precision_values_across_slot_reuse() {
         Slot::scalar(Value::Float(0x7ff8_0000_0000_0042)),
         Slot::scalar(Value::Text("別の文".into())),
         Slot::Atom(Atom {
-            tag: Some(tag),
+            tag: Some(LiveTag::new(tag)),
             value: Value::Text("原稿".into()),
         }),
         Slot::scalar(Value::Text("原稿".into())),
@@ -634,4 +655,24 @@ fn script_capture_positions_match_explicit_slots_and_bounds() {
             }
         }
     }
+}
+
+#[test]
+fn live_tags_preserve_owners_and_boundary_indices() {
+    let last = u32::MAX as usize;
+    for owner in [0, 1, last, last.saturating_add(1), usize::MAX] {
+        for tag in [0, 1, last, last.saturating_add(1), usize::MAX] {
+            let key = Key { owner, tag };
+            let stored = LiveTag::new(key);
+            assert_eq!(stored.key(), key);
+            assert_eq!(stored.clone().key(), key);
+            assert_eq!(
+                matches!(stored, LiveTag::Inline { .. }),
+                owner <= last && tag <= last
+            );
+        }
+    }
+    #[cfg(target_pointer_width = "64")]
+    assert!(size_of::<Atom>() < size_of::<(Option<Key>, Value)>());
+    eprintln!("Slot {} B, Atom {} B", size_of::<Slot>(), size_of::<Atom>());
 }
