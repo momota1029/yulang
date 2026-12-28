@@ -319,6 +319,19 @@ impl List {
             *rest = tail;
             return Ok(true);
         }
+        Ok(false)
+    }
+
+    /// Run in the inline writer, including theorem and proof titles and
+    /// other nested text. Never turn a bare reference into a citation.
+    pub(super) fn citation(
+        part: &Span,
+        rest: &mut &[Span],
+        index: &mut Index,
+    ) -> Result<Option<String>, String> {
+        if index.manual.is_empty() || !text(part, "[") {
+            return Ok(None);
+        }
         // Only consume a complete, bracketed list of known keys. Keep
         // its optional locator (including inline math) on the live cite.
         let mut names = Vec::new();
@@ -332,9 +345,8 @@ impl List {
             }
             names.push(id(target.name));
             if text(after, "]") {
-                write!(out, r"\cite{{{}}}", names.join(",")).unwrap();
                 *rest = tail;
-                return Ok(true);
+                return Ok(Some(format!(r"\cite{{{}}}", names.join(","))));
             }
             if text(after, ", ") && tail.first().is_some_and(|s| s.kind == "ref") {
                 cursor = tail;
@@ -354,21 +366,42 @@ impl List {
                         if note.contains(']') {
                             note = format!("{{{note}}}");
                         }
-                        write!(out, r"\cite[{note}]{{{}}}", names.join(",")).unwrap();
                         *rest = &tail[count + 1..];
-                        return Ok(true);
+                        return Ok(Some(format!(r"\cite[{note}]{{{}}}", names.join(","))));
                     }
                 }
             }
             break;
         }
-        Ok(false)
+        Ok(None)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::export;
+    #[test]
+    fn a_locator_inside_a_theorem_note_keeps_its_key_when_the_list_moves() {
+        let body = concat!(
+            "theorem-start 1 texsec-theorem\ndef\n|Definition\n",
+            "theorem-info 1 definition\n\n|\nnote-start 1 \n\n|\n",
+            "text 1 \n\n|[\nref 1 tex-bib\nbib-Book\n|\n",
+            "text 1 \n\n|, Definition\u{a0}2.8\ntext 1 \n\n|]\nnote-end 1 \n\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|First interval.\ntheorem-end 1 \n\n|\n",
+            "references-start 1 \n\n|References\nparagraph 1 \n\n|\n",
+            "text 1 \n\n|[\ncaption 1 tex-bib\nbib-Book\n|11\ntext 1 \n\n|] \ntext 1 \n\n|Book.\n",
+            "references-end 1 \n\n|\n"
+        );
+        for source in [body.to_owned(), body.replace("|11\n", "|4\n")] {
+            let tex = export(&source).unwrap();
+            assert!(
+                tex.contains(r"\begin{definition}[{\cite[Definition~2.8]{Book}}]"),
+                "{tex}"
+            );
+            assert!(!tex.contains(r"\hyperlink{cite."), "{tex}");
+        }
+    }
+
     #[test]
     fn the_class_numbers_and_links_an_ordered_list() {
         let input = concat!(

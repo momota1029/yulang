@@ -939,6 +939,9 @@ fn inline_run(
         *tail = &tail[end + 1..];
         return Ok(Some(format!(r"\footnote{mark}{{{text}}}")));
     }
+    if let Some(part) = manual::List::citation(first, tail, index)? {
+        return Ok(Some(part));
+    }
     if let Some(part) = manual::slide_citation(first, tail, index)? {
         return Ok(Some(part));
     }
