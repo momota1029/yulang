@@ -16,6 +16,9 @@ pub(super) struct Layout {
     // Reopen an input row as field demands. Optional reads are not
     // additional producers of possibly absent fields.
     pub input: bool,
+    // Only explicit rows at an invariant list boundary supply a
+    // complete field set as part of the parameter's contract.
+    pub declaration: Option<Arc<RecordPresence>>,
     pub spread: Option<Box<product::Spread<Ty>>>,
     pub open: bool,
 }

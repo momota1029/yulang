@@ -718,6 +718,21 @@ impl Graph {
         self.spreads.get(&id).is_some_and(|s| !s.fixed.contains(k))
     }
 
+    // §4b.1. A declared list element both supplies and requires
+    // its written fields even if a caller only forwards the list.
+    pub(in super::super) fn invariant_record(
+        &mut self,
+        id: Id,
+        declaration: &Arc<defaults::RecordPresence>,
+    ) {
+        self.declared_record_presence
+            .insert(id, declaration.clone());
+        self.required.insert(
+            id,
+            Required::new(&self.products[&id], self.optional.get(&id)),
+        );
+    }
+
     // §4.7b. Relate product and arrow bounds even when the undirected shape
     // equations fail before align_products can visit their children.
     // Each new structured origin meets every outgoing edge, and a newly

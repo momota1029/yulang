@@ -1430,7 +1430,7 @@ impl Instance<'_> {
                 if pos && layout.retain_field_view {
                     g.sealed_record_views.insert(id);
                 }
-                if pos && !layout.sources.is_empty() {
+                if pos && layout.declaration.is_none() && !layout.sources.is_empty() {
                     if layout.retain_field_view {
                         if !layout.optional.is_empty() {
                             g.optional.insert(id, layout.optional.clone());
@@ -1473,9 +1473,23 @@ impl Instance<'_> {
                 }
                 let items = fields
                     .iter()
-                    .map(|(k, v)| (k.clone(), self.open(g, v, pos)))
+                    .map(|(k, v)| {
+                        let field = self.open(g, v, pos);
+                        if layout.declaration.is_some()
+                            && let Ty::Output(vars, b) = v
+                            && vars.is_empty()
+                            && *b != Bound::NEVER
+                        {
+                            g.annotate(field, *b);
+                        }
+                        (k.clone(), field)
+                    })
                     .collect();
-                g.product(id, items, pos);
+                g.product(id, items, pos || layout.declaration.is_some());
+                if let Some(declaration) = &layout.declaration {
+                    g.invariant_record(id, declaration);
+                    return id;
+                }
                 if pos {
                     return id;
                 }

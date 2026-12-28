@@ -612,6 +612,49 @@ my $p:list {x:int}=[{x:5,}]
 }
 
 #[test]
+fn declared_list_rows_keep_both_bounds_and_shared_variables_when_forwarded() {
+    let src = r#"our first(xs:list {v:int})=xs[0].v
+our relay xs=first xs
+our inner(xs:array ({v:'a},int))=xs[0].0.v
+our again xs=inner xs
+(relay [{v:3,extra:true}],again [({v:"ok",},4)],again [({v:5,},6)])"#;
+    check(
+        src,
+        &[
+            ("first", "list {v: int} -> int"),
+            ("relay", "list {v: int} -> int"),
+            ("inner", "array ({v: 'a}, int) -> 'a"),
+            ("again", "array ({v: 'a}, int) -> 'a"),
+        ],
+    );
+    assert_eq!(
+        compile(src).run(&mut Vec::new(), 128).unwrap(),
+        [r#"(3, "ok", 5)"#]
+    );
+}
+
+#[test]
+fn an_existing_list_cannot_change_a_fixed_record_or_tuple_center() {
+    let lib = Prelude::standard().unwrap();
+    for (target, source, value) in [
+        ("{v:int}", "{v:any}", "{v:1,}"),
+        ("{v:any}", "{v:int}", "{v:1,}"),
+        ("{v:int}", "{v:float}", "{v:1.0,}"),
+        ("(float,bool)", "(int,bool)", "(1,true)"),
+        ("({v:any},int)", "({v:any,w:int},int)", "({v:true,w:2},1)"),
+        ("{v:list {n:int}}", "{v:list {n:any}}", "{v:[{n:1,}],}"),
+    ] {
+        for callee in ["take", "relay"] {
+            let src = format!(
+                "our take(xs:list {target})=42\nour relay ys=take ys\nour bad ()={{my a:list {source}=[{value}]; {callee} a}}"
+            );
+            assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+            assert!(lib.inspect_script(src.clone().into()).is_err(), "{src}");
+        }
+    }
+}
+
+#[test]
 fn a_tuple_in_an_input_list_keeps_its_ports_across_wrapper_functions() {
     let src = r#"our rev (items:list (_,_)) = items.fold []: \s (k,v) -> s + [(v,k)]
 our via xs = rev xs

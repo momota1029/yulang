@@ -1246,21 +1246,28 @@ impl Boundary {
             // invariant row including its presence and width.
             let input_product = !pos
                 && g.required.contains_key(&center)
-                && !g.provided.contains(&center)
-                && (!g.declared_record_presence.contains_key(&center)
-                    || product::tuple(&g.products[&center]));
+                && (!g.provided.contains(&center)
+                    || g.declared_record_presence.contains_key(&center));
             // An inner list still has the polarity of the outer reader.
             let nested_input = !pos && g.lists.contains_key(&center);
             let mut item = self.read(g, center, !(input_variant || input_product || nested_input));
-            // A negative product normally exposes unrestricted inputs.
-            // An invariant list also *supplies* each of these fields,
-            // so preserve its fixed top slots when reopening the scheme.
-            if input_product && g.has_top {
+            // A negative product normally exports its inputs. An
+            // invariant row also supplies fixed fields, including top
+            // and declared scalar components inside tuples. Retain
+            // the declaration only below the list boundary.
+            if !pos && matches!(item, Ty::Product(..)) {
                 let mut work = vec![(center, &mut item)];
                 while let Some((port, ty)) = work.pop() {
-                    if g.ports[port].top {
+                    let p = &g.ports[port];
+                    if p.top {
                         *ty = Ty::Top;
-                    } else if let Ty::Product(fields, _) = ty {
+                    } else if p.annotated && p.lower != Bound::NEVER && p.upper == Some(p.lower) {
+                        *ty = Ty::Output(Vec::new(), p.lower);
+                    } else if let Ty::List(inner, child, ..) = ty {
+                        // A list field can itself carry a declared row.
+                        work.push((*inner, child));
+                    } else if let Ty::Product(fields, layout) = ty {
+                        layout.declaration = g.declared_record_presence.get(&port).cloned();
                         for (key, field) in fields {
                             work.push((g.products[&port][key], field));
                         }
@@ -1329,6 +1336,7 @@ impl Boundary {
                     enum_parameters: None,
                     retain_field_view,
                     input: !pos,
+                    declaration: None,
                     open: g.open_records.contains(&i),
                     spread: g.spreads.get(&i).filter(|_| pos).map(|s| {
                         Box::new(product::Spread {
