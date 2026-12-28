@@ -162,7 +162,7 @@ impl Graph {
         }
         let mut inputs = PortMap::<ProductLinks>::default();
         for &(from, to) in &self.pending {
-            if self.ports[to].literal_center {
+            if self.ports[to].literal_center || self.reopened_center(to) {
                 inputs.entry(to).or_default().push(from);
             }
         }
@@ -216,6 +216,12 @@ impl Graph {
         }
     }
 
+    // A map reopens the single-element constructor in its fold
+    // step. Its result still contributes to a fresh destination.
+    fn reopened_center(&self, id: Id) -> bool {
+        self.ports[id].item_origin == ItemOrigin::Construction && self.covariant_joins.contains(&id)
+    }
+
     // A spread or index reads its original center. Inspect its layout
     // without imposing the enclosing construction on the source.
     fn literal_reads(
@@ -235,8 +241,14 @@ impl Graph {
         let targets: PortSet = inputs
             .iter()
             .filter_map(|(&id, values)| {
-                ((grouped || values.len() > 1) && values.iter().any(|v| items.contains(v)))
-                    .then_some(id)
+                ((grouped || values.len() > 1)
+                    && values.iter().any(|&v| {
+                        items.contains(&v)
+                            || inputs.len() > 1
+                                && self.ports[v].lower == Bound::NEVER
+                                && self.item_product(v).is_none()
+                    }))
+                .then_some(id)
             })
             .collect();
         if targets.is_empty() {
@@ -248,7 +260,7 @@ impl Graph {
                 && !(self.covariant_joins.contains(&to) && self.item_product(from).is_some())
         });
         shapes.close_stream(links, &self.spreads)?;
-        let origins: PortMap<_> = self
+        let mut origins: PortMap<_> = self
             .elements
             .iter()
             .filter_map(|&(source, _, item)| Some((item, shapes.list(source)?)))
@@ -261,17 +273,16 @@ impl Graph {
             .filter_map(|id| shapes.list(id))
             .map(|item| shapes.representative(item))
             .collect();
-        let forwarded: PortSet = targets
-            .iter()
-            .flat_map(|id| inputs[id].iter())
-            .filter_map(|item| origins.get(item).copied())
+        let forwarded: PortSet = origins
+            .values()
+            .map(|&i| shapes.representative(i))
             .collect();
         let copies = targets
             .iter()
             .filter_map(|&id| {
                 let edges = &inputs[&id];
                 (edges.len() == 1
-                    && forwarded.contains(&id)
+                    && forwarded.contains(&shapes.representative(id))
                     && !joined.contains(&shapes.representative(id)))
                 .then(|| (edges[0], id))
             })
@@ -283,6 +294,23 @@ impl Graph {
                 .chain(copies),
             &self.spreads,
         )?;
+        // A callback can forward the item through a call or a local
+        // binding. Only a producer or an explicit tuple annotation
+        // can witness its width. A demand from a pattern cannot.
+        let supplied: PortSet = self
+            .provided
+            .iter()
+            .chain(self.declared_record_presence.keys())
+            .filter(|&&id| self.item_product(id).is_some_and(product::tuple))
+            .map(|&id| shapes.representative(id))
+            .collect();
+        for &id in &targets {
+            for &input in &inputs[&id] {
+                if supplied.contains(&shapes.representative(input)) {
+                    origins.entry(input).or_insert(input);
+                }
+            }
+        }
         Some((shapes, origins))
     }
 

@@ -340,3 +340,38 @@ fn a_copied_finite_union_retains_its_lower_bounds_after_indexed_writes() {
         }
     }
 }
+
+#[test]
+fn fresh_map_and_fold_results_contribute_their_callback_tuple_widths() {
+    let lib = Prelude::standard().unwrap();
+    let header = "my pick a=a\npub f(b:bool)(x:list (int,int))(y:list (int,int,int))=";
+    let call = "(f true [(1,2)] [(3,4,5)], f false [(1,2)] [(3,4,5)])";
+    let ty =
+        "bool -> list (int, int) -> list (int, int, int) -> list ((int, int) | (int, int, int))";
+    let both = "([(1, 2), (3, 4, 5)], [(1, 2), (3, 4, 5)])";
+    let branches = "([(1, 2)], [(3, 4, 5)])";
+    for (rows, result) in [
+        ("x.map pick + y.map pick", both),
+        (r"x.fold [] (\r a->r+[a]) + y.map pick", both),
+        (r"[1].map (\n->(n,2)) + [3].map (\n->(n,4,5))", both),
+        ("if b: x.map pick else: y.map pick", branches),
+        ("case b: true -> x.map pick, false -> y.map pick", branches),
+    ] {
+        let start = format!("{header}\n    my xs={rows}\n    ");
+        let src = format!("{start}xs\n{call}");
+        let (script, types) = lib.inspect_script(src.clone().into()).unwrap();
+        assert_eq!(types, [("f".into(), Some(ty.into()))], "{src}");
+        assert_eq!(script.run(&mut Vec::new(), 128).unwrap(), [result], "{src}");
+        for read in ["xs[0].0", r"xs.map (\row -> row.1)"] {
+            let src = format!("{start}{read}\n0");
+            let err = lib.compile_script(src.clone().into()).err().expect(&src);
+            assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+        }
+    }
+    // An input list used directly still fixes its own element type.
+    for rows in ["x.map pick + y", "x + y.map pick"] {
+        let src = format!("{header}\n    {rows}\n0");
+        let err = lib.compile_script(src.clone().into()).err().expect(&src);
+        assert_eq!(err.cause, Cause::InconsistentTypes, "{src}");
+    }
+}
