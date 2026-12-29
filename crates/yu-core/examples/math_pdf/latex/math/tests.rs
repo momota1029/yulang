@@ -61,6 +61,27 @@ fn a_mapping_colon_is_distinct_from_a_set_condition_or_an_index_range() {
 }
 
 #[test]
+fn congruence_suffixes_keep_their_commands_and_grouped_arguments() {
+    let start = "<mspace width='0.444444em'/><mrow><mo stretchy='false'>(</mo>";
+    let word = "<mtext>mod</mtext><mspace width='0.333333em'/>";
+    let arg = "<mrow><msup><mi>n</mi><mn>2</mn></msup></mrow>";
+    let end = "<mo stretchy='false'>)</mo></mrow>";
+    for (body, command) in [
+        (format!("{start}{word}{arg}{end}"), "pmod"),
+        (format!("{start}{arg}{end}"), "pod"),
+        (format!("<mspace width='0.666667em'/>{word}{arg}"), "mod"),
+    ] {
+        assert_eq!(
+            formula(&format!("<mi>x</mi><mrow>{body}</mrow>")).unwrap(),
+            format!(r"x \{command}{{n^{{2}}}}")
+        );
+    }
+    let other = word.replace("mod", "text");
+    let plain = formula(&format!("<mrow>{start}{other}{arg}{end}</mrow>")).unwrap();
+    assert!(plain.contains(r"\text{text}"));
+}
+
+#[test]
 fn fixed_spaces_and_mapsto_use_delimited_tex_commands() {
     let row =
         "<mrow><mi>x</mi><mspace width='1em'/><mo>↦</mo><mspace width='2em'/><mi>y</mi></mrow>";
@@ -216,6 +237,12 @@ fn styles_preserve_fractions_and_binomial_coefficients() {
         assert_eq!(row(binom), format!("\\{prefix}binom{{n}}{{k}}"));
     }
     assert_eq!(formula(binom).unwrap(), r"\binom{n}{k}");
+    let square = "<mo>[</mo><mfrac linethickness='0'><mi>n</mi><mi>k</mi></mfrac><mo>]</mo>";
+    assert_eq!(formula(square).unwrap(), r"\genfrac{[}{]}{0pt}{}{n}{k}");
+    assert_eq!(
+        formula(&format!("<msub><mrow>{square}</mrow><mi>q</mi></msub>")).unwrap(),
+        r"{\genfrac{[}{]}{0pt}{}{n}{k}}_{q}"
+    );
     assert_eq!(
         formula(&format!("<mo>‖</mo>{frac}<mo>‖</mo>")).unwrap(),
         r"\left\Vert \frac{a}{\sqrt{b}} \right\Vert"

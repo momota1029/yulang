@@ -442,6 +442,28 @@ fn ams_grid_cells_preserve_literal_commas_and_nested_groups() {
 }
 
 #[test]
+fn gaussian_coefficients_and_congruences_keep_their_arguments_and_imports() {
+    for (tex, value, name) in [
+        (r"{n\brack k}_q", "brack(n,k)_q", "brack"),
+        (r"\pmod{p^2}", "pmod(p^2)", "pmod"),
+        (r"\pod m", "pod(m)", "pod"),
+        (r"\mod n", "modulo(n)", "modulo"),
+    ] {
+        let body = translate(tex, false, &mut |_| Ok(None)).unwrap();
+        assert_eq!(body.text, value);
+        assert_eq!(body.ams.into_iter().collect::<Vec<_>>(), [name]);
+    }
+    for tex in [
+        r"x\pmod",
+        r"{a\brack b\brack c}",
+        r"\brack n",
+        r"\bracket{a}",
+    ] {
+        assert!(simple(tex).is_err(), "{tex}");
+    }
+}
+
+#[test]
 fn ams_calls_are_fixed_arity_and_only_imported_when_emitted() {
     for name in [
         "binom", "dbinom", "tbinom", "dfrac", "tfrac", "overset", "underset",

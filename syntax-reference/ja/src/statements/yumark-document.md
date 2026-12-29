@@ -335,6 +335,10 @@ TeX出力ではそれぞれ `\needspace` と `\Needspace` に対応し、`fill=t
 AMS 論文の設定を保つ。指定を省いた場合は `"auto"` で、従来のフォント選択を使う。
 TeX への書き出しでは指定したエンジンを先頭のコメントに記録し、DVI を dvipdfmx で PDF にする。
 
+`std::mark::ams::math` の `pmod`、`pod`、`modulo` は、それぞれ
+`\pmod`、`\pod`、`\mod` に対応する。`$ a equiv b pmod(p^2) $` のように書く。
+`brack(n,k)_q` は角括弧の二項係数を表し、TeX には `\genfrac{[}{]}{0pt}{}{n}{k}` と添字を書き出す。
+
 `\enlarge_page(lines=2)` は、その位置を含むページだけ本文を2行分長くする。
 `\enlarge_page(points=-3)` は3 TeX ポイント短くする。`lines` は本文の行送りに従う。
 TeX 出力では `\enlargethispage{2\baselineskip}` と `\enlargethispage{-3pt}` に対応する。

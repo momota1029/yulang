@@ -814,6 +814,7 @@ amsart(size=SIZE, manuscript::get())
         ("tilde", "tilde"), ("hat", "hat"), ("bar", "bar"), ("vec", "arrow"),
         ("check", "check"), ("acute", "acute"), ("grave", "grave"), ("breve", "breve"),
         ("mathring", "ring"), ("dot", "dot"), ("ddot", "ddot"),
+        ("widehat", "widehat"), ("widetilde", "widetilde"),
     ]
     for command, name in accents:
         tex += (rf"Fix a mapping $f_{{\{command}{{X}}}}$ of the two sets." + "\n\n"
@@ -822,10 +823,12 @@ amsart(size=SIZE, manuscript::get())
         yu += (f"Fix a mapping $ f_({name}(X)) $ of the two sets.\n\n"
                f"Let $ {name}(X) $ and $ {name}(x) $ be given.\n\n")
         yu += f"Write $ {name}(X)_i $ and $ {name}(x)^2 $ for the next pair.\n\n"
-    tex += (r"Write $W\hookrightarrow X\hookleftarrow Z$ between sets." + "\n\n"
+    tex += (r"Fix $\widehat{\mu}_{\beta_1}$ and $\widetilde{\rho}_B$ together." + "\n\n"
+            r"Write $W\hookrightarrow X\hookleftarrow Z$ between sets." + "\n\n"
             r"Write $x\mapsto f(x)$ and $W\longmapsto X$ for the rules." + "\n\n"
             r"Let $v_{x\mapsto X}$ and $v_{y\hookrightarrow Y}$ be given." + "\n\n")
-    yu += ("Write $ W arrow.r.hook X arrow.l.hook Z $ between sets.\n\n"
+    yu += ("Fix $ widehat(mu)_(beta_1) $ and $ widetilde(rho)_B $ together.\n\n"
+           "Write $ W arrow.r.hook X arrow.l.hook Z $ between sets.\n\n"
            "Write $ x mapsto f(x) $ and $ W arrow.r.bar.long X $ for the rules.\n\n"
            "Let $ v_(x mapsto X) $ and $ v_(y arrow.r.hook Y) $ be given.\n\n")
     return tex + "\\end{document}\n", yu
@@ -855,9 +858,46 @@ def check_accent_styles(root, yulang, size, lmodern):
     tex, yu = accent_article(size, lmodern)
     returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 750, project=text_lines)
     for command in ("vec", "hat", "tilde", "mathring", "check", "dot", "breve", "bar",
-                    "acute", "grave", "ddot", "hookrightarrow", "hookleftarrow", "longmapsto"):
+                    "acute", "grave", "ddot", "widehat", "widetilde",
+                    "hookrightarrow", "hookleftarrow", "longmapsto"):
         if "\\" + command not in returned:
             raise ValueError(f"Missing \\{command} in returned article")
+
+
+def check_congruences(root, yulang, size=10):
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+    tex += "\\begin{document}\n"
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::{*, brack, pmod, pod, modulo}
+amsart(size=SIZE, manuscript::get())
+
+...
+
+""".replace("SIZE", str(size))
+    for command, suffix in [(r"\pmod{p^2}", "pmod(p^2)"),
+                            (r"\pod{p}", "pod(p)"),
+                            (r"\mod{n}", "modulo(n)")]:
+        tex += r"Fix the residues $a\equiv b" + command + "$ and the modulus.\n"
+        yu += "Fix the residues $ a equiv b " + suffix + " $ and the modulus.\n\n"
+        tex += r"\[ a\equiv b" + command + "\\]\n"
+        yu += "$$ a equiv b " + suffix + " $$\n\n"
+    tex += r"""Let $ {n\brack k}_q$ be given.
+\[\frac{{n\brack k}_q}{{n\brack r}_q{r\brack k}_q}=A.\]
+Write the next coefficient.
+\end{document}
+"""
+    yu += """Let $ brack(n,k)_q $ be given.
+
+$$ frac(brack(n,k)_q,brack(n,r)_q brack(r,k)_q)=A. $$
+
+Write the next coefficient.
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 112, project=text_lines)
+    for command in (r"\pmod{", r"\pod{", r"\mod{", r"\genfrac{[}{]}{0pt}{}"):
+        if command not in returned:
+            raise ValueError(f"Missing {command} in returned article")
 
 
 def check_paragraph_table(root, yulang):
@@ -2050,7 +2090,8 @@ if __name__ == "__main__":
                 with tempfile.TemporaryDirectory() as tmp:
                     check_accent_styles(Path(tmp), Path(path).resolve(), size, lmodern)
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
-                     check_paragraph_table, check_display_policy, check_array_styles,
+                     check_paragraph_table, check_congruences,
+                     check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_lower_arrows, check_list_displays):
             with tempfile.TemporaryDirectory() as tmp:
                 case(Path(tmp), Path(path).resolve())

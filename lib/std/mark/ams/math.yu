@@ -46,6 +46,18 @@ pub brack a b = fraction "" "[]" a b
 pub dbinom a b = fraction display_style "()" a b
 pub tbinom a b = fraction compact "()" a b
 
+// amsmath's congruence suffixes use fixed round parentheses and a
+// six-mu kern after 'mod'. MathML uses the inline leading width.
+my modulus(a: math, parens, name) =
+    my lead = if parens: "<mspace width='0.444444em'/>" else: "<mspace width='0.666667em'/>"
+    my left = if parens: "<mrow><mo stretchy='false'>(</mo>" else: ""
+    my right = if parens: "<mo stretchy='false'>)</mo></mrow>" else: ""
+    my word = if name: "<mtext>mod</mtext><mspace width='0.333333em'/>" else: ""
+    math {mathml:"<mrow>" + lead + left + word + "<mrow>" + a.mathml + "</mrow>" + right + "</mrow>",}
+pub pmod a = modulus a true true
+pub pod a = modulus a true false
+pub modulo a = modulus a false true
+
 // Keep both operands as math values so scripts and fractions determine the
 // size of the angle brackets together.
 pub inner(a: math, b: math) =

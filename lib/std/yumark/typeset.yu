@@ -319,6 +319,33 @@ my newtx_slot(f: metrics, level: int, base: int) =
         first + (if pt < 6300: 2 else if pt < 8600: 1 else: 0)
 my style_slot(f: metrics, level, base) =
     if level < 2: base else: data[f.offset+stack_info(f)+6+2*base+level-2]
+// CMR's operator letters use the same size-dependent kern unit as
+// OML punctuation. The fallback is needed when library-generated words
+// such as 'mod' do not occur in the document's measured literal pool.
+my kern_units(size: int, design: int, steps: int) =
+    my units = [34723,32407,30755,29514,28549,27779,27199]
+    my v = size*units[design]*steps
+    std::int::div (v + (if v < 0: (-500000) else: 500000)) 1000000
+my roman_kern(f: metrics, level, size, text: str, i, right: str) =
+    my left = std::text::str::index_range_raw text (i-1) i
+    my steps = if (left == "o" or left == "b" or left == "p"):
+        if right == any ["c","d","e","o","q"]: 1
+        else if right == "j": if f.alphabet == "ams-lmodern": 1 else: 2
+        else if right == any ["x","v","y","w"]: (-1) else: 0
+    else if left == "g" and right == "j": 1
+    else if left == "a" and right == "j": if f.alphabet == "ams-lmodern": 1 else: 2
+    else if (left == "h" or left == "m" or left == "n") and right == any ["t","u","b","y","v","w"]: (-1)
+    else if left == "a" and right == any ["v","y","w"]: (-1)
+    else if left == "c" and (right == "h" or right == "k"): (-1)
+    else if left == "u" and right == "w": (-1)
+    else if left == "t" and (right == "y" or right == "w"): (-1)
+    else if left == any ["v","w","k","y"] and right == any ["e","a","o","c"]:
+        if right == "a" and (left == "v" or (left == "k" and f.alphabet == "ams")): (-2)
+        else if right == "c" and left == "y": 0 else: (-1)
+    else: 0
+    if steps == 0: 0 else:
+        my pt = tex_points f.design: maximum 0: level-1
+        kern_units size (tex_design pt) steps
 my token(f: metrics, level, tag: str, s: str) =
     my size = em_at f level
     // MathML treats ∂ as an operator. TeX uses the same OML font as
@@ -338,7 +365,10 @@ my token(f: metrics, level, tag: str, s: str) =
             my italic = metric f size: data[f.offset+18]+4*alt+3
             box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-2)-italic}
         my old = $out
-        &out = if i == 0: next else: beside old 0 next
+        my kern = if i > 0 and tag == "mn" and f.tex and is_ams f.alphabet:
+            roman_kern f level size text i ch
+        else: 0
+        &out = if i == 0: next else: beside old kern next
     $out
 
 my minimum(a: int, b: int) = if a < b: a else: b
@@ -427,14 +457,21 @@ my decorate(f: metrics, size, level, a: box, mark) = {
         if slot < 0: builtin::abort: "missing math accent " + mark
         my b = glyph f size slot
         my x = anchor f size a - anchor f size b
-        if f.tex and is_ams f.alphabet and not (wide or i == (-4) or i == (-3)):
+        if f.tex and is_ams f.alphabet and not (i == (-4) or i == (-3)):
             // make_math_accent stacks a zero-depth accent with an
             // overlap of min(nucleus height, x-height). Position the
             // OpenType mark at that top without changing the depth.
             my design = tex_design: tex_points f.design: maximum 0: level-1
-            my h = cm_accent design (f.alphabet == "ams-lmodern") i
-            my delta = maximum 0: a.up - std::int::div(size*43056+50000,100000)
-            my up = maximum a.up: delta + std::int::div(size*h+50000,100000)
+            my em = if wide: extension_em f size else: size
+            my h = if wide:
+                // CMEX has three hats and tildes. Both larger marks
+                // have the same height. The next width must fit the
+                // unadorned nucleus, before any scripts are attached.
+                my second = [113889,106252,102777,100000][extension_index f size]
+                if a.width < std::int::div(em*second+50000,100000): 72222 else: 75000
+            else: cm_accent design (f.alphabet == "ams-lmodern") i
+            my delta = maximum 0: a.up - std::int::div(em*43056+50000,100000)
+            my up = maximum a.up: delta + std::int::div(em*h+50000,100000)
             my id = pair a.id 0 0 b.id x: b.up-up
             // For a single character TeX attaches scripts to the
             // nucleus before stacking the accent. Preserve the italic
@@ -1635,10 +1672,11 @@ my add_script_or_atom(f: metrics, parent: frame, p: frame) =
         my child = if p.tag == "mpadded" and not brace: padded f p else: finish f p
         if brace:
             frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"brace-note",cols:0,rows:0}
-        // A binomial consumes the same finished fraction as an ordinary
-        // atom. Keep its mark until the closing parenthesis arrives.
-        else if parent.mark == "(" and parent.a.id < 0 and p.tag == "mfrac" and p.mark == "stack":
-            frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:"binom",cols:0,rows:0}
+        // TeX chooses the delimiters of a generalized fraction from
+        // the style, including square brackets around q-binomials.
+        else if (parent.mark == "(" or parent.mark == "[") and parent.a.id < 0 and p.tag == "mfrac" and p.mark == "stack":
+            my pair = if parent.mark == "[": "brack" else: "binom"
+            frame {tag:parent.tag,level:parent.level,tight:parent.tight,a:child,b:empty,c:empty,atom:"ord",mark:pair,cols:0,rows:0}
         // A script nucleus still has no left context. Keep its binary
         // class until the complete scripted atom joins the outer row.
         else if f.tex and (kind == "bin" or integral_count p.mark > 0) and parent.a.id < 0 and (parent.tag == "msub" or parent.tag == "msup" or parent.tag == "msubsup"):
@@ -1669,9 +1707,9 @@ my add_child(f: metrics, parent: frame, p: frame, tall) =
         my axis = metric f size 0
         my right = fence_box(f, size, "}", fence_need(f, axis, parent.a), axis, false)
         push(f, start parent.tag parent.level parent.tight, beside parent.a 0 right, "inner")
-    else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")")):
-        my binomial = parent.mark == "binom"
-        my left = if binomial: "(" else: parent.mark
+    else if fence and parent.a.id > (-1) and (matches parent.mark p.mark or (parent.mark == "binom" and p.mark == ")") or (parent.mark == "brack" and p.mark == "]")):
+        my binomial = parent.mark == "binom" or parent.mark == "brack"
+        my left = if parent.mark == "brack": "[" else if binomial: "(" else: parent.mark
         my body = enclose(f, em_at f parent.level, left, parent.a, p.mark, binomial, parent.level, p.atom == "plain-fence" or (f.tex and not tall and not binomial))
         my kind = if binomial: "ord"
             else if f.tex and atom_class(left) == "open": "paired"
@@ -2165,9 +2203,7 @@ my pair_kern(f: metrics, p: frame, words: list str, i) =
         if steps == 0: p else:
             my pt = tex_points f.design: maximum 0: p.level-1
             my design = if f.alphabet == "newtx": 5 else: tex_design pt
-            my units = [34723,32407,30755,29514,28549,27779,27199]
-            my v = (em_at f p.level)*units[design]*steps
-            my n = std::int::div (v + (if v < 0: (-500000) else: 500000)) 1000000
+            my n = kern_units (em_at f p.level) design steps
             my a = p.a
             my k = box {id:a.id,width:maximum(0,a.width-n),up:a.up,down:a.down,slot:a.slot}
             frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
@@ -2356,6 +2392,20 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 &parents = [surrounding {outer:prior,tall:$tall}] + $parents
                 &tall = false
                 &top = open_child f prior $script ($heavy > 0)
+        // amsmath permits a cut immediately before the congruence
+        // suffix. The initial kern disappears when that cut is taken.
+        if word == "mrow>" and i+1 < count and can_break($top, wrap, $parents, $implicit):
+            my mu = case words[i+1]:
+                "mspace width='0.444444em'/>" -> 8
+                "mspace width='0.666667em'/>" -> 12
+                _ -> 0
+            if mu > 0:
+                my prior = $top
+                &parts = $parts + break_info height prior "wide" $whole $space
+                &whole = prefix_box $whole $space prior
+                &space = if level == 0: 1000 else: std::int::div(mu*1000+9,18)
+                &top = resume_row level prior
+                &skip = true
         my parent = $top
         if adjust and i > $right and parent.tag == "mrow" and parent.mark == "" and builtin::length $parents == (if $implicit: 0 else: 1):
             my row = word == "mrow>"
@@ -2381,6 +2431,9 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             "mspace width='0.166667em'/>" -> 3
             "mspace width='0.222222em'/>" -> 4
             "mspace width='0.277778em'/>" -> 5
+            "mspace width='0.333333em'/>" -> 6
+            "mspace width='0.444444em'/>" -> if level == 0: 18 else: 8
+            "mspace width='0.666667em'/>" -> if level == 0: 18 else: 12
             "mspace width='-0.166667em'/>" -> 0-3
             "mspace width='1em'/>" -> 18
             "mspace width='2em'/>" -> 36

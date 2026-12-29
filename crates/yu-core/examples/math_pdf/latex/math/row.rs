@@ -1,6 +1,49 @@
 use super::{Element, Tex, children, render};
 
+// Recover an amsmath command only from the complete shape emitted by
+// modulus(). A normal literal 'mod' or a manually spaced row stays intact.
+fn modulus<'a>(items: &[Element<'a>]) -> Option<(&'static str, Element<'a>)> {
+    let (first, tail) = items.split_first()?;
+    if !first.has_tag_name("mspace") {
+        return None;
+    }
+    let fence = |n: Element<'_>, c: &str| {
+        n.has_tag_name("mo") && n.attribute("stretchy") == Some("false") && n.text() == Some(c)
+    };
+    let group;
+    let (parens, tail) = match (first.attribute("width"), tail) {
+        (Some("0.444444em"), [row]) if row.has_tag_name("mrow") && row.attributes().len() == 0 => {
+            group = children(*row);
+            match group.as_slice() {
+                [l, body @ .., r] if fence(*l, "(") && fence(*r, ")") => (true, body),
+                _ => return None,
+            }
+        }
+        (Some("0.666667em"), body) => (false, body),
+        _ => return None,
+    };
+    let (command, arg) = match tail {
+        [n] if parens => ("pod", n),
+        [name, gap, n]
+            if name.has_tag_name("mtext")
+                && name.attributes().len() == 0
+                && name.text() == Some("mod")
+                && gap.has_tag_name("mspace")
+                && gap.attribute("width") == Some("0.333333em") =>
+        {
+            (if parens { "pmod" } else { "mod" }, n)
+        }
+        _ => return None,
+    };
+    arg.has_tag_name("mrow").then_some((command, *arg))
+}
+
 pub(super) fn typeset(n: Element<'_>, items: &[Element<'_>]) -> Tex {
+    if n.attributes().len() == 0
+        && let Some((command, arg)) = modulus(items)
+    {
+        return Ok(format!(r"\{command}{{{}}}", render(arg)?));
+    }
     if items.len() > 1
         && alphabet_group(n)
         && let Some(word) = super::symbols::alphabet(items)
@@ -31,6 +74,24 @@ pub(super) fn typeset(n: Element<'_>, items: &[Element<'_>]) -> Tex {
                 && frac.attribute("linethickness") == Some("0") =>
         {
             return fraction(*frac, prefix, true);
+        }
+        [left, frac, right]
+            if fence(*left) == "["
+                && fence(*right) == "]"
+                && frac.has_tag_name("mfrac")
+                && frac.attribute("linethickness") == Some("0") =>
+        {
+            let args = children(*frac);
+            let style = match prefix {
+                "d" => "0",
+                "t" => "1",
+                _ => "",
+            };
+            return Ok(format!(
+                r"\genfrac{{[}}{{]}}{{0pt}}{{{style}}}{{{}}}{{{}}}",
+                render(args[0])?,
+                render(args[1])?,
+            ));
         }
         _ => (),
     }

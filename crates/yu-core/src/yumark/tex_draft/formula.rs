@@ -242,13 +242,18 @@ impl<'s> Formula<'s, '_> {
             // Insert the function before the numerator already translated.
             // Source spans stay in order, only the output offsets move.
             if !matches!(end, End::Fence { .. } | End::Aligned)
-                && (self.rest().starts_with(r"\over") || self.rest().starts_with(r"\choose"))
+                && (self.rest().starts_with(r"\over")
+                    || self.rest().starts_with(r"\choose")
+                    || self.rest().starts_with(r"\brack"))
             {
                 let op = if self.take_command("over")? {
                     Some("frac(")
                 } else if self.take_command("choose")? {
                     self.out.ams.insert("binom");
                     Some("binom(")
+                } else if self.take_command("brack")? {
+                    self.out.ams.insert("brack");
+                    Some("brack(")
                 } else {
                     None
                 };
@@ -611,6 +616,15 @@ impl<'s> Formula<'s, '_> {
         }
         if matches!(name, "ref" | "eqref") {
             return self.reference(name, false);
+        }
+        if let Some(import) = match name {
+            "pmod" => Some("pmod"),
+            "pod" => Some("pod"),
+            "mod" => Some("modulo"),
+            _ => None,
+        } {
+            self.out.ams.insert(import);
+            return self.call(import, 1, depth, command);
         }
         const AMS: [&str; 7] = [
             "dfrac", "tfrac", "binom", "dbinom", "tbinom", "overset", "underset",

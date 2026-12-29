@@ -323,6 +323,11 @@ upLaTeX horizontal metrics. Omitting the option keeps the existing automatic
 font selection. TeX export records the requested engine on the first line.
 Use dvipdfmx to turn the resulting DVI file into a PDF.
 
+In `std::mark::ams::math`, `pmod`, `pod` and `modulo` correspond to
+`\pmod`, `\pod` and `\mod`. For example, write `$ a equiv b pmod(p^2) $`.
+The square-bracket coefficient `brack(n,k)_q` exports as a
+`\genfrac{[}{]}{0pt}{}{n}{k}` with a subscript.
+
 `\enlarge_page(lines=2)` adds two lines to the text area on the current page.
 `\enlarge_page(points=-3)` shortens it by three TeX points. Line counts follow
 the body leading. TeX export writes `\enlargethispage{2\baselineskip}` and
