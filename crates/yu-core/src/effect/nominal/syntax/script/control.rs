@@ -211,7 +211,23 @@ impl Driver<'_> {
                 Some(key) => Tag::Enum(key).build(yes),
                 None => yes,
             };
-            value = self.merge(test, yes, value, n)?;
+            // Both arms are already available scalars. With no steps
+            // between the test, skip and join, both control paths go
+            // straight to the same lazy selection. Keep the test slot
+            // and its evaluation. No earlier edge can enter either arm.
+            if test + 1 == skip
+                && self.steps.len() == skip + 1
+                && matches!(yes, Data::Scalar(..) | Data::Inferred(..))
+                && matches!(value, Data::Scalar(..) | Data::Inferred(..))
+                && let Step::Unless { test: slot, target } = self.steps[test]
+                && target == skip + 1
+                && matches!(self.steps[skip], Step::Jump(end) if end == target)
+            {
+                self.steps.truncate(test);
+                value = self.select_scalar(slot, yes, value, n)?;
+            } else {
+                value = self.merge(test, yes, value, n)?;
+            }
         }
         Ok(value)
     }
@@ -799,6 +815,49 @@ pub(super) fn boolean_arm_bodies(block: &Node) -> Option<[Node; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scalar_leaves_share_the_lazy_test_and_keep_the_surrounding_effects() {
+        let lib = Prelude::standard().unwrap();
+        let mut leaves = lib.compile_script(
+            "my select_bit(b: bool, x: int, y: int) = if b: x else: y\n(select_bit true 3 9, select_bit false 4 8)".into()
+        ).unwrap();
+        assert!(
+            !leaves
+                .steps
+                .iter()
+                .any(|step| matches!(step, Step::Unless { .. } | Step::Jump(_)))
+        );
+        leaves.words = None;
+        assert_eq!(leaves.run(&mut vec![], 32).unwrap(), ["(3, 8)"]);
+
+        let mut effects = lib
+            .compile_script(
+                r#"my found(x: int) =
+    say x
+    x > 0
+my run_choice(x: int) =
+    if found x:
+        say 10
+        if x > 1: 2 else: 3
+    else:
+        say 20
+        if x < 0: 4 else: 5
+(run_choice 1, run_choice 0)"#
+                    .into(),
+            )
+            .unwrap();
+        assert!(
+            effects
+                .steps
+                .iter()
+                .any(|step| matches!(step, Step::Unless { .. }))
+        );
+        effects.words = None;
+        let mut out = vec![];
+        assert_eq!(effects.run(&mut out, 32).unwrap(), ["(3, 5)"]);
+        assert_eq!(out, b"1\n10\n0\n20\n");
+    }
 
     #[test]
     fn repeated_conditionals_keep_their_own_root_and_revisit_the_arm() {
