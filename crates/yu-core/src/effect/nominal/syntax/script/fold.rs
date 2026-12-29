@@ -38,6 +38,84 @@ fn item_columns(source: &Data) -> Option<&lists::RowShape> {
 }
 
 impl Driver<'_> {
+    fn captured_columns(
+        &self,
+        env: Option<&Env>,
+        name: &str,
+        site: &Node,
+    ) -> Option<lists::RowShape> {
+        let v = env?.get(name)?;
+        if self.unpinned_seed(v) {
+            return None;
+        }
+        lists::row_shape(self, v, site)
+    }
+
+    fn mapped_capture(
+        &self,
+        env: Option<&Env>,
+        name: &str,
+        site: &Node,
+    ) -> Option<rows::ItemCenter<lists::RowShape>> {
+        let v = env?.get(name)?;
+        let mut budget = rows::TREE_LIMIT;
+        self.mapped_value(v, site, &mut budget, 0)
+    }
+
+    fn mapped_value(
+        &self,
+        value: &Data,
+        site: &Node,
+        budget: &mut usize,
+        depth: usize,
+    ) -> Option<rows::ItemCenter<lists::RowShape>> {
+        use rows::{Field, ItemCenter as Slot};
+        if depth > 128 || *budget == 0 || self.has_empty_column(value) {
+            return None;
+        }
+        if let Some(top) = value.list_position() {
+            return Some(Slot::List(arrays::Container::List, top.storage()?));
+        }
+        *budget -= 1;
+        let mut read = |child: &Data| self.mapped_value(child, site, budget, depth + 1);
+        Some(match value {
+            Data::Choice(_) => Slot::Any,
+            Data::List(items) if items.owner().is_none() => {
+                let (first, rest) = items.split_first()?;
+                let mut row = read(first)?;
+                for x in rest {
+                    row.merge_rows(read(x)?);
+                }
+                Slot::List(arrays::Container::List, Rc::new(row))
+            }
+            Data::Tuple(xs) if !xs.is_empty() => Slot::Product(
+                xs.iter()
+                    .enumerate()
+                    .map(|(i, child)| Some((Field::Index(i), read(child)?)))
+                    .collect::<Option<_>>()?,
+                Default::default(),
+            ),
+            Data::Record(None, fields) => {
+                let mut optional = std::collections::BTreeSet::new();
+                let parts = fields
+                    .iter()
+                    .map(|(name, child)| {
+                        let key = Field::Name(name.clone());
+                        let child = if let Data::Optional(pair) = child {
+                            optional.insert(key.clone());
+                            &pair.1
+                        } else {
+                            child
+                        };
+                        Some((key, read(child)?))
+                    })
+                    .collect::<Option<_>>()?;
+                Slot::Product(parts, optional)
+            }
+            _ => Slot::Fixed(lists::row_shape(self, value, site)?),
+        })
+    }
+
     fn callback_position(
         &self,
         f: &Data,
@@ -49,27 +127,33 @@ impl Driver<'_> {
                 self.callback_position(&c.callee, item, shape)
             }
             Data::Restricted(_, f) => self.callback_position(f, item, shape),
-            Data::Lambda(_, n, 0) => self
-                .decisions
-                .column_plans
-                .get(n)?
-                .reply_position(item, shape),
+            Data::Lambda(env, n, 0) => {
+                self.decisions
+                    .column_plans
+                    .get(n)?
+                    .reply_position(item, shape, &|name| self.mapped_capture(Some(env), name, n))
+            }
             _ => {
                 let (def, start) = f.definition()?;
                 if def.params.len() != start + 1 || def.receiver.is_some() {
                     return None;
                 }
-                if let [bindings::Param::Pattern { node, .. }] = def.params.as_slice()
+                let capture = |name: &str| {
+                    let Data::Partial(p) = f else { return None };
+                    self.mapped_capture(Some(&p.local), name, &def.body)
+                };
+                if let Some(bindings::Param::Pattern { node, .. }) = def.params.last()
                     && let Some(position) = self
                         .decisions
                         .column_plans
                         .get(node)
-                        .and_then(|plan| plan.reply_position(item, shape))
+                        .and_then(|plan| plan.reply_position(item, shape, &capture))
                 {
                     return Some(position);
                 }
                 def.inferred.get()?.callback_position(
-                    def.params.len(),
+                    &def.params,
+                    &capture,
                     item,
                     shape,
                     self.attached.option_owner,
@@ -102,14 +186,25 @@ impl Driver<'_> {
             .or(packed.then_some(&rows::AnyPosition::Item));
         let shape = item_columns(source);
         let mut open_run = packed;
+        // A projected call site can know which columns need tags
+        // before it knows the closure's other fields. A closed layout
+        // is final. Specialize an open one at the actual callback.
+        let mut open_position = None;
         for (key, closure) in std::iter::once((site, None)).chain(domain(arg)) {
             let Some(plan) = self.decisions.column_plans.get(key) else {
                 continue;
             };
-            if let Some(top) = plan.list_position(item, shape, |name| {
-                self.callback_position(closure?.get(name)?, item, shape)
-            }) {
-                return Some(top);
+            if let Some(top) = plan.list_position(
+                item,
+                shape,
+                &|name| self.mapped_capture(closure, name, key),
+                |name| self.callback_position(closure?.get(name)?, item, shape),
+            ) {
+                if top.closed() || closure.is_some() {
+                    return Some(top);
+                }
+                open_position = Some(top);
+                continue;
             }
             if open_run {
                 let mut open = false;
@@ -124,7 +219,7 @@ impl Driver<'_> {
                 }
             }
         }
-        open_run.then_some(rows::AnyPosition::Item)
+        open_position.or_else(|| open_run.then_some(rows::AnyPosition::Item))
     }
 
     fn callback_row(&self, f: &Data, site: &Node) -> Option<lists::RowShape> {
@@ -141,13 +236,7 @@ impl Driver<'_> {
             Data::Restricted(_, f) => self.callback_row(f, site),
             Data::Lambda(env, n, 0) => {
                 let plan = self.decisions.column_plans.get(n)?;
-                plan.callback_row(&|name| {
-                    let v = env.get(name)?;
-                    if self.unpinned_seed(v) {
-                        return None;
-                    }
-                    lists::row_shape(self, v, n)
-                })
+                plan.callback_row(&|name| self.captured_columns(Some(env), name, n))
             }
             _ => {
                 let (def, start) = f.definition()?;

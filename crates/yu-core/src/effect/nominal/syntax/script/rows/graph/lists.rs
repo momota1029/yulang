@@ -118,8 +118,7 @@ impl ItemCenter {
     ) -> Option<Self> {
         Self::layout(ty, option, false, &|vars, b| {
             if let Some((id, position)) = input
-                && b == Bound::NEVER
-                && vars == [id]
+                && super::columns::layout_input(vars, b) == Some(id)
             {
                 return position.center();
             }

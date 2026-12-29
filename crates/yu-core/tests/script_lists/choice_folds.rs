@@ -365,3 +365,150 @@ my $z=[{a:x,n:1}]
         );
     }
 }
+
+#[test]
+fn mapped_siblings_use_the_capture_at_each_application() {
+    // MappedColumns.observe_map holds at a fixed layout. The same
+    // definition must obtain different layouts from these closures.
+    let reply = "if b: ({a:(i,2),b:n}) else: ({a:(i,4,5),b:n})";
+    for body in [
+        format!(r"xs.map (\i -> {reply})"),
+        format!("my pick i={reply}\n    my visit=pick\n    xs.map visit"),
+        format!("my pick=(\\i -> {reply})\n    xs.map pick"),
+        format!(r"xs.fold [] (\a i -> a + [{reply}])"),
+        format!("my step=(\\a i -> a + [{reply}])\n    xs.fold [] step"),
+    ] {
+        check_fold(
+            &format!("pub f(b:bool) n xs=\n    {body}"),
+            "bool -> 'a -> 'b -> list {a: (('c, int) | ('c, int, int)), b: 'a} where 'b: Fold(item = 'c)",
+            r#"my p=f true 42 [1,2]
+my q=f false (42,0) [3,4]
+(p.map (\r -> r.b+1),q.map (\r -> r.b.0+2),f true "s" [])"#,
+            "([43, 43], [44, 44], [])",
+        );
+    }
+}
+
+#[test]
+fn partial_mapper_binders_keep_their_own_layout_and_type() {
+    check_fold(
+        "pub f n b i=if b: ({a:(i,2),b:n}) else: ({a:(i,4,5),b:n})",
+        "'a -> bool -> 'b -> {a: (('b, int) | ('b, int, int)), b: 'a}",
+        r#"my g=f (42,3)
+my p=[1,2].map (f 40 true)
+my q=[3,4].map (g false)
+(p.map (\r -> r.b+1),q.map (\r -> r.b.0+2),[].map (f "s" true))"#,
+        "([41, 41], [44, 44], [])",
+    );
+    let src = r"pub f(b:bool) n xs=
+    my pick i=if b: ({a:(i,2),b:n}) else: ({a:(i,4,5),b:n})
+    xs.map pick";
+    for (capture, read, cause) in [
+        ("42", "r.a.0", Cause::InconsistentTypes),
+        (
+            "42",
+            "r.b.0",
+            Cause::Branch(yu_core::recursive::branch::Error::Inconsistent),
+        ),
+        ("(42,7)", "r.b+1", Cause::InconsistentTypes),
+    ] {
+        let bad = format!("{src}\nmy p=f true {capture} [1,2]\np.map (\\r -> {read})");
+        assert_eq!(compile(&bad).err().expect(&bad).cause, cause, "{bad}");
+    }
+}
+
+#[test]
+fn neither_ordinary_nor_tagged_inputs_replace_the_other_fields() {
+    check_fold(
+        r"pub f(b:bool) n xs=
+    xs.map (\i -> if b: ({a:(i,2),b:n,c:i}) else: ({a:(i,4,5),b:n,c:i}))",
+        "bool -> 'a -> 'b -> list {a: (('c, int) | ('c, int, int)), b: 'a, c: 'c} where 'b: Fold(item = 'c)",
+        r"my p=f true 42 [(1,3),(2,4)]
+my q=f false (42,0) [3,4]
+(p.map (\r -> r.b+r.c.1),q.map (\r -> r.b.0+r.c))",
+        "([45, 46], [45, 46])",
+    );
+    check_fold(
+        r"pub f(b:bool) xs=
+    my pick i=if b: ({a:(i,2),b:i}) else: ({a:(i,4,5),b:i})
+    xs.map pick",
+        "bool -> 'a -> list {a: (('b, int) | ('b, int, int)), b: 'b} where 'a: Fold(item = 'b)",
+        r"my z=f true [1,2]
+my u=f false z
+u.map (\r -> r.b.b+1)",
+        "[2, 3]",
+    );
+}
+
+#[test]
+fn repeated_selections_keep_their_path_to_a_partial_argument() {
+    // The definition of pick sees an open position with a record
+    // requirement. Both occurrences of k select the same column.
+    check_fold(
+        "my pick b n i=if b: ({a:(i,2),b:n.0.k}) else: ({a:(i,4,5),b:n.0.k})
+pub f(b:bool) (n:({k:int},int)) xs=xs.map (pick b n)",
+        "bool -> ({k: int}, int) -> 'a -> list {a: (('b, int) | ('b, int, int)), b: int} where 'a: Fold(item = 'b)",
+        r"my z=f false (({k:42,}),1) [1,2]
+z.map (\r -> r.b+1)",
+        "[43, 43]",
+    );
+    let src = r"pub f(b:bool) n xs=
+    xs.map (\i -> if b: ({a:(i,2),b:n.0}) else: ({a:(i,4,5),b:n.0}))";
+    let good = format!(
+        r"{src}
+my p=f true (41,42) [1,2]
+my q=f false ((41,2),42,43) [3,4]
+(p.map (\r -> r.b+1),q.map (\r -> r.b.0+2))"
+    );
+    assert_eq!(run(&good).0, ["([42, 42], [43, 43])"]);
+    let bad = format!("{src}\nf true ([(1,2)]+[(3,4,5)])[0] [1,2]");
+    assert_eq!(
+        compile(&bad).err().expect(&bad).cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn an_inner_tag_survives_a_second_map_and_a_captured_index() {
+    let src = r"pub f(b:bool) n xs=
+    my pick i=if b: ({a:(i,2),b:n}) else: ({a:(i,4,5),b:n})
+    xs.map pick
+my p=f true 42 [1,2]
+my z=f false p [3,4]
+my t=f true [{a:(1,2),b:42},{a:(2,4,5),b:42}] [5,6]";
+    let good = format!(
+        r"{src}
+(z.map (\r -> r.b[1].b+1),t.map (\r -> r.b[1].b+1))"
+    );
+    assert_eq!(run(&good).0, ["([43, 43], [43, 43])"]);
+    for v in ["z", "t"] {
+        let bad = format!(
+            r"{src}
+{v}.map (\r -> r.b[1].a.0)"
+        );
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
+fn an_item_projection_uses_its_supplied_columns_before_free_ones() {
+    check_fold(
+        r"pub f(b:bool)(xs:list (int,int))=
+    xs.map (\i -> if b: ({a:(i,2),b:i.0}) else: ({a:(i,4,5),b:i.0}))",
+        "bool -> list (int, int) -> list {a: (((int, int), int) | ((int, int), int, int)), b: int}",
+        r"my z=f false [(1,42),(2,43)]
+z.map (\r -> r.b+1)",
+        "[2, 3]",
+    );
+    check_fold(
+        r"pub f(b:bool) xs=
+    xs.fold [] (\a i -> a+[if b: ({a:(i,2),b:i.k}) else: ({a:(i,4,5),b:i.k})])",
+        "bool -> 'a -> list {a: (({k: 'b}, int) | ({k: 'b}, int, int)), b: 'b} where 'a: Fold(item = {k: 'b})",
+        r"my z=f false [({k:1,}),({k:2,})]
+z.map (\r -> r.b+1)",
+        "[2, 3]",
+    );
+}

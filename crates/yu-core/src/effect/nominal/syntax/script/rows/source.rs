@@ -2222,7 +2222,12 @@ impl<'a, 'lib> Source<'a, 'lib> {
                         && node.kind() == K::LambdaExpression
                         && lambda::parameters(node).count() == 1
                     {
-                        s.g.captured_reply(node, port);
+                        let refs = s.d.lambda_references.get(s.d.link, node);
+                        let names = refs
+                            .iter()
+                            .filter(|t| bindings::local_name(t))
+                            .map(|t| t.text());
+                        s.g.captured_reply(node, port, s.params, names);
                     }
                     port
                 } else {

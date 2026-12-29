@@ -5,6 +5,8 @@
 use super::*;
 
 mod binders;
+#[cfg(test)]
+mod origins;
 mod spreads;
 #[cfg(test)]
 mod structural;
@@ -171,9 +173,36 @@ impl Graph {
     // A closure-local free parameter may occur only in the result
     // of a mapper, not on any exported arrow. Keep its dependency
     // across calls without generalizing a concrete item again.
-    pub(super) fn selection_reply(&self, input: Id, output: Id) -> Option<(Ty, Option<Id>)> {
+    pub(super) fn selection_reply(
+        &self,
+        input: Id,
+        output: Id,
+        leaves: &PortMap<Id>,
+    ) -> Option<(Ty, Option<Id>)> {
         let free = self.leaf(input) && self.receiver_bound(self.value_root(input)) == Bound::NEVER;
-        let env = self.selection_boundary(&[output], free.then_some(input))?;
+        let mut env = self.selection_boundary(&[output], free.then_some(input))?;
+        // A structural projection may already be supplied through the
+        // item or another input. Only name a missing source. Check all
+        // original sources before installing any of the new labels.
+        let free_paths: Vec<_> = leaves
+            .iter()
+            .filter_map(|(&id, &var)| {
+                let mut provided = false;
+                env.walk.borrow_mut().values(self, id, |p| {
+                    provided |= env.values.contains_key(&p) || self.ports[p].lower != Bound::NEVER;
+                });
+                (!provided).then_some((id, var))
+            })
+            .collect();
+        for (id, var) in free_paths {
+            env.values.insert(id, vec![var]);
+            #[cfg(test)]
+            env.sources.insert(id, vec![id]);
+        }
+        #[cfg(test)]
+        {
+            env.mapper = true;
+        }
         let variable = if free && let Ty::Input(i, _) = env.read(self, input, false) {
             Some(i)
         } else {
@@ -475,6 +504,8 @@ pub(super) struct Boundary {
     // Keep source slots in lockstep. folds::group may rename stored IDs.
     #[cfg(test)]
     sources: HashMap<Id, Vec<Id>>,
+    #[cfg(test)]
+    mapper: bool,
     #[cfg(test)]
     reading: structural::Recorder,
     pub(super) tails: HashMap<Id, Vec<Id>>,
@@ -1087,6 +1118,10 @@ impl Boundary {
         });
         vars.sort();
         vars.dedup();
+        #[cfg(test)]
+        if self.mapper {
+            origins::capture(g, i, &self.values, &vars, lower);
+        }
         #[cfg(test)]
         if let Some(query) = routes::observations::scc::scalar(
             g,

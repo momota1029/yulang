@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 lake build --wfail Yulang.MethodReplay Yulang.SequenceProbe Yulang.SequenceSlots \
-  Yulang.FoldGraph Yulang.BranchInputs Yulang.SequenceCenters Yulang.WeakProducts
+  Yulang.FoldGraph Yulang.BranchInputs Yulang.SequenceCenters Yulang.WeakProducts Yulang.ColumnOrigins
 lake env lean --trust=0 --run RunRustGraph.lean
 file="$out/Graph.lean"
 sequences="$out/Sequences.lean"
@@ -14,13 +14,15 @@ folds="$out/Folds.lean"
 branches="$out/Branches.lean"
 centers="$out/Centers.lean"
 weak_products="$out/WeakProducts.lean"
+column_origins="$out/ColumnOrigins.lean"
+YULANG_COLUMN_ORIGINS="$column_origins" \
 YULANG_WEAK_PRODUCTS="$weak_products" \
 YULANG_CENTER_REPORT="$centers" YULANG_BRANCH_REPORT="$branches" \
 YULANG_FOLD_REPORT="$folds" \
 YULANG_SEQUENCE_SOURCES="$sources" YULANG_SEQUENCE_REPORT="$sequences" YULANG_GRAPH_REPORT="$file" \
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
     --features syntax --lib -- recursive::graph check_sequence_views check_sequence_sources \
-      check_fold_graphs check_branch_inputs check_sequence_centers check_weak_products
+      check_fold_graphs check_branch_inputs check_sequence_centers check_weak_products check_column_origins
 test "$(grep -c '^example : Partition.Replay.check .* = true := by decide +kernel' "$file")" -eq 7
 test "$(grep -c '^example : MethodWave.Replay.check .* = true := by decide +kernel' "$file")" -eq 2
 test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 10
@@ -44,3 +46,4 @@ check_reports "$folds" fold 7
 check_reports "$branches" branch 5
 check_reports "$centers" center 3
 check_reports "$weak_products" "weak product" 5
+check_reports "$column_origins" "column origin" 6
