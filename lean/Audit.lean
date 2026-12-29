@@ -189,6 +189,15 @@ import Lean
 #print axioms Yulang.ComparisonInputs.check_iff
 #print axioms Yulang.ComparisonInputs.combine
 #print axioms Yulang.ComparisonInputs.staged
+#print axioms Yulang.InclusiveComparisons.inclusive_iff
+#print axioms Yulang.InclusiveComparisons.once
+#print axioms Yulang.InclusiveComparisons.int_iff
+#print axioms Yulang.InclusiveComparisons.le_iff
+#print axioms Yulang.InclusiveComparisons.ge_eq
+#print axioms Yulang.InclusiveComparisons.nan_left
+#print axioms Yulang.InclusiveComparisons.nan_right
+#print axioms Yulang.InclusiveComparisons.reflexive
+#print axioms Yulang.InclusiveComparisons.zeros
 #print axioms Yulang.PacketLayouts.some_iff
 #print axioms Yulang.PacketLayouts.none_iff
 #print axioms Yulang.PacketLayouts.refl

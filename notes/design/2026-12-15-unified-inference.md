@@ -1988,6 +1988,13 @@ Rust の [`literal_alternatives`](../../crates/yu-core/src/effect/nominal/syntax
 `aliases` は順序と重複への非依存性を与える。どの下界が共有された
 受け手に届くか、利用者定義の辞書、除算結果の表現はこの主張の外にある。
 
+[`InclusiveComparisons.le_iff`](../../lean/Yulang/InclusiveComparisons.lean) は、
+標準 Prelude の `<=` を binary64 の数値解釈の順序で特徴付ける。有限値は共通の
+単位で測った整数とし、両端に負と正の無限大を置く。`ge_eq` は `>=` での引数の
+反転を、`nan_left`、`nan_right` は片側だけでも NaN なら両演算が偽になることを示す。
+`once` は左右の計算を状態遷移として順に実行し、束縛した値を比較する核を扱う。
+ソースからの変換、利用者定義のメソッドの選択、実行機の命令との対応は仮定する。
+
 [`WeakProducts.check_iff`](../../lean/Yulang/WeakProducts.lean) は、
 文をまたぐ可変の束縛で、タプルの値を下限として開き直す位置を扱う。
 共有された根から到達するタプルのうち、幅を要求されておらず、

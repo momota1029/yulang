@@ -169,6 +169,19 @@ impl Compiler<'_> {
                 }
                 Ok(self.produce(dst, Instr::Binary(dst, Arithmetic::Mul, Src::Small(-1), x)))
             }
+            Tree::Prelude(op, left, Some(right)) => {
+                let (body, false) = self.lib.bodies.body(op).ok_or_else(|| unsupported(op))? else {
+                    return Err(unsupported(op));
+                };
+                // The Prelude loader checked two ordinary binders. Keep
+                // both values alive across the lazy test inside the body.
+                let body = self.facts.infix_bodies.get(*op).unwrap_or(&body);
+                let f = self.expr(body, d + 1)?;
+                let x = self.group(left, site, d + 1)?;
+                let bound = self.call(dst, f, &[x]);
+                let y = self.group(right, site, d + 1)?;
+                Ok(self.call(dst, bound, &[y]))
+            }
             Tree::Declared {
                 op,
                 lazy,
