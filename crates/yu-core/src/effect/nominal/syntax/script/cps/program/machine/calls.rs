@@ -195,6 +195,28 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
 
     pub(super) fn call(&mut self, dest: u32, mut f: V, args: Args, mode: CallMode) -> Run<()> {
         let tail = mode.tail;
+        // A closed, transparent constructor consumes all its arguments
+        // in the caller. Keep the ordinary entry when the caller charges
+        // even non-recursive functions against the scalar depth budget.
+        if let V::Function(id) = f
+            && let fun = &self.p.functions[id as usize]
+            && let Entry::Structure(layout) = fun.entry
+            && mode.edge == Edge::Ordinary
+            && self.used <= self.depth
+            && !self.debugging
+            && args.count as usize == fun.arity
+            && let (0, _) = fun.enter(self.p, id, self.calls.last().map(|r| r.root), mode)
+        {
+            let mut fields = Vec::with_capacity(fun.arity);
+            for &src in args.slice(self.p) {
+                fields.push(self.consume(src)?);
+            }
+            if TRACE {
+                self.report.calls += 1;
+            }
+            self.write(dest, self.structure(layout, fields));
+            return Ok(());
+        }
         if mode.edge == Edge::Ordinary
             && let Some((id, up)) = match &f {
                 V::Function(id) => Some((*id, &[][..])),

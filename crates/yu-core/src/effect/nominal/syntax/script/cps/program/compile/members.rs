@@ -204,24 +204,21 @@ impl<'a> Compiler<'a> {
                 .named
                 .remove(&id)
                 .expect("reserved constructor");
-            self.function_code(
-                plan.entry.expect("field entry"),
-                &params,
-                None,
-                None,
-                0,
-                |c| {
-                    let dst = c.top;
-                    let items = plan
-                        .casts
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, tag)| c.cast(Src::Local(i as u32 + 1), tag))
-                        .collect::<Vec<_>>();
-                    let args = c.args(&items);
-                    Ok(c.build(dst, Product::Struct(plan.layout, args)))
-                },
-            )?;
+            let entry = plan.entry.expect("field entry");
+            if plan.casts.iter().all(Option::is_none) {
+                self.p.functions[entry as usize].entry = Entry::Structure(plan.layout);
+            }
+            self.function_code(entry, &params, None, None, 0, |c| {
+                let dst = c.top;
+                let items = plan
+                    .casts
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, tag)| c.cast(Src::Local(i as u32 + 1), tag))
+                    .collect::<Vec<_>>();
+                let args = c.args(&items);
+                Ok(c.build(dst, Product::Struct(plan.layout, args)))
+            })?;
         }
         Ok(())
     }
