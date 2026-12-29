@@ -1,0 +1,6 @@
+gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+rustc 1.100.1 (20ddd0171 2026-11-25)
+5.5.2
+v26.14.0
+Rscript (R) version 4.5.2 (2025-10-31)
+Python 3.14.4

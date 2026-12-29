@@ -1,0 +1,11 @@
+my next(n:int,a:int,b:int):int =
+    if n == 0: a
+    else: next(n-1,b,a+b)
+my value n = next(n,0,1)
+my xs = (0..<4111).map: \i -> 3+std::int::mod(i*i*313+17*i,53)
+my total start =
+    (start..<(start+4096)).fold 0: \s i -> s + value xs[i]
+say: total 0
+say: total 1
+say: total 2
+say: total 3
