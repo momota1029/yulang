@@ -158,4 +158,82 @@ theorem same_parent (h : v [] = some a) (k : Nat) (t : Nat) (hk : v [k] = some t
   rw [trace_meet]
   simp [trace, below, h, hk, h', hk']
 
+/-- A missing input is distinct from a known input with no shared
+heads. The latter can be held in a packet. Do not choose such a
+packet in the absence of evidence that the application needs one. -/
+def replay (inputs : List (Option Row)) (out : Option Row) : Bool :=
+  if inputs.isEmpty || inputs.any Option.isNone then out.isNone
+  else match out with
+    | none => false
+    | some r => check (inputs.filterMap id) r
+
+variable {sources : List (Option Row)} {result : Option Row}
+
+theorem missing_iff :
+    replay sources none = true ↔ sources = [] ∨ none ∈ sources := by
+  simp [replay]
+
+theorem present_iff {r : Row} :
+    replay sources (some r) = true ↔
+    sources ≠ [] ∧ none ∉ sources ∧ check (sources.filterMap id) r := by
+  simp [replay, and_assoc]
+
+theorem decided (ok : replay sources result) :
+    result = none ↔ sources = [] ∨ none ∈ sources := by
+  cases result with
+  | none => simp [(missing_iff.mp ok)]
+  | some r =>
+    obtain ⟨ne, all, _⟩ := present_iff.mp ok
+    simp [ne, all]
+
+theorem read_iff (ok : replay sources result) :
+    (∃ r, result = some r ∧ trace (read r) p = some xs) ↔
+    sources ≠ [] ∧ ∀ v ∈ sources, ∃ r, v = some r ∧ trace (read r) p = some xs := by
+  cases result with
+  | none =>
+    rcases missing_iff.mp ok with h | h
+    · simp [h]
+    · simp only [reduceCtorEq, false_and, exists_const, false_iff]
+      rintro ⟨_, all⟩
+      obtain ⟨_, eq, _⟩ := all _ h
+      contradiction
+  | some r =>
+    obtain ⟨ne, full, hr⟩ := present_iff.mp ok
+    obtain ⟨v, hv⟩ := List.exists_mem_of_ne_nil sources ne
+    have nonempty : sources.filterMap id ≠ [] := by
+      cases v with
+      | none => exact (full hv).elim
+      | some v =>
+        exact List.ne_nil_of_mem (List.mem_filterMap.mpr ⟨some v, hv, rfl⟩)
+    simp only [Option.some.injEq, exists_eq_left', verified hr]
+    constructor
+    · rintro ⟨_, all⟩
+      refine ⟨ne, ?_⟩
+      intro v h
+      cases v with
+      | none => exact (full h).elim
+      | some v => exact ⟨v, rfl, all v (List.mem_filterMap.mpr ⟨some v, h, rfl⟩)⟩
+    · rintro ⟨_, all⟩
+      refine ⟨nonempty, ?_⟩
+      intro v h
+      obtain ⟨t, ht, ht'⟩ := List.mem_filterMap.mp h
+      obtain ⟨y, rfl, hy⟩ := all t ht
+      cases Option.some.inj ht'
+      exact hy
+
+theorem no_early_packet (a b : Row) (tail : List (Option Row))
+    (h : none ∈ tail) :
+    ¬ replay (some a :: some b :: tail) (some []) := by
+  simp [present_iff, h]
+
+theorem separate_packets (a b : Row) (h : read a [] ≠ read b []) :
+    replay [some a, some b] (some []) := by
+  rw [present_iff]
+  simp only [List.filterMap_cons, id_eq, List.filterMap_nil, check_iff]
+  refine ⟨by simp, by simp, ?_⟩
+  intro p
+  have t : trace (read []) p = none := by
+    cases p <;> simp [trace, read]
+  simpa [common, t] using (blocked (p := p) h).symm
+
 end Yulang.ColumnPaths

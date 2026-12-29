@@ -164,14 +164,41 @@ impl<L: ItemLeaf> ItemCenter<L> {
         option: Option<usize>,
         open: bool,
         output: &impl Fn(&[Id], Bound) -> Option<Self>,
-    ) -> Option<Self> {
+    ) -> Option<Self>
+    where
+        L: PartialEq,
+    {
         let read = |ty: &Ty| Self::layout(ty, option, open, output);
         match ty {
             Ty::Top => Some(Self::Any),
-            Ty::Union(_) if open => Some(Self::Any),
-            Ty::Union(members) => Some(Self::Union(
-                members.iter().map(read).collect::<Option<_>>()?,
-            )),
+            Ty::Union(members) => {
+                // Several rows can refer to the very same invariant
+                // sequence. Avoid a tag around repeated views only if
+                // their heads, centers and actual layouts all agree.
+                let key = |ty: &Ty| match ty {
+                    Ty::List(id, _, upper, ListHead::Known(kind, origin)) => {
+                        Some((*id, *upper, *kind, *origin))
+                    }
+                    _ => None,
+                };
+                let repeated = members
+                    .first()
+                    .and_then(key)
+                    .is_some_and(|k| members[1..].iter().all(|ty| key(ty) == Some(k)));
+                if open && !repeated {
+                    return Some(Self::Any);
+                }
+                let Some(mut rows) = members.iter().map(read).collect::<Option<Vec<_>>>() else {
+                    return open.then_some(Self::Any);
+                };
+                if repeated && rows.windows(2).all(|w| w[0] == w[1]) {
+                    rows.pop()
+                } else if open {
+                    Some(Self::Any)
+                } else {
+                    Some(Self::Union(rows.into()))
+                }
+            }
             Ty::Enum(head, item)
                 if let Nominal::Enum(id) = head.owner
                     && option == Some(id) =>

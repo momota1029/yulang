@@ -1288,19 +1288,35 @@ fn annotate_scoped(
         g.set_container(id, ty);
     } else if let Some(closed) = d.attached.closed_structure(ty, d.link) {
         if !closed.layout.positional
-            && closed
-                .args
-                .iter()
-                .any(|(_, bound)| matches!(bound, attached::Upper::Scalar(_)))
+            && closed.args.iter().any(|a| {
+                matches!(
+                    a,
+                    attached::StructureArgument::Fixed(_, attached::Upper::Scalar(_))
+                )
+            })
         {
             g.closed_record_annotations.insert(id, ty.clone());
         }
         let tuple = g.port();
         let mut fields = Product::new();
-        for (i, (argument, bound)) in closed.args.into_iter().enumerate() {
-            let arg = match bound {
-                attached::Upper::Nominal(key) => products::nominal(d, g, key, false)?,
-                attached::Upper::Scalar(base) => {
+        for (i, argument) in closed.args.into_iter().enumerate() {
+            let arg = match argument {
+                attached::StructureArgument::Open(key) => {
+                    let port = if site.header() {
+                        g.header_variable(variables, key, input)?
+                    } else if key.is_none() {
+                        g.port()
+                    } else {
+                        // Ordinary ascriptions may contain holes, but must
+                        // not introduce named type binders.
+                        return None;
+                    };
+                    g.nominal_slot(&closed.layout, i, port, false)
+                }
+                attached::StructureArgument::Fixed(_, attached::Upper::Nominal(key)) => {
+                    products::nominal(d, g, key, false)?
+                }
+                attached::StructureArgument::Fixed(argument, attached::Upper::Scalar(base)) => {
                     let value = g.port();
                     let bound = Bound::scalar(base);
                     g.annotate(value, bound);
@@ -2221,14 +2237,14 @@ impl<'a, 'lib> Source<'a, 'lib> {
                     let port = template.capture_port(s.g);
                     if let Some(node) = &bare
                         && node.kind() == K::LambdaExpression
-                        && lambda::parameters(node).count() == 1
+                        && let arity @ (1 | 2) = lambda::parameters(node).count()
                     {
                         let refs = s.d.lambda_references.get(s.d.link, node);
                         let names = refs
                             .iter()
                             .filter(|t| bindings::local_name(t))
                             .map(|t| t.text());
-                        s.g.captured_reply(node, port, s.params, names);
+                        s.g.captured_columns(node, port, arity, s.params, names);
                     }
                     port
                 } else {

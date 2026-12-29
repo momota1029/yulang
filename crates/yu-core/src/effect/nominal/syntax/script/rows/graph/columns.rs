@@ -427,6 +427,7 @@ enum Target {
     Cell,
     Reply,
     Captured,
+    CapturedStep,
 }
 
 #[derive(Clone)]
@@ -444,7 +445,9 @@ impl Site {
     fn step_item(&self, g: &Graph) -> Option<Id> {
         match self.target {
             Target::Reply | Target::Captured => Some(self.input),
-            Target::Value if self.item.is_some() => g.lists.get(&self.input).copied(),
+            Target::Value | Target::CapturedStep if self.item.is_some() => {
+                g.lists.get(&self.input).copied()
+            }
             _ => None,
         }
     }
@@ -475,30 +478,41 @@ impl Graph {
         });
     }
 
-    // A local closure can have a solved reply without an exported
-    // scheme. Retain just its mapped choice at the definition site.
-    pub(in super::super) fn captured_reply<'a>(
+    // Keep a local mapper's reply or a local fold step's accumulator
+    // at its lexical site. Only the closure knows the layouts of the
+    // captured siblings. A step must not replace an ordinary value plan
+    // unless we recovered an actual choice from its element.
+    pub(in super::super) fn captured_columns<'a>(
         &mut self,
         node: &Node,
         function: Id,
+        arity: usize,
         env: &HashMap<String, Id>,
         names: impl Iterator<Item = &'a str>,
     ) {
-        if let Some(arrow) = self.ports[function].arrow {
-            let bindings: HashMap<_, _> = names
-                .filter_map(|name| {
-                    let &id = env.get(name)?;
-                    Some((name.to_owned(), id))
-                })
-                .collect();
-            self.column_sites.push(Site {
-                node: node.clone(),
-                input: arrow.output,
-                item: Some(arrow.input),
-                bindings: (!bindings.is_empty()).then(|| Rc::new(bindings)),
-                target: Target::Captured,
-            });
-        }
+        let Some(arrow) = self.ports[function].arrow else {
+            return;
+        };
+        let (input, item, target) = match arity {
+            1 => (arrow.output, arrow.input, Target::Captured),
+            2 => {
+                let Some(next) = self.ports[arrow.output].arrow else {
+                    return;
+                };
+                (arrow.input, next.input, Target::CapturedStep)
+            }
+            _ => return,
+        };
+        let bindings: HashMap<_, _> = names
+            .filter_map(|name| Some((name.to_owned(), *env.get(name)?)))
+            .collect();
+        self.column_sites.push(Site {
+            node: node.clone(),
+            input,
+            item: Some(item),
+            bindings: (!bindings.is_empty()).then(|| Rc::new(bindings)),
+            target,
+        });
     }
 
     // The last two arguments of a step are the accumulator and
@@ -507,7 +521,10 @@ impl Graph {
         let [earlier @ .., Param::Pattern { node, .. }, item] = f.params.as_slice() else {
             return;
         };
-        if self.lists.is_empty() && self.product_bounds.is_empty() {
+        if self.lists.is_empty()
+            && self.product_bounds.is_empty()
+            && self.covariant_joins.is_empty()
+        {
             return;
         }
         for _ in 0..earlier.len() + usize::from(f.receiver.is_some()) {
@@ -524,7 +541,7 @@ impl Graph {
         };
         // On the last arrow, every preceding parameter is a capture
         // when the function is passed as a partially applied mapper.
-        if !self.product_bounds.is_empty()
+        if (!self.product_bounds.is_empty() || !self.covariant_joins.is_empty())
             && let Param::Pattern { node, .. } = item
         {
             let mut env = params.clone();
@@ -737,10 +754,14 @@ impl Graph {
                 if self.ports[port].top {
                     return Some(mapper::Selection::Solved(AnyPosition::Item));
                 }
-                if !dynamic.contains(&port) && self.product_bounds.is_empty() {
+                if !dynamic.contains(&port)
+                    && self.product_bounds.is_empty()
+                    && self.covariant_joins.is_empty()
+                {
                     return None;
                 }
-                let captured = target == Target::Captured && bindings.is_some();
+                let captured =
+                    matches!(target, Target::Captured | Target::CapturedStep) && bindings.is_some();
                 let free = captured
                     || edges.get_or_init(|| projections(self)).selects
                     || item.is_some_and(|i| !self.leaf(i));
@@ -772,7 +793,7 @@ impl Graph {
                 ));
                 continue;
             }
-            if target == Target::Captured {
+            if matches!(target, Target::Captured | Target::CapturedStep) {
                 continue;
             }
             let mut layout = Layout {

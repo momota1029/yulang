@@ -13,6 +13,29 @@ mod structural;
 mod sweep;
 use sweep::collapse;
 
+// SequenceScheme.field_check_iff. Retain the suppliers of a row
+// crossing a sequence boundary. A shared field may itself be the
+// join of several lower bounds.
+fn row_bounds(layout: &mut Layout) -> Ty {
+    let mut sources = std::mem::take(&mut layout.sources);
+    // Product links are walked with a stack. Restore the constructors'
+    // order before joining their fields (including nested alternatives).
+    sources.sort_by_key(|s| match s {
+        defaults::Origin::Literal(Ty::Product(_, l)) => l.id,
+        defaults::Origin::Parameter(i) => *i,
+        _ => Id::MAX,
+    });
+    Ty::join(
+        sources
+            .into_iter()
+            .map(|source| match source {
+                defaults::Origin::Literal(ty) => ty,
+                defaults::Origin::Parameter(i) => Ty::Output(vec![i], Bound::NEVER),
+            })
+            .collect(),
+    )
+}
+
 impl Graph {
     pub fn collapse_cycles(&mut self) {
         let mut values: Vec<_> = self
@@ -222,7 +245,22 @@ impl Graph {
         } else {
             None
         };
-        Some((env.read(self, output, true), variable))
+        // Width can forget every common key when the fold seed is
+        // open. Project the known constructors for storage only. Any
+        // parameter still present needs its own application evidence.
+        let mut reply = env.read(self, output, true);
+        if self.ports[output].item_origin == ItemOrigin::Construction
+            && let Ty::Product(fields, layout) = &mut reply
+            && fields.is_empty()
+            && layout.sources.len() > 1
+            && layout
+                .sources
+                .iter()
+                .all(|s| matches!(s, defaults::Origin::Literal(_)))
+        {
+            reply = row_bounds(layout);
+        }
+        Some((reply, variable))
     }
 
     fn selection_boundary(&self, ports: &[Id], input: Option<Id>) -> Option<Boundary> {
@@ -959,7 +997,27 @@ impl Boundary {
                 // Its invariant list center is exported as a producer,
                 // even in the domain of a function (see read below).
                 let fixed = g.closed_nominals.contains(&item);
-                self.scan(g, item, pos || fixed, left, depth + 1)?;
+                // An append can contribute record lower bounds to an
+                // otherwise unrestricted input. Scan the constructors
+                // without treating the empty common row as a demand.
+                let supplied = g.ports[item].item_origin == ItemOrigin::Construction
+                    && g.products.get(&item).is_some_and(|f| !product::tuple(f))
+                    && !g.required.contains_key(&item);
+                self.scan(g, item, pos || fixed || supplied, left, depth + 1)?;
+                // Reading a field on a second argument supplies no row
+                // constructor. Keep the unresolved receiver until a caller
+                // can distinguish a nominal projection from a record.
+                if !pos
+                    && !fixed
+                    && supplied
+                    && !self.origins.get(&item).is_some_and(|sources| {
+                        sources
+                            .iter()
+                            .any(|j| g.provided.contains(j) || g.sealed_record_views.contains(j))
+                    })
+                {
+                    return None;
+                }
             }
         } else if let Some(fields) = g.products.get(&i) {
             // Sharing a skeleton with the other branch of a join
@@ -1356,6 +1414,16 @@ impl Boundary {
             // An inner list still has the polarity of the outer reader.
             let nested_input = !pos && g.lists.contains_key(&center);
             let mut item = self.read(g, center, !(input_variant || input_product || nested_input));
+            if g.ports[center].item_origin == ItemOrigin::Construction
+                && let Ty::Product(_, layout) = &mut item
+                && !g.required.contains_key(&layout.id)
+                && layout
+                    .sources
+                    .iter()
+                    .any(|src| matches!(src, defaults::Origin::Parameter(i) if *i == layout.id))
+            {
+                item = row_bounds(layout);
+            }
             // Carry declared presence through either side of the list
             // boundary. A negative row also supplies fixed fields, including
             // top and scalar components inside tuples. A positive literal

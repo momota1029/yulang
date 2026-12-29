@@ -25,7 +25,7 @@ impl Selection {
         if !g.projects_top(port) && !g.lists.contains_key(&port) {
             let mut choice = false;
             g.receiver_evidence(g.value_root(port), |k| {
-                choice |= g.product_bounds.contains_key(&k)
+                choice |= g.product_bounds.contains_key(&k) || g.covariant_joins.contains(&k)
             });
             if !choice {
                 return None;
@@ -35,7 +35,7 @@ impl Selection {
         if let Some(center) = ItemCenter::read(&ty, None, g.option_owner) {
             return Some(Self::Solved(Rc::new(center).position()?));
         }
-        choice_in(&ty).then(|| {
+        (choice_in(&ty) || joined_inputs(&ty)).then(|| {
             Self::Open(Rc::new(Mapper {
                 ty,
                 input,
@@ -221,7 +221,8 @@ impl AnyPosition {
         if let Some(center) = ItemCenter::read(ty, input.zip(item), option) {
             return Rc::new(center).position();
         }
-        if !choice_in(ty) {
+        let explicit = choice_in(ty);
+        if !explicit && !joined_inputs(ty) {
             return None;
         }
         // The tag carries its entire alternative. For a companion
@@ -253,7 +254,11 @@ impl AnyPosition {
             }
             Some(match chosen {
                 Some(Agreement::Whole(row) | Agreement::Columns(row)) => row,
-                None => ItemCenter::Any,
+                // A known choice needs a packet even before its other
+                // columns are bound. An unresolved join must wait for
+                // the closure that supplies all of its inputs.
+                None if explicit => ItemCenter::Any,
+                None => return None,
             })
         })?;
         Rc::new(layout).position()
@@ -288,12 +293,13 @@ fn specialize(
             Agreement::Whole(prev) => prev.product_columns(),
             Agreement::Columns(prev) => prev,
         };
-        if !matches!(row, ItemCenter::Product(..)) {
-            return None;
-        }
-        row.merge_rows(next.product_columns());
-        if !matches!(row, ItemCenter::Product(..)) {
-            return None;
+        // ColumnPaths.no_early_packet. A known disagreement is
+        // different from a missing layout, even if the missing
+        // input comes later. Keep checking the rest of the inputs.
+        if matches!(row, ItemCenter::Product(..)) {
+            row.merge_rows(next.product_columns());
+        } else {
+            row = ItemCenter::Any;
         }
         chosen = Agreement::Columns(row);
     }

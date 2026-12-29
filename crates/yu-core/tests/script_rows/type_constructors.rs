@@ -453,3 +453,57 @@ fn nominal_kinds_belong_to_the_declaring_module() {
         assert_eq!(diagnostic.range, start..start + 3, "{source}");
     }
 }
+
+#[test]
+fn mixed_nominal_columns_share_the_header_binder_and_convert_fixed_fields() {
+    let pair = "struct pair 'a 'b {right:'b,left:'a}";
+    let projection = format!("{pair}\nour proj(r:pair 'a int):'a=r.left");
+    let packing = format!("{pair}\nour pack(x:'a):pair 'a int=pair {{right:2,left:x}}");
+    check(&projection, &[("proj", "pair('a, int) -> 'a")]);
+    check(&packing, &[("pack", "'a -> pair('a, int)")]);
+    assert_eq!(
+        output(&format!(
+            "{projection}\nsay: proj (pair {{right:2,left:\"hi\"}})"
+        )),
+        "hi\n"
+    );
+    assert_eq!(
+        output(&format!("{packing}\nmy p=pack \"hi\"\nsay p.left")),
+        "hi\n"
+    );
+    let widen = format!(
+        "{pair}\nour widen(r:pair 'a float):float=r.right\nsay: widen (pair {{left:true,right:3}})"
+    );
+    let closed = widen.replace("pair 'a float", "pair bool float");
+    assert_eq!(output(&widen), output(&closed));
+    assert_eq!(output(&widen), "3.0\n");
+    for body in ["3", "r.right"] {
+        reject(&format!("{pair}\nour bad(r:pair 'a int):'a={body}"));
+        reject(&format!(
+            "{pair}\nour bad(r:pair 'a int,y:pair int int):'a={body}"
+        ));
+    }
+    reject(&format!(
+        "{projection}\nsay: proj (pair {{right:false,left:3}})"
+    ));
+    reject(&format!(
+        "{projection}\nstruct other 'a 'b {{left:'a,right:'b}}\nsay: proj (other {{left:7,right:3}})"
+    ));
+}
+
+#[test]
+fn mixed_nominal_ascriptions_keep_holes_but_do_not_introduce_names() {
+    let pair = "struct pair 'a 'b {left:'a,right:'b}";
+    reject(&format!(
+        "{pair}\nmy value:pair 'free int=pair {{left:true,right:3}}"
+    ));
+    reject(&format!(
+        "{pair}\nmy value=pair {{left:true,right:3}}\nsay (value as pair 'free int).right"
+    ));
+    assert_eq!(
+        output(&format!(
+            "{pair}\nmy value:pair _ int=pair {{left:true,right:3}}\nsay value.right"
+        )),
+        "3\n"
+    );
+}

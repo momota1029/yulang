@@ -861,10 +861,15 @@ impl Catalog {
 
 // Closed applications retain every argument in declaration order,
 // even parameters without a data field. See Command.key_pack.
+pub(super) enum StructureArgument {
+    Fixed(Node, Upper),
+    Open(Option<String>),
+}
+
 pub(super) struct ClosedStructure {
     pub name: String,
     pub layout: Arc<Layout>,
-    pub args: Vec<(Node, Upper)>,
+    pub args: Vec<StructureArgument>,
 }
 
 impl Catalog {
@@ -893,6 +898,9 @@ impl Catalog {
                     return None;
                 }
                 let item = one(&part, K::TypeExpression).ok()?;
+                if let Some(key) = product::open_argument(&item) {
+                    return Some(StructureArgument::Open(key));
+                }
                 let bound = match link.and_then(|link| link.structure_annotation(&item)) {
                     Some(owner) if let Some(layout) = self.layouts.get(owner) => {
                         if layout.arity != 0 {
@@ -908,9 +916,20 @@ impl Catalog {
                         None => Upper::Scalar(primitive(&self.aliases, &item).ok()?),
                     },
                 };
-                Some((item, bound))
+                Some(StructureArgument::Fixed(item, bound))
             })
             .collect::<Option<Vec<_>>>()?;
+        let mixed = args.iter().any(|a| matches!(a, StructureArgument::Open(_)));
+        if mixed
+            && (!args
+                .iter()
+                .any(|a| matches!(a, StructureArgument::Fixed(..)))
+                || layout.has_invariant_arguments()
+                || !(0..layout.arity)
+                    .all(|i| layout.has_direct_value_parameter(i) && !layout.stores_input(i)))
+        {
+            return None;
+        }
         (args.len() == layout.arity).then(|| ClosedStructure {
             name,
             layout: layout.clone(),

@@ -689,3 +689,71 @@ $z.map (\r -> r.b.1.0)"
         Cause::InconsistentTypes
     );
 }
+
+#[test]
+fn a_join_can_need_a_packet_only_when_instantiated() {
+    // The open type has no declared choice. At a call, the two
+    // inputs can occupy equal rows, partly shared rows or a packet.
+    for body in [
+        r"xs.map (\i -> if b: n else: m)",
+        "my pick i=if b: n else: m\n    xs.map pick",
+        r"xs.fold [] (\a i -> a+[if b: n else: m])",
+    ] {
+        let src = format!("pub f(b:bool) n m xs=\n    {body}");
+        check_fold(
+            &src,
+            "bool -> 'a -> 'b -> 'c -> list ('a | 'b) where 'c: Fold(item = 'd)",
+            r"my p=f true (41,42) (13,14) [1,2]
+my q=f false (41,42) (13,(14,15)) [1,2]
+my t=f false (41,42) (13,14,15) [1,2]
+(p.map (\r -> r.0+1),q.map (\r -> r.0+1),t)",
+            "([42, 42], [14, 14], [(13, 14, 15), (13, 14, 15)])",
+        );
+        let bad = format!(
+            r"{src}
+my t=f false (41,42) (13,14,15) [1,2]
+t.map (\r -> r.0)"
+        );
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::InconsistentTypes
+        );
+        let fixed = format!(
+            r#"{src}
+my x:list int=[1]
+my y:list str=["s"]
+f false x y [1]"#
+        );
+        assert_eq!(
+            compile(&fixed).err().expect(&fixed).cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
+fn the_step_closure_supplies_a_list_field_next_to_a_tuple_choice() {
+    let step = "acc + [if b: ({a:(i,2),b:[n]}) else: ({a:(i,4,5),b:[n]})]";
+    for body in [
+        format!(r"xs.fold ys (\acc i -> {step})"),
+        format!("my step acc i={step}\n    xs.fold ys step"),
+        format!("my step=(\\acc i -> {step})\n    xs.fold ys step"),
+    ] {
+        let src = format!("pub f(b:bool) n ys xs=\n    {body}");
+        let calls = format!("{src}\nmy p=f true 41 [] [1,2]\nmy q=f false 13 [] [3,4]");
+        let good = format!(
+            r"{calls}
+(p.map (\r -> r.b[0]+1),q.map (\r -> r.b[0]+1))"
+        );
+        assert_eq!(run(&good).0, ["([42, 42], [14, 14])"], "{good}");
+        let bad = format!(
+            r"{calls}
+q.map (\r -> r.a.0)"
+        );
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::InconsistentTypes,
+            "{bad}"
+        );
+    }
+}

@@ -1465,6 +1465,14 @@ impl Driver<'_> {
             return self.check_record_parameters(id, arg, ty, site);
         }
         if let Some(closed) = self.attached.closed_structure(ty, self.link) {
+            if !header
+                && closed
+                    .args
+                    .iter()
+                    .any(|a| matches!(a, attached::StructureArgument::Open(Some(_))))
+            {
+                return Err(unsupported(ty));
+            }
             return self.closed_structure(arg, closed, site);
         }
         if matches!(arg, Data::Record(Some(_), _))
@@ -1656,7 +1664,11 @@ impl Driver<'_> {
             if matches!(v, Data::Never(_)) {
                 continue;
             }
-            let (ty, bound) = &closed.args[*i];
+            let attached::StructureArgument::Fixed(ty, bound) = &closed.args[*i] else {
+                // The signature graph relates open columns across the whole header.
+                // No runtime conversion was requested for this represented field.
+                continue;
+            };
             match bound {
                 attached::Upper::Nominal(id) => {
                     let (owner, _) = self
@@ -1717,6 +1729,14 @@ impl Driver<'_> {
             return self.expect_reference(arg, ty, base, site);
         }
         if let Some(closed) = self.attached.closed_structure(ty, self.link) {
+            if !header
+                && closed
+                    .args
+                    .iter()
+                    .any(|a| matches!(a, attached::StructureArgument::Open(Some(_))))
+            {
+                return Err(unsupported(ty));
+            }
             return self.closed_structure(arg, closed, site);
         }
         if matches!(arg, Data::Symbol(..) | Data::Variant(..)) {

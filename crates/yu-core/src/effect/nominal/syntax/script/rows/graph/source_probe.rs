@@ -2,6 +2,7 @@
 mod code;
 pub(in super::super) mod events;
 mod runs;
+mod sequences;
 use super::*;
 use crate::effect::bytecode::{Program as ByteProgram, Word};
 use crate::effect::nominal::syntax::{
@@ -160,6 +161,7 @@ pub(in super::super) fn record(
     root: Id,
     scheme: &Scheme,
 ) {
+    sequences::record(f, scheme);
     REPORT.with_borrow_mut(|r| {
         let Some(r) = r else { return };
         let pending = r.pending.remove(&std::ptr::from_ref(g)).unwrap_or_default();
