@@ -5,6 +5,7 @@ use super::super::super::super::binders;
 use super::super::super::lists::{has_optional_field, opaque_shape};
 use super::*;
 
+mod empty;
 mod mapper;
 use mapper::Mapper;
 
@@ -653,6 +654,7 @@ impl Graph {
             return;
         }
         let mut layout = Layout {
+            empty: None,
             inputs: PortMap::default(),
             d,
             site: &site,
@@ -797,6 +799,7 @@ impl Graph {
                 continue;
             }
             let mut layout = Layout {
+                empty: None,
                 inputs: names.take().unwrap_or_else(origins).leaves,
                 d,
                 site: &site,
@@ -938,6 +941,7 @@ struct Layout<'a, 'd> {
     d: &'a Driver<'d>,
     site: &'a Node,
     inputs: PortMap<Origin>,
+    empty: Option<&'a empty::Requirements>,
     budget: usize,
     lists: bool,
     item: bool,
@@ -951,6 +955,7 @@ impl<'a, 'd> Layout<'a, 'd> {
             d,
             site,
             inputs: PortMap::default(),
+            empty: None,
             budget: TREE_LIMIT,
             lists: false,
             item: false,
@@ -1022,6 +1027,7 @@ impl<'a, 'd> Layout<'a, 'd> {
                     && !g.sealed_record_views.contains(&id)
                     && g.product_inputs.contains_key(&id);
                 if !(sparse
+                    || self.empty.is_some()
                     || g.closed_product(id)
                     || matches!(self.target, Target::Cell | Target::Applied)
                         && g.fixed_record_sources(id))
@@ -1112,6 +1118,13 @@ impl<'a, 'd> Layout<'a, 'd> {
             return None;
         }
         let upper = g.ports[id].upper;
+        if let Some(empty) = self.empty
+            && lower == Bound::NEVER
+            && upper.is_none()
+            && !g.ports[id].top
+        {
+            return empty.projection(self, g, id, depth);
+        }
         if self.item && lower != Bound::NEVER && scalar_row(lower) == Some(RowShape::Leaf) {
             return Some(Scalar(lower));
         }

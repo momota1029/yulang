@@ -4,9 +4,9 @@ use super::*;
 use crate::effect::nominal::syntax::script::lists::RowShape;
 
 impl Driver<'_> {
-    // [] has no physical row. The step can still demand a tuple via
-    // projections or a pattern. Only an unpinned empty may acquire a
-    // layout this way. Emit the same checked body on ordinary inputs.
+    // [] has no physical row. A callback can still request fields,
+    // positions or nested sequences. Only unpinned empty leaves can
+    // acquire a layout here. Never execute the callback to sample it.
     pub(in super::super::super) fn empty_item_shape(
         &self,
         step: &Data,
@@ -18,23 +18,7 @@ impl Driver<'_> {
             let next = s.g.callable(callee).output;
             Some(s.g.callable(next).input)
         })?;
-        let width = if let Some(args) = g.products.get(&item) {
-            if !product::tuple(args) {
-                return None;
-            }
-            args.len()
-        } else {
-            let index = g
-                .positions
-                .iter()
-                .filter(|p| p.input == item)
-                .map(|p| p.index)
-                .max()?;
-            index.checked_add(1)?.max(2)
-        };
-        (2..=TREE_LIMIT)
-            .contains(&width)
-            .then(|| RowShape::Tuple(vec![RowShape::Leaf; width].into()))
+        g.empty_row(self, item, site)
     }
 
     pub(in super::super::super) fn recursive_columns(

@@ -5,6 +5,8 @@ use super::*;
 
 #[cfg(test)]
 mod packets;
+#[cfg(test)]
+mod steps;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in super::super::super) enum Completion {
@@ -26,6 +28,26 @@ impl Completion {
 // Find a candidate layout, then check each differing leaf against its
 // writer. A scalar already containing values is never a wildcard.
 pub(super) fn combine(left: &RowShape, right: &RowShape) -> Option<RowShape> {
+    together(left, right, Uses::Alternatives)
+}
+
+impl RowShape {
+    // Two reads of one empty row need all requested fields. In
+    // contrast, a key supplied by only one of two alternative values
+    // needs a presence column.
+    pub(in super::super::super) fn for_reads(&self, other: &Self) -> Option<Self> {
+        together(self, other, Uses::Simultaneous)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Uses {
+    Alternatives,
+    Simultaneous,
+}
+
+fn together(left: &RowShape, right: &RowShape, uses: Uses) -> Option<RowShape> {
+    let combine = |a: &RowShape, b: &RowShape| together(a, b, uses);
     use RowShape::*;
     Some(match (left, right) {
         (Leaf, x) | (x, Leaf) => x.clone(),
@@ -42,7 +64,7 @@ pub(super) fn combine(left: &RowShape, right: &RowShape) -> Option<RowShape> {
                 .map(|(a, b)| combine(a, b))
                 .collect::<Option<_>>()?,
         ),
-        (Record(None, xs), Record(None, ys)) => Record(None, record_union(xs, ys)?),
+        (Record(None, xs), Record(None, ys)) => Record(None, record_union(xs, ys, uses)?),
         (Record(a, xs), Record(b, ys)) if a == b && xs.len() == ys.len() => Record(
             a.clone(),
             xs.iter()
@@ -57,15 +79,15 @@ pub(super) fn combine(left: &RowShape, right: &RowShape) -> Option<RowShape> {
     })
 }
 
-// Anonymous fields are sorted. A key seen on just one side needs a
-// presence column, including when a later row supplies it again. This
-// combines storage only. Keep every key and consult the declared view
-// separately at the type boundary.
+// Anonymous fields are sorted. This combines storage only. Keep every
+// key and consult the declared view separately at the type boundary.
 fn record_union(
     left: &[(String, RowShape)],
     right: &[(String, RowShape)],
+    uses: Uses,
 ) -> Option<Rc<[(String, RowShape)]>> {
     use RowShape::OptionalField;
+    let combine = |a: &RowShape, b: &RowShape| together(a, b, uses);
     let mut fields = Vec::with_capacity(left.len().max(right.len()));
     let mut a = left.iter().peekable();
     let mut b = right.iter().peekable();
@@ -91,6 +113,7 @@ fn record_union(
         fields.push((
             name.clone(),
             match field {
+                _ if matches!(uses, Uses::Simultaneous) => field.clone(),
                 OptionalField(_) => field.clone(),
                 _ => OptionalField(Rc::new(field.clone())),
             },
@@ -217,6 +240,28 @@ fn expand(
 }
 
 impl Columns {
+    // A fold may already have concrete columns for some positions.
+    // Check every proposed change before emitting even one empty pack.
+    pub(in super::super::super) fn complete_for_reads(
+        &mut self,
+        d: &mut Driver<'_>,
+        reads: &RowShape,
+    ) -> Option<()> {
+        let target = self.shape.for_reads(reads)?;
+        if target == self.shape {
+            return Some(());
+        }
+        expand(
+            d,
+            Completion::Literal,
+            &self.shape,
+            &target,
+            &mut self.iter().copied(),
+            &mut Expansion::Check,
+        )?;
+        self.complete(d, &target)
+    }
+
     pub(in super::super::super) fn complete(
         &mut self,
         d: &mut Driver<'_>,

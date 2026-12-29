@@ -868,6 +868,62 @@ go [1,2] (partial [[1]])"#;
 }
 
 #[test]
+fn a_generalized_empty_reopens_the_layout_demanded_by_each_reader() {
+    let src = r"my empty=[]
+my copy rows=rows.map (\row->[..row])
+(copy empty,copy [[]],empty.map (\r->(r.0.x,r.0.y,r.1)), empty.map (\r->r[0].y))";
+    assert_eq!(run(src), ["([], [[]], [], [])"]);
+    let both = r"my copy r=(r.map (\p->p.x), r[0].y)
+([].map copy, [[{x:4,y:7}]].map copy)";
+    assert_eq!(run(both), ["([], [([4], 7)])"]);
+    let lib = Prelude::standard().unwrap();
+    for expr in ["r.x", "r.0", "r[0]", "[..r]"] {
+        let code = format!("my xs:list int=[]\nxs.map (\\r->{expr})");
+        assert!(lib.compile_script(code.as_str().into()).is_err(), "{code}");
+    }
+}
+
+#[test]
+fn a_row_copy_accepts_both_containers_but_still_checks_the_target_elements() {
+    let src = r"my clone_rows (xs:list _) =
+    my a:array (array float) = [..xs.map: \row -> [..row]]
+    a
+my x:array (array float)=[[1.0]]
+my y:list (list float)=[[2.0]]
+(clone_rows [], clone_rows [[]], clone_rows x, clone_rows y)";
+    assert_eq!(run(src), ["([], [[]], [[1.0]], [[2.0]])"]);
+    let lib = Prelude::standard().unwrap();
+    for bad in [
+        src.replace("list (list float)=[[2.0]]", "list (list bool)=[[true]]"),
+        src.replace("array (array float)=[[1.0]]", "array (array bool)=[[true]]"),
+        src.replace("clone_rows x", "clone_rows [1.0]"),
+    ] {
+        assert!(lib.compile_script(bad.as_str().into()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_row_with_an_empty_child_still_runs_the_outer_step() {
+    let src = r"my read r =
+    say 1
+    r.map (\x->x.y)
+my xs=[]
+(xs.map read,[[]].map read,[[{y:4,z:3}]].map read)";
+    let mut log = Vec::new();
+    assert_eq!(
+        compile(src).run(&mut log, 128).unwrap(),
+        ["([], [[]], [[4]])"]
+    );
+    assert_eq!(log, b"1\n1\n");
+    let typed = r"my copy (r:list (opt (int,int)))=[..r]
+([].map copy, [[]].map copy)";
+    assert_eq!(run(typed), ["([], [[]])"]);
+    let src = r"my f xs=xs.map (\r->r.map (\x->(x.0,x.1)))
+(f [], f [[]], f [[(2,3)]])";
+    assert_eq!(run(src), ["([], [[]], [[(2, 3)]])"]);
+}
+
+#[test]
 fn empty_folds_follow_projected_elements_without_reading_one() {
     let src = r#"my build values n =
     (0..<n).fold [] (\a i -> if i == 0: a+[values[0]] else: a+[a[0]])
