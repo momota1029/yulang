@@ -4,6 +4,7 @@
 use super::*;
 use std::cmp::Ordering;
 
+mod builder;
 mod divide;
 mod lower;
 mod split;
@@ -55,11 +56,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 .last()
                 .is_some_and(|r| r.root == *id && r.local.1 == 0)
             && self.p.functions[*id as usize].pc == self.pc
-            && let Some(result) = self
-                .lanes
-                .get_or_insert_with(Default::default)
-                .paired
-                .run(self.p, *id, empty, args)
+            && let Some(result) = if args.iter().filter(|x| matches!(x, V::Small(_))).count() == 2 {
+                builder::run(self.p, &self.constants, *id, empty, args)
+            } else {
+                self.lanes
+                    .get_or_insert_with(Default::default)
+                    .paired
+                    .run(self.p, *id, empty, args)
+            }
         {
             #[cfg(test)]
             {
