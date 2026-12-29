@@ -1,5 +1,6 @@
 import Yulang.ArrayVariance
 import Yulang.CommonNominalConservativity
+import Yulang.CommonNominalRecord
 import Yulang.CommonNominalTypeBounds
 import Yulang.CommonRigidHeadInspection
 import Yulang.DefaultTuple
@@ -15,14 +16,15 @@ checks the returned element. The two uses may share a center, e.g. an
 indexed replacement into established storage.
 
 A frame denotes a selected positive field with unchanged siblings. The
-tag case is the payload of a supplied constructor such as `just`. The
+tag case is the payload of a supplied constructor such as `just`. A
+field is the exposed required key of a record with unchanged tail. The
 caller identifies the frames and the selected built-in instance. These
 claims concern typing, independently of index validity and evaluation.
 -/
 namespace Yulang.SequenceBounds
 
 open ArrayVariance (Kind allows)
-open CommonNominalCarrier (Ty nominal pair variant Equivalent subtype_refl subtype_trans)
+open CommonNominalCarrier (Ty nominal pair record variant Equivalent subtype_refl subtype_trans)
 open CommonNominalTypeFlow (joinTypes join_types_below)
 open CommonNominalTypeBounds (meetTypes below_meet_types)
 open CommonNominalEmbedding (embed)
@@ -31,12 +33,14 @@ local infix:50 " ⊑ " => CommonNominalCarrier.Subtype
 
 inductive Frame where
   | tag (label : Nat)
+  | field (label : Nat) (tail : Ty)
   | left (sibling : Ty)
   | right (sibling : Ty)
 
 def wrap : List Frame → Ty → Ty
   | [], a => a
   | .tag n :: fs, a => variant n (wrap fs a)
+  | .field n r :: fs, a => record n (wrap fs a) r
   | .left b :: fs, a => pair (wrap fs a) b
   | .right b :: fs, a => pair b (wrap fs a)
 
@@ -49,6 +53,11 @@ theorem wrap_iff (fs : List Frame) (a b : Ty) :
     cases f with
     | tag n =>
       exact (CommonNominalCarrier.common_variant_iff n (wrap fs a) (wrap fs b)).trans ih
+    | field n r =>
+      have tail := ((CommonNominalCarrier.common_record_iff n a a r r).mp
+        (subtype_refl _)).2
+      exact (CommonNominalCarrier.common_record_iff n (wrap fs a) (wrap fs b) r r).trans
+        ⟨fun h => ih.mp h.1, fun h => ⟨ih.mpr h, tail⟩⟩
     | left c =>
       exact (CommonNominalCarrier.common_pair_iff (wrap fs a) c (wrap fs b) c).trans
         ⟨fun h => ih.mp h.1, fun h => ⟨ih.mpr h, subtype_refl c⟩⟩
