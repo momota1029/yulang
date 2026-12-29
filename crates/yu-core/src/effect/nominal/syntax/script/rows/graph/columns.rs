@@ -10,6 +10,8 @@ pub(in super::super::super) enum ColumnPlan {
     Fixed(RowShape),
     Scalar(Bound),
     Dynamic(AnyPosition),
+    // A polymorphic step joins multiple inputs at an unknown layout.
+    JoinedInputs,
     Open,
     Source(Origin),
     List(Container, Rc<ColumnPlan>),
@@ -40,6 +42,29 @@ impl PortableColumns {
             ),
             Self::ScalarReply => Fixed(RowShape::Leaf),
             Self::UnitReply => Fixed(RowShape::Unit),
+        }
+    }
+}
+
+fn joined_inputs(ty: &Ty) -> bool {
+    match ty {
+        Ty::Output(inputs, lower) => {
+            inputs.len() > 1 || !inputs.is_empty() && *lower != Bound::NEVER
+        }
+        Ty::Enum(_, child) => joined_inputs(child),
+        Ty::Product(fields, _) => fields.values().any(joined_inputs),
+        Ty::Union(_) => true,
+        _ => false,
+    }
+}
+
+impl AnyPosition {
+    fn fold_slots(&self) -> bool {
+        match self {
+            Self::Alternatives(_) => true,
+            Self::OptionPayload { payload, .. } => payload.fold_slots(),
+            Self::ProductFields { paths, .. } => paths.iter().all(|p| p.position.fold_slots()),
+            Self::Item | Self::ListElement { .. } => false,
         }
     }
 }
@@ -182,7 +207,7 @@ impl ColumnPlan {
                 *open = true;
                 RowShape::Leaf
             }),
-            Self::Dynamic(_) | Self::Open => {
+            Self::Dynamic(_) | Self::JoinedInputs | Self::Open => {
                 *open = true;
                 RowShape::Leaf
             }
@@ -523,6 +548,22 @@ impl Graph {
         }
     }
 
+    // FoldBounds.fits_iff. The seed supplies only one lower bound on
+    // the step domain. A closed join determines the tagged slots now.
+    // Open joins must wait for the actual arguments of the wrapper.
+    fn accumulator_plan(&self, id: Id) -> Option<ColumnPlan> {
+        let types = self.selection_types(&[id])?;
+        let ty = types.first()?;
+        if !self.product_bounds.is_empty()
+            && let Some(center) = ItemCenter::read(ty, None, self.option_owner)
+            && let Some(top) = Rc::new(center).position()
+            && top.fold_slots()
+        {
+            return Some(ColumnPlan::Dynamic(top));
+        }
+        (!self.covariant_joins.is_empty() && joined_inputs(ty)).then_some(ColumnPlan::JoinedInputs)
+    }
+
     pub fn resolve_column_plans(&mut self, d: &Driver<'_>) {
         let cells = std::mem::take(&mut self.reference_centers);
         let sites = std::mem::take(&mut self.column_sites);
@@ -532,6 +573,7 @@ impl Graph {
             PortSet::default()
         };
         let mut closed = PortMap::default();
+        let mut accumulators = PortMap::default();
         let edges = std::cell::OnceCell::new();
         for node in sites.into_iter().chain(cells) {
             let projection = node.step_item(self);
@@ -542,6 +584,18 @@ impl Graph {
                 bindings,
                 target,
             } = node;
+            if target == Target::Value
+                && item.is_some()
+                && !self.lists.contains_key(&id)
+                && (!self.product_bounds.is_empty() || !self.covariant_joins.is_empty())
+                && let Some(plan) = accumulators
+                    .entry(id)
+                    .or_insert_with(|| self.accumulator_plan(id))
+                    .clone()
+            {
+                self.column_plans.push((site, plan));
+                continue;
+            }
             if target != Target::Reply
                 && !self.lists.contains_key(&id)
                 && !self.products.contains_key(&id)

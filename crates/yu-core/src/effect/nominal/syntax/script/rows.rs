@@ -1605,6 +1605,11 @@ impl Instance<'_> {
             }
             Ty::Output(inputs, lower) => {
                 let id = g.literal(*lower);
+                // Reopening a polymorphic join must not turn one
+                // positive argument into a demand on the others.
+                if inputs.len() > 1 && *lower == Bound::NEVER {
+                    g.note_branch_join(id);
+                }
                 for i in inputs {
                     // The projection exposes both the derived carrier and
                     // its lower bounds. The carrier already receives the

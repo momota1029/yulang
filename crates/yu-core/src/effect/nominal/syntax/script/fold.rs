@@ -192,8 +192,23 @@ impl Driver<'_> {
             }
             return Ok(state);
         }
-        let (seed, start) = self.fold_initial(env, &mut source, &arg, seed, site)?;
-        let mut state = self.snapshot_accumulator(&seed, site)?;
+        let mut joined = false;
+        let mut center = None;
+        for (node, _) in std::iter::once((site, None)).chain(domain(&arg)) {
+            match self.decisions.column_plans.get(node) {
+                Some(rows::ColumnPlan::Dynamic(top)) if center.is_none() => center = top.center(),
+                Some(rows::ColumnPlan::JoinedInputs) => joined = true,
+                _ => (),
+            }
+        }
+        let (seed, start) = self.fold_initial(env, &mut source, &arg, seed, site, joined)?;
+        let mut state = if let Some(center) = center {
+            let slots = self.accumulator_slots(&center, site)?;
+            self.write_joined(&slots, seed, site)?;
+            slots
+        } else {
+            self.snapshot_accumulator(&seed, site)?
+        };
         open_accumulator(&mut state);
         self.traverse_from(source, site, start, |d, item, _| {
             let result = d.fold_step(env, &arg, state.clone(), item, site)?;
@@ -220,6 +235,7 @@ impl Driver<'_> {
         arg: &Data,
         mut seed: Data,
         site: &Node,
+        joined: bool,
     ) -> Check<(Data, usize)> {
         self.tree_accumulator(&mut seed, arg, source, site)?;
         if let Data::Sequence(i) = &*source
@@ -229,7 +245,9 @@ impl Driver<'_> {
             *source = self.empty_columns(shape);
         }
         let mut missing = self.missing_choice_layouts(&seed);
-        if missing == 0 && !self.unpinned_seed(&seed) {
+        // FoldChoice.fold_prefix. For open joins the first real step
+        // specializes the layout even when the seed alone was closed.
+        if missing == 0 && !joined && !self.unpinned_seed(&seed) {
             return Ok((seed, 0));
         }
         for (key, closure) in std::iter::once((site, None)).chain(domain(arg)) {
@@ -247,7 +265,7 @@ impl Driver<'_> {
                     &mut open,
                 );
                 self.plan_seed(&mut seed, &shape);
-                if !open && missing == 0 {
+                if !open && missing == 0 && !joined {
                     return Ok((seed, 0));
                 }
             }

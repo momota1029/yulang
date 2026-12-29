@@ -133,3 +133,102 @@ f true [1] []"#,
         assert_eq!(error.cause, Cause::InconsistentTypes, "{src}");
     }
 }
+
+fn check_fold(src: &str, expected: &str, call: &str, roots: &str) {
+    let lib = Prelude::standard().unwrap();
+    let (_, types) = lib.inspect_script(format!("{src}\n0").into()).unwrap();
+    assert_eq!(types, [("f".into(), Some(expected.into()))], "{src}");
+    assert_eq!(run(&format!("{src}\n{call}")).0, [roots], "{src}");
+}
+
+#[test]
+fn the_step_contributes_a_lower_bound_even_when_the_seed_is_a_scalar() {
+    for body in [
+        r"xs.fold 0 (\a i -> if i==1: x else: a)",
+        r"my step=xs.fold 0
+    step (\a i -> x)",
+    ] {
+        check_fold(
+            &format!("pub f(x:list int)(xs:list int)=\n    {body}"),
+            "list int -> list int -> (int | list int)",
+            "(f [7] [],f [7] [1],f [7] [1,2])",
+            "(0, [7], [7])",
+        );
+    }
+    check_fold(
+        r"pub f(x:list int)=[0,x,0].fold 0 (\a i -> i)",
+        "list int -> (int | list int)",
+        "f [7]",
+        "0",
+    );
+}
+
+#[test]
+fn an_open_wrapper_specializes_from_real_steps_only() {
+    check_fold(
+        r"my run ys z step=ys.fold z step
+pub f(x:list int)(xs:list int)=
+    my $n=0
+    my u=run xs 0: \a i -> {&n=$n+1; if i==1: x else: a}
+    ($n,u)",
+        "list int -> list int -> (int, (int | list int))",
+        "(f [7] [],f [7] [1],f [7] [1,2])",
+        "((0, 0), (1, [7]), (2, [7]))",
+    );
+}
+
+#[test]
+fn the_join_under_a_constructor_survives_a_polymorphic_wrapper() {
+    check_fold(
+        r"my put ys v w=ys.fold (just w) (\a i -> just v)
+pub f(x:list int)(xs:list int)=put xs x 0",
+        "list int -> list int -> opt (int | list int)",
+        "(f [7] [],f [7] [1],f [7] [1,2])",
+        "(opt::just 0, opt::just [7], opt::just [7])",
+    );
+    check_fold(
+        r"my apply ys v w=
+    my out a i=if i==1: (just v,2) else: a
+    ys.fold (just w,2) out
+pub f(x:list int)(xs:list int)=apply xs x 0",
+        "list int -> list int -> (opt (int | list int), int)",
+        "(f [7] [],f [7] [1],f [7] [1,2])",
+        "((opt::just 0, 2), (opt::just [7], 2), (opt::just [7], 2))",
+    );
+}
+
+#[test]
+fn a_fold_can_return_either_tuple_but_cannot_project_different_widths() {
+    let src = r"pub f(xs:list int)=xs.fold (1,2) (\a i -> (3,4,5))";
+    check_fold(
+        src,
+        "list int -> ((int, int) | (int, int, int))",
+        "(f [],f [7])",
+        "((1, 2), (3, 4, 5))",
+    );
+    let bad = format!("{src}\n(f []).0");
+    assert_eq!(
+        compile(&bad).err().expect(&bad).cause,
+        Cause::InconsistentTypes
+    );
+}
+
+#[test]
+fn the_back_edge_cannot_hide_a_fixed_sequence_conflict() {
+    for (v, w) in [
+        ("x", "y"),
+        ("just {a:just (x,4),b:5}", "just {a:just (y,4),b:5}"),
+    ] {
+        let src = format!(
+            r"pub f(b:bool)(x:list int)(y:list str)(xs:list int)=
+    my v={v}
+    my w={w}
+    xs.fold (if b: v else: 0) (\a i -> w)
+0"
+        );
+        assert_eq!(
+            compile(&src).err().expect(&src).cause,
+            Cause::InconsistentTypes
+        );
+    }
+}

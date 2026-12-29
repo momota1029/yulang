@@ -35,7 +35,7 @@ impl Driver<'_> {
             AnyPosition::ProductFields {
                 center: Some(center),
                 ..
-            } => self.projected_slots(center, array, &mut children, site)?,
+            } => self.structured_slots(center, site, &mut Some((array, &mut children)))?,
             AnyPosition::ListElement { element, .. } => {
                 self.projected_list(array, element, &mut children, site)?
             }
@@ -106,23 +106,41 @@ impl Driver<'_> {
         Ok(list(child, end, element.clone()))
     }
 
-    fn projected_slots(
+    pub(in super::super::super) fn accumulator_slots(
         &mut self,
         center: &ItemCenter,
-        array: usize,
-        tables: &mut Tables,
         site: &Node,
+    ) -> Check<Data> {
+        self.structured_slots(center, site, &mut None)
+    }
+
+    fn structured_slots(
+        &mut self,
+        center: &ItemCenter,
+        site: &Node,
+        projection: &mut Option<(usize, &mut Tables)>,
     ) -> Check<Data> {
         Ok(match center {
             ItemCenter::Opt(_, item) if let Some(top) = item.position() => {
-                let arg = self.projected_child(array, &top, tables, site)?;
-                self.option_slots(Data::Choice(arg), site)?
+                let payload = if let Some((array, tables)) = projection {
+                    Data::Choice(self.projected_child(*array, &top, tables, site)?)
+                } else {
+                    self.structured_slots(item, site, projection)?
+                };
+                self.option_slots(payload, site)?
             }
             ItemCenter::Any | ItemCenter::Union(_) => {
-                Data::Choice(self.projected_child(array, &AnyPosition::Item, tables, site)?)
+                if let Some((array, tables)) = projection {
+                    Data::Choice(self.projected_child(*array, &AnyPosition::Item, tables, site)?)
+                } else {
+                    self.vacant_any_cell()
+                }
             }
             ItemCenter::List(_, item) if let Some(top) = item.position() => {
-                self.projected_list(array, &top, tables, site)?
+                let Some((array, tables)) = projection else {
+                    return Err(mismatch(site));
+                };
+                self.projected_list(*array, &top, tables, site)?
             }
             ItemCenter::Fixed(_) | ItemCenter::List(..) | ItemCenter::Opt(..) => {
                 let shape = center.column_shape().ok_or_else(|| unsupported(site))?;
@@ -134,7 +152,7 @@ impl Driver<'_> {
                 Data::Tuple(
                     fields
                         .values()
-                        .map(|field| self.projected_slots(field, array, tables, site))
+                        .map(|field| self.structured_slots(field, site, projection))
                         .collect::<Check<_>>()?,
                 )
             }
@@ -147,7 +165,7 @@ impl Driver<'_> {
                             let Field::Name(k) = key else {
                                 return Err(mismatch(site));
                             };
-                            let slot = self.projected_slots(field, array, tables, site)?;
+                            let slot = self.structured_slots(field, site, projection)?;
                             let slot = if optional.contains(key) {
                                 self.optional_item_slot(slot)
                             } else {

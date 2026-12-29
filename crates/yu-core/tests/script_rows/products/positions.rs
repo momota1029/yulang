@@ -434,3 +434,35 @@ fn weak_record_inputs_bind_to_their_own_slots_before_or_after_acquiring_width() 
         .unwrap();
     assert_eq!(e.cause, Cause::Ambiguous("F".into()));
 }
+
+#[test]
+fn an_open_input_and_a_product_are_independent_until_the_result_is_projected() {
+    for (expr, ty, roots) in [
+        (
+            "if b: (1,2) else: a",
+            "bool -> 'a -> ('a | (int, int))",
+            "((1, 2), 3)",
+        ),
+        (
+            "case b: true -> a, false -> (1,2)",
+            "bool -> 'a -> ('a | (int, int))",
+            "(3, (1, 2))",
+        ),
+        (
+            "if b: a else: ({x:1,})",
+            "bool -> 'a -> ('a | {x: int})",
+            "(3, {x: 1})",
+        ),
+    ] {
+        let src = format!("pub f b a={expr}\n(f true 3, f false 3)");
+        check(&src, &[("f", ty)]);
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), [roots]);
+    }
+    check(
+        "pub h b a=(if b: (1,2) else: a).0\n0",
+        &[("h", "bool -> ('a, any) -> ('a | int)")],
+    );
+    for read in ["(f true (3,4,5)).0", r"[(f true (3,4,5))].map (\x -> x.0)"] {
+        reject(&format!("my f b a=if b: (1,2) else: a\n{read}"));
+    }
+}

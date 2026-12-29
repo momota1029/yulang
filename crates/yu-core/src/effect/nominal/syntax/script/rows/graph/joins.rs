@@ -2,6 +2,7 @@
 //! evidence that a neighbouring input has the same constructor.
 use super::*;
 
+mod branch_inputs;
 mod fixed_products;
 mod literal_sources;
 mod option_lists;
@@ -963,21 +964,9 @@ impl Graph {
 
         let cuts = cut_edges.map(|(s, t)| (root(s), root(t)));
         let mut edges = JoinGraph::new(first, cuts);
-        // A demand constrains every incoming branch, transitively. In
-        // contrast, a producer cannot require anything of its siblings.
         let (known, mut demanded) = self.join_evidence(&shapes);
-        let mut work: Vec<_> = edges
-            .active()
-            .filter_map(|(t, row)| (demanded[t] && !row.incoming.is_empty()).then_some(t))
-            .collect();
-        while let Some(t) = work.pop() {
-            for &s in &edges[t].incoming {
-                if !demanded[s] {
-                    demanded[s] = true;
-                    work.push(s);
-                }
-            }
-        }
+        let mut work = Vec::new();
+        let inputs = self.branch_inputs(&shapes, &edges, &known, &mut demanded, &mut work);
         // Nominal unions can also separate heads inside a common
         // product. Branch joins below compare only the outer heads.
         let mut nominal = vec![false; self.ports.len()];
@@ -1073,15 +1062,28 @@ impl Graph {
                 }
             }
         }
+        #[cfg(test)]
+        let mut evidence = inputs.evidence;
         self.pending.retain(|&(s, t)| {
+            #[cfg(test)]
+            if let Some(r) = &mut evidence
+                && joins[t]
+                && self.covariant_joins.contains(&t)
+                && !nominal[root(t)]
+                && branches[slot(root(t))] != Heads::Mixed
+                && branches[slot(root(s))] == Heads::One(Branch::Product)
+            {
+                r.candidate((s, t), (root(s), root(t)));
+            }
             if !joins[t] || demanded[root(t)] {
                 return true;
             }
             let from = slot(root(s));
             let to = slot(root(t));
             let separate = self.covariant_joins.contains(&t)
-                && branches[to] == Heads::Mixed
-                && matches!(branches[from], Heads::One(Branch::List | Branch::Product));
+                && (branches[to] == Heads::Mixed
+                    && matches!(branches[from], Heads::One(Branch::List | Branch::Product))
+                    || inputs.marked[to] && branches[from] == Heads::One(Branch::Product));
             if separate
                 || nominal[root(t)]
                     && !matches!(lower[to], Heads::One(_))
@@ -1092,6 +1094,10 @@ impl Graph {
             }
             true
         });
+        #[cfg(test)]
+        if let Some(r) = evidence {
+            r.finish(self, &edges, &demanded, &inputs.marked);
+        }
         for sources in shared {
             let common = self.port();
             for id in sources {
