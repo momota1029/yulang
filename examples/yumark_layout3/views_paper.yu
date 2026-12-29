@@ -46,12 +46,13 @@ my forms = drawing 40800 20900:
         my place(p:point3) =
             my flat = read: project_mark3 camera p
             my away = p.y*cos_deg(45)-p.x*sin_deg(45)
-            pt(center+138*flat.u,11750+138*(flat.v*cos_deg(22)-away*sin_deg(22)))
+            pt(138*flat.u,138*(flat.v*cos_deg(22)-away*sin_deg(22)))
         text_at(size=1120,ink=dark,pt(center,990),label)
-        for n in 0..<(builtin::length(grid)-1):
-            my i = builtin::length(grid)-2-n
-            my upper = grid[i].map place
-            my lower = grid[i+1].map place
+        my origin = translate(center,11750)
+        my projected = grid.map: \row -> row.map place
+        my band(i:int) = scope origin:
+            my upper = projected[i]
+            my lower = projected[i+1]
             for j in 0..<32:
                 my k = if j == 31: 0 else: j+1
                 my a = upper[j]
@@ -66,9 +67,13 @@ my forms = drawing 40800 20900:
                     fill shade: polygon [a,b,c,d]
                     paint pen(width=31,dark): line(b,c)
                     paint pen(width=29,dark): line(a,b)
-        my top = grid[0].map place
-        fill red: polygon top
-        paint pen(width=55,dark): polygon top
+        // Each band is a separate layer, from the bottom to the lid.
+        my count = builtin::length(grid)-1
+        for n in 0..<count: band (count-1-n)
+        scope origin:
+            my top = polygon projected[0]
+            fill red top
+            paint pen(width=55,dark) top
     draw 1 10600 "Ａ　奥行き 64 mm"
     draw 0.625 30900 "Ｂ　奥行き 40 mm"
 

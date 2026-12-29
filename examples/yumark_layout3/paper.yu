@@ -34,17 +34,17 @@ my front(parts:list part3, left:float, base:float, k:float) =
 
 my comparison = drawing 40800 29200:
     my base = 23100.0
-    my column(ex:scenes::example3, center:float, caption:str) =
+    my column(ex:scenes::example3, center:float, caption:str) = scope translate(center,0):
         my u = ex.model
         my shelf = at u "roof"
         my mid = at u "upper/base"
         my size = size3 u
         my dimensions = "%{mm size.x} × %{mm size.y} × %{mm shelf.z} mm"
-        fill ink(245,245,241): ellipse(pt(center,base),5700,460)
-        front(u.parts,center-31*shelf.x,base,31)
-        text_at(ink=navy,size=1020,pt(center,25400),ex.id+"    "+caption)
-        text_at(ink=navy,size=880,pt(center,26900),dimensions)
-        text_at(ink=teal,size=900,pt(center,28300),"棚板   %{mm mid.z} mm")
+        fill ink(245,245,241): ellipse(pt(0,base),5700,460)
+        front(u.parts,-31*shelf.x,base,31)
+        text_at(ink=navy,size=1020,pt(0,25400),ex.id+"    "+caption)
+        text_at(ink=navy,size=880,pt(0,26900),dimensions)
+        text_at(ink=teal,size=900,pt(0,28300),"棚板   %{mm mid.z} mm")
     column(examples[0],6700,"追加前")
     column(examples[1],20400,"背の高い図鑑")
     column(examples[2],34100,"低い図鑑")

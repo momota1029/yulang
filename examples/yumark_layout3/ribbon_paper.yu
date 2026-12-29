@@ -43,13 +43,13 @@ my marks = drawing 40800 21100:
     plane 27740 90 "側面図"
 
 my three = drawing 40800 22700:
-    my strip(factor:float,x:float,title:str,a:rgb,b:rgb,c:rgb) =
+    my strip(factor:float,x:float,title:str,a:rgb,b:rgb,c:rgb) = scope translate(x,0):
         my lock = read: ribbon3::ribbon3 factor 6
         my m = read: sweep_mesh3 lock 12 true
         my place(p:point3) =
-            pt(x+167*(0.94*p.x+0.342*p.y),2890+167*(0.28*p.y-0.96*p.z))
+            pt(167*(0.94*p.x+0.342*p.y),2890+167*(0.28*p.y-0.96*p.z))
         my projected = m.vertices.map place
-        text_at(size=1120,ink=dark,pt(x+1770,1100),title)
+        text_at(size=1120,ink=dark,pt(1770,1100),title)
         for f in m.faces:
             my points = f.map: \i -> projected[i]
             my p = points[0]

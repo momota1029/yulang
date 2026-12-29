@@ -33,14 +33,14 @@ my rose = ink 190 49 83
 my guide = pen(width=42,ink 204 218 221)
 my examples = read: scenes::poses()
 my plate = drawing 40800 20400:
-    my column(ex:scenes::example3,x:float,label:str) =
+    my column(ex:scenes::example3,x:float,label:str) = scope translate(x,0):
         my u = ex.model
         my foot = read: locate3 u "toy/body/feet"
         my tie = read: locate3 u scenes::follower
-        fill ink(245,245,241): ellipse(pt(x,15600),4400,340)
-        project::front3(u,pt(x-65*foot.x,15600),65)
-        text_at(ink=navy,size=1100,pt(x,17800),label)
-        text_at(ink=rose,size=930,pt(x,19500),"(%{mm tie.x},  %{mm tie.y},  %{mm tie.z})")
+        fill ink(245,245,241): ellipse(pt(0,15600),4400,340)
+        project::front3(u,pt(-65*foot.x,15600),65)
+        text_at(ink=navy,size=1100,pt(0,17800),label)
+        text_at(ink=rose,size=930,pt(0,19500),"(%{mm tie.x},  %{mm tie.y},  %{mm tie.z})")
     column examples[0] 6800 "左向き　１秒"
     column examples[1] 20400 "正面　０秒"
     column examples[2] 34000 "右向き　３秒"
