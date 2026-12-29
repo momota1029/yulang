@@ -226,6 +226,12 @@ impl Source<'_, '_> {
         {
             let center = self.g.port();
             annotate_value(self.d, self.g, center, ty, false)?;
+            // Stored item packets have no column layout to witness the
+            // initializer's type. Supply the declared sequence in this
+            // graph before solving reads and writes through aliases.
+            if matches!(slots, Data::Segments(_)) {
+                self.g.supply_stored_sequence(center);
+            }
             let (_, reference) = self.local_reference(origin, key.strip_prefix('$')?, center);
             if let Some(record) = self.g.closed_record_annotations.get(&center) {
                 self.g

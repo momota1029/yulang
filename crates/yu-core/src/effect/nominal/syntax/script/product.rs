@@ -1527,6 +1527,9 @@ impl Driver<'_> {
             {
                 return self.expect_segments(parts.clone(), ty, site, header);
             }
+            if let Some(depth) = self.enum_item_depth(&item) {
+                return self.demand_stored_rows(arg, &item, depth, site, header);
+            }
             // A literal [] has no element to supply its product layout.
             // Consult the annotation even for a bare name such as `point`
             // in `list point`. Scalar annotations still use one register.

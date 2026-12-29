@@ -15,7 +15,7 @@ pub(in super::super::super) enum Completion {
 }
 
 impl Completion {
-    pub(super) fn accepts(self, d: &Driver<'_>, i: usize) -> bool {
+    pub(in super::super) fn accepts(self, d: &Driver<'_>, i: usize) -> bool {
         match self {
             Self::Literal => d.general_empty(i),
             // A written type fixes the shared center (§4.7). Its empty

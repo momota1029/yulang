@@ -191,9 +191,9 @@ impl Driver<'_> {
     // A heterogeneous concatenation cannot use one column layout.
     // Only expand rows whose outer length follows from an immutable
     // writer. The expressions that supplied them have already run.
-    fn item_count(&self, value: &Data) -> Option<usize> {
+    pub(super) fn item_count(&self, value: &Data) -> Option<usize> {
         if let Data::List(xs) = value {
-            return xs.owner.is_none().then_some(xs.len());
+            return Some(xs.len());
         }
         let first = arrays::Uses::sequence_register(value)?;
         let mut stack = smallvec::SmallVec::<[usize; 4]>::from_slice(&[first]);
@@ -229,6 +229,23 @@ impl Driver<'_> {
         b: &Data,
         site: &Node,
     ) -> Check<Data> {
+        let mut result = self.combine_items(a, b, site)?;
+        // §6.5. Addition shares the element bound of both operands,
+        // even for an empty stored sequence. A spread calls combine_items
+        // directly to construct a fresh array with its own bounds.
+        if matches!(result, Data::List(_)) {
+            for input in [a, b] {
+                if let Data::List(xs) = input
+                    && let Some(owner) = xs.owner
+                {
+                    result = self.demand_children(result, owner, xs.entry, site)?;
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    pub(super) fn combine_items(&mut self, a: &Data, b: &Data, site: &Node) -> Check<Data> {
         let top = self
             .decisions
             .top_lists
@@ -546,7 +563,7 @@ impl Driver<'_> {
                     return Ok(Data::List(xs));
                 }
             }
-            Data::Sequence(i) if self.general_empty(i) => {
+            Data::Sequence(i) if Completion::Annotated.accepts(self, i) => {
                 let mut xs = Items::new(Vec::new(), Some(owner));
                 xs.entry = entry;
                 return Ok(Data::List(xs));

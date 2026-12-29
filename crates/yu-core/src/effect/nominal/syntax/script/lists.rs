@@ -120,6 +120,7 @@ mod equality;
 mod items;
 mod packed;
 mod segments;
+mod stored;
 pub(super) use items::{Entry, Items};
 pub(super) use packed::Packed;
 pub(super) use segments::{Run, Segment, length as segments_length};
@@ -392,7 +393,7 @@ impl Driver<'_> {
             let spread = self.expr(env, &one(&item, K::OperatorChain)?)?;
             let part = match self.list_input(spread) {
                 seq @ (Data::Sequence(_) | Data::Columns(_) | Data::Segments(_)) => seq,
-                Data::List(items) if items.owner().is_none() => Data::List(items),
+                Data::List(items) => Data::List(items),
                 Data::Range(range) => {
                     let flow::Range {
                         start,
@@ -487,7 +488,7 @@ impl Driver<'_> {
                     slots,
                 }))
             }
-            (a, b) => self.append_items(&a, &b, site),
+            (a, b) => self.combine_items(&a, &b, site),
         }
     }
 
