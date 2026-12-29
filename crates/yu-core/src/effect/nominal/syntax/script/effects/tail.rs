@@ -7,6 +7,7 @@ use super::*;
 mod invoke;
 mod products;
 mod returned;
+pub(super) use returned::Stage;
 mod tree;
 use crate::effect::nominal::syntax::{branch::decision::Case, script::bindings::Definition};
 pub(super) use tree::Tree;

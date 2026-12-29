@@ -829,3 +829,107 @@ $f 7"
         );
     }
 }
+
+#[test]
+fn a_fold_can_build_a_chain_of_readers_returning_readers() {
+    let src = r"my leaf x = \k -> x+k
+my split child x= \k -> child x k+1
+my make=(0..<3).fold leaf: \child _ -> \ys -> split child ys
+make 7 1";
+    assert_eq!(compile(src).run(&mut Vec::new(), 128).unwrap(), ["11"]);
+}
+
+#[test]
+fn a_recursive_producer_runs_once_per_supplied_prefix() {
+    let src = r"my f (n:int)=
+    if n==0: (\x -> {say 71; \y -> {say 75; x-y}})
+    else:
+        my lower=f (n-1)
+        \x -> {say (200+n); \y -> {say n; lower y x}}
+my h=f 2
+my t=h {say 103;8}
+say 104
+say: t {say 105;3}
+say: t {say 106;6}";
+    let mut out = Vec::new();
+    compile(src).run(&mut out, 128).unwrap();
+    assert_eq!(
+        out,
+        b"103\n202\n104\n105\n2\n201\n1\n71\n75\n5\n106\n2\n201\n1\n71\n75\n2\n"
+    );
+}
+
+#[test]
+fn curried_calls_preserve_effects_between_two_returned_stages() {
+    let src = r"my f (n:int)=
+    if n==0: (\x -> {say 71; \y -> {say 72; \z -> (x+y)+z}})
+    else:
+        my lower=f(n-1)
+        \x -> {say (10+n); \y -> {say (n+20); \z -> lower z x y}}
+my h=f 2
+h 3 5 7";
+    let mut out = Vec::new();
+    assert_eq!(compile(src).run(&mut out, 128).unwrap(), ["15"]);
+    assert_eq!(out, b"12\n22\n11\n21\n71\n72\n");
+}
+
+#[test]
+fn a_recursive_call_can_resupply_structured_and_unit_arguments() {
+    for (param, arg, next, body, expected) in [
+        ("x", "[6,7]", "x y", "x[0]-y", "3"),
+        ("x", "(6,7)", "x y", "x.0-y", "3"),
+        ("x", "{a:6,b:7}", "x y", "x.a-y", "3"),
+        ("()", "()", "() y", "y+1", "4"),
+    ] {
+        let src = format!(
+            r"my f (n:int)=
+    if n==0: (\{param} -> {{say 71; \y -> {body}}})
+    else:
+        my lower=f(n-1)
+        \{param} -> {{say n; \y -> lower {next}}}
+my h=f 3
+h {arg} 3"
+        );
+        let mut out = Vec::new();
+        assert_eq!(compile(&src).run(&mut out, 128).unwrap(), [expected]);
+        assert_eq!(out, b"3\n2\n1\n71\n");
+    }
+}
+
+#[test]
+fn multiple_resumes_restore_the_right_closure_between_producers() {
+    let src = r"act ask:
+    our load: () -> int
+my f (n:int)=
+    if n==0: (\x -> {my c=ask::load(); \y -> x+y+c})
+    else:
+        my lower=f(n-1)
+        \x -> {my c=ask::load(); \y -> lower (y+c) x}
+my h=f 3";
+    for (arm, expected) in [
+        ("15", "15"),
+        ("run(k 7)", "37"),
+        ("run(k 1)+run(k 2)", "240"),
+    ] {
+        let test = format!(
+            "{src}\nmy run(c: [ask] _) = catch c:\n    ask::load(), k -> {arm}\n    v -> v\nrun(h 6 3)"
+        );
+        assert_eq!(
+            compile(&test).run(&mut Vec::new(), 4096).unwrap(),
+            [expected]
+        );
+    }
+    let prelude = Prelude::standard().unwrap();
+    for body in [
+        "h 6 3",
+        "catch (h 6 3):\n    ask::load(), k -> k 7",
+        "my t=h 6\ncatch (t 3):\n    ask::load(), k -> 15",
+    ] {
+        let input = format!("{src}\n{body}");
+        let error = prelude.compile_script(input.into()).err().expect(body);
+        assert!(
+            matches!(error.cause, Cause::Unhandled(_)),
+            "{body}: {error:?}"
+        );
+    }
+}

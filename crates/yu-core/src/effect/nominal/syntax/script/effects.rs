@@ -115,6 +115,7 @@ pub(super) struct Effects {
     // An unseeded tail reinstall forwards the final output slot as a whole.
     forwards: HashMap<usize, Vec<(usize, usize)>>,
     returns: reentry::Tables,
+    stages: HashMap<usize, Rc<tail::Stage>>,
     routes: HashMap<usize, graph::Routes>,
 }
 

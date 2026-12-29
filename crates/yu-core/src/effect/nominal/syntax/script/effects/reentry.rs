@@ -84,6 +84,10 @@ impl Tables {
             .cloned()
     }
 
+    pub fn residual(&mut self, slot: usize, sig: rows::ReturnedSignature) {
+        self.recursive.insert(slot, sig);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.roots.is_empty()
     }
@@ -285,7 +289,7 @@ impl Driver<'_> {
         Ok(result)
     }
 
-    fn link_returns(&mut self, root: usize, complete: Rc<[escape::Alternative]>) {
+    pub(super) fn link_returns(&mut self, root: usize, complete: Rc<[escape::Alternative]>) {
         // ReturnedArguments.saturated. These ordinary binders
         // introduce no computation between strict arguments. A
         // shorter alternative must run before the next argument.
