@@ -864,6 +864,39 @@ def check_accent_styles(root, yulang, size, lmodern):
             raise ValueError(f"Missing \\{command} in returned article")
 
 
+def check_set_tag(root, yulang, right=False):
+    # 337.53pt plus 13.99pt for the number and a 10.95pt quad exceeds
+    # 360pt. The only shrinkable spaces are inside the two sets.
+    tex = TEX[:TEX.index(r"\title")].replace("10pt", "11pt,reqno" if right else "11pt")
+    tex += r"""\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\begin{document}
+Let two fractions determine the constants.
+\begin{equation}\label{bounds}
+u=\max\{1,k/(n-k)\}^2,\quad v=\min\{1,m/(n-m)\}^2,\quad 0<k<m<n.
+\end{equation}
+The equation number shares the line with the bounds.
+\end{document}
+"""
+    yu = """use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+amsart(size=11, lmodern=true, TAGSmanuscript::get())
+
+...
+
+Let two fractions determine the constants.
+
+$$:bounds
+    u=limits("max")lr(brace.l 1,k slash (n-k) brace.r)^2,
+    quad v=limits("min")lr(brace.l 1,m slash (n-m) brace.r)^2, quad 0<k<m<n.
+$$
+
+The equation number shares the line with the bounds.
+""".replace("TAGS", 'tags="right", ' if right else "")
+    roundtrip_positions(root, yulang, tex, yu, 91)
+
+
 def check_colons(root, yulang, size=11, lmodern=False):
     # The literal relation uses 5mu on each side and disappears as glue
     # in scripts. A mapping colon retains its explicit skips in scripts.
@@ -2335,6 +2368,9 @@ if __name__ == "__main__":
             for lmodern in (False, True):
                 with tempfile.TemporaryDirectory() as tmp:
                     check_accent_styles(Path(tmp), Path(path).resolve(), size, lmodern)
+        for right in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                check_set_tag(Path(tmp), Path(path).resolve(), right)
         for size, lmodern in [(8, False), (11, False), (12, True)]:
             with tempfile.TemporaryDirectory() as tmp:
                 check_colons(Path(tmp), Path(path).resolve(), size, lmodern)

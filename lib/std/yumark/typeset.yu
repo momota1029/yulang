@@ -355,12 +355,22 @@ my token(f: metrics, level, tag: str, s: str) =
         if f.tex: tex_italic s else: math_italic s
     else: s
     my $out = empty
+    my upright = tag == "mn" and text.len > 1 and f.tex and is_ams f.alphabet and tex_word text
     for i in 0..<text.len:
         my ch = std::text::str::index_range_raw text i: i+1
         my base = find_slot ch
         my slot = style_slot f level base
         my alt = if f.alphabet == "newtx": newtx_slot f level base else: (-1)
-        my next = if alt < 0: glyph f size slot else:
+        my next = if upright and i+1 < text.len:
+            // TeX's make_ord marks each nonfinal letter of an upright
+            // word as math_text_char. With a nonzero interword space
+            // in the TFM, the letter loses its italic correction, but
+            // keeps its pair kern. The final letter still has both
+            // its advance and its correction for following scripts.
+            my b = glyph f size slot
+            my italic = signed size data[f.offset+glyph_index(f,slot)+3]
+            box {id:b.id,width:b.width-italic,up:b.up,down:b.down,slot:slot}
+        else if alt < 0: glyph f size slot else:
             my b = glyph f size alt
             my italic = metric f size: data[f.offset+18]+4*alt+3
             box {id:b.id,width:b.width,up:b.up,down:b.down,slot:(-2)-italic}
@@ -2280,13 +2290,13 @@ my set_opener(word: str) =
     word == "mo>{" or word == "mo stretchy='false'>{" or word == "mo>(" or word == "mo>[" or word == "mo>|" or word == "mo>‖"
 my set_delimiter(word: str) =
     set_opener word or word == "mo>}" or word == "mo stretchy='false'>}" or word == "mo>)" or word == "mo>]"
-// A short set in prose is an ordinary math list in the LaTeX
+// A short set is an ordinary math list in the LaTeX
 // exporter. The rows around { ... ( { |f-g| > e } ) ... } do not
 // prevent a break after the minus sign. Check the entire group before
 // exposing a cut. Scripts stay in their own frames, and tall material
 // or an explicitly sized delimiter still needs the original enclosure.
 my prefix_name(word: str) = word.starts_with "mo form='prefix' movablelimits='false'>"
-my flexible_set(words: list str, i: int, count: int) =
+my flexible_set(words: list str, i: int, count: int, inline: bool) =
     my $right = 0
     if i+8 < count and (words[i+1] == "mo>{" or words[i+1] == "mo stretchy='false'>{") and words[i+2] == "/mo>":
         my $depth = 1
@@ -2319,13 +2329,13 @@ my flexible_set(words: list str, i: int, count: int) =
             // A colon in the body of a set is a relation. Leave colons
             // in a nested expression under their original parent.
             if w == "mo>:" and not $script and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>")):
-                &elastic = true
+                if inline: &elastic = true
                 next
             if not (w.starts_with "mo>"): last
             my (_,_,text) = builtin::str_partition w ">"
             my atom = tex_atom: operator_glyph text
             if atom == "limits" or atom == "op" or atom == "colon" or atom == "open" or atom == "close": last
-            if not $script and (atom == "bin" or atom == "rel"): &elastic = true
+            if not $script and (atom == "bin" or (inline and atom == "rel")): &elastic = true
     $right
 // In an ordinary TeX norm, the final script belongs to the closing
 // bar. The top-level binary operators in the body remain breakable.
@@ -2459,7 +2469,11 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                 // no new row break inside the pair.
                 my paired = row or (level == 0 and start < count and words[start] == "mrow>")
                 my pair = if bar_end > 0 or not paired: bar_end else: flexible_pair words start count (level == 1)
-                my end = if pair > 0 or not row or not (level == 1): pair else: flexible_set words i count
+                // A display can give up medium glue inside a short
+                // set to keep its number beside the formula. The
+                // exponent in max{1,k/(n-k)}^2 attaches to the brace.
+                my end = if pair > 0 or not paired: pair
+                    else: flexible_set words start count (level == 1)
                 if end > 0:
                     if pair == 0: &set_end = end
                     &left = if bar_end > 0 and extra: start+2 else: start+1
