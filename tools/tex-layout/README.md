@@ -163,6 +163,11 @@ TeX 式の英文では [Plain TeX のパターン表](../../crates/yu-core/src/t
 `python3 tools/tex-layout/ams_hyphens.py` で手元の TeX Live と再照合できる。
 個々の段落では [英語の分綴規則と例外](../../examples/yumark_english/README.md) を指定できる。
 
+AMS の TeX 式の行分けでは、辞書の分綴位置が `ff`、`fi`、`fl`、`ffi`、`ffl` の
+合字の中にあっても候補にできる。たとえば `difficult` は行末で `dif-` と
+`ficult` に分かれ、次の行頭の `fi` は合字になる。語が収まる行では元の合字を保つ。
+分綴した語に付けたリンクは両方の行で使える。原稿にはハイフンを書き足さない。
+
 空白なしでつないだ `North--South` と `North---South` は、TeX 式では
 ダッシュの後ろだけに改行候補を置く。行末にはダッシュだけを印字し、追加の
 ハイフンは出さない。この候補にも `explicit_hyphen_penalty` を使い、

@@ -610,6 +610,7 @@ pub(in super::super) fn layout(
     owners: &[usize],
     links: &mut [super::super::runs::Link],
     hyphens: &mut Vec<(usize, std::sync::Arc<KrillaGlyph>)>,
+    ligatures: &[super::super::latin::ligatures::Opened],
     em: impl Fn(usize) -> f64,
     pieces: &[Piece],
     first: u32,
@@ -1364,6 +1365,9 @@ pub(in super::super) fn layout(
                 );
                 checks = checks.saturating_sub(cuts.len());
                 add_discretionaries(&mut points, cuts, |at| {
+                    if let Ok(i) = ligatures.binary_search_by_key(&at, |part| part.right) {
+                        return ligatures[i].adjustment;
+                    }
                     if owners[at - 1] != owners[at] {
                         return 0.;
                     }

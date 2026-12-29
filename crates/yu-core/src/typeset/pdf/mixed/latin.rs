@@ -5,6 +5,7 @@
 use super::{Error, Glyphs, Paragraph};
 use extended::Letter;
 mod extended;
+pub(super) mod ligatures;
 mod lmodern;
 mod protrusion;
 mod widths;

@@ -866,14 +866,32 @@ pub(super) fn reflow<'a>(
         && !p.display_math
         && (p.composition.enabled || tex_lines)
     {
-        super::japanese::horizontal::layout(
+        // Resolve every source boundary on the original clusters first.
+        // Only the paragraph search sees conditional ligature fragments.
+        let opened = if tex_lines
+            && p.article_ink
+            && division_limit > 0
+            && geo.breaks.line_settings.hyphen < 10_000
+        {
+            super::latin::ligatures::open(
+                p,
+                &mut shaped,
+                shapers,
+                geo.breaks.line_settings.hyphen_patterns,
+                |k| dims[k].0,
+            )
+        } else {
+            Vec::new()
+        };
+        let layout = super::japanese::horizontal::layout(
             p,
             shapers,
-            g,
+            &mut shaped.glyphs,
             &shaped.owners,
             &mut shaped.links,
             &mut shaped.hyphens,
-            em,
+            &opened,
+            |i| dims[shaped.owners[i]].0,
             &pieces,
             first - caption_margin,
             text_width - caption_margin,
@@ -886,10 +904,14 @@ pub(super) fn reflow<'a>(
             geo.breaks.microtype,
             division_limit,
             &mut adjustments,
-        )
+        );
+        super::latin::ligatures::close(&mut shaped, opened, layout.is_some());
+        layout
     } else {
         None
     };
+    let g = &mut shaped.glyphs;
+    let em = |i: usize| dims[shaped.owners[i]].0;
     let (first, text_width) = if caption_side > 0
         && horizontal.as_ref().map_or_else(
             || g.position(g.items.len()) > u64::from(text_width) || p.text.contains('\n'),

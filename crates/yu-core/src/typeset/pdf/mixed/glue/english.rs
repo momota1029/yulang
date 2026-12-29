@@ -1,5 +1,5 @@
-//! Conditional breaks share the already shaped word. A candidate at a
-//! ligature interior has no glyph boundary and is not offered to the solver.
+//! Conditional breaks share the shaped word. The AMS solver temporarily
+//! exposes eligible OT1 ligature cuts. Other clusters stay indivisible.
 mod optimum;
 
 use super::super::book::{BreakAlgorithm, BreakPolicy, LineBalance};

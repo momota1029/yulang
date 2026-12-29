@@ -2114,6 +2114,46 @@ $$ lr(|| dot ||)_2,quad N=lr(|| dot ||)_p,quad M=abs(dot). $$
     print("AMS set relation, fixed integral and ordinary versus paired bars OK")
 
 
+def check_ligature_breaks(root, yulang):
+    # An unbroken word keeps its original ligatures. Near the right
+    # margin the same ff/ffi can become f- followed by f or fi.
+    text = """The differences remain difficult to explain in an efficient way. The second coefficient is fixed.
+
+Our assumptions hold on every closed subset of the space which admits all differences below the common upper bound in our example.
+
+Our assumptions hold on every closed subset of the space which admits all difficult choices of the lower bound for this interval.
+
+The differences between these coefficients are clearly visible in the figure."""
+    # Glyph indices for color and link boundaries straddle both a
+    # selected cut and several ligatures retained on their original line.
+    target = "difficult choices"
+    address = "https://example.org/choice"
+    original = text.replace(target, r"\textcolor{red}{\href{" + address + "}{" + target + "}}")
+    draft = text.replace(target, r'\textcolor(255,0,0)[\link("' + address + '")[' + target + ']]')
+    tex = r"""\documentclass{amsart}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+""" + original + "\n\\end{document}"
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+""" + draft + "\n"
+    returned, ref, _ = roundtrip_positions(root, yulang, tex, yu, 330)
+    assert r"\href{" + address + "}{" + target + "}" in returned
+    lines = [row["key"] for row in ref[0]["lines"]]
+    for end, start in [("coef", "ficient"), ("dif", "ferences"), ("dif", "ficult")]:
+        assert any(a.endswith(end) and b.startswith(start) for a, b in zip(lines, lines[1:])), lines
+    for pdf in ("article.pdf", "returned.pdf"):
+        links = run(root, "mutool", "show", pdf, "pages/1/Annots/*/A/URI")
+        assert links.count(address.encode()) == 2, links
+
+
 def check_runin_counter(root, yulang):
     # A counter adjustment leaves amsart's run-in heading pending.
     # The first word can therefore select a smaller design for both
@@ -2962,7 +3002,8 @@ if __name__ == "__main__":
                      check_scripted_fences, check_long_arrow_limits,
                      check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
-                     check_inline_fences, check_heading_list, check_runin_counter, check_lower_arrows,
+                     check_inline_fences, check_heading_list, check_runin_counter,
+                     check_ligature_breaks, check_lower_arrows,
                      check_list_displays, check_list_points):
             with tempfile.TemporaryDirectory() as tmp:
                 case(Path(tmp), Path(path).resolve())

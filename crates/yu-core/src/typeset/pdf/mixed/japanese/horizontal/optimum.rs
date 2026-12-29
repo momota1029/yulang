@@ -187,6 +187,7 @@ mod tests {
             &vec![0; text.len()],
             &mut [],
             &mut vec![],
+            &[],
             |_| 100.,
             &pieces,
             room,
