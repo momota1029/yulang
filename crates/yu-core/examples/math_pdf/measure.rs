@@ -563,6 +563,15 @@ pub fn table(data: &[u8], symbols: &str, layout: bool) -> Result<Table, String> 
 }
 
 #[test]
+fn overlaid_relations_measure_the_latex_box() {
+    for i in 0..7 {
+        let get = |c| tex_metrics::dimensions(c).unwrap()[i];
+        assert_eq!(get('≠'), [get('=')[0], 694, 194, 0]);
+        assert_eq!(get('∉'), [get('∈')[0], get('/')[1], get('∈')[2], 0]);
+    }
+}
+
+#[test]
 fn ams_symbols_and_euler_follow_the_latex_size_ranges() {
     for symbol in ['□', '⊡', 'ℝ', '𝔞', '𝔙'] {
         let [_, six, seven, eight, nine, ten, twelve] = tex_metrics::dimensions(symbol).unwrap();

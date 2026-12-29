@@ -1183,7 +1183,29 @@ pub(in super::super) fn layout(
         {
             continue;
         }
-        let visible = g.boundary(piece.visible)?;
+        let mut visible = g.boundary(piece.visible)?;
+        let mut visible_byte = piece.visible;
+        // A color pop is a whatsit. When it follows the final space
+        // TeX cannot remove that glue before appending parfill. Keep
+        // both candidates, including a last line with just the pop.
+        if p.article_ink
+            && p.block.align == Alignment::Justify
+            && piece.hard
+            && piece.end == p.text.len()
+            && piece.visible > 0
+            && &p.text[piece.visible..piece.end] == " "
+            && p.colors.last().is_some_and(|&(_, color)| color != [0; 3])
+        {
+            points.push(Boundary {
+                visible,
+                end: visible,
+                byte: piece.visible,
+                visible_byte,
+                ..Boundary::default()
+            });
+            visible = g.boundary(piece.end)?;
+            visible_byte = piece.end;
+        }
         // A printed hyphen in a typewriter label is not discretionary.
         // Preserve hard breaks, spaces and boundaries between different
         // scripts. URL-style punctuation breaks are handled separately.
@@ -1223,7 +1245,7 @@ pub(in super::super) fn layout(
             end: g.boundary(piece.end)?,
             trim,
             byte: piece.end,
-            visible_byte: piece.visible,
+            visible_byte,
             hard: piece.hard,
             // The printed mark is already present. An automatic split
             // instead has a Dash carrying the width of the inserted ink.

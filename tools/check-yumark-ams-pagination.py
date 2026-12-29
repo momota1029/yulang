@@ -1002,6 +1002,44 @@ The next baseline also records the depth of the index.
     roundtrip_positions(root, yulang, tex, yu, 91)
 
 
+def check_overlaid_relations(root, yulang):
+    # Both clauses start immediately below a fraction. Its depth
+    # forces lineskip, so the next line reveals the relation height.
+    for size, lm in ((10, False), (11, True), (12, False)):
+        tex = TEX[:TEX.index(r"\title")].replace("10pt", f"{size}pt")
+        if lm:
+            tex += "\\usepackage[T1]{fontenc}\\usepackage{lmodern}\n"
+        tex += "\\begin{document}\n"
+        yu = YUMARK[:YUMARK.index(r"\title")].replace(
+            "std::mark::ams::*", "std::mark::ams::article::*").replace(
+            "write_article manuscript::get()", f"amsart(size={size}, {'lmodern=true, ' if lm else ''}manuscript::get())")
+        for source, token in ((r"\ne", "!="), (r"\notin", "in.not")):
+            tex += ("Consider the following assertion about elements of the domain.\n"
+                    r"\[ \frac{1}{x+y}\]" + "\n"
+                    rf"whenever $x {source} y$. Hence the bound holds for all points." + "\n\n")
+            yu += ("Consider the following assertion about elements of the domain.\n\n"
+                   "$$ frac(1,x+y) $$\n\n"
+                   f"whenever $ x {token} y $. Hence the bound holds for all points.\n\n")
+        roundtrip_positions(root, yulang, tex + "\\end{document}\n", yu, 157)
+
+
+def check_final_color_space(root, yulang):
+    # A color pop after the final space gives TeX two real candidates
+    # for ending the paragraph. This sentence takes the earlier break.
+    tex = TEX[:TEX.index(r"\title")] + "\\usepackage{xcolor}\n\\begin{document}\n"
+    yu = YUMARK[:YUMARK.index(r"\title")].replace(
+        "std::mark::ams::*", "std::mark::ams::article::*\nuse std::mark::print::*").replace(
+        "write_article manuscript::get()", "amsart(manuscript::get())")
+    text = "The hypotheses of our main theorem are satisfied in each of the examples above."
+    for tail in (" ", ""):
+        tex += "\\textcolor{blue}{" + text + tail + "}\n\nThe final paragraph.\n\n"
+        yu += "\\textcolor(0,0,255)[" + text + tail + "]\n\nThe final paragraph.\n\n"
+    _, ref, _ = roundtrip_positions(root, yulang, tex + "\\end{document}\n", yu, 160)
+    lines = [line["y"] for line in ref[0]["lines"] if line["key"].startswith("the")]
+    if len(lines) != 4 or abs(lines[1] - lines[0] - 2 * (lines[3] - lines[2])) > .1:
+        raise ValueError("The two paragraphs no longer exercise the alternate final break")
+
+
 def check_statement_color(root, yulang):
     tex = r"""\documentclass{amsart}
 \usepackage{xcolor}
@@ -2810,6 +2848,7 @@ if __name__ == "__main__":
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
                      check_citation_brackets,
                      check_tjm, check_address, check_proof_fill, check_statement_color,
+                     check_final_color_space, check_overlaid_relations,
                      check_accented_operators, check_text_accents, check_typewriter_words,
                      check_scripted_fences, check_long_arrow_limits,
                      check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
