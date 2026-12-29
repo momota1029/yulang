@@ -284,7 +284,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         else {
             return None;
         };
-        if t.grant != grant
+        if at.calls == 0
+            || t.grant != grant
             || !matches!(t.edge, Crossing::Guard(x) if x == *first)
             || *outer != *inner
             || (*first).checked_add(*outer)? != self.activation.checked_add(1)?
