@@ -1319,11 +1319,11 @@ impl Prelude {
         // All nominal identities are now available, even in a flat
         // script without the linked module annotation table. Check the
         // user's field declarations, not synthesized or bundled shapes.
-        for (node, name, _, _) in structures {
+        for (node, name, _, _) in &structures {
             if node.ancestors().last().as_ref() == Some(&root)
-                || link.as_ref().is_some_and(|l| l.source_of(&node).is_some())
+                || link.as_ref().is_some_and(|l| l.source_of(node).is_some())
             {
-                d.check_structure_field_names(&node, &name)?;
+                d.check_structure_field_names(node, name)?;
             }
         }
         for (name, sum) in sums {
@@ -1332,9 +1332,24 @@ impl Prelude {
         if plain {
             // local::flat excludes type syntax and nominal declarations.
             // Keep the ordinary registry finalization for the prelude.
-            kinds::install(&mut d, std::iter::empty)?;
+            kinds::install(&mut d, std::iter::empty, |_, _| None)?;
         } else {
-            kinds::install(&mut d, stream)?;
+            // Reuse the declaration identities assigned during shape registration.
+            // Only kinded declarations need the index, so first-order scripts
+            // do not build another syntax table.
+            let structure_names = std::cell::OnceCell::new();
+            kinds::install(&mut d, stream, |d, item| {
+                let names = structure_names.get_or_init(|| {
+                    structures
+                        .iter()
+                        .map(|(node, name, _, _)| (node, name.as_str()))
+                        .collect::<rustc_hash::FxHashMap<_, _>>()
+                });
+                d.attached
+                    .layouts
+                    .get(names.get(item).copied()?)
+                    .map(|layout| kinds::Constructor::Structure(layout.id))
+            })?;
         }
         // A cast can refer to a later type or applied alias. Resolve both
         // endpoints only after assigning nominal identities and kinds,
@@ -2183,11 +2198,11 @@ impl Data {
 
 // §5.8. Only a failed field projection after method resolution can
 // demand a structural record. Preserve the unknown member and its span.
-fn missing_projection(site: &Node, name: &str, scalar: Option<Base>) -> Diagnostic {
+fn missing_projection(site: &Node, name: &str, receiver: Option<&str>) -> Diagnostic {
     let mut diagnostic = error(site, Cause::Unknown(name.into()));
-    if let Some(base) = scalar {
+    if let Some(actual) = receiver {
         diagnostic.shape = Some(Box::new(ShapeMismatch {
-            actual: base.name().to_owned(),
+            actual: actual.to_owned(),
             required: format!("record {{{name}}}"),
             related: None,
         }));

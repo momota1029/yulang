@@ -1461,7 +1461,7 @@ pub(super) fn solve_body(
                 }
                 return true;
             }
-            if let Some(name) = structural_field(d, dot)
+            if let Some(name) = structural_field(d, g, dot)
                 && !receivers::possible(d, &dot.node, name)
             {
                 demand_field(d, g, dot, name, schedule);
@@ -1539,6 +1539,7 @@ pub(super) fn solve_body(
             }
             Some(false) => {
                 g.product_error = solved.product_error;
+                g.reference_operator_error = solved.reference_operator_error;
                 g.failed_bound = solved.failed_bound;
                 g.undeclared = solved.undeclared;
                 g.selection_error = solved.selection_error;
@@ -1668,7 +1669,7 @@ pub(super) fn solve_body(
                     receivers::Choice::Keep => {
                         if dot.index.is_none()
                             && !g.field_writes.contains(&dot.result)
-                            && let Some(name) = structural_field(d, &dot)
+                            && let Some(name) = structural_field(d, g, &dot)
                         {
                             demand_field(d, g, &dot, name, schedule);
                             projected = true;
@@ -1899,7 +1900,7 @@ pub(super) fn solve_body(
                     && !d.effects.catalog.has_method(name)
                     && solved.empty_receiver(dot.action)
                     && let Some(owner) = g.closed_structure(dot.value).or_else(|| {
-                        written_display_receiver(g, &dot).filter(|owner| {
+                        written_structure_receiver(g, &dot).filter(|owner| {
                             name == "show"
                                 || (!d.effects.catalog.has_method("show")
                                     && d.shapes.get(*owner).is_some_and(|shape| {
@@ -2047,12 +2048,25 @@ pub(super) fn solve_body(
             }
             waiting |= !later.is_empty();
             pending.extend(later.into_iter().map(|(dot, _)| dot));
+            let calls = if arithmetic.is_empty() {
+                Default::default()
+            } else {
+                g.reference_operator_calls(&solved)
+            };
             for (dot, op) in arithmetic {
                 let method = g.callable(dot.result);
                 if g.select_operand(dot.result, dot.value, &solved) {
                     g.operand_sites.push(dot.node.clone());
                 }
-                let output = g.arithmetic(dot.value, method.input, op.infix(), dot.site.1)?;
+                let output = g.arithmetic_member(
+                    dot.value,
+                    method.input,
+                    op.infix(),
+                    dot.site.1,
+                    &dot.node,
+                    &solved,
+                    &calls,
+                )?;
                 g.flow(output, method.output);
                 g.include(dot.action, dot.now);
                 projected = true;
@@ -2071,6 +2085,7 @@ pub(super) fn solve_body(
         settled = false;
         if !projected && selected.is_empty() && !reads.is_empty() {
             for (source, row) in reads.drain(..) {
+                g.record_read_result(source, row, source);
                 g.flow(source, row);
             }
             projected = true;
@@ -2131,7 +2146,10 @@ pub(super) fn solve_body(
                         && let Some(base) = scalar(dot.value)
                     {
                         schedule.invalid.get_or_insert_with(|| {
-                            d.locate(&dot.node, missing_projection(&dot.node, name, Some(base)))
+                            d.locate(
+                                &dot.node,
+                                missing_projection(&dot.node, name, Some(base.name())),
+                            )
                         });
                         return None;
                     }
@@ -2202,7 +2220,7 @@ pub(super) fn solve_body(
 }
 
 // No possible competing method determines this projection already.
-fn structural_field<'a>(d: &Driver<'_>, dot: &'a Dot) -> Option<&'a String> {
+fn structural_field<'a>(d: &Driver<'_>, g: &Graph, dot: &'a Dot) -> Option<&'a String> {
     let Field::Name(name) = &dot.key else {
         return None;
     };
@@ -2212,13 +2230,47 @@ fn structural_field<'a>(d: &Driver<'_>, dot: &'a Dot) -> Option<&'a String> {
             .interfaces
             .as_ref()
             .is_some_and(|all| all.has_method(name))
-        && !d.attached.projected_fields.contains(name)
+        && (!d.attached.projected_fields.contains(name)
+            || missing_written_field(d, g, dot, name).is_some())
         && !d.local_library_field(name, &dot.node)
         && !d.effects.catalog.has_method(name))
     .then_some(name)
 }
 
+// An identically named field on another declaration is not a candidate for
+// this formal. A cast can still select that other receiver in the usual wave.
+fn missing_written_field<'a>(
+    d: &Driver<'_>,
+    g: &'a Graph,
+    dot: &Dot,
+    name: &str,
+) -> Option<&'a str> {
+    let declaration = plain_written_structure_receiver(g, dot)?;
+    // The exact input port also survives ordinary blocks, conditional arms
+    // and strict value aliases. Do not infer this provenance across another
+    // function or lambda, where an input may have been instantiated again.
+    let binding = dot.node.ancestors().find(|node| {
+        node.kind() == K::LambdaExpression
+            || (node.kind() == K::BindingStatement
+                && super::super::super::super::modules::function(node))
+    })?;
+    if &binding != declaration {
+        return None;
+    }
+    let owner = g.declared_owner(dot.value)?;
+    (!d.shapes.get(owner)?.types.contains_key(name)).then_some(owner)
+}
+
 fn demand_field(d: &Driver<'_>, g: &mut Graph, dot: &Dot, name: &str, schedule: &mut Schedule) {
+    // Method selection has ruled out a competing interpretation. Do not
+    // synthesize an open record field on a formal whose written declaration
+    // already fixes all its fields.
+    if let Some(owner) = missing_written_field(d, g, dot, name) {
+        schedule.invalid.get_or_insert_with(|| {
+            d.locate(&dot.node, missing_projection(&dot.node, name, Some(owner)))
+        });
+        return;
+    }
     // A scalar cannot provide a record field. Retain the missing
     // member and its source span before solving the projection.
     let bound = g.receiver_bound(dot.value);
@@ -2228,7 +2280,10 @@ fn demand_field(d: &Driver<'_>, g: &mut Graph, dot: &Dot, name: &str, schedule: 
                 .scalars
                 .sole_atom()
                 .filter(|&b| bound == Bound::scalar(b));
-            d.locate(&dot.node, missing_projection(&dot.node, name, scalar))
+            d.locate(
+                &dot.node,
+                missing_projection(&dot.node, name, scalar.map(Base::name)),
+            )
         });
     }
     g.note_strict_binding_field(dot.value, &dot.key, &dot.node);
@@ -2280,9 +2335,10 @@ fn tuple_with_alias(node: &Node) -> Option<(Node, Vec<String>)> {
     (head.kind() == K::ParenthesizedPattern && syntax::comma(&head)).then_some((head, aliases))
 }
 
-// A plain formal at the head of its own expression body cannot be
-// a local alias or a similarly named value in a nested lexical frame.
-fn written_display_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a str> {
+// A plain name (possibly grouped) must still use the exact written input
+// port. Names with the same spelling or computed/cast receivers do not
+// establish that identity.
+fn plain_written_structure_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a Node> {
     let declaration = g.written_structure_inputs.get(&dot.value)?;
     let mut receiver = dot.node.prev_sibling()?;
     if receiver.prev_sibling().is_some() {
@@ -2297,6 +2353,13 @@ fn written_display_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a str> {
         }
         receiver = single(&receiver).ok()?;
     }
+    Some(declaration)
+}
+
+// The Display default has a narrower contract: only the direct formal
+// at the head of its own expression body.
+fn written_structure_receiver<'a>(g: &'a Graph, dot: &Dot) -> Option<&'a str> {
+    let declaration = plain_written_structure_receiver(g, dot)?;
     let body = dot.node.parent()?.parent()?;
     if body.kind() != K::BindingBody || body.parent().as_ref() != Some(declaration) {
         return None;

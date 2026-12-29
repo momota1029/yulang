@@ -28,6 +28,12 @@ pub(super) struct Boundaries {
     // An inferred field requirement is structural only at a record.
     // Keep the module of the application until the receiver is known.
     read_modules: HashMap<Id, (Module, Option<Node>)>,
+    // A returned replayable argument denotes the value after its boundary,
+    // not the producer used to select the record or a declared receiver.
+    read_results: HashMap<Id, Id>,
+    // An invocation can reopen multiple requirements for one producer.
+    // Index the unique row without walking the other calls in the graph.
+    read_rows: HashMap<Id, Option<Id>>,
     // The two values that meet at a branch.
     branches: HashMap<Id, [Id; 2]>,
     // Callees that an unresolved method supplies, by their port.
@@ -100,6 +106,8 @@ impl Graph {
                     enums: d.types.enums().filter(|&i| d.covariant_enum(i)).collect(),
                     written: HashMap::new(),
                     read_modules: HashMap::new(),
+                    read_results: HashMap::new(),
+                    read_rows: HashMap::new(),
                     branches: HashMap::new(),
                     methods: HashMap::new(),
                     pending: Vec::new(),
@@ -482,6 +490,100 @@ impl Graph {
         casts.rules.accepts_head(casts.module, c).then_some(term)
     }
 
+    fn writable_record_read(&self, source: Id, row: Id) -> bool {
+        self.field_writes.contains(&source)
+            || self.field_writes.contains(&row)
+            || self.products.get(&row).is_some_and(|fields| {
+                fields
+                    .values()
+                    .any(|field| self.field_writes.contains(field))
+            })
+    }
+
+    pub(in super::super) fn record_result_source(&mut self, source: Id) -> Id {
+        if self.casts.is_none() || self.field_writes.contains(&source) {
+            return source;
+        }
+        // The ordinary arrow opens its domain before its result. Keep
+        // only a unique deferred read, not an unrelated record demand.
+        let Some(row) = self
+            .casts
+            .as_ref()
+            .and_then(|c| c.read_rows.get(&source).copied().flatten())
+        else {
+            return source;
+        };
+        if self.writable_record_read(source, row) {
+            return source;
+        }
+        if let Some(&view) = self.casts.as_ref().unwrap().read_results.get(&row) {
+            return view;
+        }
+        let view = self.port();
+        self.casts.as_mut().unwrap().read_results.insert(row, view);
+        view
+    }
+
+    pub(in super::super) fn queue_record_read(&mut self, source: Id, row: Id) {
+        // Another requirement for the same input is not this unique
+        // returned view. Keep its ordinary origin rather than merging
+        // independent converted records into one result.
+        let previous_view = if let Some(casts) = &mut self.casts {
+            use std::collections::hash_map::Entry;
+            match casts.read_rows.entry(source) {
+                Entry::Vacant(slot) => {
+                    slot.insert(Some(row));
+                    None
+                }
+                Entry::Occupied(mut slot) => {
+                    let previous = slot.insert(None);
+                    previous.and_then(|row| casts.read_results.remove(&row))
+                }
+            }
+        } else {
+            None
+        };
+        if let Some(view) = previous_view {
+            self.flow(source, view);
+        }
+        self.pending_reads.push((source, row));
+    }
+
+    pub(in super::super) fn record_read_result(&mut self, source: Id, row: Id, value: Id) {
+        let view = self.casts.as_mut().and_then(|c| {
+            if c.read_rows.get(&source) == Some(&Some(row)) {
+                c.read_rows.remove(&source);
+            }
+            c.read_results.remove(&row)
+        });
+        if let Some(view) = view {
+            // The conversion boundary supplies the demanded scalar fields,
+            // not the whole returned record. Other fields must still be
+            // visible exactly as in the argument. Use the ordinary spread
+            // edges so a replaced field does not also inherit its raw type.
+            if source != value
+                && !self.writable_record_read(source, row)
+                && !self.variants.contains_key(&value)
+                && self.optional.get(&value).is_none_or(|keys| keys.is_empty())
+                && self.optional.get(&row).is_none_or(|keys| keys.is_empty())
+                && let Some(fields) = self.products.get(&value)
+                && !fields.is_empty()
+                && fields.iter().all(|(key, &field)| {
+                    matches!(key, Field::Name(_))
+                        && self
+                            .expected_name(field)
+                            .and_then(Base::from_name)
+                            .is_some()
+                })
+            {
+                let fields = (**fields).clone();
+                self.spread(view, source, fields);
+            } else {
+                self.flow(source, view);
+            }
+        }
+    }
+
     // FieldArguments.exact. For a C-style call the omission plan
     // can first expose the argument in the probe. Only copy source
     // metadata for the original row, never one of the probe's ports.
@@ -492,6 +594,7 @@ impl Graph {
             .and_then(|c| c.read_modules.remove(&row))
             .or_else(|| solved.casts.as_ref()?.read_modules.get(&row).cloned())
         else {
+            self.record_read_result(source, row, source);
             self.flow(source, row);
             return;
         };
@@ -502,6 +605,7 @@ impl Graph {
         {
             self.callback_inputs.push((site, Rc::new(input)));
         }
+        self.record_read_result(source, row, checked);
         self.flow(checked, row);
     }
 

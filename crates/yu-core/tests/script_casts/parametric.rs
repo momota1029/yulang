@@ -205,3 +205,137 @@ fn imported_instances_use_the_writers_scope() {
         .unwrap();
     assert!(matches!(err.cause, Cause::Ambiguous(_)));
 }
+
+#[test]
+fn inferred_record_field_casts_belong_to_the_caller() {
+    let ids = "mod ids:
+    our struct uid {raw:int}
+    our cast(x:uid): int = x.raw
+    my use_int(n:int) = n + 1
+    our read p = (use_int p.x, p.x + 1)";
+    let call = "my r = {x:uid {raw:7}, y:2}\n(read r, r.x.raw)";
+    let prelude = Prelude::standard().unwrap();
+    for (imports, expected) in [
+        ("use ids::*", Some("((8, 8), 7)")),
+        ("use ids::{uid,read}", None),
+        (
+            "use ids::{uid,read}\ncast(x:uid): int = 5",
+            Some("((6, 6), 7)"),
+        ),
+    ] {
+        let source = format!("{ids}\n{imports}\n{call}");
+        let script = prelude.compile_script(source.clone().into());
+        if let Some(expected) = expected {
+            let script = script.unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+            assert_eq!(
+                script.run(&mut Vec::new(), 200).unwrap(),
+                [expected],
+                "{source}"
+            );
+        } else {
+            assert_eq!(
+                script.err().expect(&source).cause,
+                Cause::InconsistentTypes,
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_returned_inferred_argument_uses_the_converted_field_type() {
+    let declarations = "struct uid {raw:int}
+struct R {x:int}
+cast(x:uid): int=x.raw
+my use_int(n:int)=n+1
+my hold p=(use_int p.x,p.x+1,p)
+my original={x:uid {raw:7},y:2}";
+    let prelude = Prelude::standard().unwrap();
+    for (body, expected) in [
+        ("my q=hold original\n(q.2.x+2,original.x.raw)", "(9, 7)"),
+        ("my q=hold {x:2,y:3}\nq.2.x+2", "4"),
+        ("my q=hold {x:2,y:3}\nq.2.y", "3"),
+        ("my q=hold original\n(q.2.x+2,q.2.y)", "(9, 2)"),
+        (
+            "my read p=(use_int p.a.x,p)\nmy q=read {a:original,z:3}\n(q.1.a.y,q.1.z)",
+            "(2, 3)",
+        ),
+        (
+            "my use_r(p:R)=p.x\nmy q=hold (R {x:7})\n(use_r q.2,q.2.x)",
+            "(7, 7)",
+        ),
+        ("my q=hold (R {x:7})\nq.2", "R { x: 7 }"),
+    ] {
+        let source = format!("{declarations}\n{body}");
+        let script = prelude
+            .compile_script(source.clone().into())
+            .unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+        assert_eq!(
+            script.run(&mut Vec::new(), 200).unwrap(),
+            [expected],
+            "{source}"
+        );
+    }
+    for body in [
+        "my q=hold original\nmy use_r(p:R)=p.x\nuse_r q.2",
+        "my q=hold original\nq.2.absent",
+    ] {
+        let source = format!("{declarations}\n{body}");
+        assert_eq!(
+            prelude.compile_script(source.into()).err().unwrap().cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
+fn nested_record_reads_reopen_their_own_argument_boundaries() {
+    let declarations = "struct uid {raw:int}
+cast(x:uid): int = x.raw
+my use_int(n:int)=n+1
+my g p=(use_int p.a.x,p.a.x+1)
+my r={a:{x:uid {raw:7},y:3},z:2}";
+    let prelude = Prelude::standard().unwrap();
+    for (body, expected) in [
+        ("(g r,r.a.x.raw)", Some("((8, 8), 7)")),
+        (
+            "my h p=(use_int p.a.x,use_int p.b.y)\nh {a:r.a,b:{y:uid {raw:3},}}",
+            Some("(8, 4)"),
+        ),
+        (
+            "my h p=(use_int p.a.b.x,p.a.b.x+1)\nh {a:{b:r.a,},}",
+            Some("(8, 8)"),
+        ),
+        ("struct P {x:uid}\ng {a:P {x:r.a.x},}", None),
+        ("struct P {a:{x:uid}}\ng (P {a:{x:r.a.x,}})", None),
+        (
+            "struct P {x:int}\nmy h p=(use_int p.a.x,use_int p.b)\nh {a:P {x:7},b:uid {raw:3}}",
+            Some("(8, 4)"),
+        ),
+        (
+            "my f (x:list int)=x\nmy h p=f p.a.x\nmy xs:list uid=[r.a.x]\nh {a:{x:xs,},}",
+            None,
+        ),
+        (
+            "my f (x:ref _ int)=x.get()\nmy h p=f p.a.x\n{my $c=r.a.x; h {a:{x:&c,},}}",
+            None,
+        ),
+    ] {
+        let source = format!("{declarations}\n{body}");
+        let script = prelude.compile_script(source.clone().into());
+        if let Some(expected) = expected {
+            let script = script.unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+            assert_eq!(
+                script.run(&mut Vec::new(), 200).unwrap(),
+                [expected],
+                "{source}"
+            );
+        } else {
+            assert_eq!(
+                script.err().expect(&source).cause,
+                Cause::InconsistentTypes,
+                "{source}"
+            );
+        }
+    }
+}
