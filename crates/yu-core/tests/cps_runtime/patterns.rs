@@ -772,3 +772,45 @@ fn annotated_tuple_paths_keep_original_input_and_check_dormant_arms() {
     };
     assert_eq!(issue.cause, Cause::InconsistentTypes);
 }
+
+#[test]
+fn local_tuple_arms_keep_the_inputs_across_misses_and_repeated_guards() {
+    let r = check(
+        r#"act pick:
+    our get: () -> int
+my both(a:[pick] _) = catch a:
+    pick::get(), k -> (k 1) + (k 2)
+    v -> v
+my choose xs n = case (xs, n):
+    ([], _) -> 0
+    ([x, ..], a) if x == pick::get() -> a+x
+    ([y, ..], b) -> b*y
+say: both: choose [1,2] 7"#,
+        "15\n",
+    );
+    assert_eq!((r.captures, r.resumes), (1, 2));
+}
+
+#[test]
+fn tuple_patterns_can_repeat_locals_and_fall_back_to_the_entire_value() {
+    check(
+        r#"my first xs = case (xs, xs):
+    ([], _) -> []
+    (_, []) -> []
+    ([x, ..rest], [y, ..]) -> rest + [x+y]
+my fallback a b = case (a, b):
+    (0, _) -> (b,a)
+    both -> both
+my echo x =
+    say x
+    x
+my ordered a b = case (echo a, echo b):
+    (x, y) -> y-x
+say: first [3,4,5]
+say: first []
+say: fallback 1 2
+say: fallback 0 7
+say: ordered 4 9"#,
+        "[4, 5, 6]\n[]\n(1, 2)\n(7, 0)\n4\n9\n5\n",
+    );
+}
