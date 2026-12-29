@@ -474,6 +474,9 @@ impl Driver<'_> {
             Data::Operation(id, ..) => self.perform(env, id, arg, site),
             Data::Resume(k) => self.resume(env, &k, arg, None, site),
             Data::Closure(slot) => self.call_closure(slot, scope, arg, site),
+            Data::ReturnedArgs(slot, args) => {
+                self.supply_returned(slot, scope, Rc::unwrap_or_clone(args), arg, site)
+            }
             Data::Restricted(key, f) => {
                 self.restricted_call(key, scope, Rc::unwrap_or_clone(f), arg, site)
             }

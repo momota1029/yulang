@@ -213,6 +213,53 @@ fn binds_only(node: &Node) -> bool {
     binders::with_defaults(node, |_, _| pure = false).is_ok() && pure
 }
 
+// ReturnedArguments.width_iff. Count the consecutive ordinary
+// parameters available to a single dispatch. Enter a nested lambda
+// only when constructing it is the entire body of the previous one.
+pub(in super::super) fn returned_width(mut value: &Data) -> usize {
+    // The weak keys still run on every supply in the selected arm.
+    while let Data::Restricted(_, inner) = value {
+        value = inner;
+    }
+    let strict = |p: &Param| match p {
+        Param::Unit => true,
+        Param::Pattern {
+            node,
+            optional_record: false,
+            computation: false,
+            binds_only: known,
+            ..
+        } => *known.get_or_init(|| binds_only(node)),
+        _ => false,
+    };
+    let Data::Lambda(_, node, start) = value else {
+        return match value {
+            Data::Function(_) | Data::Partial(_) => value.definition().map_or(0, |(def, start)| {
+                def.params[start..].iter().take_while(|p| strict(p)).count()
+            }),
+            _ => 0,
+        };
+    };
+    let mut current = node.clone();
+    let mut skip = *start;
+    let mut width = 0;
+    loop {
+        for param in lambda::parameters(&current).skip(skip) {
+            if let lambda::Parameter::Pattern(p) = param
+                && !strict(&Param::read(p))
+            {
+                return width;
+            }
+            width += 1;
+        }
+        let Some(body) = current.last_child().and_then(|body| direct_lambda(&body)) else {
+            return width;
+        };
+        current = body;
+        skip = 0;
+    }
+}
+
 pub(in super::super) fn value_prefix(params: &[Param]) -> ValuePrefix {
     ValuePrefix::new(params.iter().map(|p| match p {
         Param::Unit => true,

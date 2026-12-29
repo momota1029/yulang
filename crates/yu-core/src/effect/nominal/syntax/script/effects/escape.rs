@@ -643,6 +643,12 @@ fn relocate_product(
         | Data::Closure(i)
         | Data::Variant(i, _)
         | Data::Choice(i) => *i = map(Source::Cell(*i)),
+        Data::ReturnedArgs(from, inputs) => {
+            *from = map(Source::Cell(*from));
+            for arg in Rc::make_mut(inputs) {
+                relocate(arg, site, map)?;
+            }
+        }
         Data::ListView(xs) => relocate(Rc::make_mut(xs), site, map)?,
         Data::Segments(xs) => {
             for part in Rc::make_mut(xs) {

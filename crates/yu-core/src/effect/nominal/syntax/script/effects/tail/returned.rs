@@ -11,10 +11,32 @@ impl Driver<'_> {
         arg: Data,
         site: &Node,
     ) -> Check<Data> {
+        self.supply_returned(from, scope, Vec::new(), arg, site)
+    }
+
+    pub(in super::super::super) fn supply_returned(
+        &mut self,
+        from: usize,
+        scope: apply::CallScope<'_>,
+        mut prefix: Vec<Data>,
+        arg: Data,
+        site: &Node,
+    ) -> Check<Data> {
         let root = self.effects.origin(from);
+        let linked = self.effects.returns.linked(root);
+        let arity = self.effects.returns.arity(root);
+        let arg = if arity > 1 {
+            prefix.push(arg);
+            if prefix.len() < arity {
+                return Ok(Data::ReturnedArgs(from, Rc::new(prefix)));
+            }
+            Data::Tuple(prefix.into())
+        } else {
+            arg
+        };
         let unit = matches!(&arg, Data::Tuple(t) if t.is_empty());
         let product = !unit
-            && self.effects.fresh.contains_key(&root)
+            && (self.effects.fresh.contains_key(&root) || linked)
             && matches!(arg, Data::Tuple(_) | Data::Record(..));
         if !unit
             && !product
@@ -91,6 +113,12 @@ impl Driver<'_> {
                 _ => self.snapshot(&arg, site)?,
             }
         };
+        let product_result = self
+            .effects
+            .returns
+            .result_tuple(root, arity)
+            .map(|size| self.tuple_result(size, site))
+            .transpose()?;
         let mut local = scope.body.clone();
         let entry = self.steps.len() + 1;
         local.visible.push(entry - 1);
@@ -105,7 +133,7 @@ impl Driver<'_> {
             entry,
             start: self.effects.sends.len(),
             returns: Vec::new(),
-            product_result: None,
+            product_result,
             depth: self.depth,
             active: self.effects.active.clone(),
             initial: Env {
@@ -123,7 +151,18 @@ impl Driver<'_> {
             body: &local,
             ..scope
         };
-        let result = self.dispatch(first, site, |d, v| d.supply_in(inner, v, arg.clone(), site));
+        let result = self.dispatch(first, site, |d, mut v| {
+            if arity == 1 {
+                return d.supply_in(inner, v, arg.clone(), site);
+            }
+            let Data::Tuple(args) = &arg else {
+                return Err(unsupported(site));
+            };
+            for x in args.iter() {
+                v = d.supply_in(inner, v, x.clone(), site)?;
+            }
+            Ok(v)
+        });
         self.end_loop(result, site)
     }
 }
