@@ -42,14 +42,25 @@ impl Stack {
         )
     }
 
+    // Like the initial list, a pair is addressed by the byte offset
+    // just past its two words. No code may dereference it before push.
+    pub(super) fn link(f: &mut FunctionBuilder, bank: Reg, top: Reg) -> Reg {
+        let offset = f.ins().isub(top, bank);
+        f.ins().iadd_imm_s(offset, BYTES)
+    }
+
     pub(super) fn push(
         &mut self,
         f: &mut FunctionBuilder,
         fail: Block,
         top: Reg,
         prefix: &[Val],
+        pair: Option<(Reg, Reg)>,
     ) -> Option<(Reg, Block)> {
-        if prefix.len() >= FRAME || self.labels.len() == 8 {
+        if 1 + prefix.len() + 2 * usize::from(pair.is_some()) > FRAME
+            || self.labels.len() == 8
+            || prefix.iter().any(|v| matches!(v.0, Tag::Prepend(_)))
+        {
             return None;
         }
         // IntegerStack.depth and spill. Each address belongs to the
@@ -63,6 +74,15 @@ impl Stack {
         for (i, &Val(_, x)) in prefix.iter().enumerate() {
             f.ins()
                 .store(MemFlagsData::new(), x, top, (8 * (i + 1)) as i32);
+        }
+        // Prepend.child and Prepend.disjoint. A pair lives at the far
+        // end of this frame, above its saved prefix. The only reference
+        // to that pair is passed down to the new child, never saved here.
+        if let Some((x, tail)) = pair {
+            f.ins()
+                .store(MemFlagsData::new(), x, top, BYTES as i32 - 16);
+            f.ins()
+                .store(MemFlagsData::new(), tail, top, BYTES as i32 - 8);
         }
         let resume = f.create_block();
         for _ in 0..3 {

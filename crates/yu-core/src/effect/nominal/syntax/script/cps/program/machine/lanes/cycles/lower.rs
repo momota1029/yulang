@@ -10,6 +10,7 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::JITModule;
 use cranelift_module::{FuncId, Linkage, Module};
 use native::emit;
+mod calls;
 mod stack;
 use stack::Stack;
 
@@ -39,19 +40,11 @@ pub(super) fn list(
     constants: &[V],
     id: u32,
     list: usize,
+    nested: bool,
 ) -> Option<FuncId> {
     let mut kinds = SmallVec::from_elem(INT, p.functions[id as usize].arity);
     *kinds.get_mut(list)? = Tag::List;
-    generate(
-        module,
-        p,
-        constants,
-        &Target {
-            id,
-            kinds,
-            nested: false,
-        },
-    )
+    generate(module, p, constants, &Target { id, kinds, nested })
 }
 
 struct Target {
@@ -65,6 +58,10 @@ enum Tag {
     Scalar(Kind),
     // The reference is never a source-level integer, even at zero.
     List,
+    // A singleton or a deferred pair. Its registers may never be
+    // treated as an actual link until a checked frame owns the pair.
+    Single,
+    Prepend(Reg),
 }
 
 const INT: Tag = Tag::Scalar(Kind::Int);
@@ -75,7 +72,7 @@ impl Tag {
     fn ty(self) -> cranelift_codegen::ir::Type {
         match self {
             Tag::Scalar(k) => k.ty(),
-            Tag::List => I64,
+            Tag::List | Tag::Single | Tag::Prepend(_) => I64,
         }
     }
 }
@@ -120,7 +117,12 @@ fn generate(module: &mut JITModule, p: &Program, constants: &[V], site: &Target)
     f.ins().jump(head, &initial);
     f.switch_to_block(head);
     let exhausted = f.ins().icmp_imm_s(IntCC::Equal, remaining, 0);
-    emit::reject(&mut f, fail, exhausted);
+    let limit = if site.nested && site.kinds.contains(&Tag::List) {
+        f.create_block()
+    } else {
+        fail
+    };
+    emit::reject(&mut f, limit, exhausted);
     let mut tree = Tree {
         p,
         constants,
@@ -128,7 +130,9 @@ fn generate(module: &mut JITModule, p: &Program, constants: &[V], site: &Target)
         bank,
         head,
         fail,
+        limit,
         stack,
+        join: None,
         budget: 96,
         returns: 0,
         edges: 0,
@@ -145,6 +149,11 @@ fn generate(module: &mut JITModule, p: &Program, constants: &[V], site: &Target)
     }
     if let Some(stack) = tree.stack {
         stack.finish(&mut f, bank)?;
+    }
+    if limit != fail {
+        f.switch_to_block(limit);
+        let status = f.ins().iconst(I64, lists::EXHAUSTED);
+        f.ins().return_(&[status]);
     }
     f.switch_to_block(fail);
     if !site.nested {
@@ -171,7 +180,9 @@ struct Tree<'a> {
     bank: Reg,
     head: Block,
     fail: Block,
+    limit: Block,
     stack: Option<Stack>,
+    join: Option<calls::Join>,
     budget: usize,
     returns: usize,
     edges: usize,
@@ -206,18 +217,36 @@ impl Tree<'_> {
                 _ => None,
             };
             let (dst, value) = match *self.p.code.get(pc)? {
+                Instr::Build(dst, index)
+                    if self.stack.is_some() && self.site.kinds.contains(&Tag::List) =>
+                {
+                    let Product::List(items) = self.p.products.get(index as usize)? else {
+                        return None;
+                    };
+                    let &[(x, false)] = items.as_slice() else {
+                        return None;
+                    };
+                    let Val(INT, x) = read(f, x)? else {
+                        return None;
+                    };
+                    (dst, Val(Tag::Single, x))
+                }
                 Instr::Binary(dst, op, x, y) => {
                     let (Val(a, x), Val(b, y)) = (read(f, x)?, read(f, y)?);
-                    let result = match (a, b) {
-                        (INT, INT) => emit::integer(f, self.fail, op, x, y)?,
-                        (REAL, REAL) => emit::float(f, op, x, y, true),
-                        _ => return None,
-                    };
-                    let kind = match op {
-                        Arithmetic::Less | Arithmetic::Greater | Arithmetic::Eq => BIT,
-                        _ => a,
-                    };
-                    (dst, Val(kind, result))
+                    if (a, b) == (Tag::Single, Tag::List) && matches!(op, Arithmetic::Add) {
+                        (dst, Val(Tag::Prepend(y), x))
+                    } else {
+                        let result = match (a, b) {
+                            (INT, INT) => emit::integer(f, self.fail, op, x, y)?,
+                            (REAL, REAL) => emit::float(f, op, x, y, true),
+                            _ => return None,
+                        };
+                        let kind = match op {
+                            Arithmetic::Less | Arithmetic::Greater | Arithmetic::Eq => BIT,
+                            _ => a,
+                        };
+                        (dst, Val(kind, result))
+                    }
                 }
                 Instr::Primitive(dst, Builtin::Native(op), args, _) => {
                     // The current root is the function id, never SCALAR.
@@ -307,58 +336,28 @@ impl Tree<'_> {
                     args,
                     tail,
                     edge,
-                } if id == self.site.id && args.count as usize == self.site.kinds.len() => {
-                    let mut values = SmallVec::<[BlockArg; MAX_ARGS]>::new();
-                    for (&src, &target) in args.slice(self.p).iter().zip(&self.site.kinds) {
-                        let Val(kind, value) = read(f, src)?;
-                        if kind != target {
-                            return None;
-                        }
-                        values.push(value.into());
-                    }
-                    let mut next = vec![BlockArg::from(f.ins().iadd_imm_s(cursor.remaining, -1))];
-                    if tail {
-                        if edge != Edge::Ordinary
-                            || self.p.functions[id as usize].enter(
-                                self.p,
-                                id,
-                                Some(id),
-                                CallMode { tail, edge },
-                            ) != (0, id)
-                        {
-                            return None;
-                        }
-                        if let Some(top) = cursor.top {
-                            next.push(top.into());
-                        }
-                        // All sources come from the old window, including swaps.
-                        next.extend(values);
-                        f.ins().jump(self.head, &next);
-                        self.edges += 1;
-                        return Some(());
-                    }
-                    let mode = CallMode { tail, edge };
-                    if !matches!(edge, Edge::Ordinary | Edge::Invoke)
-                        || self.p.functions[id as usize].enter(self.p, id, Some(id), mode)
-                            != (1, id)
-                    {
-                        return None;
-                    }
-                    let keep = dest.checked_sub(1)? as usize;
+                } if args.count as usize <= MAX_ARGS => {
+                    let values = args
+                        .slice(self.p)
+                        .iter()
+                        .map(|&src| read(f, src))
+                        .collect::<Option<SmallVec<[Val; MAX_ARGS]>>>()?;
+                    let keep = if tail {
+                        0
+                    } else {
+                        dest.checked_sub(1)? as usize
+                    };
                     let prefix = slots.get_mut(..keep)?;
-                    let (top, resume) =
-                        self.stack
-                            .as_mut()?
-                            .push(f, self.fail, cursor.top?, prefix)?;
-                    next.push(top.into());
-                    next.extend(values);
-                    f.ins().jump(self.head, &next);
-                    let (result, restored) = Stack::restore(f, resume, prefix);
-                    cursor = restored;
-                    (dest, result)
+                    match self.call(f, id, CallMode { tail, edge }, &values, prefix, &mut cursor)? {
+                        calls::Flow::Tail => return Some(()),
+                        calls::Flow::Continue(result) => (dest, result),
+                    }
                 }
                 Instr::Return(x) => {
                     let value @ Val(kind, result) = read(f, x)?;
+                    if let Some(join) = &mut self.join {
+                        return join.leave(f, value, cursor.remaining);
+                    }
                     if let Some(stack) = &self.stack {
                         stack.leave(f, value, cursor)?;
                         self.returns += 1;
@@ -369,7 +368,7 @@ impl Tree<'_> {
                         INT => 1,
                         REAL => 2,
                         BIT => 3,
-                        Tag::List => return None,
+                        Tag::List | Tag::Single | Tag::Prepend(_) => return None,
                     };
                     let done = f.ins().iconst(I64, tag);
                     f.ins().return_(&[done]);

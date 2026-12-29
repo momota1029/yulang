@@ -188,7 +188,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             && (*skip >= 4
                 || *skip == 1 && self.lanes.as_ref().is_some_and(|e| e.lists.ready(target)))
         {
-            return self.list_cycle();
+            return self.list_cycle(false);
         }
         Ok(())
     }

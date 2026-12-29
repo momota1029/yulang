@@ -3,9 +3,11 @@
 use super::*;
 
 const LIMIT: usize = 256;
+pub(super) const EXHAUSTED: i64 = 4;
 // Never an address. Only a tail scan can request another window.
 const MORE: i64 = -1;
-const WORDS: usize = MAX_ARGS + LIMIT * 2;
+// Original input and pending parents never share a word.
+const INPUT: usize = HEADER + FRAMES * FRAME;
 
 #[derive(Default)]
 pub(in super::super::super) struct Cache(Vec<Site>, Vec<i64>);
@@ -14,13 +16,17 @@ struct Site {
     id: u32,
     list: usize,
     pending: usize,
+    // A large tree may exceed the bounded worker even when its
+    // children fit. Only retry below every previously failed level.
+    max_remaining: usize,
+    retries: u8,
     code: Option<Code>,
 }
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
-    // A strict tail transfer installed its new arguments. The
-    // machine still owns the entire window if lowering declines.
-    pub(in super::super::super) fn list_cycle(&mut self) -> Run<()> {
+    // A tree needs its entry depth. A tail scan waits for strict
+    // to install the first suffix. The ordinary arguments stay live.
+    pub(in super::super::super) fn list_cycle(&mut self, tree: bool) -> Run<()> {
         let [V::Function(id), args @ ..] = &self.regs[self.base..] else {
             return Ok(());
         };
@@ -28,11 +34,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             return Ok(());
         };
         let fun = &self.p.functions[*id as usize];
-        if frame.root != *id || frame.local.1 != 0 || fun.pc != self.pc {
+        if frame.root != *id || frame.local.1 != 0 || fun.pc != self.pc || tree != nested(fun) {
             return Ok(());
         }
         let cycles = &mut self.lanes.get_or_insert_with(Default::default).lists;
-        if let Some(result) = cycles.list(self.p, &self.constants, *id, args) {
+        if let Some(result) =
+            cycles.list(self.p, &self.constants, *id, self.depth - self.used, args)
+        {
             return self.returned(result);
         }
         Ok(())
@@ -44,7 +52,14 @@ impl Cache {
         self.0.iter().any(|s| s.id == id && s.code.is_some())
     }
 
-    fn list(&mut self, p: &Program, constants: &[V], id: u32, args: &[V]) -> Option<V> {
+    fn list(
+        &mut self,
+        p: &Program,
+        constants: &[V],
+        id: u32,
+        remaining: usize,
+        args: &[V],
+    ) -> Option<V> {
         let fun = &p.functions[id as usize];
         if !(1..=MAX_ARGS).contains(&args.len()) || fun.arity != args.len() {
             return None;
@@ -60,11 +75,7 @@ impl Cache {
                     .iter()
                     .enumerate()
                     .any(|(i, x)| i != list && !matches!(x, V::Small(_)))
-                || !fun.charged
-                || fun.lexical != 0
-                || fun.erased != 0
-                || fun.delayed != 0
-                || !matches!(fun.entry, Entry::Code)
+                || !closed(fun)
             {
                 return None;
             }
@@ -72,23 +83,34 @@ impl Cache {
             self.0.push(Site {
                 id,
                 list,
-                pending: WARMUP,
+                pending: warmup(fun),
+                max_remaining: usize::MAX,
+                retries: 8,
                 code: None,
             });
             i
         };
+        let nested = nested(fun);
         let site = &mut self.0[index];
+        if remaining > site.max_remaining {
+            return None;
+        }
         if site.pending != 0 {
             site.pending -= 1;
             if site.pending != 0 {
                 return None;
             }
-            site.code = Code::new(|m| lower::list(m, p, constants, id, list));
+            site.code = Code::new(|m| lower::list(m, p, constants, id, list, nested));
         }
         let ptr = site.code.as_ref()?.pointer()?;
         let bank = &mut self.1;
-        if bank.len() < WORDS {
-            bank.resize(WORDS, 0);
+        let start = if nested { INPUT } else { MAX_ARGS };
+        let words = start + 2 * LIMIT;
+        if bank.len() < words {
+            bank.resize(words, 0);
+        }
+        if nested {
+            bank[MAX_ARGS] = remaining.min(FRAMES) as i64;
         }
         for (i, arg) in args.iter().enumerate() {
             if i != list {
@@ -101,11 +123,14 @@ impl Cache {
         // previously checked tail. Zero and MORE never reach a load.
         // Refill overwrites old pairs only at a header with no remaining
         // reference to them. All other header parameters are scalars.
+        // Nested calls pack the entire input above their checked stack.
+        // A new pair occupies two private words of the pending parent.
+        // Neither the pair nor an input reference can escape the call.
         type Worker = unsafe extern "C" fn(*mut i64) -> i64;
         let run = unsafe { std::mem::transmute::<*const u8, Worker>(ptr) };
         let mut at = 0;
         loop {
-            let Some(link) = pack(&args[list], bank, &mut at) else {
+            let Some(link) = pack(&args[list], bank, start, &mut at) else {
                 // A late mismatch must not replay a long prefix at
                 // every subsequent tail call in the ordinary machine.
                 if at != 0 {
@@ -119,7 +144,15 @@ impl Cache {
                 3 => return Some(V::Bit(bank[0] != 0)),
                 // Spine.reload. The saved header, not a temporary, must
                 // point exactly to the first unread element.
-                0 if bank[list] == MORE => continue,
+                0 if !nested && bank[list] == MORE => continue,
+                // Only exhaustion permits another attempt. The original
+                // arguments still own the whole tree. A deeper entry
+                // gets fresh fuel and a freshly initialized stack.
+                EXHAUSTED if nested && remaining > 0 && site.retries != 0 => {
+                    site.max_remaining = remaining - 1;
+                    site.retries -= 1;
+                    return None;
+                }
                 _ => {
                     site.code = None;
                     return None;
@@ -129,13 +162,31 @@ impl Cache {
     }
 }
 
+pub(super) fn closed(fun: &Function) -> bool {
+    fun.charged
+        && fun.lexical == 0
+        && fun.erased == 0
+        && fun.delayed == 0
+        && matches!(fun.entry, Entry::Code)
+}
+
+fn warmup(fun: &Function) -> usize {
+    // Materializing a private call stack and inlining a second
+    // function take more work than compiling a simple list scan.
+    if nested(fun) { 4 * WARMUP } else { WARMUP }
+}
+
+fn nested(fun: &Function) -> bool {
+    matches!(fun.depth,Depth::Open(edge) if edge.invoke) || matches!(fun.depth, Depth::Shared)
+}
+
 // Spine.split, Spine.bounds and Spine.progress. A positive reference
 // is the byte offset just after a pair (head, older reference).
-fn pack(arg: &V, bank: &mut [i64], at: &mut usize) -> Option<i64> {
+fn pack(arg: &V, bank: &mut [i64], start: usize, at: &mut usize) -> Option<i64> {
     if arg.mobile() {
         return None;
     }
-    let mut next = MAX_ARGS;
+    let mut next = start;
     if let V::List(0, seq) = arg
         && let value::Sequence::One(V::Small(n), _) = &**seq
     {
@@ -144,12 +195,16 @@ fn pack(arg: &V, bank: &mut [i64], at: &mut usize) -> Option<i64> {
         return Some((8 * (next + 2)) as i64);
     }
     let (src, n) = Source::from(arg)?;
-    if n > MAX_CELLS {
+    if n > MAX_CELLS || start == INPUT && n > LIMIT {
         return None;
     }
     // A short-circuit test may finish after the very first pair.
     // Grow geometrically, keeping the same bounded scratch space.
-    let room = (8 + 3 * *at).min(LIMIT);
+    let room = if start == INPUT {
+        LIMIT
+    } else {
+        (8 + 3 * *at).min(LIMIT)
+    };
     let end = n.min(*at + room);
     let mut last = if end == n { 0 } else { MORE };
     for i in (*at..end).rev() {
