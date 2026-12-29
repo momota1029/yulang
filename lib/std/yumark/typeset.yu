@@ -5233,7 +5233,10 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
     // The header precedes manuscript effects in both output formats.
     my raw = with_style((paper {site:"",}).render manuscript, base)
     my ams_base = if kind == "english-article": base.size else: 0
-    my doc = if base.english and not latex: rows {items:raw.items.map (resolve_design ams_base),} else: raw
+    // References, headings and paragraph lookahead revisit the same
+    // spans. Materialize their columns once after the last transformation.
+    my items = if base.english and not latex: raw.items.map (resolve_design ams_base) else: raw.items
+    my doc = rows {items:[..items],}
     if latex:
         if not (grid == ""):
             print_job::line: if continuous: "article-grid 0 document" else: "article-grid 0 "
