@@ -244,6 +244,16 @@ import Lean
 #print axioms Yulang.DisjointInputs.forced_iff
 #print axioms Yulang.DisjointInputs.check_iff
 #print axioms Yulang.DisjointInputs.check_forced
+#print axioms Yulang.OptionInputs.intersection
+#print axioms Yulang.OptionInputs.same_depth
+#print axioms Yulang.OptionInputs.add
+#print axioms Yulang.OptionInputs.peel
+#print axioms Yulang.OptionInputs.scalar_meet
+#print axioms Yulang.OptionInputs.any_meet
+#print axioms Yulang.OptionInputs.residual
+#print axioms Yulang.OptionInputs.unrestricted
+#print axioms Yulang.OptionInputs.still_inhabited
+#print axioms Yulang.OptionInputs.Replay.sound
 #print axioms Yulang.DisjointInputs.residual_iff
 #print axioms Yulang.DisjointInputs.later
 #print axioms Yulang.DisjointInputs.rejected

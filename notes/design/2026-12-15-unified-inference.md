@@ -1801,6 +1801,17 @@ Rust の型図からの読み取り経路の抽出はこの主張に含まない
 各利用箇所の型検査は前提であり、辞書の選択、Rust による列の抽出と
 仮想機械の命令の正しさは含まない。
 
+[`OptionInputs.residual`](../../lean/Yulang/OptionInputs.lean) は、
+[§6.5](../../spec/06-roles.md) の確定した並びへ、同じ引数をそのままと
+`just` に包んだ形の両方で入れるときの共通部分を与える。末尾がスカラーで
+`opt` の深さが異なるとき、浅い方の段数だけ `opt` が残り、その中身が
+`never` になる。たとえば `opt int` と `opt (opt int)` の共通部分は
+`opt never` で、`nil` が属する。`unrestricted` は末尾が `any` の場合には
+深い方の要求だけで足りることを示す。`Replay.sound` は残した深さと
+中身の制約についてこの結果を検査する。二つの要求は同じ確定した要素型から
+得られ、`opt` の選択は解決済みとする。Rust がその経路を取り出す処理と
+暗黙の変換は含まない。
+
 [`DisjointInputs.check_forced`](../../lean/Yulang/DisjointInputs.lean) は、
 すでに渡した並びの型が確定したとき、残る引数が同時に二つの要求を受ける場合を扱う。
 たとえば `a + [if b: x else: (x,2)]` で `a:list (int,int)` を渡すと、

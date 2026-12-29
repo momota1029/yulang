@@ -2101,6 +2101,7 @@ import Yulang.EmptyColumns
 import Yulang.FieldInputs
 import Yulang.RecursivePackets
 import Yulang.DisjointInputs
+import Yulang.OptionInputs
 import Yulang.ReturnedArguments
 import Yulang.EqualityInputs
 import Yulang.SequenceUpdates
