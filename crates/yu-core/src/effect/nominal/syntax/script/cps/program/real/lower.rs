@@ -204,7 +204,25 @@ impl<'a> Builder<'a> {
                 Instr::Tag(dst, _, None) if self.check.is_some() && self.stack.is_empty() => {
                     (dst, Name::Empty)
                 }
-                Instr::Index(dst, x, i) => (dst, self.column(x, i)?),
+                Instr::Index(dst, x, i) => {
+                    // Consume a projection only when it immediately
+                    // replaces its input register. No row value escapes.
+                    let field = match self.p.code.get(pc + 1) {
+                        Some(&Instr::Project(out, Src::Local(src) | Src::Take(src), key))
+                            if dst == out
+                                && dst == src
+                                && matches!(
+                                    self.p.projections.get(key as usize),
+                                    Some(Projection::Named(_) | Projection::Item(_))
+                                ) =>
+                        {
+                            pc += 1;
+                            Some(key)
+                        }
+                        _ => None,
+                    };
+                    (dst, self.column(x, i, field)?)
+                }
                 Instr::Unpack(dst, x, len) if self.traversal.is_some() => {
                     let Name::Fields(fields) = self.read(x)? else {
                         return None;

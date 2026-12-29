@@ -140,7 +140,12 @@ impl Engine {
         for (input, &v) in bound.plan.inputs.iter().zip(&bound.values) {
             match input.kind {
                 inputs::Kind::Value(k) => words[k as usize] = Word::number(v)?,
-                inputs::Kind::Column(k, index) if item == Kind::Int => {
+                inputs::Kind::Column(k, read) if item == Kind::Int => {
+                    let index = read.map(|r| r.index);
+                    let field = match read.and_then(|r| r.field) {
+                        Some(i) => Some(bound.projections.get(i as usize)?),
+                        None => None,
+                    };
                     // Prove the progression once for all aligned reads.
                     if grid.columns.is_empty()
                         && let Axis::Values(xs) = &grid.cols
@@ -149,7 +154,8 @@ impl Engine {
                         grid.cols = Axis::Range(first);
                     }
                     let offset = Offset::resolve(bound, initial.len() as u8, index)?;
-                    let (first, xs, reverse) = align(v, &grid.cols, offset, len, &mut budget)?;
+                    let (first, xs, reverse) =
+                        align(v, field, &grid.cols, offset, len, &mut budget)?;
                     if reverse {
                         backwards |= 1 << grid.columns.len();
                     }
@@ -308,6 +314,7 @@ fn consecutive(xs: &[i64]) -> Option<i64> {
 
 fn align<'a>(
     column: &'a V,
+    field: Option<&Projection>,
     indices: &Axis,
     offset: Offset,
     n: usize,
@@ -325,6 +332,32 @@ fn align<'a>(
         (k < len).then_some(k)
     };
     let start = index(0)?;
+    if let Some(field) = field {
+        // Keep the gather private until every row and scalar agrees.
+        // A failed access, variant, deferred value or large integer
+        // leaves the entire window to the interpreter.
+        let Source::Flat(rows, skip) = source else {
+            return None;
+        };
+        *budget = budget.checked_sub(n)?;
+        let read = |i| {
+            let row = rows.get(skip + i)?;
+            let value = match (field, row) {
+                (Projection::Named(name), _) => row.named_field(name).ok()?,
+                (Projection::Item(k), V::Tuple(xs, _)) => xs.get(*k)?,
+                _ => return None,
+            };
+            Word::number(value)
+        };
+        let sample = read(start)?;
+        let kind = Kind::of(sample)?;
+        let mut data = Vec::new();
+        data.try_reserve_exact(n).ok()?;
+        for i in 0..n {
+            data.push(kind.pack(read(index(i)?)?)?);
+        }
+        return Some((sample, Cow::Owned(data), false));
+    }
     let sample = source.word(start)?;
     if let Axis::Range(lo) = indices
         && let Source::Words(xs) | Source::Bits(xs) | Source::Reals(xs) = source
