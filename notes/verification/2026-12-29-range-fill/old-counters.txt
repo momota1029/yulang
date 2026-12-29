@@ -1,0 +1,8 @@
+append-65536.yu local=0 native=0 stops=0 checked=0 grouped=65536 copied=0
+bool-65536.yu local=0 native=0 stops=0 checked=0 grouped=65519 copied=0
+int-127.yu local=0 native=0 stops=0 checked=0 grouped=0 copied=0
+int-65536.yu local=0 native=0 stops=0 checked=0 grouped=0 copied=0
+int-8192.yu local=0 native=0 stops=0 checked=0 grouped=0 copied=0
+mixed-65536.yu local=0 native=0 stops=0 checked=0 grouped=65519 copied=0
+real-65536.yu local=0 native=0 stops=0 checked=0 grouped=0 copied=0
+shift-65536.yu local=0 native=0 stops=0 checked=0 grouped=0 copied=0

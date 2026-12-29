@@ -1,0 +1,7 @@
+rank-down-65536.yu local=1179648 native=1114111 stops=1 checked=65536 grouped=196574 copied=10
+rank-same-65536.yu local=0 native=0 stops=0 checked=131071 grouped=262109 copied=10
+rank-scattered-65536.yu local=1179648 native=1114111 stops=0 checked=65593 grouped=196648 copied=10
+rank-sorted-65536.yu local=131072 native=0 stops=0 checked=131071 grouped=262126 copied=10
+rank-ties-127.yu local=0 native=0 stops=0 checked=127 grouped=127 copied=10
+rank-ties-65536.yu local=1179648 native=1114111 stops=0 checked=65537 grouped=196592 copied=10
+rank-ties-8192.yu local=122880 native=73728 stops=0 checked=8193 grouped=24560 copied=10

@@ -1,0 +1,8 @@
+prepared-int-65536  3.754 (3.376–3.910) → 0.069 (0.049–0.094)  -98.16%  paired -3.678 ms  shorter 24/24  resampled [-98.41, -98.05]%
+prepared-real-65536  3.539 (3.331–3.921) → 0.065 (0.052–0.092)  -98.15%  paired -3.464 ms  shorter 24/24  resampled [-98.30, -97.96]%
+prepared-bool-65536  0.451 (0.387–0.609) → 0.068 (0.052–0.107)  -85.00%  paired -0.391 ms  shorter 24/24  resampled [-87.23, -84.00]%
+prepared-append-65536  0.452 (0.360–0.596) → 0.063 (0.052–0.092)  -86.14%  paired -0.393 ms  shorter 24/24  resampled [-87.15, -84.04]%
+prepared-mixed-65536  0.508 (0.404–0.645) → 0.510 (0.406–0.625)  +0.36%  paired -0.006 ms  shorter 13/24  resampled [-7.63, +10.49]%
+prepared-shift-65536  0.019 (0.011–0.044) → 0.018 (0.011–0.039)  -5.32%  paired +0.000 ms  shorter 12/24  resampled [-14.31, +16.44]%
+prepared-int-8192  0.438 (0.423–0.619) → 0.009 (0.004–0.021)  -98.05%  paired -0.431 ms  shorter 24/24  resampled [-98.13, -97.70]%
+prepared-int-127  0.007 (0.007–0.009) → 0.001 (0.001–0.002)  -91.43%  paired -0.007 ms  shorter 24/24  resampled [-92.10, -89.48]%

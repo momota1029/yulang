@@ -1,0 +1,11 @@
+order-down-65536.yu local=1048576 native=983039 stops=1 checked=65536 grouped=131055 copied=10
+order-late-65535.yu local=0 native=0 stops=0 checked=131068 grouped=131068 copied=10
+order-late-65536.yu local=0 native=0 stops=0 checked=131070 grouped=131070 copied=10
+order-late-65537.yu local=0 native=0 stops=0 checked=131072 grouped=131072 copied=10
+order-late-8192.yu local=0 native=0 stops=0 checked=16382 grouped=16382 copied=10
+order-scattered-65536.yu local=1048326 native=982847 stops=0 checked=65593 grouped=131129 copied=10
+order-sorted-65536.yu local=0 native=0 stops=0 checked=131071 grouped=196607 copied=10
+order-split32768-65536.yu local=0 native=0 stops=0 checked=98303 grouped=98303 copied=10
+order-split64512-65536.yu local=0 native=0 stops=0 checked=130047 grouped=130047 copied=10
+order-ties-65536.yu local=1048574 native=983039 stops=0 checked=65537 grouped=131073 copied=10
+order-wrap-65536.yu local=131070 native=98304 stops=0 checked=131070 grouped=196606 copied=10
