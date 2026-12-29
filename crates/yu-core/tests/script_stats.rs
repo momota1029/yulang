@@ -286,6 +286,29 @@ quantiles [0.75,0.25,0.25] [7.0,2.0,9.0,3.0,1.0]"#,
 }
 
 #[test]
+fn adjacent_ranks_share_only_their_stable_subintervals() {
+    let values = roots(
+        r#"use std::stats::*
+my xs = (0..<65537).map: \i ->
+    my k = builtin::int_mod (i*i*13+19*i) 17
+    if k > 3 and k < 13:
+        if builtin::int_mod i 2 == 0: 0.0 else: -0.0
+    else: 1.0*(k-8)
+my ps = [1.0,0.25,0.0,0.5,0.75,0.25,0.125,0.875,0.5,0.375,0.625,0.0625]
+quantiles ps xs
+quantiles [0.5,0.0,1.0,0.5] xs
+quantiles [0.5,0.0,1.0,0.5] [7.0,0.0,-0.0,5.0,-8.0]"#,
+    );
+    assert_eq!(values.len(), 3);
+    assert_eq!(
+        values[0],
+        "[7.0, 0.0, -8.0, -0.0, 5.0, 0.0, -0.0, 6.0, -0.0, -0.0, 0.0, -8.0]"
+    );
+    assert_eq!(values[1], "[-0.0, -8.0, 7.0, -0.0]");
+    assert_eq!(values[2], values[1]);
+}
+
+#[test]
 fn single_quantiles_retain_stable_zeros_neighbours_and_extreme_values() {
     let values = roots(
         r#"use std::stats::*

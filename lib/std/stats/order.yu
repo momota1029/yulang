@@ -314,26 +314,70 @@ my select_count count n =
     if count == 1: n > 2047
     else if count < 4: n > 4095
     else if count < 7: n > 16383
-    else: count < 9 and n > 32767
+    else if count < 9: n > 32767
+    else if count < 13: n > 65535
+    else: count < 17 and n > 131071
 
 my quantile_reader count (xs:list float) =
     my n = builtin::length xs
     if count > 0 and not (n > 9007199254740992) and select_count count n and mixed_keys xs n:
         check_values xs
-        \p -> select_point xs n p
+        if count < 4:
+            \p ->
+                my (k,t) = short_position (probability p) n
+                select_point xs n k t
+        else:
+            my child ys = split_reader leaf_reader ys
+            my read = split_reader child xs
+            \p ->
+                my (k,t) = short_position (probability p) n
+                read k t
     else:
         // Positions.read. Validate even for zero requests. An empty
         // sample is an error only when a position is actually requested.
         my ids = order xs
         \p -> quantile_at p (nonempty xs) (\i -> xs[ids[i]])
 
-my select_point xs n p =
-    my (k,t) = short_position (probability p) n
+my select_point xs n k t =
     if t == 0.0 and k == 0: earliest_min xs
     else if k == n-1: latest_max xs
     else:
         my (ys,i) = narrow xs k (if t == 0.0: k else: k+1)
         short_value i t (\j -> ys[j])
+
+my leaf_reader (xs:list float) =
+    my n = builtin::length xs
+    \k t -> select_point xs n k t
+
+// Share two levels of stable partitions across the requests. Sibling
+// intervals are disjoint. Never descend on an empty interval.
+my split_reader child (xs:list float) =
+    my n = builtin::length xs
+    if n < 512: leaf_reader xs
+    else:
+        my step = builtin::int_div n 4
+        my pivot = pivot_value xs[step] xs[2*step] xs[3*step]
+        my left = xs.fold []: \a x -> if x < pivot: a+[x] else: a
+        my right = xs.fold []: \a x -> if x > pivot: a+[x] else: a
+        my lo = builtin::length left
+        my hi = n - builtin::length right
+        my at = pivot_reader xs left right pivot lo hi
+        my lower = child left
+        my higher = child right
+        \k t ->
+            if not (k < hi): higher (k-hi) t
+            else if (if t == 0.0: k else: k+1) < lo: lower k t
+            else: short_value k t at
+
+// An adjacent pair touching [lo, hi) needs at most one neighbour.
+// Zero ties can have distinct signs. Preserve their original bits.
+my pivot_reader ys left right pivot lo hi =
+    my zeroes = if pivot == 0.0: ys.fold [] (\a x -> if x == pivot: a+[x] else: a) else: []
+    \j ->
+        if j < lo: latest_max left
+        else if not (j < hi): earliest_min right
+        else if pivot == 0.0: zeroes[j-lo]
+        else: pivot
 
 // A sample can only decide which algorithm to use. One rise or
 // one drop is common for a pair of runs, already cheap to merge.
@@ -376,15 +420,7 @@ my narrow (xs:list float) first finish =
                 &values = right
                 &base = hi
             else:
-                // The interval intersects [lo,hi). Only its immediate
-                // neighbours can also be needed. A zero tie can contain
-                // distinct signs, so keep the matching original bits.
-                my zeroes = if pivot == 0.0: ys.fold [] (\a x -> if x == pivot: a+[x] else: a) else: []
-                my at j =
-                    if j < lo: latest_max left
-                    else if not (j < hi): earliest_min right
-                    else if pivot == 0.0: zeroes[j-lo]
-                    else: pivot
+                my at = pivot_reader ys left right pivot lo hi
                 &values = if first == finish: [at first] else: [at first, at finish]
                 &base = first
                 last
