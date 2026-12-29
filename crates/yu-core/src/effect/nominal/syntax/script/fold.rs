@@ -8,6 +8,17 @@ pub(super) struct Partial {
     pub seed: Option<Data>,
 }
 
+fn gathered_position(top: &rows::AnyPosition, entry: Option<lists::Entry>) -> bool {
+    match (top, entry) {
+        (rows::AnyPosition::Alternatives(None), None) => true,
+        (rows::AnyPosition::ProductFields { paths, .. }, Some(entry)) => {
+            matches!(&**paths, [p] if matches!(p.position, rows::AnyPosition::Alternatives(None))
+                && matches!(p.keys.as_slice(), [(rows::Field::Index(i),false)] if *i == 1-entry.scalar))
+        }
+        _ => false,
+    }
+}
+
 fn domain(function: &Data) -> Option<(&Node, Option<&Env>)> {
     match function {
         Data::Lambda(env, n, index) if lambda::parameters(n).count() == index + 2 => {
@@ -200,6 +211,16 @@ impl Driver<'_> {
                 &|name| self.mapped_capture(closure, name, key),
                 |name| self.callback_position(closure?.get(name)?, item, shape),
             ) {
+                // Recursive children already have a table, possibly with
+                // a scalar key. Let gather_children retain it when the
+                // plan asks for exactly that opaque position. An explicit
+                // projection on the seed took priority above.
+                if let Data::Packed(xs) = source
+                    && matches!(seed, Data::Sequence(i) if self.general_empty(*i))
+                    && gathered_position(&top, xs.entry)
+                {
+                    return None;
+                }
                 if top.closed() || closure.is_some() {
                     return Some(top);
                 }
@@ -347,6 +368,7 @@ impl Driver<'_> {
             self.snapshot_accumulator(&seed, site)?
         };
         open_accumulator(&mut state);
+        let start_pc = self.steps.len();
         self.traverse_from(source, site, start, |d, item, _| {
             let result = d.fold_step(env, &arg, state.clone(), item, site)?;
             if !matches!(result, Data::Never(_)) {
@@ -360,6 +382,7 @@ impl Driver<'_> {
             }
             Ok(())
         })?;
+        self.finish_column_fold(&state, start_pc);
         Ok(state)
     }
 

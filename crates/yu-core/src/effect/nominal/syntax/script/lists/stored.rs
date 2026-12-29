@@ -40,6 +40,32 @@ impl Driver<'_> {
         None
     }
 
+    pub(in super::super) fn contains_enum_argument(&self, ty: &Node) -> bool {
+        // A single name can hide the whole option chain, or a
+        // product whose fields have independent declared owners.
+        // Visit the defining nodes so imports retain their scope.
+        let mut seen = rustc_hash::FxHashSet::default();
+        let mut pending = vec![ty.clone()];
+        while let Some(root) = pending.pop() {
+            for n in root.descendants().filter(|n| n.kind() == K::TypeExpression) {
+                if self.enum_item_depth(&n).is_some() {
+                    return true;
+                }
+                if super::super::super::aliases::atomic(&n)
+                    && let Some(declared) = self
+                        .types_at(&n)
+                        .aliases
+                        .declared_at(&n)
+                        .or_else(|| self.types_at(&n).aliases.record(&n, false))
+                    && seen.insert(declared.clone())
+                {
+                    pending.push(declared);
+                }
+            }
+        }
+        false
+    }
+
     pub(in super::super) fn stored_list_annotation(&self, ty: &Node) -> bool {
         let Ok(arg) = self.annotation_list_argument(ty) else {
             return false;

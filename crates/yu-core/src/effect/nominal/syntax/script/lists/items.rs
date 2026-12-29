@@ -202,7 +202,7 @@ impl Driver<'_> {
         while let Some(slot) = stack.pop() {
             left = left.checked_sub(1)?;
             let writer = self.list_writer(slot)?;
-            if matches!(writer, Writer::Empty | Writer::EmptyBuild(_)) {
+            if self.known_empty(slot) {
                 continue;
             }
             let pc = writer.builder()?;

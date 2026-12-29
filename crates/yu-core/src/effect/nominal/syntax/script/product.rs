@@ -1477,7 +1477,7 @@ impl Driver<'_> {
             // Branches can select different stored sequences. Open
             // each run before checking its declared constructor owner.
             if let Data::Segments(parts) = &arg
-                && self.enum_item_depth(&item).is_some()
+                && self.contains_enum_argument(&item)
             {
                 return self.expect_segments(parts.clone(), ty, site, header);
             }
@@ -1539,6 +1539,20 @@ impl Driver<'_> {
             }
             if let Some(depth) = self.enum_item_depth(&item) {
                 return self.demand_stored_rows(arg, &item, depth, site, header);
+            }
+            // Products and nested lists can contain values with
+            // constructor tables. Check the original stored rows.
+            if let Data::List(xs) = &arg
+                && xs.owner().is_none()
+                && self.contains_enum_argument(&item)
+            {
+                let values = xs
+                    .iter()
+                    .map(|x| self.expect_in(x.clone(), &item, site, header))
+                    .collect::<Check<_>>()?;
+                let mut values = xs.rebuild(values);
+                values.top = self.stored_item_position(&item);
+                return Ok(Data::List(values));
             }
             // An empty result has no element to supply its product layout.
             // Consult the annotation even for a bare name such as `point`

@@ -534,14 +534,20 @@ impl Driver<'_> {
                             // payload inspected by choice_template. Only
                             // bare [] can acquire the other arm's layout.
                             // A recursive reply can still add other tags.
-                            if self.general_empty(i)
+                            if self.known_empty(i)
                                 && v.other.is_empty()
                                 && !self.effects.recursive.values().flatten().any(|&slot| {
                                     self.effects.origin(slot) == self.effects.origin(from)
                                 })
-                                && let Event::List { writer, .. } = &mut self.publish[to]
                             {
-                                *writer = Some(lists::Writer::Empty);
+                                let empty = if self.general_empty(i) {
+                                    lists::Writer::Empty
+                                } else {
+                                    lists::Writer::EmptyCapture(self.fixed_list(i))
+                                };
+                                if let Event::List { writer, .. } = &mut self.publish[to] {
+                                    *writer = Some(empty);
+                                }
                             }
                             self.list_links.push((i, to));
                             to

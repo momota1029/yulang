@@ -6,7 +6,7 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 lake build --wfail Yulang.MethodReplay Yulang.SequenceProbe Yulang.SequenceSlots \
   Yulang.FoldGraph Yulang.BranchInputs Yulang.SequenceCenters Yulang.WeakProducts Yulang.ColumnCaptures \
-  Yulang.ProductWitness Yulang.ColumnPaths Yulang.SequencePartial Yulang.ComparisonInputs Yulang.WeakOperators Yulang.RoleArguments Yulang.PacketLayouts Yulang.RecursivePackets Yulang.TaggedRows Yulang.OptionalRows Yulang.EmptyColumns Yulang.OptionInputs Yulang.DisjointInputs Yulang.FieldInputs Yulang.ReturnedArguments Yulang.ReturnedLayouts Yulang.ReturnedViews Yulang.ClosureCopies Yulang.EqualityInputs
+  Yulang.ProductWitness Yulang.ColumnPaths Yulang.SequencePartial Yulang.ComparisonInputs Yulang.WeakOperators Yulang.RoleArguments Yulang.PacketLayouts Yulang.RecursivePackets Yulang.TaggedRows Yulang.OptionalRows Yulang.EmptyColumns Yulang.VacantColumns Yulang.StoredDeclarations Yulang.OptionInputs Yulang.DisjointInputs Yulang.FieldInputs Yulang.ReturnedArguments Yulang.ReturnedLayouts Yulang.ReturnedViews Yulang.ClosureCopies Yulang.EqualityInputs
 lake env lean --trust=0 --run RunRustGraph.lean
 file="$out/Graph.lean"
 sequences="$out/Sequences.lean"
@@ -20,6 +20,8 @@ recursive_packets="$out/RecursivePackets.lean"
 tagged_rows="$out/TaggedRows.lean"
 optional_rows="$out/OptionalRows.lean"
 empty_columns="$out/EmptyColumns.lean"
+vacant_columns="$out/VacantColumns.lean"
+stored_declarations="$out/StoredDeclarations.lean"
 option_inputs="$out/OptionInputs.lean"
 disjoint_inputs="$out/DisjointInputs.lean"
 field_inputs="$out/FieldInputs.lean"
@@ -46,7 +48,7 @@ YULANG_CENTER_REPORT="$centers" YULANG_BRANCH_REPORT="$branches" \
 YULANG_RECURSIVE_PACKETS="$recursive_packets" \
 YULANG_TAGGED_ROWS="$tagged_rows" \
 YULANG_OPTIONAL_ROWS="$optional_rows" \
-YULANG_EMPTY_COLUMNS="$empty_columns" \
+YULANG_EMPTY_COLUMNS="$empty_columns" YULANG_VACANT_COLUMNS="$vacant_columns" YULANG_STORED_DECLARATIONS="$stored_declarations" \
 YULANG_OPTION_INPUTS="$option_inputs" \
 YULANG_DISJOINT_INPUTS="$disjoint_inputs" \
 YULANG_FIELD_INPUTS="$field_inputs" \
@@ -58,7 +60,7 @@ YULANG_SEQUENCE_SCHEMES="$schemes" YULANG_SEQUENCE_SOURCES="$sources" YULANG_SEQ
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
     --features syntax --lib -- recursive::graph check_sequence_views check_sequence_sources \
       check_fold_graphs check_branch_inputs check_sequence_centers check_weak_products check_column_origins \
-      check_column_applications check_product_witnesses check_column_paths check_sequence_schemes check_partial_sequences check_comparison_sources check_weak_operators check_role_arguments check_packet_layouts check_recursive_packets check_tagged_rows check_optional_rows check_empty_columns check_option_inputs check_disjoint_inputs check_field_inputs check_returned_arguments check_returned_layouts check_returned_views check_closure_copies check_equality_inputs
+      check_column_applications check_product_witnesses check_column_paths check_sequence_schemes check_partial_sequences check_comparison_sources check_weak_operators check_role_arguments check_packet_layouts check_recursive_packets check_tagged_rows check_optional_rows check_empty_columns check_vacant_columns check_stored_declarations check_option_inputs check_disjoint_inputs check_field_inputs check_returned_arguments check_returned_layouts check_returned_views check_closure_copies check_equality_inputs
 test "$(grep -c '^example : Partition.Replay.check .* = true := by decide +kernel' "$file")" -eq 7
 test "$(grep -c '^example : MethodWave.Replay.check .* = true := by decide +kernel' "$file")" -eq 2
 test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 10
@@ -81,6 +83,8 @@ check_reports "$packets" "packet layout" 2
 check_reports "$recursive_packets" "recursive packet" 2
 check_reports "$tagged_rows" "tagged row" 4
 check_reports "$optional_rows" "optional row" 3
+check_reports "$stored_declarations" "stored declaration" 2
+check_reports "$vacant_columns" "vacant column" 4
 check_reports "$empty_columns" "empty column" 3
 check_reports "$option_inputs" "option input" 3
 check_reports "$disjoint_inputs" "disjoint input" 3

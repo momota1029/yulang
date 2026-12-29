@@ -258,6 +258,7 @@ impl Driver<'_> {
             Packing::Checked(item, header),
             site,
         )?;
+        let top = self.stored_item_position(item).unwrap_or(top);
         Ok(list(array, end, top))
     }
 
@@ -329,6 +330,16 @@ impl Driver<'_> {
         self.effects.closures[&self.effects.origin(array)].is_empty()
     }
 
+    pub(in super::super) fn closed_vacant_items(&self, array: usize) -> bool {
+        let source = self.effects.origin(array);
+        self.vacant_item_table(array)
+            && self
+                .effects
+                .item_cells
+                .get(&source)
+                .is_none_or(|cell| cell.prepared && cell.collecting.is_none())
+    }
+
     pub(in super::super) fn prepare_item_read(
         &mut self,
         array: usize,
@@ -363,7 +374,7 @@ impl Driver<'_> {
                 || !self.effects.tails.is_empty())
         {
             if top.whole_item() {
-                self.prepare_loop_items(array, site)?;
+                self.prepare_loop_items(array, site, false)?;
             } else {
                 self.prepare_projected(array, top, site)?;
             }

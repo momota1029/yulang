@@ -676,6 +676,15 @@ impl Driver<'_> {
                 result.push(i);
                 continue;
             };
+            // An absent option or an empty nested list has no payload
+            // to allocate. A live scalar still cannot stand for a tag.
+            if self.enum_item_depth(&ty) == Some(0) {
+                if !self.unpinned_empty(i) {
+                    return Err(mismatch(site));
+                }
+                result.push(i);
+                continue;
+            }
             let target = self
                 .types
                 .aliases
@@ -834,6 +843,10 @@ fn annotation(
             },
         )?;
         return Ok(RowShape::List(Rc::new(child)));
+    }
+    if matches!(fields, Leaves::Typed { .. }) && d.enum_item_depth(ty) == Some(0) {
+        fields.push(Some(ty));
+        return Ok(RowShape::Leaf);
     }
     if scope.aliases.linked_scalar_at(ty).is_some() {
         fields.push(Some(ty));

@@ -696,11 +696,17 @@ impl Graph {
     pub fn resolve_column_plans(&mut self, d: &Driver<'_>) {
         let cells = std::mem::take(&mut self.reference_centers);
         let sites = std::mem::take(&mut self.column_sites);
+        if sites.is_empty() && cells.is_empty() {
+            return;
+        }
         let dynamic = if self.has_top {
             self.top_paths_from(sites.iter().filter_map(|s| s.step_item(self)), true)
         } else {
             PortSet::default()
         };
+        let tagged =
+            self.stored_paths(sites.iter().chain(&cells).filter_map(|s| s.step_item(self)));
+        let mut stored = PortMap::default();
         let mut replies = rustc_hash::FxHashMap::default();
         let mut accumulators = PortMap::default();
         let edges = std::cell::OnceCell::new();
@@ -755,6 +761,15 @@ impl Graph {
             // Preserve its projections through a callback returning a
             // list or an option, even when no field was declared any.
             let position = projection.and_then(|port| {
+                if tagged.contains(&port)
+                    && let Some(top) = stored
+                        .entry(port)
+                        .or_insert_with(|| self.stored_position(port))
+                        .clone()
+                    && !top.whole_item()
+                {
+                    return Some(mapper::Selection::Solved(top));
+                }
                 if self.ports[port].top {
                     return Some(mapper::Selection::Solved(AnyPosition::Item));
                 }

@@ -66,6 +66,21 @@ impl Driver<'_> {
         g.solve_item_position(id)
     }
 
+    pub(in super::super) fn stored_item_position(&self, ty: &Node) -> Option<AnyPosition> {
+        if !self.contains_enum_argument(ty) {
+            return None;
+        }
+        let mut g = Graph::with_outputs(&self.attached, &self.effects.catalog);
+        let id = g.port();
+        annotate_value(self, &mut g, id, ty, false)?;
+        g.solve()?.then_some(())?;
+        if g.stored_leaf(id) || g.stored_paths(std::iter::once(id)).contains(&id) {
+            g.stored_position(id)
+        } else {
+            None
+        }
+    }
+
     // Check the declared arrow without evaluating its body. The field
     // keeps the function and its latent row, so loading the record does
     // not move the operation outside the eventual caller's delimiter.

@@ -1092,7 +1092,9 @@ impl Graph {
                 && let (Some((lower, args)), Some((upper, expected))) =
                     (self.variants.get(&origin), self.variants.get(&i))
                 && (matches!(lower.owner, Nominal::Projected(_) | Nominal::Reference)
-                    || self.option_head(lower))
+                    || self.option_head(lower)
+                    || (self.declared_variants.contains(&origin)
+                        && self.declared_variants.contains(&i)))
                 && lower.owner == upper.owner
             {
                 connect(*args, *expected);

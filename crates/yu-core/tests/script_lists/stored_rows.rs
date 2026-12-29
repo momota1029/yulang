@@ -295,3 +295,140 @@ read {b:Item::hit 7,}"#;
     let bad = src.replace("Item::hit 7", r#"Item::hit "bad""#);
     assert!(compile(&bad).is_err());
 }
+
+#[test]
+fn empty_children_of_a_computed_list_have_no_scalar_tag() {
+    for items in [
+        r"[1,2].map (\i -> [])",
+        r"[1,2].fold [] (\acc i -> acc+[[]])",
+    ] {
+        for child in ["B", "opt B"] {
+            let src = format!("{DECLARATIONS}\nmy v:list (list ({child}))={items}\nv");
+            assert_eq!(run(&src).0, ["[[], []]"], "{src}");
+        }
+    }
+}
+
+#[test]
+fn computed_children_keep_the_selected_tag_and_the_declared_owner() {
+    for items in [
+        r"[1,2].map (\i -> if i==2: [just (B::red 7)] else: [nil])",
+        r"[1,2].fold [] (\acc i -> acc+[(if i==2: [just (B::red 7)] else: [nil])])",
+    ] {
+        let body = format!(
+            "type Name=B
+my data:list (list (opt Name))={items}
+my read i = case data[i][0]:
+    just (B::red n) -> n
+    _ -> 0
+(read 0,read 1)"
+        );
+        assert_eq!(run(&format!("{DECLARATIONS}\n{body}")).0, ["(0, 7)"]);
+        reject(&body.replace("B::red 7", "C::red 7"));
+    }
+    let src = format!(
+        r"{DECLARATIONS}
+my data:list {{tag:list (opt B),id:int}}=[1,2].map (\i -> if i==2: {{tag:[just (B::red 7)],id:i}} else: {{tag:[nil],id:i}})
+my read i = case data[i].tag[0]:
+    just (B::red n) -> n
+    _ -> 0
+(read 0,read 1,data[0].id,data[1].id)"
+    );
+    assert_eq!(run(&src).0, ["(0, 7, 1, 2)"]);
+}
+
+#[test]
+fn a_vacant_payload_in_a_shared_column_keeps_its_first_annotation() {
+    for items in [
+        r"[1,2].map (\i -> (nil,i))",
+        r"[1,2].fold [] (\acc i -> acc+[(nil,i)])",
+    ] {
+        let first = format!("my data={items}\nmy v:list (opt B,int)=data");
+        let src = format!("{DECLARATIONS}\n{first}\nv");
+        assert_eq!(run(&src).0, ["[(opt::nil, 1), (opt::nil, 2)]"], "{src}");
+        for second in ["data", "v"] {
+            reject(&format!("{first}\nmy w:list (opt C,int)={second}\n(v,w)"));
+        }
+        reject(&format!(
+            "{}\nv",
+            first.replace("nil,i", "(if i==2: just 8 else: nil),i")
+        ));
+    }
+    reject(
+        "enum Box 't=present 't|empty
+my data=[(nil,1)]
+my v:list (opt (Box int),int)=data
+my w:list (opt (Box str),int)=data
+(v,w)",
+    );
+}
+
+#[test]
+fn a_write_to_a_vacant_option_column_must_supply_its_enum() {
+    let src = format!(
+        "{DECLARATIONS}
+my $xs:list (opt B,int)=[(nil,3)]
+&xs[0]=(just (B::red 7),5)
+my read i=case $xs[i].0:
+    just (B::red n) -> n
+    _ -> 0
+(read 0,$xs[0].1)"
+    );
+    assert_eq!(run(&src).0, ["()", "(7, 5)"]);
+    reject("my $xs:list (opt B,int)=[(nil,3)]\n&xs[0]=(just 6,5)\n$xs");
+}
+
+#[test]
+fn a_named_mapper_keeps_nested_tags_inside_their_declared_fields() {
+    for make in [
+        "[build 1,build 2]",
+        "[1,2].map build",
+        r"[1,2].fold [] (\acc i -> acc+[build i])",
+    ] {
+        let body = format!(
+            "type Tag=opt B
+type Row={{tag:list Tag,id:int}}
+type Entry=Row
+my build i={{tag:[if i==2: just (B::red i) else: nil],id:i}}
+my v:list Entry={make}
+v"
+        );
+        let src = format!("{DECLARATIONS}\n{body}");
+        assert_eq!(
+            run(&src).0,
+            ["[{id: 1, tag: [opt::nil]}, {id: 2, tag: [opt::just(B::red 2)]}]"],
+            "{src}"
+        );
+        reject(&body.replace("B::red i", "C::red i"));
+    }
+    reject("my build i=(just (B::red i),i)\nmy v:array (opt B,int)=[1,2].map build\nv");
+}
+
+#[test]
+fn a_nested_nil_does_not_supply_a_scalar_constructor() {
+    let src = format!(
+        r"{DECLARATIONS}
+my build i=if i==2: nil else: just nil
+my v:list A=[1,2].map (\i -> build i)
+my read i=case v[i]:
+    just (just (B::red n)) -> n
+    just nil -> 1
+    _ -> 0
+(read 0,read 1)"
+    );
+    assert_eq!(run(&src).0, ["(1, 0)"]);
+}
+
+#[test]
+fn a_product_mapper_keeps_a_sibling_of_a_bare_enum() {
+    let src = format!(
+        "{DECLARATIONS}
+my build i=(i,(if i==2: B::red i else: B::blue))
+my v:list (int,B)=[1,2].map build
+my read i=case v[i].1:
+    B::red n -> n
+    _ -> v[i].0
+(read 0,read 1)"
+    );
+    assert_eq!(run(&src).0, ["(1, 2)"]);
+}

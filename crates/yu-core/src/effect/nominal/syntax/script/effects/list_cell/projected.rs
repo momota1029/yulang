@@ -11,8 +11,8 @@ pub(super) struct Projected {
     slots: Data,
 }
 
-// Opaque leaves can share their alternatives. Each nested projected
-// list needs a separate table whose recipes describe its own row type.
+// Scalar projections can share their alternatives. Give each nested list
+// its own table so an empty one has no alternatives from its siblings.
 #[derive(Default)]
 struct Tables {
     any: Option<usize>,
@@ -29,7 +29,7 @@ impl Driver<'_> {
         let mut children = Tables::default();
         let slots = match top {
             AnyPosition::OptionPayload { payload, .. } => {
-                let arg = self.projected_child(array, payload, &mut children, site)?;
+                let arg = self.projected_child(array, payload, false, &mut children, site)?;
                 self.option_slots(Data::Choice(arg), site)?
             }
             AnyPosition::ProductFields {
@@ -69,10 +69,12 @@ impl Driver<'_> {
         &mut self,
         parent: usize,
         top: &AnyPosition,
+        list: bool,
         tables: &mut Tables,
         site: &Node,
     ) -> Check<usize> {
-        if top.whole_item()
+        if !list
+            && top.whole_item()
             && let Some(table) = tables.any
         {
             return self.copy_closure(table, site);
@@ -89,8 +91,10 @@ impl Driver<'_> {
         );
         self.effects.closures.insert(table, Rc::new([]));
         if top.whole_item() {
-            tables.any = Some(table);
-            self.prepare_loop_items(table, site)?;
+            if !list {
+                tables.any = Some(table);
+            }
+            self.prepare_loop_items(table, site, list)?;
         } else {
             self.prepare_projected(table, top, site)?;
         }
@@ -105,7 +109,7 @@ impl Driver<'_> {
         tables: &mut Tables,
         site: &Node,
     ) -> Check<Data> {
-        let child = self.projected_child(parent, element, tables, site)?;
+        let child = self.projected_child(parent, element, true, tables, site)?;
         let end = self.transfer_cell(Expr::Literal(Value::Num(0.into())));
         Ok(list(child, end, element.clone()))
     }
@@ -127,7 +131,7 @@ impl Driver<'_> {
         Ok(match center {
             ItemCenter::Opt(_, item) if let Some(top) = item.position() => {
                 let payload = if let Some((array, tables)) = projection {
-                    Data::Choice(self.projected_child(*array, &top, tables, site)?)
+                    Data::Choice(self.projected_child(*array, &top, false, tables, site)?)
                 } else {
                     self.structured_slots(item, site, projection)?
                 };
@@ -135,7 +139,13 @@ impl Driver<'_> {
             }
             ItemCenter::Any | ItemCenter::Union(_) => {
                 if let Some((array, tables)) = projection {
-                    Data::Choice(self.projected_child(*array, &AnyPosition::Item, tables, site)?)
+                    Data::Choice(self.projected_child(
+                        *array,
+                        &AnyPosition::Item,
+                        false,
+                        tables,
+                        site,
+                    )?)
                 } else {
                     self.vacant_any_cell()
                 }
