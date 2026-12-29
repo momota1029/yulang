@@ -28,6 +28,7 @@ pub struct SlideFonts {
     pub tiny_roman: Option<usize>,
     pub footnote_roman: Option<usize>,
     pub small_bold: Option<usize>,
+    pub script_bold: Option<usize>,
     pub mono: Option<super::super::Typewriter>,
 }
 #[derive(Clone, Copy, PartialEq)]

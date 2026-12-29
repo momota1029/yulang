@@ -518,7 +518,10 @@ const SMALL_BOLD: [(&str, &str); 2] = [
     ("lmroman8-bold.otf", "LMRoman8-Bold"),
     ("lmroman9-bold.otf", "LMRoman9-Bold"),
 ];
-pub(super) const OPTIONAL: [&[(&str, &str)]; 13] = [
+// Keep the 7pt bold design independent of the 8/9pt family so older
+// bundles still expose both of their original sizes.
+const SCRIPT_BOLD: [(&str, &str); 1] = [("lmroman7-bold.otf", "LMRoman7-Bold")];
+pub(super) const OPTIONAL: [&[(&str, &str)]; 14] = [
     &IPA,
     &SLIDES,
     &LIBERATION,
@@ -532,6 +535,7 @@ pub(super) const OPTIONAL: [&[(&str, &str)]; 13] = [
     &TINY_ROMAN,
     &FOOTNOTE_ROMAN,
     &SMALL_BOLD,
+    &SCRIPT_BOLD,
 ];
 use yu_core::typeset::pdf::mixed::SlideFonts;
 
@@ -554,6 +558,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         tiny_roman,
         footnote_roman,
         small_bold,
+        script_bold,
     ] = OPTIONAL.map(|family| {
         let fonts = faces.get(index..index + family.len())?;
         if !matches_family(fonts, family) {
@@ -576,6 +581,7 @@ pub(super) fn extended_fonts(faces: &[impl AsRef<[u8]>]) -> Option<SlideFonts> {
         tiny_roman,
         footnote_roman,
         small_bold,
+        script_bold,
         mono: mono.map(yu_core::typeset::pdf::mixed::Typewriter),
     })
 }

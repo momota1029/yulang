@@ -677,7 +677,7 @@ See $ \refnum("text") $ again.
         print(f"{size} pt tags in {name}, maximum difference {result['maximum']:.3f} bp")
 
 
-def check_credits(root, yulang, size):
+def check_credits(root, yulang, size, *, revised=False):
     # \thanks is set at footnotesize, the body at small. Verify the
     # locally resolved lengths, the first page boundary and both colors.
     tex = r"""\documentclass[SIZEpt]{amsart}
@@ -711,6 +711,14 @@ amsart(size=SIZE, manuscript::get())
 
 \small[Main statement.\linebreak(unit="ex", 0.4)Next statement.]
 """
+    if revised:
+        # latexdiff stores the small title and new address in the preamble.
+        # Check the advances inside both spans, including the last letter.
+        tex = tex.replace(r"\title{Notes", r"\title{\textcolor[RGB]{255,0,0}{{\scriptsize Prior}} Notes")
+        yu = yu.replace(r"\title: Notes", r"\title: \red[\scriptsize[Prior]] Notes")
+        tex = tex.replace(r"South hall\\New contact", r"\textsf{South hall}\\\textsf{New contact}")
+        yu = yu.replace(r"\blue[South hall\newline()New contact]",
+                        r"\blue[\sans_serif[South hall]]\newline()\blue[\sans_serif[New contact]]")
     (root / "ref.tex").write_text(tex.replace("SIZE", str(size)), encoding="utf8")
     (root / "article.yu").write_text(yu.replace("SIZE", str(size)), encoding="utf8")
     for output in ("article.pdf", "returned.tex"):
@@ -729,6 +737,11 @@ amsart(size=SIZE, manuscript::get())
         for word in ("Main", "Next", "North", "Old", "South", "New"):
             ch = chars[text.index(word)]
             result.append((ch.get("color"), float(ch.get("x")), float(ch.get("y"))))
+        if revised:
+            for word in ("PRIOR", "South", "New"):
+                start = text.index(word)
+                for ch in chars[start:start + len(word)]:
+                    result.append((ch.get("color"), float(ch.get("x")), float(ch.get("y"))))
         return result
 
     ref = positions("ref.pdf")
@@ -737,7 +750,7 @@ amsart(size=SIZE, manuscript::get())
         if any(a != b or max(abs(x-u), abs(y-v)) > .08
                for (a, x, y), (b, u, v) in zip(ref, got)):
             raise ValueError((size, name, ref, got))
-    print(f"{size} pt colored credits and local line spacing OK")
+    print(f"{size} pt colored credits and local line spacing (revised={revised}) OK")
 
 
 def credit_rule(root, name):
@@ -988,6 +1001,8 @@ if __name__ == "__main__":
         for size in (10, 11, 12):
             with tempfile.TemporaryDirectory() as tmp:
                 check_credits(Path(tmp), Path(path).resolve(), size)
+        with tempfile.TemporaryDirectory() as tmp:
+            check_credits(Path(tmp), Path(path).resolve(), 10, revised=True)
         for mode in ("long", "short", "wide", "end"):
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 0, abstract=mode, optical=10)

@@ -174,7 +174,7 @@ def generate_text(lmodern=False):
         "cmr12", "cmr9", "cmss8", "cmbx12", "cmr17",
         "cmti7", "cmti8", "cmti9", "cmti10", "cmti12",
         "cmtt8", "cmtt9", "cmtt10", "cmtt12",
-        "cmr5", "cmr6", "cmbx8", "cmbx9",
+        "cmr5", "cmr6", "cmbx8", "cmbx9", "cmbx7",
     ]
     if lmodern:
         names = ["ec-lm" + name[2:].replace("ti", "ri") for name in names]

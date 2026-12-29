@@ -106,7 +106,7 @@ pub(super) fn marker_width(face: usize, text: &str, lm: bool) -> Option<f32> {
 // slots so IPA, Beamer and symbol fonts never pick up a cmti metric.
 pub(super) fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {
     if p.article_ink {
-        let [five, six, bold] = p.article_designs;
+        let [five, six, bold, script] = p.article_designs;
         if Some(slot) == five {
             return Some(SMALL_ROMAN);
         }
@@ -116,6 +116,9 @@ pub(super) fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {
         if let Some(index @ 0..2) = bold.and_then(|first| slot.checked_sub(first)) {
             return Some(SMALL_BOLD + index);
         }
+        if Some(slot) == script {
+            return Some(SMALL_BOLD + 2);
+        }
     }
     if let Some(family) = p.composition.mono
         && let Some(index @ 0..4) = slot.checked_sub(family.0)
@@ -123,7 +126,7 @@ pub(super) fn metric_face(p: &Paragraph, slot: usize) -> Option<usize> {
         return Some(MONO + index);
     }
     let last = if p.article_ink { 6 } else { 16 };
-    if (2..=last).contains(&slot) || matches!(slot, 10 | 12 | 13 | 15) {
+    if (2..=last).contains(&slot) || matches!(slot, 8..=15) {
         return Some(slot);
     }
     let index = slot.checked_sub(p.composition.italic?)?;
@@ -139,11 +142,12 @@ pub(super) fn expandable(face: usize) -> bool {
 pub(super) fn protrusion(face: usize, text: &str, em_bp: f64) -> [i16; 3] {
     let index = if (em_bp - 10.95 * 72. / 72.27).abs() < 0.002 {
         match face {
-            2 => 30,
-            3 => 31,
-            5 => 32,
-            20 => 33,
-            24 => 34,
+            2 => 31,
+            3 => 32,
+            5 => 33,
+            20 => 34,
+            24 => 35,
+            10 => 36,
             _ => face,
         }
     } else {
@@ -441,17 +445,35 @@ fn ams_optical_metrics_follow_optional_slots() {
             tiny_roman: Some(31),
             footnote_roman: Some(32),
             small_bold: Some(52),
+            script_bold: Some(61),
             italic: Some(33),
             ..Default::default()
         },
         false,
     );
-    for (slot, face) in [(31, 26), (32, 27), (33, 17), (52, 28), (53, 29)] {
+    for (slot, face) in [
+        (31, 26),
+        (32, 27),
+        (33, 17),
+        (52, 28),
+        (53, 29),
+        (61, 30),
+        (14, 14),
+        (9, 9),
+        (8, 8),
+        (11, 11),
+    ] {
         assert_eq!(metric_face(&p, slot), Some(face));
         assert!(metric(false, face, b'A').is_some());
         assert!(metric(true, face, b'A').is_some());
     }
     assert_eq!(metric_face(&p, 54), None);
+    assert_ne!(metric(false, 30, b'A'), metric(false, 3, b'A'));
+    assert_ne!(
+        protrusion(30, "A", 7. * 72. / 72.27),
+        protrusion(2, "A", 10.95 * 72. / 72.27)
+    );
+    assert_ne!(metric(false, 14, b'W'), metric(false, 10, b'W'));
     assert!(code(26, "fi").is_some());
     assert_ne!(metric(false, 26, b'A'), metric(false, 6, b'A'));
 }

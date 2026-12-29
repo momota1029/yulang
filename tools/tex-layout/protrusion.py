@@ -16,15 +16,18 @@ from metrics import EC
 FACES = {
     2: (10, "m", "n"), 3: (10, "bx", "n"), 4: (8, "m", "n"),
     5: (10, "m", "sc"), 6: (7, "m", "n"),
+    8: (12, "m", "ss"), 9: (9, "m", "ss"), 10: (10, "m", "ss"),
+    11: (17.28, "m", "ss"), 14: (8, "m", "ss"),
     12: (12, "m", "n"), 13: (9, "m", "n"), 15: (12, "bx", "n"),
     **{i: (size, "m", "it") for i, size in enumerate((7, 8, 9, 10, 12), 17)},
     **{i: (size, "m", "tt") for i, size in enumerate((8, 9, 10, 12), 22)},
     26: (5, "m", "n"), 27: (6, "m", "n"),
-    28: (8, "bx", "n"), 29: (9, "bx", "n"),
+    28: (8, "bx", "n"), 29: (9, "bx", "n"), 30: (7, "bx", "n"),
     # These NFSS sizes share a design but not necessarily the same
     # integer protrusion codes. One unit can change the line fitness.
-    30: (10.95, "m", "n"), 31: (10.95, "bx", "n"),
-    32: (10.95, "m", "sc"), 33: (10.95, "m", "it"), 34: (10.95, "m", "tt"),
+    31: (10.95, "m", "n"), 32: (10.95, "bx", "n"),
+    33: (10.95, "m", "sc"), 34: (10.95, "m", "it"), 35: (10.95, "m", "tt"),
+    36: (10.95, "m", "ss"),
 }
 SLOTS = (*range(11, 16), *range(32, 127))
 PROBE = r"""\documentclass{amsart}
@@ -53,6 +56,8 @@ def measure():
         family = "lmr"
         if shape == "tt":
             family, shape = "lmtt", "n"
+        elif shape == "ss":
+            family, shape = "lmss", "n"
         source.append(rf"\measure{{{face}}}{{{family}}}{{{series}}}{{{shape}}}{{{size}}}")
     source.append(r"\immediate\closeout\metrics\end{document}")
     with tempfile.TemporaryDirectory() as folder:

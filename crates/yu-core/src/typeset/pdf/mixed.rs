@@ -252,7 +252,7 @@ pub struct Paragraph {
     article_control_space: Option<usize>,
     article_joins: Vec<Range<usize>>,
     // The optional families need not be installed in one fixed order.
-    article_designs: [Option<usize>; 3],
+    article_designs: [Option<usize>; 4],
     article_title: bool,
     // None for body and ordinary marked footnotes, true at the first credit.
     article_note: Option<bool>,
@@ -364,7 +364,12 @@ impl Paragraph {
     /// Select the metric tables only for the optional faces actually loaded.
     pub fn article_fonts(&mut self, fonts: SlideFonts, title: bool) {
         self.article_metrics(fonts.italic, title);
-        self.article_designs = [fonts.tiny_roman, fonts.footnote_roman, fonts.small_bold];
+        self.article_designs = [
+            fonts.tiny_roman,
+            fonts.footnote_roman,
+            fonts.small_bold,
+            fonts.script_bold,
+        ];
     }
 
     /// amsart prints \textit{Date}: followed by a control space.

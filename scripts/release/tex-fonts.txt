@@ -47,3 +47,4 @@ lmroman5-regular.otf
 lmroman6-regular.otf
 lmroman8-bold.otf
 lmroman9-bold.otf
+lmroman7-bold.otf

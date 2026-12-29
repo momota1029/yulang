@@ -229,6 +229,7 @@ impl<'a> Article<'a> {
 
     fn bold(&self, size: f32) -> usize {
         match (size / PT).round() as i32 {
+            7 => self.optical.script_bold.unwrap_or(3),
             n @ (8 | 9) => self.optical.small_bold.map_or(3, |i| i + (n - 8) as usize),
             12 if self.optical.extra => 15,
             _ => 3,
@@ -584,7 +585,10 @@ impl<'a> Article<'a> {
         }
         let fallback = if matches!(face, 2 | 10) { 0 } else { face };
         let mut roman = match self.role {
-            _ if face == 10 => 10,
+            _ if face == 10 => self
+                .optical
+                .sans(size.map_or(self.normal as f32, |s| s / PT))
+                .unwrap_or(10),
             _ if face == 2 || self.role == "subsubsection" => {
                 let pt = (size.map_or(self.normal as f32, |s| s / PT)).round() as i32;
                 self.optical.italic.map_or(2, |start| {
