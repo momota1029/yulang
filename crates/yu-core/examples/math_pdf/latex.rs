@@ -1011,13 +1011,31 @@ fn inline_run(
     if let Some(part) = manual::slide_citation(first, tail, index)? {
         return Ok(Some(part));
     }
-    let Some(name) = named_size(first, index) else {
-        return inline(first, index);
+    let name = named_size(first, index);
+    let n = if name.is_some() {
+        tail.iter()
+            .take_while(|s| named_size(s, index) == name)
+            .count()
+    } else {
+        // A text color can cover prose and several formulas. Each
+        // \textcolor also inserts whatsits into the horizontal list.
+        // Keep link captions, reference markers and boxes intact.
+        let same_ink = |s: &Span| {
+            matches!(s.kind, "text" | "inline")
+                && matches!(
+                    s.family,
+                    "" | "tex-italic" | "tex-strong" | "tex-emph" | "tex-sans"
+                )
+                && s.points.is_none()
+                && s.article_size.is_none()
+                && s.slide_style.is_none()
+                && s.article_ink == first.article_ink
+        };
+        if first.article_ink.is_none() || !same_ink(first) || !tail.first().is_some_and(same_ink) {
+            return inline(first, index);
+        }
+        tail.iter().take_while(|s| same_ink(s)).count()
     };
-    let n = tail
-        .iter()
-        .take_while(|s| named_size(s, index) == Some(name))
-        .count();
     let (rest, after) = tail.split_at(n);
     *tail = after;
     // The prefix and number of a page reference commonly share both
@@ -1037,11 +1055,14 @@ fn inline_run(
         } else {
             s
         };
-        text.push_str(&inline(part, index)?.ok_or("missing sized text")?);
+        text.push_str(&inline(part, index)?.ok_or("missing inline text")?);
     }
     if uniform {
         text = first.colored(text);
     }
+    let Some(name) = name else {
+        return Ok(Some(text));
+    };
     let gap = if text.starts_with(char::is_whitespace) {
         "{}"
     } else {
@@ -2568,17 +2589,26 @@ impl Paper {
                     class.preamble(ja, self.page.as_ref(), self.structure.document_equations),
             )
         };
-        // mathtools changes the vertical dimensions of plain LaTeX
-        // braces. Load it only for commands that depend on the package.
+        // Some symbols need mathtools even in an AMS paper that uses
+        // the original LaTeX braces. The package saves both definitions.
         if slides.is_none()
             && !self.structure.ams.as_ref().is_some_and(|a| a.mathtools)
-            && !out.contains(r"\newtagform")
-            && ![r"\coloneqq", r"\eqqcolon", r"\xmapsto"]
-                .iter()
-                .any(|cmd| document.contains(cmd) || self.front.contains(cmd))
             && let Some(i) = out.find(",mathtools,bm}")
         {
-            out.replace_range(i..i + ",mathtools".len(), "");
+            let uses = |cmd: &str| document.contains(cmd) || self.front.contains(cmd);
+            if !out.contains(r"\newtagform")
+                && ![r"\coloneqq", r"\eqqcolon", r"\xmapsto"]
+                    .into_iter()
+                    .any(uses)
+            {
+                out.replace_range(i..i + ",mathtools".len(), "");
+            } else if self.structure.ams.is_some()
+                && (uses(r"\underbrace{") || uses(r"\overbrace{"))
+            {
+                out.push_str(
+                    "\\let\\underbrace\\LaTeXunderbrace\n\\let\\overbrace\\LaTeXoverbrace\n",
+                );
+            }
         }
         if slides.is_none() && self.structure.ams.is_none() {
             if self.statements.needs_counter() {
@@ -2785,6 +2815,30 @@ mod tests {
     }
 
     #[test]
+    fn a_color_run_keeps_inline_math_and_stops_at_changes_in_ink_and_links() {
+        let out = export(concat!(
+            "amsart 0 \n\n|10 letter 0 document left\nparagraph 1 \n\n|\n",
+            "article-ink 0 \n\n|0 0 255\ntext 1 \n\n|For \n",
+            "article-ink 0 \n\n|0 0 255\ninline 1 \n\n|<mi>x</mi>\n",
+            "article-ink 0 \n\n|0 0 255\ntext 1 \n\n| take \n",
+            "article-ink 0 \n\n|0 0 255\ntext 1 web-url\nhttps://example.org\n|this\n",
+            "article-ink 0 \n\n|255 0 0\ntext 1 \n\n| one\n",
+            "text 1 \n\n|.\n"
+        ))
+        .unwrap();
+        assert!(
+            out.contains(r"\textcolor[RGB]{0,0,255}{For $ x $ take }"),
+            "{out}"
+        );
+        assert!(
+            out.contains(r"\textcolor[RGB]{0,0,255}{\href{https://example.org}{this}}"),
+            "{out}"
+        );
+        assert!(out.contains(r"\textcolor[RGB]{255,0,0}{ one}."), "{out}");
+        assert_eq!(out.matches(r"\textcolor").count(), 3);
+    }
+
+    #[test]
     fn footnote_structure_is_preserved_and_marks_are_numeric() {
         let first = "paragraph 1 \n\n|\ntext 1 \n\n|Text.\nfootnote-start 1 \n\n|";
         let end = "text 1 \n\n|Note & comment\nfootnote-end 1 \n\n|\ntext 1 \n\n|After.\n";
@@ -2861,6 +2915,37 @@ mod tests {
         );
         assert!(doc.contains("\\author{Alex\\\\\n  {}*Institute}"), "{doc}");
         assert!(doc.contains("First\\newline\nLast"), "{doc}");
+    }
+
+    #[test]
+    fn ams_definition_symbols_do_not_change_the_selected_braces() {
+        let body = concat!(
+            "paragraph 1 \n\n|\ninline 1 \n\n|<mi>p</mi><mo>≔</mo>",
+            "<munder accentunder='true'><mi>x</mi><mo class='brace' stretchy='true'>⏟</mo></munder>\n",
+        );
+        let print = |opt: &str, body: &str| {
+            export(&format!(
+                "amsart 0 \n\n|10 letter 0 document left 12 12 false false 2{opt}\n{body}"
+            ))
+            .unwrap()
+        };
+        for option in ["", " mathtools"] {
+            let doc = print(option, body);
+            assert!(doc.contains(r"\usepackage{amssymb,mathtools}"), "{doc}");
+            assert!(doc.contains(r"p \coloneqq \underbrace{x}"), "{doc}");
+            for cmd in ["underbrace", "overbrace"] {
+                assert_eq!(
+                    doc.contains(&format!(r"\let\{cmd}\LaTeX{cmd}")),
+                    option.is_empty(),
+                    "{doc}"
+                );
+            }
+        }
+        let simple = print("", &body.replace("<mo>≔</mo>", "<mo>=</mo>"));
+        assert!(
+            !simple.contains("mathtools") && !simple.contains("LaTeXunderbrace"),
+            "{simple}"
+        );
     }
 
     #[test]
