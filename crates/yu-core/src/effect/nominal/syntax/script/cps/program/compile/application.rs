@@ -263,7 +263,21 @@ impl Call {
                     if domain.record
                         && let Some(r) = product::argument_record(&n) =>
                 {
-                    c.record(&r, d)?
+                    let slot = c.top;
+                    let fields = c.record_fields(&r, d)?;
+                    if self.args.is_empty()
+                        && let Src::Function(id) = self.f
+                        && let Some(entry) = c.constructor_fields(id, &fields)
+                    {
+                        let values = fields
+                            .iter()
+                            .map(|(_, x)| *x)
+                            .collect::<SmallVec<[Src; 4]>>();
+                        self.f = c.call(dst, Src::Function(entry), &values);
+                        self.known = None;
+                        return Ok(());
+                    }
+                    c.build(slot, Product::Record(fields))
                 }
                 Some(n) => {
                     let slot = c.top;

@@ -41,6 +41,15 @@ impl Compiler<'_> {
 
     pub(super) fn record(&mut self, n: &Node, d: usize) -> Check<Src> {
         let dst = self.top;
+        let fields = self.record_fields(n, d)?;
+        Ok(self.build(dst, Product::Record(fields)))
+    }
+
+    pub(super) fn record_fields(
+        &mut self,
+        n: &Node,
+        d: usize,
+    ) -> Check<Vec<(Option<Arc<str>>, Src)>> {
         let mut fields = Vec::new();
         for stmt in acts::statements(n) {
             let (key, expr) = product::entry(&stmt)?;
@@ -54,7 +63,7 @@ impl Compiler<'_> {
             }
             fields.push((key.map(Arc::from), x));
         }
-        Ok(self.build(dst, Product::Record(fields)))
+        Ok(fields)
     }
 
     pub(super) fn project_all(
