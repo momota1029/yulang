@@ -2739,7 +2739,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         // Join complementary scripts only for a single child in an
         // unstyled row. Parentheses and multi-atom bases stay grouped.
         if f.tex and closing and (word == "/msub>" or word == "/msup>") and p.b.id > (-1) and p.c.id < 0 and prev.tag == "mrow" and prev.a.id < 0 and prev.mark == "" and i+1 < count and words[i+1] == "/mrow>" and builtin::length $parents > 0:
-            my outer_script = $parents[0].outer
+            my outer_script: frame = $parents[0].outer
             my opposite = (outer_script.tag == "msup" and p.tag == "msub") or (outer_script.tag == "msub" and p.tag == "msup")
             if opposite and outer_script.a.id < 0 and outer_script.level == prev.level and outer_script.tight == prev.tight:
                 my (script,rest) = pop_frame $parents
@@ -4559,7 +4559,7 @@ my write_outline(item: span, sections: list span, indexes: list int, gap: int, e
             if head.target.name == "" and not listed: next
         else if head.target.level > depth or (not english and head.kind == "section"): next
         my h = outline_entry head i
-        my p = item.font.paragraph
+        my p: para = item.font.paragraph
         my inset = if ams: 12 else: p.indent + (h.target.level-1)*item.font.size
         my row = if ams: para {align:"left",indent:inset,before:0}
             else if js: para {align:"left",indent:0,before:0}
@@ -5192,7 +5192,7 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
                 print_job::line: "|" + part.font.size.show
             my painted = slide_ink part.kind or (part.kind == "glue" and part.target.family == "rule")
             if not(metadata == "") and painted:
-                my c = part.font.ink
+                my c: rgb = part.font.ink
                 print_job::line: "slide-style " + part.font.size.show + " "
                 print_job::line ""
                 print_job::line: "|" + at c.red c.green c.blue
@@ -5224,7 +5224,7 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
             // explicit text and math colors. Slides use slide-style.
             my opening = ams and (part.kind == "theorem-start" or part.kind == "proof-start")
             if metadata == "" and (opening or styled_text or part.kind == "display" or ($js and part.kind == "step-heading")):
-                my ink = part.font.ink
+                my ink: rgb = part.font.ink
                 if not same_ink ink $inks[0]:
                     print_job::line "article-ink 0 "
                     print_job::line ""
@@ -5251,10 +5251,10 @@ my latex_rows(doc: rows, metadata: str, text_size:int, line:float, ams:bool) =
             // Its equation labels are carried by the display MathML.
             my (name,_) = if part.kind == "display": display_fields part else: (t.name,[])
             print_job::line: field name
-            my text = if skip: t.level.show else: (part.content.split "\r\n").join "\n"
+            my text: str = if skip: t.level.show else: (builtin::str_split part.content "\r\n").join "\n"
             // AMS uses TeX's plain relation everywhere, even in a map.
             // Explicit mapping signs already carry their own spacing.
-            my content = if ams and (part.kind == "inline" or part.kind == "display"):
+            my content: str = if ams and (part.kind == "inline" or part.kind == "display"):
                 (text.split "<mo>:</mo>").join "<mo form='infix'>:</mo>"
             else: text
             print_job::line: "|" + (content.split "\n").join "\n|"
@@ -5354,7 +5354,7 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         if beamer: print_job::line "beamer-169"
         if not web and builtin::length data == 0: builtin::abort "expected math_pdf --html or --flow"
     // The header precedes manuscript effects in both output formats.
-    my raw = with_style((paper {site:"",}).render manuscript, base)
+    my raw: rows = with_style((paper {site:"",}).render manuscript, base)
     my ams_base = if kind == "english-article": base.size else: 0
     // References, headings and paragraph lookahead revisit the same
     // spans. Materialize their columns once after the last transformation.
@@ -5379,7 +5379,8 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
                 my entries = ams.split " "
                 for i in 0..<(builtin::length entries):
                     if not (entries[i] == "mathtools"): print_job::line: "article-part " + entries[i]
-            if not (base.paragraph.indent == 12): print_job::line: "layout ams-indent " + base.paragraph.indent.show
+            my indent: int = base.paragraph.indent
+            if not (indent == 12): print_job::line: "layout ams-indent " + indent.show
             if left: print_job::line "article-part left-tags"
         // A plain English grid article also uses the word dictionary.
         // Keep the AMS-only title, numbering and margin commands above.
