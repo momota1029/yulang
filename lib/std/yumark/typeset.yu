@@ -1187,14 +1187,19 @@ my tex_assembly(f: metrics, size, symbol, need, axis, design: int) =
     place_fence b width total axis
 my fence_box(f: metrics, size, symbol, need, axis, fixed) =
     my em = extension_em f size
-    if f.tex and need > scaled size 1001:
-        my tall = need > scaled em 3001
-        my bars = symbol == "|" or symbol == "‖"
-        if bars or (tall and symbol == any ["(",")","[","]","{","}","⌊","⌋","⌈","⌉"]):
-            tex_assembly f em symbol need axis (extension_index f size)
-        else if not tall or symbol == any ["⟨","⟩","/"]:
-            tex_fence f em symbol need axis (extension_index f size)
-        else: ordinary_fence f size symbol need axis fixed
+    // A tall CMEX fence can have an assembly, a finite series
+    // (angles and slash), or only the ordinary glyph construction.
+    my large = f.tex and need > scaled size 1001
+    my tall = large and need > scaled em 3001
+    my assembly = if not large: false
+        else if symbol == "|" or symbol == "‖": true
+        else if not tall: false
+        else if symbol == "(" or symbol == ")" or symbol == "[" or symbol == "]": true
+        else if symbol == "{" or symbol == "}": true
+        else: symbol == "⌊" or symbol == "⌋" or symbol == "⌈" or symbol == "⌉"
+    if assembly: tex_assembly f em symbol need axis (extension_index f size)
+    else if large and (not tall or symbol == "⟨" or symbol == "⟩" or symbol == "/"):
+        tex_fence f em symbol need axis (extension_index f size)
     else: ordinary_fence f size symbol need axis fixed
 my ordinary_fence(f: metrics, size, symbol, need, axis, fixed) =
     my slot = find_slot symbol
@@ -1202,10 +1207,13 @@ my ordinary_fence(f: metrics, size, symbol, need, axis, fixed) =
     my finite = if fixed: false else:
         my r = construction f slot
         r > 0 and data[f.offset+r+1] == data[f.offset+r+2]
-    my b = if f.tex and size < 1000 and not (height f size slot < need):
-            my small = stack_info(f)+6+2*slot+(if size < 600: 1 else: 0)
-            glyph f size data[f.offset+small]
-        else if finite: glyph f size: variant f size slot need
+    my small = f.tex and size < 1000 and not (height f size slot < need)
+    my b = if small or finite:
+            my chosen = if small:
+                my entry = stack_info(f)+6+2*slot+(if size < 600: 1 else: 0)
+                data[f.offset+entry]
+            else: variant f size slot need
+            glyph f size chosen
         else: stretch f size slot need
     recenter axis b
 my enclose(f: metrics, size, l, a: box, r, binomial, level, plain) =
