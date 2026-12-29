@@ -359,7 +359,11 @@ impl Scope<'_> {
         }
         let Some(row) = annotation(&result) else {
             if !provided {
-                g.pure_rows.push(latent);
+                if self.checking {
+                    g.check_stored_row(latent, Arc::from([]), false);
+                } else {
+                    g.pure_rows.push(latent);
+                }
             }
             return Some(fun);
         };
@@ -408,6 +412,8 @@ impl Scope<'_> {
             for source in tail.into_iter().chain(local) {
                 g.include(source, latent);
             }
+        } else if self.checking && local.is_none() && tail.is_none() {
+            g.check_stored_row(latent, keys.into(), false);
         } else if self.checking {
             // The caller can choose the empty row. Concrete operations
             // must fit the owner's part even when a local tail is present.

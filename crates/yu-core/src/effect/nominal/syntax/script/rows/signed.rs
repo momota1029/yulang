@@ -180,10 +180,16 @@ impl Scheme {
             steps.push(now);
             ty = result;
         }
-        for atoms in &self.pure_rows {
+        for check in &self.pure_rows {
             let mut actual = Row::new();
-            extend(atoms, &actions, &mut actual)?;
-            if !actual.is_empty() {
+            extend(&check.actual, &actions, &mut actual)?;
+            if actual.iter().any(|m| {
+                !m.weight.is_empty()
+                    || !check
+                        .stored
+                        .as_ref()
+                        .is_some_and(|keys| keys.contains(&(m.parent, m.op)))
+            }) {
                 return None;
             }
         }

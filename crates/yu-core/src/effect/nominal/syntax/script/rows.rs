@@ -254,7 +254,7 @@ pub struct Scheme {
     pub(super) error_lifts: Box<[(usize, usize)]>,
     // A quantified variable of the written signature crosses an operation.
     pub(super) live_variables: bool,
-    pure_rows: Vec<Vec<Atom>>,
+    pure_rows: Vec<CheckedRow>,
     #[cfg(test)]
     collector_report: Option<Box<str>>,
     #[cfg(test)]
@@ -693,6 +693,14 @@ enum Atom {
 
 type Key = (u64, u64);
 
+// A fixed callback annotation constrains the operations supplied by
+// the caller. It does not handle any of them in the constructor.
+#[derive(Debug)]
+struct CheckedRow {
+    actual: Vec<Atom>,
+    stored: Option<Arc<[Key]>>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Last {
     Junction,
@@ -1064,10 +1072,14 @@ impl Scheme {
         if let Some(captures) = &self.captures {
             captures.open(g, &mut instance);
         }
-        for atoms in &self.pure_rows {
+        for check in &self.pure_rows {
             let row = g.row();
-            instance.open_row(g, atoms, (row, row), &[], &[]);
-            g.pure_rows.push(row);
+            instance.open_row(g, &check.actual, (row, row), &[], &[]);
+            if let Some(keys) = &check.stored {
+                g.check_stored_row(row, keys.clone(), true);
+            } else {
+                g.pure_rows.push(row);
+            }
         }
         for order in &self.orders {
             let [left, right] = &order.inputs;

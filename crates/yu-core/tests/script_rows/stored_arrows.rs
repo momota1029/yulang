@@ -154,6 +154,35 @@ catch trial (): ask::get(), k -> k 4.0"#;
 }
 
 #[test]
+fn a_fixed_callback_bound_survives_more_than_one_constructor_wrapper() {
+    let src = r"act ask:
+    our get: () -> int
+act other:
+    our get: () -> int
+struct Reader {read:int -> int -> [ask] int}
+my store f=Reader {read:f}
+my wrap f=store f
+my fetch (r:Reader)=r.read 1 2
+my observe i j=i+j+ask::get()
+my trial ()=fetch (wrap observe)
+catch trial (): ask::get(), k -> k 4";
+    for call in ["fetch (wrap observe)", "(wrap observe).read 1 2"] {
+        let program = src.replace("fetch (wrap observe)", call);
+        assert_eq!(compile(&program).run(&mut Vec::new(), 128).unwrap(), ["7"]);
+    }
+    let lib = Prelude::standard().unwrap();
+    let unused = src.split("my trial").next().unwrap().to_owned() + "my unused ()=wrap observe\n42";
+    for bad in [
+        unused.replace("i+j+ask::get()", "i+j+other::get()"),
+        unused.replace("int -> [ask] int", "[ask] int -> int"),
+        unused.replace("[ask] int", "int"),
+    ] {
+        let issue = lib.compile_script(bad.as_str().into()).err().unwrap();
+        assert_eq!(issue.cause, Cause::InconsistentTypes, "{bad}");
+    }
+}
+
+#[test]
 fn a_curried_callback_contributes_only_when_applied_by_the_reader() {
     let lib = Prelude::standard().unwrap();
     for (function, reads) in [

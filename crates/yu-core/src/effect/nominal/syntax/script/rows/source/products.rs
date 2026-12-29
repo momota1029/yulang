@@ -352,13 +352,8 @@ fn closed_arrow(g: &mut Graph, input: Id, output: Id, ops: &[Operation], provide
         }
     } else {
         g.callable(field);
-        let rest = g.row();
-        g.residual(
-            latent,
-            ops.iter().map(|op| (op.parent, op.op)).collect(),
-            rest,
-        );
-        g.pure_rows.push(rest);
+        let keys = ops.iter().map(|op| (op.parent, op.op)).collect();
+        g.check_stored_row(latent, keys, false);
     }
     field
 }
