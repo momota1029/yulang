@@ -1,0 +1,9 @@
+version	task	instructions
+before	state-4096	11307604
+before	read-4096	8485595
+before	swap-4096	11454482
+before	stack-4096	12712265
+after	state-4096	9353817
+after	read-4096	6707985
+after	swap-4096	9280045
+after	stack-4096	7797618
