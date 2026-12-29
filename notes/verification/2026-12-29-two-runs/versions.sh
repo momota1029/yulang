@@ -3,5 +3,5 @@ set -euo pipefail
 v=notes/verification
 w=$(bash "$v/2026-12-29-descending-order/versions.sh" "${1:?new directory}")
 cp -a "$w/down" "$w/tworuns"
-git diff --binary bcaa754c4c^ bcaa754c4c -- lib/std/stats/order.yu | git -C "$w/tworuns" apply --no-index
+git diff --binary 8e49ae8d22^ 8e49ae8d22 -- lib/std/stats/order.yu | git -C "$w/tworuns" apply --no-index
 printf '%s\n' "$w"
