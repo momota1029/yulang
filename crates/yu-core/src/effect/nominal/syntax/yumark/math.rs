@@ -442,10 +442,25 @@ impl Output {
         self.row_with_alignment(n, xs, false)
     }
 
-    fn row_with_alignment(&mut self, n: &Node, mut xs: &[Item], mut auto: bool) -> Check<()> {
+    fn row_with_alignment(&mut self, n: &Node, xs: &[Item], auto: bool) -> Check<()> {
+        self.math_row(n, xs, auto, false)
+    }
+
+    fn math_row(&mut self, n: &Node, mut xs: &[Item], mut auto: bool, paired: bool) -> Check<()> {
         self.push("<mrow>");
+        let items = xs;
         while !xs.is_empty() {
-            let left = Factor::read(n, &mut xs)?;
+            let offset = items.len() - xs.len();
+            let mut left = Factor::read(n, &mut xs)?;
+            // In || dot ||_p both literal bars are ordinary operands.
+            // Keep the closing one as the nucleus of its own script.
+            // In lr(|| dot ||) the author explicitly asked for fences.
+            if !paired
+                && let Primary::Symbol(mark @ ("|" | "||" | "‖")) = left.base
+                && placeholder_bar(items, offset, mark)
+            {
+                left.base = Primary::OrdinaryBar(if mark == "|" { "|" } else { "‖" });
+            }
             if symbol_at(xs) == "/" {
                 xs = &xs[1..];
                 let right = Factor::read(n, &mut xs)?;
@@ -583,6 +598,11 @@ impl Output {
         match x {
             Primary::Embed(e) => self.0.push(Part::Embed(one(e, K::OperatorChain)?)),
             Primary::Symbol(s) => self.atom(n, s)?,
+            Primary::OrdinaryBar(s) => {
+                self.push("<mo fence='false'>");
+                self.push(s);
+                self.push("</mo>");
+            }
             Primary::Group(op, g) => {
                 let inner = items(g);
                 match op {
@@ -731,7 +751,7 @@ impl Output {
                     | "subarray" => self.grouped_rows(g, &inner, op)?,
                     "matrix" => self.table(g, &inner, ";", ",", None)?,
                     "array" => self.array(g, &inner)?,
-                    "lr" => self.row(g, &inner)?,
+                    "lr" => self.math_row(g, &inner, false, true)?,
                     "fixed" => self.fixed(g, &inner)?,
                     "big" | "Big" | "bigg" | "Bigg" => {
                         let [T(t)] = inner.as_slice() else {
@@ -848,8 +868,17 @@ impl Output {
 #[derive(Clone, Copy)]
 enum Primary<'a> {
     Symbol(&'a str),
+    OrdinaryBar(&'static str),
     Embed(&'a Node),
     Group(&'a str, &'a Node),
+}
+
+fn placeholder_bar(items: &[Item], at: usize, bar: &str) -> bool {
+    let pair = |i| {
+        matches!(items.get(i..i + 3), Some([l, op, r])
+            if symbol(l) == bar && symbol(r) == bar && matches!(symbol(op), "dot" | "⋅"))
+    };
+    pair(at) || at >= 2 && pair(at - 2)
 }
 
 fn symbol_at(xs: &[Item]) -> &str {

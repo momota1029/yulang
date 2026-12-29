@@ -657,6 +657,22 @@ impl Scene {
                 callouts.record(paragraphs.len(), spec).map_err(fail)?;
             } else if let Some(spec) = line.strip_prefix("layout multicol ") {
                 multicol.record(paragraphs.len(), spec).map_err(fail)?;
+            } else if line == "layout ams-heading-item" {
+                let index = paragraphs
+                    .len()
+                    .checked_sub(1)
+                    .filter(|_| open)
+                    .ok_or_else(|| fail("AMS heading marker outside list item"))?;
+                let class = article
+                    .as_ref()
+                    .ok_or_else(|| fail("AMS heading marker outside article"))?;
+                let p = &mut paragraphs[index];
+                layout
+                    .article_heading_item(index, p, |p, label, italic| {
+                        class.item_label(p, label, italic);
+                    })
+                    .map_err(fail)?;
+                class.label_sep(p);
             } else if matches!(line, "layout proof-item" | "layout heading-item") {
                 let index = paragraphs
                     .len()

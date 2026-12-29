@@ -100,6 +100,7 @@ fn validate(n: Element<'_>) -> Result<(), String> {
             ("mpadded", "data-yu", _) => (),
             ("mover", "data-yu", _) if !n.has_attribute("accent") => (),
             ("menclose", "notation", "updiagonalstrike" | "box") => (),
+            ("mo", "fence", "false") if matches!(n.text(), Some("|" | "‖")) => (),
             ("mo", "form", "prefix")
             | (
                 "mtext",

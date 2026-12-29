@@ -85,7 +85,7 @@ our list_group(label: str, start: int, margin: float, spacing: float, compact: b
         builtin::abort "invalid list settings"
     if around < (-1.0) or around > 50.0: builtin::abort "invalid list spacing"
     my body = fragment d
-    my edge name = span {font:standard,kind:"statement-end",content:"",target:cite "list" name}
+    my edge name = span {font:current(),kind:"statement-end",content:"",target:cite "list" name}
     my options = label+" "+start.show+" "+margin.show+" "+spacing.show+" "+compact.show+" "+around.show
     my $parts = [edge options]
     my $n = start
@@ -287,6 +287,31 @@ my has_title parts =
             &found = p.target.family == "heading-option" and p.target.name == "title"
             &open = false
     $found
+// amsthm defers the head until the first item when a statement opens
+// with a list. Move only the two list controls. Keep the note, links,
+// and editor source boundaries in the order in which they were written.
+my article_statement(p: span, parts: list span) =
+    my $stopped = false
+    my $group = -1
+    my $marker = -1
+    if print_flow and current().english:
+        for i in 0..<(builtin::length parts):
+            my part = parts[i]
+            if not $stopped:
+                if part.target.family == "heading-option" and part.target.name == "stop": &stopped = true
+            else if part.kind == "enter" or part.kind == "leave": next
+            else if part.target.family == "list" and $group < 0: &group = i
+            else:
+                if $group > 0 and part.kind == "list-start" and part.target.family == "sequence" and not (part.target.name == "description"): &marker = i
+                last
+    if $marker < 0: rows {items:[p]+parts,}
+    else:
+        my cue = span {font:standard,kind:"statement-end",content:"",target:cite "layout" "ams-heading-item"}
+        my $items = [parts[$group],parts[$marker]]
+        for i in 0..<(builtin::length parts):
+            if i == $marker: &items = $items + [cue]
+            else if not (i == $group): &items = $items + [parts[i]]
+        rows {items:$items,}
 pub newtheorem {style = "plain", alias = ""} caption series within {ref = "",title = ""} (d: _ -> [typography] rows) =
     my prefix = if within == "section": "texsec-" else if within == "chapter": "texchap-" else if within == "unnumbered": "texstar-" else if within == "Alph": "texalpha-" else: "texdoc-"
     my name = if within == "unnumbered": caption else: caption+" "
@@ -304,6 +329,6 @@ pub newtheorem {style = "plain", alias = ""} caption series within {ref = "",tit
     else: case body.items:
         [p,..rest] ->
             my after = if has_title rest: rest else: suffix + rest
-            if p.kind == "paragraph": rows {items:[p,head]+after+[end],}
-            else: rows {items:[intro,head]+suffix+body.items+[end],}
+            if p.kind == "paragraph": article_statement p ([head]+after+[end])
+            else: article_statement intro ([head]+suffix+body.items+[end])
         _ -> rows {items:[intro,head]+suffix+[end],}

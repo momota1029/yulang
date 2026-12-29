@@ -39,8 +39,16 @@ fn normal_delimiters_differ_from_left_right_only_for_tall_content() {
         (r"f(x)", "f(x)"),
         (r"f(\frac{1}{x})", "f fixed((frac(1,x)))"),
         (r"f\left(\frac{1}{x}\right)", "f(frac(1,x))"),
+        (r"(\int x)^2", "fixed((integral x))^2"),
+        (r"\left(\int x\right)^2", "(integral x)^2"),
+        (r"\int(f(x))", "integral (f(x))"),
         (r"[\sqrt{x},y)", "fixed([sqrt(x),y))"),
         (r"\|\frac12\|", "fixed(|| frac(1,2) ||)"),
+        (r"\|\cdot\|_p", "|| ⋅ ||_p"),
+        (r"N=\Vert\cdot\Vert", "N=‖⋅‖"),
+        (r"|\cdot|", "|⋅|"),
+        (r"\lVert\cdot\rVert_p", "lr(|| ⋅ ||)_p"),
+        (r"\lvert\cdot\rvert", "abs(⋅)"),
         (r"\lvert\frac12\rvert", "fixed(| frac(1,2) |)"),
     ] {
         assert_eq!(simple(tex).unwrap(), yu, "{tex}");

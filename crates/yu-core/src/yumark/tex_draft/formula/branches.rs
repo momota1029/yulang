@@ -108,7 +108,7 @@ pub(in super::super) fn translate(
     let mut p = Formula {
         s,
         at: 0,
-        scripted_limits: 0,
+        tall_operators: 0,
         parameter: false,
         labels,
         lookup,

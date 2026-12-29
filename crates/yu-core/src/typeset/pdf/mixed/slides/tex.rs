@@ -86,6 +86,18 @@ fn sans_design(pt: f32) -> usize {
 const SANS: [usize; 5] = [14, 9, 10, 8, 11];
 
 impl SlideFonts {
+    /// The article text and its list markers share the same design sizes.
+    pub fn italic_face(self, points: f32) -> Option<usize> {
+        let design = match points.round() as i32 {
+            ..=7 => 0,
+            8 => 1,
+            9 => 2,
+            10 | 11 => 3,
+            _ => 4,
+        };
+        Some(self.italic? + design)
+    }
+
     /// Use the same optical design as upright Beamer body text.
     pub fn sans(self, points: f32) -> Option<usize> {
         self.extra.then(|| SANS[sans_design(points)])

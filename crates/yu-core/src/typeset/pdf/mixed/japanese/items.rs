@@ -225,11 +225,14 @@ pub(super) fn article(
             return;
         };
         let level = usize::from(seq.depth);
+        let headed = p.composition.inline_label_end > 0;
         if seq.first {
             let italic = p
                 .runs
                 .iter()
-                .find(|r| matches!(r.content, Content::Text))
+                .find(|r| {
+                    r.start >= p.composition.inline_label_end && matches!(r.content, Content::Text)
+                })
                 .is_some_and(|r| fonts.italic.is_some_and(|s| (s..s + 5).contains(&r.face)));
             let em = size
                 * match (italic, design) {
@@ -267,11 +270,16 @@ pub(super) fn article(
         let Level { em, left, top } = levels[level];
         p.composition.side = Some(left);
         p.composition.left_only = true;
-        if p.item.is_some() {
+        if headed {
+            p.composition.hanging = true;
+        }
+        if p.item.is_some() || headed {
             p.block.indent = 0;
             p.block.align = Alignment::Justify;
         }
-        let before = if seq.first {
+        let before = if headed {
+            (0, 0)
+        } else if seq.first {
             top
         } else if p.item.is_some() {
             ((seq.group.spacing.max(0.) * em * 1000.).round() as u64, 0)
@@ -289,7 +297,11 @@ pub(super) fn article(
             }
         }
         p.article_list = Some(Box::new(list::Article {
-            face,
+            face: if p.composition.italic_label {
+                fonts.italic_face(size / PT).unwrap_or(face)
+            } else {
+                face
+            },
             size,
             left,
             before,

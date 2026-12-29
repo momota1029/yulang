@@ -1016,6 +1016,10 @@ my fence_need(f: metrics, axis, a: box) =
     my proportional = std::int::div(901*radius, 500)
     my shortfall = if f.tex: physical f 5000 else: std::int::div(5000, maximum 1 f.pt)
     maximum(proportional, 2*radius - shortfall)
+my place_fence(b: box, width, total, axis) =
+    my x = std::int::div(width-b.width, 2)
+    my id = if x == 0: b.id else: drawing::store: "shift " + at b.id x 0
+    box {id:id,width:width,up:half(total)+axis,down:half(total)-axis,slot:(-1)}
 // CMEX offers discrete 1.2, 1.8, 2.4 and 3 em fences. OpenType
 // includes intermediate optical sizes and narrower vertical bars.
 // Keep the TeX advance even when a nearby outline is selected.
@@ -1025,7 +1029,6 @@ my tex_fence(f: metrics, size, symbol, need, axis, design: int) =
     my (square,_,_) = builtin::str_partition "[]" symbol
     my (curly,_,_) = builtin::str_partition "{}" symbol
     my (angle,_,_) = builtin::str_partition "⟨⟩" symbol
-    my bars = symbol == "|" or symbol == "‖"
     // Rows are the CMEX7..10 designs, columns are the four variants.
     my widths = if round: [[539,693,847,908],[487,635,782,841],[471,614,757,814],[458,597,736,792]]
         else if square: [[493,555,616,678],[443,502,561,620],[428,485,542,600],[417,472,528,583]]
@@ -1033,21 +1036,40 @@ my tex_fence(f: metrics, size, symbol, need, axis, design: int) =
         else if angle: [[555,708,862,924],[502,649,797,856],[485,628,771,828],[472,611,750,806]]
         else if symbol == "/": [[640,898,1156,1415],[614,862,1110,1358],[594,834,1073,1313],[578,811,1044,1278]]
         else: [[555,616,678,739],[502,561,620,679],[485,542,600,657],[472,528,583,639]]
-    my width = scaled size: if bars:
-        my advances = if symbol == "|": [401,354,343,333] else: [647,590,571,556]
-        advances[design]
-    else: widths[design][unit]
+    my width = scaled size widths[design][unit]
     my total = scaled size (1200+600*unit)
-    my want = if bars: scaled size (1100+560*unit) else if symbol == "/": scaled size (1100+540*unit) else: total - scaled size 12
+    my want = if symbol == "/": scaled size (1100+540*unit) else: total - scaled size 12
     my slot = find_slot symbol
     my b = recenter(axis, glyph f size: variant f size slot want)
-    my x = std::int::div(width-b.width, 2)
-    my id = if x == 0: b.id else: drawing::store: "shift " + at b.id x 0
-    box {id:id,width:width,up:half(total)+axis,down:half(total)-axis,slot:(-1)}
+    place_fence b width total axis
+// CMEX builds a pair of ends (and a middle for braces) with a fixed
+// 0.6em step. Rounding the body up to that step matters to the distance
+// to the next baseline. Floors/ceilings have one end, bars only a stem.
+my tex_assembly(f: metrics, size, symbol, need, axis, design: int) =
+    my round = symbol == "(" or symbol == ")"
+    my brace = symbol == "{" or symbol == "}"
+    my square = symbol == "[" or symbol == "]"
+    my bar = symbol == "|" or symbol == "‖"
+    my base = if bar: 0 else if round or brace or square: 3600 else: 1800
+    my steps = std::int::div(1000 * maximum(1,need-1) + size*600-1, size*600)
+    my total = scaled size (maximum base (600*steps))
+    my advances = if round: [1001,930,899,875] else if brace: [1016,944,914,889]
+        else if symbol == "|": [401,354,343,333] else if symbol == "‖": [647,590,571,556]
+        else: [770,708,685,667]
+    my width = scaled size advances[design]
+    my slot = find_slot symbol
+    my b = recenter(axis, stretch(f,size,slot,total-scaled(size,12)))
+    place_fence b width total axis
 my fence_box(f: metrics, size, symbol, need, axis, fixed) =
     my em = extension_em f size
-    if f.tex and need > scaled size 1001 and not (need > scaled em 3001):
-        tex_fence f em symbol need axis (extension_index f size)
+    if f.tex and need > scaled size 1001:
+        my tall = need > scaled em 3001
+        my bars = symbol == "|" or symbol == "‖"
+        if bars or (tall and symbol == any ["(",")","[","]","{","}","⌊","⌋","⌈","⌉"]):
+            tex_assembly f em symbol need axis (extension_index f size)
+        else if not tall or symbol == any ["⟨","⟩","/"]:
+            tex_fence f em symbol need axis (extension_index f size)
+        else: ordinary_fence f size symbol need axis fixed
     else: ordinary_fence f size symbol need axis fixed
 my ordinary_fence(f: metrics, size, symbol, need, axis, fixed) =
     my slot = find_slot symbol
@@ -1095,6 +1117,21 @@ my array_gap(f: metrics, n: int, unit: int) =
         if n < 0: 0-length else: length
     else if unit == 2 and n > (-10001) and n < 10001: n
     else: builtin::abort "invalid array gap"
+// amsart defines the array strut with the current size's baseline.
+// At 11pt the font is actually 10.95pt and the baseline is 13pt.
+my array_pitch(f: metrics) =
+    if f.inline_js: 1600
+    else if f.tex and is_ams f.alphabet:
+        my pt = f.pt
+        if pt < 7500: physical f (pt + 1000)
+        else if pt < 10500: physical f (pt + 2000)
+        else if pt < 11500: physical f 13000
+        else if pt < 13200: physical f 14000
+        else if pt < 15800: physical f 17000
+        else if pt < 19000: physical f 20000
+        else if pt < 23000: physical f 24000
+        else: physical f 30000
+    else: 1200
 my array_box(f: metrics, cells: list int, base: int, cols: int, rows: int, mark: str) =
     my spec = std::text::str::index_range_raw mark 1 mark.len
     my (found,columns,boundaries) = builtin::str_partition spec " "
@@ -1138,7 +1175,7 @@ my array_box(f: metrics, cells: list int, base: int, cols: int, rows: int, mark:
     my width = $x
     my $id = -1
     my $y = 0
-    my pitch = if f.inline_js: 1600 else: 1200
+    my pitch = array_pitch f
     for i in 0..<(rows+1):
         my top = $y
         my rule = settings[3*i+2]
@@ -1186,9 +1223,9 @@ my matrix(f: metrics, level, cells: list int, cols, rows, kind: str) = {
     if compact and not (cols == 1): builtin::abort "expected one subarray column"
     my base = builtin::length cells - 4*cols*rows
     if array_table kind: array_box f cells base cols rows kind
-    else: matrix_rows f size cells base cols rows compact flush_left aligned
+    else: matrix_rows f size cells base cols rows compact flush_left aligned (kind == "gathered")
 }
-my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flush_left, aligned) = {
+my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flush_left, aligned, gathered) = {
     my $widths = []
     for j in 0..<cols:
         my $width = 0
@@ -1201,10 +1238,15 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
     // amsmath's aligned uses a strut lowered by half the line-skip
     // limit. Its baseline distance includes jot even for tall rows.
     my js_align = aligned and f.tex and f.alphabet == ""
-    my pitch = if f.inline_js: 1600 else: 1200
+    my ams_align = (aligned or gathered) and f.tex and is_ams f.alphabet
+    my pitch = array_pitch f
+    // Matrix columns meet at two \arraycolsep spaces. Cases substitutes
+    // \quad and aligned has no gap at its alignment tab.
+    my column_gap = if aligned: 0 else if not f.tex: scaled size 800
+        else if flush_left: size else: physical f 10000
     my strut = if flush_left: scaled pitch 1200 else: pitch
-    my h = scaled strut 700 - (if js_align: 150 else: 0)
-    my d = scaled strut 300 + (if js_align: 50 else: 0)
+    my h = scaled strut 700 - (if js_align: 150 else if ams_align: physical f 1500 else: 0)
+    my d = scaled strut 300 + (if js_align: 50 else if ams_align: physical f 500 else: 0)
     for i in 0..<rows:
         my $line = empty
         my $x = 0
@@ -1224,7 +1266,7 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
             my up = maximum prior.up cells[k+2]
             my down = maximum prior.down cells[k+3]
             &line = box {id:id,width:w,up:up,down:down,slot:(-1)}
-            &x = if aligned: w else: w + scaled size (if f.tex: 1000 else: 800)
+            &x = w + column_gap
         // amsmath's matrix uses an array strut. The cases environment
         // stretches it by 1.2 and leaves its columns flush left.
         my raw = $line
@@ -1244,6 +1286,12 @@ my matrix_rows(f: metrics, size, cells: list int, base, cols, rows, compact, flu
             else: (metric(f,script,top) + metric(f,script,top+1),metric(f,script,top+2))
             maximum pitch: above.down + gap + row.up
         else if js_align: maximum (scaled size (pitch+300)) (above.down + scaled size 400 + row.up)
+        else if ams_align:
+            // \openup\jot raises both the normal baseline distance and
+            // the minimum clearance. amsart sets \jot to 1/4 baseline.
+            my occupied = above.down + row.up
+            my normal = scaled size pitch
+            scaled normal 250 + (if occupied > normal: occupied + physical f 1000 else: normal)
         else if aligned: above.down + physical(f,3000) + row.up
         else: above.down + (if f.tex: 0 else: scaled size 400) + row.up
         &out = if i == 0: row else:
@@ -1599,7 +1647,12 @@ my reduce_cell(f: metrics, parent: frame, p: frame, cells: list int, tall) = {
             my size = em_at f p.level
             my axis = metric f size 0
             my left = fence_box(f, size, "{", fence_need(f, axis, body), axis, false)
-            push(f, start parent.tag parent.level parent.tight, beside left 0 body, "ord")
+            // The right edge of a cases array is a null delimiter.
+            my b = beside left 0 body
+            my full = if f.tex:
+                box {id:b.id,width:b.width + physical f 1200,up:b.up,down:b.down,slot:(-1)}
+            else: b
+            push(f, start parent.tag parent.level parent.tight, full, "ord")
         else if (p.mark == "aligned" or p.mark == "cases") and parent.tag == "mrow" and parent.a.id < 0 and parent.mark == "":
             push f parent body "table"
         else: push f parent body "ord"
@@ -1840,6 +1893,7 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
             "munder accentunder='false'" -> "munder"
             "mo form='prefix' movablelimits='true'" -> "mo"
             "mo form='prefix' movablelimits='false'" -> "mo"
+            "mo fence='false'" -> "mo"
             "mover accent='true'" -> "mover"
             "munder accentunder='true'" -> "munder"
             _ -> extra_tag raw
@@ -1863,6 +1917,10 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
         my fixed = delimiter_size raw
         my q = if raw == "mo stretchy='false'":
             frame {tag:"mo",level:level,tight:cramped p,a:empty,b:empty,c:empty,atom:"plain-fence",mark:text,cols:0,rows:0}
+        else if raw == "mo fence='false'":
+            if not (text == "|" or text == "‖"): builtin::abort "expected a vertical bar"
+            my b = token f level "mo" text
+            frame {tag:"mo",level:level,tight:cramped p,a:b,b:empty,c:empty,atom:"ord",mark:"",cols:0,rows:0}
         else if fixed > 0:
             my size = em_at f level
             my b = fence_box f size text (scaled size (fixed-10)) (metric f size 0) true
@@ -1896,6 +1954,13 @@ my open_element(f: metrics, p: frame, word: str, heavy) = case word.split ">":
                 _ -> builtin::abort "invalid column span"
         else if raw == "mtable columnalign='right left'":
             frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"aligned",cols:0,rows:0}
+        else if raw == "mtable columnalign='center'" and f.tex and is_ams f.alphabet:
+            frame {tag:tag,level:0,tight:false,a:empty,b:empty,c:empty,atom:"",mark:"gathered",cols:0,rows:0}
+        // amsmath's matrix and cases are arrays. Their cells start in
+        // text style, even in a display. An explicit style still wins.
+        else if f.tex and (raw == "mtable" or raw == "mtable columnalign='left'"):
+            my kind = if raw == "mtable": "" else: "cases"
+            frame {tag:tag,level:1,tight:false,a:empty,b:empty,c:empty,atom:"",mark:kind,cols:0,rows:0}
         else if raw == "mtable columnalign='left'":
             frame {tag:tag,level:q.level,tight:q.tight,a:empty,b:empty,c:empty,atom:"",mark:"cases",cols:0,rows:0}
         else if tag == "mtable" and raw.len > 18 and (std::text::str::index_range_raw raw 0 18) == "mtable data-array=":
@@ -2084,6 +2149,7 @@ my set_delimiter(word: str) =
 // prevent a break after the minus sign. Check the entire group before
 // exposing a cut. Scripts stay in their own frames, and tall material
 // or an explicitly sized delimiter still needs the original enclosure.
+my prefix_name(word: str) = word.starts_with "mo form='prefix' movablelimits='false'>"
 my flexible_set(words: list str, i: int, count: int) =
     my $right = 0
     if i+8 < count and (words[i+1] == "mo>{" or words[i+1] == "mo stretchy='false'>{") and words[i+2] == "/mo>":
@@ -2093,9 +2159,10 @@ my flexible_set(words: list str, i: int, count: int) =
         for j in (i+3)..<count:
             my w = words[j]
             if w == "mrow>":
-                // Only flatten a pair or its argument. Other grouped
-                // subexpressions may intentionally suppress math breaks.
-                if not $script and not ((j+1 < count and set_opener words[j+1]) or (words[j-1] == "/mo>" and set_opener words[j-2])): last
+                // A named operator can have one enclosing row from the
+                // author's macro. Do not open arbitrary grouped expressions.
+                my named = j+3 < count and prefix_name words[j+1] and words[j+2] == "/mo>" and words[j+3] == "/mrow>"
+                if not $script and not named and not ((j+1 < count and set_opener words[j+1]) or (words[j-1] == "/mo>" and set_opener words[j-2])): last
                 &depth = $depth+1
                 next
             if w == "/mrow>":
@@ -2112,7 +2179,12 @@ my flexible_set(words: list str, i: int, count: int) =
             if w == "/msub>" or w == "/msup>" or w == "/msubsup>":
                 &script = false
                 next
-            if set_delimiter w: next
+            if set_delimiter w or prefix_name w: next
+            // A colon in the body of a set is a relation. Leave colons
+            // in a nested expression under their original parent.
+            if w == "mo>:" and not $script and ($depth == 1 or ($depth == 2 and words[i+3] == "mrow>")):
+                &elastic = true
+                next
             if not (w.starts_with "mo>"): last
             my (_,_,text) = builtin::str_partition w ">"
             my atom = tex_atom: operator_glyph text
@@ -2274,7 +2346,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         // A set-builder colon is a relation. A fixed brace pair has
         // one extra row around its contents. Do not change a colon in
         // a nested function or in the rest of the formula.
-        my p = if f.tex and atom.atom == "colon" and parent.tag == "mrow" and (parent.mark == "{" or (parent.mark == "" and builtin::length $parents > 0 and $parents[0].outer.mark == "{")):
+        my p = if f.tex and atom.atom == "colon" and parent.tag == "mrow" and (set_child or parent.mark == "{" or (parent.mark == "" and builtin::length $parents > 0 and $parents[0].outer.mark == "{")):
             frame {tag:atom.tag,level:atom.level,tight:atom.tight,a:atom.a,b:atom.b,c:atom.c,atom:"rel",mark:atom.mark,cols:atom.cols,rows:atom.rows}
         else if f.tex and atom.atom == "bin" and (closing or parent.tag == "mrow") and ends_binary(words, if closing: i+1 else: i+2):
             frame {tag:atom.tag,level:atom.level,tight:atom.tight,a:atom.a,b:atom.b,c:atom.c,atom:"ord",mark:atom.mark,cols:atom.cols,rows:atom.rows}
@@ -2287,7 +2359,12 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         if not closing and not closes_next(p.tag, words, i, count):
             &parents = [surrounding {outer:parent,tall:$tall}] + $parents
             &tall = false
-            &top = p
+            // Inner aligned uses the same empty ordinary atom as a
+            // top-level alignment at the start of each right cell.
+            &top = if f.tex and p.tag == "mrow" and parent.tag == "mtd" and builtin::length $parents > 2 and $parents[1].outer.cols == 1 and $parents[2].outer.mark == "aligned":
+                my zero = box {id:drawing::store "blank",width:0,up:0,down:0,slot:(-1)}
+                push f p zero "ord"
+            else: p
             next
         my prev = if closing and $implicit and builtin::length $parents == 0:
             &implicit = false
@@ -4501,7 +4578,10 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
                 else:
                     my delta = if group.starts_with "bullet " or group.starts_with "description ": 0 else: 1
                     &enumerations = [$enumerations[0] + delta] + $enumerations
-            if not web: print_command: "layout sequence " + field part.target.name
+            // The class's built-in labels inherit the body font. Explicit
+            // label formats use textup in the AMS LaTeX writer.
+            my inherit = english and part.target.name.starts_with "ams " and part.font.fonts.regular == 2
+            if not web: print_command: "layout sequence " + (if inherit: "italic 1 " else: "") + field part.target.name
         if kind == "statement-end" and part.target.family == "paragraph-start":
             &after_display = false
         if kind == "statement-end" and part.target.family == "abstract-end" and english and print_article:
@@ -4514,7 +4594,8 @@ my article(english: bool, left: bool, beamer: bool, input_rows: rows, format_blo
         if kind == "paper" or kind == "statement-end": counter_event part
         my joining = not initial and i == $continuation
         if (block or item) and not joining:
-            my first = if kind == "paragraph": first_item document.items i else: part
+            my headed_list = english and kind == "list-start" and i+1 < builtin::length document.items and document.items[i+1].kind == "heading"
+            my first = if kind == "paragraph" or headed_list: first_item document.items i else: part
             my ams = english and print_article
             my division = is_heading first.kind
             &manual_work = ams and part.target.family == "manual-work"

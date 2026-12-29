@@ -264,6 +264,15 @@ impl<'a> Article<'a> {
         fixed_space(p, 500, Some(Self::roman_quad(self.normal - 2)));
     }
 
+    pub fn item_label(&self, p: &mut Paragraph, label: &str, italic: bool) {
+        let face = if italic { 2 } else { 0 };
+        self.text(p, label, face, Some(self.normal as f32), None);
+    }
+
+    pub fn label_sep(&self, p: &mut Paragraph) {
+        fixed_space(p, 1000, Some(5. * PT));
+    }
+
     pub fn caption_stop(&self, p: &mut Paragraph) {
         let small_caps = if self.fonts.is_empty() { 0 } else { 5 };
         p.styled_text(
@@ -611,17 +620,8 @@ impl<'a> Article<'a> {
                 .sans(size.map_or(self.normal as f32, |s| s / PT))
                 .unwrap_or(10),
             _ if face == 2 || self.role == "subsubsection" => {
-                let pt = (size.map_or(self.normal as f32, |s| s / PT)).round() as i32;
-                self.optical.italic.map_or(2, |start| {
-                    start
-                        + match pt {
-                            ..=7 => 0,
-                            8 => 1,
-                            9 => 2,
-                            10 | 11 => 3,
-                            _ => 4,
-                        }
-                })
+                let pt = size.map_or(self.normal as f32, |s| s / PT);
+                self.optical.italic_face(pt).unwrap_or(2)
             }
             "caption-figure" | "caption-table" if p.byte_len() == 0 => 5,
             "section" | "references" | "address" | "contents" => 5,

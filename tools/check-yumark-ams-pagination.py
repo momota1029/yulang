@@ -864,6 +864,238 @@ See \Cref:first;, \Cref:second;, and \Cref:late;. The last label is \number_ref:
     print("AMS starred statement and numbered sibling with forward references OK")
 
 
+def check_array_styles(root, yulang):
+    # cases and matrix start cells in text style, aligned in display
+    # style. Keep the explicit display in the last matrix cell and an
+    # empty left column in each continuation of the inner alignment.
+    tex = r"""\documentclass[11pt]{amsart}
+\usepackage{mathtools}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+For a pair of compact rows,
+\[
+ F(p)=\begin{cases}
+(\sum_{i=1}^n\sigma_i^{2p/(2-p)})^{-(2-p)/p},&1\leq p<2,\\
+(\max_{1\leq i\leq n}\sigma_i^2)^{-1},&2\leq p\leq\infty.
+\end{cases}
+\]
+A matrix uses the same strut.
+\[
+ \begin{bmatrix} \sum_{i=1}^n i & \max_{j} x_j \\ 0 & x \end{bmatrix}
+\]
+The style can also be chosen explicitly.
+\[
+ \begin{pmatrix} \displaystyle\sum_{i=1}^n i & x \\ 0 & 1 \end{pmatrix}
+\]
+The remaining text follows the displays.
+
+For each index we have
+\[
+ \begin{aligned}
+  S_i(x) &= \int_X (x_i+y_i)\,d\mu_X\\
+   &= \int_A x_i\,d\mu_A\\
+   &= T_i(x).
+ \end{aligned}
+\]
+Thus the endpoints agree.
+\[
+ \begin{aligned}
+  x &= a + b\\
+  y &= x - b\\
+    &+ c
+ \end{aligned}
+\]
+The next text begins here.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::{*, inline, binom, dot, tfrac}
+amsart(size=11, manuscript::get())
+
+...
+
+For a pair of compact rows,
+
+$$
+    F(p) = cases(
+        fixed((sum_(i=1)^n sigma_i^(2 p slash (2-p))))^(-(2-p)slash p) "," & 1 <= p<2 "," ,
+        fixed((limits("max")_(1 <= i <= n) sigma_i^2))^(-1) "," & 2 <= p <= infinity.
+    )
+$$
+
+A matrix uses the same strut.
+
+$$ bmat(sum_(i=1)^n i,limits("max")_j x_j; 0,x) $$
+
+The style can also be chosen explicitly.
+
+$$ mat(display(sum_(i=1)^n i),x; 0,1) $$
+
+The remaining text follows the displays.
+
+For each index we have
+
+$$
+    aligned(
+        S_i(x) & = integral_X (x_i+y_i) thin d mu_X;
+        & = integral_A x_i thin d mu_A;
+        & = T_i(x).
+    )
+$$
+
+Thus the endpoints agree.
+
+$$
+    aligned(
+        x & = a + b;
+        y & = x - b;
+        & + c
+    )
+$$
+
+The next text begins here.
+"""
+    for size in (10, 11, 12):
+        source = tex.replace("11pt", f"{size}pt")
+        draft = yu.replace("size=11", f"size={size}")
+        returned, _, _ = roundtrip_positions(root, yulang, source, draft, 240)
+        for env in ("cases", "bmatrix", "pmatrix", "aligned"):
+            if r"\begin{" + env + "}" not in returned:
+                raise ValueError(("expected environment", env))
+    print("AMS array cell styles, extensible fences and aligned rows at 10/11/12pt OK")
+
+
+def check_inline_fences(root, yulang):
+    # An ordinary vertical bar does not turn a binary dot into an
+    # isolated symbol. A named pair still acts as opening/closing marks.
+    tex = r"""\documentclass[11pt]{amsart}
+\usepackage{mathtools}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+We now fix the notation for this family. For $K>0$ and $h\geq0$, set
+$\mathcal C(K,h)=\{\mathcal P\mid\mathcal P:\operatorname{Range}(K,+\infty;h)\}$. For $n\geq1$ we continue with this notation.
+Let $L=(\int |G|^2\,d\pi)^{1/2}$ in the next line. The operator and its argument are separate.
+An example uses $N=\|\cdot\|_p$ inside text.
+Then $\|\cdot\|_p$ stands alone and $M=|\cdot|$ also fits.
+\[
+ \|\cdot\|_2,\quad N=\|\cdot\|_p,\quad M=|\cdot|.
+\]
+The following line uses a different convention.
+\[
+ \lVert\cdot\rVert_2,\quad N=\lVert\cdot\rVert_p,\quad M=\lvert\cdot\rvert.
+\]
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::{*, inline, binom, dot, tfrac}
+my Range = '$op("Range")$
+amsart(size=11, manuscript::get())
+
+...
+
+We now fix the notation for this family. For $ K>0 $ and $ h>=0 $, set $ cal(C)(K,h)=lr(brace.l cal(P)mid cal(P):\Range;(K,+infinity;h) brace.r) $. For $ n>=1 $ we continue with this notation. Let $ L=fixed((integral|G|^2 thin d pi))^(1 slash 2) $ in the next line. The operator and its argument are separate. An example uses $ N=|| dot ||_p $ inside text. Then $ || dot ||_p $ stands alone and $ M=| dot | $ also fits.
+
+$$ || dot ||_2,quad N=|| dot ||_p,quad M=| dot |. $$
+
+The following line uses a different convention.
+
+$$ lr(|| dot ||)_2,quad N=lr(|| dot ||)_p,quad M=abs(dot). $$
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 240)
+    for pattern in (r"\Vert \cdot \Vert", r"\lVert\cdot\rVert", r"(\int", r": \operatorname{Range}"):
+        if pattern not in returned:
+            raise ValueError(("expected inline math", pattern))
+    print("AMS set relation, fixed integral and ordinary versus paired bars OK")
+
+
+def check_heading_list(root, yulang):
+    # amsthm defers a theorem heading when the first paragraph starts
+    # with a list. Check both textup and inherited italic markers.
+    tex = r"""\documentclass[10pt]{amsart}
+\usepackage{enumitem}
+\newtheorem{result}{Result}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+We record two properties.
+\begin{result}\label{first}
+\begin{enumerate}[label=\textup{(\alph*)},leftmargin=2em,topsep=0.4em,itemsep=0.25em]
+\item Each of the two bounds is attained by some continuous function on the same compact interval.
+\item Both estimates hold for the same function.
+\end{enumerate}
+\end{result}
+This proves the assertion of Result~\ref{first}.
+\begin{result}[Composition]
+\begin{enumerate}
+\item The sum of two solutions need not agree with the solution obtained by composing the maps.
+\item Each function is bounded.
+\end{enumerate}
+\end{result}
+The end of the list is followed by this paragraph.
+\begin{result}
+This ordinary introduction precedes the list.
+\begin{enumerate}
+\item The first item follows the introduction.
+\item The second item follows the first.
+\end{enumerate}
+\end{result}
+The final line is unchanged.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::*
+use std::mark::ams::theorem::*
+my result = newtheorem("Result", "result", "document")
+amsart(size=10, manuscript::get())
+
+...
+
+We record two properties.
+
+\result(ref="first"):
+    \enumerate(label="(a)", spacing=0.25, margin=2, around=0.4):
+        1. Each of the two bounds is attained by some continuous function on the same compact interval.
+
+        2. Both estimates hold for the same function.
+
+This proves the assertion of \ref:first;.
+
+\result:
+    \theorem_note[Composition]
+
+    \enumerate:
+        1. The sum of two solutions need not agree with the solution obtained by composing the maps.
+
+        2. Each function is bounded.
+
+The end of the list is followed by this paragraph.
+
+\result:
+    This ordinary introduction precedes the list.
+
+    \enumerate:
+        1. The first item follows the introduction.
+
+        2. The second item follows the first.
+
+The final line is unchanged.
+"""
+    for size in (10, 11, 12):
+        source = tex.replace("[10pt]", f"[{size}pt]")
+        draft = yu.replace("size=10", f"size={size}")
+        returned, _, _ = roundtrip_positions(root, yulang, source, draft, 450)
+        if returned.count(r"\begin{enumerate}") != 3 or r"\label{first}" not in returned:
+            raise ValueError(returned)
+
+
 def check_display_policy(root, yulang):
     # The first equation overflows by 2.15pt after shrinking both
     # medium spaces in each (x +/- b), including inside scripted pairs.
@@ -1427,7 +1659,7 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             check(Path(tmp), Path(path).resolve(), 181, sections=True, custom=custom)
     if args.optical:
-        for case in (check_starred_labels, check_display_policy):
+        for case in (check_starred_labels, check_display_policy, check_array_styles, check_inline_fences, check_heading_list):
             with tempfile.TemporaryDirectory() as tmp:
                 case(Path(tmp), Path(path).resolve())
         for forbid in (False, True):

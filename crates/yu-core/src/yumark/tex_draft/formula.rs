@@ -67,7 +67,7 @@ pub(super) fn translate_in(
     let mut p = Formula {
         s,
         at: 0,
-        scripted_limits: 0,
+        tall_operators: 0,
         parameter,
         labels,
         lookup,
@@ -80,7 +80,7 @@ pub(super) fn translate_in(
 struct Formula<'s, 'f> {
     s: &'s str,
     at: usize,
-    scripted_limits: usize,
+    tall_operators: usize,
     parameter: bool,
     labels: &'f super::Labels<'f>,
     lookup: &'f mut dyn FnMut(&str) -> Result<Option<Target>, String>,
@@ -597,8 +597,11 @@ impl<'s> Formula<'s, '_> {
             return Ok(());
         }
         if let Some(value) = symbols::atom(name) {
-            if value.starts_with("limits(") && self.rest().trim_start().starts_with(['_', '^']) {
-                self.scripted_limits += 1;
+            if value == "integral"
+                || value.starts_with("integral.")
+                || value.starts_with("limits(") && self.rest().trim_start().starts_with(['_', '^'])
+            {
+                self.tall_operators += 1;
             }
             self.emit(value);
             return Ok(());

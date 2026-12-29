@@ -134,12 +134,28 @@ impl Formula<'_, '_> {
         self.emit(left);
         let start = self.out.text.len() - left.len();
         let body = self.out.text.len();
-        let limits_before = self.scripted_limits;
+        let operators_before = self.tall_operators;
         self.row(End::Fence { close, prefix }, depth + 1)?;
         // Ordinary TeX marks stay on the baseline even around a tall
         // fraction or an iterated power. Keep short calls as f(x), and
         // reserve explicit fixed pairs for content that would grow.
         let value = &self.out.text[body..];
+        // Literal bars are ordinary TeX atoms, so the placeholder dot
+        // retains both binary spaces. Explicit l/r delimiters stay paired.
+        if prefix.is_none()
+            && matches!(open, "|" | r"\vert" | r"\|" | r"\Vert")
+            && matches!(value, "dot" | "⋅")
+        {
+            let bar = if matches!(open, "|" | r"\vert") {
+                "|"
+            } else {
+                "||"
+            };
+            self.out.text.replace_range(start..body, &format!("{bar} "));
+            self.emit(" ");
+            self.emit(bar);
+            return Ok(());
+        }
         let fixed = prefix.is_none()
             && ([
                 "frac(",
@@ -156,10 +172,10 @@ impl Formula<'_, '_> {
             ]
             .iter()
             .any(|s| value.contains(s))
-                // Movable limits turn into under/over scripts in display
-                // math. Letting them stretch ordinary TeX braces would also
-                // prevent line breaks in an inline set comprehension.
-                || self.scripted_limits != limits_before
+                // Integrals and movable limits can grow the surrounding
+                // pair. An exponent after an ordinary parenthesis belongs
+                // to that glyph, even around an integral.
+                || self.tall_operators != operators_before
                 || (value.contains("^(") && value.matches('^').count() > 1));
         let gap = self.out.text[..start].ends_with(char::is_alphanumeric);
         // Intervals may use a closing bracket different from the opener.

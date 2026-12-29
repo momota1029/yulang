@@ -119,12 +119,20 @@ pub(super) fn place(
             .ok_or_else(|| Error::Furniture("unclosed text box".into()))?;
         let (start_byte, a, first_em) = slots[bounds.start];
         let (end_byte, b, last_em) = slots[end];
-        let length = f64::from(spec.width)
-            * match spec.unit {
-                Unit::Bp => 1. / f64::from(scale),
-                Unit::Em => first_em,
-                Unit::Line => f64::from(width),
-            };
+        // The first list marker following an AMS heading is right
+        // aligned in the same margin as its siblings, less \labelsep.
+        let length = if let Some(list) = &p.article_list
+            && end_byte + '\u{fffc}'.len_utf8() == p.composition.inline_label_end
+        {
+            f64::from((list.left - 5. * (72. / 72.27)).max(0.)) / f64::from(scale)
+        } else {
+            f64::from(spec.width)
+                * match spec.unit {
+                    Unit::Bp => 1. / f64::from(scale),
+                    Unit::Em => first_em,
+                    Unit::Line => f64::from(width),
+                }
+        };
         let mut natural = (g.position(b) - g.position(a + 1)) as f64;
         for (glue, (_, _, unit)) in resolved
             .glues

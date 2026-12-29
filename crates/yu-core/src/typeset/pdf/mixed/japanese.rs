@@ -248,7 +248,7 @@ pub struct BlockStyle {
     cell: Option<table::Cell>,
     label: Option<graph::Label>,
     item: Option<items::Item>,
-    inline_label_end: usize,
+    pub(super) inline_label_end: usize,
     italic_label: bool,
     sequence: Option<items::Member>,
     list_group: bool,
@@ -532,6 +532,30 @@ impl Layout {
         p.text_box(&format!("em {} right", (left - sep).max(0.)), None)?;
         let block = self.blocks.entry(*start).or_default();
         p.styled_text(&label.text, if block.italic_label { 2 } else { 0 }, None);
+        p.text_box("end", None)?;
+        block.inline_label_end = p.byte_len();
+        Ok(())
+    }
+    /// amsthm places the deferred heading and the first label in one
+    /// box. Resolve the label width with the other margins of this list.
+    pub fn article_heading_item(
+        &mut self,
+        index: usize,
+        p: &mut Paragraph,
+        write: impl FnOnce(&mut Paragraph, &str, bool),
+    ) -> Result<(), &'static str> {
+        if !self
+            .sequences
+            .last()
+            .is_some_and(|(start, _)| *start == index)
+            || p.article_skip != super::ArticleSkip::Theorem
+        {
+            return Err("AMS heading must start a list");
+        }
+        let label = p.item.take().ok_or("missing list marker")?;
+        p.text_box("bp 0 right", None)?;
+        let block = self.blocks.entry(index).or_default();
+        write(p, &label.text, block.italic_label);
         p.text_box("end", None)?;
         block.inline_label_end = p.byte_len();
         Ok(())
