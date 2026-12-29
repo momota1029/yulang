@@ -2117,6 +2117,8 @@ import Yulang.SequenceUpdates
 import Yulang.SequenceSources
 import Yulang.BranchInputs
 import Yulang.SequenceCenters
+import Yulang.RoleArguments
+import Yulang.WeakOperators
 import Yulang.WeakProducts
 import Yulang.SequenceSlots
 import Yulang.SequenceProbe

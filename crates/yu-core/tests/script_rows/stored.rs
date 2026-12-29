@@ -293,3 +293,33 @@ our second ()=alias (other::read())";
         ],
     );
 }
+
+#[test]
+fn a_stored_operator_uses_the_field_supplied_through_a_wrapper() {
+    let decl = r"my make n=\x y -> x.a-y
+my t=make 1";
+    for wrapper in ["my h=t", "my h p q=t p q"] {
+        let src = format!("{decl}\n{wrapper}\nmy k=h {{a:6,b:7}}\n(k 3,t {{a:8,b:10}} 4)");
+        assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["(3, 4)"]);
+    }
+    let src = format!("struct P {{a:int}}\n{decl}\nt (P {{a:9}}) 3");
+    assert_eq!(compile(&src).run(&mut Vec::new(), 128).unwrap(), ["6"]);
+}
+
+#[test]
+fn an_open_wrapper_cannot_choose_another_implementation_for_a_stored_operator() {
+    let decl = r"my make n=\x y -> x.a+y
+my t=make 1
+my h p q=t p q";
+    let lib = Prelude::standard().unwrap();
+    let a = "our f()=t {a:6} 3";
+    let b = r#"our g()=h {a:"c"} "d""#;
+    for (first, second) in [(a, b), (b, a)] {
+        let src = format!("{decl}\n{first}\n{second}\n1");
+        assert!(lib.inspect_script(src.clone().into()).is_err(), "{src}");
+        assert!(lib.compile_script(src.clone().into()).is_err(), "{src}");
+    }
+    let src = format!("{decl}\n1");
+    let err = lib.compile_script(src.into()).err().unwrap();
+    assert_eq!(err.cause, Cause::Ambiguous("Add".into()));
+}

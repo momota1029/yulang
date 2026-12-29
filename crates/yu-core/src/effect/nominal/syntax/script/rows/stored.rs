@@ -311,6 +311,8 @@ impl Store {
                 ));
             }
         }
+        g.weak_operators
+            .extend(weak_ops.iter().map(|&(receiver, _, _)| receiver));
         match g.solve_stored() {
             Some(false) => return Err(inconsistent(site)),
             None => return Ok(()),

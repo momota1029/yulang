@@ -615,3 +615,66 @@ fn a_member_alias_supplies_a_function_until_called() {
     let closed = with_zeros("pub f ():int = {my g = Zero::zero; g ()}\nsay: f ()");
     assert_eq!(output(&closed), "0\n");
 }
+
+const KEYED_RESULT: &str = r#"struct A {q:int}
+struct B {raw:int}
+struct C {z:int}
+struct S {raw:str}
+role Build 'a 'x:
+    type payload
+    our a.make: 'x -> payload
+impl Build A int:
+    type payload = B
+    our a.make i=B {raw:i}
+impl Build A str:
+    type payload = S
+    our a.make s=S {raw:s}
+"#;
+
+#[test]
+fn an_unrelated_cast_does_not_hide_the_key_of_a_projected_result() {
+    for cast in ["", "cast(x:C): int=x.z", "cast(x:C): bool=x.z==7"] {
+        let src = format!(
+            r#"{KEYED_RESULT}{cast}
+my pick(a:A)=(a.make 7).raw
+my text(a:A)=(a.make("ok")).raw
+my a=A {{q:1}}
+say: pick a
+say: text a"#
+        );
+        assert_eq!(output(&src), "7\nok\n");
+        rejected(&src.replace("(a.make 7).raw", "(a.make 7).missing"));
+        // The implementation for int does not supply an expected
+        // input on an open key. A cast cannot manufacture a match.
+        rejected(&src.replace("a.make 7", "a.make (C {z:7})"));
+    }
+}
+
+#[test]
+fn a_written_role_argument_still_checks_its_conversion() {
+    let src = r"struct A {q:int}
+struct B {raw:int}
+struct C {z:int}
+cast(x:C): int=x.z
+role Build 'a:
+    type payload
+    our a.make: int -> payload
+impl Build A:
+    type payload = B
+    our a.make i=B {raw:i}
+my pick(a:A)=(a.make (C {z:7})).raw
+say: pick (A {q:1})";
+    assert_eq!(output(src), "7\n");
+    rejected(&src.replace("cast(x:C): int=x.z", ""));
+}
+
+#[test]
+fn the_seed_and_step_reach_a_fold_result_before_its_member_is_chosen() {
+    let src = r"struct P {a:int}
+struct C {z:int}
+cast(x:C): int=x.z
+my read n=([1,2].fold (P {a:n}) (\v x -> P {a:v.a+x})).a
+say: read 4";
+    assert_eq!(output(src), "7\n");
+    rejected(&src.replace(")).a", ")).missing"));
+}

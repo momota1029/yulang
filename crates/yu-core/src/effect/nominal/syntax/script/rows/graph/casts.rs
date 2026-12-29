@@ -7,6 +7,8 @@ use super::*;
 use product::Product;
 use std::collections::BTreeMap;
 mod construction;
+#[cfg(test)]
+mod role_arguments;
 mod uses;
 
 // Expected types are finite, but their ports may share recursive nominals.
@@ -277,6 +279,19 @@ impl Graph {
                 Some(method) => self.select_method(a.output, method),
                 None => self.release_method(a.output),
             }
+        }
+    }
+
+    /// RoleArguments.exact. After role selection, ordinary arguments
+    /// with a written target already have a conversion boundary.
+    /// Connect every remaining stage before probing the result.
+    pub(in super::super) fn release_role_arguments(&mut self, f: Id) {
+        #[cfg(test)]
+        let before = role_arguments::begin(self, f);
+        self.release_method(f);
+        #[cfg(test)]
+        if let Some(before) = before {
+            before.finish(self);
         }
     }
 

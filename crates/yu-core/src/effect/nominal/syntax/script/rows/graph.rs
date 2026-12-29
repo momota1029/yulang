@@ -255,6 +255,9 @@ pub(super) struct Graph {
     pub(super) weak_names: HashSet<Id>,
     // Set only in the closed module graph, after collecting weak uses.
     pub(super) weak_unary: Option<Box<weak_keys::Bindings>>,
+    // §6.3. At module closure each stored operator needs one
+    // dictionary, including when a wrapper also exposes its inputs.
+    pub(super) weak_operators: PortSet,
     limits: Vec<shared::Limit<Id>>,
     #[cfg(test)]
     shared_rows: Vec<(Id, Id)>,
