@@ -97,7 +97,7 @@ impl Graph {
             && self
                 .pending
                 .iter()
-                .any(|&(_, to)| self.constructor_center(to) || self.covariant_joins.contains(&to))
+                .any(|&(_, to)| self.constructor_center(to) || self.branch_join(to))
             || self.defaults.iter().any(|d| {
                 !d.thunk
                     && d.missing.is_none()

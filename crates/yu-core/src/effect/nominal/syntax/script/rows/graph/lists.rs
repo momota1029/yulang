@@ -1105,10 +1105,7 @@ impl Graph {
         let mut cells = Vec::new();
         let mut chains = Vec::new();
         for (node, id) in std::mem::take(&mut self.list_constructions) {
-            if !self.has_top
-                && node.kind() != K::IdentifierPattern
-                && !self.covariant_joins.contains(&id)
-            {
+            if !self.has_top && node.kind() != K::IdentifierPattern && !self.branch_join(id) {
                 continue;
             }
             // A binding can inherit any from another location. Only the

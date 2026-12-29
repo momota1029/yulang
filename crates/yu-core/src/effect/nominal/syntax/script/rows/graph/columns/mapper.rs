@@ -25,7 +25,7 @@ impl Selection {
         if !g.projects_top(port) && !g.lists.contains_key(&port) {
             let mut choice = false;
             g.receiver_evidence(g.value_root(port), |k| {
-                choice |= g.product_bounds.contains_key(&k) || g.covariant_joins.contains(&k)
+                choice |= g.product_bounds.contains_key(&k) || g.branch_join(k)
             });
             if !choice {
                 return None;

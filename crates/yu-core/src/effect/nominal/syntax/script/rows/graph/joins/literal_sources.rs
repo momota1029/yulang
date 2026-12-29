@@ -120,7 +120,7 @@ impl Graph {
         let mut next = PortMap::<ProductLinks>::default();
         let mut work = Vec::new();
         let mut link = |from, to| {
-            let head = if self.covariant_joins.contains(&to)
+            let head = if self.branch_join(to)
                 && matches!(mixed.get(&to), Some(Mixed::Whole | Mixed::Branch(_)))
             {
                 Heads::Mixed
@@ -136,7 +136,7 @@ impl Graph {
             }
         };
         for &(from, to) in &self.pending {
-            if !self.covariant_joins.contains(&to) && !self.ports[to].literal_center {
+            if !self.branch_join(to) && !self.ports[to].literal_center {
                 continue;
             }
             link(from, to);
@@ -200,7 +200,7 @@ impl Graph {
             {
                 payloads.insert(to);
             }
-            if (self.ports[to].literal_center || self.covariant_joins.contains(&to))
+            if (self.ports[to].literal_center || self.branch_join(to))
                 && let Some(fields) = shapes.product(from)
             {
                 *budget = budget.checked_sub(fields.len())?;

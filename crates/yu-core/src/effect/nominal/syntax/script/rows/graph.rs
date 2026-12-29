@@ -77,6 +77,8 @@ struct Port {
     // Only the original list expression owns construction lower bounds.
     // Reopened lists can have the same container kind.
     literal_center: bool,
+    // Membership in covariant_joins for the many per-edge probes.
+    branch_join: bool,
     // A deferred product is inside this common list or option head.
     // Retain that head while comparing the nominal branch inputs.
     joined_items: bool,
@@ -708,7 +710,16 @@ impl Graph {
     }
 
     pub fn note_branch_join(&mut self, out: Id) {
+        // Ports are append-only. A snapshot copies both the port
+        // flags and the set, which still determines iteration order.
+        self.ports[out].branch_join = true;
         self.covariant_joins.insert(out);
+    }
+
+    fn branch_join(&self, id: Id) -> bool {
+        let joined = self.ports[id].branch_join;
+        debug_assert_eq!(joined, self.covariant_joins.contains(&id));
+        joined
     }
 
     // §6.3. Even an apparently numeric port may also receive an
@@ -1273,8 +1284,7 @@ impl Graph {
             let joins = writes
                 .iter()
                 .filter_map(|&(_, _, rhs, old, _)| {
-                    (old.is_none() && self.covariant_joins.contains(&rhs) && self.free_leaf(rhs))
-                        .then_some(rhs)
+                    (old.is_none() && self.branch_join(rhs) && self.free_leaf(rhs)).then_some(rhs)
                 })
                 .collect();
             if self.separate_write_arms(joins) {
@@ -1394,7 +1404,7 @@ impl Graph {
             // Do not let an incompatible arm hide behind the other one.
             if old.is_none()
                 && !evidence.free_leaf(center)
-                && self.covariant_joins.contains(&rhs)
+                && self.branch_join(rhs)
                 && let Some(arms) = self.product_bounds.get(&rhs).cloned()
             {
                 for arm in arms {
@@ -2208,6 +2218,31 @@ mod alignment_tests {
                 [(root, true), (f, true), (x, true), (x, false), (f, false)]
             );
         }
+    }
+
+    #[test]
+    fn join_membership_follows_the_snapshot_and_expires_with_its_ports() {
+        let mut buffers = Buffers::default();
+        buffers.use_for(Graph::default(), |g| {
+            let a = g.port();
+            let b = g.port();
+            g.note_branch_join(b);
+            g.note_branch_join(b);
+            let mut old = g.snapshot();
+            g.note_branch_join(a);
+            let c = old.port();
+            old.note_branch_join(c);
+            assert!(g.branch_join(a) && g.branch_join(b));
+            assert!(!old.branch_join(a) && old.branch_join(b) && old.branch_join(c));
+            assert_eq!(g.covariant_joins.len(), 2);
+            assert_eq!(old.covariant_joins.len(), 2);
+        });
+        buffers.use_for(Graph::default(), |g| {
+            for _ in 0..3 {
+                let port = g.port();
+                assert!(!g.branch_join(port));
+            }
+        });
     }
 
     #[test]
