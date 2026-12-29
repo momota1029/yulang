@@ -3,5 +3,5 @@ set -euo pipefail
 v=notes/verification
 w=$(bash "$v/2026-12-29-repeated-index/versions.sh" "${1:?new directory}")
 cp -a "$w/shared" "$w/down"
-git diff --binary ae399b335c^ ae399b335c -- lib/std/stats/order.yu | git -C "$w/down" apply --no-index
+git diff --binary a612259905^ a612259905 -- lib/std/stats/order.yu | git -C "$w/down" apply --no-index
 printf '%s\n' "$w"
