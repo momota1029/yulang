@@ -1,0 +1,18 @@
+ap_fill_20000 registers 35
+collatz registers 62
+exit registers 82
+fib registers 32
+mandel registers 84
+msort registers 148
+nondet registers 106
+queens registers 74
+sieve registers 74
+state registers 58
+strings registers 81
+tak registers 34
+trees registers 53
+v_map_ref registers 114
+v_mod_ref script
+v_none registers 90
+v_plain_use script
+words registers 380

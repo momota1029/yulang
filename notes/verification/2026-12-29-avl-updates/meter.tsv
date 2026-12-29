@@ -1,0 +1,8 @@
+Command exited with non-zero status 101
+trial-outputs	1	0.09	101
+cached	13	56.15	0
+count	9	32.74	0
+jit-before-counter	1	0.62	0
+jit-after-counter	1	0.55	0
+jit	13	70.66	0
+words	7	11.00	0
