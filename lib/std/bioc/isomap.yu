@@ -23,7 +23,8 @@ my routes table =
 
 pub geodesic_components (table:neighbor_result) =
     check_neighbors true false table
-    weak_components: knn_graph table.index
+    my as_list(row:array int):list int = row
+    weak_components: knn_graph (table.index.map as_list)
 
 my infinity = 1.0/0.0
 

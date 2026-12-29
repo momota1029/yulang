@@ -263,7 +263,8 @@ pub bh_tsne_neighbors seed target theta steps table =
 
 pub resume_bh_tsne steps (f:bh_tsne_fit) =
     my n = f.affinities.size
-    my data = start_map n f.coordinates
+    my as_list(row:array float):list float = row
+    my data = start_map n (f.coordinates.map as_list)
     if f.iterations < 0 or not (builtin::length f.velocity == 2*n and builtin::length f.gains == 2*n):
         builtin::abort "bioc: invalid Barnes-Hut state"
     check_values f.velocity
