@@ -209,6 +209,8 @@ import Lean
 #print axioms Yulang.EmptyColumns.count
 #print axioms Yulang.EmptyColumns.silent_iff
 #print axioms Yulang.EmptyColumns.reinstantiate
+#print axioms Yulang.EmptyColumns.Change.correct
+#print axioms Yulang.EmptyColumns.Change.exact
 #print axioms Yulang.EmptyColumns.Replay.check_iff
 #print axioms Yulang.EmptyColumns.Replay.packed_iff
 #print axioms Yulang.FieldInputs.select_iff

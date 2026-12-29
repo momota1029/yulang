@@ -97,6 +97,115 @@ theorem reinstantiate (a b : Layout) (xs : List (Row a))
   rw [(zero_iff a xs).mp zero]
   rfl
 
+/-- A proposed change of representation. The location of each
+uninitialized column is supplied by the writer analysis. -/
+inductive Change : Layout → Layout → Type
+  | same (a) : Change a a
+  | empty (a b) : Change a b
+  | under (k) {a b} : Change a b → Change (.unary k a) (.unary k b)
+  | both {a b c d} : Change a b → Change c d → Change (.pair a c) (.pair b d)
+
+namespace Change
+
+private def pair {α β : Type} : Option α → Option β → Option (α × β)
+  | some x, some y => some (x, y)
+  | _, _ => none
+
+/-- Reading an actual item from a column marked empty would be an error. -/
+def item : {a b : Layout} → Change a b → Row a → Option (Row b)
+  | _, _, .same _, v => some v
+  | _, _, .empty _ _, _ => none
+  | _, _, .under _ p, xs => List.mapM (item p) xs
+  | _, _, .both p q, (x, y) => pair (item p x) (item q y)
+
+/-- Retain every parent length and every untouched sibling. -/
+def apply : {a b : Layout} → Change a b → Columns a → Option (Columns b)
+  | _, _, .same _, v => some v
+  | _, _, .empty a b, v =>
+    if lengths a v = List.replicate (width a) 0 then some (pack b []) else none
+  | _, _, .under _ p, (ns, cs) => (apply p cs).map fun ds => (ns, ds)
+  | _, _, .both p q, (x, y) => pair (apply p x) (apply q y)
+
+private theorem size {α β : Type} (f : α → Option β)
+    (xs : List α) (ys : List β) (ok : xs.mapM f = some ys) :
+    xs.length = ys.length := by
+  induction xs generalizing ys with
+  | nil => simp at ok; simp [ok]
+  | cons x xs ih =>
+    cases u : f x <;> cases v : xs.mapM f <;> simp [List.mapM_cons, u, v] at ok
+    subst ys
+    simp [ih _ v]
+
+private theorem frame {α β γ : Type} (f : α → Option β)
+    (xs : List (List α)) (k : List Nat → List β → γ) :
+    (xs.flatten.mapM f).map (k (xs.map List.length)) =
+      (xs.mapM (List.mapM f)).map (fun ys => k (ys.map List.length) ys.flatten) := by
+  induction xs generalizing k with
+  | nil => rfl
+  | cons x xs ih =>
+    cases h : x.mapM f with
+    | none => simp [List.mapM_cons, h]
+    | some y =>
+      specialize ih (fun ns zs => k (y.length :: ns) (y ++ zs))
+      cases a : xs.flatten.mapM f <;> cases b : xs.mapM (List.mapM f) <;>
+        simp [List.mapM_cons, h, a, b, size f x y h] at ih ⊢ <;> exact ih
+
+private theorem fields {α β γ δ : Type} (f : α → Option β) (g : γ → Option δ)
+    (xs : List (α × γ)) :
+    pair ((xs.map Prod.fst).mapM f) ((xs.map Prod.snd).mapM g) =
+      (xs.mapM (fun x => pair (f x.1) (g x.2))).map
+        (fun ys => (ys.map Prod.fst, ys.map Prod.snd)) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    cases a : (xs.map Prod.fst).mapM f <;> cases b : (xs.map Prod.snd).mapM g <;>
+      cases c : xs.mapM (fun v => pair (f v.1) (g v.2)) <;>
+      simp only [a, b, c] at ih <;> simp [pair] at ih
+    all_goals cases u : f x.1 <;> cases v : g x.2 <;>
+      simp only [List.mapM_cons, List.map_cons, a, b, c, u, v] <;> simp [pair, *]
+
+private theorem pair_map {α β γ δ : Type} (f : α → β) (g : γ → δ)
+    (x : Option α) (y : Option γ) :
+    pair (x.map f) (y.map g) = (pair x y).map (fun v => (f v.1, g v.2)) := by
+  cases x <;> cases y <;> rfl
+
+private theorem unchanged {α : Type} (xs : List α) :
+    xs.mapM (fun x => some x) = some xs := by
+  induction xs <;> simp_all [List.mapM_cons]
+
+/-- Column completion and per-row checking agree on success, failure
+and all of the resulting lanes, at arbitrary nesting depth. -/
+theorem correct {a b : Layout} (p : Change a b) (xs : List (Row a)) :
+    apply p (pack a xs) = (xs.mapM (item p)).map (pack b) := by
+  induction p with
+  | same a =>
+    have eq : item (.same a) = (fun x => some x) := rfl
+    rw [eq, unchanged]
+    rfl
+  | empty a b =>
+    cases xs <;> simp [apply, zero_iff, List.mapM_cons, item]
+  | @under k a b p ih =>
+    change Option.map (fun ds => (List.map List.length xs, ds))
+      (apply p (pack a (List.flatten xs))) = _
+    rw [ih, Option.map_map]
+    exact frame (item p) xs (fun ns zs => (ns, pack b zs))
+  | @both a b c d p q ih jh =>
+    change pair (apply p (pack a (xs.map Prod.fst))) (apply q (pack c (xs.map Prod.snd))) = _
+    rw [ih, jh, pair_map]
+    erw [fields (item p) (item q) xs, Option.map_map]
+    rfl
+
+theorem exact {a b : Layout} (p : Change a b) (xs : List (Row a)) (ys : List (Row b)) :
+    apply p (pack a xs) = some (pack b ys) ↔ xs.mapM (item p) = some ys := by
+  rw [correct]
+  cases h : xs.mapM (item p) with
+  | none => simp
+  | some zs =>
+    simp only [Option.map_some, Option.some.injEq]
+    exact ⟨RecursiveColumns.pack_injective b _ _, congrArg (pack b)⟩
+
+end Change
+
 namespace Replay
 
 def check (eligible : Bool) (a : Layout) (slots : List Nat) : Bool :=
