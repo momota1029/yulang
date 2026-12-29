@@ -196,10 +196,13 @@ my numeric_entry style b =
             period: clause (clause authors middle) b.note
     my owner = if sort_name == "": b.organization else: sort_name
     my order = if style == "unsrt": "" else: owner + "    " + b.year + "    " + sort_title b.title
-    (if text == "": b.key else: text,order)
+    // amsplain compares the actual authors after sorting and filtering
+    // citations. An editor or an organization is not an author line.
+    my credit = if ams and not b.people.editors: authors else: ""
+    (if text == "": b.key else: text,order,credit)
 
-pub bibtex(style:str, books) =
+pub bibtex({bysame = ""}, style:str, books) =
     case style:
         "abbrv" | "plain" | "jplain" | "amsplain" | "unsrt" | "tjm" ->
-            styled_database_bibliography style (numeric_entry style) books
+            styled_database_bibliography style (numeric_entry style) books bysame
         _ -> builtin::abort "unsupported numeric bibliography style"

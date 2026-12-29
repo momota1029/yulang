@@ -112,6 +112,17 @@ pub(in super::super) fn read(path: &str, text: &str) -> Vec<String> {
                     rest = &rest[c.len_utf8()..];
                 }
                 None
+            } else if let Some((pieces, after)) = styled_math(command, name) {
+                if at > start {
+                    parts.push(format!("text\t{}", prose(&text[start..at])));
+                }
+                if parts.len() + pieces.len() > 512 {
+                    return Vec::new();
+                }
+                parts.extend(pieces);
+                start = text.len() - after.len();
+                at = start;
+                continue;
             } else {
                 rest = name;
                 command_part(command, &mut rest)
@@ -136,6 +147,52 @@ pub(in super::super) fn read(path: &str, text: &str) -> Vec<String> {
     parts
 }
 
+fn style(cmd: &str) -> Option<&'static str> {
+    match cmd {
+        "textbf" => Some("strong"),
+        "textit" => Some("italic"),
+        "emph" => Some("emph"),
+        _ => None,
+    }
+}
+
+// A title such as \emph{The $L_{p}$ norm} has one outer style.
+// Let the formula reader own all its braces. Only commit this group
+// once the closing brace and every math fragment have been validated.
+fn styled_math<'a>(cmd: &str, rest: &'a str) -> Option<(Vec<String>, &'a str)> {
+    let variant = style(cmd)?;
+    let mut tail = rest.trim_start_matches(' ').strip_prefix('{')?;
+    let mut pieces = Vec::new();
+    loop {
+        let (text, next) = tail.split_at(tail.find(['{', '}', '\\', '$'])?);
+        let end = next.starts_with('}') || variant == "emph" && next.starts_with(r"\/}");
+        if end && pieces.is_empty() {
+            return None;
+        }
+        if !text.is_empty() {
+            let plain = prose(text).replace('~', "\u{a0}");
+            pieces.push(format!("{variant}\t{plain}"));
+        }
+        if end {
+            let after = if let Some(after) = next.strip_prefix(r"\/}") {
+                let last = pieces.last_mut()?;
+                *last = last.replacen("emph\t", "emph-corrected\t", 1);
+                after
+            } else {
+                &next[1..]
+            };
+            return Some((pieces, after));
+        }
+        if pieces.len() >= 512 {
+            return None;
+        }
+        let (body, after) = next.strip_prefix('$')?.split_once('$')?;
+        let xml = formula::parse(body)?;
+        pieces.push(format!("math\t{variant}\t{xml}"));
+        tail = after;
+    }
+}
+
 fn command_part(cmd: &str, rest: &mut &str) -> Option<String> {
     let kind = match cmd {
         "S" | "P" => {
@@ -155,11 +212,8 @@ fn command_part(cmd: &str, rest: &mut &str) -> Option<String> {
             };
             return Some(format!("text\t{symbol}{suffix}"));
         }
-        "textbf" => "strong",
-        "textit" => "italic",
-        "emph" => "emph",
         "href" | "url" => "link",
-        _ => return None,
+        _ => style(cmd)?,
     };
     let (arg, after) = group(rest)?;
     let (kind, arg) = match (kind, arg.strip_suffix(r"\/")) {
@@ -214,6 +268,30 @@ mod tests {
             read("refs.bib", r"\S4 , p.~2"),
             ["text\t§4", "text\t, p.", "text\t\u{a0}", "text\t2"]
         );
+    }
+
+    #[test]
+    fn styled_titles_keep_text_and_math_in_one_scope() {
+        let parts = read("b.bib", r"A, \emph{An $x$--$y$ result}, 2026.");
+        assert_eq!(
+            parts,
+            [
+                "text\tA, ",
+                "emph\tAn ",
+                "math\temph\t<mi>x</mi>",
+                "emph\t–",
+                "math\temph\t<mi>y</mi>",
+                "emph\t result",
+                "text\t, 2026."
+            ]
+        );
+        let script = read("b.bib", r"\textit{The $L_{p}$ norm}");
+        assert_eq!(script.len(), 3);
+        assert!(script[1].starts_with("math\titalic\t<msub>"), "{script:?}");
+        assert_eq!(script[2], "italic\t norm");
+        assert!(styled_math("emph", r"{The $\write{x}$ norm}").is_none());
+        assert!(styled_math("textbf", "{The $x$ norm").is_none());
+        assert!(styled_math("input", "{The $x$ norm}").is_none());
     }
 
     #[test]

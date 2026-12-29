@@ -82,10 +82,48 @@ pub(super) fn literal(text: &str, span: &Range<usize>, key: &str) -> Option<Rang
     Some(start..start + key.len())
 }
 
+// A complete entry stays intact until the selected works have been
+// sorted. The boundary is in the rendered stream, not the raw .bib
+// field: ties, escaped letters and font changes affect its length.
+#[derive(Clone, Default)]
+pub(super) struct Entry {
+    pub text: String,
+    credit: Option<(String, usize)>,
+}
+
+impl From<String> for Entry {
+    fn from(text: String) -> Self {
+        Self { text, credit: None }
+    }
+}
+
+impl Entry {
+    pub fn credit(&mut self, authors: &str) -> Result<(), &'static str> {
+        if self.credit.is_some() || authors.is_empty() || self.text.is_empty() {
+            return Err("invalid bibliography credit");
+        }
+        self.credit = Some((authors.to_owned(), self.text.len()));
+        Ok(())
+    }
+
+    pub fn write<'a>(&'a self, out: &mut String, previous: &mut Option<&'a str>, rule: &str) {
+        let authors = self.credit.as_ref().map(|(name, _)| name.as_str());
+        if let Some((_, end)) = &self.credit
+            && authors == *previous
+        {
+            out.push_str(rule);
+            out.push_str(&self.text[*end..]);
+        } else {
+            out.push_str(&self.text);
+        }
+        *previous = authors;
+    }
+}
+
 // Keep premeasured inline runs with their work when citation order
 // differs from database order. The single-line record is still needed
 // by the editor's index, including for works that will not be printed.
-fn take_parts(commands: String) -> Result<(String, BTreeMap<String, String>), Error> {
+fn take_parts(commands: String) -> Result<(String, BTreeMap<String, Entry>), Error> {
     let mut parts = BTreeMap::new();
     if !commands.contains("work-start ") {
         return Ok((commands, parts));
@@ -96,7 +134,7 @@ fn take_parts(commands: String) -> Result<(String, BTreeMap<String, String>), Er
     // first record that could receive another work's inline boxes.
     let mut boxes = String::new();
     let mut first = None;
-    let mut active: Option<(String, String)> = None;
+    let mut active: Option<(String, Entry)> = None;
     for line in commands.lines() {
         let op = line.split(' ').next().unwrap_or("");
         if first.is_some()
@@ -108,15 +146,20 @@ fn take_parts(commands: String) -> Result<(String, BTreeMap<String, String>), Er
             writeln!(boxes, "{line}").unwrap();
         } else if let Some((key, mut runs)) = active.take() {
             match op {
-                "end-work" if !runs.is_empty() => {
+                "end-work" if !runs.text.is_empty() => {
                     parts.insert(key, runs);
+                }
+                "work-credit" => {
+                    runs.credit(line.strip_prefix("work-credit ").unwrap_or(""))
+                        .map_err(|msg| Error::at(None, msg))?;
+                    active = Some((key, runs));
                 }
                 _ if matches!(
                     op,
                     "ink" | "style" | "text" | "inline" | "web-url" | "end-link"
                 ) || line == "article-part italic-correction" =>
                 {
-                    writeln!(runs, "{line}").unwrap();
+                    writeln!(runs.text, "{line}").unwrap();
                     active = Some((key, runs));
                 }
                 _ => return Err(Error::at(None, format!("invalid bibliography part {op:?}"))),
@@ -124,7 +167,7 @@ fn take_parts(commands: String) -> Result<(String, BTreeMap<String, String>), Er
         } else if let Some(record) = line.strip_prefix("work-start ") {
             let (key, _, _) = item(record).map_err(|msg| Error::at(None, msg))?;
             first.get_or_insert(plain.len());
-            active = Some((key.to_owned(), String::new()));
+            active = Some((key.to_owned(), Entry::default()));
             writeln!(plain, "work {record}").unwrap();
         } else {
             if op == "work" {
@@ -328,6 +371,10 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
     let mut out = String::with_capacity(commands.len());
     let ams = super::texts::english_article(&commands) && !order.is_empty();
     let dotted = ams && commands.lines().any(|s| s == "work-style amsplain");
+    let bysame = commands
+        .lines()
+        .find_map(|line| line.strip_prefix("work-bysame "))
+        .map(|text| format!("text {text}\n"));
     let japanese = JapaneseList::read(&commands).filter(|_| !order.is_empty() && !ams);
     let label = marks
         .get(order.len().saturating_sub(1))
@@ -337,6 +384,7 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
     // (with or without a locator) still have their square brackets.
     let displayed = |s: &str| format!("{}.", s.trim_start_matches('[').trim_end_matches(']'));
     let mut targets = order.into_iter();
+    let mut previous = None;
     for command in commands.lines() {
         if ams && command == "catalogue" {
             out.push_str("article-part references\nparagraph\nbookmark 1\ntext References\n");
@@ -387,15 +435,24 @@ pub(super) fn resolve(commands: String, observer: &mut impl Observe) -> Result<S
                     if !fixed_gap {
                         out.push_str("text  \n");
                     }
-                    out.push_str(parts);
-                } else if fixed_gap {
-                    writeln!(out, "text {}", works[key].text).unwrap();
+                    if dotted {
+                        parts.write(
+                            &mut out,
+                            &mut previous,
+                            bysame.as_deref().unwrap_or("article-part bysame\n"),
+                        );
+                    } else {
+                        out.push_str(&parts.text);
+                    }
                 } else {
-                    writeln!(out, "text  {}", works[key].text).unwrap();
+                    previous = None;
+                    let gap = if fixed_gap { "" } else { " " };
+                    writeln!(out, "text {gap}{}", works[key].text).unwrap();
                 }
             }
         } else if command != "catalogue"
             && command != "work-style amsplain"
+            && !command.starts_with("work-bysame ")
             && !command.starts_with("layout nocite ")
             && !command.starts_with("work-order ")
         {

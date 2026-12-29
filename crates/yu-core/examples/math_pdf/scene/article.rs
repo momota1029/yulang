@@ -3,7 +3,7 @@
 use super::super::texts;
 use rustybuzz::ttf_parser::Face;
 use yu_core::typeset::pdf::mixed::{
-    Alignment, ArticleSkip, Flex, Glue, Paragraph, SlideFonts,
+    Alignment, ArticleSkip, Flex, Glue, Leader, Paragraph, SlideFonts,
     book::{Book, CaptionSettings, FloatSettings, Folio, Head, Heading},
 };
 
@@ -251,6 +251,13 @@ impl<'a> Article<'a> {
 
     pub fn work_gap(&self, p: &mut Paragraph) {
         fixed_space(p, 500, Some(Self::roman_quad(self.normal - 2)));
+    }
+
+    pub fn bysame(&self, p: &mut Paragraph) {
+        // amsart.cls: \hbox to3em{\hrulefill}\thinspace in \footnotesize.
+        let em = Some(Self::roman_quad(self.normal - 2));
+        p.leader(fixed_glue(3000), em, Leader::Rule);
+        fixed_space(p, 167, em);
     }
 
     pub fn item_label(&self, p: &mut Paragraph, label: &str, italic: bool) {
@@ -710,20 +717,21 @@ impl<'a> Article<'a> {
 }
 
 fn fixed_space(p: &mut Paragraph, width: u32, size: Option<f32>) {
+    p.glue(fixed_glue(width), size);
+}
+
+fn fixed_glue(width: u32) -> Glue {
     let fixed = Flex {
         order: 0,
         weight: 1,
         limit: Some(0),
     };
-    p.glue(
-        Glue {
-            width,
-            stretch: fixed,
-            shrink: fixed,
-            keep: true,
-        },
-        size,
-    );
+    Glue {
+        width,
+        stretch: fixed,
+        shrink: fixed,
+        keep: true,
+    }
 }
 
 // Case changes must not move the source boundaries traced by the editor.

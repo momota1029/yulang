@@ -524,9 +524,14 @@ fn choose(
                 }
                 continue;
             }
-            // A line short of a long object must not turn into a stack of
-            // separate glyphs merely because single-glyph lines have no glue.
-            let ratio = ratio.min(2.5);
+            // TeX packs a justified line with all the available stretch,
+            // even a very loose line selected with \sloppy. The single
+            // glyph check below still rejects spurious breaks.
+            let ratio = if p.article_ink && justify {
+                ratio
+            } else {
+                ratio.min(2.5)
+            };
             let fit = optimum::fitness(ratio, badness);
             let (prior, previous) = prior.map_or((choices[j].cost, 0), |p| p[fit]);
             // WEB section "Compute the demerits". Saturate the base
@@ -1282,9 +1287,14 @@ pub(in super::super) fn layout(
     // \@floatboxreset centers the float (zero finalhyphendemerits)
     // and its parbox uses \sloppy. Inside \@makecaption the text itself
     // is justified. The negative kern affects only the final break.
-    let settings = if p.article_skip.caption() {
+    // amsart selects \sloppy after \bibliofont. Its tolerance and
+    // emergency stretch are local to the list. Unlike a caption, a
+    // reference keeps the ordinary final-hyphen demerits.
+    let caption = p.article_skip.caption();
+    let sloppy = caption || p.article_skip == super::super::ArticleSkip::BibliographyItem;
+    let settings = if sloppy {
         LineSettings {
-            final_hyphen: 0,
+            final_hyphen: if caption { 0 } else { settings.final_hyphen },
             tolerance: 9999,
             ..settings
         }
@@ -1299,7 +1309,7 @@ pub(in super::super) fn layout(
         add_hyphens: false,
     };
     let justify = article && p.block.align == Alignment::Justify;
-    let stretch = if p.article_skip.caption() && !owners.is_empty() {
+    let stretch = if sloppy && !owners.is_empty() {
         (3. * em(0) * f64::from(scale)) as f32
     } else if tex_paragraph {
         emergency_stretch

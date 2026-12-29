@@ -21,6 +21,7 @@ mod panels;
 mod structured;
 mod text;
 use self::text::{escape, key};
+use super::bibliography::Entry;
 use super::scene::{bookmarks, graphic::Dimensions, language};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -387,7 +388,7 @@ struct Index {
     names: super::scene::references::names::Names,
     clever: bool,
     references: Vec<(String, String)>,
-    books: BTreeMap<String, Tex>,
+    books: BTreeMap<String, Result<Entry, String>>,
     work_order: Vec<String>,
     sort: BTreeMap<String, String>,
     citations: Vec<String>,
@@ -473,13 +474,16 @@ impl Index {
         }
         if !selected.is_empty() {
             writeln!(out, "\n\\begin{{thebibliography}}{{{}}}", selected.len()).unwrap();
+            let mut previous = None;
             for k in selected {
                 let text = self
                     .books
                     .get(k)
                     .ok_or_else(|| format!("unknown bibliography key {k:?}"))?;
                 let entry = text.as_ref().map_err(Clone::clone)?;
-                writeln!(out, "\\bibitem{{{}}} {entry}", key(k)).unwrap()
+                write!(out, "\\bibitem{{{}}} ", key(k)).unwrap();
+                entry.write(&mut out, &mut previous, r"\bysame");
+                out.push('\n');
             }
             out.push_str("\\end{thebibliography}\n");
         }
@@ -631,6 +635,17 @@ fn text_rule(name: &str) -> Option<&'static str> {
         "strike" => r"\sout{",
         _ => return None,
     })
+}
+
+fn text_style(family: &str, body: String) -> String {
+    match family {
+        "tex-italic" => format!(r"\textit{{{body}}}"),
+        "tex-emph" => format!(r"\emph{{{body}}}"),
+        "tex-emph-corrected" => format!(r"{{\em {body}\/}}"),
+        "tex-strong" => format!(r"\textbf{{{body}}}"),
+        "tex-sans" => format!(r"\textsf{{{body}}}"),
+        _ => body,
+    }
 }
 
 fn inline(s: &Span, index: &mut Index) -> Result<Option<String>, String> {
@@ -859,11 +874,7 @@ fn inline_fragment(
         ("auto-ref", "tex-plain-number") if !s.name.is_empty() => {
             format!(r"\hyperref[{}]{{{body}}}", index.label_key(s.name))
         }
-        ("text" | "inline", "tex-italic") => format!(r"\textit{{{body}}}"),
-        ("text" | "inline", "tex-emph") => format!(r"\emph{{{body}}}"),
-        ("text" | "inline", "tex-emph-corrected") => format!(r"{{\em {body}\/}}"),
-        ("text" | "inline", "tex-strong") => format!(r"\textbf{{{body}}}"),
-        ("text" | "inline", "tex-sans") => format!(r"\textsf{{{body}}}"),
+        ("text" | "inline", family) => text_style(family, body),
         _ => body,
     };
     let body = s.colored(body);
@@ -1103,6 +1114,33 @@ fn push_inline(out: &mut String, s: &Span, next: &[Span], part: &str, index: &In
 
 fn take_text(spans: &mut &[Span], index: &mut Index) -> Tex {
     take_lines(spans, index, false)
+}
+
+// Keep one \emph around the entire BibTeX title. Reopening it
+// around the formula inserts extra italic corrections at both ends.
+fn work_text(spans: &[Span], index: &mut Index, ams: bool) -> Result<Entry, String> {
+    let mut out = Entry::default();
+    for mut group in spans.chunk_by(|a, b| {
+        matches!(a.family, "tex-emph" | "tex-italic" | "tex-strong")
+            && (a.family == b.family || a.family == "tex-emph" && b.family == "tex-emph-corrected")
+    }) {
+        if group[0].kind == "work-credit" {
+            if ams {
+                out.credit(&group[0].text)?;
+            }
+        } else if group.len() > 1 && group.iter().any(|s| s.kind == "inline") {
+            let mut plain = group.to_vec();
+            for span in &mut plain {
+                span.family = "";
+            }
+            let body = take_text(&mut plain.as_slice(), index)?;
+            out.text
+                .push_str(&text_style(group.last().unwrap().family, body));
+        } else {
+            out.text.push_str(&take_text(&mut group, index)?);
+        }
+    }
+    Ok(out)
 }
 
 fn take_lines(spans: &mut &[Span], index: &mut Index, centered: bool) -> Tex {
@@ -2349,6 +2387,12 @@ impl Paper {
                         body.push_str("\\endgroup\n");
                     }
                 }
+                "work-bysame" if !*catalogue => {
+                    if structure.ams.is_some() {
+                        writeln!(body, "\n\\renewcommand{{\\bysame}}{{{}}}", escape(data)?)
+                            .unwrap();
+                    }
+                }
                 "catalogue" if !*catalogue => {
                     *catalogue = true;
                     if structure.ams.is_some() && data == "amsplain" {
@@ -2365,18 +2409,20 @@ impl Paper {
                             .iter()
                             .position(|p| p.kind == "end-work")
                             .ok_or("missing end-work")?;
-                        let mut runs = &spans[..end];
+                        let runs = &spans[..end];
                         spans = &spans[end + 1..];
                         if runs.is_empty()
-                            || runs.iter().any(|p| !matches!(p.kind, "inline" | "text"))
+                            || runs
+                                .iter()
+                                .any(|p| !matches!(p.kind, "inline" | "text" | "work-credit"))
                         {
                             return Err("invalid bibliography run".into());
                         }
                         // An unsupported spelling in an unused record must
                         // not block export. Propagate its error if cited.
-                        take_text(&mut runs, index)
+                        work_text(runs, index, structure.ams.is_some())
                     } else {
-                        escape(text)
+                        escape(text).map(Entry::from)
                     };
                     if index.books.insert(name.into(), encoded).is_some() {
                         return Err(format!("duplicate bibliography key {name}"));

@@ -1629,6 +1629,132 @@ See \bib_at("one", "Part [A]") and \bib_note("one")[\textcolor(0,0,255)[Lemma 1]
         raise ValueError(returned)
 
 
+def check_bib_math(root, yulang):
+    (root / "refs.bib").write_text(r"""@article{one,
+  author = {Green, Anna}, title = {The {$L_{p}$} norm},
+  journal = {Math. Notes}, volume = {3}, year = {2022}, pages = {11--18}}
+@misc{two, author = {White, Carol}, title = {An {$x$}--{$y$} estimate}}
+""")
+    tex = r"""\documentclass{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+Compare \cite{one} with \cite{two}.
+\bibliographystyle{amsplain}
+\begin{thebibliography}{2}
+\bibitem{one} Anna Green, \emph{The $L_{p}$ norm}, Math. Notes \textbf{3} (2022), 11--18.
+\bibitem{two} Carol White, \emph{An $x$--$y$ estimate}.
+\end{thebibliography}
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::bibliography::*
+amsart(manuscript::get())
+
+...
+
+Compare \bib("one") with \bib("two").
+
+\bibtex("amsplain", "refs.bib")
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 70)
+    assert returned.count(r"\emph{") == 2 and r"\textbackslash" not in returned
+
+
+def check_same_author(root, yulang):
+    # The first cited work can be the *last* by the same author in
+    # print. An uncited record must not suppress the first name.
+    (root / "refs.bib").write_text(r"""@misc{last, author={Green, Anna May}, title={Third book}}
+@misc{unused, author={Green, Anna May}, title={A hidden book}}
+@misc{next, author={Green, Anne May}, title={Another book}}
+@misc{first, author={Green, Anna May}, title={First book}}
+@misc{mid, author={Green, Anna May}, title={Second book}}
+""")
+    tex = r"""\documentclass{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+Compare \cite{last}, \cite{next}, \cite{mid} and \cite{first}.
+\bibliographystyle{amsplain}
+\begin{thebibliography}{4}
+\bibitem{first} Anna~May Green, \emph{First book}.
+\bibitem{mid} \bysame, \emph{Second book}.
+\bibitem{last} \bysame, \emph{Third book}.
+\bibitem{next} Anne~May Green, \emph{Another book}.
+\end{thebibliography}
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::bibliography::*
+amsart(manuscript::get())
+
+...
+
+Compare \bib("last"), \bib("next"), \bib("mid") and \bib("first").
+
+\bibtex("amsplain", "refs.bib")
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 80)
+    assert returned.count(r"\bysame,") == 2
+    assert r"\bibitem{mid} \bysame," in returned and r"\bibitem{last} \bysame," in returned
+    assert "hidden book" not in returned
+    ref = horizontal_rules(root, "ref.pdf")
+    assert len(ref) == 2
+    for pdf in ("article.pdf", "returned.pdf"):
+        got = horizontal_rules(root, pdf)
+        if len(got) != 2 or any(abs(a-b) > .03 for r, g in zip(ref, got) for a, b in zip(r, g)):
+            raise ValueError((pdf, ref, got))
+
+    # A journal can explicitly replace the rule with a tied name.
+    custom = r"\renewcommand{\bysame}{A.~Green}"
+    tex = tex.replace(r"\begin{document}", custom + "\n" + r"\begin{document}")
+    yu = yu.replace(r"\bibtex(", '\\bibtex(bysame="A.\u00a0Green", ')
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 90)
+    assert custom in returned and returned.count(r"\bysame,") == 2
+    assert not horizontal_rules(root, "article.pdf")
+
+
+def check_bib_stretch(root, yulang):
+    # The unbreakable identifier should start a second line. amsart's
+    # bibliography accepts a loose first line instead of overrunning.
+    (root / "refs.bib").write_text(r"""@misc{one,
+  author = {North, A.}, title = {A simple proof of the estimate for widths of bounded intervals},
+  year = {2025}, note = {ID:2025.01234567}}
+""")
+    tex = r"""\documentclass{amsart}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+See \cite{one} for an estimate.
+\bibliographystyle{amsplain}
+\begin{thebibliography}{1}
+\bibitem{one} A.~North, \emph{A simple proof of the estimate for widths of bounded intervals}, 2025, ID:2025.01234567.
+\end{thebibliography}
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::bibliography::*
+amsart(manuscript::get())
+
+...
+
+See \bib("one") for an estimate.
+
+\bibtex("amsplain", "refs.bib")
+"""
+    _, ref, _ = roundtrip_positions(root, yulang, tex, yu, 94)
+    assert any(line["key"] == "id202501234567" for line in ref[0]["lines"])
+
+
 def check_numeric_bibliography(root, yulang):
     (root / "refs.bib").write_text("@misc{one, title={The first book}}\n@misc{two, title={The second book}}\n")
     tex = r"""\documentclass{amsart}
@@ -2775,14 +2901,21 @@ The first line.
     print(f"{size} pt AMS figure and table captions [{place}] {'(custom) ' if custom else ''}OK")
 
 
-def credit_rule(root, name):
-    # This fixture has exactly one drawing. pdfTeX strokes a line and
-    # Yumark fills a rectangle, so compare their physical centre lines.
+def horizontal_rules(root, name):
+    # pdfTeX strokes a line and Yumark fills a rectangle, so compare
+    # their physical centre lines and the width of the ink.
     data = run(root, "mutool", "draw", "-q", "-F", "trace", "-o", "-", name, "1")
-    paths = [p for p in ET.fromstring(data).iter() if p.tag in ("stroke_path", "fill_path")]
+    return [rule_dimensions(p) for p in ET.fromstring(data).iter() if p.tag in ("stroke_path", "fill_path")]
+
+
+def credit_rule(root, name):
+    paths = horizontal_rules(root, name)
     if len(paths) != 1:
         raise ValueError((name, "expected one footnote rule", len(paths)))
-    path = paths[0]
+    return paths[0]
+
+
+def rule_dimensions(path):
     a, b, c, d, e, f = map(float, path.get("transform").split())
     points = [(float(p.get("x")), float(p.get("y"))) for p in path
               if p.tag in ("moveto", "lineto")]
@@ -3043,6 +3176,7 @@ if __name__ == "__main__":
             with tempfile.TemporaryDirectory() as tmp:
                 check_fixed_fences(Path(tmp), Path(path).resolve(), size, lm, mt)
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
+                     check_bib_math, check_same_author, check_bib_stretch,
                      check_citation_brackets,
                      check_tjm, check_address, check_proof_fill, check_statement_color,
                      check_end_display_ink,
