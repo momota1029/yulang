@@ -120,7 +120,13 @@ pub(in super::super) fn paginate(
             let line = top + (last.baseline - start.baseline) + last.down;
             let listed = line - allowed_depth(last, style);
             let closing = end == rows.len() && glue.closing > 0;
-            let total = if closing { line + glue.closing } else { listed };
+            let total = if closing {
+                line + glue.closing
+            } else if ams && let Some(tail) = super::ams::float_tail(rows, ps, end) {
+                line + tail
+            } else {
+                listed
+            };
             // A need-lines request can end this sheet, but never
             // reserves space above the first row of the next one.
             let mut forced = end == stop;

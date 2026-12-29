@@ -1219,6 +1219,107 @@ Second paragraph.
         raise ValueError("Missing paragraph column alignment")
 
 
+def check_table_row_alignment(root, yulang):
+    tex = r"""\documentclass{amsart}
+\usepackage{booktabs,array}
+\pdfpagewidth=\paperwidth
+\pdfpageheight=\paperheight
+\begin{document}
+Before.
+
+\begin{table}[ht]
+\centering\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{.25\textwidth}p{.31\textwidth}p{.31\textwidth}@{}}
+\toprule
+\raggedright Feature & \raggedright Distribution in finite products & \raggedright Model \tabularnewline
+\midrule
+Height & symmetric & directed \\
+\raggedleft Size & \centering First & Forward \\
+ & \raggedleft Simplices & North\\
+\centering Flow & & East\\
+\raggedleft Other & lower & \\
+\bottomrule
+\end{tabular}
+\caption{The caption below the last line.}\label{tab}
+\end{table}
+
+After.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::tabular::{*, table, row, cells, cell, aligned_cell}
+use std::mark::print::*
+amsart(manuscript::get())
+
+...
+
+Before.
+
+\table_block(place="ht"):
+    \table(size=9, left=0, right=0, stretch=1.15, grid=true)[25%,31%,31%]:
+        \row(above="top", align="left")[Feature & Distribution in finite products & Model]
+
+        \row(above="mid")[Height & symmetric & directed]
+
+        \cells:
+            \aligned_cell("right")
+
+            Size
+
+            \aligned_cell("center")
+
+            First
+
+            \cell()
+
+            Forward
+
+        \cells:
+            \cell()
+
+            \aligned_cell("right")
+
+            Simplices
+
+            \cell()
+
+            North
+
+        \cells:
+            \aligned_cell("center")
+
+            Flow
+
+            \cell()
+
+            \cell()
+
+            East
+
+        \cells(below="bottom"):
+            \aligned_cell("right")
+
+            Other
+
+            \cell()
+
+            lower
+
+            \cell()
+
+    \tablecaption(ref="tab"):
+        The caption below the last line.
+
+After.
+"""
+    returned, _, _ = roundtrip_positions(root, yulang, tex, yu, 100)
+    if returned.count(r"\raggedright") != 3 or r"\raggedleft Size & \centering First & Forward" not in returned:
+        raise ValueError("Missing cell or row alignment")
+
+
 def check_citation_brackets(root, yulang):
     (root / "refs.bib").write_text("@misc{one, title={The first book}}\n")
     tex = r"""\documentclass{amsart}
@@ -2150,12 +2251,14 @@ The first line.
     tail = "The last line.\n"
     page = 1
     separated = False
+    caption_last = False
     if float_case:
         # Leave room for the text of a paragraph after a call to a
         # figure that cannot fit. At 12 pt the last line fits exactly.
         index, place, count, page = float_case
         separated = index == "separated"
-        selected = [0, 2] if separated or index == "pair" else [index]
+        caption_last = index == "caption-last"
+        selected = [0, 2] if separated or index == "pair" else [2 if caption_last else index]
         objects = True
         first = "\n\n".join(f"Text before the float number {i}." for i in range(1, count+1))
         # The depth of the previous line matters when the text column
@@ -2199,10 +2302,15 @@ The first line.
                 tabular += f"{side} & {length}\\\\\n"
                 rows += f"        \\row[{side} & {length}]\n\n"
             tabular += "\\end{tabular}\n"
-            label = tabular + label if custom else label + "\n" + tabular
-            caption = rows + caption if custom else caption + rows
+            label = tabular + label if custom or caption_last else label + "\n" + tabular
+            caption = rows + caption if custom or caption_last else caption + rows
         tex += label + rf"\end{{{kind}}}" + "\n\n"
         yu += caption
+    if caption_last:
+        # An in-text table fits, but the next line owns the following
+        # display. Do not tie this entire group to the table's footer.
+        tex += "Define\n\\[x = \\frac{1}{2}.\\]\n\n"
+        yu += "Define\n\n$$ x = frac(1,2). $$\n\n\\new_paragraph()\n\n"
     lengths = [r"\setlength{\captionindent}{18.5pt}",
                r"\setlength{\abovecaptionskip}{7.5pt}",
                r"\setlength{\belowcaptionskip}{0pt}"]
@@ -2522,7 +2630,7 @@ if __name__ == "__main__":
                      check_citation_brackets,
                      check_tjm, check_address, check_proof_fill, check_statement_color,
                      check_accented_operators,
-                     check_paragraph_table, check_congruences, check_vertical_displays,
+                     check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_lower_arrows, check_list_displays):
             with tempfile.TemporaryDirectory() as tmp:
@@ -2562,6 +2670,8 @@ if __name__ == "__main__":
                                float_case=("pair", "t", 4, 1), fixed=fixed)
         with tempfile.TemporaryDirectory() as tmp:
             check_captions(Path(tmp), Path(path).resolve(), 10, float_case=("separated", "htbp", 40, 2))
+        with tempfile.TemporaryDirectory() as tmp:
+            check_captions(Path(tmp), Path(path).resolve(), 10, float_case=("caption-last", "ht", 40, 1))
         with tempfile.TemporaryDirectory() as tmp:
             check_captions(Path(tmp), Path(path).resolve(), 11, custom=True, objects=True, fixed=(6.25, 18.5, 4))
         with tempfile.TemporaryDirectory() as tmp:

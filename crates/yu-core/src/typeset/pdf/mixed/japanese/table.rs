@@ -105,13 +105,39 @@ pub(super) struct Cell {
     space_after: f32,
 }
 
+/// Per-cell positioning, shared by the native table and the TeX writer.
+/// Aligning a paragraph does not turn it into a stack of fixed lines.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum CellLayout {
+    #[default]
+    Column,
+    Align(Alignment),
+    Stack(Alignment),
+}
+
+impl CellLayout {
+    pub fn read(text: &str) -> Result<Self, &'static str> {
+        Ok(match text {
+            "" => Self::Column,
+            "stack left" => Self::Stack(Alignment::Left),
+            "stack center" => Self::Stack(Alignment::Center),
+            "stack right" => Self::Stack(Alignment::Right),
+            "align left" => Self::Align(Alignment::Left),
+            "align center" => Self::Align(Alignment::Center),
+            "align right" => Self::Align(Alignment::Right),
+            _ if text.starts_with("align ") => return Err("invalid table cell alignment"),
+            _ => return Err("invalid shortstack alignment"),
+        })
+    }
+}
+
 struct RowSpec {
     start: usize,
     before: Rule,
     after: Rule,
     extra: f32,
     space_after: f32,
-    cells: Vec<(usize, Option<Alignment>)>,
+    cells: Vec<(usize, CellLayout)>,
 }
 
 pub(super) struct Builder {
@@ -424,15 +450,9 @@ impl Builder {
         Ok(())
     }
     pub fn cell(&mut self, index: usize, text: &str) -> Result<(), &'static str> {
-        let stack = match text {
-            "" => None,
-            "stack left" => Some(Alignment::Left),
-            "stack center" => Some(Alignment::Center),
-            "stack right" => Some(Alignment::Right),
-            _ => return Err("invalid shortstack alignment"),
-        };
+        let layout = CellLayout::read(text)?;
         if let Some(row) = self.rows.last_mut() {
-            row.cells.push((index, stack));
+            row.cells.push((index, layout));
         }
         Ok(())
     }
@@ -460,9 +480,9 @@ impl Builder {
                 if stop - *start != self.cols.len() {
                     return;
                 }
-                cells.extend((*start..stop).map(|i| (i, None)));
+                cells.extend((*start..stop).map(|i| (i, CellLayout::Column)));
             }
-            cells.push((stop, None));
+            cells.push((stop, CellLayout::Column));
             if cells.len() != self.cols.len() + 1
                 || cells[0].0 != *start
                 || cells.windows(2).any(|p| p[0].0 >= p[1].0)
@@ -483,8 +503,16 @@ impl Builder {
             },
         ) in self.rows.into_iter().enumerate()
         {
-            for (column, &col) in self.cols.iter().enumerate() {
-                let (start, stack) = cells[column];
+            for (column, mut col) in self.cols.iter().copied().enumerate() {
+                let (start, layout) = cells[column];
+                let stack = match layout {
+                    CellLayout::Stack(side) => Some(side),
+                    CellLayout::Align(side) if col.width.is_some() || col.flexible => {
+                        col.align = side;
+                        None
+                    }
+                    _ => None,
+                };
                 for index in start..cells[column + 1].0 {
                     let b = blocks.entry(index).or_default();
                     b.role = Role::Cell;

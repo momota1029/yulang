@@ -95,7 +95,9 @@ pub mod imported {
     pub use super::items::{ListSpec, Sequence};
     pub use super::listing::Margins as ListingMargins;
     pub use super::parallel::PaneSpec;
-    pub use super::table::{Col, Rule, Spec, ams_dimensions as ams_table_dimensions, table};
+    pub use super::table::{
+        CellLayout, Col, Rule, Spec, ams_dimensions as ams_table_dimensions, table,
+    };
 
     /// Fractions of the line for the page and symbol columns, then
     /// the terminal locator in em. All three are in thousandths.

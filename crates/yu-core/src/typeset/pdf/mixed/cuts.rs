@@ -73,7 +73,10 @@ pub(super) fn place(
     // (longtable or a tabular taller than the page).
     for i in 1..body {
         let first = &mut rows[ranges[i].start];
-        first.locked = (paragraphs[i - 1].keep_next && !paragraphs[i].composition.starts_page())
+        let previous = &paragraphs[i - 1];
+        let keep = previous.keep_next
+            || (previous.article_skip.caption() && !previous.composition.float_end);
+        first.locked = (keep && !paragraphs[i].composition.starts_page())
             || (first.locked && first.table.is_some());
     }
     let n = ranges[body - 1].end;
@@ -327,11 +330,15 @@ pub(super) fn place(
         if !glue.is_empty() {
             let bottom = bottom - insertion(rows, a, &rows[b - 1]);
             let mut room = bottom - y + tex::allowed_depth(&rows[b - 1], book.style);
-            let mut closing = if b == n && policy.pages == BreakAlgorithm::Tex {
-                glue.closing
-            } else {
-                0
-            };
+            let mut closing = 0;
+            if policy.pages == BreakAlgorithm::Tex {
+                if let Some(tail) = ams::float_tail(&rows[..n], paragraphs, b) {
+                    room = bottom - y;
+                    closing = tail;
+                } else if b == n {
+                    closing = glue.closing;
+                }
+            }
             let end_list = closing != 0
                 && paragraphs[rows[b - 1].paragraph].article_skip
                     == super::ArticleSkip::BibliographyItem

@@ -4,7 +4,7 @@ use super::{Index, Span, Tex, take_text};
 use std::fmt::Write;
 use yu_core::typeset::pdf::mixed::{
     Alignment,
-    japanese::imported::{self, Rule},
+    japanese::imported::{self, CellLayout, Rule},
 };
 
 pub(super) fn rule(value: Rule) -> &'static str {
@@ -435,21 +435,24 @@ pub(super) fn render(
             .ok_or("invalid table row")?;
         let mut cells: Vec<Vec<String>> = vec![];
         let cell = |span: &Span| match signal(span)? {
-            "cell" => Some(None),
-            "cell auto" if slide && span.level == 1 => Some(None),
-            "cell auto:stack" | "cell center:stack" if slide && span.level == 1 => Some(Some('c')),
-            "cell left:stack" if slide && span.level == 1 => Some(Some('l')),
-            "cell right:stack" if slide && span.level == 1 => Some(Some('r')),
-            "cell stack left" => Some(Some('l')),
-            "cell stack center" => Some(Some('c')),
-            "cell stack right" => Some(Some('r')),
-            _ => None,
+            "cell" => Some(CellLayout::Column),
+            "cell auto" if slide && span.level == 1 => Some(CellLayout::Column),
+            "cell auto:stack" | "cell center:stack" if slide && span.level == 1 => {
+                Some(CellLayout::Stack(Alignment::Center))
+            }
+            "cell left:stack" if slide && span.level == 1 => {
+                Some(CellLayout::Stack(Alignment::Left))
+            }
+            "cell right:stack" if slide && span.level == 1 => {
+                Some(CellLayout::Stack(Alignment::Right))
+            }
+            name => CellLayout::read(name.strip_prefix("cell ")?).ok(),
         };
         let explicit = spans.first().and_then(cell).is_some();
-        let mut stacks = vec![];
+        let mut positions = vec![];
         while let Some((first, rest)) = spans.split_first() {
             if explicit && let Some(side) = cell(first) {
-                stacks.push(side);
+                positions.push(side);
                 cells.push(Vec::new());
                 *spans = rest;
             } else if explicit && first.kind == "display" {
@@ -484,11 +487,33 @@ pub(super) fn render(
         if before != Rule::None {
             writeln!(out, "{}", rule(before)).unwrap();
         }
+        let mut terminator = r" \\";
         for (i, lines) in cells.iter().enumerate() {
             if i > 0 {
                 out.push_str(" & ");
             }
-            if let Some(side) = stacks.get(i).copied().flatten() {
+            let layout = positions.get(i).copied().unwrap_or_default();
+            if let CellLayout::Align(side) = layout
+                && (columns[i].width.is_some() || columns[i].flexible)
+            {
+                out.push_str(match side {
+                    Alignment::Left => r"\raggedright ",
+                    Alignment::Center => r"\centering ",
+                    Alignment::Right => r"\raggedleft ",
+                    Alignment::Justify => return Err("invalid cell alignment".into()),
+                });
+                // Alignment declarations redefine \\ in the current cell.
+                if i + 1 == cells.len() {
+                    terminator = r" \tabularnewline";
+                }
+            }
+            if let CellLayout::Stack(pos) = layout {
+                let side = match pos {
+                    Alignment::Left => 'l',
+                    Alignment::Center => 'c',
+                    Alignment::Right => 'r',
+                    Alignment::Justify => return Err("invalid shortstack alignment".into()),
+                };
                 write!(out, "\\shortstack[{side}]{{{}}}", lines.join(r" \\ ")).unwrap();
             } else if lines.len() > 1 && columns[i].width.is_none() && !columns[i].flexible {
                 write!(out, "\\shortstack{{{}}}", lines.join(r" \\ ")).unwrap();
@@ -503,7 +528,7 @@ pub(super) fn render(
             }
         }
         let (after, gap, space_after) = Rule::spacing(after)?;
-        out.push_str(r" \\");
+        out.push_str(terminator);
         if gap != 0. {
             write!(out, "[{:.5}bp]", gap * spec.scale / mag).unwrap();
         }
@@ -659,6 +684,34 @@ mod tests {
             tex.contains(r"\shortstack{$\displaystyle x$ \\ $\displaystyle y$} & {Right}"),
             "{tex}"
         );
+    }
+
+    #[test]
+    fn paragraph_cell_alignment_ends_with_its_row() {
+        let input = concat!(
+            "amsart 0 \n\n|10 letter 0 document left\n",
+            "statement-end 1 layout\ntable measured 400 1 10 0 4 4 4 0.4 1 1 grid 30%,120bp\n|\n",
+            "statement-end 1 layout\nrow none none\n|\n",
+            "statement-end 1 layout\ncell align left\n|\nparagraph 1 \n\n|\ntext 1 \n\n|Header\n",
+            "statement-end 1 layout\ncell align center\n|\nparagraph 1 \n\n|\ntext 1 \n\n|Title\n",
+            "statement-end 1 layout\nrow none none\n|\n",
+            "paragraph 1 \n\n|\ntext 1 \n\n|One\nparagraph 1 \n\n|\ntext 1 \n\n|Two\n",
+            "statement-end 1 layout\nendtable\n|\n",
+        );
+        let tex = export(input).unwrap();
+        assert!(
+            tex.contains(r"\raggedright Header & \centering Title \tabularnewline"),
+            "{tex}"
+        );
+        assert!(tex.contains(r"One & Two \\"), "{tex}");
+        assert!(!tex.contains(r"\shortstack"), "{tex}");
+        let plain = export(input.split_once("document left\n").unwrap().1).unwrap();
+        assert!(
+            plain.contains(r"\raggedright {Header} & \centering {Title} \tabularnewline"),
+            "{plain}"
+        );
+        assert!(plain.contains(r"{One} & {Two} \\"), "{plain}");
+        assert!(export(&input.replace("align center", "align custom")).is_err());
     }
 
     #[test]

@@ -364,6 +364,9 @@ impl<'a> Article<'a> {
             "caption-figure" | "caption-table" | "plain-figure" | "plain-table" => {
                 p.block.align = Alignment::Justify;
                 p.block.indent = 0;
+                // The float's end isn't known until all of its rows
+                // have been read. Decide which side to keep at placement.
+                return;
             }
             "references" => {
                 p.block.align = Alignment::Center;

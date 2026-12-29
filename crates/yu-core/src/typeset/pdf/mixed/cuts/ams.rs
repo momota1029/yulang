@@ -22,6 +22,28 @@ pub(super) fn distribute_pitch(rows: &mut [Row], pitch: f32, leading: NonZeroU32
     }
 }
 
+// float.sty's [H] bypasses the placement code which normally sets
+// amsart's figure flag in \@tempcnta. Its caption gets the table skip.
+fn caption_below(p: &Paragraph) -> Option<u32> {
+    match p.article_skip {
+        ArticleSkip::TableCaption(style) => Some(style.below),
+        ArticleSkip::FigureCaption(style) if p.composition.float_here => Some(style.below),
+        _ => None,
+    }
+}
+
+// At a page cut after a caption LaTeX has already boxed the float.
+// Charge its full depth and the internal skip below the caption. On a
+// continuous page both are already in the following row's baseline.
+pub(super) fn float_tail(rows: &[Row], ps: &[Paragraph], end: usize) -> Option<u64> {
+    let i = rows[end - 1].paragraph;
+    let p = &ps[i];
+    (p.composition.float_end
+        && p.article_skip.caption()
+        && rows.get(end).is_none_or(|row| row.paragraph != i))
+    .then(|| tex_pitch(u64::from(caption_below(p).unwrap_or_default())))
+}
+
 // Protect a float as a unit only after measuring the complete box. An
 // oversized tabular must retain the page cuts chosen by the row builder.
 pub(super) fn keep_floats(
@@ -48,7 +70,10 @@ pub(super) fn keep_floats(
             let group = &mut rows[start..=i];
             super::chain(group, metrics.height, metrics.leading, metrics.gap)?;
             let last = &group[group.len() - 1];
-            let height = last.baseline - group[0].baseline + group[0].up + last.down;
+            let height = last.baseline - group[0].baseline
+                + group[0].up
+                + last.down
+                + float_tail(group, paragraphs, group.len()).unwrap_or_default();
             if height <= u64::from(metrics.height.get()) {
                 for row in &mut group[1..] {
                     row.locked = true;
@@ -324,18 +349,7 @@ impl Skips {
                 let prev = previous.map(|i| &paragraphs[i]);
                 let entered = p.composition.float_start;
                 let left = prev.is_some_and(|v| v.composition.float_end);
-                // float.sty's [H] bypasses the placement code which
-                // normally sets amsart's figure flag in \@tempcnta.
-                // Its caption receives the trailing table skip.
-                let below = match prev.map(|v| v.article_skip) {
-                    Some(ArticleSkip::TableCaption(style)) => Some(style.below),
-                    Some(ArticleSkip::FigureCaption(style))
-                        if prev.is_some_and(|v| v.composition.float_here) =>
-                    {
-                        Some(style.below)
-                    }
-                    _ => None,
-                };
+                let below = prev.and_then(caption_below);
                 let above = match p.article_skip {
                     ArticleSkip::FigureCaption(style) => Some(if p.composition.float_here {
                         0
@@ -357,13 +371,7 @@ impl Skips {
                             .peek()
                             .is_none_or(|next| next.paragraph != row.paragraph)
                     {
-                        let tail = match p.article_skip {
-                            ArticleSkip::TableCaption(style) => style.below,
-                            ArticleSkip::FigureCaption(style) if p.composition.float_here => {
-                                style.below
-                            }
-                            _ => 0,
-                        };
+                        let tail = caption_below(p).unwrap_or_default();
                         let height = head + row.up + row.down + tex_pitch(u64::from(tail));
                         head += tex_pitch(10_000).saturating_sub(height);
                     }
