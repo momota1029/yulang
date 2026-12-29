@@ -18,6 +18,11 @@ def inputs(folder, name, mode):
 
 if __name__ == "__main__":
     balance.COUNT = 16
+    if sys.argv[1:2] == ["--blocks"]:
+        balance.COUNT = int(sys.argv[2])
+        if balance.COUNT < 4 or balance.COUNT % 4:
+            raise ValueError("expected a positive multiple of four")
+        del sys.argv[1:3]
     if len(sys.argv) == 2:
         balance.report(Path(sys.argv[1]))
     else:
