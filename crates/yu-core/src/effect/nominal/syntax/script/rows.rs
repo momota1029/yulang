@@ -812,10 +812,11 @@ impl Bound {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct ReturnedSignature {
     pub inputs: usize,
-    pub tuple: Option<usize>,
+    parameters: Rc<[Option<Id>]>,
+    result: Arc<Ty>,
 }
 
 pub(super) enum PureResult {
@@ -942,28 +943,23 @@ impl Scheme {
     }
 
     pub(super) fn returned_signature(&self, arity: usize) -> Option<ReturnedSignature> {
-        let mut result = self.after_inputs(arity)?;
-        let mut inputs = 0;
-        while let Ty::Arrow(_, _, out) = result {
-            inputs += 1;
-            result = out;
-        }
-        if inputs == 0 {
-            return None;
-        }
-        let tuple = match result {
-            Ty::Product(fields, _)
-                if product::tuple(fields)
-                    && !fields.is_empty()
-                    && fields
-                        .values()
-                        .all(|t| matches!(t, Ty::Input(..) | Ty::Output(..) | Ty::List(..))) =>
-            {
-                Some(fields.len())
+        let mut ty = self.after_inputs(arity)?;
+        let mut parameters = Vec::new();
+        while let Ty::Arrow(input, _, out) = ty {
+            parameters.push(match input.as_ref() {
+                Ty::Input(i, _) => Some(*i),
+                _ => None,
+            });
+            if !matches!(out.as_ref(), Ty::Arrow(..)) {
+                return Some(ReturnedSignature {
+                    inputs: parameters.len(),
+                    parameters: parameters.into(),
+                    result: out.clone(),
+                });
             }
-            _ => None,
-        };
-        Some(ReturnedSignature { inputs, tuple })
+            ty = out;
+        }
+        None
     }
 
     fn after_inputs(&self, count: usize) -> Option<&Ty> {

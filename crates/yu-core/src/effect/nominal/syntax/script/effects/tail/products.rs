@@ -233,6 +233,7 @@ pub(super) enum Return {
     Product {
         recipe: Rc<[escape::Alternative]>,
         staging: Data,
+        packet: bool,
     },
     Tree(Rc<Tree>),
     // A call can capture its predecessor before the body has supplied
@@ -279,7 +280,11 @@ impl Driver<'_> {
             return Ok(None);
         };
         let recipe = Rc::from([self.recipe(staging.clone(), site)?]);
-        Ok(Some(Return::Product { recipe, staging }))
+        Ok(Some(Return::Product {
+            recipe,
+            staging,
+            packet: false,
+        }))
     }
 
     // RecursiveColumns.run_eq. Every Invoke needs the return lanes
@@ -361,7 +366,11 @@ impl Driver<'_> {
                 .collect(),
         );
         let recipe = Rc::from([self.recipe(staging.clone(), site)?]);
-        Ok(Return::Product { recipe, staging })
+        Ok(Return::Product {
+            recipe,
+            staging,
+            packet: false,
+        })
     }
 }
 
@@ -373,7 +382,9 @@ impl Return {
             Self::Function { seed, signature } => {
                 // Only a real recursive invocation can contribute new
                 // callers to the final set of returned closures.
-                d.effects.returns.open_function(*seed, *signature, site)?;
+                d.effects
+                    .returns
+                    .open_function(*seed, signature.clone(), site)?;
                 let slot = d.opaque(crate::recursive::branch::handlers::Kind::Closure);
                 d.effects.origins.insert(slot, *seed);
                 Ok(Port::Closure(slot))
@@ -395,7 +406,9 @@ impl Return {
     ) -> Check<(Port, Vec<usize>)> {
         use crate::recursive::branch::handlers::Closing;
         let (recipe, staging) = match &self {
-            Self::Product { recipe, staging } => (recipe, staging),
+            Self::Product {
+                recipe, staging, ..
+            } => (recipe, staging),
             Self::Tree(tree) => return Ok((tree.pack(d, result, site)?, Vec::new())),
             Self::Function { seed, .. } => {
                 let out = d.port(result, site)?;
@@ -409,6 +422,8 @@ impl Return {
         };
         if let Data::Segments(parts) = staging {
             d.write_boxed_list(parts, None, result, site)?;
+        } else if matches!(self, Self::Product { packet: true, .. }) {
+            d.write_packet(staging, result, site)?;
         } else {
             d.write(staging, result, site)?;
         }

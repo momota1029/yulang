@@ -32,11 +32,16 @@ pub(in super::super) enum Invocation {
     Ready(Rc<Env>, Data),
 }
 
+enum Reply {
+    Single(Port),
+    Structured(Data),
+}
+
 struct Call {
     from: usize,
     gate: usize,
     after: usize,
-    output: Option<Port>,
+    output: Option<Reply>,
     deferred: bool,
     callee: Data,
     invoke: Invocation,
@@ -68,13 +73,11 @@ impl Tables {
         Ok(())
     }
 
-    pub fn result_tuple(&self, root: usize, arity: usize) -> Option<usize> {
-        let info = self.recursive.get(&root)?;
-        if info.inputs == arity {
-            info.tuple
-        } else {
-            None
-        }
+    pub fn signature(&self, root: usize, arity: usize) -> Option<rows::ReturnedSignature> {
+        self.recursive
+            .get(&root)
+            .filter(|sig| sig.inputs == arity)
+            .cloned()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -194,8 +197,9 @@ impl Driver<'_> {
             .returns
             .recursive
             .get(&root)
-            .copied()
+            .cloned()
             .filter(|_| self.effects.closures[&root].is_empty());
+        let deferred = early.is_some();
         let (output, result) = if let Some(sig) = early {
             // The call occurs in the producer's body. Its targets are
             // determined only after all return expressions are compiled.
@@ -204,24 +208,28 @@ impl Driver<'_> {
             } else {
                 1
             };
-            let out = if supplied < sig.inputs {
+            if supplied < sig.inputs {
                 let slot = self.opaque(Kind::Closure);
                 self.effects.closures.insert(slot, Rc::new([]));
                 let tables = &mut self.effects.returns;
                 tables.roots.insert(slot, seed);
-                tables.recursive.insert(
-                    slot,
-                    rows::ReturnedSignature {
-                        inputs: sig.inputs - supplied,
-                        ..sig
-                    },
-                );
+                let mut remaining = sig;
+                remaining.inputs -= supplied;
+                tables.recursive.insert(slot, remaining);
                 tables.pending.get_mut(&seed).unwrap().partials.push(slot);
-                Port::Closure(slot)
+                (
+                    Some(Reply::Single(Port::Closure(slot))),
+                    Data::Closure(slot),
+                )
+            } else if let Some(slots) = sig.result_slots(self, &[], site)? {
+                (Some(Reply::Structured(slots.clone())), slots)
             } else {
-                Port::Pending(self.pending(lists::center(&[])))
-            };
-            (Some(out), out.data(None))
+                let slot = self.pending(lists::center(&[]));
+                (
+                    Some(Reply::Single(Port::Pending(slot))),
+                    Data::Pending(slot),
+                )
+            }
         } else {
             let value = invoke.emit(self, from, env, callee, site)?;
             // Both blocks write the same result register. Never read a slot
@@ -235,9 +243,11 @@ impl Driver<'_> {
                         to: out.slot().unwrap(),
                         from: i,
                     });
-                    (Some(out), out.data(None))
+                    (Some(Reply::Single(out)), out.data(None))
                 }
-                Data::Tuple(ref items) if items.is_empty() => (Some(Port::Unit), value),
+                Data::Tuple(ref items) if items.is_empty() => {
+                    (Some(Reply::Single(Port::Unit)), value)
+                }
                 _ => (None, value),
             }
         };
@@ -246,7 +256,7 @@ impl Driver<'_> {
             gate,
             after: self.steps.len(),
             output,
-            deferred: early.is_some(),
+            deferred,
             invoke,
             callee: callee.clone(),
             env: env.clone(),
@@ -394,7 +404,18 @@ impl Driver<'_> {
         self.conditions.truncate(active);
         self.region = region;
         self.depth = depth;
-        let actual = self.port(result?, &c.site)?;
+        let result = result?;
+        let out = match out {
+            Reply::Single(port) => port,
+            Reply::Structured(slots) => {
+                if !matches!(result, Data::Never(_)) {
+                    self.write_packet(&slots, result, &c.site)?;
+                }
+                self.steps.push(Step::Jump(c.after));
+                return Ok(());
+            }
+        };
+        let actual = self.port(result, &c.site)?;
         match (actual, out) {
             (Port::Unit, Port::Unit) | (Port::Never, _) => (),
             (Port::Closure(from), Port::Closure(to)) if c.deferred => {

@@ -2,11 +2,13 @@
 //! survive the graph that solved them. Only real value flow from the
 //! item or a captured binding can specialize a free leaf.
 use super::super::super::super::binders;
-use super::super::super::lists::{has_optional_field, opaque_shape};
+use super::super::super::lists::{has_optional_field, opaque_shape, row_shape};
 use super::*;
 
 mod empty;
 mod mapper;
+#[cfg(test)]
+mod returned;
 use mapper::Mapper;
 
 #[derive(Clone)]
@@ -856,7 +858,7 @@ fn scalar_row(bound: Bound) -> Option<RowShape> {
 // Named functions and structured joins have the same solved type view.
 // Only a fully known type can supply a layout without an actual value.
 fn projected_row(d: &Driver<'_>, ty: &Ty, depth: usize, left: &mut usize) -> Option<RowShape> {
-    projected_value(d, ty, depth, left, false)
+    projected_value(d, ty, depth, left, &|_, _| None)
 }
 
 fn projected_value(
@@ -864,27 +866,19 @@ fn projected_value(
     ty: &Ty,
     depth: usize,
     left: &mut usize,
-    allow_leaf: bool,
+    resolve: &dyn Fn(&[Id], Bound) -> Option<RowShape>,
 ) -> Option<RowShape> {
     if depth > 128 || *left == 0 {
         return None;
     }
     *left -= 1;
     Some(match ty {
-        Ty::List(_, item, _, _) => RowShape::List(Rc::new(projected_value(
-            d,
-            item,
-            depth + 1,
-            left,
-            allow_leaf,
-        )?)),
-        Ty::Enum(head, item) if head.is_option(d) => RowShape::Opt(Rc::new(projected_value(
-            d,
-            item,
-            depth + 1,
-            left,
-            allow_leaf,
-        )?)),
+        Ty::List(_, item, _, _) => {
+            RowShape::List(Rc::new(projected_value(d, item, depth + 1, left, resolve)?))
+        }
+        Ty::Enum(head, item) if head.is_option(d) => {
+            RowShape::Opt(Rc::new(projected_value(d, item, depth + 1, left, resolve)?))
+        }
         Ty::Enum(head, _) => {
             let Nominal::Opaque(name) = head.owner else {
                 return None;
@@ -894,7 +888,7 @@ fn projected_value(
         Ty::Product(fields, layout) if product::tuple(fields) && !layout.open => {
             let rows = fields
                 .values()
-                .map(|ty| projected_value(d, ty, depth + 1, left, allow_leaf))
+                .map(|ty| projected_value(d, ty, depth + 1, left, resolve))
                 .collect::<Option<_>>()?;
             RowShape::Tuple(rows)
         }
@@ -905,7 +899,7 @@ fn projected_value(
                     let product::Field::Name(name) = key else {
                         return None;
                     };
-                    let mut field = projected_value(d, ty, depth + 1, left, allow_leaf)?;
+                    let mut field = projected_value(d, ty, depth + 1, left, resolve)?;
                     if layout.optional.contains(key) {
                         field = RowShape::OptionalField(Rc::new(field));
                     }
@@ -914,10 +908,53 @@ fn projected_value(
                 .collect::<Option<_>>()?;
             RowShape::Record(None, rows)
         }
-        Ty::Output(_, b) if allow_leaf && *b == Bound::NEVER => RowShape::Leaf,
-        Ty::Output(vars, b) if vars.is_empty() => scalar_row(*b)?,
+        Ty::Output(vars, b) => resolve(vars, *b).or_else(|| {
+            if vars.is_empty() {
+                scalar_row(*b)
+            } else {
+                None
+            }
+        })?,
         _ => return None,
     })
+}
+
+impl ReturnedSignature {
+    // ReturnedLayouts.exact. A curried recursive result carries the same output variables
+    // as a direct call. Specialize a returned argument using only
+    // the actual input with that origin, including nested products.
+    pub(in super::super::super) fn result_slots(
+        &self,
+        d: &mut Driver<'_>,
+        args: &[Data],
+        site: &Node,
+    ) -> Check<Option<Data>> {
+        let mut budget = TREE_LIMIT;
+        let shape = projected_value(d, &self.result, 0, &mut budget, &|ids, bound| {
+            if bound != Bound::NEVER {
+                return scalar_row(bound);
+            }
+            let offset = self.parameters.len().checked_sub(args.len())?;
+            let mut values = self.parameters[offset..]
+                .iter()
+                .zip(args)
+                .filter_map(|(id, v)| id.filter(|i| ids.contains(i)).map(|_| v));
+            let Some(value) = values.next() else {
+                return Some(RowShape::Leaf);
+            };
+            let row = row_shape(d, value, site)?;
+            values
+                .all(|v| row_shape(d, v, site).as_ref() == Some(&row))
+                .then_some(row)
+        });
+        #[cfg(test)]
+        returned::observe(d, self, args, site, shape.as_ref());
+        match shape {
+            None | Some(RowShape::Leaf) => Ok(None),
+            Some(RowShape::List(row)) if *row == RowShape::Leaf => Ok(None),
+            Some(row) => d.item_slots(&row, site).map(Some),
+        }
+    }
 }
 
 impl Scheme {
@@ -1108,7 +1145,10 @@ impl<'a, 'd> Layout<'a, 'd> {
             let types = g.selection_types(&[id])?;
             let ty = types.first()?;
             if self.target == Target::Applied {
-                return projected_value(self.d, ty, depth, &mut self.budget, true).map(Fixed);
+                return projected_value(self.d, ty, depth, &mut self.budget, &|_, b| {
+                    (b == Bound::NEVER).then_some(RowShape::Leaf)
+                })
+                .map(Fixed);
             }
             return projected_row(self.d, ty, depth, &mut self.budget).map(Fixed);
         }
