@@ -3,5 +3,5 @@ set -euo pipefail
 v=notes/verification
 w=$(bash "$v/2026-12-29-singleton-append/versions.sh" "${1:?new directory}")
 cp -a "$w/flat" "$w/heads"
-git diff --binary 134408da55^ 134408da55 -- crates/yu-core/src | git -C "$w/heads" apply --no-index
+git diff --binary 7e96bfd647^ 7e96bfd647 -- crates/yu-core/src | git -C "$w/heads" apply --no-index
 printf '%s\n' "$w"

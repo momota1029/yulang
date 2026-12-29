@@ -3,5 +3,5 @@ set -euo pipefail
 v=notes/verification
 w=$(bash "$v/2026-12-29-integer-lists/versions.sh" "${1:?new directory}")
 cp -a "$w/chunks" "$w/search"
-git diff --binary 69d94cdb6a^ 69d94cdb6a -- crates/yu-core/src | git -C "$w/search" apply --no-index
+git diff --binary 41edfbb522^ 41edfbb522 -- crates/yu-core/src | git -C "$w/search" apply --no-index
 printf '%s\n' "$w"
