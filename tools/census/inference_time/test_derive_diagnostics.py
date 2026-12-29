@@ -76,10 +76,19 @@ class DeriveDiagnostics(unittest.TestCase):
             stream = StringIO(json.dumps([output, {}]))
             return request(SimpleNamespace(stdin=StringIO(), stdout=stream), expected["file"], expected)
 
-        self.assertEqual(probe({"Err": "12..36: " + MISSING}), ({}, "12..36: " + MISSING))
-        for output in [{"Ok": ""}, {"Err": "2..36: " + MISSING}, {"Err": "12..36: " + NO_EQ}]:
+        path = expected["file"]
+        expected_primary = path + ":12..36: " + MISSING
+        self.assertEqual(probe({"Err": expected_primary}), ({}, "12..36: " + MISSING))
+        for output in [{"Ok": ""}, {"Err": path + ":2..36: " + MISSING},
+                       {"Err": path + ":12..36: " + NO_EQ},
+                       {"Err": path + ".other:12..36: " + MISSING}]:
             with self.subTest(output=output), self.assertRaises(ValueError):
                 probe(output)
+        expected["err"] += "\n    --> line 2\nhint: additional context"
+        self.assertEqual(probe({"Err": expected_primary}), ({}, "12..36: " + MISSING))
+        expected["err"] = "help first\n" + path + ":2..36: " + MISSING + "\n" + expected_primary
+        with self.assertRaises(ValueError):
+            probe({"Err": expected_primary})
 
 
 if __name__ == "__main__":
