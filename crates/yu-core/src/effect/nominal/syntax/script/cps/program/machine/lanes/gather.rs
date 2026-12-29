@@ -60,7 +60,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         seeds: &[Word],
         prefix: Option<&V>,
     ) -> Option<V> {
-        if !(256..=MAX_CELLS).contains(&len) {
+        // A packed filter with an empty seed can borrow all the
+        // input words and write the selected prefix directly. Avoid
+        // falling back to an element callback in the smaller partitions.
+        if !(256..=MAX_CELLS).contains(&len)
+            && !((16..256).contains(&len)
+                && matches!(
+                    source,
+                    Source::Words(_) | Source::Reals(_) | Source::Bits(_)
+                )
+                && prefix.is_some_and(|seed| seed.len().ok() == Some(0)))
+        {
             return None;
         }
         let bound =

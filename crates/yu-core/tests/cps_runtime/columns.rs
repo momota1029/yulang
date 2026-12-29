@@ -2,6 +2,30 @@
 use super::*;
 
 #[test]
+fn a_short_packed_selection_keeps_both_ends_and_skips_empty_partitions() {
+    let mut before = 0;
+    for size in [0, 15, 16, 17, 127, 255, 256] {
+        let expected = (0..size).filter(|&i| i < 2 || i > 11).collect::<Vec<_>>();
+        let report = check(
+            &format!(
+                r#"my xs = (0..<521).map: \i -> 520-i
+my ys = xs.fold []: \a x -> if x < {size}: a+[x] else: a
+say: ys.fold []: \a x -> if x < 2 or x > 11: a+[x] else: a"#
+            ),
+            &format!("{:?}\n", expected.into_iter().rev().collect::<Vec<_>>()),
+        );
+        if size == 0 {
+            before = report.grouped_steps;
+        }
+        assert_eq!(
+            report.grouped_steps - before,
+            if size < 16 { 0 } else { size },
+            "size {size}",
+        );
+    }
+}
+
+#[test]
 fn boolean_columns_keep_their_type_and_the_absorbing_bit() {
     let report = check(
         r#"my xs = (0..<521).map: \i -> i < 517
