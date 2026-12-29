@@ -441,6 +441,7 @@ fn else_arm_normalized(
             item,
             baseline,
             outer_stops | STOP_ELSIF | STOP_ELSE,
+            STOP_LBRACE,
             line_handoff,
             item_origin,
             line_entry,
@@ -518,6 +519,7 @@ fn inline_body_normalized(
         item,
         baseline,
         stops,
+        0,
         line_handoff,
         item_origin,
         line_entry,
@@ -533,6 +535,7 @@ fn inline_body_item_normalized(
     mut item: Item,
     baseline: usize,
     stops: Stops,
+    retry_boundary: Stops,
     line_handoff: StatementLineHandoff,
     mut item_origin: usize,
     mut line_entry: LineEntry,
@@ -567,11 +570,15 @@ fn inline_body_item_normalized(
         );
     }
 
+    // A bare else owns its brace introducer separately. After a
+    // malformed prefix keep it pending, as before. Retry after a
+    // colon admits every ordinary expression starter (§3.6).
+    let retry_stops = stops | retry_boundary;
     (item, item_origin, line_entry) = retry_inline_body_normalized(
         i.rb(),
         item,
         baseline,
-        stops,
+        retry_stops,
         item_origin,
         line_entry,
         fence,
@@ -579,7 +586,7 @@ fn inline_body_item_normalized(
     if item.payload_view().is_boundary() {
         return complete(handoff(item), line_entry);
     }
-    if inline_boundary(i.rb(), &item, baseline, stops) {
+    if inline_boundary(i.rb(), &item, baseline, retry_stops) {
         if !implicit_delimited_newline(baseline, item.leading_view()) {
             emit_inline_leading(&mut i, &mut item);
         }
@@ -642,12 +649,13 @@ fn inline_boundary(mut i: SyntaxIn, item: &Item, baseline: usize, stops: Stops) 
         .expect("inline boundary observation is total")
 }
 
+// §3.6. After the colon a brace starts an ordinary expression.
+// A caller can still reserve it for its own body via STOP_LBRACE.
 fn inline_boundary_lex(i: LexIn, item: &Item, baseline: usize, stops: Stops) -> bool {
     item.payload_view().is_eof()
         || crate::lexical::observation::is_separator(item)
         || is_active_stop_lex(i, item, stops)
         || implicit_delimited_newline(baseline, item.leading_view())
-        || token_kind(item) == Some(TokenKind::LBrace)
 }
 
 fn emit_inline_leading(i: &mut SyntaxIn, item: &mut Item) {

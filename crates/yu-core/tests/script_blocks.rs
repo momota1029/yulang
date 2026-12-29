@@ -694,3 +694,20 @@ fn record_binding_after_an_escape_has_no_absent_fields() {
         assert!(lib.compile_script(bad.into()).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn an_inline_if_arm_can_start_with_a_block_or_a_record() {
+    let src = "say: if true: {say 1; 2} else: 0
+say: if false: {say 9; 0} elsif true: {say 3; 4} else: {say 9; 0}
+say: if false: 0 else: {say 5; 6}
+my pick b = if b: {x:7, y:8} else: {x:9, y:10}
+((pick true).x,(pick false).y)";
+    let lib = Prelude::standard().unwrap();
+    let exe = lib.compile_script(src.into()).unwrap();
+    let mut output = Vec::new();
+    assert_eq!(
+        exe.run(&mut output, 32).unwrap(),
+        ["()", "()", "()", "(7, 10)"]
+    );
+    assert_eq!(output, b"1\n2\n3\n4\n5\n6\n");
+}

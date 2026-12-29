@@ -674,9 +674,15 @@ fn if_inline_boundaries_preserve_pending_payload_leading_and_successor() {
     ] {
         for head in ["if x:", "if x: a else", "if x: a else:"] {
             for error in ["", " @ @"] {
-                if head == "if x: a else" && error.is_empty() && suffix == " { rest" {
-                    continue;
-                }
+                let stops = if kind == TokenKind::LBrace && head.ends_with(':') {
+                    // §3.6. Only an enclosing stop reserves the brace
+                    // at the start of a colon-introduced expression.
+                    crate::lexical::stops::STOP_LBRACE
+                } else if kind == TokenKind::LBrace && error.is_empty() {
+                    continue; // Colonless braced else.
+                } else {
+                    stops
+                };
                 let source = format!("{head}{error}{suffix}");
                 let operators = OperatorTable::from_declarations([OperatorDeclaration::new(
                     "-",
@@ -716,6 +722,49 @@ fn if_inline_boundaries_preserve_pending_payload_leading_and_successor() {
                 );
                 assert_eq!(emit_pending_leading_text(&mut item), leading);
                 assert_eq!(remainder, " rest");
+            }
+        }
+    }
+}
+
+#[test]
+fn if_colon_accepts_an_inline_braced_expression_before_and_after_recovery() {
+    use SyntaxKind::*;
+    for head in ["if x:", "if x: a elsif y:", "if x: a else:"] {
+        for body in ["{say 1; 2}", "{x:1, y:2}"] {
+            for prefix in ["", "@ @ "] {
+                let source = format!("{head} {prefix}{body}");
+                let (green, exit) = run(&source);
+                assert_eq!(green.to_string(), source);
+                assert!(matches!(exit, Some(Err(Either::Right(_)))), "{source}");
+                let facts = structural_facts(&green);
+                if prefix.is_empty() {
+                    assert!(facts.is_empty(), "{source}: {facts:?}");
+                } else {
+                    let start = head.len() + 1;
+                    assert_eq!(
+                        facts,
+                        [(StructuralKind::ErrorGroup, start..start + 3)],
+                        "{source}"
+                    );
+                }
+                let root = SyntaxNode::new_root(green);
+                let expr = root
+                    .descendants()
+                    .find(|n| n.kind() == BracedStatementBlockExpression)
+                    .unwrap();
+                assert_eq!(expr.to_string(), body);
+                let chain = expr.parent().unwrap();
+                assert_eq!(chain.kind(), OperatorChain);
+                let arm = chain.parent().unwrap();
+                assert_eq!(
+                    arm.kind(),
+                    if head.ends_with("else:") {
+                        ElseArm
+                    } else {
+                        IfArm
+                    }
+                );
             }
         }
     }

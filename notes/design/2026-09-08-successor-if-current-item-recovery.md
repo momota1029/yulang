@@ -58,9 +58,17 @@ before the anchor. The returned Item, suffix and line entry are unchanged.
 Inline body absence at an abstract boundary emits Missing without its leading.
 At an ordinary non-newline boundary, current remaining leading is emitted into
 the arm before the Body/ElseBody Missing; an implicit newline keeps its leading
-with the protected Item. EOF, separator, active stop, implicit newline and
-current-depth `{` remain absence boundaries exactly as today. Do not broaden
-that predicate to every unread close or bracket opener.
+with the protected Item. EOF, separator, active stop and implicit newline
+are absence boundaries.
+
+Amendment approved by the user on 2026-12-29 (§3.6). After a colon on
+If, Elsif or Else, a leading `{` starts an ordinary inline expression.
+The expression parser owns both blocks and records, including recovery
+inside the braces. The same rule applies when retrying the body after
+an Error. A caller's active LeftBrace stop still protects that Item.
+This supersedes the unconditional current-depth brace boundary. The
+condition still stops before a brace. A colonless braced arm retains
+its own introducer and the original recovery boundary after an Error.
 
 Before an Error, initial body leading is emitted by the arm. Internal leading
 belongs to the one sealed lexical Error; retry and terminal-boundary leading
