@@ -197,7 +197,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         } else {
             (0, self.pc)
         };
-        let regs = &mut self.words;
+        let mut regs = &mut self.words;
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         let mut nested = 10_240usize;
         let mut warmup = 8;
@@ -278,6 +278,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     let Word::Bit(b) = read!(x) else { break };
                     pc = if b { pc + 1 } else { to };
                     continue;
+                }
+                Instr::Send(dst, key, src) if !TRACE => {
+                    let payload = read!(src);
+                    let response = self.immediate_word(key, payload)?;
+                    regs = &mut self.words;
+                    let Some(word) = response else { break };
+                    #[cfg(test)]
+                    {
+                        self.report.in_place += 1;
+                    }
+                    (dst, word)
                 }
                 Instr::Call {
                     dest,

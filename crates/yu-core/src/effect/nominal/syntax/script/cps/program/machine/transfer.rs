@@ -2,6 +2,9 @@
 //! packet. A fork gives other readers a snapshot, then takes exactly
 //! the same immediate path without restoring that snapshot.
 use super::*;
+
+#[cfg(test)]
+mod tests;
 use linear::{Eval, Input, Transfer};
 use smallvec::SmallVec;
 
@@ -17,11 +20,27 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
     pub(super) fn transfer(
         &mut self,
         t: &Transfer,
-        mut i: usize,
+        i: usize,
         dest: u32,
         payload: &V,
         saved: Option<&V>,
     ) -> Run<bool> {
+        let Some(reply) = self.transfer_value(t, i, payload, saved, Some)? else {
+            return Ok(false);
+        };
+        self.write(dest, reply);
+        Ok(true)
+    }
+
+    // Check the destination representation before refreshing the handler.
+    pub(super) fn transfer_value<T>(
+        &mut self,
+        t: &Transfer,
+        mut i: usize,
+        payload: &V,
+        saved: Option<&V>,
+        accept: impl FnOnce(V) -> Option<T>,
+    ) -> Run<Option<T>> {
         let Mark::Handler { at, width, .. } = self.marks[i] else {
             return Err(Invalid);
         };
@@ -34,7 +53,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             append,
         }) = self.prepare(t, at.base, payload, saved)
         else {
-            return Ok(false);
+            return Ok(None);
+        };
+        let Some(reply) = accept(reply) else {
+            return Ok(None);
         };
         if protected {
             self.activation += 1;
@@ -95,8 +117,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             self.count_append(&left, &right)?;
             self.regs[pos] = left.append(right)?;
         }
-        self.write(dest, reply);
-        Ok(true)
+        Ok(Some(reply))
     }
 
     // No operation gains or loses a candidate. The cost of an
