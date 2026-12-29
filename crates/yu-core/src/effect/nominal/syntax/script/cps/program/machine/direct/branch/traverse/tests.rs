@@ -82,3 +82,49 @@ say: xs.fold 1: \s n -> s + cost n"#,
         0,
     );
 }
+
+#[test]
+fn empty_slots_never_alias_a_real_argument() {
+    let mut calls = 0;
+    {
+        let mut memo = Answers::new(|x: i64| {
+            calls += 1;
+            Some(x ^ 7)
+        });
+        for x in [0i64, 1, 64, -64, i64::MIN, i64::MAX, -1, 0] {
+            assert_eq!(memo.get(x), Some(x ^ 7));
+            assert_eq!(memo.get(x), Some(x ^ 7));
+        }
+    }
+    assert_eq!(calls, 8);
+}
+
+#[test]
+fn the_selected_interval_can_cross_the_ends_of_a_deque() {
+    let mut xs = std::collections::VecDeque::with_capacity(16);
+    for i in 0..16 {
+        xs.push_back(V::Small(i));
+    }
+    for _ in 0..5 {
+        let v = xs.pop_front().unwrap();
+        xs.push_back(v);
+    }
+    let source = Source::Flat(&xs, 3);
+    let mut got = Vec::new();
+    visit(&source, 4, 6, |x| {
+        got.push(x);
+        Some(())
+    })
+    .unwrap();
+    assert_eq!(got, [12, 13, 14, 15, 0, 1]);
+    xs[10] = V::Unit;
+    assert_eq!(visit(&Source::Flat(&xs, 3), 4, 6, |_| Some(())), None);
+    assert_eq!(
+        visit(&Source::Range(i64::MAX - 1), 0, 3, |_| Some(())),
+        None
+    );
+    assert_eq!(
+        visit(&Source::Range(i64::MAX - 1), 0, 2, |_| Some(())),
+        Some(())
+    );
+}

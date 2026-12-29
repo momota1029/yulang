@@ -112,6 +112,82 @@ impl Fold {
     }
 }
 
+// Bind the column and its endpoints once. A boxed column can still
+// contain a non-integer at any position, even after a long valid prefix.
+#[inline]
+fn visit(
+    xs: &Source<'_>,
+    offset: usize,
+    len: usize,
+    mut push: impl FnMut(i64) -> Option<()>,
+) -> Option<()> {
+    match xs {
+        Source::Words(words) => {
+            for &x in words.get(offset..offset + len)? {
+                push(x)?;
+            }
+        }
+        Source::Flat(values, skip) => {
+            let first = skip + offset;
+            for v in values.range(first..first + len) {
+                let V::Small(x) = *v else {
+                    return None;
+                };
+                push(x)?;
+            }
+        }
+        Source::Range(first) => {
+            let lo = first.checked_add(offset as i64)?;
+            let hi = lo.checked_add((len - 1) as i64)?;
+            for x in lo..=hi {
+                push(x)?;
+            }
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+struct Answers<F> {
+    slots: [(i64, i64); 64],
+    evaluate: F,
+}
+
+impl<F: FnMut(i64) -> Option<i64>> Answers<F> {
+    fn new(evaluate: F) -> Self {
+        // Empty keys must map to a different index. This lets every
+        // key, including zero and i64::MIN, use one exact comparison.
+        let mut slots = [(0, 0); 64];
+        slots[0].0 = 1;
+        Self { slots, evaluate }
+    }
+
+    #[inline]
+    fn get(&mut self, x: i64) -> Option<i64> {
+        let pair = &mut self.slots[x as usize & 63];
+        if pair.0 != x {
+            *pair = (x, (self.evaluate)(x)?);
+        }
+        Some(pair.1)
+    }
+
+    #[inline]
+    fn fold(
+        &mut self,
+        xs: &Source<'_>,
+        offset: usize,
+        len: usize,
+        mut acc: i64,
+        join: impl Fn(i64, i64) -> Option<i64>,
+    ) -> Option<i64> {
+        visit(xs, offset, len, |x| {
+            acc = join(acc, self.get(x)?)?;
+            Some(())
+        })?;
+        Some(acc)
+    }
+}
+
 impl<const TRACE: bool> Machine<'_, TRACE> {
     #[inline(never)]
     pub(in super::super::super) fn recursive_items<const MAP: bool>(
@@ -119,7 +195,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         id: u32,
         up: &[V],
         sequence: Src,
-        mut acc: Word,
+        acc: Word,
     ) -> Option<V> {
         if TRACE || self.debugging {
             return None;
@@ -192,54 +268,47 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         } else {
             None
         };
-        let mut out = Vec::new();
-        if MAP {
-            out.try_reserve_exact(len).ok()?;
-        }
-        // Fixed callee, captures and budget for this traversal. A
-        // collision replaces one whole key/result pair, never a key alone.
-        let mut answers = [None; 64];
-        for i in offset..offset + len {
-            let Word::Int(x) = xs.word(i)? else {
+        // Callee, arguments other than the current item, and depth
+        // budget are constant throughout this one traversal.
+        #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
+        let mut answers = Answers::new(|x| branch.at(x));
+        #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+        let mut answers = Answers::new(|x| {
+            if let Some(ref call) = branch {
+                call.at(x)
+            } else {
+                let (call, engine) = tail.as_mut()?;
+                call.at(engine, x)
+            }
+        });
+        let result = if let Some(fold) = fold {
+            let Word::Int(seed) = acc else {
                 return None;
             };
-            let slot = &mut answers[x as usize & 63];
-            let y = match *slot {
-                Some((key, value)) if x == key => value,
-                _ => {
-                    #[cfg(not(all(feature = "jit", target_pointer_width = "64")))]
-                    let value = branch.at(x)?;
-                    #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-                    let value = if let Some(ref call) = branch {
-                        call.at(x)?
-                    } else {
-                        let (call, engine) = tail.as_mut()?;
-                        call.at(engine, x)?
-                    };
-                    *slot = Some((x, value));
-                    value
+            let total = match fold.op {
+                Arithmetic::Add => answers.fold(&xs, offset, len, seed, i64::checked_add)?,
+                Arithmetic::Mul => answers.fold(&xs, offset, len, seed, i64::checked_mul)?,
+                Arithmetic::Sub if fold.reverse => {
+                    answers.fold(&xs, offset, len, seed, |s, y| y.checked_sub(s))?
                 }
+                Arithmetic::Sub => answers.fold(&xs, offset, len, seed, i64::checked_sub)?,
+                _ => return None,
             };
-            if let Some(ref fold) = fold {
-                let y = Word::Int(y);
-                acc = if fold.reverse {
-                    y.binary(fold.op, acc)?
-                } else {
-                    acc.binary(fold.op, y)?
-                };
-            } else {
-                out.push(y);
-            }
-        }
+            V::Small(total)
+        } else {
+            let mut out = Vec::new();
+            out.try_reserve_exact(len).ok()?;
+            visit(&xs, offset, len, |x| {
+                out.push(answers.get(x)?);
+                Some(())
+            })?;
+            V::packed(Base::Int, out, None)
+        };
         #[cfg(test)]
         {
             self.report.grouped_steps += len;
         }
-        Some(if MAP {
-            V::packed(Base::Int, out, None)
-        } else {
-            acc.expand()
-        })
+        Some(result)
     }
 }
 
