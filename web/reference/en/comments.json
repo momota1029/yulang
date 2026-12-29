@@ -25,7 +25,7 @@
   "値を show で文字列に変換し、末尾に改行を加えて出力する。": "Call show to convert a value to a string, then write the string followed by a newline.",
   "数値を昇順に並べた列を返す。重複する値も残す。": "Return the numbers in ascending order, keeping duplicates.",
   "確率 p に対応する分位点を線形補間で求める。p は 0 から 1 の範囲で指定する。": "Compute the quantile at probability p by linear interpolation. Supply p between 0 and 1 inclusive.",
-  "数値列を一度だけ並べ替え、確率の列 ps と同じ順に分位点を返す。": "Sort the data once and return the quantiles in the order of the probabilities in ps.",
+  "確率の列 ps と同じ順に分位点を返す。重複した確率も元の位置に残す。": "Return the quantiles in the order of the probabilities in ps. Keep each occurrence of a repeated probability in its original position.",
   "空でない列の中央値を返す。件数が偶数なら、昇順に並べた中央の 2 個の平均を返す。": "Return the median of a nonempty list. For an even number of items, average the two middle values in sorted order.",
   "区切り文字を指定して CSV や TSV を読み、先頭行に列名を置いた文字列の表を返す。": "Parse CSV or TSV text using the given separator. The first row of the resulting table of strings holds the column names.",
   "名前で列を選び、見出しを除いた各行の文字列を順に返す。": "Select a column by name and return its strings in row order, excluding the header.",
