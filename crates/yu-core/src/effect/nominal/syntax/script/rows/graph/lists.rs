@@ -3,6 +3,8 @@
 //! edges identify centers, never the shared skeleton of a hidden field.
 use super::*;
 
+mod centers;
+
 impl ItemCenter {
     pub(in super::super::super) fn scalar_target(&self) -> Option<Base> {
         match self {
@@ -818,7 +820,7 @@ impl Graph {
     // A shared sequence with an established item must preserve its
     // fixed heads. Follow the fields of the declared view only.
     pub(super) fn sequence_conflict(&self, shapes: &shape::Classes) -> bool {
-        let mut receivers: PortSet = self
+        let receivers: PortSet = self
             .operators
             .iter()
             .filter_map(|&(id, _, op)| {
@@ -831,27 +833,16 @@ impl Graph {
             self.ports[item].item_origin == ItemOrigin::Declaration
                 || self.pinned_item(item, 0, &mut left, &|_| None).is_some()
         };
-        if self.conflicting_tuple_widths(shapes) {
-            let mut first = PortMap::default();
-            for (&id, &item) in &self.lists {
-                // A nested list reopened from storage has its exact
-                // item layout even without a new annotation site.
-                if self.ports[item].item_origin == ItemOrigin::Unknown && !established(item) {
-                    continue;
-                }
-                let root = shapes.representative(id);
-                if *first.entry(root).or_insert(item) != item {
-                    receivers.insert(root);
-                }
-            }
-        }
-        if receivers.is_empty() {
-            return false;
-        }
         let mut todo = Vec::new();
-        for (&id, &item) in &self.lists {
-            if receivers.contains(&shapes.representative(id)) && established(item) {
-                todo.push(item);
+        if self.lists.len() > 1 && self.conflicting_tuple_widths(shapes) {
+            todo = self.shared_centers(shapes, &established);
+            todo.retain(|&item| established(item));
+        }
+        if !receivers.is_empty() {
+            for (&id, &item) in &self.lists {
+                if receivers.contains(&shapes.representative(id)) && established(item) {
+                    todo.push(item);
+                }
             }
         }
         let mut seen = PortSet::default();

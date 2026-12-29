@@ -360,3 +360,44 @@ fn a_write_retains_the_other_tuple_arities_and_the_saved_value() {
     let error = lib.compile_script(bad.clone().into()).err().expect(&bad);
     assert_eq!(error.cause, Cause::InconsistentTypes);
 }
+
+#[test]
+fn captures_share_a_whole_sequence_center_even_across_a_second_local() {
+    let call = "(f true [(1,2)] [(3,4,5)],f false [(1,2)] [(3,4,5)])";
+    for body in [
+        "my pick a=if b: x else: a\n    pick y",
+        "my pick ()=if b: x else: y\n    pick ()",
+        "my pick a=if b: x else: a\n    my g z=pick z\n    g y",
+    ] {
+        let src = format!("pub f(b:bool)(x:list (int,int))(y:list (int,int,int))=\n    {body}");
+        for end in ["0", call] {
+            let bad = format!("{src}\n{end}");
+            assert_eq!(
+                compile(&bad).err().expect(&bad).cause,
+                Cause::InconsistentTypes,
+                "{bad}"
+            );
+        }
+        let same = src.replace("int,int,int", "int,int");
+        let good = call.replace("3,4,5", "3,4");
+        assert_eq!(run(&format!("{same}\n{good}")).0, ["([(1, 2)], [(3, 4)])"]);
+    }
+}
+
+#[test]
+fn capturing_a_receiver_does_not_identify_two_independent_reads() {
+    let lib = Prelude::standard().unwrap();
+    for body in [
+        "my pick a=if b: x[0] else: a\n    pick y[0]",
+        "my pick ()=if b: x[0] else: y[0]\n    pick ()",
+        "my pick a=if b: x[0] else: a\n    my g z=pick z\n    g y[0]",
+    ] {
+        let src = format!("pub f(b:bool)(x:list (int,int))(y:list (int,int,int))=\n    {body}");
+        let (_, types) = lib.inspect_script(format!("{src}\n0").into()).unwrap();
+        let ty =
+            "bool -> list (int, int) -> list (int, int, int) -> ((int, int) | (int, int, int))";
+        assert_eq!(types, [("f".into(), Some(ty.into()))], "{src}");
+        let call = "(f true [(1,2)] [(3,4,5)],f false [(1,2)] [(3,4,5)])";
+        assert_eq!(run(&format!("{src}\n{call}")).0, ["((1, 2), (3, 4, 5))"]);
+    }
+}
