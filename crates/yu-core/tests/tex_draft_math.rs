@@ -1615,6 +1615,33 @@ jsarticle(manuscript::get())
 }
 
 #[test]
+fn article_titles_use_class_defaults_and_keep_author_colors() {
+    let tex = render_latex(
+        r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::article::*
+use std::mark::print::*
+my accent = textcolor(22, 54, 82)
+write_article manuscript::get()
+
+...
+
+\title: Plain with \accent[ink]
+
+# Observations
+
+The default title color is also an explicit choice here.
+"#,
+    );
+    assert!(
+        tex.contains(r"\title{Plain with \textcolor[RGB]{22,54,82}{ink}}"),
+        "{tex}"
+    );
+    assert!(tex.contains(r"\section{Observations}"), "{tex}");
+    assert_eq!(tex.matches(r"\textcolor").count(), 1);
+}
+
+#[test]
 fn ams_credits_keep_colored_runs_and_line_spacing_without_a_paragraph_break() {
     let tex = render_latex(
         r#"use std::mark::format::*

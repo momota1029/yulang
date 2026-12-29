@@ -54,16 +54,22 @@ my front(tag, value: rows) = case value.items:
         if first.kind == "paragraph": rows {items:[head] + rest,} else: value
     _ -> value
 our center(tag, d: _ -> [typography] _, n, gap) = front tag: paragraph(with_size fragment(d) n, para {align:"center",indent:0,before:gap})
-pub title(d: _ -> [typography] _) = color with_body(center "title" d headline 0, 1) navy
+// Let the LaTeX class style its headings. Only an author's explicit
+// color belongs inside a moving argument such as \title or \section.
+pub title(d: _ -> [typography] _) =
+    my ink = if editor_latex: current().ink else: navy
+    color with_body(center "title" d headline 0, 1) ink
 pub author(d: _ -> [typography] _) = center "author" d 12 8
 pub affiliation(d: _ -> [typography] _) = center "affiliation" d 9 2
 our article_summary(tag, d: _ -> [typography] _, n, gap) = front tag: paragraph(with_size fragment(d) n, para {align:"left",indent:0,before:gap})
 pub abstract(d: _ -> [typography] _) = article_summary "abstract" d 9 11
-pub keywords(d: _ -> [typography] _) = color(article_summary "keywords" d 9 4, teal)
+pub keywords(d: _ -> [typography] _) =
+    my ink = if editor_latex: current().ink else: teal
+    color(article_summary "keywords" d 9 4, ink)
 // Existing documents may still mark the body explicitly.
 pub begin_body() = body_columns layout 16 setup()
 pub heading level key title = {
-    my ink = if level == 1: navy else: teal
+    my ink = if editor_latex: current().ink else if level == 1: navy else: teal
     my size = if level == 1: subhead else: layout.em
     paragraph color(with_body with_size(article_heading level key title, size) 1, ink): para {align:"left",indent:0,before:9}
 }
