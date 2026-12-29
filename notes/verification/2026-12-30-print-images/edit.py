@@ -9,7 +9,7 @@ import sys
 tools=run_path(str(Path(__file__).resolve().parents[1]/"2026-12-30-typesetting-costs/pages.py"))
 
 
-def main(root,cli,rounds):
+def main(root,cli,rounds,*,reuse_edit=False):
     if len(os.sched_getaffinity(0))!=1 or root.exists():
         raise ValueError("choose one logical CPU and a new scratch directory")
     tools["sources"](root)
@@ -42,7 +42,8 @@ def main(root,cli,rounds):
                     image=images[0]
                     length=image.stat().st_size
                     previous=int(image.stat().st_mtime_ns==10**18)
-                    assert bool(previous)==(kind=="same" and k>0), (name,k,kind,previous)
+                    expect=kind=="same" or (kind=="edit" and reuse_edit)
+                    assert bool(previous)==(expect and k>0), (name,k,kind,previous)
                     os.utime(image,ns=(10**18,10**18))
                 out.writerow([*row,length,previous])
                 sys.stdout.flush()

@@ -1,4 +1,4 @@
-# Arguments are the staging directory, version and optional edit probe.
+# Arguments are the staging directory, version optional edit probe, rounds per edit, rounds per engine and CPU.
 set -euo pipefail
 ulimit -s 65536
 export SOURCE_DATE_EPOCH=1800000000
@@ -13,10 +13,10 @@ probe=$d/edit.py
 if [[ $# -gt 2 ]]; then probe=$3; fi
 export XDG_CACHE_HOME="$w/storage"
 mkdir -m700 "$XDG_CACHE_HOME"
-taskset -c 4 python3 -B "$m/pages.py" "$w/candidate" --rounds 12 \
+taskset -c "${6:-4}" python3 -B "$m/pages.py" "$w/candidate" --rounds "${5:-12}" \
     --engine Yuami "$cli" >"$w/candidate.csv"
 python3 -B "$m/pages.py" "$w/candidate.csv"
-taskset -c 2 python3 -B "$probe" "$w/changes" "$cli" 10 >"$w/changes.csv"
+taskset -c 2 python3 -B "$probe" "$w/changes" "$cli" "${4:-10}" >"$w/changes.csv"
 python3 -B "$m/pages.py" "$w/changes.csv"
 for k in short paper; do
     cd "$w/candidate/$k"
