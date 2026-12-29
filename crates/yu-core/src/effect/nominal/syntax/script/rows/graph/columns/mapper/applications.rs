@@ -22,7 +22,7 @@ pub(super) fn record(
     vars: &[Id],
     b: Bound,
     value: &impl Fn(Id) -> Option<ItemCenter<RowShape>>,
-    chosen: Option<&ItemCenter<RowShape>>,
+    chosen: Option<&Agreement>,
 ) {
     REPORTS.with_borrow_mut(|reports| {
         let Some(reports) = reports else { return };
@@ -48,7 +48,11 @@ pub(super) fn record(
             rigid,
             base,
             env,
-            chosen: chosen.cloned().map(label),
+            // Partial agreement has a separate path witness.
+            chosen: match chosen {
+                Some(Agreement::Whole(row)) => Some(label(row.clone())),
+                _ => None,
+            },
         });
     });
 }

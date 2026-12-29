@@ -636,3 +636,56 @@ z.map (\r -> r.a.0)"
         assert!(compile(&missing).is_err(), "{missing}");
     }
 }
+
+#[test]
+fn an_open_product_reuses_only_complete_matching_paths() {
+    let src = r"pub f(b:bool) n xs=
+    xs.map (\i -> if b: ({a:(i,2),b:n}) else: ({a:(i,4,5),b:i}))";
+    // One side is a captured product, the other a loop's fixed row.
+    check_fold(
+        src,
+        "bool -> 'a -> 'b -> list {a: (('c, int) | ('c, int, int)), b: ('a | 'c)} where 'b: Fold(item = 'c)",
+        r"my p=f true (41,42) [(13,(14,15))]
+my q=f false (41,42) [(13,(14,15))]
+my r=f false ({x:41,y:42}) [({x:13,y:(14,15)})]
+(p.map (\v -> v.b.0+1),q.map (\v -> v.b.0+1),q.map (\v -> v.b),r.map (\v -> v.b.x+1))",
+        "([42], [14], [(13, (14, 15))], [14])",
+    );
+    for (item, path) in [("(13,(14,15))", "1.0"), ("(13,14,15)", "0")] {
+        let bad = format!(
+            r"{src}
+my q=f false (41,42) [{item}]
+q.map (\r -> r.b.{path})"
+        );
+        assert_eq!(
+            compile(&bad).err().expect(&bad).cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
+fn overwriting_one_arm_preserves_the_other_sibling_paths() {
+    let src = r"my f(c:bool) n m xs=
+    xs.map (\i -> if c: ({a:(i,2),b:n}) else: ({a:(i,4,5),b:m}))
+my $z=f true (41,42) (13,(14,15)) [1,2]
+my old = $z
+&z[0]={a:(5,8,9),b:(19,(20,21))}";
+    assert_eq!(
+        run(&format!(
+            r"{src}
+my first = case $z: [r,..] -> r.b.0+1, [] -> 0
+(old[0].b,$z[0].b,first,$z.map (\r -> case r.b: (x,y) -> x+1))"
+        ))
+        .0,
+        ["()", "((41, 42), (19, (20, 21)), 20, [20, 42])"],
+    );
+    let bad = format!(
+        r"{src}
+$z.map (\r -> r.b.1.0)"
+    );
+    assert_eq!(
+        compile(&bad).err().expect(&bad).cause,
+        Cause::InconsistentTypes
+    );
+}

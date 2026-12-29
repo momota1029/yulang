@@ -5,7 +5,8 @@ cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 lake build --wfail Yulang.MethodReplay Yulang.SequenceProbe Yulang.SequenceSlots \
-  Yulang.FoldGraph Yulang.BranchInputs Yulang.SequenceCenters Yulang.WeakProducts Yulang.ColumnCaptures Yulang.ProductWitness
+  Yulang.FoldGraph Yulang.BranchInputs Yulang.SequenceCenters Yulang.WeakProducts Yulang.ColumnCaptures \
+  Yulang.ProductWitness Yulang.ColumnPaths
 lake env lean --trust=0 --run RunRustGraph.lean
 file="$out/Graph.lean"
 sequences="$out/Sequences.lean"
@@ -14,9 +15,11 @@ folds="$out/Folds.lean"
 branches="$out/Branches.lean"
 centers="$out/Centers.lean"
 weak_products="$out/WeakProducts.lean"
+column_paths="$out/ColumnPaths.lean"
 product_witnesses="$out/ProductWitnesses.lean"
 column_origins="$out/ColumnOrigins.lean"
 column_applications="$out/ColumnApplications.lean"
+YULANG_COLUMN_PATHS="$column_paths" \
 YULANG_PRODUCT_WITNESSES="$product_witnesses" \
 YULANG_COLUMN_APPLICATIONS="$column_applications" \
 YULANG_COLUMN_ORIGINS="$column_origins" \
@@ -27,7 +30,7 @@ YULANG_SEQUENCE_SOURCES="$sources" YULANG_SEQUENCE_REPORT="$sequences" YULANG_GR
   cargo test --config profile.test.package.yu-syntax.opt-level=1 --locked -p yu-core \
     --features syntax --lib -- recursive::graph check_sequence_views check_sequence_sources \
       check_fold_graphs check_branch_inputs check_sequence_centers check_weak_products check_column_origins \
-      check_column_applications check_product_witnesses
+      check_column_applications check_product_witnesses check_column_paths
 test "$(grep -c '^example : Partition.Replay.check .* = true := by decide +kernel' "$file")" -eq 7
 test "$(grep -c '^example : MethodWave.Replay.check .* = true := by decide +kernel' "$file")" -eq 2
 test "$(grep -c ' = false := by decide +kernel' "$file")" -eq 10
@@ -54,3 +57,4 @@ check_reports "$weak_products" "weak product" 5
 check_reports "$column_origins" "column origin" 8
 check_reports "$column_applications" "column application" 4
 check_reports "$product_witnesses" "product witness" 5
+check_reports "$column_paths" "column path" 5

@@ -4,6 +4,8 @@ use super::*;
 
 #[cfg(test)]
 mod applications;
+#[cfg(test)]
+mod paths;
 
 #[derive(Clone)]
 pub(super) enum Selection {
@@ -92,6 +94,46 @@ pub(in super::super::super::super) struct Mapper {
 }
 
 impl ItemCenter<RowShape> {
+    // A tuple supplied by a loop is a fixed row. A capture may
+    // already expose its product. Normalize both representations
+    // at every product position and leave nominal records closed.
+    fn product_columns(self) -> Self {
+        match self {
+            Self::Fixed(RowShape::Tuple(xs)) => Self::Product(
+                xs.iter()
+                    .enumerate()
+                    .map(|(i, x)| (Field::Index(i), Self::Fixed(x.clone()).product_columns()))
+                    .collect(),
+                Default::default(),
+            ),
+            Self::Fixed(RowShape::Record(None, xs)) => {
+                let mut optional = std::collections::BTreeSet::new();
+                let fields = xs
+                    .iter()
+                    .map(|(name, x)| {
+                        let key = Field::Name(name.clone());
+                        let x = if let RowShape::OptionalField(inner) = x {
+                            optional.insert(key.clone());
+                            inner.as_ref()
+                        } else {
+                            x
+                        };
+                        (key, Self::Fixed(x.clone()).product_columns())
+                    })
+                    .collect();
+                Self::Product(fields, optional)
+            }
+            Self::Product(fields, opts) => Self::Product(
+                fields
+                    .into_iter()
+                    .map(|(k, v)| (k, v.product_columns()))
+                    .collect(),
+                opts,
+            ),
+            other => other,
+        }
+    }
+
     // A captured tuple can still be a product of values while the
     // same tuple from a loop already occupies fixed columns. Compare
     // the physical rows, preserving every tag of an open product.
@@ -205,37 +247,57 @@ impl AnyPosition {
             };
             let chosen = specialize(vars, b, &supplied);
             #[cfg(test)]
-            applications::record(vars, b, &supplied, chosen.as_ref());
-            Some(chosen.unwrap_or(ItemCenter::Any))
+            {
+                applications::record(vars, b, &supplied, chosen.as_ref());
+                paths::record(vars, b, &supplied, chosen.as_ref());
+            }
+            Some(match chosen {
+                Some(Agreement::Whole(row) | Agreement::Columns(row)) => row,
+                None => ItemCenter::Any,
+            })
         })?;
         Rc::new(layout).position()
     }
 }
 
-// ColumnApplications.checked_iff. All suppliers must agree and be
-// known. This can succeed even when no single variable is reusable
-// across applications. It does not equate those variables in the graph.
+// ColumnApplications.checked_iff compares whole layouts at one
+// application. ColumnPaths.common_iff allows only the paths with
+// matching heads when the whole layouts disagree. Neither decision
+// equates the suppliers in the type graph.
+enum Agreement {
+    Whole(ItemCenter<RowShape>),
+    Columns(ItemCenter<RowShape>),
+}
+
 fn specialize(
     vars: &[Id],
     bound: Bound,
     value: &impl Fn(Id) -> Option<ItemCenter<RowShape>>,
-) -> Option<ItemCenter<RowShape>> {
-    let mut chosen = if bound == Bound::NEVER {
-        None
+) -> Option<Agreement> {
+    let mut ids = vars.iter();
+    let first = if bound == Bound::NEVER {
+        value(*ids.next()?)?
     } else {
-        Some(ItemCenter::Fixed(bound.shape()?))
+        ItemCenter::Fixed(bound.shape()?)
     };
-    for &id in vars {
+    let mut chosen = Agreement::Whole(first);
+    for &id in ids {
         let next = value(id)?;
-        if let Some(first) = &chosen {
-            if *first != next {
-                return None;
-            }
-        } else {
-            chosen = Some(next);
+        let mut row = match chosen {
+            Agreement::Whole(ref prev) if *prev == next => continue,
+            Agreement::Whole(prev) => prev.product_columns(),
+            Agreement::Columns(prev) => prev,
+        };
+        if !matches!(row, ItemCenter::Product(..)) {
+            return None;
         }
+        row.merge_rows(next.product_columns());
+        if !matches!(row, ItemCenter::Product(..)) {
+            return None;
+        }
+        chosen = Agreement::Columns(row);
     }
-    chosen
+    Some(chosen)
 }
 
 impl Origin {
