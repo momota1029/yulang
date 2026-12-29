@@ -231,8 +231,11 @@ def definition_signs(tex, yu, lmodern):
     # Short delimiter rows and an equivalent user function must expose
     # the same elastic binary-operator spaces to the line breaker.
     yu = yu.replace("amsart(", "my norm arg = '$lr(|| \\arg; ||)$\namsart(")
+    yu = yu.replace("amsart(", "my fixednorm arg = '$fixed(|| \\arg; ||)$\namsart(")
     for term, value in [(r"\norm{X_i-Y_i}_2", "norm(X_i-Y_i)_2"),
                         (r"\norm{X_i-Y_i}_2", "lr(|| X_i-Y_i ||)_2"),
+                        (r"\norm{X_i-Y_i}_2", "fixednorm(X_i-Y_i)_2"),
+                        (r"\lvert X_i-Y_i\rvert_2", "fixed(| X_i-Y_i |)_2"),
                         (r"\lvert X_i-Y_i\rvert_2", "abs(X_i-Y_i)_2")]:
         prefix = "Suppose the map from the real line to this normed space is continuous. Then "
         suffix = " is independent of the index and the triangle inequality gives an upper bound."

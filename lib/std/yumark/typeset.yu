@@ -2342,28 +2342,33 @@ my flexible_set(words: list str, i: int, count: int, inline: bool) =
             if atom == "limits" or atom == "op" or atom == "colon" or atom == "open" or atom == "close": last
             if not $script and (atom == "bin" or (inline and atom == "rel")): &elastic = true
     $right
+// Fixing the delimiter size does not freeze the glue inside the pair.
+my norm_bar word =
+    word == "mo>‖" or word == "mo>|" or word == "mo stretchy='false'>‖" or word == "mo stretchy='false'>|"
 // In an ordinary TeX norm, the final script belongs to the closing
 // bar. The top-level binary operators in the body remain breakable.
-// A function adds a row around the pair, and a math argument can add
-// one around the body. Unwrap them only if they enclose exactly these
+// A function adds a row around the pair. A fixed delimiter and its
+// argument can each add a row around the body. Unwrap only matching
 // spans. A nested pair or tall material needs ordinary fence sizing.
 my flexible_norm(words: list str, i: int, count: int) =
     my $right = 0
     my outer = i+1 < count and words[i+1] == "mrow>"
     my left = if outer: i+2 else: i+1
-    my inner = left+2 < count and words[left+2] == "mrow>"
-    if left+7 < count and words[i] == "mrow>" and (words[left] == "mo>‖" or words[left] == "mo>|") and words[left+1] == "/mo>":
-        my begin = if inner: left+3 else: left+2
+    my inner = if not (left+2 < count and words[left+2] == "mrow>"): 0
+        else if left+3 < count and words[left+3] == "mrow>": 2 else: 1
+    if left+7 < count and words[i] == "mrow>" and norm_bar words[left] and words[left+1] == "/mo>":
+        my begin = left+2+inner
         my $elastic = false
         my $script = false
         for j in begin..<count:
             my w = words[j]
-            if not $script and w == (if inner: "/mrow>" else: words[left]):
-                my end = if inner: j+1 else: j
+            if not $script and w == (if inner > 0: "/mrow>" else: words[left]):
+                if inner == 2 and not (j+1 < count and words[j+1] == "/mrow>"): last
+                my end = j+inner
                 if $elastic and end+2 < count and words[end] == words[left] and words[end+1] == "/mo>" and words[end+2] == "/mrow>":
                     if not outer or (end+3 < count and words[end+3] == "/mrow>"): &right = end
                 last
-            if w == "mo>‖" or w == "mo>|": last
+            if norm_bar w: last
             if w.starts_with "mi>" or w.starts_with "mn>" or w == "/mi>" or w == "/mn>" or w == "/mo>": next
             if w == "msub>" or w == "msup>" or w == "msubsup>":
                 if $script: last
@@ -2385,7 +2390,7 @@ my flexible_norm(words: list str, i: int, count: int) =
     // can have the same prefix shape as a norm with a grouped argument.
     // Only a matched bar owns those rows. Otherwise skipping the two
     // presumed row edges can consume the final script's closing tag.
-    if $right > 0: ($right,outer,inner) else: (0,false,false)
+    if $right > 0: ($right,outer,inner) else: (0,false,0)
 my row_delimiter(f: metrics, level, word: str) =
     my (_,_,text) = builtin::str_partition word ">"
     my size = em_at f level
@@ -2420,7 +2425,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
     my $left = 0
     my $right = 0
     my $outer_row = false
-    my $inner_row = false
+    my $inner_rows = 0
     my $set_end = 0
     my $script = ""
     my words = m.mathml.split "<"
@@ -2441,7 +2446,9 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
         if set_child and (word == "mrow>" or word == "/mrow>"): next
         if $right > 0:
             if i < $left or i == $right+2 or ($outer_row and i == $right+3): next
-            if $inner_row and (i == $left+2 or i+1 == $right): next
+            if $inner_rows > 0:
+                if i > $left+1 and i < $left+2 + $inner_rows: next
+                if i < $right and not (i + $inner_rows < $right): next
             if i == $right and not ($script == ""):
                 my prior = $top
                 &parents = [surrounding {outer:prior,tall:$tall}] + $parents
@@ -2468,7 +2475,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             my scripted = word == "msub>" or word == "msup>" or word == "msubsup>"
             if row or scripted:
                 my start = if row: i else: i+1
-                my (bar_end,extra,argument) = if level == 1: flexible_norm words start count else: (0,false,false)
+                my (bar_end,extra,argument) = if level == 1: flexible_norm words start count else: (0,false,0)
                 // In (a+b)^2 TeX attaches the exponent to the closing
                 // parenthesis. Both binary gaps can still shrink, with
                 // no new row break inside the pair.
@@ -2484,7 +2491,7 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
                     &left = if bar_end > 0 and extra: start+2 else: start+1
                     &right = end
                     &outer_row = bar_end > 0 and extra
-                    &inner_row = (pair > 0 and bar_end == 0) or argument
+                    &inner_rows = if pair > 0 and bar_end == 0: 1 else: argument
                     &script = if row: "" else: word
                     next
         my units = case word:
