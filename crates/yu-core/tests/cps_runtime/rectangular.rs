@@ -89,7 +89,10 @@ say: singular_values(block_size=72,a.delayed_transpose)"#;
                 panic!("expected register execution");
             };
             let (out, t) = program.observe(65536).unwrap();
-            assert_eq!(t.grouped_steps, 2 * 2 * 144 * 4);
+            // Each QR reduction also initializes one four-element
+            // zero row, shared by all rows of its triangular factor.
+            assert_eq!(t.certified_steps, 2 * 4);
+            assert_eq!(t.grouped_steps, 2 * 2 * 144 * 4 + t.certified_steps);
             let text = String::from_utf8(out).unwrap();
             let lines = text.lines().collect::<Vec<_>>();
             assert_eq!(lines.len(), 2);
