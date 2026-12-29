@@ -240,6 +240,14 @@ import Lean
 #print axioms Yulang.FieldInputs.least
 #print axioms Yulang.FieldInputs.instantiate
 #print axioms Yulang.FieldInputs.Replay.check_iff
+#print axioms Yulang.FieldArguments.ordinary
+#print axioms Yulang.FieldArguments.nominal
+#print axioms Yulang.FieldArguments.invariant_list
+#print axioms Yulang.FieldArguments.lookup_fields
+#print axioms Yulang.FieldArguments.unchanged
+#print axioms Yulang.FieldArguments.ready_iff
+#print axioms Yulang.FieldArguments.before_iff
+#print axioms Yulang.FieldArguments.exact
 #print axioms Yulang.RecursivePackets.step_in
 #print axioms Yulang.RecursivePackets.step_out
 #print axioms Yulang.RecursivePackets.closed_iff
