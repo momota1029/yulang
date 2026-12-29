@@ -473,6 +473,10 @@ impl Scene {
                             .filter(|_| open)
                             .ok_or_else(|| fail("run-in heading outside paragraph"))?,
                     );
+                } else if let Some(lengths) = role.strip_prefix("captions=") {
+                    class.captions =
+                        yu_core::typeset::pdf::mixed::book::CaptionSettings::parse(lengths)
+                            .map_err(fail)?;
                 } else if role == "caption-stop" {
                     class.caption_stop(
                         paragraphs

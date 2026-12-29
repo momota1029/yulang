@@ -753,7 +753,7 @@ amsart(size=SIZE, manuscript::get())
     print(f"{size} pt colored credits and local line spacing (revised={revised}) OK")
 
 
-def check_captions(root, yulang, size):
+def check_captions(root, yulang, size, custom=False):
     # A short caption can be wider than the measure of a multi-line
     # caption. Include both cases and consecutive figures to check skips.
     captions = [
@@ -784,6 +784,12 @@ The first line.
                 rf"\label{{item{i}}}\end{{{kind}}}" + "\n\n")
         yu += (f'\\{kind}_block(place="htbp"):\n'
                f'    \\{cmd}(ref="item{i}"):\n        {value}\n\n')
+    lengths = [r"\setlength{\captionindent}{18.5pt}",
+               r"\setlength{\abovecaptionskip}{7.5pt}",
+               r"\setlength{\belowcaptionskip}{0pt}"]
+    if custom:
+        tex = tex.replace(r"\begin{document}", "\n".join(lengths + [r"\begin{document}"]))
+        yu = yu.replace("amsart(", "amsart(caption_indent=18.5, above_caption_skip=7.5, below_caption_skip=0, ")
     (root / "ref.tex").write_text(tex.replace("SIZE", str(size)) + "The last line.\n\\end{document}\n")
     (root / "article.yu").write_text(yu.replace("SIZE", str(size)) + "The last line.\n")
     for name in ("article.pdf", "returned.tex"):
@@ -793,6 +799,8 @@ The first line.
     source = (root / "returned.tex").read_text()
     if source.count(r"\caption{") != 3 or not all(rf"\label{{item{i}}}" in source for i in range(3)):
         raise ValueError("missing structured float caption or label")
+    if any((line in source) != custom for line in lengths):
+        raise ValueError("incorrect caption settings in TeX")
     trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))
     rows = trace["pdf_rows"]
     ref = rows(root / "ref.pdf")
@@ -800,7 +808,7 @@ The first line.
         summary = trace["compare"](ref, rows(root / name), .5)
         if summary["first"] or summary["compared"] < 210:
             raise ValueError((size, name, summary))
-    print(f"{size} pt AMS figure and table captions OK")
+    print(f"{size} pt AMS figure and table captions {'(custom) ' if custom else ''}OK")
 
 
 def credit_rule(root, name):
@@ -1047,6 +1055,8 @@ if __name__ == "__main__":
                 check_tags(Path(tmp), Path(path).resolve(), size)
             with tempfile.TemporaryDirectory() as tmp:
                 check_captions(Path(tmp), Path(path).resolve(), size)
+        with tempfile.TemporaryDirectory() as tmp:
+            check_captions(Path(tmp), Path(path).resolve(), 11, custom=True)
         for size, lines in [(10, 1), (10, 3), (11, 3), (12, 3)]:
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 63, credit=lines, optical=size)

@@ -1,6 +1,7 @@
 //! Structures carried by the article writers before any PDF styling.
 use super::{Class, Index, Span, Tex, escape, take_lines, take_text};
 use std::{collections::BTreeMap, fmt::Write};
+use yu_core::typeset::pdf::mixed::book::CaptionSettings;
 
 mod styles;
 
@@ -21,6 +22,7 @@ pub(super) struct Ams {
     margin: f64,
     leading: f64,
     indent: u8,
+    captions: CaptionSettings,
     broken_penalty: i32,
     penalties: super::ParagraphPenalties,
     lines: super::LineSettings,
@@ -58,6 +60,12 @@ impl Ams {
                 rest,
             ),
             _ => (super::LineSettings::default(), options),
+        };
+        let (captions, options) = match options.split_first() {
+            Some((field, rest)) if field.starts_with("captions=") => {
+                (CaptionSettings::parse(&field["captions=".len()..])?, rest)
+            }
+            _ => (CaptionSettings::default(), options),
         };
         let (lmodern, field) = match options {
             [] => (false, None),
@@ -123,6 +131,7 @@ impl Ams {
             margin,
             leading,
             indent,
+            captions,
             broken_penalty,
             penalties,
             lines,
@@ -223,6 +232,21 @@ impl Ams {
         if self.indent != 12 {
             writeln!(out, "\\setlength{{\\normalparindent}}{{{}pt}}", self.indent).unwrap();
             out.push_str("\\setlength{\\parindent}{\\normalparindent}\n");
+        }
+        let standard = CaptionSettings::default();
+        for (name, value, default) in [
+            ("captionindent", self.captions.indent, standard.indent),
+            ("abovecaptionskip", self.captions.above, standard.above),
+            ("belowcaptionskip", self.captions.below, standard.below),
+        ] {
+            if value != default {
+                writeln!(
+                    out,
+                    "\\setlength{{\\{name}}}{{{}pt}}",
+                    f64::from(value) / 1000.
+                )
+                .unwrap();
+            }
         }
         if self.broken_penalty != 10_000 {
             writeln!(out, "\\brokenpenalty={}", self.broken_penalty).unwrap();

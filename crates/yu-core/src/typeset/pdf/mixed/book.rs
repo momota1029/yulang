@@ -30,6 +30,47 @@ pub enum PageStyle {
     Beamer,
 }
 
+/// AMS lengths in thousandths of a TeX point, before page scaling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CaptionSettings {
+    pub indent: u32,
+    pub above: u32,
+    pub below: u32,
+}
+
+impl Default for CaptionSettings {
+    fn default() -> Self {
+        Self {
+            indent: 36_000,
+            above: 12_000,
+            below: 12_000,
+        }
+    }
+}
+
+impl CaptionSettings {
+    pub fn parse(field: &str) -> Result<Self, &'static str> {
+        let mut parts = field.split(',');
+        let mut length = || {
+            parts
+                .next()
+                .and_then(|part| part.parse::<f64>().ok())
+                .filter(|v| (0.0..=120.).contains(v))
+                .map(|v| (v * 1000.).round() as u32)
+                .ok_or("invalid AMS caption length")
+        };
+        let result = Self {
+            indent: length()?,
+            above: length()?,
+            below: length()?,
+        };
+        if parts.next().is_some() {
+            return Err("unexpected AMS caption length");
+        }
+        Ok(result)
+    }
+}
+
 /// The document class still owns its fonts, counters and margins.
 /// The two searches may be changed independently of that class.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

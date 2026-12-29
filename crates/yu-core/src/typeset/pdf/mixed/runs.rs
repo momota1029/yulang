@@ -748,11 +748,11 @@ pub(super) fn reflow<'a>(
     }
     let mut adjustments = Vec::new();
     let division_limit = division_limit(p, geo);
-    // amsart reserves 3pc on both sides except on a single centered
+    // amsart reserves \captionindent on both sides except on a single centered
     // line. Its TeX search temporarily returns both margins to the final
     // line. Keep the original measure for the single-line result.
-    let caption_side = if p.article_skip.caption() {
-        let side = (36. * 72. / 72.27 / geo.scale).round() as u32;
+    let caption_side = if let Some(style) = p.article_skip.captions() {
+        let side = (style.indent as f32 * 0.001 * 72. / 72.27 / geo.scale).round() as u32;
         if side.saturating_mul(2) < text_width.min(first) {
             side
         } else {

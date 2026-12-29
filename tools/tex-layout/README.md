@@ -324,6 +324,30 @@ AMS 論文では、著者の人数分だけ `\author` を書く。
 元の 75% でも入らない場合は末尾を省略する。LaTeX へは三つの `\author` を書き出し、
 指定された名前をそのまま渡す。LaTeX 側でも長い柱を避けたい場合は `short` で調整する。
 
+## 図表の説明文とその間隔
+
+`amsart` は1行の説明文を中央に置き、複数行の説明文は左右を字下げする。
+ラベルと番号の後にピリオドと半角の空きを置く。末尾の負のカーンを使って
+改行候補を探し、複数行のときだけ最後の行を通常の幅で組み直す。
+
+```text
+amsart(caption_indent=18.5, above_caption_skip=7.5,
+       below_caption_skip=6, manuscript::get())
+```
+
+| 設定 | TeX の寸法 | 初期値 | 適用箇所 |
+| --- | --- | ---: | --- |
+| `caption_indent` | `\captionindent` | 36 pt | 複数行の説明文の左右それぞれ |
+| `above_caption_skip` | `\abovecaptionskip` | 12 pt | 図の説明文の直前 |
+| `below_caption_skip` | `\belowcaptionskip` | 12 pt | 表の説明文の直後 |
+
+各値は 0〜120 TeX pt で、左右の字下げの合計は本文の幅より小さくする。
+クラスの初期値を変えた寸法だけが `\setlength` として LaTeX に渡る。
+`figure_block` と `table_block` は収まる大きさなら説明文と同じページに置く。
+大きな表は行の境界を使ってページを分ける。LaTeX の配置指定は書き戻し用に
+保持する。ネイティブ PDF では、LaTeX が図表を別の段落の前後に移動した場合に
+掲載ページや周囲の行の位置が異なることがある。
+
 ## AMS の引用段落
 
 `quote` はその文書の番号付きリストから測った左右の余白を、

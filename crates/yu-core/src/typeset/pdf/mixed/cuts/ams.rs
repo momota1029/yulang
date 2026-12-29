@@ -229,16 +229,23 @@ impl Skips {
                 let prev = previous.map(|i| &paragraphs[i]);
                 let entered = p.composition.float_start;
                 let left = prev.is_some_and(|v| v.composition.float_end);
-                let after_caption =
-                    prev.is_some_and(|v| v.article_skip == ArticleSkip::TableCaption);
-                let caption = p.article_skip == ArticleSkip::FigureCaption;
-                if entered || left || caption || after_caption {
+                let below = match prev.map(|v| v.article_skip) {
+                    Some(ArticleSkip::TableCaption(style)) => Some(style.below),
+                    _ => None,
+                };
+                let above = match p.article_skip {
+                    ArticleSkip::FigureCaption(style) => Some(style.above),
+                    _ => None,
+                };
+                if entered || left || above.is_some() || below.is_some() {
                     let sides = u64::from(entered) + u64::from(left);
-                    let gaps = u64::from(caption) + u64::from(after_caption);
-                    row.before += tex_pitch(12_000) * (sides + gaps);
+                    row.before += tex_pitch(12_000) * sides;
+                    for gap in [above, below].into_iter().flatten() {
+                        row.before += tex_pitch(u64::from(gap));
+                    }
                     sum.plus += tex_pitch(6_000) * sides;
                     sum.minus += tex_pitch(4_000) * sides;
-                    if entered || caption || (after_caption && !left) {
+                    if entered || above.is_some() || (below.is_some() && !left) {
                         // chain() accounts for the minimum clearance
                         // between ink boxes once. It is inside this skip.
                         row.before = row.before.saturating_sub(u64::from(clearance));

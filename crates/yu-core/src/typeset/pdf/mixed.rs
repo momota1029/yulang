@@ -214,15 +214,22 @@ pub enum ArticleSkip {
     Minor,
     Theorem,
     Proof,
-    FigureCaption,
-    TableCaption,
+    FigureCaption(book::CaptionSettings),
+    TableCaption(book::CaptionSettings),
     Alignment,
     AlignmentRow,
 }
 
 impl ArticleSkip {
+    fn captions(self) -> Option<book::CaptionSettings> {
+        match self {
+            Self::FigureCaption(style) | Self::TableCaption(style) => Some(style),
+            _ => None,
+        }
+    }
+
     fn caption(self) -> bool {
-        matches!(self, Self::FigureCaption | Self::TableCaption)
+        self.captions().is_some()
     }
 }
 

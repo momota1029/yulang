@@ -4798,6 +4798,7 @@ our grid_output(kind: str, path: str, manuscript, base: style, format_block, def
         my english = kind == "english-article" and (flow or web)
         if english and flow:
             print_job::line "english-article"
+            if not (ams == ""): print_job::line: "article-part " + ams
             if not (base.paragraph.indent == 12): print_job::line: "layout ams-indent " + base.paragraph.indent.show
             if left: print_job::line "article-part left-tags"
         // A plain English grid article also uses the word dictionary.

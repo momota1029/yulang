@@ -4,7 +4,7 @@ use super::super::texts;
 use rustybuzz::ttf_parser::Face;
 use yu_core::typeset::pdf::mixed::{
     Alignment, ArticleSkip, Flex, Glue, Paragraph, SlideFonts,
-    book::{Book, Folio, Head},
+    book::{Book, CaptionSettings, Folio, Head},
 };
 
 const PT: f32 = 72. / 72.27;
@@ -120,6 +120,7 @@ struct Author<'a> {
 }
 
 pub(super) struct Article<'a> {
+    pub captions: CaptionSettings,
     normal: u32,
     spread: f32,
     optical: SlideFonts,
@@ -152,6 +153,7 @@ impl<'a> Article<'a> {
         let optical = extended.unwrap_or_default();
         Self {
             normal: 10,
+            captions: CaptionSettings::default(),
             spread: 1.,
             optical,
             fonts,
@@ -339,8 +341,8 @@ impl<'a> Article<'a> {
             "subsection" | "subsubsection" => ArticleSkip::Minor,
             "theorem" => ArticleSkip::Theorem,
             "proof" => ArticleSkip::Proof,
-            "caption-figure" | "plain-figure" => ArticleSkip::FigureCaption,
-            "caption-table" | "plain-table" => ArticleSkip::TableCaption,
+            "caption-figure" | "plain-figure" => ArticleSkip::FigureCaption(self.captions),
+            "caption-table" | "plain-table" => ArticleSkip::TableCaption(self.captions),
             _ => ArticleSkip::Fixed,
         };
         p.line_pitch = std::num::NonZeroU32::new(match self.role {
