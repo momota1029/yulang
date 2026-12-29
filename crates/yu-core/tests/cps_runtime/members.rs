@@ -1461,3 +1461,52 @@ say zs"#,
         "1\n2\nbetween\n1\n[2, 1]\n",
     );
 }
+
+#[test]
+fn direct_record_constructors_preserve_evaluation_order_and_numeric_views() {
+    check(
+        r#"struct row {left:int, right:float}
+struct tree {a:row,b:row}
+my t = tree {a:row {left:{say 1; 4},right:{say 2; 5}},b:row {left:{say 3; 6},right:{say 4; 7}}}
+say (t.a.left,t.b.right)
+my other = row {right:{say 5; 11},left:{say 6; 7}}
+my rest = {right:13,}
+my last_row = row {left:9,..rest}
+say (other.left,other.right,last_row.right)"#,
+        "1\n2\n3\n4\n(4, 7.0)\n5\n6\n(7, 11.0, 13.0)\n",
+    );
+}
+
+#[test]
+fn direct_record_constructors_keep_callback_grants_and_conversions() {
+    check(
+        r#"act ask:
+    our get: () -> int
+struct task {key:int, job: () -> [ask] float}
+my job () = ask::get()
+my f (t:task) = catch t.job():
+    ask::get(), k -> {say(k t.key); k (t.key+1)}
+say: catch f (task {key:7,job:job}):
+    ask::get(), k -> k 3"#,
+        "7.0\n8.0\n",
+    );
+}
+
+#[test]
+fn direct_record_constructors_respect_the_function_arity_limit() {
+    for n in [1, 64, 65] {
+        let fields = (0..n)
+            .map(|i| format!("x{i}:int"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let values = (0..n)
+            .map(|i| format!("x{i}:base+{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let last = n - 1;
+        let src = format!(
+            "struct slots {{{fields}}}\nmy make base = slots {{{values}}}\nmy data = make 5\nsay (data.x0,data.x{last})"
+        );
+        check(&src, &format!("(5, {})\n", 5 + last));
+    }
+}
