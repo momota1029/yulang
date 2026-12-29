@@ -6,6 +6,8 @@ use std::{collections::BTreeMap, sync::Arc};
 
 mod bodies;
 mod entries;
+#[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
+mod tape;
 pub(super) use bodies::BodyTable;
 pub(super) use entries::{Entries, RecentCalls};
 

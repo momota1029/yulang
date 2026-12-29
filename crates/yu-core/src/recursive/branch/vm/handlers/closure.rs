@@ -13,6 +13,10 @@ pub(super) mod server;
 pub(super) mod system;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum Kind {
     Scalar,
     List,
@@ -23,14 +27,28 @@ pub(crate) enum Kind {
 }
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum Source {
     Cell(usize),
     Answer(usize),
 }
 
 #[derive(Clone)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum Closing {
-    Json(Box<json::JsonCall>),
+    Json(
+        #[cfg_attr(
+            all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+            serde(with = "crate::recursive::branch::vm::print_skip")
+        )]
+        Box<json::JsonCall>,
+    ),
     // Two half-open slices [lo, hi) of the same element table.
     AppendChildren {
         parts: [[usize; 3]; 2],
@@ -61,6 +79,10 @@ pub(crate) enum Closing {
         grant: Option<Rc<Permission>>,
         tail_owner: Option<usize>,
         #[cfg(test)]
+        #[cfg_attr(
+            all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+            serde(skip)
+        )]
         sample: Option<observations::SelectTrace>,
         to: usize,
     },

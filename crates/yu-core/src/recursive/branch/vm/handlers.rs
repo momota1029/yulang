@@ -44,6 +44,10 @@ pub(super) use closure::Closure;
 pub(crate) use closure::{Closing, Kind, Source};
 
 #[derive(Clone)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum Op {
     Closing(Closing),
     List(ListStep),
@@ -83,7 +87,15 @@ pub(crate) enum Op {
 /// A missing port carries unit. Scalar transfers are checked against
 /// inferred register masks before the image becomes executable.
 #[derive(Clone)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) struct Code {
+    #[cfg_attr(
+        all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+        serde(skip)
+    )]
     pub(crate) collect: Option<Box<super::sum::Collect>>,
     pub snapshot: bool,
     pub first: usize,
@@ -101,6 +113,10 @@ pub(crate) struct Code {
 }
 
 #[derive(Clone)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) struct Clause {
     pub operation: usize,
     pub payload: Option<usize>,
@@ -108,6 +124,10 @@ pub(crate) struct Clause {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum ArgSource {
     Program,
     Typeset,
@@ -115,6 +135,10 @@ pub(crate) enum ArgSource {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum ShapeOp {
     Recall,
     Remember,
@@ -280,6 +304,10 @@ type Provider<'a> = dyn FnMut(usize, RequestKind<'_>) -> Option<Response> + 'a;
 
 // An additional delimiter surrounding a bare resume. Parameter
 // identities are compiler-local and never interpreted as code offsets.
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) struct Intervening {
     pub handler: usize,
     pub scopes: Arc<[usize]>,
@@ -288,6 +316,10 @@ pub(crate) struct Intervening {
 // The reply of a reinstallation is work of the arm, placed inside the
 // parameter of the new handler. It crosses a parameter identity of its
 // own on the way in, and leaves it again at the call it belongs to.
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) struct Passage {
     pub at: usize,
     pub hidden: Arc<[(usize, usize)]>,
@@ -307,13 +339,25 @@ impl Intervening {
 }
 
 #[derive(Clone)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) struct Send {
+    #[cfg_attr(
+        all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+        serde(skip)
+    )]
     pub(crate) evidence: Option<evidence::Evidence>,
     #[cfg(test)]
     pub origin: Option<Arc<str>>,
     pub protected: Arc<[usize]>,
     pub installations: Arc<[(usize, usize, u64)]>,
     pub operation: usize,
+    #[cfg_attr(
+        all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+        serde(with = "print_host")
+    )]
     pub host: Option<HostOp>,
     pub payload: Option<usize>,
     pub reply: Option<usize>,
@@ -1437,5 +1481,48 @@ fn jumps_pop_exactly_the_bypassed_handlers_even_after_restoring_an_alternative()
             };
             assert_eq!(owners, expected, "restored={restored}, to={to}");
         }
+    }
+}
+
+#[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
+mod print_host {
+    use super::{ArgSource, HostOp, ShapeOp};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    enum Tag {
+        Write,
+        Arguments(ArgSource),
+        Shape(ShapeOp),
+        Resource,
+        Window,
+        Clock,
+    }
+
+    pub(super) fn serialize<S: Serializer>(
+        value: &Option<HostOp>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        let tag = match *value {
+            Some(HostOp::Write) => Some(Tag::Write),
+            Some(HostOp::Shape(op)) => Some(Tag::Shape(op)),
+            Some(HostOp::Arguments(src)) => Some(Tag::Arguments(src)),
+            Some(HostOp::Resource) => Some(Tag::Resource),
+            Some(HostOp::Window) => Some(Tag::Window),
+            Some(HostOp::Clock) => Some(Tag::Clock),
+            Some(_) => return Err(serde::ser::Error::custom("unsupported host operation")),
+            None => None,
+        };
+        tag.serialize(s)
+    }
+    pub(super) fn deserialize<'d, D: Deserializer<'d>>(d: D) -> Result<Option<HostOp>, D::Error> {
+        Ok(Option::<Tag>::deserialize(d)?.map(|tag| match tag {
+            Tag::Write => HostOp::Write,
+            Tag::Shape(op) => HostOp::Shape(op),
+            Tag::Arguments(src) => HostOp::Arguments(src),
+            Tag::Resource => HostOp::Resource,
+            Tag::Window => HostOp::Window,
+            Tag::Clock => HostOp::Clock,
+        }))
     }
 }

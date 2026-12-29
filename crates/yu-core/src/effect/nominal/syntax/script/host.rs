@@ -298,22 +298,47 @@ fn byte_values(payload: &[Value]) -> Result<Vec<u8>, RunError> {
 
 // Share the immutable source tree. Only a diagnostic renders the line.
 #[derive(Clone)]
-pub(super) struct Location {
-    tree: rowan::GreenNode,
-    start: usize,
-    name_end: usize,
-    call_end: usize,
+pub(super) enum Location {
+    Syntax {
+        tree: rowan::GreenNode,
+        start: usize,
+        name_end: usize,
+        call_end: usize,
+    },
+    #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+    Printed(Box<Labels>),
+}
+
+// A checked print job only needs the two source excerpts, not a
+// reconstructed syntax tree. Never memoize the result of the host call.
+#[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub(super) struct Labels {
+    manuscript: bool,
+    spans: (String, String),
 }
 
 impl Location {
+    #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+    pub(super) fn labels(&self) -> Labels {
+        Labels {
+            manuscript: self.in_manuscript(),
+            spans: self.render(),
+        }
+    }
+
     // Only the tail of the declaring file can move during rebinding.
     // A bundled library has no tail, regardless of the entry prefix length.
     pub(super) fn in_manuscript(&self) -> bool {
-        Node::new_root(self.tree.clone())
-            .last_child()
-            .is_some_and(|n| {
-                n.kind() == K::Manuscript && self.call_end > usize::from(n.text_range().start())
-            })
+        match self {
+            Self::Syntax { tree, call_end, .. } => {
+                Node::new_root(tree.clone()).last_child().is_some_and(|n| {
+                    n.kind() == K::Manuscript && *call_end > usize::from(n.text_range().start())
+                })
+            }
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            Self::Printed(labels) => labels.manuscript,
+        }
     }
 
     pub(super) fn application(head: &Node) -> (Self, Option<Node>) {
@@ -328,7 +353,7 @@ impl Location {
                 K::MlArgument | K::CallTail | K::ColonApplicationTail
             )
         });
-        let location = Self {
+        let location = Self::Syntax {
             tree: head.ancestors().last().unwrap().green().into_owned(),
             start: head.text_range().start().into(),
             name_end: end.into(),
@@ -341,11 +366,22 @@ impl Location {
     }
 
     fn render(&self) -> (String, String) {
-        let source = self.tree.to_string();
-        (
-            super::super::source_span(&source, self.start, self.name_end),
-            super::super::source_span(&source, self.start, self.call_end),
-        )
+        match self {
+            Self::Syntax {
+                tree,
+                start,
+                name_end,
+                call_end,
+            } => {
+                let source = tree.to_string();
+                (
+                    super::super::source_span(&source, *start, *name_end),
+                    super::super::source_span(&source, *start, *call_end),
+                )
+            }
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            Self::Printed(labels) => labels.spans.clone(),
+        }
     }
 }
 

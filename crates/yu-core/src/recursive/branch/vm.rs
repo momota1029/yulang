@@ -251,6 +251,10 @@ pub(crate) struct Memo {
 
 #[cfg(feature = "syntax")]
 #[derive(Clone)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum Step {
     Defer(Box<deferred::Body>),
     Query {
@@ -269,10 +273,34 @@ pub(crate) enum Step {
     },
     Eval(usize),
     // Prepared only after validating the original steps.
-    Select(Box<select::Selection>),
-    Assign(select::Assignment),
-    Binary(select::Binary),
-    Sum(Box<sum::Sum>),
+    Select(
+        #[cfg_attr(
+            all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+            serde(with = "crate::recursive::branch::vm::print_skip")
+        )]
+        Box<select::Selection>,
+    ),
+    Assign(
+        #[cfg_attr(
+            all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+            serde(with = "crate::recursive::branch::vm::print_skip")
+        )]
+        select::Assignment,
+    ),
+    Binary(
+        #[cfg_attr(
+            all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+            serde(with = "crate::recursive::branch::vm::print_skip")
+        )]
+        select::Binary,
+    ),
+    Sum(
+        #[cfg_attr(
+            all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+            serde(with = "crate::recursive::branch::vm::print_skip")
+        )]
+        Box<sum::Sum>,
+    ),
     // Adjacent initializers of a render chunk or a closed scalar call.
     // No intermediate cell is a control target.
     EvalRange {
@@ -957,3 +985,18 @@ impl<'a> Machine<'a> {
 
 #[cfg(test)]
 mod tests;
+
+// A skipped enum variant can renumber following variants in binary
+// formats. Keep its position but refuse to cache its payload.
+#[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
+mod print_skip {
+    use serde::{Deserializer, Serializer, de, ser};
+
+    pub(super) fn serialize<T, S: Serializer>(_: &T, _: S) -> Result<S::Ok, S::Error> {
+        Err(ser::Error::custom("unsupported print instruction"))
+    }
+
+    pub(super) fn deserialize<'a, T, D: Deserializer<'a>>(_: D) -> Result<T, D::Error> {
+        Err(de::Error::custom("unsupported print instruction"))
+    }
+}

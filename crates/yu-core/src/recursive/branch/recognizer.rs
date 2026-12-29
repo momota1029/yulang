@@ -8,6 +8,10 @@ use std::sync::Arc;
 use unicode_segmentation::{GraphemeIndices, UnicodeSegmentation};
 
 #[derive(PartialEq, Eq)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) struct Rule {
     pub names: Vec<String>,
     pub positional: usize,
@@ -15,6 +19,10 @@ pub(crate) struct Rule {
 }
 
 #[derive(PartialEq, Eq)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) struct Item {
     pub atom: Atom,
     pub save: Option<usize>,
@@ -22,6 +30,10 @@ pub(crate) struct Item {
 }
 
 #[derive(PartialEq, Eq)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum Atom {
     Token(Arc<str>),
     Word,
@@ -30,6 +42,10 @@ pub(crate) enum Atom {
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum Repeat {
     #[default]
     One,
@@ -43,6 +59,10 @@ pub(crate) enum Repeat {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum Mode {
     Whole,
     Prefix,

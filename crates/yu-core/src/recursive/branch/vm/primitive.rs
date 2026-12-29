@@ -39,6 +39,10 @@ fn abort(message: &str) -> Computation {
 }
 
 #[derive(Clone)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) struct Call {
     pub op: Op,
     pub args: [usize; 3],

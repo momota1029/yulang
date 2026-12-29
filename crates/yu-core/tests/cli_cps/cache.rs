@@ -40,6 +40,7 @@ impl Project {
             .env("HOME", &self.home)
             .env("LOCALAPPDATA", &self.home)
             .env("XDG_CACHE_HOME", &self.home)
+            .env_remove("YUAMI_CACHE")
             .env_remove("YULANG_CACHE");
         if !share {
             cmd.env("YULANG_CACHE", "off");
@@ -295,4 +296,52 @@ fn a_warning_is_repeated_by_every_run() {
         assert!(result.stderr.starts_with(b"warning: "), "{result:?}");
     }
     assert!(linked.files().is_empty());
+}
+
+#[cfg(feature = "pdf")]
+#[test]
+fn print_images_reexecute_the_writer_with_fresh_arguments_and_modules() {
+    let source = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use mod data::*
+say output_path()
+say args::get()
+say paper_serial
+amsart(manuscript::get())
+
+...
+
+\title: A short note
+
+# Introduction
+
+The equation is $x=1$.
+"#;
+    let p = Project::new(source);
+    p.write("data.yu", "pub paper_serial = 42\n");
+    let save = |name: &str, arg: &str| {
+        let output = p.run(&["main.yu", "-o", name, "--", arg], true);
+        assert!(output.status.success(), "{output:?}");
+        let doc = fs::read_to_string(p.root.path().join(name)).unwrap();
+        assert!(doc.contains(r"\section{Introduction}"));
+        (output.stdout, doc)
+    };
+    let (first, tex) = save("first.tex", "one");
+    assert_eq!(first, b"first.tex\n[one]\n42\n");
+    let image = p.mark();
+    let stamp = modified(&image);
+    let (second, next) = save("second.tex", "two");
+    assert_eq!(second, b"second.tex\n[two]\n42\n");
+    assert_eq!(tex, next);
+    assert_eq!(modified(&image), stamp);
+
+    p.write("data.yu", "pub paper_serial = 43\n");
+    assert_eq!(save("third.tex", "three").0, b"third.tex\n[three]\n43\n");
+    assert_ne!(modified(&image), stamp);
+
+    p.write("main.yu", &source.replace("A short note", "A longer note"));
+    let (_, edited) = save("edited.tex", "four");
+    assert!(edited.contains("A longer note"));
+    assert!(!edited.contains("A short note"));
 }

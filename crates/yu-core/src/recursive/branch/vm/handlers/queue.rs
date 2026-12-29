@@ -51,6 +51,10 @@ impl Queue {
 }
 
 #[derive(Clone)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum ListStep {
     Push {
         from: usize,

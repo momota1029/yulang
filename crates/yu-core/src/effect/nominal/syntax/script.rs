@@ -106,6 +106,8 @@ enum Reuse<'a, 'b> {
     Components(&'a mut rows::Revision<'b>),
     Document(&'a mut document::Inputs),
     Items(&'a [Node]),
+    #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+    Print(&'a cache::print::Capture),
     Editor(&'a mut rows::CheckedHeaders),
 }
 
@@ -769,7 +771,14 @@ impl Prelude {
         mut tests: Option<&mut test_runner::Plan>,
         reuse: Option<Reuse<'_, '_>>,
     ) -> Result<Option<Script>, Diagnostic> {
+        #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+        let save = match &reuse {
+            Some(Reuse::Print(data)) => Some(*data),
+            _ => None,
+        };
         let (revision, document, items, editor) = match reuse {
+            #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+            Some(Reuse::Print(_)) => (None, None, None, None),
             Some(Reuse::Components(revision)) => (Some(revision), None, None, None),
             Some(Reuse::Document(inputs)) => (None, Some(inputs), None, None),
             Some(Reuse::Items(items)) => (None, None, Some(items), None),
@@ -1696,6 +1705,10 @@ impl Prelude {
         }
         if let (Some(plan), Some(link)) = (tests, link) {
             plan.finish(link, entry);
+        }
+        #[cfg(all(feature = "pdf", not(target_family = "wasm")))]
+        if let Some(output) = save {
+            let _ = output.record(&code, &d.steps, &d.publish, &d.effects.host_sites);
         }
         let mut script = Script::new(code, d.steps, d.publish);
         script.schemes = exports::finish(public, &d.stored, report, d.deferred.is_some());

@@ -50,6 +50,10 @@ mod walk;
 pub(super) use walk::Walks;
 
 #[derive(Clone)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) struct Instruction {
     pub to: usize,
     pub cast: Option<Base>,
@@ -59,6 +63,10 @@ pub(crate) struct Instruction {
 /// §7.6. A constructor in Display keeps its short name, but its
 /// payload uses the same quoted strings as a root or a debug marker.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum Rendering {
     Display,
     Argument,
@@ -79,6 +87,10 @@ impl Rendering {
 /// contributes one length column followed by its child columns. Equal
 /// widths do not imply equal element types or product shapes.
 #[derive(Clone, PartialEq, Eq)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum RowShape {
     Leaf,
     // One private marker per unit preserves length and checked indexing
@@ -297,6 +309,10 @@ impl RowShape {
 pub(crate) type LengthPath = smallvec::SmallVec<[usize; 1]>;
 
 #[derive(Clone, Copy)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum RowWindow {
     Item(usize),
     Replace { index: usize, with: usize },
@@ -305,8 +321,18 @@ pub(crate) enum RowWindow {
 }
 
 #[derive(Clone)]
+#[cfg_attr(
+    all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(crate) enum Op {
-    Dense(Box<dense::Kernel>),
+    Dense(
+        #[cfg_attr(
+            all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+            serde(with = "crate::recursive::branch::vm::print_skip")
+        )]
+        Box<dense::Kernel>,
+    ),
     Flatten(usize),
     Pack(Vec<usize>),
     // Chosen only after checking the final representation mask.
@@ -354,6 +380,10 @@ pub(crate) enum Op {
     Read(usize, usize),
     Walk(usize, usize),
     Segment {
+        #[cfg_attr(
+            all(feature = "syntax", feature = "pdf", not(target_family = "wasm")),
+            serde(with = "paths")
+        )]
         lengths: LengthPath,
         window: RowWindow,
         values: usize,
@@ -1472,5 +1502,19 @@ mod tests {
         assert_eq!(xs.len(), 50_000);
         assert!(xs.slice().iter().all(|x| matches!(x, Value::Bit(true))));
         assert!(std::ptr::eq(xs.slice(), alias.slice()));
+    }
+}
+
+#[cfg(all(feature = "syntax", feature = "pdf", not(target_family = "wasm")))]
+mod paths {
+    use super::LengthPath;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(path: &LengthPath, s: S) -> Result<S::Ok, S::Error> {
+        path.as_slice().serialize(s)
+    }
+
+    pub(super) fn deserialize<'a, D: Deserializer<'a>>(d: D) -> Result<LengthPath, D::Error> {
+        Vec::<usize>::deserialize(d).map(LengthPath::from_vec)
     }
 }
