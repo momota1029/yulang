@@ -1,0 +1,12 @@
+use std::time::*
+use std::stats::*
+my xs = (0..<65536).map: \i -> ((std::int::mod(i*i*313+17*i,1048573))-448)*0.25
+my ps = [0.21875, 0.625, 0.03125, 0.4375, 0.84375, 0.25, 0.65625, 0.0625]
+say: quantiles ps xs
+say: quantiles ps xs
+say: quantiles ps xs
+say: quantiles ps xs
+say: quantiles ps xs
+say: quantiles ps xs
+say: quantiles ps xs
+say: quantiles ps xs

@@ -1,0 +1,16 @@
+    31.45%  [.] <Machine<false>>::run::<execute<false>::{closure#0}>
+     6.97%  [.] yu_traverse
+     4.61%  [.] <value::V as core::clone::Clone>::clone
+     4.14%  [.] core::ptr::drop_glue::<value::V>
+     3.98%  [.] <Machine<false>>::cell
+     3.78%  [.] _int_malloc
+     3.28%  [.] yu_traverse
+     2.09%  [.] core::ptr::drop_glue::<value::V>
+     2.00%  [.] <Machine<false>>::call
+     1.83%  [.] <Machine<false>>::enter
+     1.55%  [.] <Machine<false>>::number_operand
+     1.15%  [.] malloc
+     1.14%  [.] unlink_chunk.isra.0
+     1.10%  [.] <value::V>::step
+     0.99%  [.] cfree@GLIBC_2.2.5
+     0.95%  [.] <value::V>::widen
