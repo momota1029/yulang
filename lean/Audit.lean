@@ -248,6 +248,16 @@ import Lean
 #print axioms Yulang.FieldArguments.ready_iff
 #print axioms Yulang.FieldArguments.before_iff
 #print axioms Yulang.FieldArguments.exact
+#print axioms Yulang.CallbackArguments.bind_after_map
+#print axioms Yulang.CallbackArguments.map_after_bind
+#print axioms Yulang.CallbackArguments.collect_wrap
+#print axioms Yulang.CallbackArguments.supplied
+#print axioms Yulang.CallbackArguments.requests
+#print axioms Yulang.CallbackArguments.bounded_iff
+#print axioms Yulang.CallbackArguments.bounded_bind
+#print axioms Yulang.CallbackArguments.all_lists_iff
+#print axioms Yulang.CallbackArguments.twice
+#print axioms Yulang.CallbackArguments.forwarding
 #print axioms Yulang.RecursivePackets.step_in
 #print axioms Yulang.RecursivePackets.step_out
 #print axioms Yulang.RecursivePackets.closed_iff
