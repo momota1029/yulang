@@ -95,3 +95,42 @@ fn shifts_near_signed_limits_are_not_truncated_to_machine_indices() {
         );
     }
 }
+
+#[test]
+fn retry_large_joins_without_relaxing_depth_or_unbounded_products() {
+    let mut b = Body {
+        first: -1,
+        second: -2,
+        op: Arithmetic::Add,
+        leaf: None,
+        cost: 3,
+        ret: 0,
+    };
+    assert_eq!(
+        b.wide(93, Arithmetic::Less, false, 2, 3 * 92),
+        Some(BigInt::from(12_200_160_415_121_876_738u64))
+    );
+    assert_eq!(b.wide(93, Arithmetic::Less, false, 2, 3 * 92 - 1), None);
+    b.op = Arithmetic::Mul;
+    b.second = -1;
+    b.leaf = Some(-2);
+    assert_eq!(
+        b.wide(11, Arithmetic::Eq, false, 0, 33),
+        Some(BigInt::from(1) << 2048)
+    );
+    assert_eq!(b.wide(12, Arithmetic::Eq, false, 0, 36), None);
+    b.first = 3;
+    b.second = 2;
+    b.leaf = Some(1);
+    b.op = Arithmetic::Add;
+    // Start with the three leaves at 3, 2 and 1. The input 0 still branches.
+    let mut values = vec![BigInt::from(1); 3];
+    for _ in (-218..=0).rev() {
+        let k = values.len();
+        values.push(&values[k - 2] + &values[k - 3]);
+    }
+    assert_eq!(
+        b.wide(-218, Arithmetic::Greater, false, 0, 330),
+        values.pop()
+    );
+}

@@ -2,6 +2,7 @@
 //! longest path and build the result in a private row. Rejection consumes
 //! no instructions, even when a late join could need wider arithmetic.
 use super::*;
+use num_bigint::BigInt;
 
 pub(super) struct Body {
     leaf: Option<i64>,
@@ -62,6 +63,60 @@ impl Body {
         bound: i32,
         remaining: usize,
     ) -> Option<i64> {
+        self.solve(
+            arg,
+            cmp,
+            condition,
+            bound,
+            remaining,
+            |x: i64, y: i64| match self.op {
+                Arithmetic::Add => x.checked_add(y),
+                Arithmetic::Sub => x.checked_sub(y),
+                Arithmetic::Mul => x.checked_mul(y),
+                _ => unreachable!(),
+            },
+        )
+    }
+
+    #[cold]
+    pub(super) fn wide(
+        &self,
+        arg: i64,
+        cmp: Arithmetic,
+        condition: bool,
+        bound: i32,
+        remaining: usize,
+    ) -> Option<BigInt> {
+        // Repeated products can double in bit length at every step.
+        // Bound speculative work only. An oversized value resumes the
+        // original code with the entire frame and its budget intact.
+        self.solve(
+            arg,
+            cmp,
+            condition,
+            bound,
+            remaining,
+            |x: BigInt, y: BigInt| {
+                let z = match self.op {
+                    Arithmetic::Add => x + y,
+                    Arithmetic::Sub => x - y,
+                    Arithmetic::Mul => x * y,
+                    _ => unreachable!(),
+                };
+                (z.bits() <= 4096).then_some(z)
+            },
+        )
+    }
+
+    fn solve<T: From<i64> + Clone + Default>(
+        &self,
+        arg: i64,
+        cmp: Arithmetic,
+        condition: bool,
+        bound: i32,
+        remaining: usize,
+        join: impl Fn(T, T) -> Option<T>,
+    ) -> Option<T> {
         // Locate the first integer where crossing the guard towards
         // the leaf terminates a branch.
         let bound = i64::from(bound);
@@ -93,16 +148,10 @@ impl Body {
         if height.checked_mul(self.cost)? > remaining {
             return None;
         }
-        let join = |x: i64, y: i64| match self.op {
-            Arithmetic::Add => x.checked_add(y),
-            Arithmetic::Sub => x.checked_sub(y),
-            Arithmetic::Mul => x.checked_mul(y),
-            _ => unreachable!(),
-        };
         if height == 1 {
             return join(
-                self.leaf.unwrap_or(arg + self.first),
-                self.leaf.unwrap_or(arg + self.second),
+                self.leaf.unwrap_or(arg + self.first).into(),
+                self.leaf.unwrap_or(arg + self.second).into(),
             );
         }
 
@@ -110,7 +159,7 @@ impl Body {
         // argument is reachable: all its predecessors are strictly
         // farther from the stop. The bound and shifts come from i32,
         // and arg is at most LIMIT shifts away, even on the last row.
-        let mut row = [0; LIMIT + 1];
+        let mut row: [T; LIMIT + 1] = std::array::from_fn(|_| T::default());
         let left = toward(self.first) as u64;
         let right = toward(self.second) as u64;
         if left.is_multiple_of(step) && right.is_multiple_of(step) {
@@ -123,9 +172,9 @@ impl Body {
                 let x = arg + stride * i as i64;
                 let child = |index: usize, shift| {
                     if index < height {
-                        row[index]
+                        row[index].clone()
                     } else {
-                        self.leaf.unwrap_or(x + shift)
+                        self.leaf.unwrap_or(x + shift).into()
                     }
                 };
                 row[i] = join(child(i + a, self.first), child(i + b, self.second))?;
@@ -137,22 +186,22 @@ impl Body {
             let diff = self.second - self.first;
             let start = arg + height as i64 * self.first;
             for (i, slot) in row[..=height].iter_mut().enumerate() {
-                *slot = self.leaf.unwrap_or(start + i as i64 * diff);
+                *slot = self.leaf.unwrap_or(start + i as i64 * diff).into();
             }
             for k in (0..height).rev() {
                 let mut x = arg + k as i64 * self.first;
                 for i in 0..=k {
                     let done = if arg > stop { x <= stop } else { x >= stop };
                     row[i] = if done {
-                        self.leaf.unwrap_or(x)
+                        self.leaf.unwrap_or(x).into()
                     } else {
-                        join(row[i], row[i + 1])?
+                        join(row[i].clone(), row[i + 1].clone())?
                     };
                     x += diff;
                 }
             }
         }
-        Some(row[0])
+        Some(row[0].clone())
     }
 }
 

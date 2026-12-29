@@ -190,7 +190,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // Observation counts intermediate register windows and all leaf
         // frames. Keep it on the ordinary one-instruction dispatch.
         let (mut base, mut pc) = if !TRACE && let [Word::Function(id), Word::Int(arg)] = regs[..] {
-            self.branch(id, arg)?
+            let Some(next) = self.branch(id, arg)? else {
+                return Ok(());
+            };
+            next
         } else {
             (0, self.pc)
         };
