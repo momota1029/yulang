@@ -363,11 +363,25 @@ impl Driver<'_> {
         joined: bool,
     ) -> Check<(Data, usize)> {
         self.tree_accumulator(&mut seed, arg, source, site)?;
-        if let Data::Sequence(i) = &*source
-            && self.general_empty(*i)
+        if self.has_empty_column(source)
             && let Some(shape) = self.empty_item_shape(arg, site)
         {
-            *source = self.empty_columns(shape);
+            match source {
+                Data::Sequence(_) => {
+                    #[cfg(test)]
+                    let start = self.steps.len();
+                    let output = self.empty_columns(shape);
+                    #[cfg(test)]
+                    self.observe_empty_step(source, &output, start);
+                    *source = output;
+                }
+                Data::Columns(cols) => {
+                    // [[]] still makes one call. Keep all existing
+                    // lengths and complete just the empty descendants.
+                    let _ = cols.complete_for_reads(self, &shape);
+                }
+                _ => (),
+            }
         }
         let mut missing = self.missing_choice_layouts(&seed);
         // FoldChoice.fold_prefix. For open joins the first real step

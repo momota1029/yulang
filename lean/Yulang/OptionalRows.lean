@@ -113,6 +113,38 @@ theorem same_owner (n owner : Nat) (decl : Variants.Merged.Row Nat (Ty F))
   · rintro ⟨_, _, ⟨h, rfl, rfl⟩, valid⟩
     exact ⟨h, valid⟩
 
+/-- Once the location has a declared element type, a replacement is
+checked at that type. A fresh view of the same location has exactly
+the same admissible writes. The index denotes an existing position. -/
+theorem update_iff (a : Ty F) (before after : List (Value F)) (old x : Value F)
+    (ready : fits a (before ++ old :: after)) :
+    (∃ b : Ty F, Ty.Le a b ∧ Ty.Le b a ∧ b x) ↔ fits a (before ++ x :: after) := by
+  constructor
+  · rintro ⟨b, _, back, incoming⟩ y hy
+    rcases List.mem_append.mp hy with h | h
+    · exact ready y (List.mem_append_left _ h)
+    rcases List.mem_cons.mp h with rfl | h
+    · exact back _ incoming
+    · exact ready y (List.mem_append_right _ (List.mem_cons_of_mem _ h))
+  · intro updated
+    exact ⟨a, fun _ h => h, fun _ h => h, updated x (by simp)⟩
+
+/-- A constructor with identical payload and tag from a different
+declaration cannot be stored, even below several layers of just. -/
+theorem write_iff (n owner actual tag : Nat) (decl : Variants.Merged.Row Nat (Ty F))
+    (before after : List (Value F)) (old data : Value F)
+    (ready : fits (nest n (Ty.nominals owner decl)) (before ++ old :: after)) :
+    fits (nest n (Ty.nominals owner decl))
+        (before ++ wrap n (.nominal actual tag data) :: after) ↔
+      actual = owner ∧ ∃ payload, Variants.Merged.lookup tag decl = some payload ∧
+        payload data := by
+  have h : nest n (Ty.nominals owner decl) (wrap n (.nominal actual tag data)) ↔
+      Ty.nominals owner decl (.nominal actual tag data) := by
+    simpa [nest] using peel 0 n (Ty.nominals owner decl) (.nominal actual tag data)
+  rw [← update_iff _ _ _ _ _ ready]
+  exact ⟨fun ⟨_, _, back, ok⟩ => h.mp (back _ ok),
+    fun ok => ⟨_, fun _ ha => ha, fun _ ha => ha, h.mpr ok⟩⟩
+
 namespace Replay
 
 def check (observed demanded : Nat) (clear : Bool) : Bool :=

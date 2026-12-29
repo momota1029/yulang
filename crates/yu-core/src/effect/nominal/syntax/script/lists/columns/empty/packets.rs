@@ -9,7 +9,7 @@ thread_local! {
     static REPORTS: RefCell<Option<Reports>> = const { RefCell::new(None) };
 }
 
-fn layout(shape: &RowShape) -> Option<String> {
+pub(super) fn layout(shape: &RowShape) -> Option<String> {
     Some(match shape {
         RowShape::Leaf => ".leaf".into(),
         RowShape::Opt(x) => format!("(.unary .opt {})", layout(x)?),

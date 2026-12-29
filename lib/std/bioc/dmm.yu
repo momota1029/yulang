@@ -86,7 +86,8 @@ my validate_model (m:dmm_model) =
     dmm_model {weights:w,alpha:m.alpha}
 
 -- 各行が一群のディリクレ分布の母数。群の重みは合計が 1 になるようにする。
-pub count_mixture (weights:list float) (alpha:list (list float)) =
+-- モデルから渡された配列の行も、リストの行も、各要素を新しい配列に写す。
+pub count_mixture (weights:list float) (alpha:list _) =
     my a:array (array float) = [..alpha.map: \row -> [..row]]
     validate_model: dmm_model {weights:[..weights],alpha:a}
 

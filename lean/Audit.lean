@@ -272,6 +272,8 @@ import Lean
 #print axioms Yulang.OptionalRows.all_types
 #print axioms Yulang.OptionalRows.extend
 #print axioms Yulang.OptionalRows.same_owner
+#print axioms Yulang.OptionalRows.update_iff
+#print axioms Yulang.OptionalRows.write_iff
 #print axioms Yulang.OptionalRows.Replay.exact
 #print axioms Yulang.OptionalRows.Replay.sound
 #print axioms Yulang.DisjointInputs.residual_iff
