@@ -490,20 +490,18 @@ pub(super) fn reflow<'a>(
             .checked_add((right_pad / geo.scale).round() as u32)
             .ok_or(Error::Geometry)?;
     }
-    let full = if p.composition.display_margin > 0.
+    let full = if geo.display_margin != 0
+        && p.display_math
+        && p.slide.is_none()
         && side == 0
         && right == 0
         && marker.is_none()
         && shaped.frames.is_empty()
-        && shaped.label.is_none()
-        && p.composition.column_width().is_none()
+        && (shaped.label.is_none() || p.ams_equation())
+        && p.composition.full_display()
         && let Some(eq) = &p.equation
     {
-        eq.display_measure(
-            full,
-            (p.composition.display_margin / geo.scale).floor() as u32,
-            dims[0].0,
-        )
+        eq.display_measure(full, geo.display_margin, dims[0].0)
     } else {
         full
     };
@@ -547,7 +545,7 @@ pub(super) fn reflow<'a>(
         };
         let advance = (f64::from(whole.width) * dims[0].0 / 1000.).ceil() as u64;
         if advance > u64::from(first_room).saturating_sub(reserve) {
-            let compact = if p.elastic_display() {
+            let compact = if p.elastic_display() || geo.display_margin > 0 && p.slide.is_none() {
                 eq.fit_binary_glue(first_room, reserve, dims[0].0)
             } else {
                 None

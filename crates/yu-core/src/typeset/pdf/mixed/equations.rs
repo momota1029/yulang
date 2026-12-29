@@ -103,7 +103,7 @@ impl Equation {
         })
     }
 
-    // TeX leaves an unusually wide unnumbered display at the left
+    // TeX leaves an unusually wide display at the left
     // margin, after using all the available medium-space shrink. Only
     // preserve that single row if the entire ink fits on the sheet.
     pub(super) fn display_measure(&self, room: u32, margin: u32, em: f64) -> u32 {

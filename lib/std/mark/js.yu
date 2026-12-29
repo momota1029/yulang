@@ -147,6 +147,7 @@ my japanese family engine {
     hyphen_penalty=50, explicit_hyphen_penalty=50, relation_penalty=500,
     binary_penalty=700, adjacent_demerits=10000, double_hyphen_demerits=10000,
     final_hyphen_demerits=5000, overfull = "auto", hyphen_limit = -1,
+    display_breaks = "auto", hyphen_patterns = "auto",
     captions = "class",
     left_head = "", right_head = "", left_foot = "", foot_links = "", head_rule = 0.0,
     head_size = "small", left_head_size = head_size, right_head_size = head_size,
@@ -259,6 +260,7 @@ my japanese family engine {
     // value in em. It is independent of the baseline stretch.
     my emergency = if emergency_stretch < 0.0: "" else if emergency_stretch > 14400.0: builtin::abort "invalid emergency stretch" else: " emergency="+emergency_stretch.show
     my policy = breaking(
+        display_breaks=display_breaks, hyphen_patterns=hyphen_patterns,
         broken_penalty=broken_penalty, club_penalty=club_penalty, widow_penalty=widow_penalty,
         pretolerance=pretolerance, tolerance=tolerance,
         line_penalty=line_penalty, hyphen_penalty=hyphen_penalty,

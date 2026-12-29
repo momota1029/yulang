@@ -5,12 +5,24 @@ use std::{collections::BTreeMap, sync::Arc};
 mod plain;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-enum Patterns {
+pub enum Patterns {
     #[default]
     Auto,
     Yumark,
     Tex,
     Ams,
+}
+
+impl Patterns {
+    pub fn parse(name: &str) -> Result<Self, &'static str> {
+        match name {
+            "auto" => Ok(Self::Auto),
+            "yumark" => Ok(Self::Yumark),
+            "tex" => Ok(Self::Tex),
+            "ams" => Ok(Self::Ams),
+            _ => Err("unsupported English hyphenation patterns"),
+        }
+    }
 }
 
 /// American English patterns with optional per-document overrides.
@@ -65,23 +77,18 @@ impl Hyphenation {
     /// Override the pattern set for one language group. This does not
     /// change the line breaker, or export implicit breaks as explicit ones.
     pub fn with_patterns(mut self, name: &str) -> Result<Self, String> {
-        self.patterns = match name {
-            "auto" => Patterns::Auto,
-            "yumark" => Patterns::Yumark,
-            "tex" => Patterns::Tex,
-            "ams" => Patterns::Ams,
-            _ => return Err(format!("unsupported English hyphenation patterns {name:?}")),
-        };
+        self.patterns = Patterns::parse(name).map_err(|e| format!("{e} {name:?}"))?;
         Ok(self)
     }
 
-    pub(super) fn for_layout(&self, tex: bool, ams: bool) -> Self {
+    pub(super) fn for_layout(&self, tex: bool, ams: bool, document: Patterns) -> Self {
         let mut selected = self.clone();
         if self.patterns == Patterns::Auto {
-            selected.patterns = match (tex, ams) {
-                (false, _) => Patterns::Yumark,
-                (true, false) => Patterns::Tex,
-                (true, true) => Patterns::Ams,
+            selected.patterns = match document {
+                Patterns::Auto if !tex => Patterns::Yumark,
+                Patterns::Auto if ams => Patterns::Ams,
+                Patterns::Auto => Patterns::Tex,
+                explicit => explicit,
             };
         }
         selected
@@ -269,17 +276,44 @@ present presents project projects reci-procity re-cog-ni-zance ref-or-ma-tion re
         let tex = "Gaus-sian ge-o-met-ric nonempty ev-ery";
         let ams = "Gauss-ian geo-met-ric nonempty ev-ery";
         let yumark = "Gauss-ian geo-met-ric non-empty every";
-        assert_eq!(marked(&h.for_layout(false, true), input), yumark);
-        assert_eq!(marked(&h.for_layout(true, false), input), tex);
-        assert_eq!(marked(&h.for_layout(true, true), input), ams);
+        assert_eq!(
+            marked(&h.for_layout(false, true, Patterns::Auto), input),
+            yumark
+        );
+        assert_eq!(
+            marked(&h.for_layout(true, false, Patterns::Auto), input),
+            tex
+        );
+        assert_eq!(
+            marked(&h.for_layout(true, true, Patterns::Auto), input),
+            ams
+        );
         for (key, expected) in [("tex", tex), ("ams", ams), ("yumark", yumark)] {
+            let document = Patterns::parse(key).unwrap();
+            assert_eq!(
+                marked(&h.for_layout(false, true, document), input),
+                expected
+            );
+            assert_eq!(
+                marked(&h.for_layout(true, false, document), input),
+                expected
+            );
             let selected = h.clone().with_patterns(key).unwrap();
-            assert_eq!(marked(&selected.for_layout(true, false), input), expected);
-            assert_eq!(marked(&selected.for_layout(false, true), input), expected);
+            assert_eq!(
+                marked(&selected.for_layout(true, false, Patterns::Yumark), input),
+                expected
+            );
+            assert_eq!(
+                marked(&selected.for_layout(false, true, Patterns::Ams), input),
+                expected
+            );
         }
         let author = Hyphenation::new("en-US", "Gaussian non-emp-ty").unwrap();
         assert_eq!(
-            marked(&author.for_layout(true, true), "Gaussian nonempty"),
+            marked(
+                &author.for_layout(true, true, Patterns::Ams),
+                "Gaussian nonempty"
+            ),
             "Gaussian non-emp-ty"
         );
         assert!(h.with_patterns("missing").is_err());
@@ -289,8 +323,14 @@ present presents project projects reci-procity re-cog-ni-zance ref-or-ma-tion re
     fn tex_avoids_extra_hyphenation_in_a_ligature_compound() {
         let input = "curvature–dimension tropical—geometry";
         let h = Hyphenation::default();
-        assert_eq!(marked(&h.for_layout(true, true), input), input);
-        assert_ne!(marked(&h.for_layout(false, true), input), input);
+        assert_eq!(
+            marked(&h.for_layout(true, true, Patterns::Auto), input),
+            input
+        );
+        assert_ne!(
+            marked(&h.for_layout(false, true, Patterns::Auto), input),
+            input
+        );
     }
 
     #[test]

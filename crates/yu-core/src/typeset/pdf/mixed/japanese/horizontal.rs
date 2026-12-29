@@ -1263,7 +1263,7 @@ pub(in super::super) fn layout(
                     } else {
                         &p.text
                     };
-                let selected = patterns.for_layout(true, p.article_ink);
+                let selected = patterns.for_layout(true, p.article_ink, settings.hyphen_patterns);
                 let cuts = english::discretionary_points(
                     &selected, p, words, g, owners, shapers, &em, checks,
                 );

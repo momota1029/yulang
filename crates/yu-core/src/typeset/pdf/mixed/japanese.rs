@@ -22,6 +22,33 @@ pub(super) mod table;
 mod vertical;
 pub use settings::PageStyle;
 
+/// TeX keeps an overfull display on one line when possible. Leave at
+/// least an em on the sheet, on either parity. Never extend a column
+/// into its neighbour, or use the paper margin for a local frame.
+pub(super) fn display_margin(book: &Book) -> f32 {
+    use super::book::BreakAlgorithm;
+    if book.columns.is_some() {
+        return 0.;
+    }
+    let policy = book.policy();
+    let choice = policy.line_settings.display_breaks;
+    let em = match &book.composition {
+        Some(js) => {
+            if js.columns
+                || (js.custom || js.xe > 0) && choice.is_none()
+                || choice == Some(BreakAlgorithm::Yumark)
+            {
+                return 0.;
+            }
+            js.em
+        }
+        None if choice.unwrap_or(policy.lines) == BreakAlgorithm::Tex => book.settings.size,
+        None => return 0.,
+    };
+    let left = book.left(0).max(book.left(1));
+    (book.settings.width - left - book.width() as f32 - em).max(0.)
+}
+
 // Vector diagrams and tables have their own geometry. A manuscript can
 // use either without selecting Japanese fonts, line breaks or folios.
 pub(super) struct PanelMetrics {
@@ -239,7 +266,6 @@ pub struct BlockStyle {
     pub(super) italic_ends: Vec<usize>,
     pub(super) xe: bool,
     emergency_stretch: f32,
-    pub(super) display_margin: f32,
     // LuaTeX-ja's JFM allows the space after 。 to contract. Its
     // kanjiskip still uses the class size after an inline font change.
     lua_skip: Option<f32>,
@@ -420,6 +446,9 @@ impl BlockStyle {
             .or_else(|| self.label.as_ref().and_then(|n| n.wrap))
             .or(self.label_width)
             .or_else(|| self.pane_width())
+    }
+    pub(super) fn full_display(&self) -> bool {
+        self.cell.is_none() && self.label.is_none() && self.column_width().is_none()
     }
     pub(super) fn pane_width(&self) -> Option<f32> {
         self.pane.map(|p| p.width)
@@ -1390,12 +1419,6 @@ impl Layout {
             // jsclasses and BXjscls set \emergencystretch to 3zw.
             if !b.xe && !js.custom {
                 b.emergency_stretch = js.emergency_stretch.map_or(3. * js.zw, |em| em * js.em);
-                if p.display_math && !js.columns && book.columns.is_none() && b.cell.is_none() {
-                    // A parity change can put a different margin on the
-                    // right. Keep an em of clearance on both sheet faces.
-                    b.display_margin =
-                        (book.settings.width - js.left.max(js.even) - js.width - js.em).max(0.);
-                }
             }
             if p.display_math && b.cell.is_none() {
                 b.role = Role::Display;

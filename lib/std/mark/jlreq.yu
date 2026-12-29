@@ -19,6 +19,7 @@ pub write_japanese(
         explicit_hyphen_penalty=50, relation_penalty=500, binary_penalty=700,
         adjacent_demerits=10000, double_hyphen_demerits=10000, final_hyphen_demerits=5000,
         overfull = "auto", balance=line_balance {}, hyphen_limit = -1,
+        display_breaks = "auto", hyphen_patterns = "auto",
         club_penalty=10000, widow_penalty=10000, display_widow_penalty=10000
     },
     manuscript
@@ -28,6 +29,7 @@ pub write_japanese(
     my original = body_style area: indent*em
     my base = change original {english:english}
     my policy = breaking(
+        display_breaks=display_breaks, hyphen_patterns=hyphen_patterns,
         line_breaks=line_breaks, page_breaks=page_breaks, broken_penalty=broken_penalty,
         pretolerance=pretolerance, tolerance=tolerance, line_penalty=line_penalty,
         hyphen_penalty=hyphen_penalty, explicit_hyphen_penalty=explicit_hyphen_penalty,

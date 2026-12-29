@@ -83,6 +83,7 @@ struct Measure {
     emergency_stretch: f32,
     microtype: super::book::Microtype,
     columns: u32,
+    display_margin: u32,
     list_inset: u32,
     size: f32,
     scale: f32,
@@ -115,6 +116,11 @@ impl Pass<'_> {
             emergency_stretch: geo.breaks.emergency_stretch,
             microtype: geo.breaks.microtype,
             columns: geo.width.get(),
+            display_margin: if p.display_math {
+                geo.display_margin
+            } else {
+                0
+            },
             list_inset: marker.map_or(0, |m| m.inset),
             size: geo.settings.size,
             scale: geo.scale,

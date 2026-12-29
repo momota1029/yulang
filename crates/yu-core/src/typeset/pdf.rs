@@ -281,6 +281,9 @@ pub fn render_with_positions(
 struct Geometry<'a> {
     settings: &'a Settings,
     breaks: mixed::book::BreakPolicy,
+    /// Extra room for a single display extending into the right margin.
+    /// Zero for narrow columns, slides and unframed text.
+    display_margin: u32,
     width: NonZeroU32,
     rows: NonZeroU32,
     height: u64,
@@ -351,6 +354,7 @@ impl<'a> Geometry<'a> {
         Ok(Self {
             settings: s,
             breaks: mixed::book::BreakPolicy::default(),
+            display_margin: 0,
             height: (available * 1000.).floor() as u64,
             width: NonZeroU32::new(units as u32).ok_or(Error::Geometry)?,
             rows: NonZeroU32::new(count as u32).ok_or(Error::Geometry)?,

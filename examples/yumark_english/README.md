@@ -16,7 +16,9 @@ On the first day our lighthouse keeper checks the instruments.
 
 ### 段落ごとに英語の分綴規則を選ぶ
 
-既定値の `patterns="auto"` は行分割に従う。Yumark 式は従来の英語辞書、
+文書全体では `amsart(hyphen_patterns="tex", manuscript::get())` のように指定する。
+段落ごとの `patterns="auto"` は文書全体の辞書に従う。文書の `hyphen_patterns` も
+`"auto"` なら行分割に従う。Yumark 式は従来の英語辞書、
 TeX 式は Plain TeX の英語パターンを使う。`amsart` の TeX 式ではさらに
 クラス固有の分綴位置を使う。改ページ方式を変えても分綴規則は変わらない。
 

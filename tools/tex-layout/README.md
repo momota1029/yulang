@@ -27,8 +27,8 @@ LaTeX に対応していない描画処理だけを呼び出した場合はエ�
 ## 文書ごとに行分割と改ページを選ぶ
 
 `amsart` は初期値が `layout="tex"`、通常の `article` と `write_japanese` は `layout="yumark"`。
-いずれも `layout` を変えずに `line_breaks` と `page_breaks` を個別に指定できる。
-両方とも `"auto"` で文書の `layout` に従う。個別指定の値は `"tex"` と `"yumark"`。
+いずれも `layout` を変えずに `line_breaks` と `page_breaks` と `display_breaks` を個別に指定できる。
+各項目の既定値 `"auto"` は文書の `layout` に従う。個別指定の値は `"tex"` と `"yumark"`。
 次の例では AMS の書式を使い、英文の行分割を TeX 式、改ページを Yumark 式にする。
 
 ```text
@@ -59,6 +59,30 @@ The first observation applies to every bounded interval.
   段組み・jsclasses・スライドにはそれぞれ専用の処理がある。
 * どちらも標準では、英単語の自動分綴や複合語のハイフン直後でページを分けない。
   `hyphen_pages=true` で許可できる。明示した改ページは維持する。
+
+### 長い別行数式と英語の分綴辞書
+
+```yu
+amsart(layout="yumark", page_breaks="tex", display_breaks="tex",
+       hyphen_patterns="ams", manuscript::get())
+```
+
+本文は Yumark 式で折り返し、改ページと長い別行数式には TeX 式を使う。
+分綴辞書だけは AMS の例外を含むものを指定した。どの指定も文書全体に効く。
+
+* `display_breaks="tex"` は、単独の別行数式が幅を超えるとき、二項演算子の
+  前後を詰め、必要なら右余白を使って一行に保つ。両面とも用紙の端から
+  1 em 以上を残せないときには折り返す。段組みや表の中で隣の列の幅は使わない。
+  AMS の式番号は必要に応じて式の上または下に移る。
+* `display_breaks="yumark"` は本文幅で折り返す。どちらの設定でも著者が
+  明示した行分けは維持する。折り返しには、式中に演算子などの候補が必要になる。
+* `hyphen_patterns="auto"` は本文の行分割と文書クラスに合わせる。
+  `"yumark"`、`"tex"`、`"ams"` を選ぶと、[各辞書の規則](../../examples/yumark_english/README.md)
+  を英文の分綴に使う。段落の `language` に書いた辞書と単語の例外はそちらが優先される。
+
+js 系でもこの2項目を指定できる。自動のときは各和文クラスの設定を使う。
+別行数式と辞書の選択はネイティブ組版用で、LaTeX に書き出すときには
+強制改行や自動分綴の印を原稿に加えない。
 
 ### 語の途中で改ページする強さ
 

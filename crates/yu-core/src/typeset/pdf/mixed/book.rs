@@ -1,6 +1,7 @@
 //! Page policy for the mixed renderer. The line breaker uses full
 //! width before the column marker and for spanning panels, and one column
 //! otherwise. Only painting and destinations use the parity.
+pub use super::super::words::Patterns as HyphenPatterns;
 use super::{Error, Settings};
 
 #[derive(Clone, Copy)]
@@ -245,6 +246,10 @@ pub struct LineSettings {
     pub double_hyphen: i32,
     pub final_hyphen: i32,
     pub overfull: Overfull,
+    /// None inherits the document's display rules. A number may move
+    /// off the line independently of a break in the formula itself.
+    pub display_breaks: Option<BreakAlgorithm>,
+    pub hyphen_patterns: HyphenPatterns,
     pub balance: LineBalance,
     /// Maximum consecutive lines ending in a divided word. Independent
     /// of the charge for a hyphen and the ban on breaking a page there.
@@ -271,6 +276,8 @@ impl LineSettings {
         double_hyphen: 10_000,
         final_hyphen: 5_000,
         overfull: Overfull::Auto,
+        display_breaks: None,
+        hyphen_patterns: HyphenPatterns::Auto,
         balance: LineBalance::YUMARK,
         hyphen_limit: None,
     };
@@ -296,6 +303,8 @@ impl LineSettings {
             double_hyphen: read(-100_000_000..=100_000_000)?,
             final_hyphen: read(-100_000_000..=100_000_000)?,
             overfull: Overfull::Auto,
+            display_breaks: None,
+            hyphen_patterns: HyphenPatterns::Auto,
             balance: LineBalance::YUMARK,
             hyphen_limit: None,
         };
@@ -696,6 +705,41 @@ mod tests {
             book.frame = Some(invalid);
             assert!(matches!(book.validate(), Err(Error::Geometry)));
         }
+    }
+
+    #[test]
+    fn display_overhang_uses_the_smaller_margin_on_both_faces() {
+        use super::super::japanese::display_margin;
+        let mut book = Book::symmetric(Settings {
+            width: 612.,
+            margin_x: 72.,
+            size: 11.,
+            ..Settings::default()
+        });
+        book.outside = 32.;
+        assert_eq!(display_margin(&book), 0.);
+        book.style = PageStyle::AmsArticle;
+        for first in [1, 2] {
+            book.first = first;
+            assert_eq!(display_margin(&book), 21.);
+        }
+        let mut policy = BreakPolicy::TEX;
+        policy.line_settings.display_breaks = Some(BreakAlgorithm::Yumark);
+        book.breaks = Some(policy);
+        assert_eq!(display_margin(&book), 0.);
+        policy.lines = BreakAlgorithm::Yumark;
+        policy.line_settings.display_breaks = Some(BreakAlgorithm::Tex);
+        book.breaks = Some(policy);
+        assert_eq!(display_margin(&book), 21.);
+        book.settings.margin_x = 8.;
+        assert_eq!(display_margin(&book), 0.);
+        book.settings.margin_x = 72.;
+        book.columns = Some(Columns {
+            start: 0,
+            gutter: 12.,
+            before: 0,
+        });
+        assert_eq!(display_margin(&book), 0.);
     }
 
     #[test]

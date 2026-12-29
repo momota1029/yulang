@@ -3,8 +3,8 @@
 use yu_core::typeset::pdf::{
     Settings,
     mixed::book::{
-        Book, BreakAlgorithm, BreakPolicy, Folio, Head, LineBalance, LineSettings, Microtype,
-        Overfull, ParagraphPenalties, TextFrame,
+        Book, BreakAlgorithm, BreakPolicy, Folio, Head, HyphenPatterns, LineBalance, LineSettings,
+        Microtype, Overfull, ParagraphPenalties, TextFrame,
     },
 };
 
@@ -118,6 +118,16 @@ pub(super) fn read(spec: &str) -> Result<Book, &'static str> {
                     Some("overfull=reflow") => Overfull::Reflow,
                     _ => return Err("invalid overfull setting"),
                 };
+                settings.display_breaks = match numbers.next_if(|s| s.starts_with("displays=")) {
+                    None => None,
+                    Some("displays=tex") => Some(BreakAlgorithm::Tex),
+                    Some("displays=yumark") => Some(BreakAlgorithm::Yumark),
+                    _ => return Err("invalid display break algorithm"),
+                };
+                if let Some(field) = numbers.next_if(|s| s.starts_with("hyphen-patterns=")) {
+                    settings.hyphen_patterns =
+                        HyphenPatterns::parse(&field["hyphen-patterns=".len()..])?;
+                }
                 if let Some(field) = numbers.next_if(|s| s.starts_with("balance=")) {
                     settings.balance = LineBalance::parse(&field["balance=".len()..])?;
                 }
@@ -232,7 +242,7 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
     assert_eq!(policy.paragraphs.unwrap().widow, 40);
     assert!(policy.microtype.expansion);
     let balanced = read(&format!(
-        " breaks yumark tex 10000 false 2 linecosts={line} overfull=tex balance=0,2000,100000000 hyphen-limit=2 lmodern"
+        " breaks yumark tex 10000 false 2 linecosts={line} overfull=tex displays=tex hyphen-patterns=ams balance=0,2000,100000000 hyphen-limit=2 lmodern"
     )).unwrap();
     let settings = balanced.breaks.unwrap().line_settings;
     assert_eq!(policy.line_settings.balance, LineBalance::YUMARK);
@@ -245,6 +255,10 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
         }
     );
     assert_eq!(settings.overfull, Overfull::Tex);
+    assert_eq!(settings.display_breaks, Some(BreakAlgorithm::Tex));
+    assert_eq!(settings.hyphen_patterns, HyphenPatterns::Ams);
+    assert_eq!(policy.line_settings.display_breaks, None);
+    assert_eq!(policy.line_settings.hyphen_patterns, HyphenPatterns::Auto);
     assert_eq!(settings.hyphen_limit, Some(2));
     assert_eq!(policy.line_settings.hyphen_limit, None);
     assert!(balanced.lmodern);
@@ -257,6 +271,8 @@ fn the_print_stream_keeps_breaks_separate_from_the_grid_and_running_heads() {
         " breaks yumark tex 0 false 0 balance=100000001,2,3",
         " breaks tex tex 10000 false 0 linecosts=1,2,3",
         " breaks tex tex 10000 false 0 overfull=unknown",
+        " breaks tex tex 10000 false 0 displays=unknown",
+        " breaks tex tex 10000 false 0 hyphen-patterns=unknown",
         " breaks tex tex 0 false 0 linecosts=-2,200,1,50,40,0,0,0,0,0",
         " breaks tex tex 0 false 0 linecosts=-1,-1,1,50,40,0,0,0,0,0",
         " breaks tex tex 0 false 0 linecosts=-1,0,1,10001,40,0,0,0,0,0",

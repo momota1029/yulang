@@ -2962,6 +2962,7 @@ my balance_text(b: line_costs) =
 pub struct break_policy {line_breaks:str,page_breaks:str,broken_penalty:int,ragged_bottom:bool,emergency_stretch:float,penalties:str,optical:str}
 pub breaking({
     line_breaks = "auto", page_breaks = "auto", hyphen_pages = false,
+    display_breaks = "auto", hyphen_patterns = "auto",
     broken_penalty = if hyphen_pages: 0 else: 10000,
     club_penalty=10000, widow_penalty=10000, display_widow_penalty=10000,
     pretolerance=100, tolerance=200, line_penalty=10,
@@ -2998,12 +2999,21 @@ pub breaking({
         else: builtin::abort "overfull must be auto, tex or reflow"
     if hyphen_limit < -1 or hyphen_limit > 10000: builtin::abort "hyphen_limit outside -1..10000"
     my limit = if editor_latex or hyphen_limit < 0: "" else: " hyphen-limit=" + hyphen_limit.show
-    my penalties = " penalties=" + club_penalty.show + "," + widow_penalty.show + "," + display_widow_penalty.show + costs + excess + balance_text(balance) + limit
+    my patterns = if hyphen_patterns == "auto": ""
+        else if hyphen_patterns == "ams" or hyphen_patterns == "tex" or hyphen_patterns == "yumark":
+            if editor_latex: "" else: " hyphen-patterns=" + hyphen_patterns
+        else: builtin::abort "hyphen_patterns must be auto, ams, tex or yumark"
     if emergency_stretch < 0.0 or emergency_stretch > 14400.0: builtin::abort "emergency_stretch outside 0..14400 em"
     my resolve(name: str) =
         if name == "auto": layout
         else if name == "tex" or name == "yumark": name
-        else: builtin::abort "line_breaks and page_breaks must be auto, tex or yumark"
+        else: builtin::abort "line_breaks, page_breaks and display_breaks must be auto, tex or yumark"
+    // Old paper records have the same algorithm for text and displays.
+    // A line-only override must leave the document's display rule alone.
+    my display_mode = resolve display_breaks
+    my displays = if editor_latex or (display_breaks == "auto" and (resolve line_breaks) == layout): ""
+        else: " displays=" + display_mode
+    my penalties = " penalties=" + club_penalty.show + "," + widow_penalty.show + "," + display_widow_penalty.show + costs + excess + displays + patterns + balance_text(balance) + limit
     my adjustment = if protrusion: (if expansion: " microtype" else: " protrusion")
         else if expansion: " expansion"
         else: ""

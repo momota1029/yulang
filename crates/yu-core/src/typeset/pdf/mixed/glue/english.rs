@@ -177,8 +177,11 @@ impl EnglishLines {
             .filter(|_| division_limit > 0 && policy.line_settings.hyphen < 10_000)
             .and_then(|s| s.hyphenation.as_ref())
             .map_or_else(Vec::new, |patterns| {
-                let selected =
-                    patterns.for_layout(policy.lines == BreakAlgorithm::Tex, p.article_ink);
+                let selected = patterns.for_layout(
+                    policy.lines == BreakAlgorithm::Tex,
+                    p.article_ink,
+                    policy.line_settings.hyphen_patterns,
+                );
                 discretionary_points(&selected, p, &p.text, g, owners, shapers, &em, *budget)
             });
         *budget = budget

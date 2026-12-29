@@ -146,6 +146,7 @@ pub amsart({
     hyphen_penalty=50, explicit_hyphen_penalty=50, relation_penalty=500,
     binary_penalty=700, adjacent_demerits=10000, double_hyphen_demerits=10000,
     final_hyphen_demerits=5000, overfull = "auto", balance=line_balance {}, hyphen_limit = -1,
+    display_breaks = "auto", hyphen_patterns = "auto",
     leading=0.0, indent=12, ragged_bottom=false, emergency_stretch=0.0,
     caption_indent=36.0, above_caption_skip=12.0, below_caption_skip=12.0,
     in_text_sep = -1.0, text_float_sep = -1.0, float_sep = -1.0,
@@ -159,6 +160,7 @@ pub amsart({
     if not (paper == "letter" or paper == "a4"): builtin::abort "amsart paper must be letter or a4"
     if margin < 0.0 or margin > 80.0: builtin::abort "amsart margin outside 0..80 mm"
     my policy = breaking(
+        display_breaks=display_breaks, hyphen_patterns=hyphen_patterns,
         line_breaks=line_breaks, page_breaks=page_breaks, broken_penalty=broken_penalty,
         club_penalty=club_penalty, widow_penalty=widow_penalty, display_widow_penalty=display_widow_penalty,
         pretolerance=pretolerance, tolerance=tolerance,

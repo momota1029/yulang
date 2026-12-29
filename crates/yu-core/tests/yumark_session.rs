@@ -553,6 +553,8 @@ amsart(margin=76.0, SETTINGmanuscript::get())
                 "hyphen_limit=1, double_hyphen_demerits=0, ",
                 "hyphen_limit=0, ", "hyphen_limit=3, ", "",
                 "line_breaks=\"yumark\", hyphen_limit=1, ", "",
+                "hyphen_patterns=\"yumark\", ", "hyphen_patterns=\"tex\", ",
+                "hyphen_patterns=\"ams\", ", "line_breaks=\"yumark\", hyphen_patterns=\"ams\", ", "",
                 "double_hyphen_demerits=0, adjacent_demerits=0, ",
                 "double_hyphen_demerits=0, adjacent_demerits=0, hyphen_pages=true, ",
                 "double_hyphen_demerits=0, adjacent_demerits=0, ",
