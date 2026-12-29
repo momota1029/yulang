@@ -1,0 +1,97 @@
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists.rs
+@@ -15 +15,32 @@
+-pub(in super::super::super) struct Cache(Vec<Site>, Vec<i64>);
++pub(in super::super::super) struct Cache(Vec<Site>, Vec<i64>, Option<Root>);
++
++// One key for the most recent outer search. No heap values, pointers
++// or computed answers are retained. The program fixes each arity.
++#[derive(PartialEq)]
++struct Root {
++    id: u32,
++    remaining: usize,
++    list: usize,
++    scalars: [i64; MAX_ARGS],
++}
++
++impl Root {
++    fn new(id: u32, remaining: usize, args: &[V]) -> Option<Self> {
++        let mut scalars = [0; MAX_ARGS];
++        let mut list = None;
++        for (i, x) in args.iter().enumerate() {
++            let slot = scalars.get_mut(i)?;
++            match x {
++                V::Small(v) => *slot = *v,
++                V::Empty if list.is_none() => list = Some(i),
++                _ => return None,
++            }
++        }
++        Some(Self {
++            id,
++            remaining,
++            list: list?,
++            scalars,
++        })
++    }
++}
+@@ -46 +77 @@
+-                cycles.restart(*id);
++                cycles.restart(*id, self.depth - self.used, args);
+@@ -68,3 +99,7 @@
+-    // A second request shares the code, not the depth of a failed
+-    // subtree in the first one. A failed guard never restores code.
+-    fn restart(&mut self, id: u32) {
++    // A search with the same empty spine, scalar parameters and
++    // depth can skip levels that exhausted the worker last time.
++    // This affects scheduling only. No guard failure restores code.
++    fn restart(&mut self, id: u32, remaining: usize, args: &[V]) {
++        let next = Root::new(id, remaining, args);
++        let same = next.is_some() && self.2 == next;
++        self.2 = next;
+@@ -73 +108,3 @@
+-                s.max_remaining = usize::MAX;
++                if !same {
++                    s.max_remaining = usize::MAX;
++                }
+diff --git a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists/tests.rs b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists/tests.rs
+--- a/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists/tests.rs
++++ b/crates/yu-core/src/effect/nominal/syntax/script/cps/program/machine/lanes/cycles/lists/tests.rs
+@@ -244 +244 @@
+-        cache.restart(id + 1);
++        cache.restart(id + 1, 20, &smaller);
+@@ -246 +246 @@
+-        cache.restart(id);
++        cache.restart(id, 20, &smaller);
+@@ -250 +250 @@
+-        cache.restart(id);
++        cache.restart(id, 20, &smaller);
+@@ -252,0 +253,28 @@
++    });
++}
++
++#[test]
++fn only_an_identical_empty_root_keeps_a_previously_learned_limit() {
++    let args = [V::Small(17), V::Empty, V::Small(2)];
++    check(BRANCHES, &args, |cache, p, c, id| {
++        cache.restart(id, 20, &args);
++        assert!(cache.list(p, c, id, 20, &args).is_none());
++        assert_eq!(cache.0[0].max_remaining, 20 - STEP);
++        cache.restart(id, 20, &args);
++        assert_eq!(cache.0[0].max_remaining, 20 - STEP);
++        assert_eq!(cache.0[0].retries, RETRIES);
++        assert!(cache.list(p, c, id, 20, &args).is_none());
++        assert_eq!(cache.0[0].retries, RETRIES);
++        cache.restart(id, 21, &args);
++        assert_eq!(cache.0[0].max_remaining, usize::MAX);
++        assert!(cache.list(p, c, id, 21, &args).is_none());
++        let small = [V::Small(3), V::Empty, V::Small(-1)];
++        cache.restart(id, 21, &small);
++        assert!(matches!(cache.list(p,c,id,21,&small),Some(V::Small(x)) if x==visit(3,&[],-1)));
++        assert!(Root::new(id, 21, &[V::Empty, V::Empty]).is_none());
++        assert!(Root::new(id, 21, &[flat(&[1])]).is_none());
++        assert!(Root::new(id, 21, &vec![V::Small(1); MAX_ARGS + 1]).is_none());
++        assert!(
++            Root::new(id, 21, &[V::Empty, V::Small(0)])
++                != Root::new(id, 21, &[V::Small(0), V::Empty])
++        );

@@ -1,0 +1,9 @@
+all-queens  2.441 (2.267–3.329) → 2.363 (2.270–2.773)  -3.20%  paired -0.101 ms  shorter 14/16  resampled [-4.58, -0.51]%
+all-nondet  17.378 (16.491–22.363) → 17.952 (16.109–23.929)  +3.31%  paired +0.148 ms  shorter 5/16  resampled [-0.08, +8.67]%
+all-msort  42.420 (38.682–52.154) → 42.642 (38.208–50.346)  +0.52%  paired +0.518 ms  shorter 8/16  resampled [-2.82, +3.00]%
+all-words  136.442 (121.195–153.571) → 131.958 (119.854–154.021)  -3.29%  paired -0.830 ms  shorter 8/16  resampled [-6.95, +2.68]%
+all-tak  1.361 (0.953–1.433) → 1.325 (0.937–1.418)  -2.66%  paired -0.028 ms  shorter 13/16  resampled [-6.32, +6.21]%
+all-fib  0.753 (0.705–0.784) → 0.771 (0.724–0.796)  +2.37%  paired +0.011 ms  shorter 4/16  resampled [+0.39, +3.87]%
+all-collatz  1.703 (1.634–2.664) → 1.747 (1.588–2.720)  +2.57%  paired -0.034 ms  shorter 10/16  resampled [-8.84, +3.78]%
+all-mandel  3.271 (3.060–4.690) → 3.132 (3.008–4.717)  -4.26%  paired -0.082 ms  shorter 10/16  resampled [-9.12, +10.12]%
+all-trees  10.010 (8.521–12.058) → 9.410 (8.404–12.130)  -5.99%  paired -0.068 ms  shorter 9/16  resampled [-14.71, -0.74]%

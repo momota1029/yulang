@@ -1,0 +1,11 @@
+warm-visit-8  0.622 (0.498–0.999) → 0.702 (0.574–1.052)  +12.88%  paired +0.107 ms  shorter 3/16  resampled [+4.62, +21.14]%
+warm-visit-9  0.013 (0.009–0.016) → 0.013 (0.009–0.028)  +2.72%  paired +0.001 ms  shorter 6/16  resampled [-5.53, +15.83]%
+warm-visit-10  0.016 (0.015–0.023) → 0.016 (0.016–0.028)  +0.67%  paired +0.000 ms  shorter 6/16  resampled [+0.02, +12.11]%
+warm-visit-11  0.053 (0.030–0.097) → 0.052 (0.030–0.073)  -1.29%  paired +0.000 ms  shorter 8/16  resampled [-4.75, +15.51]%
+warm-visit-14  0.281 (0.255–0.501) → 0.290 (0.255–0.521)  +3.22%  paired +0.004 ms  shorter 6/16  resampled [-17.39, +7.01]%
+warm-queens-6  1.380 (1.262–2.115) → 1.597 (1.280–2.076)  +15.67%  paired +0.033 ms  shorter 5/16  resampled [+11.59, +19.89]%
+warm-queens-7  0.051 (0.040–0.077) → 0.050 (0.042–0.078)  -1.56%  paired +0.002 ms  shorter 6/16  resampled [-13.57, +13.05]%
+warm-queens-8  0.254 (0.194–0.294) → 0.242 (0.182–0.328)  -4.70%  paired -0.007 ms  shorter 9/16  resampled [-14.00, +5.58]%
+warm-queens-9  1.206 (0.940–1.395) → 1.257 (0.956–1.387)  +4.24%  paired +0.004 ms  shorter 8/16  resampled [+0.77, +8.31]%
+warm-queens-10  5.987 (5.217–7.046) → 5.746 (5.217–6.502)  -4.03%  paired -0.104 ms  shorter 9/16  resampled [-5.94, +3.45]%
+warm-queens-11  1446.862 (1068.551–2694.432) → 35.274 (25.671–49.093)  -97.56%  paired -1411.774 ms  shorter 16/16  resampled [-97.58, -97.30]%
