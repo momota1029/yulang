@@ -240,13 +240,25 @@ impl Texts {
                 })
                 .flatten();
             for text in values {
-                let shaped = match optical {
-                    Some(design) => shaper.measure_ams(text, design, name.starts_with("ti")),
-                    None => shaper.measure(text),
-                };
-                let Ok(run) = shaped else {
+                let Ok(mut run) = shaper.measure(text) else {
                     continue;
                 };
+                // One shaping pass supplies both families. Only store the
+                // alternative when a metric or a glyph position differs.
+                let modern = optical.and_then(|design| {
+                    let italic = name.starts_with("ti");
+                    let modern = run.ams_metrics(text, design, italic, true);
+                    if let Some(cm) = run.ams_metrics(text, design, italic, false) {
+                        run = cm;
+                    }
+                    modern.filter(|m| {
+                        (m.width, m.up, m.down) != (run.width, run.up, run.down)
+                            || m.glyphs
+                                .iter()
+                                .zip(&run.glyphs)
+                                .any(|(a, b)| a.x_advance != b.x_advance)
+                    })
+                });
                 let key = text
                     .replace('&', "&amp;")
                     .replace('<', "&lt;")
@@ -271,6 +283,16 @@ impl Texts {
                 }
                 entries.push(entry);
                 result.runs.push((slot, text.clone(), run));
+                if let Some(other) = modern {
+                    entries.push(format!(
+                        "ec-{name}:{key}<{} {} {} {}",
+                        result.runs.len(),
+                        other.width,
+                        other.up,
+                        other.down
+                    ));
+                    result.runs.push((slot, text.clone(), other));
+                }
             }
         }
         entries.sort_unstable_by(|a, b| {
@@ -739,6 +761,7 @@ mod tests {
             let texts = super::Texts::prepare_flow(faces, &mut args, strings, source);
             assert_eq!(args[1], "--mtext");
             assert!(args[2].contains("rm10:abc<"));
+            assert!(args[2].contains("ec-rm10:abc<"));
             assert!(args[2].contains("rm8:y<"));
             assert!(texts.runs.iter().all(|(slot, _, _)| *slot < faces.len()));
             let roman = |s: &str| {

@@ -867,6 +867,76 @@ def check_accent_styles(root, yulang, size, lmodern):
             raise ValueError(f"Missing \\{command} in returned article")
 
 
+def check_text_accents(root, yulang):
+    # The accents should not change the design sizes of the surrounding
+    # lines. Exercise uppercasing in the running title as well as prose.
+    base = YUMARK[:YUMARK.index(r"\title")].replace(
+        "std::mark::ams::*", "std::mark::ams::article::*").replace(
+        "write_article manuscript::get()", "amsart(size=11, manuscript::get())")
+    text = ("Café, Noël, René, código and Zürich.\n\n"
+            "The previous paragraph does not change the width of this one. "
+            "In particular the same bound $ P(X) = 1 $ holds for all intervals.")
+    for modern in (False, True):
+        yu = base + text
+        fonts = ""
+        if modern:
+            fonts = "\\usepackage[T1]{fontenc}\n\\usepackage{lmodern}\n"
+            yu = yu.replace("amsart(", "amsart(lmodern=true, ")
+        tex = TEX[:TEX.index(r"\title")].replace("10pt", "11pt") + fonts
+        tex += "\\begin{document}\n" + text + "\n\\end{document}\n"
+        source, _, _ = roundtrip_positions(root, yulang, tex, yu, 110)
+        if ("{lmodern}" in source) != modern or ("{fontenc}" in source) != modern:
+            raise ValueError("An accent changed the text family")
+
+    yu = base + r"""\title: «þing» and ŋ
+
+\author: Sąsiedztwo
+
+Łódź and São Paulo. First test «»ÞþĄąĘęĮįŊŋŲųǪǫ˛‚„‹›. Then use the ordinary text again.
+"""
+    (root / "fallback.yu").write_text(yu)
+    run(root, yulang, "fallback.yu", "-o", "fallback.tex")
+    source = (root / "fallback.tex").read_text()
+    if (r"\usepackage[T1,OT1]{fontenc}" not in source or "{lmodern}" in source
+            or r"\RequirePackage{textcase}" not in source):
+        raise ValueError("Expected local encoding fallbacks")
+    for _ in range(2):
+        run(root, "pdflatex", "-no-shell-escape", "-interaction=batchmode",
+            "-halt-on-error", "fallback.tex")
+    log = (root / "fallback.log").read_text(errors="replace")
+    if "Missing character:" in log:
+        raise ValueError("Missing accented letter")
+
+
+def check_scripted_fences(root, yulang):
+    # The closing parenthesis owns the outer exponent. A paragraph may
+    # still break at the direct sum, but never at the minus in a power.
+    tex = r"""\documentclass[11pt,a4paper]{amsart}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=28mm]{geometry}
+\usepackage{amssymb,mathtools}
+\begin{document}
+Suppose that $n>1$. For the following relation let us take a nonzero element of
+$(\mathbb R^{K_n} \oplus \mathbb R_{\text{triv}}^{n-K_n})^{\otimes d}$.
+The next term has a square bracket $[A^i+B^j]^2$, as well as an ordinary sum $(a+b)^k$.
+\end{document}
+"""
+    yu = r"""use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::ams::article::*
+use std::mark::ams::math::*
+amsart(size=11, paper="a4", margin=28, lmodern=true, mathtools=true, manuscript::get())
+
+...
+
+Suppose that $ n>1 $. For the following relation let us take a nonzero element of $ fixed((bb(R)^(K_n) plus.circle bb(R)^(n-K_n)_("triv")))^(times.circle d) $. The next term has a square bracket $ fixed([A^i+B^j])^2 $, as well as an ordinary sum $ (a+b)^k $.
+"""
+    source, _, _ = roundtrip_positions(root, yulang, tex, yu, 130)
+    if r"\oplus" not in source or r")^{\otimes d}" not in source:
+        raise ValueError("A script changed its attachment")
+
+
 def check_accented_operators(root, yulang):
     # A large operator under a math accent is already boxed.
     # Its subscript must clear that box, not a single text letter.
@@ -2695,7 +2765,7 @@ if __name__ == "__main__":
         for case in (check_starred_labels, check_appendix_contents, check_numeric_bibliography,
                      check_citation_brackets,
                      check_tjm, check_address, check_proof_fill, check_statement_color,
-                     check_accented_operators,
+                     check_accented_operators, check_text_accents, check_scripted_fences,
                      check_paragraph_table, check_table_row_alignment, check_congruences, check_vertical_displays,
                      check_display_policy, check_array_styles,
                      check_inline_fences, check_heading_list, check_lower_arrows,

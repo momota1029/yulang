@@ -1585,12 +1585,18 @@ my optical_design(pt: int) =
     else if pt < 9500: "9"
     else if pt < 11500: "10"
     else: "12"
+// A text subscript uses the selected text family, even when a formula
+// variable uses the same math font. Identical measurements share a key.
+my optical_text(f: metrics, key: str) =
+    my n = builtin::length text_pool
+    my modern = if f.alphabet == "ams-lmodern": locate_text ("ec-" + key) 0 n else: ""
+    if modern == "": locate_text key 0 n else: modern
 my literal_box(f: metrics, level, text: str) =
     my size = em_at f level
     my extra = if f.tex and is_ams f.alphabet and f.body == 0:
         my pt = tex_points f.design: maximum 0 (level-1)
         my design = if pt < 5500: "5" else if pt < 6500: "6" else: optical_design pt
-        locate_text ("rm" + design + ":" + text) 0: builtin::length text_pool
+        optical_text f ("rm" + design + ":" + text)
     else if f.tex and f.body == 0 and level > 1:
         my pt = tex_points f.design (level-1)
         locate_text ("rm" + optical_design pt + ":" + text) 0: builtin::length text_pool
@@ -1598,7 +1604,7 @@ my literal_box(f: metrics, level, text: str) =
         my pt = tex_points f.design: maximum 0 (level-1)
         my name = if f.body == 10: (if pt < 9500: "ss9" else: "ss10")
             else: "ti" + optical_design pt
-        locate_text (name + ":" + text) 0: builtin::length text_pool
+        optical_text f (name + ":" + text)
     else: ""
     if not (extra == ""): measured_text size extra
     else if f.tex and tex_word text: token f level "mn" text
@@ -1618,7 +1624,7 @@ my operator_box(f: metrics, level, text: str) =
         my extra = if f.tex:
             my pt = tex_points f.design: maximum 0 (level-1)
             my name = "rm" + optical_design pt
-            locate_text (name + ":" + text) 0: builtin::length text_pool
+            optical_text f (name + ":" + text)
         else: ""
         if not (extra == ""): measured_text size extra
         else: text_box (if f.tex and f.roman > 1: 0 else: f.roman) size text
@@ -2263,32 +2269,43 @@ my pair_kern(f: metrics, p: frame, words: list str, i) =
             frame {tag:p.tag,level:p.level,tight:p.tight,a:k,b:p.b,c:p.c,atom:p.atom,mark:p.mark,cols:0,rows:0}
 // Ordinary parentheses leave their contents on TeX's math list, so
 // (0 <= j <= J) contributes four flexible spaces to an inline line.
-// Look only through simple atoms and scripts. Stop at the first nested
-// row, size-dependent delimiter, fraction, accent or table, leaving the
-// ordinary reduction and its automatic fence sizing intact. The scans
-// are disjoint because a new row always stops this scan.
+// Look only through simple atoms and scripts. A fixed pair can also
+// contain compound scripts. Keep their rows and operators local to
+// the script. Nested body rows and tall material in an automatic pair
+// still need the ordinary reduction and its fence sizing.
 my flexible_pair(words: list str, i: int, count: int, inline: bool) =
     if not (i+8 < count) or not (words[i+2] == "/mo>" and words[i+3] == "mrow>"): 0
     else:
         my close = case words[i+1]:
             "mo>(" -> "mo>)"
             "mo>[" -> "mo>]"
+            "mo stretchy='false'>(" -> "mo stretchy='false'>)"
+            "mo stretchy='false'>[" -> "mo stretchy='false'>]"
             _ -> ""
+        my fixed = close.starts_with "mo stretchy="
         my $right = 0
         my $elastic = false
+        my $scripts = 0
         if not (close == ""):
             for j in (i+4)..<count:
                 my w = words[j]
+                if w == "msup>" or w == "msub>" or w == "msubsup>":
+                    &scripts = $scripts+1
+                    next
+                if w == "/msup>" or w == "/msub>" or w == "/msubsup>":
+                    &scripts = $scripts-1
+                    next
+                if fixed and $scripts > 0: next
                 if w == "/mrow>":
                     if $elastic and j+3 < count and words[j+1] == close and words[j+2] == "/mo>" and words[j+3] == "/mrow>": &right = j+1
                     last
                 if w.starts_with "mi>" or w.starts_with "mn>" or w == "/mi>" or w == "/mn>" or w == "/mo>": next
-                if w == "msup>" or w == "msub>" or w == "msubsup>" or w == "/msup>" or w == "/msub>" or w == "/msubsup>": next
                 if not (w.starts_with "mo>"): last
                 my atom = case w.split ">":
                     [_,text] -> tex_atom: operator_glyph text
                     _ -> ""
-                if atom == "bin" or (inline and atom == "rel"): &elastic = true
+                if atom == "bin" or (inline and atom == "rel"):
+                    if $scripts == 0: &elastic = true
                 else if not (atom == "ord" or atom == "punct" or atom == "rel"): last
         $right
 my set_opener(word: str) =
@@ -2476,10 +2493,10 @@ my math_parts(f: metrics, level, m: math, wrap, height) =
             if row or scripted:
                 my start = if row: i else: i+1
                 my (bar_end,extra,argument) = if level == 1: flexible_norm words start count else: (0,false,0)
-                // In (a+b)^2 TeX attaches the exponent to the closing
-                // parenthesis. Both binary gaps can still shrink, with
-                // no new row break inside the pair.
-                my paired = row or (level == 0 and start < count and words[start] == "mrow>")
+                // TeX attaches the exponent in (a+b)^2 to the closing
+                // parenthesis. The interior keeps both flexible spaces,
+                // and a line of prose may break after the plus sign.
+                my paired = row or (start < count and words[start] == "mrow>")
                 my pair = if bar_end > 0 or not paired: bar_end else: flexible_pair words start count (level == 1)
                 // A display can give up medium glue inside a short
                 // set to keep its number beside the formula. The

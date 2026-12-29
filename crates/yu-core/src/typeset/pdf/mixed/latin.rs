@@ -3,6 +3,8 @@
 //! A glyph's ink often extends a little below its TeX baseline. Using its
 //! bounding box as the line depth moves a vertically centred frame.
 use super::{Error, Glyphs, Paragraph};
+use extended::Letter;
+mod extended;
 mod lmodern;
 mod protrusion;
 mod widths;
@@ -264,10 +266,10 @@ fn fixed(
     title: bool,
     lm: bool,
 ) -> Option<(f32, i32, i32)> {
-    let code_at = |g: &super::KrillaGlyph| code(face, text.get(g.text_range.clone())?);
+    let code_at = |g: &super::KrillaGlyph| Letter::read(face, lm, text.get(g.text_range.clone())?);
     let (mut up, mut down) = (0, 0);
     for g in glyphs.iter() {
-        let [_, h, d] = metric(lm, face, code_at(g)?)?;
+        let [_, h, d, _] = code_at(g)?.metrics(face, lm)?;
         up = up.max(h);
         down = down.max(d);
     }
@@ -277,11 +279,11 @@ fn fixed(
         let kern = glyphs
             .get(i + 1)
             .and_then(code_at)
-            .map_or(0, |r| kern(lm, face, c, r));
-        let mut width = f64::from(metric(lm, face, c)?[0] + kern) / EM;
+            .map_or(0, |r| c.kern(face, lm, r));
+        let mut width = f64::from(c.metrics(face, lm)?[0] + kern) / EM;
         // amsart applies \uppercasenonmath (and hence \@upprep) to
         // \shorttitle. Author surnames use ordinary uppercase spaces.
-        if title && c == b' ' {
+        if title && matches!(c, Letter::Plain(b' ')) {
             width *= 1.3;
         }
         glyphs[i].x_advance = width as f32;
@@ -316,32 +318,39 @@ pub(super) fn script_height(
 
 impl super::super::FormulaShaper<'_> {
     /// Shape text for an AMS math literal in the matching Latin Modern
-    /// design. A non-OT1 cluster keeps the OpenType metrics of the whole run.
+    /// design. Unknown clusters retain the OpenType metrics of the whole run.
     pub fn measure_ams(
         &mut self,
         text: &str,
         design: u8,
         italic: bool,
     ) -> Result<super::super::FormulaText, Error> {
-        let mut run = self.measure(text)?;
+        let run = self.measure(text)?;
+        Ok(run.ams_metrics(text, design, italic, false).unwrap_or(run))
+    }
+}
+
+impl super::super::FormulaText {
+    /// Reuse the shaped glyphs when switching between the OT1 and T1
+    /// designs. The article can select its text family at evaluation time.
+    pub fn ams_metrics(&self, text: &str, design: u8, italic: bool, modern: bool) -> Option<Self> {
         let face = match (italic, design) {
             (true, 5..=7) => 17,
             (true, 8) => 18,
             (true, 9) => 19,
             (true, 10 | 11) => 20,
             (true, 12) => 21,
-            (false, d) => match roman_design(d) {
-                Some(slot) => slot,
-                None => return Ok(run),
-            },
-            _ => return Ok(run),
+            (false, d) => roman_design(d)?,
+            _ => return None,
         };
-        if let Some((width, up, down)) = fixed(&mut run.glyphs, text, face, false, false) {
-            run.width = (width * 1000.).round() as u64;
-            run.up = (f64::from(up) * 1000. / EM).round() as u64;
-            run.down = (f64::from(down) * 1000. / EM).round() as u64;
-        }
-        Ok(run)
+        let mut glyphs = self.glyphs.clone();
+        let (width, up, down) = fixed(&mut glyphs, text, face, false, modern)?;
+        Some(Self {
+            glyphs,
+            width: (width * 1000.).round() as u64,
+            up: (f64::from(up) * 1000. / EM).round() as u64,
+            down: (f64::from(down) * 1000. / EM).round() as u64,
+        })
     }
 }
 
@@ -407,7 +416,7 @@ pub(super) fn space(p: &Paragraph, slot: usize, before: &str) -> Option<[f64; 3]
 
 pub(super) fn dimensions(p: &Paragraph, slot: usize, size: f32, text: &str) -> Option<(u64, u64)> {
     let face = metric_face(p, slot)?;
-    let [_, up, down] = metric(p.lmodern, face, code(face, text)?)?;
+    let [_, up, down, _] = Letter::read(face, p.lmodern, text)?.metrics(face, p.lmodern)?;
     let scale = |n: i32| (f64::from(n) * f64::from(size) * 1000. / EM).round() as u64;
     Some((scale(up), scale(down)))
 }
@@ -416,11 +425,11 @@ pub(super) fn dimensions(p: &Paragraph, slot: usize, size: f32, text: &str) -> O
 /// original pair adjustment is part of the preceding glyph's advance.
 pub(super) fn split_kern(p: &Paragraph, slot: usize, before: &str, after: &str) -> f64 {
     if let Some(face) = metric_face(p, slot)
-        && let Some(left) = code(face, before)
-        && let Some(right) = code(face, after)
+        && let Some(left) = Letter::read(face, p.lmodern, before)
+        && let Some(right) = Letter::read(face, p.lmodern, after)
     {
-        let pair = |r| kern(p.lmodern, face, left, r);
-        f64::from(pair(b'-') - pair(right)) / EM
+        let pair = |r| left.kern(face, p.lmodern, r);
+        f64::from(pair(Letter::Plain(b'-')) - pair(right)) / EM
     } else {
         0.
     }
@@ -463,14 +472,14 @@ pub(super) fn advances(
             advance = 7. / 9.;
         } else if !adjacent
             && let Some(face) = face
-            && let Some(c) = code(face, text)
-            && let Some([width, ..]) = metric(p.lmodern, face, c)
+            && let Some(c) = Letter::read(face, p.lmodern, text)
+            && let Some([width, _, _, correction]) = c.metrics(face, p.lmodern)
         {
             let kern = g
                 .items
                 .get(i + 1)
-                .and_then(|next| code(face, &p.text[next.text_range.clone()]))
-                .map_or(0, |right| kern(p.lmodern, face, c, right));
+                .and_then(|next| Letter::read(face, p.lmodern, &p.text[next.text_range.clone()]))
+                .map_or(0, |right| c.kern(face, p.lmodern, right));
             // LaTeX inserts \/ at the end of an italic span unless
             // immediately followed by a period or a comma.
             let italic = if (17..MONO).contains(&face)
@@ -478,17 +487,12 @@ pub(super) fn advances(
                     || p.composition.italic_ends.binary_search(&range.end).is_ok()
                         && !p.text[range.end..].starts_with(['.', ',']))
             {
-                let corrections = if p.lmodern {
-                    lmodern::CORRECTION
-                } else {
-                    widths::CORRECTION
-                };
-                corrections[face - 17][column(c)]
+                correction
             } else {
                 0
             };
             advance = f64::from(width + kern + italic) / EM;
-            if c == b' ' && p.article_title {
+            if matches!(c, Letter::Plain(b' ')) && p.article_title {
                 // amsart's \@upprep sets \spaceskip to 1.3\fontdimen2.
                 advance *= 1.3;
             } else if text == " "
