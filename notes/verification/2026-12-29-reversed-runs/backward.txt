@@ -1,0 +1,16 @@
+order-inner-127  0.508 (0.474–0.598) → 0.072 (0.067–0.093)  -85.80%  paired -0.438 ms  shorter 16/16  resampled [-86.29, -85.45]%
+order-inner-8192  2.233 (2.168–2.380) → 0.133 (0.122–0.172)  -94.06%  paired -2.099 ms  shorter 16/16  resampled [-94.16, -93.86]%
+order-inner-65535  4.216 (3.961–5.192) → 1.061 (0.975–1.205)  -74.83%  paired -3.167 ms  shorter 16/16  resampled [-76.55, -73.96]%
+order-inner-65536  4.175 (3.993–4.504) → 1.025 (0.949–1.479)  -75.46%  paired -3.128 ms  shorter 16/16  resampled [-75.88, -74.67]%
+order-inner-65537  4.262 (4.133–4.926) → 1.023 (0.967–1.654)  -76.00%  paired -3.199 ms  shorter 16/16  resampled [-76.31, -75.46]%
+order-inner-131072  7.606 (7.290–8.755) → 1.350 (1.208–5.233)  -82.25%  paired -6.242 ms  shorter 16/16  resampled [-83.11, -81.52]%
+order-turn-65536  4.475 (4.256–4.875) → 1.183 (1.096–1.332)  -73.57%  paired -3.277 ms  shorter 16/16  resampled [-73.77, -72.82]%
+order-turnties-65536  4.570 (4.346–5.206) → 4.453 (4.304–4.910)  -2.54%  paired -0.108 ms  shorter 12/16  resampled [-3.69, -0.65]%
+order-rise-65536  4.343 (4.117–5.347) → 1.156 (1.057–1.340)  -73.39%  paired -3.241 ms  shorter 16/16  resampled [-74.27, -72.29]%
+order-noise-65536  4.660 (4.414–5.273) → 4.678 (4.437–5.070)  +0.39%  paired +0.000 ms  shorter 8/16  resampled [-0.81, +2.21]%
+order-short-65536  4.229 (3.951–6.777) → 1.200 (1.106–1.359)  -71.63%  paired -3.015 ms  shorter 16/16  resampled [-72.68, -70.83]%
+order-initial-65536  7.768 (7.202–8.765) → 7.925 (7.265–8.276)  +2.02%  paired +0.259 ms  shorter 5/16  resampled [+1.41, +8.17]%
+order-down-65536  0.883 (0.800–1.100) → 0.880 (0.786–1.042)  -0.41%  paired -0.001 ms  shorter 8/16  resampled [-6.36, +2.87]%
+order-blocks-65536  1.253 (1.167–1.717) → 1.258 (1.200–1.847)  +0.40%  paired +0.016 ms  shorter 6/16  resampled [-5.29, +2.78]%
+order-ties-65536  7.622 (7.049–9.695) → 7.966 (7.126–9.890)  +4.51%  paired +0.123 ms  shorter 5/16  resampled [+1.75, +7.27]%
+order-scattered-65536  9.421 (8.829–10.617) → 9.649 (8.974–12.229)  +2.42%  paired +0.174 ms  shorter 6/16  resampled [-2.34, +3.94]%

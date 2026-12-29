@@ -1,0 +1,11 @@
+order-inner-65536  5.851 (4.705–7.683) → 1.337 (1.118–1.699)  -77.16%  paired -4.418 ms  shorter 16/16  resampled [-77.89, -75.50]%
+order-turn-65536  5.792 (4.892–9.018) → 1.614 (1.230–2.124)  -72.13%  paired -4.191 ms  shorter 16/16  resampled [-73.76, -67.86]%
+order-turnties-65536  5.028 (4.552–9.494) → 4.205 (3.284–5.418)  -16.38%  paired -1.255 ms  shorter 16/16  resampled [-29.11, -7.45]%
+order-rise-65536  5.037 (4.165–7.957) → 1.232 (1.023–1.921)  -75.54%  paired -3.773 ms  shorter 16/16  resampled [-76.08, -70.41]%
+order-noise-65536  4.971 (4.709–8.368) → 3.995 (3.632–4.782)  -19.62%  paired -1.073 ms  shorter 16/16  resampled [-29.86, -19.06]%
+order-short-65536  5.354 (4.696–6.925) → 1.525 (1.195–1.819)  -71.51%  paired -3.848 ms  shorter 16/16  resampled [-74.88, -66.48]%
+order-initial-65536  8.966 (7.907–11.448) → 8.890 (7.852–11.958)  -0.86%  paired +0.196 ms  shorter 8/16  resampled [-12.26, +13.03]%
+order-down-65536  0.938 (0.794–1.050) → 0.958 (0.787–1.296)  +2.16%  paired +0.051 ms  shorter 6/16  resampled [-1.51, +10.71]%
+order-blocks-65536  1.490 (1.300–2.296) → 1.371 (1.239–2.032)  -8.02%  paired -0.072 ms  shorter 10/16  resampled [-13.55, +20.32]%
+order-ties-65536  7.651 (7.071–8.667) → 7.634 (7.105–8.477)  -0.23%  paired +0.012 ms  shorter 8/16  resampled [-3.56, +0.82]%
+order-scattered-65536  11.536 (9.657–16.399) → 12.082 (9.833–15.552)  +4.73%  paired +0.038 ms  shorter 7/16  resampled [-3.24, +12.98]%

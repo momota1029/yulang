@@ -1,0 +1,16 @@
+order-blocks-65536.yu local=196604 native=196603 stops=0 checked=65538 grouped=131074 copied=10
+order-down-65536.yu local=0 native=0 stops=1 checked=131070 grouped=262108 copied=10
+order-initial-65536.yu local=1048576 native=1048574 stops=2 checked=65536 grouped=131072 copied=10
+order-inner-127.yu local=0 native=0 stops=0 checked=127 grouped=127 copied=10
+order-inner-131072.yu local=2228224 native=2228222 stops=1 checked=262134 grouped=393189 copied=10
+order-inner-65535.yu local=1048560 native=1048558 stops=1 checked=131060 grouped=196578 copied=10
+order-inner-65536.yu local=1048576 native=1048574 stops=1 checked=131062 grouped=196581 copied=10
+order-inner-65537.yu local=1114129 native=1114127 stops=1 checked=131064 grouped=196584 copied=10
+order-inner-8192.yu local=106496 native=73728 stops=1 checked=16374 grouped=24549 copied=10
+order-noise-65536.yu local=0 native=0 stops=0 checked=131041 grouped=131041 copied=10
+order-rise-65536.yu local=1048576 native=1048574 stops=1 checked=65536 grouped=131055 copied=10
+order-scattered-65536.yu local=1048326 native=1048324 stops=0 checked=65615 grouped=131151 copied=10
+order-short-65536.yu local=1048576 native=1048574 stops=1 checked=65538 grouped=131057 copied=10
+order-ties-65536.yu local=1048574 native=1048572 stops=0 checked=65538 grouped=131074 copied=10
+order-turn-65536.yu local=1048576 native=1048574 stops=1 checked=98302 grouped=163821 copied=10
+order-turnties-65536.yu local=0 native=0 stops=0 checked=65537 grouped=65537 copied=10
