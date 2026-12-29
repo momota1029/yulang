@@ -3,5 +3,5 @@ set -euo pipefail
 v=notes/verification
 w=$(bash "$v/2026-12-30-outline-fields/versions.sh" "${1:?new directory}")
 cp -a "$w/book" "$w/fields"
-git diff --binary bc543a6aaf^ bc543a6aaf -- crates/yu-core/src | git -C "$w/fields" apply --no-index
+git diff --binary e0561b7fac^ e0561b7fac -- crates/yu-core/src | git -C "$w/fields" apply --no-index
 printf '%s\n' "$w"
