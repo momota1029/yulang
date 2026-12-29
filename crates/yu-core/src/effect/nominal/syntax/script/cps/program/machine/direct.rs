@@ -169,8 +169,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 V::Bit(b) => Word::Bit(b),
                 V::Unit => Word::Unit,
                 V::Function(id) => Word::Function(id),
-                #[cfg(all(feature = "jit", target_pointer_width = "64"))]
-                V::Empty | V::List(..) if !TRACE => return self.list_cycle(true),
+                V::Empty | V::List(..) if !TRACE => return self.direct_lists(),
                 _ => return Ok(()),
             })
         }
