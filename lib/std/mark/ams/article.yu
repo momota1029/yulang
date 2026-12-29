@@ -148,6 +148,7 @@ pub amsart({
     final_hyphen_demerits=5000, overfull = "auto", balance=line_balance {}, hyphen_limit = -1,
     leading=0.0, indent=12, ragged_bottom=false, emergency_stretch=0.0,
     caption_indent=36.0, above_caption_skip=12.0, below_caption_skip=12.0,
+    in_text_sep = -1.0, text_float_sep = -1.0, float_sep = -1.0,
     lmodern=false, microtype=false, protrusion = microtype, expansion = microtype
 }, manuscript) =
     if not (equations == "document" or equations == "section"): builtin::abort "amsart equations must be document or section"
@@ -184,9 +185,16 @@ pub amsart({
     if caption_indent < 0.0 or caption_indent > 120.0 or not (2.0*caption_indent*pt < measure): builtin::abort "invalid amsart caption_indent"
     if above_caption_skip < 0.0 or above_caption_skip > 120.0: builtin::abort "amsart above_caption_skip outside 0..120 pt"
     if below_caption_skip < 0.0 or below_caption_skip > 120.0: builtin::abort "amsart below_caption_skip outside 0..120 pt"
+    // A rigid 12pt skip differs from the class's stretchable 12pt.
+    my fixed n = n == (-1.0) or not (n < 0.0 or n > 120.0)
+    if not (fixed in_text_sep and fixed text_float_sep and fixed float_sep): builtin::abort "amsart float separation outside 0..120 pt or -1"
+    my floats =
+        if in_text_sep == (-1.0) and text_float_sep == (-1.0) and float_sep == (-1.0): ""
+        else: "floats="+in_text_sep.show+","+text_float_sep.show+","+float_sep.show
     my captions =
         if caption_indent == 36.0 and above_caption_skip == 12.0 and below_caption_skip == 12.0: ""
         else: "captions="+caption_indent.show+","+above_caption_skip.show+","+below_caption_skip.show
+    my lengths = if captions == "": floats else if floats == "": captions else: captions+" "+floats
     my depth = if margin > 0.0: height-2.0*margin*mm else: (if a4: 632.0 else: 584.0)*pt
     my cols = nearest measure
     my rows = nearest depth
@@ -203,8 +211,8 @@ pub amsart({
         if editor_latex:
             my class = size.show+" "+paper+" "+margin.show+" "+equations+" "+tags
             my spacing = pitch.show+" "+indent.show+" "+policy.broken_penalty.show+" "+ragged_bottom.show+" "+emergency_stretch.show
-            my lengths = if captions == "": "" else: " "+captions
-            class+" "+spacing+policy.penalties+lengths+policy.optical
-        else: captions
+            my extras = if lengths == "": "" else: " "+lengths
+            class+" "+spacing+policy.penalties+extras+policy.optical
+        else: lengths
     grid_output("english-article",output_path(),manuscript,base,article_block,just:with_style pages() base,nearest pitch,continuous,left_tags,options,"",measure)
 pub write_article manuscript = amsart {} manuscript

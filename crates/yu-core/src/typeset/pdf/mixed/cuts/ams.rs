@@ -1,7 +1,7 @@
 //! Vertical glue in an AMS article. The natural baseline chain is shared
 //! by all candidate pages. Prefix sums let the page breaker test flexible
 //! skips without remeasuring a paragraph or moving any ink.
-use super::super::{ArticleSkip, NonZeroU32, Paragraph, Row, tex_pitch};
+use super::super::{ArticleSkip, NonZeroU32, Paragraph, Row, book::FloatSettings, tex_pitch};
 
 // At 12pt, topskip + 41 baselines is exactly the AMS frame (584pt).
 // Rounding each 14pt step to 13.948bp independently loses a whole
@@ -137,9 +137,9 @@ impl Skips {
         paragraphs: &[Paragraph],
         rows: &mut [Row],
         leading: NonZeroU32,
-        clearance: u32,
         class_pitch: u64,
         displays: &[u8],
+        floats: FloatSettings,
     ) -> Self {
         let lead = u64::from(leading.get());
         let medium = 7 * lead / 20;
@@ -165,6 +165,8 @@ impl Skips {
         let mut tabular = false;
         let mut rows = rows.iter_mut().peekable();
         while let Some(row) = rows.next() {
+            // A placement trial may have changed the neighboring box.
+            row.exact_gap = false;
             let prior = sum;
             let p = &paragraphs[row.paragraph];
             let before = row.before;
@@ -273,26 +275,33 @@ impl Skips {
                     _ => None,
                 };
                 let after_table = tabular && !left && p.article_skip.caption();
-                if left && at_top && !entered {
+                if left && at_top && (!entered || row.top_float) {
                     // LaTeX builds a separate text column below the top
                     // box. Its first line gets a fresh topskip, not the
                     // preceding paragraph's depth or interline glue.
                     sum = prior;
-                    let top = super::top_skip(row, super::PageStyle::AmsArticle);
+                    let gap = if row.top_float {
+                        tex_pitch(u64::from(floats.between.unwrap_or(12_000)))
+                    } else {
+                        let top = super::top_skip(row, super::PageStyle::AmsArticle);
+                        tex_pitch(u64::from(floats.text_float.unwrap_or(15_000))) + top - row.up
+                    };
                     let tail = tex_pitch(u64::from(below.unwrap_or_default()));
-                    row.before = (tex_pitch(15_000) + top - row.up + tail)
-                        .saturating_sub(u64::from(clearance));
+                    row.before = gap + tail;
+                    row.exact_gap = true;
                     row.pitch = NonZeroU32::new(1);
                     outer_depth = None;
-                    at_top = false;
+                    at_top = row.top_float;
                 } else if entered || left || above.is_some() || below.is_some() || after_table {
                     let sides = u64::from(entered) + u64::from(left);
-                    row.before += tex_pitch(12_000) * sides;
+                    row.before += tex_pitch(u64::from(floats.in_text.unwrap_or(12_000))) * sides;
                     for gap in [above, below].into_iter().flatten() {
                         row.before += tex_pitch(u64::from(gap));
                     }
-                    sum.plus += tex_pitch(6_000) * sides;
-                    sum.minus += tex_pitch(4_000) * sides;
+                    if floats.in_text.is_none() {
+                        sum.plus += tex_pitch(6_000) * sides;
+                        sum.minus += tex_pitch(4_000) * sides;
+                    }
                     let interline = |previous: u64| {
                         u64::from(row.pitch.unwrap_or(leading).get())
                             .checked_sub(previous + row.up)
@@ -300,12 +309,14 @@ impl Skips {
                     };
                     let glue = if entered {
                         at_top = row.top_float;
-                        outer_depth.get_or_insert(depth);
-                        // [H] is an ordinary tall vbox in the vertical
-                        // list. Its entry has a lineskip before the box.
                         if p.composition.float_here {
+                            // float.sty's \float@endH contributes an
+                            // ordinary tall box. The final \vskip\z@skip
+                            // in \@endfloatbox leaves it with depth zero.
+                            outer_depth = Some(0);
                             tex_pitch(1000)
                         } else {
+                            outer_depth.get_or_insert(depth);
                             0
                         }
                     } else if left {
@@ -323,8 +334,8 @@ impl Skips {
                     } else {
                         interline(depth)
                     };
-                    // chain() already includes the minimum clearance once.
-                    row.before = (row.before + glue).saturating_sub(u64::from(clearance));
+                    row.before += glue;
+                    row.exact_gap = true;
                     row.pitch = NonZeroU32::new(1);
                 }
             }

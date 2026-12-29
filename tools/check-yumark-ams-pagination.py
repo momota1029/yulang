@@ -769,7 +769,7 @@ def segments(root, name, page=1):
     return edges
 
 
-def check_captions(root, yulang, size, custom=False, objects=False, float_case=None):
+def check_captions(root, yulang, size, custom=False, objects=False, float_case=None, fixed=None):
     # A short caption can be wider than the measure of a multi-line
     # caption. Include both cases and consecutive figures to check skips.
     captions = [
@@ -802,9 +802,12 @@ The first line.
         # Leave room for the text of a paragraph after a call to a
         # figure that cannot fit. At 12 pt the last line fits exactly.
         index, place, count, page = float_case
-        selected = [index]
+        selected = [0, 2] if index == "pair" else [index]
         objects = True
         first = "\n\n".join(f"Text before the float number {i}." for i in range(1, count+1))
+        # The depth of the previous line matters when the text column
+        # resumes after a float. End it with a descender.
+        first += " A long wing."
         tail = "\n\n".join(f"Text after the float number {i}." for i in range(1, 20)) + "\n"
         tex = tex.replace("The first line.", first + "\n")
         yu = yu.replace("The first line.", first)
@@ -845,6 +848,12 @@ The first line.
     if custom:
         tex = tex.replace(r"\begin{document}", "\n".join(lengths + [r"\begin{document}"]))
         yu = yu.replace("amsart(", "amsart(caption_indent=18.5, above_caption_skip=7.5, below_caption_skip=0, ")
+    gaps = ("intextsep", "textfloatsep", "floatsep")
+    if fixed is not None:
+        skips = [rf"\setlength{{\{key}}}{{{value}pt}}" for key, value in zip(gaps, fixed)]
+        tex = tex.replace(r"\begin{document}", "\n".join(skips + [r"\begin{document}"]))
+        a, b, c = fixed
+        yu = yu.replace("amsart(", f"amsart(in_text_sep={a}, text_float_sep={b}, float_sep={c}, ")
     (root / "ref.tex").write_text(tex.replace("SIZE", str(size)) + tail + "\\end{document}\n")
     (root / "article.yu").write_text(yu.replace("SIZE", str(size)) + tail)
     for name in ("article.pdf", "returned.tex"):
@@ -863,6 +872,9 @@ The first line.
             raise ValueError(("expected ordinary centered TikZ and tabular environments", source))
     if any((line in source) != custom for line in lengths):
         raise ValueError("incorrect caption settings in TeX")
+    if (any(line not in source for line in skips) if fixed is not None
+            else any(rf"\setlength{{\{key}}}" in source for key in gaps)):
+        raise ValueError("incorrect float separation in TeX")
     trace = runpy.run_path(str(Path(__file__).with_name("tex-layout") / "ams_trace.py"))
     rows = trace["pdf_rows"]
     ref = rows(root / "ref.pdf")
@@ -1131,6 +1143,14 @@ if __name__ == "__main__":
                      (1, "t", 14, 1), (2, "t", 14, 1), (1, "H", 14, 1), (2, "H", 14, 1)]:
             with tempfile.TemporaryDirectory() as tmp:
                 check_captions(Path(tmp), Path(path).resolve(), 12 if case[1] == "htbp" else 10, float_case=case)
+        for fixed in (None, (6.25, 18.5, 4), (0, 0, 0)):
+            with tempfile.TemporaryDirectory() as tmp:
+                check_captions(Path(tmp), Path(path).resolve(), 10, custom=True,
+                               float_case=("pair", "t", 4, 1), fixed=fixed)
+        with tempfile.TemporaryDirectory() as tmp:
+            check_captions(Path(tmp), Path(path).resolve(), 11, custom=True, objects=True, fixed=(6.25, 18.5, 4))
+        with tempfile.TemporaryDirectory() as tmp:
+            check_captions(Path(tmp), Path(path).resolve(), 11, float_case=(1, "htbp", 4, 1), fixed=(0, 0, 0))
         for size, lines in [(10, 1), (10, 3), (11, 3), (12, 3)]:
             with tempfile.TemporaryDirectory() as tmp:
                 check(Path(tmp), Path(path).resolve(), 63, credit=lines, optical=size)

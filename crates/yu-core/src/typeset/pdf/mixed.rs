@@ -724,6 +724,9 @@ struct Row {
     locked: bool,
     // The first row of a box placed above the page's text area.
     top_float: bool,
+    // The vertical list already includes all required interline glue
+    // in "before". An explicit zero skip must remain zero.
+    exact_gap: bool,
     // Retain the actual break even when the current page penalty is zero.
     divided_word: bool,
     // Horizontal expansion of eligible Latin text, in thousandths.
@@ -2236,6 +2239,7 @@ mod tests {
             area: None,
             locked: false,
             top_float: false,
+            exact_gap: false,
             divided_word: false,
             expansion: 0,
             page_penalty: 0,
@@ -2405,7 +2409,14 @@ mod tests {
             rows[3].pitch = Some(notes);
             rows[4].before = ((7 * normal + 5) / 10) * 1000;
             rows[5].before = normal.div_ceil(2) * 1000;
-            Skips::measure(&ps, &mut rows, lead, 0, u64::from(lead.get()), &[0; 5]);
+            Skips::measure(
+                &ps,
+                &mut rows,
+                lead,
+                u64::from(lead.get()),
+                &[0; 5],
+                Default::default(),
+            );
             cuts::chain(&mut rows, n(500_000), lead, 0).unwrap();
             let [title, author, first, last, section, body] = rows.map(|r| r.baseline);
             let topsep = tex_pitch(175 * small);
@@ -2521,7 +2532,14 @@ mod tests {
             r.paragraph = i;
             r.before = [0, 7_000, 7_000, 6_000][i];
         }
-        let glue = Skips::measure(&ps, &mut rows, n(lead as u32), 0, lead, &[0; 4]);
+        let glue = Skips::measure(
+            &ps,
+            &mut rows,
+            n(lead as u32),
+            lead,
+            &[0; 4],
+            Default::default(),
+        );
         assert_eq!(
             rows.clone().map(|r| r.before),
             [0, lead.div_ceil(2), lead.div_ceil(2), tex_pitch(6000)]
@@ -2542,9 +2560,9 @@ mod tests {
             &ps,
             &mut rows,
             n(tex_pitch(12_500) as u32),
-            0,
             tex_pitch(10_000),
             &[0; 4],
+            Default::default(),
         );
         assert_eq!(rows[1].before, tex_pitch(12_500).div_ceil(2));
     }
@@ -2557,7 +2575,14 @@ mod tests {
             r.paragraph = i;
             r.before = [0, 0, 2_100, 0][i];
         }
-        let glue = cuts::ams::Skips::measure(&ps, &mut rows, n(12_000), 0, 12_000, &[0, 1, 1, 0]);
+        let glue = cuts::ams::Skips::measure(
+            &ps,
+            &mut rows,
+            n(12_000),
+            12_000,
+            &[0, 1, 1, 0],
+            Default::default(),
+        );
         cuts::chain(&mut rows, n(60_000), n(12_000), 0).unwrap();
         let before = rows.clone().map(|r| r.baseline);
         let natural = before[3] + rows[3].down;
@@ -2586,7 +2611,14 @@ mod tests {
             r.paragraph = i;
             r.before = [8_000, 6_000, 6_000, 6_000][i];
         }
-        let glue = Skips::measure(&ps, &mut rows, n(12_000), 0, 12_000, &[0; 4]);
+        let glue = Skips::measure(
+            &ps,
+            &mut rows,
+            n(12_000),
+            12_000,
+            &[0; 4],
+            Default::default(),
+        );
         cuts::chain(&mut rows, n(60_000), n(12_000), 0).unwrap();
         let natural = rows[3].baseline + rows[3].down;
         assert_eq!(natural, 54_002);

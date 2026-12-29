@@ -599,6 +599,82 @@ amsart(margin=76.0, SETTINGmanuscript::get())
 
 #[test]
 #[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
+fn a_deferred_figure_keeps_source_locations_across_live_page_settings() {
+    const HEAD: &str = r#"use std::mark::format::*
+use std::mark::typeset::*
+use std::mark::sketch::{*, sketch, segment}
+use std::mark::ams::article::*
+amsart(size=12, SETTINGmanuscript::get())
+
+...
+
+"#;
+    const FIGURE: &str = r#"\figure_block(place="htbp"):
+    \sketch:
+        \segment((0, 0), (4, 0))
+
+        \segment((0, 0), (0, 3))
+
+    \figcaption(ref="axes"):
+        Two perpendicular axes.
+
+Continuation with $sqrt(25)$ after the figure.
+
+"#;
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let folder = PathBuf::from(env::var_os("YUMARK_FONTS").expect("set YUMARK_FONTS"));
+            let open = || Session::from_font_directory("main.yu", &folder, "").unwrap();
+            let mut live = open();
+            let body = "A line before the figure.\n\n".repeat(36)
+                + FIGURE
+                + &"Another line of text.\n\n".repeat(15);
+            let render = |s: &mut Session, rev, setting: &str| {
+                let source = HEAD.replace("SETTING", setting) + &body;
+                let files = [(
+                    PathBuf::from("main.yu"),
+                    Some(Arc::<str>::from(source.as_str())),
+                )];
+                let frame = s.build(rev, files, true, None).unwrap();
+                assert_eq!(frame.count, 2);
+                // This formula follows the diagram in the source. It can
+                // land on the preceding page only with deferred floats.
+                let expected = usize::from(setting.contains("yumark"));
+                let mut pages = vec![];
+                for i in 0..2 {
+                    let page = s.page(rev, i).unwrap();
+                    if page.entries.iter().any(|entry| {
+                        entry.kind == "embedding" && &source[entry.source.clone()] == "$sqrt(25)$"
+                    }) {
+                        pages.push(i as usize);
+                    }
+                }
+                assert_eq!(pages, [expected], "{setting}");
+                let view = s.canvas(rev, 1..2, None, &mut Default::default()).unwrap();
+                (view, s.pdf(rev).unwrap())
+            };
+            let (_, baseline) = render(&mut live, 0, "");
+            for (i, setting) in ["text_float_sep=26, ", "page_breaks=\"yumark\", ", ""]
+                .into_iter()
+                .enumerate()
+            {
+                let (edited, pdf) = render(&mut live, i as u64 + 1, setting);
+                let (fresh, expected) = render(&mut open(), 0, setting);
+                assert!(
+                    edited["view"] == fresh["view"] && edited["selection"] == fresh["selection"]
+                );
+                assert!(pdf == expected);
+                assert_eq!(pdf == baseline, setting.is_empty());
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs YUMARK_FONTS containing the three standard fonts"]
 fn changing_ams_math_fonts_reflows_a_live_formula_and_restores_the_original() {
     const SOURCE: &str = r#"use std::mark::format::*
 use std::mark::typeset::*

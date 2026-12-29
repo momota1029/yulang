@@ -477,6 +477,10 @@ impl Scene {
                     class.captions =
                         yu_core::typeset::pdf::mixed::book::CaptionSettings::parse(lengths)
                             .map_err(fail)?;
+                } else if let Some(lengths) = role.strip_prefix("floats=") {
+                    class.floats =
+                        yu_core::typeset::pdf::mixed::book::FloatSettings::parse(lengths)
+                            .map_err(fail)?;
                 } else if role == "caption-stop" {
                     class.caption_stop(
                         paragraphs

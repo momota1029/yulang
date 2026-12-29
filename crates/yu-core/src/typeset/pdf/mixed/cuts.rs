@@ -173,9 +173,9 @@ pub(super) fn place(
                 paragraphs,
                 &mut rows[..n],
                 leading,
-                gap,
                 class_pitch,
                 &displays,
+                book.floats,
             );
             ams::keep_floats(paragraphs, &mut rows[..n], metrics)?;
             if let Some(original) = original {
@@ -184,6 +184,7 @@ pub(super) fn place(
                     displays,
                     class_pitch,
                     metrics,
+                    lengths: book.floats,
                 });
             }
         }
@@ -564,8 +565,12 @@ pub(super) fn chain(
                     continue;
                 }
             }
-            let step = u64::from(row.pitch.unwrap_or(leading).get())
-                .max(prev.down + u64::from(gap) + row.up);
+            let boxes = prev.down + row.up;
+            let step = if row.exact_gap {
+                boxes
+            } else {
+                u64::from(row.pitch.unwrap_or(leading).get()).max(boxes + u64::from(gap))
+            };
             row.baseline = prev
                 .baseline
                 .checked_add(step)

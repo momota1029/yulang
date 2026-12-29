@@ -4,7 +4,7 @@ use super::super::texts;
 use rustybuzz::ttf_parser::Face;
 use yu_core::typeset::pdf::mixed::{
     Alignment, ArticleSkip, Flex, Glue, Paragraph, SlideFonts,
-    book::{Book, CaptionSettings, Folio, Head},
+    book::{Book, CaptionSettings, FloatSettings, Folio, Head},
 };
 
 const PT: f32 = 72. / 72.27;
@@ -121,6 +121,7 @@ struct Author<'a> {
 
 pub(super) struct Article<'a> {
     pub captions: CaptionSettings,
+    pub floats: FloatSettings,
     normal: u32,
     spread: f32,
     optical: SlideFonts,
@@ -154,6 +155,7 @@ impl<'a> Article<'a> {
         Self {
             normal: 10,
             captions: CaptionSettings::default(),
+            floats: FloatSettings::default(),
             spread: 1.,
             optical,
             fonts,
@@ -497,6 +499,7 @@ impl<'a> Article<'a> {
 
     pub fn finish(self, book: Option<&mut Book>, paragraphs: &mut [Paragraph]) {
         let Some(book) = book else { return };
+        book.floats = self.floats;
         // Equation tags use the same optical roman design as the body.
         // In particular a right-hand tag is aligned by its advance.
         let size = Self::physical_size(book.settings.size);

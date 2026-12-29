@@ -1,7 +1,7 @@
 //! Structures carried by the article writers before any PDF styling.
 use super::{Class, Index, Span, Tex, escape, take_lines, take_text};
 use std::{collections::BTreeMap, fmt::Write};
-use yu_core::typeset::pdf::mixed::book::CaptionSettings;
+use yu_core::typeset::pdf::mixed::book::{CaptionSettings, FloatSettings};
 
 mod styles;
 
@@ -23,6 +23,7 @@ pub(super) struct Ams {
     leading: f64,
     indent: u8,
     captions: CaptionSettings,
+    floats: FloatSettings,
     broken_penalty: i32,
     penalties: super::ParagraphPenalties,
     lines: super::LineSettings,
@@ -66,6 +67,12 @@ impl Ams {
                 (CaptionSettings::parse(&field["captions=".len()..])?, rest)
             }
             _ => (CaptionSettings::default(), options),
+        };
+        let (floats, options) = match options.split_first() {
+            Some((field, rest)) if field.starts_with("floats=") => {
+                (FloatSettings::parse(&field["floats=".len()..])?, rest)
+            }
+            _ => (FloatSettings::default(), options),
         };
         let (lmodern, field) = match options {
             [] => (false, None),
@@ -132,6 +139,7 @@ impl Ams {
             leading,
             indent,
             captions,
+            floats,
             broken_penalty,
             penalties,
             lines,
@@ -240,6 +248,20 @@ impl Ams {
             ("belowcaptionskip", self.captions.below, standard.below),
         ] {
             if value != default {
+                writeln!(
+                    out,
+                    "\\setlength{{\\{name}}}{{{}pt}}",
+                    f64::from(value) / 1000.
+                )
+                .unwrap();
+            }
+        }
+        for (name, length) in [
+            ("intextsep", self.floats.in_text),
+            ("textfloatsep", self.floats.text_float),
+            ("floatsep", self.floats.between),
+        ] {
+            if let Some(value) = length {
                 writeln!(
                     out,
                     "\\setlength{{\\{name}}}{{{}pt}}",

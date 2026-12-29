@@ -71,6 +71,35 @@ impl CaptionSettings {
     }
 }
 
+/// Literal overrides in thousandths of a TeX point. The class owns
+/// the stretch and shrink of a skip only when its value is absent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FloatSettings {
+    pub in_text: Option<u32>,
+    pub text_float: Option<u32>,
+    pub between: Option<u32>,
+}
+
+impl FloatSettings {
+    pub fn parse(field: &str) -> Result<Self, &'static str> {
+        let mut parts = field.split(',');
+        let mut length = || match parts.next().and_then(|v| v.parse::<f64>().ok()) {
+            Some(-1.) => Ok(None),
+            Some(v) if (0.0..=120.).contains(&v) => Ok(Some((v * 1000.).round() as u32)),
+            _ => Err("invalid AMS float separation"),
+        };
+        let result = Self {
+            in_text: length()?,
+            text_float: length()?,
+            between: length()?,
+        };
+        if parts.next().is_some() {
+            return Err("unexpected AMS float separation");
+        }
+        Ok(result)
+    }
+}
+
 /// The document class still owns its fonts, counters and margins.
 /// The two searches may be changed independently of that class.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -329,6 +358,7 @@ impl BreakPolicy {
 }
 
 pub struct Book {
+    pub floats: FloatSettings,
     pub composition: Option<super::japanese::PageStyle>,
     pub slide_guide: Option<String>,
     pub article_guide: Option<String>,
@@ -387,6 +417,7 @@ impl Book {
         };
         Self {
             composition: None,
+            floats: FloatSettings::default(),
             slide_guide: None,
             article_guide: None,
             style: PageStyle::Standard,
