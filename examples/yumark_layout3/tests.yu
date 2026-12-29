@@ -1,7 +1,5 @@
-use std::stats::numeric::root
 use std::mark::drawing::*
-mod layout3;
-use layout3::*
+use std::mark::layout3::*
 mod shelf;
 mod robot;
 mod scenes;

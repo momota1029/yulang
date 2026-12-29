@@ -951,6 +951,26 @@ fn standard_reexports_preserve_the_original_declarations() {
 }
 
 #[test]
+fn layout3_reexports_preserve_points_and_errors_across_modules() {
+    let src = r#"use std::mark::layout3::*
+use std::mark::layout3::frame::{point3 as position,layout_error as issue}
+use std::mark::layout3::sweep::station3 as row
+my section(p:position) = row {position:p,width:3,thickness:2}
+my knots = [section(xyz 0 0 0),section(xyz 3 0 4)]
+my make() =
+    my sweep = follow3 "cord" world3.back knots 2
+    my form = sweep_mesh3 sweep 8 true
+    (builtin::length form.vertices,builtin::length form.faces)
+case (issue::wrap: make()):
+    ok sizes -> sizes
+    err e -> builtin::abort e.show
+case (layout_error::wrap: follow3 "axis" (xyz 3 0 4) knots 1):
+    err (issue::parallel name) -> name == "axis"
+    _ -> false"#;
+    assert_eq!(run(src), ["(24, 18)", "true"]);
+}
+
+#[test]
 fn standard_list_methods_and_qualified_calls_reopen_the_same_element() {
     let (script, types) = Prelude::standard()
         .unwrap()

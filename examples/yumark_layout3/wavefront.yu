@@ -1,0 +1,12 @@
+// Wavefront OBJ, metres, right-handed Y up. Both the sweep and the
+// descending stack already carry outward-facing polygons in mm.
+pub write_obj(name:str,mesh:mesh3) =
+    say: "o "+name
+    for p in mesh.vertices:
+        my x = p.x/1000
+        my y = p.z/1000
+        my z = -p.y/1000
+        say "v %{x} %{y} %{z}"
+    for face in mesh.faces:
+        my indices = face.map: \i -> (1+i).show
+        say: "f "+indices.join(" ")

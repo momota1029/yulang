@@ -2,9 +2,7 @@ use std::mark::format::*
 use std::mark::article::*
 use std::mark::jlreq::*
 use std::mark::drawing::*
-use std::stats::numeric::root
-mod layout3;
-use layout3::*
+use std::mark::layout3::*
 mod shelf;
 mod robot;
 mod scenes;

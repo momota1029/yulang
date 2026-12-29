@@ -32,6 +32,32 @@ our bad () = swap (1,2) true";
 }
 
 #[test]
+fn an_unrelated_declared_field_cannot_delay_a_record_alias_past_its_reader() {
+    let src = r"struct Graph {cols:int, values:array int}
+struct Another {graph:Graph}
+my measure(g:Graph)={graph:g,}
+pub read x=
+    my obj=measure x
+    my g=obj.graph
+    (g.cols,g.values[0])
+read (Graph {cols:7,values:[3]})";
+    for code in [
+        src.to_owned(),
+        src.replace("struct Another {graph:Graph}\n", ""),
+    ] {
+        check(&code, &[("read", "Graph -> (int, int)")]);
+        assert_eq!(compile(&code).run(&mut Vec::new(), 64).unwrap(), ["(7, 3)"]);
+    }
+    let invalid = src.replace("g.cols,", "if g.cols: 1 else: 0,");
+    assert!(
+        Prelude::standard()
+            .unwrap()
+            .compile_script(invalid.into())
+            .is_err()
+    );
+}
+
+#[test]
 fn opening_a_product_connects_only_the_selected_callback() {
     let src = format!(
         "{EFFECTS}our pack f g = (f,g)

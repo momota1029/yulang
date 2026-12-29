@@ -1,0 +1,22 @@
+// Mark the same six points on a front and a side drawing. The drawings
+// use different origins. Both have 1 mm per drawing unit, rows down.
+pub thread3(amount:float) =
+    my face = sheet3 0 40 0 1
+    my side = sheet3 90 30 0 1
+    my marks = [
+        (0.0,40.0,30.0),(12.0,42.0,29.0),(36.0,55.0,33.0),
+        (59.0,43.0,40.0),(82.0,64.0,42.0),(100.0,52.0,46.0)
+    ]
+    my keys = marks.map: \mark ->
+        my (t,x,y) = mark
+        my a = mark2 {u:x,v:t}
+        my b = mark2 {u:y,v:t}
+        key3 t (trace_mark3 "ribbon" face a side b 0).point
+    straighten3 "ribbon" keys amount
+
+pub ribbon3(amount:float,steps:int) =
+    my keys = thread3 amount
+    my rows = keys.map: \k ->
+        my t = k.t/100.0
+        station3 {position:k.position,width:14.0-12.0*t*t,thickness:2.4-1.8*t*t}
+    follow3 "ribbon" world3.back rows steps

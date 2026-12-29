@@ -1,0 +1,85 @@
+use std::mark::layout3::*
+
+mod test optics:
+    my read(body:[layout_error] _) = case (layout_error::wrap body):
+        ok v -> v
+        err e -> builtin::abort e.show
+    my zero() = xyz 0 0 0
+    my near(a:float,b:float) = assert (abs3(a-b) < 1.0e-7)
+    my same(a:point3,b:point3) = near (distance3 a b) 0
+    my camera() = read: lens3 "table" (xyz 0 (-100) 0) zero() world3.up 50
+    my at(c:camera3,p:point3) = read: project_lens3 "shot" c p
+
+    my right_and_down =
+        my c = camera()
+        my a = at c (xyz 24 0 18)
+        near a.mark.u 12
+        near a.mark.v (-9)
+        near a.depth 100
+        my b = at c (xyz 24 100 18)
+        near b.mark.u 6
+        near b.mark.v (-4.5)
+        near b.depth 200
+
+    my oblique_round_trip =
+        my eye = xyz 32 (-76) 73
+        my target = xyz (-11) 5 16
+        my c = read: lens3 "oblique" eye target (xyz 1 2 7) 38
+        my hit = at c target
+        near hit.mark.u 0
+        near hit.mark.v 0
+        near hit.depth (distance3 eye target)
+        for p in [target,xyz 10 38 2,xyz 44 (-10) 32]:
+            my q = read: lift_lens3 "oblique" c (at c p)
+            same p q
+
+    my retreat_and_keep_orientation =
+        my start = camera()
+        my points = [xyz (-36) 0 0,xyz 18 0 14,xyz 12 30 (-60)]
+        my end = read: retreat3 "group" start 24 30 points
+        same end.frame.position (xyz 0 (-170) 0)
+        assert (same_axes3 start.frame.axes end.frame.axes)
+        near end.focal start.focal
+        near (at end points[2]).mark.v 15
+        for p in points:
+            my m = (at end p).mark
+            assert (abs3 m.u < 12.0001 and abs3 m.v < 15.0001)
+        my wider = read: retreat3 "wide" end 42 64 points
+        same wider.frame.position end.frame.position
+        my narrow = read: retreat3 "side" start 24 40 points
+        near (at narrow points[0]).mark.u (-12)
+
+    my move_the_stage =
+        my f = read: facing3 "stage" (xyz 160 18 43) (xyz 2 4 1) (xyz 1 0 2)
+        my before = camera()
+        my after = camera3 {frame:compose3 f before.frame,focal:before.focal}
+        my sample = xyz 14 26 (-17)
+        my a = at before sample
+        my b = at after (apply3 f sample)
+        near a.mark.u b.mark.u
+        near a.mark.v b.mark.v
+        near a.depth b.depth
+
+    my reject_behind =
+        for y in [-100.0,-109.0]:
+            case (layout_error::wrap: project_lens3 "back" camera() (xyz 0 y 0)):
+                err (layout_error::bad_position name) -> name assert_eq "back"
+                _ -> assert false
+        my sample = image3 {mark:mark2 {u:0,v:0},depth:0}
+        case (layout_error::wrap: lift_lens3 "depth" camera() sample):
+            err (layout_error::bad_position name) -> name assert_eq "depth"
+            _ -> assert false
+
+    my invalid_rig =
+        case (layout_error::wrap: aim3 "lamp" zero() world3.up world3.up):
+            err (layout_error::parallel name) -> name assert_eq "lamp"
+            _ -> assert false
+        case (layout_error::wrap: lens3 "flat" zero() world3.back world3.up 0):
+            err (layout_error::bad_size name) -> name assert_eq "flat"
+            _ -> assert false
+        case (layout_error::wrap: retreat3 "empty" camera() 20 20 []):
+            err layout_error::empty_group -> assert true
+            _ -> assert false
+        case (layout_error::wrap: retreat3 "gate" camera() 20 (-3) [zero()]):
+            err (layout_error::bad_size name) -> name assert_eq "gate"
+            _ -> assert false

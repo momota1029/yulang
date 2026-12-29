@@ -1,0 +1,91 @@
+// Parameter t may be a drawing row, distance along a stroke, or time.
+// Interpolate each coordinate in the frame in which the keys are drawn.
+use std::mark::layout3::frame::*
+use std::stats::numeric::{finite,interpolate_value}
+
+pub struct knot3 {t:float, position:point3}
+pub key3(t:float, position:point3) = knot3 {t,position}
+
+my check_keys(name:str, keys:list knot3) =
+    if name.trim == "": fail layout_error::bad_name name
+    my n = builtin::length keys
+    if n < 2: fail layout_error::bad_size name
+    for k in keys:
+        if not (finite k.t and finite3 k.position): fail layout_error::bad_position name
+    for i in 1..<n:
+        if not (keys[i].t > keys[i-1].t): fail layout_error::bad_position name
+    if not finite(keys[n-1].t-keys[0].t): fail layout_error::bad_size name
+    n
+
+my mix(a:point3,b:point3,t:float) =
+    xyz(interpolate_value a.x b.x t,interpolate_value a.y b.y t,interpolate_value a.z b.z t)
+
+// Blend toward the chord in parameter space. Points already following
+// that chord stay fixed, even if the samples are unevenly spaced.
+pub straighten3(name:str, keys:list knot3, amount:float) =
+    my n = check_keys name keys
+    if not finite amount or amount < 0 or amount > 1: fail layout_error::bad_size name
+    my a = keys[0]
+    my b = keys[n-1]
+    keys.map: \k ->
+        my u = (k.t-a.t)/(b.t-a.t)
+        my target = mix a.position b.position u
+        key3 k.t: mix k.position target amount
+
+// Weighted harmonic mean of neighbouring secants. A flat or a change
+// of direction gets zero slope. Scale by the smaller secant to avoid
+// forming their product. The two ends use their own adjacent secant.
+my slope(a:float,b:float,u:float) =
+    if (a > 0 and b > 0) or (a < 0 and b < 0):
+        if abs3 a < abs3 b: a*(3.0/((2.0-u)+(1.0+u)*(a/b)))
+        else: b*(3.0/((2.0-u)*(b/a)+(1.0+u)))
+    else: 0.0
+
+my tangents(name:str, keys:list knot3,n:int) =
+    my chords = (1..<n).map: \i ->
+        my d = minus3 keys[i].position keys[i-1].position
+        my h = keys[i].t-keys[i-1].t
+        my v = xyz(d.x/h,d.y/h,d.z/h)
+        if not finite3 v: fail layout_error::bad_position name
+        v
+    (0..<n).map: \i ->
+        if i == 0: chords[0]
+        else if i == n-1: chords[n-2]
+        else:
+            my a = chords[i-1]
+            my b = chords[i]
+            my u = (keys[i].t-keys[i-1].t)/(keys[i+1].t-keys[i-1].t)
+            xyz(slope a.x b.x u,slope a.y b.y u,slope a.z b.z u)
+
+my interval(keys:list knot3,n:int,t:float) =
+    my $lo = 0
+    my $hi = n-1
+    for _ in 1..<n:
+        if $hi-$lo == 1: last
+        my i = builtin::int_div($lo+$hi,2)
+        if keys[i].t > t: &hi = i
+        else: &lo = i
+    $lo
+
+// Cubic Hermite interpolation. Evaluate in any order, including repeated
+// queries. Never extrapolate or invent an extremum between two keys.
+pub sample3(name:str,keys:list knot3,parameters:list float) =
+    my n = check_keys name keys
+    my slopes = tangents name keys n
+    parameters.map: \t ->
+        if not finite t or t < keys[0].t or t > keys[n-1].t:
+            fail layout_error::bad_position name
+        my i = interval keys n t
+        my a = keys[i]
+        my b = keys[i+1]
+        if t == a.t: a.position
+        else if t == b.t: b.position
+        else:
+            my h = b.t-a.t
+            my u = (t-a.t)/h
+            my v = 1.0-u
+            my base = mix a.position b.position (u*u*(1.0+2.0*v))
+            my offset = minus3(times3 v slopes[i],times3 u slopes[i+1])
+            my p = plus3 base: times3 (h*u*v) offset
+            if not finite3 p: fail layout_error::bad_position name
+            p

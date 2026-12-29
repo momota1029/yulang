@@ -2097,6 +2097,8 @@ import Yulang.SequenceHole
 import Yulang.ComparisonInputs
 import Yulang.PacketLayouts
 import Yulang.RecursiveColumns
+import Yulang.EmptyColumns
+import Yulang.FieldInputs
 import Yulang.RecursivePackets
 import Yulang.DisjointInputs
 import Yulang.ReturnedArguments

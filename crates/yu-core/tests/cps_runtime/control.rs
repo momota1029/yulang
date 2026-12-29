@@ -120,6 +120,30 @@ fn a_label_remains_a_value_when_aliased() {
 }
 
 #[test]
+fn a_pure_recursive_call_returns_to_the_same_loop_iteration() {
+    let src = r"my walk(n:int,x:int):int =
+    if n == 0: x
+    else: walk(n-1,x) + 2
+my sum initial =
+    my $t = initial
+    for i in -64..<80: &t = $t + walk(2,i)
+    $t
+say: sum 3";
+    // sum(-64..79) = 1080, plus four per iteration and the initial 3.
+    check(src, "1659\n");
+    check(
+        r"my walk n x = if n == 0: x else: 2 + walk (n-1) x
+my $t = 0
+for i in [1,2,3,4]:
+    if i == 2: next
+    &t += walk 3 i
+    if i == 3: last
+say $t",
+        "16\n",
+    );
+}
+
+#[test]
 fn loop_labels_select_redo_next_and_last_without_rolling_back_state() {
     check(
         r##"my $n=0

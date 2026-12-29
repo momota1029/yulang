@@ -18,16 +18,17 @@ pub side_ink = [
 pub front_sheet() = sheet3 0 84 72 0.8
 pub side_sheet() = sheet3 90 92 144 0.4
 
-pub lantern3(depth:float, count:int) =
+pub lantern_cuts3(depth:float) =
     my f = front_sheet()
     my s = side_sheet()
     if not (builtin::length face_ink == builtin::length side_ink):
         fail layout_error::bad_size "profiles"
-    my rows = (0..<builtin::length(face_ink)).map: \i ->
+    (0..<builtin::length(face_ink)).map: \i ->
         my (z,left,right) = face_ink[i]
         my (k,near,far) = side_ink[i]
         my scale x = s.offset+(x-s.offset)*depth
         my a = span2 {a:left,b:right,row:z}
         my b = span2 {a:scale near,b:scale far,row:k}
         trace_cut3 ("row-"+i.show) f a s b 0.001
-    shell3 rows count
+
+pub lantern3(depth:float,count:int) = shell3(lantern_cuts3 depth,count)

@@ -1,22 +1,93 @@
-// Positions in mm. X goes right, Y goes back, Z goes up.
-// Keep the parent's coordinate system even when a child sticks out.
-pub error layout_error:
-    empty_group
-    bad_name str
-    bad_size str
-    bad_color str
-    bad_gap float
-    bad_position str
-    bad_direction str
-    parallel str
-    reversal str
-    unreachable_length str
-    missing str
-    duplicate str
-    occupied_group str
+// Compose parts in millimetres. The drawing and sweep operations share
+// the same right-handed frames and error handler.
+use std::mark::layout3::frame::{
+    layout_error, point3, basis3, frame3, xyz, plus3, minus3, times3, dot3, cross3,
+    abs3, finite3, world3, at3, same_axes3, orthonormal3, unit3, facing3, vector3,
+    apply3, combine3, compose3, inverse3, align3
+}
+use std::mark::layout3::views::{
+    view3, mark2, tie3, span2, ellipse3, sheet3, project_mark3, trace_mark3, trace_cut3,
+    shell3
+}
+use std::mark::layout3::curve::{
+    knot3, key3, straighten3, sample3
+}
+use std::mark::layout3::sweep::{
+    section3, sweep3, station3, distance3, refine3, carry3, loft3, follow3, rim3, ring3,
+    measure3, place_sweep3
+}
+use std::mark::layout3::camera::{
+    camera3, image3, aim3, lens3, project_lens3, lift_lens3, retreat3
+}
+use std::mark::layout3::mesh::{
+    mesh3, shell_mesh3, sweep_mesh3
+}
 
-mod rigid;
-pub use rigid::*
+pub use layout_error
+pub use point3
+pub use basis3
+pub use frame3
+pub use xyz
+pub use plus3
+pub use minus3
+pub use times3
+pub use dot3
+pub use cross3
+pub use abs3
+pub use finite3
+pub use world3
+pub use at3
+pub use same_axes3
+pub use orthonormal3
+pub use unit3
+pub use facing3
+pub use vector3
+pub use apply3
+pub use combine3
+pub use compose3
+pub use inverse3
+pub use align3
+
+pub use view3
+pub use mark2
+pub use tie3
+pub use span2
+pub use ellipse3
+pub use sheet3
+pub use project_mark3
+pub use trace_mark3
+pub use trace_cut3
+pub use shell3
+
+pub use knot3
+pub use key3
+pub use straighten3
+pub use sample3
+
+pub use section3
+pub use sweep3
+pub use station3
+pub use distance3
+pub use refine3
+pub use carry3
+pub use loft3
+pub use follow3
+pub use rim3
+pub use ring3
+pub use measure3
+pub use place_sweep3
+
+pub use camera3
+pub use image3
+pub use aim3
+pub use lens3
+pub use project_lens3
+pub use lift_lens3
+pub use retreat3
+
+pub use mesh3
+pub use shell_mesh3
+pub use sweep_mesh3
 
 // lo and hi enclose the oriented block in assembly coordinates.
 // size is measured along the block's own axes and never grows on rotation.

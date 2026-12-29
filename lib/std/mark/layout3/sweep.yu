@@ -1,0 +1,143 @@
+use std::mark::layout3::frame::*
+use std::mark::layout3::curve::{key3,sample3}
+use std::stats::numeric::{root,finite}
+use std::mark::drawing::{cos_deg,sin_deg}
+
+// A section lies in local XY. Its local +Z follows the centreline.
+// Width and thickness are full diameters in mm.
+pub struct section3 {frame:frame3, width:float, thickness:float}
+pub struct sweep3 {name:str, sections:list section3}
+pub struct station3 {position:point3, width:float, thickness:float}
+
+pub distance3(a:point3,b:point3) =
+    my d = minus3 b a
+    my square = dot3 d d
+    // Rescale only outside the normal range of the squared norm.
+    // Preserve rounding for existing, ordinary millimetre drawings.
+    if square > 2.2250738585072014e-308 and finite square: root square
+    else:
+        my larger(a:float,b:float) = if a > b: a else: b
+        my scale = larger(abs3 d.x,larger(abs3 d.y,abs3 d.z))
+        if scale == 0 or not finite3 d: root square
+        else:
+            my u = xyz(d.x/scale,d.y/scale,d.z/scale)
+            scale*root(dot3 u u)
+
+my check_station(name:str,s:station3) =
+    if not (s.width > 0 and s.thickness > 0 and finite3(xyz s.width s.thickness 0)):
+        fail layout_error::bad_size name
+    if not finite3 s.position: fail layout_error::bad_position name
+
+// Keep each authored station. Use cumulative chord length to interpolate
+// both the centreline and the two diameters between consecutive stations.
+pub refine3(name:str,stations:list station3,steps:int) =
+    if name.trim == "": fail layout_error::bad_name name
+    my n = builtin::length stations
+    if n < 2 or steps < 1: fail layout_error::bad_size name
+    for s in stations: check_station name s
+    my $lengths = [0.0]
+    for i in 1..<n:
+        my length = distance3 stations[i-1].position stations[i].position
+        if not (length > 0): fail layout_error::bad_direction name
+        my next = $lengths[i-1]+length
+        if not (finite next and next > $lengths[i-1]): fail layout_error::bad_position name
+        &lengths = $lengths+[next]
+    my at = $lengths
+    my path = (0..<n).map: \i -> key3 at[i] stations[i].position
+    my size = (0..<n).map: \i ->
+        my s = stations[i]
+        key3 at[i]: xyz s.width s.thickness 0
+    my ticks = (0..<((n-1)*steps)).map: \j ->
+        my i = builtin::int_div j steps
+        my u = 1.0*builtin::int_mod(j,steps)/steps
+        at[i]+(at[i+1]-at[i])*u
+    my times = ticks+[at[n-1]]
+    my points = sample3 name path times
+    my spans = sample3 name size times
+    (0..<builtin::length(times)).map: \i ->
+        station3 {position:points[i],width:spans[i].x,thickness:spans[i].y}
+
+// Carry an axis by the shortest rotation from one unit tangent to the next.
+// This remains defined on straight runs and at inflections. An about-face
+// has no unique axis of rotation.
+pub carry3(name:str,axes:basis3,tangent:point3) =
+    if not orthonormal3 axes: fail layout_error::bad_direction name
+    my v = unit3 name tangent
+    my c = dot3 axes.up v
+    if not (1.0+c > 1.0e-9): fail layout_error::reversal name
+    my k = cross3 axes.up v
+    my d = cross3 k axes.right
+    my x = plus3(plus3 axes.right d,times3(1.0/(1.0+c),cross3 k d))
+    my y = unit3 name: cross3 v x
+    basis3 {right:cross3 y v,back:y,up:v}
+
+// The first frame comes from the support surface. At an interior station,
+// bisect the two unit chords so an uneven spacing cannot bias the tangent.
+pub loft3(name:str,start:frame3,stations:list station3) =
+    if name.trim == "": fail layout_error::bad_name name
+    my n = builtin::length stations
+    if n < 2: fail layout_error::bad_size name
+    if not orthonormal3 start.axes: fail layout_error::bad_direction name
+    if not (finite3 start.position and distance3(start.position,stations[0].position) < 1.0e-8):
+        fail layout_error::bad_position name
+    for s in stations: check_station name s
+    my chord i = unit3 name: minus3 stations[i+1].position stations[i].position
+    my $along = chord 0
+    if not (1.0+dot3(start.axes.up,$along) > 1.0e-9): fail layout_error::reversal name
+    my $axes = start.axes
+    my $out:list section3 = []
+    for i in 0..<n:
+        my s = stations[i]
+        if i > 0:
+            my tangent = if i == n-1: $along
+            else:
+                my after = chord i
+                if not (1.0+dot3($along,after) > 1.0e-9): fail layout_error::reversal name
+                my bisector = plus3 $along after
+                &along = after
+                bisector
+            &axes = carry3 name $axes tangent
+        my frame = frame3 {position:s.position,axes:$axes}
+        &out = $out+[section3 {frame,width:s.width,thickness:s.thickness}]
+    sweep3 {name,sections:$out}
+
+// A free curve has no support surface to supply a root frame. Follow
+// the first chord exactly, projecting the thickness hint onto its normal plane.
+pub follow3(name:str,thickness_axis:point3,stations:list station3,steps:int) =
+    my rows = refine3 name stations steps
+    my position = rows[0].position
+    my up = unit3 name: minus3 rows[1].position position
+    my side = cross3(unit3 name thickness_axis,up)
+    if not (dot3 side side > 1.0e-18): fail layout_error::parallel name
+    my right = unit3 name side
+    my axes = basis3 {right,back:cross3 up right,up}
+    loft3 name (frame3 {position,axes}) rows
+
+pub rim3(s:section3,a:float) =
+    if not finite a: fail layout_error::bad_direction "rim"
+    apply3 s.frame: xyz(s.width*cos_deg(a)/2,s.thickness*sin_deg(a)/2,0)
+
+pub ring3(s:section3,sides:int) =
+    if sides < 3: fail layout_error::bad_size "ring"
+    if not orthonormal3 s.frame.axes: fail layout_error::bad_direction "ring"
+    check_station "ring" (station3 {position:s.frame.position,width:s.width,thickness:s.thickness})
+    (0..<sides).map: \i ->
+        my p = rim3 s (360.0*i/sides)
+        if not finite3 p: fail layout_error::bad_position "ring"
+        p
+
+pub measure3(lock:sweep3) =
+    my $sum = 0.0
+    for i in 1..<builtin::length(lock.sections):
+        &sum = $sum + distance3(lock.sections[i-1].frame.position,lock.sections[i].frame.position)
+    $sum
+
+// Transform sections from their original frames, without accumulating motion.
+pub place_sweep3(f:frame3,lock:sweep3) =
+    if not (orthonormal3 f.axes and finite3 f.position):
+        fail layout_error::bad_direction lock.name
+    my sections = lock.sections.map: \s ->
+        my frame = compose3 f s.frame
+        if not finite3 frame.position: fail layout_error::bad_position lock.name
+        section3 {frame,width:s.width,thickness:s.thickness}
+    sweep3 {name:lock.name,sections}
