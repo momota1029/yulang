@@ -412,6 +412,13 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         }
         self.base = base;
         self.pc = fun.pc;
+        if !TRACE
+            && !self.marks.is_empty()
+            && matches!(self.p.code.get(self.pc), Some(Instr::Send(2, _, Src::Unit)))
+            && self.state_loop(id)?
+        {
+            return Ok(());
+        }
         if let Some((table, k, x, guard)) = immediate {
             self.install(table, k.skip as u32);
             if let Some(t) = guard {

@@ -1,0 +1,4 @@
+my both n = if n < 2: n else: both(n-1) + both(n-2)
+my ns = (0..<139).map: \i -> if i < 10: 5 else: -59
+my xs = ns.map both
+say (xs[0], xs[9], xs[10], xs[138])

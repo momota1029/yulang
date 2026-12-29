@@ -1,0 +1,13 @@
+version	task	instructions
+before	outer-6	1861804
+before	outer-8	8727985
+before	outer-10	40367521
+before	outer-12	187065938
+before	fork-10	6865225
+before	stack-4096	7797636
+after	outer-6	1624481
+after	outer-8	7515442
+after	outer-10	34268410
+after	outer-12	155836100
+after	fork-10	6871213
+after	stack-4096	7687051

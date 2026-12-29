@@ -1,0 +1,12 @@
+prepared-arithmetic-4096  0.014 (0.010–0.031) → 0.014 (0.010–6.911)  +4.39%  paired +0.000 ms  shorter 28/64  resampled [-1.10, +7.66]%
+prepared-arithmetic-32768  0.123 (0.106–0.581) → 0.127 (0.106–0.864)  +2.84%  paired +0.001 ms  shorter 31/64  resampled [-4.03, +5.66]%
+prepared-arithmetic-131072  0.554 (0.472–2.408) → 0.564 (0.460–3.844)  +1.81%  paired -0.019 ms  shorter 34/64  resampled [-3.65, +5.66]%
+prepared-empty-4096  1.171 (0.967–5.906) → 0.897 (0.785–4.553)  -23.41%  paired -0.246 ms  shorter 58/64  resampled [-26.43, -19.63]%
+prepared-empty-32768  9.814 (7.793–27.413) → 7.044 (6.273–27.362)  -28.22%  paired -1.748 ms  shorter 53/64  resampled [-41.21, -17.10]%
+prepared-empty-131072  39.085 (33.802–125.602) → 31.658 (26.947–58.871)  -19.00%  paired -6.958 ms  shorter 59/64  resampled [-21.62, -16.99]%
+prepared-boxes-4096  1.028 (0.888–7.834) → 0.846 (0.749–2.487)  -17.63%  paired -0.174 ms  shorter 59/64  resampled [-18.96, -14.79]%
+prepared-boxes-32768  9.617 (7.541–104.213) → 7.639 (6.266–86.924)  -20.56%  paired -1.452 ms  shorter 53/64  resampled [-28.99, -9.12]%
+prepared-boxes-131072  41.555 (33.168–298.825) → 33.234 (27.273–177.862)  -20.03%  paired -7.423 ms  shorter 55/64  resampled [-28.26, -14.48]%
+prepared-identity-4096  0.007 (0.005–0.040) → 0.007 (0.005–0.020)  -7.88%  paired -0.001 ms  shorter 40/64  resampled [-18.35, -1.91]%
+prepared-identity-32768  0.094 (0.075–0.251) → 0.081 (0.067–0.149)  -13.49%  paired -0.012 ms  shorter 56/64  resampled [-17.25, -10.74]%
+prepared-identity-131072  0.385 (0.353–1.765) → 0.350 (0.293–0.836)  -9.17%  paired -0.037 ms  shorter 50/64  resampled [-13.07, -6.10]%

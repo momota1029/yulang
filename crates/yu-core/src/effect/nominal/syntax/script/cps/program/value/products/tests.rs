@@ -67,3 +67,30 @@ fn a_different_base_still_converts_the_new_item_and_preserves_aliases() {
     kind.add(&n, false);
     assert!(matches!(kind, Elements::Plain));
 }
+
+#[test]
+fn empty_map_buffers_separate_readers_before_the_first_write_and_later() {
+    let mut output = V::Empty;
+    let empty = output.clone();
+    let append = |v: &mut V, n| {
+        let (items, kind) = v.push_buffer().unwrap();
+        let x = V::Small(n);
+        kind.add(&x, items.is_empty());
+        items.push_back(x);
+    };
+    append(&mut output, 3);
+    let mut other = output.clone();
+    append(&mut output, 5);
+    append(&mut other, 7);
+    assert_eq!(empty.len(), Ok(0));
+    assert!(matches!(output.at(0), Ok(V::Small(3))));
+    assert!(matches!(other.at(0), Ok(V::Small(3))));
+    assert!(matches!(output.at(1), Ok(V::Small(5))));
+    assert!(matches!(other.at(1), Ok(V::Small(7))));
+    let converted = cast(V::Empty, Base::Float);
+    assert_eq!(converted.len(), Ok(0));
+    let V::List(_, xs) = other else { panic!() };
+    let mut view = V::List(1, xs);
+    assert!(view.push_buffer().is_none());
+    assert!(V::Small(0).push_buffer().is_none());
+}

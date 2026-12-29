@@ -2,6 +2,8 @@
 //! captures are parameters, not literals, even in the native code.
 use super::*;
 use real::{Guarded, Op, inputs};
+#[cfg(all(feature = "jit", target_pointer_width = "64"))]
+mod actuals;
 
 impl Kernel {
     pub(super) fn lower(

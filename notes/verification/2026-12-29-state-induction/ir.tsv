@@ -1,0 +1,15 @@
+version	task	instructions
+before	state-4096	9353817
+before	read-4096	6707985
+before	swap-4096	9280045
+before	stack-4096	7797618
+before	up-2000	1529292
+before	down-2000	659584
+before	ticks-2000	1098141
+after	state-4096	6239
+after	read-4096	5861
+after	swap-4096	9280063
+after	stack-4096	7797636
+after	up-2000	6604
+after	down-2000	6351
+after	ticks-2000	5785

@@ -1,0 +1,2 @@
+use std::stats::*
+say: quantiles [] [0.0/0.0]

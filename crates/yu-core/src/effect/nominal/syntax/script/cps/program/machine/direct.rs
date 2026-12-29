@@ -190,11 +190,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // Observation counts intermediate register windows and all leaf
         // frames. Keep it on the ordinary one-instruction dispatch.
         let (mut base, mut pc) = if !TRACE && let [Word::Function(id), Word::Int(arg)] = regs[..] {
-            self.branch(id, arg)?
+            let Some(next) = self.branch(id, arg)? else {
+                return Ok(());
+            };
+            next
         } else {
             (0, self.pc)
         };
-        let regs = &mut self.words;
+        let mut regs = &mut self.words;
         #[cfg(all(feature = "jit", target_pointer_width = "64"))]
         let mut nested = 10_240usize;
         let mut warmup = 8;
@@ -275,6 +278,17 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                     let Word::Bit(b) = read!(x) else { break };
                     pc = if b { pc + 1 } else { to };
                     continue;
+                }
+                Instr::Send(dst, key, src) if !TRACE => {
+                    let payload = read!(src);
+                    let response = self.immediate_word(key, payload)?;
+                    regs = &mut self.words;
+                    let Some(word) = response else { break };
+                    #[cfg(test)]
+                    {
+                        self.report.in_place += 1;
+                    }
+                    (dst, word)
                 }
                 Instr::Call {
                     dest,

@@ -253,3 +253,18 @@ say: walk 100000"#;
     ));
     assert_eq!(out, b"before\n");
 }
+
+#[test]
+fn wide_joins_return_to_the_original_caller_once() {
+    check(
+        r#"my square(n:int):int =
+    if n < 1: 2
+    else: square(n-1) * square(n-1)
+my use_it (n:int):int = 5 + square n
+say "begin"
+say: use_it 6
+say: square 7
+say "end""#,
+        "begin\n18446744073709551621\n340282366920938463463374607431768211456\nend\n",
+    );
+}

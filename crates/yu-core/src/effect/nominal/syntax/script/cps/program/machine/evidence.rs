@@ -2,6 +2,8 @@
 //! Each packet owns only the part of the dynamic context above the cut.
 //! A Join replaces the selected delimiter on each shallow resumption.
 use super::*;
+mod guards;
+mod induction;
 
 impl Transport {
     pub(super) fn at(self, i: usize) -> Self {
@@ -164,12 +166,20 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         visible.select()
     }
 
+    fn unrestricted(&self, key: usize) -> bool {
+        self.crossings == self.allowed[self.p.parents[key] as usize]
+    }
+
+    fn nearest(&self, key: usize) -> Option<usize> {
+        self.columns[key].last().map(|&rank| self.positions[rank])
+    }
+
     fn find(&mut self, key: usize) -> Run<usize> {
         if TRACE {
             self.report.requests += 1
         }
-        let target = if self.crossings == self.allowed[self.p.parents[key] as usize] {
-            let candidate = self.columns[key].last().map(|&rank| self.positions[rank]);
+        let target = if self.unrestricted(key) {
+            let candidate = self.nearest(key);
             if TRACE {
                 self.report.indexed += 1;
                 if self.scan(key, self.marks.len()) != candidate {
@@ -180,8 +190,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         } else {
             if TRACE {
                 self.report.scanned += 1;
+                self.scan(key, self.marks.len())
+            } else {
+                self.nearest(key).and_then(|i| self.restricted(key, i))
             }
-            self.scan(key, self.marks.len())
         };
         target.ok_or(RuntimeError::Unhandled(key))
     }
@@ -241,6 +253,97 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         Ok(())
     }
 
+    fn detached(&self, i: usize, at: Origin, width: u32) -> usize {
+        let height = at.base + width as usize;
+        let younger = &self.marks[i + 1..];
+        // The first return goes straight to Leave. No younger
+        // delimiter or live cell may point into the saved prefix.
+        if self
+            .calls
+            .get(at.calls)
+            .is_some_and(|r| r.leaves(self.p, width))
+            && younger.iter().all(|m| match m {
+                Mark::Handler { at: inner, .. } | Mark::Join { at: inner, .. } => {
+                    inner.base >= height && inner.calls > at.calls
+                }
+                Mark::State { position, .. } => *position >= height,
+                _ => true,
+            })
+        {
+            width as usize
+        } else {
+            0
+        }
+    }
+
+    // Both paths test the same return, boundary, reply and width
+    // requirements. In direct execution self.base is the start of all
+    // unexpanded windows, so every installer operand is still in regs.
+    fn transfer_id(&self, arm: &Arm, at: Origin, skip: usize, boundaries: usize) -> Option<u32> {
+        arm.transfer.filter(|_| {
+            skip != 0
+                && boundaries == 0
+                && self.p.ports[arm.operation].reply.is_none()
+                && self.base >= at.base + skip
+                && at.calls > 0
+        })
+    }
+
+    pub(super) fn immediate_word(
+        &mut self,
+        key: usize,
+        payload: direct::Word,
+    ) -> Run<Option<direct::Word>> {
+        use direct::Word;
+        if !matches!(
+            payload,
+            Word::Unit | Word::Int(_) | Word::Bit(_) | Word::Float(_)
+        ) {
+            return Ok(None);
+        }
+        // The innermost installation is only a candidate here.
+        // Reject a nontransferable arm without walking its boundaries
+        // twice, once in this window and again after expansion.
+        let Some(i) = self.nearest(key) else {
+            return Ok(None);
+        };
+        let Mark::Handler {
+            at, width, table, ..
+        } = self.marks[i]
+        else {
+            return Err(Invalid);
+        };
+        let arm = self.p.handlers[table]
+            .arms
+            .iter()
+            .find(|arm| arm.operation == key)
+            .ok_or(Invalid)?;
+        if !arm.keep || arm.transfer.is_none() {
+            return Ok(None);
+        }
+        let Some(id) = self.transfer_id(arm, at, self.detached(i, at, width), 0) else {
+            return Ok(None);
+        };
+        let t = &self.p.transfers[id as usize];
+        if t.retained {
+            return Ok(None);
+        }
+        let Ok(value) = payload.expand().widen(self.p.ports[key].argument.as_ref()) else {
+            return Ok(None);
+        };
+        // GuardedLookup.checked. No refresh or reply before checking
+        // that the usual search selects this very installation.
+        if !self.unrestricted(key) && self.restricted(key, i) != Some(i) {
+            return Ok(None);
+        }
+        // Immediate.response. Rejection leaves even the installation
+        // identity unchanged. A committed reply advances past this send.
+        self.transfer_value(t, i, &value, None, |answer| match answer {
+            V::Unit => Some(Word::Unit),
+            _ => Word::number(&answer),
+        })
+    }
+
     fn cut(&mut self, i: usize, dest: u32, key: usize, payload: V, boundaries: usize) -> Run<()> {
         let Mark::Handler {
             at,
@@ -262,34 +365,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         let k = if arm.keep {
             let height = at.base + width as usize;
             self.regs.truncate(self.base + dest as usize);
-            let younger = &self.marks[i + 1..];
-            // The first return goes straight to Leave. No younger
-            // delimiter or live cell may point into the saved prefix.
-            let skip = if self
-                .calls
-                .get(at.calls)
-                .is_some_and(|r| r.leaves(self.p, width))
-                && younger.iter().all(|m| match m {
-                    Mark::Handler { at: inner, .. } | Mark::Join { at: inner, .. } => {
-                        inner.base >= height && inner.calls > at.calls
-                    }
-                    Mark::State { position, .. } => *position >= height,
-                    _ => true,
-                }) {
-                width as usize
-            } else {
-                0
-            };
-            let plan = arm
-                .transfer
-                .map(|t| &self.p.transfers[t as usize])
-                .filter(|_| {
-                    skip != 0
-                        && boundaries == 0
-                        && self.p.ports[key].reply.is_none()
-                        && self.base >= height
-                        && at.calls > 0
-                });
+            let skip = self.detached(i, at, width);
+            let plan = self
+                .transfer_id(arm, at, skip, boundaries)
+                .map(|t| &self.p.transfers[t as usize]);
             if let Some(t) = plan
                 && !t.retained
                 && self.transfer(t, i, dest, &payload, None)?

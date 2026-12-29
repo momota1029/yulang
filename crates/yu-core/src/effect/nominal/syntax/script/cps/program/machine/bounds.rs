@@ -27,14 +27,21 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if let Some((source, len)) = Source::from(&sequence) {
             if let Source::Range(start) = source
                 && let Some(span) = Span::new(start, len)
-                && let Some(calls) = self.silent_interval(item, exit, span)
             {
-                if TRACE {
-                    self.report.calls += calls * len;
-                    self.report.silent_steps += len;
+                if let Some(calls) = self.silent_interval(item, exit, span) {
+                    if TRACE {
+                        self.report.calls += calls * len;
+                        self.report.silent_steps += len;
+                    }
+                    self.pc = exit;
+                    return;
                 }
-                self.pc = exit;
-                return;
+                #[cfg(all(feature = "jit", target_pointer_width = "64"))]
+                if position.checked_add(1) == Some(item)
+                    && self.reduce_calls(item, exit, start, len)
+                {
+                    return;
+                }
             }
             // Long columns can already have a certified bound from
             // their producer. Let checked_loop consume it without a scan.

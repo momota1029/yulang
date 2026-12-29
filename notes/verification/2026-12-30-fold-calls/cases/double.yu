@@ -1,0 +1,6 @@
+my twice(n:int,a:int):int =
+    if n == 0: a
+    else: twice(n-1,a+a)
+my cost n = twice(n,3)
+my xs = (0..<1031).map: \i -> if i < 1029: 1 else: 63
+say: xs.fold 1: \s n -> s + cost n

@@ -72,6 +72,8 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
                 Ok(V::record(map))
             }
+            // EmptyList.read. A map allocates its private buffer on demand.
+            Product::List(xs) if xs.is_empty() => Ok(V::Empty),
             Product::List(xs) => {
                 if let &[(src, false)] = xs.as_slice() {
                     // Read the item first: it may itself keep the left

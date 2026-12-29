@@ -162,6 +162,13 @@ impl<A> Scope<'_, A> {
         let Some(key) = self.types.resolve(&head, path.as_ref())? else {
             return Ok(None);
         };
+        // The scalar case helper has a scalar return slot. Constructor
+        // results, including nullary and multi-field tags, need the
+        // caller's representation. Let the ordinary checker determine
+        // their arity after resolving any lexical shadowing (§3b.2).
+        if self.external.is_some() && self.labels.is_empty() {
+            return Err(unsupported(chain));
+        }
         let arg = parts.next();
         if self.types.unary(key) != arg.is_some() || parts.next().is_some() {
             return Err(error(chain, Cause::Arity));

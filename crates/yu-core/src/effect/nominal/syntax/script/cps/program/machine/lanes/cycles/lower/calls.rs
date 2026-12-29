@@ -115,6 +115,40 @@ impl Tree<'_> {
         {
             return None;
         }
+        let callee = Callee {
+            p: self.p,
+            constants: self.constants,
+            bank: self.bank,
+            fail: self.fail,
+            limit: self.limit,
+            budget: self.budget,
+        };
+        let (result, budget, _) = callee.inline(f, id, args, cursor)?;
+        self.budget = budget;
+        Some(result)
+    }
+}
+
+// The caller checks the entry, argument representations and depth.
+// Both list scans and range reductions share the same fuel protocol.
+pub(super) struct Callee<'a> {
+    pub(super) p: &'a Program,
+    pub(super) constants: &'a [V],
+    pub(super) bank: Reg,
+    pub(super) fail: Block,
+    pub(super) limit: Block,
+    pub(super) budget: usize,
+}
+
+impl Callee<'_> {
+    pub(super) fn inline(
+        &self,
+        f: &mut FunctionBuilder,
+        id: u32,
+        args: &[Val],
+        cursor: &mut Cursor,
+    ) -> Option<(Val, usize, usize)> {
+        let fun = self.p.functions.get(id as usize)?;
         let target = Target {
             id,
             kinds: args.iter().map(|v| v.0).collect(),
@@ -126,7 +160,7 @@ impl Tree<'_> {
         let mut params = Vec::with_capacity(args.len());
         for &Val(kind, x) in args {
             values.push(x.into());
-            params.push(Val(kind, f.append_block_param(head, I64)));
+            params.push(Val(kind, f.append_block_param(head, kind.ty())));
         }
         f.ins().jump(head, &values);
         f.switch_to_block(head);
@@ -160,11 +194,11 @@ impl Tree<'_> {
                 top: None,
             },
             0,
+            None,
         )?;
         let kind = child.join?.kind?;
-        self.budget = child.budget;
         f.switch_to_block(block);
         cursor.remaining = left;
-        Some(Val(kind, result))
+        Some((Val(kind, result), child.budget, child.edges))
     }
 }

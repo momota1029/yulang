@@ -1,0 +1,16 @@
+    26.13%  [.] <Machine<false>>::run::<execute<false>::{closure#0}>
+     7.38%  [.] lanes::portable::compact::wide::run
+     5.23%  [.] _int_malloc
+     4.52%  [.] <value::V as core::clone::Clone>::clone
+     3.50%  [.] <Machine<false>>::cell
+     3.19%  [.] core::ptr::drop_glue::<value::V>
+     2.05%  [.] core::ptr::drop_glue::<value::V>
+     1.89%  [.] <Machine<false>>::enter
+     1.76%  [.] malloc
+     1.51%  [.] <Machine<false>>::call
+     1.36%  [.] <Machine<false>>::number_operand
+     1.30%  [.] <value::V>::widen
+     1.22%  [.] unlink_chunk.isra.0
+     1.11%  [.] cfree@GLIBC_2.2.5
+     1.00%  [.] _int_free_merge_chunk
+     0.90%  [.] <value::V>::step

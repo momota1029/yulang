@@ -1,10 +1,11 @@
-//! A strict unary branch with a leaf and an integer join. Prove the
-//! entire call tree fits before entering native code. Rejection consumes
+//! A strict unary branch with a leaf and an integer join. Check the
+//! longest path and build the result in a private row. Rejection consumes
 //! no instructions, even when a late join could need wider arithmetic.
 use super::*;
+use num_bigint::BigInt;
 
 pub(super) struct Body {
-    leaf: Option<i64>,
+    pub(super) leaf: Option<i64>,
     first: i64,
     second: i64,
     op: Arithmetic,
@@ -62,6 +63,62 @@ impl Body {
         bound: i32,
         remaining: usize,
     ) -> Option<i64> {
+        self.solve(
+            arg,
+            cmp,
+            condition,
+            bound,
+            remaining,
+            |x: i64, &y: &i64, reverse| match self.op {
+                Arithmetic::Add => x.checked_add(y),
+                Arithmetic::Sub if reverse => y.checked_sub(x),
+                Arithmetic::Sub => x.checked_sub(y),
+                Arithmetic::Mul => x.checked_mul(y),
+                _ => unreachable!(),
+            },
+        )
+    }
+
+    #[cold]
+    pub(super) fn wide(
+        &self,
+        arg: i64,
+        cmp: Arithmetic,
+        condition: bool,
+        bound: i32,
+        remaining: usize,
+    ) -> Option<BigInt> {
+        // Repeated products can double in bit length at every step.
+        // Bound speculative work only. An oversized value resumes the
+        // original code with the entire frame and its budget intact.
+        self.solve(
+            arg,
+            cmp,
+            condition,
+            bound,
+            remaining,
+            |x: BigInt, y: &BigInt, reverse| {
+                let z = match self.op {
+                    Arithmetic::Add => x + y,
+                    Arithmetic::Sub if reverse => y - x,
+                    Arithmetic::Sub => x - y,
+                    Arithmetic::Mul => x * y,
+                    _ => unreachable!(),
+                };
+                (self.op != Arithmetic::Mul || z.bits() <= 4096).then_some(z)
+            },
+        )
+    }
+
+    fn solve<T: From<i64> + Clone + Default>(
+        &self,
+        arg: i64,
+        cmp: Arithmetic,
+        condition: bool,
+        bound: i32,
+        remaining: usize,
+        combine: impl Fn(T, &T, bool) -> Option<T>,
+    ) -> Option<T> {
         // Locate the first integer where crossing the guard towards
         // the leaf terminates a branch.
         let bound = i64::from(bound);
@@ -83,56 +140,145 @@ impl Body {
             return None;
         }
         let height = gap.div_ceil(step);
-        // Bound native stack usage independently of the script's depth.
-        // The machine has already charged the outer call.
-        if height == 0 || height > 64 || height as usize * self.cost > remaining {
+        // The machine has charged the outer call. The longest path
+        // takes the shorter step every time, including the final leaf.
+        const LIMIT: usize = 128;
+        if height == 0 || height > 65_536 {
             return None;
         }
-
-        // Internal arguments lie between arg and stop. Leaves may
-        // overshoot stop by at most the larger (signed i32) stride
-        // minus one. Even that endpoint is well within i64.
-        let overshoot = self.first.abs().max(self.second.abs()) - 1;
-        let mut magnitude = self.leaf.map_or(stop.abs() + overshoot, i64::abs);
-        for _ in 0..height {
-            magnitude = match self.op {
-                Arithmetic::Mul => magnitude.checked_mul(magnitude)?,
-                _ => magnitude.checked_add(magnitude)?,
-            };
+        let height = height as usize;
+        if height.checked_mul(self.cost)? > remaining {
+            return None;
         }
-        Some(match self.op {
-            Arithmetic::Add => self.tree(arg, stop, |x, y| x + y),
-            Arithmetic::Sub => self.tree(arg, stop, |x, y| x - y),
-            Arithmetic::Mul => self.tree(arg, stop, |x, y| x * y),
-            _ => unreachable!(),
-        })
-    }
-
-    fn tree(&self, n: i64, stop: i64, join: impl Fn(i64, i64) -> i64 + Copy) -> i64 {
-        if n > stop {
-            self.node::<true>(n, stop, join)
-        } else {
-            self.node::<false>(n, stop, join)
+        if height > LIMIT {
+            return self.window(arg, stop, height, combine);
         }
-    }
+        let join = |x, y| combine(x, &y, false);
+        if height == 1 {
+            return join(
+                self.leaf.unwrap_or(arg + self.first).into(),
+                self.leaf.unwrap_or(arg + self.second).into(),
+            );
+        }
 
-    // Dispatch comparison and arithmetic once, outside recursion.
-    // Inline both leaves. Non-leaf calls follow source evaluation order.
-    fn node<const DOWN: bool>(
-        &self,
-        n: i64,
-        stop: i64,
-        join: impl Fn(i64, i64) -> i64 + Copy,
-    ) -> i64 {
-        let child = |x| {
-            let done = if DOWN { x <= stop } else { x >= stop };
-            if done {
-                self.leaf.unwrap_or(x)
-            } else {
-                self.node::<DOWN>(x, stop, join)
+        // Only successful checked joins can escape. Every internal
+        // argument is reachable: all its predecessors are strictly
+        // farther from the stop. The bound and shifts come from i32,
+        // and arg is at most LIMIT shifts away, even on the last row.
+        let mut row: [T; LIMIT + 1] = std::array::from_fn(|_| T::default());
+        let left = toward(self.first) as u64;
+        let right = toward(self.second) as u64;
+        if left.is_multiple_of(step) && right.is_multiple_of(step) {
+            // IntegerSubproblems.line. Both edges stay on the same
+            // progression. Only the leaves may overshoot its last point.
+            let stride = if arg > stop { -shortest } else { shortest };
+            let a = (left / step) as usize;
+            let b = (right / step) as usize;
+            for i in (0..height).rev() {
+                let x = arg + stride * i as i64;
+                let child = |index: usize, shift| {
+                    if index < height {
+                        row[index].clone()
+                    } else {
+                        self.leaf.unwrap_or(x + shift).into()
+                    }
+                };
+                row[i] = join(child(i + a, self.first), child(i + b, self.second))?;
             }
+        } else {
+            // IntegerSubproblems.layers. At level k, entry i has
+            // followed k-i left and i right edges in any order. Reading
+            // i and i+1 before writing i keeps both children alive.
+            let diff = self.second - self.first;
+            let start = arg + height as i64 * self.first;
+            for (i, slot) in row[..=height].iter_mut().enumerate() {
+                *slot = self.leaf.unwrap_or(start + i as i64 * diff).into();
+            }
+            for k in (0..height).rev() {
+                let mut x = arg + k as i64 * self.first;
+                for i in 0..=k {
+                    let done = if arg > stop { x <= stop } else { x >= stop };
+                    row[i] = if done {
+                        self.leaf.unwrap_or(x).into()
+                    } else {
+                        join(row[i].clone(), row[i + 1].clone())?
+                    };
+                    x += diff;
+                }
+            }
+        }
+        Some(row[0].clone())
+    }
+
+    // IntegerSubproblems.line on the finest progression needed by
+    // these shifts. Some intermediate points may be unreachable.
+    // A checked failure there only declines this optimization.
+    fn window<T: From<i64> + Clone + Default>(
+        &self,
+        arg: i64,
+        stop: i64,
+        height: usize,
+        combine: impl Fn(T, &T, bool) -> Option<T>,
+    ) -> Option<T> {
+        let l = self.first.unsigned_abs();
+        let r = self.second.unsigned_abs();
+        let stride = num_integer::gcd(l, r);
+        let count = arg.abs_diff(stop).div_ceil(stride);
+        if count > 65_536 {
+            return None;
+        }
+        let count = count as usize;
+        let shift = |d: u64| (d / stride).min(count as u64) as usize;
+        let (a, b) = (shift(l), shift(r));
+        // An edge at least count long always goes straight to a leaf.
+        // The other edges only read the following width entries.
+        let distance = |d: usize| if d < count { d } else { 1 };
+        let width = distance(a).max(distance(b)).next_power_of_two();
+        // Add and subtract grow by at most one bit per level.
+        // Products are checked separately at every join.
+        let bits = if self.op == Arithmetic::Mul {
+            4096
+        } else {
+            64 + height
         };
-        join(child(n + self.first), child(n + self.second))
+        if width > 4096 || width * bits > 1 << 24 {
+            return None;
+        }
+        let mask = width - 1;
+        let step = if arg > stop {
+            -(stride as i64)
+        } else {
+            stride as i64
+        };
+        let mut row = SmallVec::<[T; 4]>::new();
+        row.try_reserve_exact(width).ok()?;
+        row.resize_with(width, T::default);
+        let (near, far) = (a.min(b), a.max(b));
+        // Seed the suffix with all direct leaves. Equal shifts read a
+        // single cell twice, so retain both values in that case too.
+        let interior = if a == b { 0 } else { count - far };
+        for i in (interior..count).rev() {
+            // The last internal point lies between arg and stop.
+            // The shifts and bound are i32 and count is bounded above.
+            let x = arg + step * i as i64;
+            let child = |d: usize, delta: i64| {
+                if i + d < count {
+                    row[(i + d) & mask].clone()
+                } else {
+                    T::from(self.leaf.unwrap_or(x + delta))
+                }
+            };
+            let z = combine(child(a, self.first), &child(b, self.second), false)?;
+            row[i & mask] = z;
+        }
+        for i in (0..interior).rev() {
+            // No earlier parent can read i+far. The other child has
+            // a different slot since 0 < near < far <= width.
+            let last = std::mem::take(&mut row[(i + far) & mask]);
+            let z = combine(last, &row[(i + near) & mask], a < b)?;
+            row[i & mask] = z;
+        }
+        Some(std::mem::take(&mut row[0]))
     }
 }
 
@@ -166,6 +312,9 @@ fn shift(p: &Program, id: u32, pc: usize, slot: u32) -> Option<(i64, Edge)> {
 }
 
 #[cfg(test)]
+mod rows;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -185,6 +334,35 @@ mod tests {
             panic!()
         };
         Body::read(p, id as u32, recurse, f.pc + 2, id as u32).unwrap()
+    }
+
+    #[test]
+    fn signed_bounds_and_leaves_remain_constants() {
+        let b = compiled(
+            r#"my g n =
+    if n > -3: -7
+    else: g(n+2) + g(n+11)
+say: g (-6)"#,
+        );
+        assert_eq!(b.run(-6, Arithmetic::Greater, false, -3, 2), Some(-21));
+        assert_eq!(b.run(-6, Arithmetic::Greater, false, -3, 1), None);
+        assert_eq!(b.leaf, Some(-7));
+    }
+
+    #[test]
+    fn exact_constants_do_not_change_the_wider_and_floating_negations() {
+        let source = r#"say (-0.0)
+say (-2147483648)
+say (-9223372036854775808)
+say (-9223372036854775809)
+say (-(-23))"#;
+        let program = Prelude::standard()
+            .unwrap()
+            .compile_cps_program_at(source.into(), None)
+            .unwrap();
+        let expected = b"-0.0\n-2147483648\n-9223372036854775808\n-9223372036854775809\n23\n";
+        assert_eq!(program.run(128).unwrap(), expected);
+        assert_eq!(program.observe(128).unwrap().0, expected);
     }
 
     #[test]

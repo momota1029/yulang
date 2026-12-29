@@ -1,0 +1,2 @@
+use std::stats::*
+say: quantiles [1.5]: (0..<16384).map: \i -> if i == 5823: 0.0/0.0 else: 1.0*(builtin::int_mod i 17)

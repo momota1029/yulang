@@ -3,7 +3,7 @@
 use super::*;
 mod binary;
 mod choice;
-mod compact;
+pub(super) mod compact;
 mod grid;
 mod ordered;
 mod packed;

@@ -186,6 +186,21 @@ impl V {
         Self::List(0, Rc::new(Sequence::Flat(items, kind)))
     }
 
+    // Only Push and its numerical prefix use this slot as a builder.
+    // The empty value may be copied into arbitrarily many resumptions.
+    pub(in super::super) fn push_buffer(&mut self) -> Option<(&mut VecDeque<V>, &mut Elements)> {
+        if matches!(self, Self::Empty) {
+            *self = Self::list(VecDeque::new(), Elements::Plain);
+        }
+        let Self::List(0, owner) = self else {
+            return None;
+        };
+        let Sequence::Flat(items, kind) = Rc::make_mut(owner) else {
+            return None;
+        };
+        Some((items, kind))
+    }
+
     // Recover unique storage on a dead intermediate. A retained version
     // (e.g. on a second resumption) continues to point at the old deque.
     pub(in super::super) fn into_flat(self) -> Run<(VecDeque<V>, Elements)> {

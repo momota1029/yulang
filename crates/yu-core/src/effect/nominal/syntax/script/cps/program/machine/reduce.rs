@@ -57,6 +57,19 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         if f.arity != (if MAP { 1 } else { 2 }) {
             return Ok(());
         }
+        // A wrapper over a closed tail loop may itself be numeric.
+        if (!f.numeric
+            || (cfg!(all(feature = "jit", target_pointer_width = "64"))
+                && matches!(f.entry, Entry::Code)
+                && matches!(self.p.code[f.pc], Instr::Call { .. })))
+            && !TRACE
+            && (!MAP || self.regs[dst].len().ok() == Some(0))
+            && let Some(done) = self.recursive_items::<MAP>(id, up, sequence, value)
+        {
+            self.regs[dst] = done;
+            self.pc = exit;
+            return Ok(());
+        }
         if matches!(value, Word::Unit) {
             if (MAP || self.regs[dst].len()? == 0)
                 && let Some(result) = self.translate_range::<MAP>(id, up, sequence)
@@ -108,13 +121,10 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         // Use the original Push buffer. It belongs to this invocation,
         // and an ordinary Step may still capture it after a partial run.
         let mut output = if MAP {
-            let V::List(0, xs) = &mut self.regs[dst] else {
+            let Some(buffer) = self.regs[dst].push_buffer() else {
                 return Ok(());
             };
-            let value::Sequence::Flat(xs, has) = Rc::make_mut(xs) else {
-                return Ok(());
-            };
-            Some((xs, has))
+            Some(buffer)
         } else {
             None
         };

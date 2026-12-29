@@ -11,6 +11,8 @@ use cranelift_jit::JITModule;
 use cranelift_module::{FuncId, Linkage, Module};
 use native::emit;
 mod calls;
+mod range;
+pub(super) use range::reduce;
 mod stack;
 use stack::Stack;
 
@@ -143,6 +145,7 @@ fn generate(module: &mut JITModule, p: &Program, constants: &[V], site: &Target)
         params.clone(),
         Cursor { remaining, top },
         0,
+        None,
     )?;
     if tree.returns == 0 || (!site.nested && tree.edges == 0) {
         return None;
@@ -198,10 +201,12 @@ impl Tree<'_> {
         mut slots: Vec<Val>,
         mut cursor: Cursor,
         depth: usize,
+        exact: Option<Divisible>,
     ) -> Option<()> {
         if depth > 8 {
             return None;
         }
+        let mut pending = None;
         loop {
             self.budget = self.budget.checked_sub(1)?;
             let read = |f: &mut FunctionBuilder, src| match src {
@@ -238,7 +243,12 @@ impl Tree<'_> {
                     } else {
                         let result = match (a, b) {
                             (INT, INT) => emit::integer(f, self.fail, op, x, y)?,
-                            (REAL, REAL) => emit::float(f, op, x, y, true),
+                            // DiscreteExit.same. A private tail loop returns
+                            // through Join::leave (integer or bit) or discards
+                            // the whole attempt. No operation there can read
+                            // NaN payload bits. A standalone loop may return
+                            // real values or export its registers on failure.
+                            (REAL, REAL) => emit::float(f, op, x, y, self.join.is_none()),
                             _ => return None,
                         };
                         let kind = match op {
@@ -254,10 +264,46 @@ impl Tree<'_> {
                     let &[x, y] = args.slice(self.p) else {
                         return None;
                     };
-                    let (Val(INT, x), Val(INT, y)) = (read(f, x)?, read(f, y)?) else {
+                    let Val(INT, x) = read(f, x)? else {
                         return None;
                     };
-                    (dst, Val(INT, emit::divide(f, self.fail, kind, x, y)))
+                    let constant = match y {
+                        Src::Small(d) => Some(i64::from(d)),
+                        Src::Const(i) => match self.constants.get(i as usize)? {
+                            V::Small(d) => Some(*d),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    let value = if kind == real::IntegerDivision::Remainder
+                        && let Some(mask) =
+                            constant.and_then(|d| remainder_mask(d, dst, self.p.code.get(pc + 1)?))
+                    {
+                        // The comparison uses and overwrites this exact
+                        // slot. Only its immediate branch can learn the fact.
+                        if matches!(self.p.code.get(pc+2), Some(&Instr::Unless(Src::Local(i) | Src::Take(i), _)) if i == dst)
+                        {
+                            pending = Some((
+                                pc + 2,
+                                Divisible {
+                                    word: x,
+                                    width: mask.trailing_ones(),
+                                },
+                            ));
+                        }
+                        let m = f.ins().iconst(I64, mask);
+                        f.ins().band(x, m)
+                    } else if kind == real::IntegerDivision::Quotient
+                        && let Some(k) = constant.and_then(|d| exact?.shift(x, d))
+                    {
+                        f.ins().sshr_imm_u(x, k)
+                    } else {
+                        let Val(INT, y) = read(f, y)? else {
+                            return None;
+                        };
+                        emit::divide(f, self.fail, kind, x, y)
+                    };
+                    (dst, Val(INT, value))
                 }
                 Instr::Cast(dst, x, id) => {
                     let value = read(f, x)?;
@@ -299,7 +345,7 @@ impl Tree<'_> {
                     let empty = f.create_block();
                     f.ins().brif(link, nonempty, &[], empty, &[]);
                     f.switch_to_block(empty);
-                    self.path(f, pc + 1, slots.clone(), cursor, depth + 1)?;
+                    self.path(f, pc + 1, slots.clone(), cursor, depth + 1, exact)?;
                     f.switch_to_block(nonempty);
                     // MORE must exit before any address calculation.
                     let unread = f.ins().icmp_imm_s(IntCC::SignedLessThan, link, 0);
@@ -312,7 +358,7 @@ impl Tree<'_> {
                         Tag::List,
                         f.ins().load(I64, MemFlagsData::new(), end, -8),
                     ));
-                    return self.path(f, miss + 1, slots, cursor, depth + 1);
+                    return self.path(f, miss + 1, slots, cursor, depth + 1, exact);
                 }
                 Instr::Jump(to) if to > pc => {
                     pc = to;
@@ -326,9 +372,13 @@ impl Tree<'_> {
                     let no = f.create_block();
                     f.ins().brif(b, yes, &[], no, &[]);
                     f.switch_to_block(yes);
-                    self.path(f, pc + 1, slots.clone(), cursor, depth + 1)?;
+                    let success = pending
+                        .filter(|(at, _)| *at == pc)
+                        .map(|(_, fact)| fact)
+                        .or(exact);
+                    self.path(f, pc + 1, slots.clone(), cursor, depth + 1, success)?;
                     f.switch_to_block(no);
-                    return self.path(f, to, slots, cursor, depth + 1);
+                    return self.path(f, to, slots, cursor, depth + 1, exact);
                 }
                 Instr::Call {
                     dest,
@@ -385,5 +435,44 @@ impl Tree<'_> {
             slots.push(value);
             pc += 1;
         }
+    }
+}
+
+// RemainderTest.zero. Keep the signed remainder if anything can read
+// it beyond the comparison. A distinct jump to the comparison gets
+// its own lowering, with the values that reach it on that path.
+pub(super) fn remainder_mask(d: i64, dst: u32, next: &Instr) -> Option<i64> {
+    let divisor = d.unsigned_abs();
+    if divisor <= 1 || !divisor.is_power_of_two() {
+        return None;
+    }
+    match *next {
+        Instr::Binary(out, Arithmetic::Eq, Src::Local(x) | Src::Take(x), Src::Small(0))
+        | Instr::Binary(out, Arithmetic::Eq, Src::Small(0), Src::Local(x) | Src::Take(x))
+            if out == dst && x == dst =>
+        {
+            Some((divisor - 1) as i64)
+        }
+        _ => None,
+    }
+}
+
+// A fact about one immutable SSA value on the successful edge. The
+// source register can be reused, so never compare slot numbers here.
+#[derive(Clone, Copy)]
+struct Divisible {
+    word: Reg,
+    width: u32,
+}
+
+impl Divisible {
+    // DivisiblePath.quotient. For any smaller positive divisor that is
+    // also a power of two, both rounding modes still give the same word.
+    fn shift(self, x: Reg, d: i64) -> Option<i64> {
+        if self.word != x || d < 2 || !(d as u64).is_power_of_two() {
+            return None;
+        }
+        let k = d.trailing_zeros();
+        (k <= self.width).then_some(i64::from(k))
     }
 }

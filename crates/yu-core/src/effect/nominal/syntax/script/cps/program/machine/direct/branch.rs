@@ -4,10 +4,13 @@
 use super::*;
 
 mod native;
+mod traverse;
 
 impl<const TRACE: bool> Machine<'_, TRACE> {
+    // A result wider than Word completes the call here. Otherwise
+    // resume direct execution at the returned register base and PC.
     #[inline(never)]
-    pub(super) fn branch(&mut self, id: u32, arg: i64) -> Run<(usize, usize)> {
+    pub(super) fn branch(&mut self, id: u32, arg: i64) -> Run<Option<(usize, usize)>> {
         let code = &self.p.code;
         let entry = self.pc;
         let [
@@ -16,7 +19,7 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             ..,
         ] = code[entry..]
         else {
-            return Ok((0, entry));
+            return Ok(Some((0, entry)));
         };
         let callee = &self.p.functions[id as usize];
         if callee.pc != entry
@@ -26,14 +29,14 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
             || matches!(callee.entry, Entry::Primitive(_))
             || !matches!(cmp, Arithmetic::Less | Arithmetic::Greater | Arithmetic::Eq)
         {
-            return Ok((0, entry));
+            return Ok(Some((0, entry)));
         }
         // Reuse the entry decision only on ordinary self edges whose
         // root stays fixed, including across suspended sibling calls.
         let parent = self.calls.last().map(|r| r.root);
         let (cost, root) = callee.enter(self.p, id, parent, CallMode::default());
         if parent != Some(root) {
-            return Ok((0, entry));
+            return Ok(Some((0, entry)));
         }
 
         let test = |n| {
@@ -44,13 +47,18 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
         };
         let (condition, mut pc) = test(arg);
         let other = if condition { no } else { entry + 2 };
-        if let Some(body) = native::Body::read(self.p, id, pc, other, root)
-            && let Some(result) = body.run(arg, cmp, condition, bound, self.depth - self.used)
-        {
-            // Leave the original return to the machine. It owns any
-            // pending exits and the root frame's depth charge.
-            self.words.push(Word::Int(result));
-            return Ok((0, body.ret));
+        if let Some(body) = native::Body::read(self.p, id, pc, other, root) {
+            let remaining = self.depth - self.used;
+            if let Some(result) = body.run(arg, cmp, condition, bound, remaining) {
+                self.words.push(Word::Int(result));
+                return Ok(Some((0, body.ret)));
+            }
+            if let Some(result) = body.wide(arg, cmp, condition, bound, remaining) {
+                // Use the normal exit to discharge the root frame and
+                // unwind its pending boundaries exactly once.
+                self.returned(V::pack(Value::Num(result)))?;
+                return Ok(None);
+            }
         }
         let regs = &mut self.words;
         let mut base = 0;
@@ -123,6 +131,6 @@ impl<const TRACE: bool> Machine<'_, TRACE> {
                 }
             }
         }
-        Ok((base, pc))
+        Ok(Some((base, pc)))
     }
 }

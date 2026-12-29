@@ -158,6 +158,15 @@ impl Compiler<'_> {
             }
             Tree::Negate(_, t) => {
                 let x = self.group(t, site, d + 1)?;
+                // Negative literals can be direct operands too. Leave
+                // floats (including signed zero) and wider results on
+                // the usual multiplication path.
+                if let Src::Small(n) = x
+                    && let Some(negative) = n.checked_neg()
+                {
+                    self.top = dst;
+                    return Ok(Src::Small(negative));
+                }
                 Ok(self.produce(dst, Instr::Binary(dst, Arithmetic::Mul, Src::Small(-1), x)))
             }
             Tree::Declared {

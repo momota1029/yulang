@@ -11,6 +11,36 @@ fn non_label_sigils_start_case_and_catch_subjects() {
 }
 
 #[test]
+fn empty_literals_remain_empty_after_their_first_use() {
+    check(
+        r#"my start: list int = []
+my a = start + [1]
+my b = start + [2]
+say start
+say a
+say b
+say: start.map \i -> i + 1
+say: [..1..6].map \i -> i * i
+say: [..1..4].map \i -> if i == 3: [i] else: []"#,
+        "[]\n[1]\n[2]\n[]\n[1, 4, 9, 16, 25, 36]\n[[], [], [3], []]\n",
+    );
+}
+
+#[test]
+fn resuming_a_map_before_and_after_its_first_push_splits_the_output() {
+    check(
+        r#"act dice:
+    our side: () -> int
+my both(x:[dice] _) = catch x:
+    dice::side(), k -> both(k 3) + both(k 7)
+    v -> v
+my values = both: [1,2].map \i -> i + dice::side()
+say values"#,
+        "[4, 5, 4, 9, 8, 5, 8, 9]\n",
+    );
+}
+
+#[test]
 fn named_unit_is_scoped_across_a_labeled_restart() {
     let src = include_str!("../fixtures/labeled-unit-binding.yu");
     check(

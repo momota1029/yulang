@@ -1,0 +1,7 @@
+my next(n:int,a:int,b:int):int =
+    if n == 0: a
+    else: next(n-1,b,a+b)
+my f n = next(n,0,1)
+my xs = (0..<1040).map: \i -> std::int::mod(i*7+13,14)
+
+say: (5..<1033).fold 13: \s i -> s - f xs[i]
