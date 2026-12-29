@@ -26,8 +26,8 @@ LaTeX に対応していない描画処理だけを呼び出した場合はエ�
 
 ## 文書ごとに行分割と改ページを選ぶ
 
-`amsart` は初期値が `layout="tex"`、通常の `article` は `layout="yumark"`。
-どちらでも `layout` を変えずに `line_breaks` と `page_breaks` を個別に指定できる。
+`amsart` は初期値が `layout="tex"`、通常の `article` と `write_japanese` は `layout="yumark"`。
+いずれも `layout` を変えずに `line_breaks` と `page_breaks` を個別に指定できる。
 両方とも `"auto"` で文書の `layout` に従う。個別指定の値は `"tex"` と `"yumark"`。
 次の例では AMS の書式を使い、英文の行分割を TeX 式、改ページを Yumark 式にする。
 
@@ -249,6 +249,39 @@ TeX への書き出しでは組版の設定を維持する。
 LaTeX 出力では `\linespread`、`\parindent`、`\brokenpenalty`、`\raggedbottom`、
 `\emergencystretch` などで表現する。行とページの探索方法は Yumark 側の設定で、
 書き出したファイルでは TeX エンジンが改行と改ページを決める。
+
+## 和文の版面と欧文の書体を別々に指定する
+
+`write_japanese` は A4 横書き一段組を使う。`em` は全角1字の幅、`leading` は行送りで、
+単位はどちらも bp。`chars` と `indent` は全角の字数、`lines` は基準行数。
+次の例では版面が 385 × 638 bp、字下げが 22 bp になる。
+
+```text
+use std::mark::format::*
+use std::mark::article::*
+use std::mark::jlreq::*
+
+write_japanese(
+    running="日英の組版",
+    em=11, chars=35, lines=34, leading=19, indent=2,
+    lmodern=true, english=true, line_breaks="tex",
+    manuscript::get()
+)
+...
+
+\title: 日英の組版
+
+# はじめに
+ここから書き始める。
+
+An increasing sequence of functions converges under these hypotheses.
+```
+
+`lmodern` は欧文の書体、`english` は英語の辞書を使う分綴の有無を決める。
+省略時はいずれも `false`。この例では和文の書体と見出しはそのままに、
+欧文を Latin Modern で組み、改行判定に TeX 式、改ページに Yumark 式を使う。
+再出力する LaTeX は XeLaTeX 用の `article` で、版面と段落設定を引き継ぐ。
+手元だけの書体や分綴の切り替えで、共著者用の LaTeX は変わらない。
 
 ## 和文中の英単語を分ける
 
