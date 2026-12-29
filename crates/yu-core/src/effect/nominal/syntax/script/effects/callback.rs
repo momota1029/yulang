@@ -1228,12 +1228,57 @@ impl Driver<'_> {
         if self.effects.families.contains(&root) {
             return None; // recursive thunk calls have a unit argument
         }
-        self.effects
-            .closures
-            .get(&root)?
+        let arms = self.effects.closures.get(&root)?;
+        let early = arms
             .iter()
-            .any(|v| v.body.target_slot().is_some() || v.body.needs_syntax(c_style))
-            .then_some(slot)
+            .any(|v| v.body.target_slot().is_some() || v.body.needs_syntax(c_style));
+        if early && self.effects.returns.linked(root) && self.strict_targets(root, c_style) {
+            return None;
+        }
+        early.then_some(slot)
+    }
+
+    // A step may return its input through a protected callback. The
+    // nested slot in that tag is relative to its packet. Walk the saved
+    // layouts once before deciding whether we have to preserve syntax.
+    // A recursive link with only strict leaves can use call_returned.
+    fn strict_targets(&self, root: usize, c_style: bool) -> bool {
+        use crate::recursive::branch::handlers::{Closing, Source};
+        let mut seen = std::collections::HashSet::new();
+        let mut todo = vec![root];
+        let mut leaf = false;
+        while let Some(i) = todo.pop() {
+            if !seen.insert(i) {
+                continue;
+            }
+            let Some(arms) = self.effects.closures.get(&i) else {
+                return false;
+            };
+            if arms.is_empty() || self.effects.returns.contains(i) {
+                return false;
+            }
+            for arm in arms.iter() {
+                if let Some(offset) = arm.body.target_slot() {
+                    let Some(Step::Handler(op)) = self.steps.get(arm.tag) else {
+                        return false;
+                    };
+                    let Control::Closing(Closing::Pack { layout, .. } | Closing::Recipe { layout }) =
+                        op.as_ref()
+                    else {
+                        return false;
+                    };
+                    let Some(Source::Cell(from)) = layout.get(offset) else {
+                        return false;
+                    };
+                    todo.push(self.effects.origin(*from));
+                } else if arm.body.needs_syntax(c_style) {
+                    return false;
+                } else {
+                    leaf = true;
+                }
+            }
+        }
+        leaf
     }
 
     // The payload is unpacked only after the VM knows its producing

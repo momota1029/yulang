@@ -568,7 +568,7 @@ impl Driver<'_> {
             self.write_joined(&slots, value.clone(), site)?;
             slots
         } else if value.callable() {
-            self.cell_snapshot(value, site)?
+            self.declare_function_cell(value, site)?
         } else {
             self.snapshot_for_update(value, site)?
         };

@@ -335,7 +335,7 @@ impl Driver<'_> {
         let Port::Closure(from) = self.port(value, site)? else {
             return Err(mismatch(site));
         };
-        if !self.effects.accepts_callback(to, from) {
+        if !self.function_loop(to, Some(from), site)? && !self.effects.accepts_callback(to, from) {
             // Widen only in straight-line code. A jump back to a dispatch
             // already emitted for the old alternatives would miss the new tag.
             if !self.effects.tails.is_empty()
@@ -359,6 +359,7 @@ impl Driver<'_> {
         let Port::Closure(from) = self.port(value.clone(), site)? else {
             return Err(unsupported(site));
         };
+        self.function_loop(from, None, site)?;
         let to = self.copy_closure(from, site)?;
         self.steps.push(Step::Set { to, from });
         Ok(Data::Closure(to))

@@ -6,6 +6,8 @@ use super::*;
 use crate::recursive::branch::handlers::Closing;
 use std::collections::BTreeMap;
 
+mod loops;
+
 #[derive(Default)]
 pub(super) struct Tables {
     // The initial join has a fresh slot, distinct from the raw result
@@ -15,6 +17,8 @@ pub(super) struct Tables {
     linked: HashMap<usize, usize>,
     recursive: HashMap<usize, rows::ReturnedSignature>,
     expanding: Vec<(usize, Node)>,
+    cells: HashMap<usize, loops::Cell>,
+    loops: BTreeMap<usize, Vec<usize>>,
 }
 
 #[derive(Default)]
@@ -76,7 +80,7 @@ impl Tables {
     pub fn signature(&self, root: usize, arity: usize) -> Option<rows::ReturnedSignature> {
         self.recursive
             .get(&root)
-            .filter(|sig| sig.inputs == arity)
+            .filter(|sig| sig.inputs >= arity)
             .cloned()
     }
 

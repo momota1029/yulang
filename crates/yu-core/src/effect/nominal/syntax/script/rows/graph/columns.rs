@@ -930,23 +930,35 @@ impl ReturnedSignature {
         site: &Node,
     ) -> Check<Option<Data>> {
         let mut budget = TREE_LIMIT;
-        let shape = projected_value(d, &self.result, 0, &mut budget, &|ids, bound| {
-            if bound != Bound::NEVER {
-                return scalar_row(bound);
+        let shape = match &self.result {
+            ReturnedResult::Unprojected => return Ok(None),
+            ReturnedResult::Unary(plan) => {
+                let [arg] = args else { return Ok(None) };
+                let item = row_shape(d, arg, site);
+                let mut open = false;
+                let shape = plan.resolve(item.as_ref(), &|_| None, &|_| None, &mut open);
+                (!open).then_some(shape)
             }
-            let offset = self.parameters.len().checked_sub(args.len())?;
-            let mut values = self.parameters[offset..]
-                .iter()
-                .zip(args)
-                .filter_map(|(id, v)| id.filter(|i| ids.contains(i)).map(|_| v));
-            let Some(value) = values.next() else {
-                return Some(RowShape::Leaf);
-            };
-            let row = row_shape(d, value, site)?;
-            values
-                .all(|v| row_shape(d, v, site).as_ref() == Some(&row))
-                .then_some(row)
-        });
+            ReturnedResult::Inferred(result) => {
+                projected_value(d, result, 0, &mut budget, &|ids, bound| {
+                    if bound != Bound::NEVER {
+                        return scalar_row(bound);
+                    }
+                    let offset = self.parameters.len().checked_sub(args.len())?;
+                    let mut values = self.parameters[offset..]
+                        .iter()
+                        .zip(args)
+                        .filter_map(|(id, v)| id.filter(|i| ids.contains(i)).map(|_| v));
+                    let Some(value) = values.next() else {
+                        return Some(RowShape::Leaf);
+                    };
+                    let row = row_shape(d, value, site)?;
+                    values
+                        .all(|v| row_shape(d, v, site).as_ref() == Some(&row))
+                        .then_some(row)
+                })
+            }
+        };
         #[cfg(test)]
         returned::observe(d, self, args, site, shape.as_ref());
         match shape {

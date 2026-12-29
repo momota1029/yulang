@@ -275,6 +275,19 @@ impl Driver<'_> {
         {
             return Ok(seed);
         }
+        if matches!(
+            seed,
+            Data::Function(_)
+                | Data::Lambda(..)
+                | Data::Partial(_)
+                | Data::Callback(_)
+                | Data::Restricted(..)
+                | Data::Closure(_)
+        ) {
+            return self.fold_function(source, seed, site, |d, state, item| {
+                d.fold_step(env, &arg, state, item, site)
+            });
+        }
         if let Some(top) = self.fold_position(&source, &seed, &arg, site) {
             return self.fold_boxed_list(source, &seed, top, 0, site, |d, state, item| {
                 d.fold_step(env, &arg, state, item, site)

@@ -2098,6 +2098,7 @@ import Yulang.ComparisonInputs
 import Yulang.PacketLayouts
 import Yulang.RecursiveColumns
 import Yulang.EmptyColumns
+import Yulang.VacantColumns
 import Yulang.FieldInputs
 import Yulang.RecursivePackets
 import Yulang.DisjointInputs
@@ -2110,6 +2111,7 @@ import Yulang.ReturnedArguments
 import Yulang.ReturnedLayouts
 import Yulang.ReturnedViews
 import Yulang.ClosureFolds
+import Yulang.ClosureCopies
 import Yulang.EqualityInputs
 import Yulang.SequenceUpdates
 import Yulang.SequenceSources

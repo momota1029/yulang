@@ -711,6 +711,7 @@ impl Driver<'_> {
         let next = self.store(Base::Int, increment(index));
         self.write(&counter, next, site)?;
         self.steps.push(Step::Jump(head));
+        self.close_function_loops(label, site)?;
         self.close(label, Data::unit(), site)
     }
 }
