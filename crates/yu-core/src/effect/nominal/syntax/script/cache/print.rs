@@ -6,7 +6,7 @@ use super::{Buffer, Lock, Manifest, Request, saved};
 use crate::effect::nominal::syntax::SourceFile;
 use std::{cell::OnceCell, collections::BTreeSet, io::Write, sync::Arc};
 
-const VERSION: &[u8] = concat!("YUPRINT2", env!("YULANG_IMAGE_BUILD")).as_bytes();
+const VERSION: &[u8] = concat!("YUPRINT3", env!("YULANG_IMAGE_BUILD")).as_bytes();
 
 #[derive(Default)]
 pub(in super::super) struct Capture(OnceCell<Buffer>);
