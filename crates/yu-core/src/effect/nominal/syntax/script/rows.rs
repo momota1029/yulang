@@ -1510,7 +1510,13 @@ impl Instance<'_> {
                             .any(|p| matches!(p, Ty::Output(vars, _) if vars.contains(i)))
                         && parts
                             .iter()
-                            .any(|p| matches!(p, Ty::Product(fields, _) if !product::tuple(fields)))
+                            .any(|p| matches!(p, Ty::Product(..) | Ty::Enum(..)))
+                        // A whole supplier joined with the input may also
+                        // supply a field. Keep those edges separate so
+                        // alignment cannot equate that field to its parent.
+                        && parts
+                            .iter()
+                            .all(|p| !matches!(p, Ty::Output(vars, _) if vars.len() > 1))
                     {
                         let id = g.literal_center();
                         for part in parts {

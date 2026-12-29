@@ -572,6 +572,7 @@ pub(super) struct Boundary {
     counts: std::cell::OnceCell<families::count::Projection>,
     records: HashSet<Id>,
     indexed: PortSet,
+    appended: PortSet,
     origins: HashMap<Id, Vec<Id>>,
     spread_scans: spreads::Scans,
     alternatives: HashMap<Id, Vec<Id>>,
@@ -1026,7 +1027,27 @@ impl Boundary {
                 let supplied = g.ports[item].item_origin == ItemOrigin::Construction
                     && g.products.get(&item).is_some_and(|f| !product::tuple(f))
                     && !g.required.contains_key(&item);
-                self.scan(g, item, pos || fixed || supplied, left, depth + 1)?;
+                let appended = !pos
+                    && !fixed
+                    && g.ports[item].item_origin == ItemOrigin::Construction
+                    && ((g.option_payload(item).is_some() && !g.enum_sites.contains_key(&item))
+                        || (g
+                            .products
+                            .get(&item)
+                            .is_some_and(|fields| product::tuple(fields))
+                            && !g.provided.contains(&item)
+                            && !g.declared_record_presence.contains_key(&item)
+                            && g.known_record_sources(item)));
+                if appended {
+                    self.appended.insert(item);
+                }
+                self.scan(
+                    g,
+                    item,
+                    pos || fixed || supplied || appended,
+                    left,
+                    depth + 1,
+                )?;
                 // Reading a field on a second argument supplies no row
                 // constructor. Keep the unresolved receiver until a caller
                 // can distinguish a nominal projection from a record.
@@ -1431,12 +1452,16 @@ impl Boundary {
             // A declared record, on the other hand, fixes the complete
             // invariant row including its presence and width.
             let input_product = !pos
+                && !self.appended.contains(&center)
                 && g.required.contains_key(&center)
                 && (!g.provided.contains(&center)
                     || g.declared_record_presence.contains_key(&center));
             // An inner list still has the polarity of the outer reader.
             let nested_input = !pos && g.lists.contains_key(&center);
             let mut item = self.read(g, center, !(input_variant || input_product || nested_input));
+            if self.appended.contains(&center) {
+                item = Ty::join(vec![Ty::Output(vec![center], Bound::NEVER), item]);
+            }
             if g.ports[center].item_origin == ItemOrigin::Construction
                 && let Ty::Product(_, layout) = &mut item
                 && !g.required.contains_key(&layout.id)

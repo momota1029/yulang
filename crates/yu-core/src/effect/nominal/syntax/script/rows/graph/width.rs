@@ -3,10 +3,28 @@
 //! towards users and rules out a projection on any path from there.
 use super::*;
 
+#[cfg(test)]
+pub(super) mod disjoint;
+mod options;
 mod required;
 mod spreads;
 
 pub(super) use required::Required;
+
+pub(super) enum Demands {
+    Conflict,
+    Unknown,
+    Fixed {
+        after: Vec<Vec<Id>>,
+        fields: PortSet,
+    },
+}
+
+impl Demands {
+    pub(super) fn conflict(&self) -> bool {
+        matches!(self, Self::Conflict)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Width {
@@ -923,7 +941,7 @@ impl Graph {
         for (s, t) in edges {
             after[s].push(t);
         }
-        self.propagate_structured_demands(&mut after);
+        self.propagate_structured_demands(&mut after, false);
         after
     }
 
@@ -931,7 +949,7 @@ impl Graph {
     // equations fail before align_products can visit their children.
     // Each new structured origin meets every outgoing edge, and a newly
     // decomposed edge meets every origin already known at its source.
-    fn propagate_structured_demands(&self, after: &mut [Vec<Id>]) {
+    fn propagate_structured_demands(&self, after: &mut [Vec<Id>], invariant: bool) {
         let mut origins = vec![Vec::new(); after.len()];
         let mut work = Vec::new();
         for (i, p) in self.ports.iter().enumerate() {
@@ -957,7 +975,14 @@ impl Graph {
                 reads.entry(*source).or_default().push(*item);
             }
         }
-        let has_list_demand = !reads.is_empty()
+        let joins = if invariant {
+            self.list_joins().collect::<PortSet>()
+        } else {
+            PortSet::default()
+        };
+        let mut first = PortMap::default();
+        let has_list_demand = !joins.is_empty()
+            || !reads.is_empty()
             || !self.sequence_consumers.is_empty()
             || self.list_sites.values().any(|&provided| !provided);
         if has_list_demand {
@@ -997,6 +1022,13 @@ impl Graph {
             // two branches of an unrelated union may differ in owner.
             if has_list_demand && self.list_sites.get(&origin) == Some(&true) {
                 let source = self.lists[&origin];
+                if joins.contains(&i) && !self.ports[source].top {
+                    let item = *first.entry(i).or_insert(source);
+                    if item != source {
+                        connect(source, item);
+                        connect(item, source);
+                    }
+                }
                 if let Some(items) = reads.get(&i) {
                     for &item in items {
                         connect(source, item);
@@ -1006,9 +1038,14 @@ impl Graph {
                     && let Some(&target) = self.lists.get(&i)
                 {
                     connect(source, target);
-                    // Only a write supplies an element in the reverse
-                    // direction (§4b.1).
-                    if self.indexed_inputs.contains_key(&i) {
+                    if self.indexed_inputs.contains_key(&i)
+                        || (invariant
+                            && self.ports[source].item_origin == ItemOrigin::Declaration
+                            && !self.ports[source].top
+                            && self.constructor_center(target)
+                            && !self.sequence_consumers.contains(&i)
+                            && !self.ports[i].explicit_item_reads_only)
+                    {
                         connect(target, source);
                     }
                 }
@@ -1058,19 +1095,113 @@ impl Graph {
     // A mixed skeleton may just be a union beyond this projection.
     // Diagnose only a concrete producer flowing into an incompatible
     // demand. Direction matters, including inside arrow arguments.
-    pub(super) fn product_conflict(
-        &self,
-        edges: impl IntoIterator<Item = (Id, Id)>,
-    ) -> Option<ProductError> {
+    pub(super) fn product_demands(&mut self, incoming: Option<Incoming>) -> Demands {
+        self.product_error = None;
         // A call alone demands an arrow, even in a graph containing only scalars.
         if self.products.is_empty()
             && self.list_sites.is_empty()
             && self.enum_sites.is_empty()
             && !self.ports.iter().any(|p| p.needs_arrow)
         {
-            return None;
+            return Demands::Unknown;
         }
-        let after = self.directed_demands(edges);
+        let mut after = match incoming {
+            Some(inputs) => self.directed_demands(inputs.edges()),
+            None => self.directed_demands(self.pending.iter().copied()),
+        };
+        let mut fields = PortSet::default();
+        self.product_error = self.incompatible_heads(&after, &fields);
+        if self.product_error.is_some() {
+            return Demands::Conflict;
+        }
+
+        // §6.5. Alignment can stop before decomposing a list append.
+        // Keep its interval conflict distinct from the direct product
+        // use above, which has its own diagnostic and source location.
+        if self.lists.len() < 2
+            || !self.lists.values().any(|&i| {
+                !self.ports[i].top && self.ports[i].item_origin == ItemOrigin::Declaration
+            })
+        {
+            return Demands::Unknown;
+        }
+        self.propagate_structured_demands(&mut after, true);
+        // A declared field containing a sequence can reopen with a
+        // positive list site. Its written head is still required.
+        for (&id, keys) in &self.required {
+            for key in keys.iter() {
+                if let Some(&field) = self.products.get(&id).and_then(|row| row.get(key))
+                    && self.list_sites.contains_key(&field)
+                {
+                    fields.insert(field);
+                }
+            }
+        }
+        if self.incompatible_heads(&after, &fields).is_some() {
+            Demands::Conflict
+        } else {
+            Demands::Fixed { after, fields }
+        }
+    }
+
+    // DisjointInputs.residual_iff. A remaining argument can have
+    // disjoint demands after partial application. Its empty lower
+    // bound imposes no shape. Preserve every incoming edge to it.
+    pub(super) fn narrow_disjoint_inputs(&mut self, demands: Demands) -> Option<()> {
+        let Demands::Fixed { after, fields } = demands else {
+            return None;
+        };
+        const SCALAR: u8 = 1;
+        const STRUCTURED: u8 = 2;
+        let mut before = vec![vec![]; self.ports.len()];
+        for (i, next) in after.into_iter().enumerate() {
+            for j in next {
+                before[j].push(i);
+            }
+        }
+        let mut reached = vec![0u8; self.ports.len()];
+        let mut work = Vec::new();
+        for (i, p) in self.ports.iter().enumerate() {
+            if p.upper.is_some_and(|bound| !bound.range) {
+                work.push((i, SCALAR));
+            }
+            if self.required.contains_key(&i)
+                || fields.contains(&i)
+                || self.list_sites.get(&i) == Some(&false)
+                || self.enum_sites.get(&i) == Some(&false)
+            {
+                work.push((i, STRUCTURED));
+            }
+        }
+        let candidate = |i: Id| {
+            let p = &self.ports[i];
+            self.leaf(i) && !p.top && !p.annotated && p.lower == Bound::NEVER
+        };
+        #[cfg(test)]
+        let report = disjoint::Inputs::capture(self, &before, &work, SCALAR, STRUCTURED, candidate);
+        while let Some((i, bits)) = work.pop() {
+            if reached[i] & bits == 0 {
+                reached[i] |= bits;
+                work.extend(before[i].iter().map(|&j| (j, bits)));
+            }
+        }
+        let cut: PortSet = self
+            .pending
+            .iter()
+            .filter_map(|&(i, _)| (reached[i] == SCALAR | STRUCTURED && candidate(i)).then_some(i))
+            .collect();
+        #[cfg(test)]
+        if let Some(inputs) = report {
+            inputs.record(&cut);
+        }
+        for &i in &cut {
+            self.require(i, Bound::NEVER);
+        }
+        self.pending.retain(|(i, _)| !cut.contains(i));
+        (!cut.is_empty()).then_some(())
+    }
+
+    fn incompatible_heads(&self, after: &[Vec<Id>], fields: &PortSet) -> Option<ProductError> {
         #[derive(Clone, Copy, Eq, PartialEq, Hash)]
         enum Shape {
             Scalar,
@@ -1128,6 +1259,9 @@ impl Graph {
                 continue;
             }
             let p = &self.ports[i];
+            if actual != Shape::List && fields.contains(&i) {
+                return Some(ProductError::Type);
+            }
             if p.needs_arrow
                 || (self.enum_sites.get(&i) == Some(&false)
                     && actual != Shape::Enum(self.variants[&i].0.owner))

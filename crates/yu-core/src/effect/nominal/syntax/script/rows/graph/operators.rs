@@ -205,38 +205,35 @@ impl Graph {
                 return Some(OperatorShapes::Rebuild);
             }
         }
-        let mut shapes = shape::Classes::new(
-            self.ports.iter().map(|p| p.arrow),
-            &self.products,
-            &self.lists,
-            &self.variants,
-        );
+        // The probe and the final stream must respect the same
+        // declared any boundaries, including nested option payloads.
+        let mut shapes = self.initial_shapes();
         let edges = self
             .pending
             .iter()
             .copied()
             .filter(|(_, t)| carriers[*t].is_none());
         if shapes.close_stream(edges.clone(), &self.spreads).is_none() {
-            // A failed probe can already witness a fixed record
-            // requirement, even with no sequence and no choice of
-            // primitive yet. Restore any boundaries before diagnosing.
-            if self.has_top {
-                shapes = self.initial_shapes();
-                if shapes.close_stream(edges, &self.spreads).is_some() {
-                    return None;
-                }
-            }
+            // A directed witness between the remaining ports is already
+            // definitive, even if the primitive has not been selected.
             shapes.compress();
             if self.sequence_join_conflict(&shapes) {
                 return Some(OperatorShapes::Conflict);
             }
             // An append may be the only path from a supplied element
             // to an invalid field read. Follow the full pending stream.
-            self.product_error = self.product_conflict(self.pending.iter().copied());
-            return self
-                .product_error
-                .as_ref()
-                .map(|_| OperatorShapes::Conflict);
+            let demands = self.product_demands(None);
+            if demands.conflict() {
+                return Some(OperatorShapes::Conflict);
+            }
+            self.narrow_disjoint_inputs(demands)?;
+            shapes = self.initial_shapes();
+            let edges = self
+                .pending
+                .iter()
+                .copied()
+                .filter(|(_, t)| carriers[*t].is_none());
+            shapes.close_stream(edges, &self.spreads)?;
         }
         let initial = self.pending.len();
         if self.operators.iter().any(|d| d.2 == Arithmetic::Eq) {
@@ -259,8 +256,8 @@ impl Graph {
             }
             true
         });
-        // The probe omits fixed any fields. Spreads can relay child
-        // equations, and Eq may reconnect bounds or change the filter.
+        // Fixed any fields and spreads can relay child equations,
+        // and Eq may reconnect bounds or change the filter.
         // In those cases close the final stream in its original order.
         if self.has_top
             || !self.spreads.is_empty()
