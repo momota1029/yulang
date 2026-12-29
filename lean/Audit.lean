@@ -196,6 +196,13 @@ import Lean
 #print axioms Yulang.PacketLayouts.present_pair
 #print axioms Yulang.PacketLayouts.absent_pair
 #print axioms Yulang.PacketLayouts.Replay.check_iff
+#print axioms Yulang.RecursiveColumns.append_pack
+#print axioms Yulang.RecursiveColumns.lengths_injective
+#print axioms Yulang.RecursiveColumns.fields_injective
+#print axioms Yulang.RecursiveColumns.pack_injective
+#print axioms Yulang.RecursiveColumns.run_eq
+#print axioms Yulang.RecursiveColumns.exact_iff
+#print axioms Yulang.RecursiveColumns.inorder
 #print axioms Yulang.SequenceUpdates.initial
 #print axioms Yulang.SequenceUpdates.visible_iff
 #print axioms Yulang.SequenceUpdates.selected_iff

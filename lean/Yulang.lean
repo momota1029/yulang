@@ -2096,6 +2096,7 @@ import Yulang.SequencePartial
 import Yulang.SequenceHole
 import Yulang.ComparisonInputs
 import Yulang.PacketLayouts
+import Yulang.RecursiveColumns
 import Yulang.SequenceUpdates
 import Yulang.SequenceSources
 import Yulang.BranchInputs
