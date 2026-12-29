@@ -87,7 +87,7 @@ impl Edition {
                     &self.pages.glyphs[glyphs.clone()],
                     &self.pages.source[text.clone()],
                 ),
-                Draw::Object(id, x, y, size, _) => {
+                Draw::Object(id, x, y, size, _, expansion) => {
                     let scale = size / 1000.;
                     self.scene
                         .visit_placed(*id, [*x, *y], scale, |x, y, mark, _| match mark {
@@ -102,7 +102,7 @@ impl Edition {
                                     x,
                                     y,
                                     em,
-                                    em * g.advance,
+                                    em * g.advance * (1. + f32::from(*expansion) / 1000.),
                                     g.symbol.encode_utf8(&mut [0; 4]),
                                 );
                             }

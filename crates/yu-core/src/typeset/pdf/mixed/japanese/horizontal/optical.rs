@@ -6,7 +6,7 @@ use super::super::super::{book::Microtype, latin};
 use super::{Boundary, Content, Glyphs, Metric, Paragraph, SpaceBox};
 
 // The standard non-selective pdfTeX setting for Latin Modern. Each step
-// is one thousandth. Monospaced text and inline boxes keep their widths.
+// is one thousandth. Monospaced text and unmarked boxes keep their widths.
 const LIMIT: f64 = 20.;
 
 #[derive(Default)]
@@ -40,7 +40,24 @@ impl Optics {
             let text = &p.text[item.text_range.clone()];
             let run = &p.runs[owners[k]];
             let mut entry = Glyph::default();
-            if run.content == Content::Text
+            if let Content::Object(obj) = run.content
+                && let Some(ink) = p.inline_ink.get(obj.id, run.size)
+            {
+                if mode.protrusion {
+                    let [left, right] = ink.margins(obj.width, em(k) * f64::from(unit));
+                    let scale = em(k) / 10_000.;
+                    if k > 0 || !indented {
+                        entry.left = f64::from(left) * scale
+                    }
+                    entry.right = f64::from(right) * scale;
+                }
+                if mode.expansion {
+                    // Internal glue was measured separately. Only the roman
+                    // characters of the nucleus participate in font expansion.
+                    entry.width = f64::from(ink.width) * em(k) / 1000.;
+                    sum += entry.width;
+                }
+            } else if run.content == Content::Text
                 && let Some(face) = latin::metric_face(p, run.face)
                 && !matches!(text, " " | "\u{a0}" | "\n" | "\t")
             {

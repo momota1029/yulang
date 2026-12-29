@@ -35,7 +35,7 @@ enum Draw {
     Path(Point, Box<mixed::DiagramPath>),
     Text(Point, Range<usize>, usize, Range<usize>, f32, Ink, i8),
     Rule(f32, f32, f32, f32, Ink),
-    Object(usize, f32, f32, f32, Ink),
+    Object(usize, f32, f32, f32, Ink, i8),
     Link(Rect, usize, Point),
     Web(Rect, Box<str>),
 }
@@ -113,7 +113,10 @@ impl Pages {
                                 expansion,
                             ),
                         Draw::Rule(x, y, w, h, ink) => page.rule(x, y, w, h, ink)?,
-                        Draw::Object(id, x, y, size, ink) => page.object(id, x, y, size, ink),
+                        Draw::Object(id, x, y, size, ink, 0) => page.object(id, x, y, size, ink),
+                        Draw::Object(id, x, y, size, ink, amount) => {
+                            page.expanded_object(id, x, y, size, ink, amount)
+                        }
                         Draw::Link(rect, to, point) => page.link(rect, to, point),
                         Draw::Web(rect, ref uri) => page.web_link(rect, uri),
                     }
@@ -173,7 +176,11 @@ impl Page for Pages {
         Ok(())
     }
     fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: Ink) {
-        self.commands.push(Draw::Object(id, x, y, size, ink));
+        self.expanded_object(id, x, y, size, ink, 0);
+    }
+    fn expanded_object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: Ink, expansion: i8) {
+        self.commands
+            .push(Draw::Object(id, x, y, size, ink, expansion));
     }
     fn web_link(&mut self, rect: Rect, uri: &str) {
         self.commands.push(Draw::Web(rect, uri.into()));

@@ -60,7 +60,7 @@ pub use super::words::Hyphenation;
 use book::{Book, Heading, Titles};
 pub use cache::LineCache;
 mod equations;
-pub use equations::MathBreak;
+pub use equations::{MathBreak, MathFragment};
 mod glue;
 mod grid;
 mod label;
@@ -293,6 +293,7 @@ pub struct Paragraph {
     pub display_math: bool,
     pub composition: japanese::BlockStyle,
     inline_cuts: Vec<japanese::InlineSpace>,
+    inline_ink: equations::InlineInk,
     /// A display tag, right-aligned unless the class selects the left margin.
     pub end_label: Option<String>,
     left_label: bool,
@@ -2001,7 +2002,13 @@ pub fn layout_book_deferred<T: BookTarget>(
                         // final drawing, including wrapped parts and turns.
                         let mut draw =
                             |id, left: f32, baseline: f32, size: f32| -> Result<(), Error> {
-                                canvas.object(id, left, baseline, size, color);
+                                if row.expansion != 0
+                                    && let Some(ink) = p.inline_ink.get(id, run.size)
+                                {
+                                    ink.paint(canvas, left, baseline, size, color, row.expansion);
+                                } else {
+                                    canvas.object(id, left, baseline, size, color);
+                                }
                                 if let Some(provider) = &deferred {
                                     for link in provider.labels.object_links(id) {
                                         let scale = size / 1000.;

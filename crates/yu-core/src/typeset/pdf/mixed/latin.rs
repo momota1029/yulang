@@ -204,11 +204,33 @@ pub(super) fn protrusion(face: usize, text: &str, em_bp: f64) -> [i16; 3] {
     [left, right, margins[column(b'-')][1]]
 }
 
+pub(super) fn math_margins(c: char, em_bp: f64) -> [i16; 2] {
+    let pt = em_bp * 72.27 / 72.;
+    let index = if (pt - 10.95).abs() < 0.002 {
+        6
+    } else if pt >= 11.5 {
+        7
+    } else {
+        [5.5, 6.5, 7.5, 8.5, 9.5].partition_point(|&limit| pt >= limit)
+    };
+    if !c.is_ascii_graphic() {
+        return "ΓΔΘΛΞΠΣΥΦΨΩ"
+            .chars()
+            .position(|letter| letter == c)
+            .map_or([0; 2], |slot| protrusion::GREEK[index][slot]);
+    }
+    let face = [SMALL_ROMAN, SMALL_ROMAN + 1, 6, 4, 13, 2, 31, 12][index];
+    protrusion::MARGINS[face - 2][column(c as u8)]
+}
+
 #[test]
 fn protrusion_uses_the_requested_size_of_a_shared_design() {
     let pt = 72. / 72.27;
     assert_eq!(protrusion(2, "A", 10. * pt)[1], 380);
     assert_eq!(protrusion(2, "A", 10.95 * pt)[1], 370);
+    assert_eq!(math_margins('1', 10. * pt), [500, 1000]);
+    assert_eq!(math_margins('Γ', 10. * pt), [0, 940]);
+    assert_eq!(math_margins('𝐴', 10. * pt), [0, 0]);
 }
 
 /// The folio and running title are shaped as labels, outside a paragraph.

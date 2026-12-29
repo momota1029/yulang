@@ -8,6 +8,7 @@ pub(super) mod language;
 pub(super) mod line_gap;
 pub(super) mod list;
 mod math_links;
+mod optical;
 mod paper;
 pub(super) mod references;
 pub(super) mod rule;
@@ -270,14 +271,16 @@ impl Scene {
         texts: &Texts,
         bodies: &[impl AsRef<[u8]>],
     ) -> Result<(Self, Vec<Paragraph>, references::Index<'a>), String> {
-        Self::flow_with_objects(
+        let (scene, mut paragraphs, labels) = Self::flow_with_objects(
             commands,
             &(tables, Some(texts)),
             limit,
             mapping,
             bodies,
             |_| {},
-        )
+        )?;
+        scene.inline_expansion(&mut paragraphs, tables, &labels.math);
+        Ok((scene, paragraphs, labels))
     }
 
     // HTML collects the intact boxes before paragraph wrapping. Keep the

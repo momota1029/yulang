@@ -67,6 +67,24 @@ pub struct Table {
 }
 
 impl Table {
+    /// OT1 operators use the roman text font. Variables, symbols and
+    /// extensible delimiters do not participate in pdfTeX font expansion.
+    pub(super) fn roman_advance(&self, slot: usize, bp: f32, modern: bool) -> Option<(char, u32)> {
+        let c = self.glyphs.get(slot)?.symbol;
+        if !tex_metrics::ROMAN.contains(c) {
+            return None;
+        }
+        let pt = bp * (72.27 / 72.);
+        let design = [5.5, 6.5, 7.5, 8.5, 9.5, 11.5].partition_point(|&limit| pt >= limit);
+        let face = if modern {
+            tex_metrics::lmodern(c)
+        } else {
+            None
+        };
+        let width = face.or_else(|| tex_metrics::dimensions(c))?[design][0];
+        Some((c, u32::try_from(width).ok()?))
+    }
+
     pub fn values(&self) -> impl Iterator<Item = i32> + '_ {
         let fields = if self.extra.is_empty() { 3 } else { 4 };
         self.constants

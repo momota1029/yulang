@@ -2,6 +2,9 @@
 // Advance, height, depth and italic correction in thousandths of an em.
 // At 5, 6, 7, 8, 9, 10 and 12 pt, following the LaTeX font definitions.
 // AMS symbols and Euler Fraktur select designs 5, 7 and 10 only.
+pub(super) const ROMAN: &str =
+    "!()+0123456789:;=?ABCDEFGHIJKLMNOPQRSTUVWXYZ[]abcdefghijklmnopqrstuvwxyzΓΔΘΛΞΠΣΥΦΨΩ";
+
 #[rustfmt::skip]
 pub(super) fn dimensions(c: char) -> Option<[[i32; 4]; 7]> {
     Some(match c {

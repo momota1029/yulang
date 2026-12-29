@@ -50,8 +50,8 @@ PROBE = r"""\documentclass{amsart}
 """
 
 
-def measure():
-    source = [PROBE]
+def measure(encoding="T1"):
+    source = [PROBE.replace("[T1]", "["+encoding+"]")]
     for face, (size, series, shape) in FACES.items():
         family = "lmr"
         if shape == "tt":
@@ -94,6 +94,21 @@ def generate():
         for k in range(0, len(values), 10):
             yield "        " + "".join(f"[{l},{r}]," for l, r in values[k:k + 10])
         yield "    ],"
+    yield "];"
+    # pdfTeX uses OT1 for roman operators in math. Its first eleven
+    # slots are Greek capitals. The common ASCII glyphs use the same
+    # codes as EC at every supported text size.
+    ot = measure("OT1")
+    yield ""
+    yield "// OT1 roman capitals in slot order, at 5/6/7/8/9/10/10.95/12pt."
+    yield "#[rustfmt::skip]"
+    yield "pub(super) static GREEK: &[[[i16; 2]; 11]] = &["
+    for face in [26, 27, 6, 4, 13, 2, 31, 12]:
+        for char in "0123456789!()+:;=?[]" + "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz":
+            if ot[face, ord(char)] != data[face, ord(char)]:
+                raise SystemExit(f"Different math margins for {face} {char}")
+        values = [ot[face, slot] for slot in range(11)]
+        yield "    [" + ",".join(f"[{l},{r}]" for l, r in values) + "],"
     yield "];"
 
 

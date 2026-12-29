@@ -161,6 +161,19 @@ pub trait Page {
     }
     fn rule(&mut self, x: f32, y: f32, width: f32, height: f32, ink: [u8; 3]) -> Result<(), Error>;
     fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: [u8; 3]);
+    /// One expandable glyph in an inline formula. Scale from its own
+    /// origin. All the following positions already account for this change.
+    fn expanded_object(
+        &mut self,
+        id: usize,
+        x: f32,
+        y: f32,
+        size: f32,
+        ink: [u8; 3],
+        _expansion: i8,
+    ) {
+        self.object(id, x, y, size, ink);
+    }
     fn web_link(&mut self, _rect: Rect, _uri: &str) {}
     fn link(&mut self, _rect: Rect, _page: usize, _point: Point) {}
 }
@@ -345,6 +358,28 @@ impl Page for PdfPage<'_, '_> {
     }
     fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: [u8; 3]) {
         (self.object)(self.surface, id, x, y, size, ink)
+    }
+    fn expanded_object(
+        &mut self,
+        id: usize,
+        x: f32,
+        y: f32,
+        size: f32,
+        ink: [u8; 3],
+        expansion: i8,
+    ) {
+        let scale = 1. + f32::from(expansion) / 1000.;
+        self.surface
+            .push_transform(&krilla::geom::Transform::from_row(
+                scale,
+                0.,
+                0.,
+                1.,
+                x * (1. - scale),
+                0.,
+            ));
+        self.object(id, x, y, size, ink);
+        self.surface.pop();
     }
     fn web_link(&mut self, rect: Rect, uri: &str) {
         let action = krilla::action::LinkAction::new(uri.to_owned());

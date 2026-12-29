@@ -451,7 +451,12 @@ which the functions take their largest values.""",
 uniform, including the one at the right endpoint of the interval. Two
 consecutive terms differ by at most the length of the corresponding arc.
 A suitable value of the constant is independent of the endpoints, and the
-exceptional set can be chosen to have arbitrarily small measure."""]
+exceptional set can be chosen to have arbitrarily small measure.""",
+        # OT1 digits, parentheses and operators expand in the surrounding
+        # line. OML variables and the subscript in the same formula do not.
+        """First compare $ f(123)+x=0 $ with $ g(269)+y=1 $ near the endpoints.
+For every $ n $ the expression $ f_n(123)+g(456)=789 $ has the same value.
+The sum $ 1+2+3+4+5+6=21 $ can be checked by pairing the outermost terms."""]
     body = "\n\n".join(" ".join(p.split()) for p in paragraphs) + "\n"
     return tex + body, yu + body
 

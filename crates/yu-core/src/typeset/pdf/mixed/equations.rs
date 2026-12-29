@@ -3,6 +3,10 @@
 use super::{Error, Object, Paragraph};
 use std::cmp::Reverse;
 
+mod expansion;
+pub(super) use expansion::InlineInk;
+pub use expansion::MathFragment;
+
 /// Space before the next operator in thousandths of an em, dropped at a cut.
 #[derive(Clone, Copy, PartialEq)]
 pub enum MathBreak {

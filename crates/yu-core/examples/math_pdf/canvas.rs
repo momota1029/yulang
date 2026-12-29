@@ -249,7 +249,18 @@ impl Page for Sheets<'_> {
         Ok(())
     }
     fn object(&mut self, id: usize, x: f32, y: f32, size: f32, ink: [u8; 3]) {
-        self.print.object(id, x, y, size, ink);
+        self.expanded_object(id, x, y, size, ink, 0);
+    }
+    fn expanded_object(
+        &mut self,
+        id: usize,
+        x: f32,
+        y: f32,
+        size: f32,
+        ink: [u8; 3],
+        expansion: i8,
+    ) {
+        self.print.expanded_object(id, x, y, size, ink, expansion);
         let s = size / 1000.;
         let ink = color(ink);
         self.scene.visit_placed(id, [x, y], s, |x, y, mark, tint| {
@@ -321,7 +332,7 @@ impl Page for Sheets<'_> {
                         if self.table.script_at(i).is_some() {
                             SCRIPT
                         } else {
-                            MATH + f
+                            scaled_face(MATH + f, expansion)
                         },
                         self.table.glyphs[i].id.into(),
                     ),

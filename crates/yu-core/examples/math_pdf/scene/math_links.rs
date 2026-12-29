@@ -14,6 +14,10 @@ enum Link {
 pub(super) struct Links(BTreeMap<usize, Link>);
 
 impl Links {
+    pub(super) fn contains(&self, id: usize) -> bool {
+        self.0.contains_key(&id)
+    }
+
     pub(super) fn linked_box(
         &mut self,
         nodes: &mut Vec<Node>,
