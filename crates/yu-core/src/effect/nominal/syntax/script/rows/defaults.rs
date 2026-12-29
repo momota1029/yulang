@@ -269,6 +269,7 @@ impl Graph {
             return None;
         }
         for (source, row) in std::mem::take(&mut self.pending_reads) {
+            self.record_read_result(source, row, source);
             self.flow(source, row);
         }
         self.literal_alternatives();

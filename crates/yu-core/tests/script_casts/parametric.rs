@@ -243,6 +243,52 @@ fn inferred_record_field_casts_belong_to_the_caller() {
 }
 
 #[test]
+fn a_returned_inferred_argument_uses_the_converted_field_type() {
+    let declarations = "struct uid {raw:int}
+struct R {x:int}
+cast(x:uid): int=x.raw
+my use_int(n:int)=n+1
+my hold p=(use_int p.x,p.x+1,p)
+my original={x:uid {raw:7},y:2}";
+    let prelude = Prelude::standard().unwrap();
+    for (body, expected) in [
+        ("my q=hold original\n(q.2.x+2,original.x.raw)", "(9, 7)"),
+        ("my q=hold {x:2,y:3}\nq.2.x+2", "4"),
+        ("my q=hold {x:2,y:3}\nq.2.y", "3"),
+        ("my q=hold original\n(q.2.x+2,q.2.y)", "(9, 2)"),
+        (
+            "my read p=(use_int p.a.x,p)\nmy q=read {a:original,z:3}\n(q.1.a.y,q.1.z)",
+            "(2, 3)",
+        ),
+        (
+            "my use_r(p:R)=p.x\nmy q=hold (R {x:7})\n(use_r q.2,q.2.x)",
+            "(7, 7)",
+        ),
+        ("my q=hold (R {x:7})\nq.2", "R { x: 7 }"),
+    ] {
+        let source = format!("{declarations}\n{body}");
+        let script = prelude
+            .compile_script(source.clone().into())
+            .unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+        assert_eq!(
+            script.run(&mut Vec::new(), 200).unwrap(),
+            [expected],
+            "{source}"
+        );
+    }
+    for body in [
+        "my q=hold original\nmy use_r(p:R)=p.x\nuse_r q.2",
+        "my q=hold original\nq.2.absent",
+    ] {
+        let source = format!("{declarations}\n{body}");
+        assert_eq!(
+            prelude.compile_script(source.into()).err().unwrap().cause,
+            Cause::InconsistentTypes
+        );
+    }
+}
+
+#[test]
 fn nested_record_reads_reopen_their_own_argument_boundaries() {
     let declarations = "struct uid {raw:int}
 cast(x:uid): int = x.raw

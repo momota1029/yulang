@@ -136,6 +136,7 @@ pub(super) fn resolve(
     let mut later = Vec::new();
     for (source, row) in reads.drain(..) {
         if let Some(owner) = solved.declared_owner(source) {
+            g.record_read_result(source, row, source);
             let sites = g.field_reads[&row].clone();
             for (key, site) in sites.iter() {
                 let Field::Name(name) = key else { return None };

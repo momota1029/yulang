@@ -2085,6 +2085,7 @@ pub(super) fn solve_body(
         settled = false;
         if !projected && selected.is_empty() && !reads.is_empty() {
             for (source, row) in reads.drain(..) {
+                g.record_read_result(source, row, source);
                 g.flow(source, row);
             }
             projected = true;
